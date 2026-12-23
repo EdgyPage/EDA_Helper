@@ -1,13 +1,17 @@
-"""Fit and replay model Predictor reductions using the supplied Training rows."""
+"""Fit and replay model Predictor reductions, and the space k-nearest neighbours reads, using
+the supplied Training rows."""
 
+import math
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy.spatial.distance import cdist
 from sklearn.model_selection import GroupKFold
 
+from .cache import stated_sample
 from .intervals import unit_codes_of
 from .refusals import refuse
 from .rules import RULES
@@ -19,6 +23,12 @@ CLUSTER_VIF = 10
 RETAINED_VARIANCE_SHARE = 0.90
 # The term count above which a generalized linear model also tries reduction.
 GLM_REDUCTION_TERMS = 100
+# A design of at most this many columns is left as is for k-nearest neighbours.
+NEIGHBOUR_COLUMNS_AS_IS = 15
+# The most Training rows the neighbour distances are measured on.
+NEIGHBOUR_SAMPLE_ROWS = 5_000
+# The rows of that sample whose nearest and farthest distances give the contrast.
+CONTRAST_ROWS = 200
 
 _WORKING_BYTES = 8 * 2**20
 _FIT_WORKSPACE_BYTES = 256 * 2**20
@@ -28,6 +38,8 @@ _ROTATION_MODELS = frozenset(("knn", "naive_bayes", "linear_svm", "lda", "qda"))
 _GENERALIZED_LINEAR_MODELS = frozenset(
     row["name"] for row in RULES["models"]["rows"] if row["family"] == "generalized linear"
 )
+# Distances this close, as a share of the larger, differ only by rounding.
+_ROUNDING_SHARE = 1e-9
 _LOADINGS_COLUMNS = ["component", "predictor", "level", "loading"]
 
 
@@ -73,10 +85,16 @@ class _NumberScale:
 
 @dataclass(frozen=True, kw_only=True)
 class _Levels:
-    """Only levels observed in Training, with their Training shares."""
+    """A category's levels and what centers and scales each level's 0/1 design column.
+
+    The first level has no column where `first_dropped`: it is the row with every other at 0.
+    `shares` and `deviations` hold one value for each design column.
+    """
 
     labels: pd.Index
     shares: np.ndarray
+    deviations: np.ndarray
+    first_dropped: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -90,7 +108,7 @@ class _Predictor:
     def width(self) -> int:
         """Number of design columns used by this Predictor."""
         if isinstance(self.scale, _Levels):
-            return len(self.scale.labels)
+            return len(self.scale.shares)
         return 1
 
 
@@ -119,17 +137,11 @@ class ReductionFit:
         """Return score rows in the requested order, with missing scores for unusable values."""
         if self.method == "cluster_means":
             return _cluster_scores_of(self, columns, rows)
-        assert self._weights is not None
-        scores = np.empty((len(rows), len(self.components)))
-        batch_rows = _batch_rows_of(self._working_bytes, self._weights.shape[0])
-        for start in range(0, len(rows), batch_rows):
-            end = min(start + batch_rows, len(rows))
-            block = _design_block(columns, rows[start:end], self._predictors)
-            with np.errstate(over="ignore", invalid="ignore"):
-                projected = block @ self._weights
-            projected[~np.isfinite(projected).all(axis=1)] = np.nan
-            scores[start:end] = projected
-        return pd.DataFrame(scores, columns=self.components)
+        blocks = _Blocks(
+            columns=columns, rows=rows, predictors=self._predictors,
+            working_bytes=self._working_bytes,
+        )
+        return pd.DataFrame(_scores_of(blocks, self._weights), columns=self.components)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,6 +150,88 @@ class ReductionFold:
 
     held_out: np.ndarray
     fit: ReductionFit
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeighbourSpace:
+    """What k-nearest neighbours reads, fitted on Training rows, and the measures behind it.
+
+    `intrinsic_dimension` is how many directions the rows really spread in, and `contrast` how
+    much farther a row's farthest row is than its nearest, as a multiple of the nearest: near 0,
+    every row is about as far as any other. `reduced_contrast` is the contrast on the
+    `kept_components`. Both are None where the `design_columns` are read as they are. A measure
+    the rows can't give, as where they are all alike, is None.
+    """
+
+    intrinsic_dimension: float | None
+    contrast: float | None
+    reduced_contrast: float | None
+    design_columns: int
+    kept_components: int | None
+    _working_bytes: int
+    _predictors: tuple[_Predictor, ...]
+    _weights: np.ndarray | None
+
+    def transform(self, columns: Mapping[str, pd.Series], rows: np.ndarray) -> pd.DataFrame:
+        """Return what k-nearest neighbours reads of `rows`, in their order, with a row of
+        missing scores where a value is unusable."""
+        blocks = _Blocks(
+            columns=columns, rows=rows, predictors=self._predictors,
+            working_bytes=self._working_bytes,
+        )
+        if self.kept_components is None:
+            names = _design_names_of(self._predictors)
+        else:
+            names = [f"pca_{number}" for number in range(1, self.kept_components + 1)]
+        return pd.DataFrame(_scores_of(blocks, self._weights), columns=names)
+
+
+def fit_neighbour_space(
+    columns: Mapping[str, pd.Series], training: np.ndarray, *, seed: int,
+    working_bytes: int = _WORKING_BYTES,
+) -> NeighbourSpace:
+    """Learn the space k-nearest neighbours reads from exactly the supplied Training positions.
+
+    The design has a column for each number and one for each level of a pandas category but its
+    first, each scaled to the same spread. With at most `NEIGHBOUR_COLUMNS_AS_IS` columns it is
+    left as is. A wider one is replaced by its principal components, scaled the same way: as
+    many as the rows' intrinsic dimension rounded up, or as hold `RETAINED_VARIANCE_SHARE` of
+    the variance if that is fewer. The distances are measured on a sample of the Training rows
+    drawn with `seed`. No measure refuses the space; a design too wide for the fit memory limit
+    is refused.
+    """
+    _check_training(columns, training, working_bytes)
+    predictors = tuple(
+        _predictor_of(name, values, training, "neighbours", working_bytes)
+        for name, values in columns.items()
+    )
+    blocks = _Blocks(
+        columns=columns, rows=training, predictors=predictors, working_bytes=working_bytes,
+    )
+    width = blocks.width
+    if width > NEIGHBOUR_COLUMNS_AS_IS and _exceeds_fit_workspace(width):
+        refuse(
+            "The space k-nearest neighbours reads exceeds the fit memory limit: it has "
+            f"{width:,} columns, one for each number Predictor and one for each category "
+            "level but the first. Use fewer Predictors or category levels, or leave k-nearest "
+            "neighbours out."
+        )
+    sampled = training[stated_sample(len(training), NEIGHBOUR_SAMPLE_ROWS, seed).rows]
+    # A repeated row is at distance 0 from its copies and says nothing of the space around it.
+    points = np.unique(_design_block(columns, sampled, predictors), axis=0)
+    dimension = contrast = reduced_contrast = kept = weights = None
+    if len(points) > 1:
+        dimension = _intrinsic_dimension_of(points, working_bytes)
+        contrast = _contrast_of(points, seed, working_bytes)
+        if width > NEIGHBOUR_COLUMNS_AS_IS:
+            weights = _neighbour_weights_of(blocks, dimension)
+            kept = weights.shape[1]
+            reduced_contrast = _contrast_of(points @ weights, seed, working_bytes)
+    return NeighbourSpace(
+        intrinsic_dimension=dimension, contrast=contrast, reduced_contrast=reduced_contrast,
+        design_columns=width, kept_components=kept, _working_bytes=working_bytes,
+        _predictors=predictors, _weights=weights,
+    )
 
 
 def fit_reduction(
@@ -157,10 +251,7 @@ def fit_reduction(
     Training rows. PLS takes up to the requested number of components. LDA uses
     the directions that separate three or more classes.
     """
-    if len(training) < 2 or not columns:
-        refuse("A reduction needs at least two Training rows and a Predictor.")
-    if working_bytes <= 0:
-        refuse("Give the reduction a positive working byte budget.")
+    _check_training(columns, training, working_bytes)
     if method == "cluster_means":
         return _fit_clusters(columns, training, groups, working_bytes)
     if method not in ("pca", "famd", "pls", "lda"):
@@ -215,6 +306,15 @@ def reduction_folds_of(
             components=components, working_bytes=working_bytes,
         )
         yield ReductionFold(held_out=training[held_out], fit=fit)
+
+
+def _check_training(
+    columns: Mapping[str, pd.Series], training: np.ndarray, working_bytes: int,
+) -> None:
+    if len(training) < 2 or not columns:
+        refuse("A reduction needs at least two Training rows and a Predictor.")
+    if working_bytes <= 0:
+        refuse("Give the reduction a positive working byte budget.")
 
 
 def _batch_rows_of(working_bytes: int, width: int) -> int:
@@ -304,23 +404,46 @@ def _training_levels_of(
         counts.update(part.value_counts(sort=False).to_dict())
     labels = pd.Index(counts.keys(), dtype=object, tupleize_cols=False)
     shares = np.asarray(list(counts.values()), dtype=float) / len(rows)
-    return _Levels(labels=labels, shares=shares)
+    return _Levels(labels=labels, shares=shares, deviations=np.sqrt(shares))
 
 
 def _categorical_levels_of(
     values: pd.Series, rows: np.ndarray, batch_rows: int, name: str,
 ) -> _Levels:
-    categories = values.cat.categories
+    counts = _category_counts_of(values, rows, batch_rows, name)
+    seen = counts > 0
+    shares = counts[seen] / len(rows)
+    labels = values.cat.categories[seen].astype(object)
+    return _Levels(labels=labels, shares=shares, deviations=np.sqrt(shares))
+
+
+def _neighbour_levels_of(
+    values: pd.Series, rows: np.ndarray, batch_rows: int, name: str,
+) -> _Levels:
+    """Every level of a category, each but the first scaled as a 0/1 measure is."""
+    counts = _category_counts_of(values, rows, batch_rows, name)
+    shares = counts[1:] / len(rows)
+    deviations = np.sqrt(shares * (1 - shares))
+    # A level no Training row has, or every one has, is a constant: only centered.
+    deviations[deviations == 0] = 1.0
+    return _Levels(
+        labels=values.cat.categories.astype(object), shares=shares, deviations=deviations,
+        first_dropped=True,
+    )
+
+
+def _category_counts_of(
+    values: pd.Series, rows: np.ndarray, batch_rows: int, name: str,
+) -> np.ndarray:
+    """How many of `rows` have each of the column's categories, in category order."""
     codes = values.cat.codes.to_numpy(copy=False)
-    counts = np.zeros(len(categories), dtype=np.int64)
+    counts = np.zeros(len(values.cat.categories), dtype=np.int64)
     for batch in _row_batches(rows, batch_rows):
         part = codes[batch]
         if (part < 0).any():
             refuse(f"{name} has a missing Training value. Supply complete rows.")
         np.add.at(counts, part, 1)
-    seen = counts > 0
-    labels = categories[seen].astype(object)
-    return _Levels(labels=labels, shares=counts[seen] / len(rows))
+    return counts
 
 
 def _check_class_values(values: pd.Series, name: str) -> None:
@@ -341,6 +464,8 @@ def _predictor_of(
     batch_rows = _batch_rows_of(working_bytes, 1)
     if is_number_dtype(values.dtype):
         return _Predictor(name=name, scale=_number_scale_of(values, rows, batch_rows, name))
+    if method == "neighbours" and isinstance(values.dtype, pd.CategoricalDtype):
+        return _Predictor(name=name, scale=_neighbour_levels_of(values, rows, batch_rows, name))
     if method != "pca" and isinstance(values.dtype, pd.CategoricalDtype):
         return _Predictor(name=name, scale=_training_levels_of(values, rows, batch_rows, name))
     if method == "pca":
@@ -350,7 +475,7 @@ def _predictor_of(
 
 @dataclass(frozen=True, kw_only=True)
 class _Blocks:
-    """A repeatable pass over the Training design without keeping the row matrix."""
+    """A repeatable pass over the design of some rows without keeping the row matrix."""
 
     columns: Mapping[str, pd.Series]
     rows: np.ndarray
@@ -385,18 +510,104 @@ def _design_block(
             codes = _level_codes_of(scale, values, rows)
             indicators = block[:, start:end]
             indicators.fill(0)
-            present = codes >= 0
-            indicators[np.flatnonzero(present), codes[present]] = 1
+            # A dropped first level leaves its rows at 0 in every column of the category.
+            places = codes - int(scale.first_dropped)
+            marked = places >= 0
+            indicators[np.flatnonzero(marked), places[marked]] = 1
             indicators -= scale.shares
-            indicators /= np.sqrt(scale.shares)
-            indicators[~present] = np.nan
+            indicators /= scale.deviations
+            indicators[codes < 0] = np.nan
         start = end
     return block
 
 
+def _scores_of(blocks: _Blocks, weights: np.ndarray | None) -> np.ndarray:
+    """The design's scores on `weights`, or the design itself without any, a row at missing
+    where a value is unusable."""
+    width = blocks.width if weights is None else weights.shape[1]
+    scores = np.empty((len(blocks.rows), width))
+    start = 0
+    for positions, block in blocks.batches():
+        projected = block
+        if weights is not None:
+            with np.errstate(over="ignore", invalid="ignore"):
+                projected = block @ weights
+        projected[~np.isfinite(projected).all(axis=1)] = np.nan
+        scores[start:start + len(positions)] = projected
+        start += len(positions)
+    return scores
+
+
+def _design_names_of(predictors: tuple[_Predictor, ...]) -> list[str]:
+    names = []
+    for predictor in predictors:
+        if isinstance(predictor.scale, _Levels):
+            names += [f"{predictor.name}={level}" for level in predictor.scale.labels[1:]]
+        else:
+            names.append(predictor.name)
+    return names
+
+
+def _neighbour_distances_of(
+    points: np.ndarray, queries: np.ndarray, working_bytes: int,
+) -> np.ndarray:
+    """Each query's distances to its nearest, second-nearest and farthest of `points`, as three
+    columns. A point at the query's own place, itself among them, is no neighbour."""
+    nearest_and_farthest = np.empty((len(queries), 3))
+    # Each query's distances to every point, and which of them are at its own place.
+    batch_rows = max(1, working_bytes // (16 * len(points)))
+    for start in range(0, len(queries), batch_rows):
+        distances = cdist(queries[start:start + batch_rows], points)
+        farthest = distances.max(axis=1)
+        distances[distances <= _ROUNDING_SHARE * farthest[:, None]] = np.inf
+        distances.partition(1, axis=1)
+        nearest_and_farthest[start:start + batch_rows, :2] = distances[:, :2]
+        nearest_and_farthest[start:start + batch_rows, 2] = farthest
+    return nearest_and_farthest
+
+
+def _intrinsic_dimension_of(points: np.ndarray, working_bytes: int) -> float | None:
+    """TwoNN's intrinsic dimension of distinct points (Facco et al. 2017) by maximum
+    likelihood: the number of points over the sum of log(second-nearest / nearest distance).
+    None where no point has one neighbour nearer than the next."""
+    nearest, second, _ = _neighbour_distances_of(points, points, working_bytes).T
+    # A tie, as on a grid, has no ratio to read.
+    usable = np.isfinite(second) & (second > nearest * (1 + _ROUNDING_SHARE))
+    if not usable.any():
+        return None
+    return float(usable.sum() / np.log(second[usable] / nearest[usable]).sum())
+
+
+def _contrast_of(points: np.ndarray, seed: int, working_bytes: int) -> float | None:
+    """The median over a sample of points of (farthest - nearest) / nearest distance, or None
+    where every point is at one place."""
+    queries = points[stated_sample(len(points), CONTRAST_ROWS, seed).rows]
+    nearest, _, farthest = _neighbour_distances_of(points, queries, working_bytes).T
+    if not farthest.all():
+        return None
+    return float(np.median((farthest - nearest) / nearest))
+
+
+def _neighbour_weights_of(blocks: _Blocks, dimension: float | None) -> np.ndarray:
+    """The weights that turn the design into its leading components, each scaled to a Training
+    spread of 1: `dimension` rounded up, or those holding the retained variance if fewer."""
+    weights = _rotation_weights_of(blocks)
+    if dimension is not None:
+        weights = weights[:, :math.ceil(dimension)]
+    # The design's columns are centered, so a score's mean square is its variance.
+    squared = np.zeros(weights.shape[1])
+    for _, block in blocks.batches():
+        squared += np.square(block @ weights).sum(axis=0)
+    # A contiguous array is saved and read back in the same layout, so it scores the same.
+    return np.ascontiguousarray(weights / np.sqrt(squared / len(blocks.rows)))
+
+
+def _exceeds_fit_workspace(width: int, classes: int = 0) -> bool:
+    return width * (width + classes) * _BYTES_PER_MATRIX_CELL > _FIT_WORKSPACE_BYTES
+
+
 def _check_fit_workspace(width: int, classes: int = 0) -> None:
-    cells = width * (width + classes)
-    if cells * _BYTES_PER_MATRIX_CELL > _FIT_WORKSPACE_BYTES:
+    if _exceeds_fit_workspace(width, classes):
         refuse(
             "This reduction exceeds the fit memory limit. Each Predictor category level "
             "adds a term, and LDA also needs space for each Target class. Use fewer "

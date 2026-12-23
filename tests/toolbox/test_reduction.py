@@ -1,14 +1,20 @@
-"""Fold-local Predictor reductions and their replay on other rows."""
+"""Fold-local Predictor reductions and their replay on other rows, and the space k-nearest
+neighbours reads: the design as it is, or as many components as its rows span."""
 
+import math
+from dataclasses import FrozenInstanceError
 from functools import partial
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 import scaling
 from pandas.testing import assert_frame_equal
+from scipy.spatial.distance import cdist, pdist, squareform
 
-from eda_helper import collinearity, reduction
+from eda_helper import collinearity, predictions, reduction
+from eda_helper.refusals import Refused
 
 
 @pytest.mark.parametrize("model", ["knn", "naive_bayes", "linear_svm", "lda", "qda"])
@@ -250,3 +256,268 @@ def test_rows_past_the_model_sample_cap_still_contribute_to_pca() -> None:
     variance = (n - 1 + 1000**2) / n - (999 / n)**2
     score_distance = np.linalg.norm(scores.iloc[1] - scores.iloc[0])
     assert score_distance == pytest.approx(1 / np.sqrt(variance))
+
+
+# --- The space k-nearest neighbours reads -----------------------------------------------------
+
+SEED = 41
+
+
+def _numbers(matrix: np.ndarray) -> dict[str, pd.Series]:
+    return {f"measure_{index}": pd.Series(matrix[:, index]) for index in range(matrix.shape[1])}
+
+
+def _sheet(rows: int, width: int = 40) -> dict[str, pd.Series]:
+    """Three independent normals mixed linearly into `width` columns, with a little noise."""
+    rng = np.random.default_rng(71)
+    latent = rng.normal(size=(rows, 3))
+    mixed = latent @ rng.normal(size=(3, width))
+    return _numbers(mixed + 0.02 * rng.normal(size=(rows, width)))
+
+
+def _noise(rows: int, width: int) -> dict[str, pd.Series]:
+    return _numbers(np.random.default_rng(72).normal(size=(rows, width)))
+
+
+def _with_sites(columns: dict[str, pd.Series]) -> dict[str, pd.Series]:
+    """`columns` and a category of three levels that follows the first of them."""
+    codes = np.digitize(next(iter(columns.values())), [-1.0, 1.0])
+    sites = pd.Categorical.from_codes(codes, categories=["north", "south", "west"])
+    return columns | {"site": pd.Series(sites)}
+
+
+def _knn_design(columns: dict[str, pd.Series], training: np.ndarray,
+                rows: np.ndarray) -> np.ndarray:
+    """The design kNN reads, worked out apart from the Toolbox: a measure as it is, a category
+    as one 0/1 column per level but its first, each scaled by its Training mean and spread."""
+    parts = []
+    for values in columns.values():
+        if isinstance(values.dtype, pd.CategoricalDtype):
+            parts += [(values == level).to_numpy(dtype=float)
+                      for level in values.cat.categories[1:]]
+        else:
+            parts.append(values.to_numpy(dtype=float))
+    design = np.column_stack(parts)
+    spread = design[training].std(axis=0)
+    return (design[rows] - design[training].mean(axis=0)) / np.where(spread > 0, spread, 1)
+
+
+def _two_nn_of(points: np.ndarray) -> float:
+    """TwoNN's maximum likelihood estimate from every pair of distinct rows."""
+    distances = squareform(pdist(points))
+    np.fill_diagonal(distances, np.inf)
+    nearest = np.sort(distances, axis=1)[:, :2]
+    return len(points) / np.log(nearest[:, 1] / nearest[:, 0]).sum()
+
+
+def _contrast_of(points: np.ndarray) -> float:
+    """The median over every row of (farthest - nearest) / nearest distance."""
+    distances = squareform(pdist(points))
+    farthest = distances.max(axis=1)
+    np.fill_diagonal(distances, np.inf)
+    nearest = distances.min(axis=1)
+    return float(np.median((farthest - nearest) / nearest))
+
+
+def _description_of(space: reduction.NeighbourSpace) -> tuple[object, ...]:
+    return (space.intrinsic_dimension, space.contrast, space.reduced_contrast,
+            space.design_columns, space.kept_components)
+
+
+def test_a_three_dimensional_sheet_in_forty_columns_keeps_about_three_components() -> None:
+    columns = _sheet(2_000)
+    space = reduction.fit_neighbour_space(columns, np.arange(1_200), seed=SEED)
+    assert space.design_columns == 40
+    assert 2 <= space.kept_components <= 4
+    scores = space.transform(columns, np.arange(1_200, 2_000))
+    assert scores.shape == (800, space.kept_components)
+
+
+@pytest.mark.parametrize("width", [12, 15])
+def test_a_design_of_at_most_fifteen_columns_is_left_as_is(width: int) -> None:
+    columns = _sheet(200, width)
+    training, later = np.arange(150), np.arange(150, 200)
+    space = reduction.fit_neighbour_space(columns, training, seed=SEED)
+    assert space.design_columns == width
+    assert space.kept_components is None
+    assert space.reduced_contrast is None
+    # The measures still describe a design that isn't reduced.
+    design = _knn_design(columns, training, training)
+    assert space.intrinsic_dimension == pytest.approx(_two_nn_of(design), rel=1e-6)
+    assert space.contrast == pytest.approx(_contrast_of(design), rel=1e-6)
+    np.testing.assert_allclose(
+        space.transform(columns, later), _knn_design(columns, training, later), atol=1e-9)
+
+
+def test_the_fifteen_columns_count_a_category_as_knn_reads_it() -> None:
+    training = np.arange(150)
+    # A category of three levels is two columns, so 13 measures and it are 15, and 14 are 16.
+    as_is = _with_sites(_noise(200, 13))
+    space = reduction.fit_neighbour_space(as_is, training, seed=SEED)
+    assert (space.design_columns, space.kept_components) == (15, None)
+    np.testing.assert_allclose(
+        space.transform(as_is, np.arange(200)),
+        _knn_design(as_is, training, np.arange(200)), atol=1e-9)
+    reduced = reduction.fit_neighbour_space(
+        _with_sites(_noise(200, 14)), training, seed=SEED)
+    assert reduced.design_columns == 16
+    assert reduced.kept_components is not None
+
+
+def test_later_rows_are_scored_on_the_training_components_scaled_as_knn_reads_them() -> None:
+    columns = _with_sites(_sheet(220, 30))
+    training, later = np.arange(0, 180), np.arange(180, 220)
+    space = reduction.fit_neighbour_space(columns, training, seed=SEED)
+    design = _knn_design(columns, training, training)
+    _, sizes, axes = np.linalg.svd(design, full_matrices=False)
+    shares = np.cumsum(sizes**2) / np.sum(sizes**2)
+    # As many components as the dimension rounds up to, or as hold 90% of the variance if fewer.
+    kept = min(math.ceil(_two_nn_of(design)), int(np.argmax(shares >= 0.9)) + 1)
+    assert space.kept_components == kept
+    spread = (design @ axes[:kept].T).std(axis=0)
+    expected_training = design @ axes[:kept].T / spread
+    expected_later = _knn_design(columns, training, later) @ axes[:kept].T / spread
+    # An axis may point either way, so compare what kNN reads: later to Training distances.
+    np.testing.assert_allclose(
+        cdist(space.transform(columns, later), space.transform(columns, training)),
+        cdist(expected_later, expected_training), rtol=1e-6)
+    # 180 rows are fewer than the 200 the contrast samples, so every row is read.
+    assert space.intrinsic_dimension == pytest.approx(_two_nn_of(design), rel=1e-6)
+    assert space.contrast == pytest.approx(_contrast_of(design), rel=1e-6)
+    assert space.reduced_contrast == pytest.approx(_contrast_of(expected_training), rel=1e-6)
+
+
+def test_the_components_are_capped_at_the_retained_share_of_the_variance() -> None:
+    # One shared factor carries 99% of the variance, and the noise around it many dimensions.
+    rng = np.random.default_rng(73)
+    columns = _numbers(rng.normal(size=(400, 1)) + 0.1 * rng.normal(size=(400, 20)))
+    space = reduction.fit_neighbour_space(columns, np.arange(400), seed=SEED)
+    assert space.intrinsic_dimension > 2
+    assert space.kept_components == 1
+
+
+def test_noise_is_described_and_never_refused() -> None:
+    columns = _noise(1_200, 40)
+    space = reduction.fit_neighbour_space(columns, np.arange(1_200), seed=SEED)
+    # 15 found every pure-noise design's contrast below 1.85, the limit it proposed.
+    assert space.contrast < 1.85
+    assert space.intrinsic_dimension > 10
+    assert space.kept_components > 10
+    assert np.isfinite(space.transform(columns, np.arange(1_200)).to_numpy()).all()
+
+
+def test_only_the_training_rows_shape_the_space() -> None:
+    columns = _with_sites(_sheet(300, 20))
+    training = np.arange(200)
+    space = reduction.fit_neighbour_space(columns, training, seed=SEED)
+    changed = {name: values.copy() for name, values in columns.items()}
+    for name, values in changed.items():
+        values.iloc[200:] = "west" if name == "site" else 1e6
+    again = reduction.fit_neighbour_space(changed, training, seed=SEED)
+    assert _description_of(again) == _description_of(space)
+    assert_frame_equal(again.transform(columns, np.arange(300)),
+                       space.transform(columns, np.arange(300)), check_exact=True)
+
+
+def test_a_space_is_measured_on_a_seeded_sample_of_at_most_five_thousand_rows() -> None:
+    columns = _noise(5_001, 6)
+
+    def dimension(rows: int, seed: int) -> float:
+        return reduction.fit_neighbour_space(
+            columns, np.arange(rows), seed=seed).intrinsic_dimension
+
+    # At 5,000 rows every row is read, whatever the seed; one more and the seed picks them.
+    assert dimension(5_000, 1) == pytest.approx(dimension(5_000, 2), rel=1e-12)
+    assert dimension(5_001, 1) == dimension(5_001, 1)
+    assert dimension(5_001, 1) != pytest.approx(dimension(5_001, 2), rel=1e-12)
+
+
+@pytest.mark.parametrize("width", [12, 30])
+def test_a_saved_space_reads_back_exactly(width: int, tmp_path: Path) -> None:
+    columns = _with_sites(_sheet(300, width))
+    space = reduction.fit_neighbour_space(columns, np.arange(200), seed=SEED)
+    # Saved and loaded as a run's model file is, by the one loader the offline policy allows.
+    run = tmp_path / "run-explore-space-1"
+    run.mkdir()
+    (run / "run.json").write_text("{}", encoding="utf-8")
+    path = (run / predictions.MODELS_FOLDER
+            / predictions.model_path_of("target", "space", "full"))
+    sha256 = predictions.write_model_file(path, space)
+    read_back = predictions.load_model_file(tmp_path, path, sha256)
+    assert _description_of(read_back) == _description_of(space)
+    later = np.arange(299, 199, -1)
+    assert_frame_equal(read_back.transform(columns, later), space.transform(columns, later),
+                       check_exact=True)
+    with pytest.raises(FrozenInstanceError):
+        read_back.kept_components = 1
+
+
+def test_a_constant_column_adds_no_distance() -> None:
+    columns = _sheet(180, 20)
+    training = np.arange(180)
+    space = reduction.fit_neighbour_space(columns, training, seed=SEED)
+    padded = columns | {"plant": pd.Series(np.full(180, 7.0))}
+    with_constant = reduction.fit_neighbour_space(padded, training, seed=SEED)
+    assert with_constant.design_columns == 21
+    assert with_constant.kept_components == space.kept_components
+    assert _description_of(with_constant)[:3] == pytest.approx(_description_of(space)[:3])
+    np.testing.assert_allclose(pdist(with_constant.transform(padded, training)),
+                               pdist(space.transform(columns, training)), rtol=1e-6)
+
+
+@pytest.mark.parametrize("width", [12, 20])
+def test_duplicate_rows_leave_the_measures_as_the_distinct_rows_give_them(width: int) -> None:
+    columns = _sheet(60, width)
+    distinct = reduction.fit_neighbour_space(columns, np.arange(60), seed=SEED)
+    repeated = reduction.fit_neighbour_space(columns, np.tile(np.arange(60), 3), seed=SEED)
+    assert repeated.kept_components == distinct.kept_components
+    assert repeated.intrinsic_dimension == pytest.approx(distinct.intrinsic_dimension)
+    assert repeated.contrast == pytest.approx(distinct.contrast)
+    if width == 20:
+        assert repeated.reduced_contrast == pytest.approx(distinct.reduced_contrast)
+
+
+@pytest.mark.parametrize("width", [12, 20])
+def test_rows_that_are_all_alike_are_left_as_is_with_nothing_measured(width: int) -> None:
+    columns = _numbers(np.full((50, width), 3.0))
+    space = reduction.fit_neighbour_space(columns, np.arange(50), seed=SEED)
+    assert _description_of(space) == (None, None, None, width, None)
+    scores = space.transform(columns, np.arange(50))
+    np.testing.assert_array_equal(scores, np.zeros((50, width)))
+
+
+def test_the_batch_size_moves_nothing_a_neighbour_space_says() -> None:
+    columns = _with_sites(_sheet(300, 20))
+    rows = np.arange(300)
+    whole = reduction.fit_neighbour_space(columns, rows, seed=SEED)
+    batched = reduction.fit_neighbour_space(columns, rows, seed=SEED, working_bytes=4_096)
+    assert _description_of(batched) == pytest.approx(_description_of(whole))
+    np.testing.assert_allclose(batched.transform(columns, rows), whole.transform(columns, rows),
+                               atol=1e-8)
+
+
+def test_a_design_past_the_fit_memory_limit_is_refused_in_the_neighbours_own_words() -> None:
+    columns = {"site": pd.Series(pd.Categorical(np.arange(1_500)))}
+    with pytest.raises(Refused, match="fit memory limit: it has 1,499 columns") as refusal:
+        reduction.fit_neighbour_space(columns, np.arange(1_500), seed=SEED)
+    assert "LDA" not in str(refusal.value)
+
+
+def _neighbour_space_at(rows: int, width: int) -> partial:
+    columns = _sheet(rows, width)
+    return partial(reduction.fit_neighbour_space, columns, np.arange(rows), seed=SEED,
+                   working_bytes=2**20)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_a_neighbour_space_scales_with_training_rows_and_keeps_working_memory_flat() -> None:
+    job_at = partial(_neighbour_space_at, width=20)
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    scaling.check_peak_flat(job_at, scaling.ROWS)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_a_neighbour_space_scales_with_the_number_of_columns_at_fixed_row_count() -> None:
+    scaling.check_time_scales(partial(_neighbour_space_at, 50_000), (20, 40))
