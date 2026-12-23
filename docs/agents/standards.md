@@ -114,6 +114,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Writing a p-value | `text.p_value_text`. Use `label=False` where the heading or adjacent text names it. |
 | Writing a percentage from a proportion | `text.percent_text` |
 | Writing a duration with its unit | `text.duration_text(value, unit)`. Choose the unit before formatting. |
+| A run's elapsed time, in the largest of hours, minutes and seconds it reaches | `run_summary.time_text` |
 | An Artifact id's name, from a column's or a dataset's name | `artifacts.id_name_of` (06, 40) |
 | An explore Artifact's id, from its prefix and the names in it | `artifacts.artifact_id_of` (41, 45) |
 | A number as an Artifact's JSON holds it (None where missing or endless) | `artifacts.json_number_of` (16, 41) |
@@ -187,6 +188,13 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | An axis title turned up a graph's side | `charts_distributions.side_title` (10) |
 | A graph's legend, one mark and its words a line | `charts_distributions.legend_marks` (10) |
 | What a graph drawn from a step's Artifact is drawn for | `report_figures.drawn_from` (10) |
+| A graph drawn from a step's table, as a figure whose caption names that table | `report_figures.figure_drawn_from` |
+| Rows counted at each level, as a figure of bars whose caption says where they were counted | `report_figures.counts_figure` |
+| A table Artifact shown whole, or collapsed where it is long | `report_figures.table_or_collapsed_html` |
+| A sentence's closing links to the Statistics guide's entries, or to just those the guide holds | `report.guide_links`, `report.available_guide_links` |
+| A paragraph of the Citation chips of some Artifacts | `report.evidence_html` |
+| A weekly control chart drawn again from its table, and a sentence for each week beyond its limits | `report_explore_control_charts.control_chart_of`, `report_explore_control_charts.unusual_weeks_html` |
+| A measure's process capability on a page: its guide link, graph, Citation chip and table | `report_explore_control_charts.capability_reading_html` |
 | The run's name a Source line gives | `report.run_name_of` (10) |
 | A Workflow's ReportPlan opened by one paragraph of scope, which is also its one qualification | `report.plan_of` (report-consolidation 02) |
 | A section of a Workflow's Topic, or of one Target or dataset, keyed by its anchor | `report.section` (report-consolidation 02) |
@@ -195,6 +203,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The Lineage a Report shows: its folders', its steps', or the run's as the runner writes it | `report_results.folder_lineage`, `report_results.steps_lineage`, `report_results.decided_lineage` (report-consolidation 02) |
 | Each Decision's reason, among the names a page shows | `report_results.reasons_of` (report-consolidation 02) |
 | A link in a page, its href and label escaped | `page.link_html` (report-consolidation 03) |
+| A link to a Data packet file, named by its file name | `page.packet_link` |
 | A file's hash, block by block | `run_file.hash_of_file` (report-consolidation 03) |
 | A published generation's record, and the generation the overview links | `report_history.publication_of`, `report_history.published_folder` (25) |
 | The published Report's measurements | `report_history.report_metrics` (25) |
@@ -651,7 +660,9 @@ The page rows of the one-way table, marked as the Python part's are.
 
 Every Workflow publishes its Report through `report_publish.publish`. Use
 `report_overview.render_overview` for the overview, `report_pages.render_topic` for Topic
-pages and `report.py` for shared content. Build from the steps' results and Artifacts
+pages, `report.py` for the plan, links, sections and notices, `report_results.py` for the
+run's results, Lineage and Decisions, `report_statements.py` for Claims and Proposals, and
+`report_figures.py` for figures and tables. Build from the steps' results and Artifacts
 and compute only what the Report shows (v1-13, v1-18). What a test can hold,
 `tests/toolbox/report_checks.py` holds on each Workflow's Report: every Citation opens a Data
 packet file; every claim, figure, Artifact table and Test ledger row says its n; no banned

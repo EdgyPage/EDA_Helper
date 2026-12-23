@@ -18,7 +18,7 @@ from .charts_findings import BEYOND_THE_LIMITS, control_chart, segment_gaps_char
 from .period_search import SHORTEST_WEEKS, PeriodSearch
 from .period_search import id_name_of_parts
 from .records import ArtifactData, StepInputs
-from .report_periods_shared import _artifact, _artifacts_starting, _claims_citing, _guides
+from .report_periods_shared import _artifact, _artifacts_starting, _claims_citing
 from .suite_control_charts import CHARTS, ChartPanel, ControlChart
 from .text import number_text
 from .wording import count_of
@@ -67,7 +67,7 @@ def _grid_html(inputs: StepInputs, links: report.ReportLinks, searches: list[Per
              "years it is tested only on the Confirmation part, which a periods run never "
              "opens, so a periods run on three or more years raises no Lead, and explore "
              "raises it instead. "
-             f"{_guides([LEADS_ENTRY, MISSES_ENTRY], links)}.</p>"]
+             f"{report.guide_links([LEADS_ENTRY, MISSES_ENTRY], links)}</p>"]
     for grid in grids:
         shown.append(_group_sizes_html(grid, links))
     for target in targets:
@@ -115,7 +115,8 @@ def _leads_html(inputs: StepInputs, links: report.ReportLinks, name: str, target
                                    drawn_for=drawn_from(links, misses.id))
         caption = f"{misses.caption} {chart.artifact.caption}"
         figure = add_figure(chart, links, sources=[misses], caption=caption)
-        shown.append(f"<p>{_guides([MISSES_ENTRY, UNIT_INTERVAL_ENTRY], links)}.</p>{figure}")
+        guides = report.guide_links([MISSES_ENTRY, UNIT_INTERVAL_ENTRY], links)
+        shown.append(f"<p>{guides}</p>{figure}")
     shown += [claim_html(claim, links) for claim in _claims_citing(inputs, [leads.id])]
     shown.append(artifact_table_html(leads))
     return "\n".join(shown)
@@ -197,7 +198,8 @@ def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch]) 
                             caption=artifact.caption)
         shown.append(f"<p>{report.predictor_link(predictor)}: "
                      f"{_beyond_html(artifact.data)} "
-                     f"{_guides([guides[name], RUN_RULES_ENTRY], links)}.</p>{figure}")
+                     f"{report.guide_links([guides[name], RUN_RULES_ENTRY], links)}</p>"
+                     f"{figure}")
     return "\n".join(shown)
 
 

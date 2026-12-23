@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report, survival
-from .report_figures import add_figure, drawn_from
+from .report_figures import add_figure, drawn_from, figure_drawn_from, table_or_collapsed_html
 from .report_overview import Finding
 from .report_statements import claim_html, claims_html
 from .artifacts import artifact_id_of
@@ -27,8 +27,7 @@ from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .records import ArtifactData, Claim, StepInputs, UndirectedEdge
 from .report_claims import Pointer, not_checked, one_sided_text
 from .report_topics import TOPICS
-from .report_explore_shared import (TESTED, YES_NO_TYPES, _figure_drawn_from, _guide_links,
-                                    _number_of, _stated_estimate_of, _table_html)
+from .report_explore_shared import TESTED, YES_NO_TYPES, _number_of, _stated_estimate_of
 from .run_plan import BLANKET_SOURCE, BLANKET_TABLE
 from .steps_explore import _event_words_of
 from .steps_explore_dataset import NUMBER_GRAPH_FIT
@@ -85,13 +84,13 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
              "difference where a Predictor is missing, shown last. Each Predictor below "
              "opens to its claim: its tests, the assumptions checked and its "
              f"{level_words(links.level, 'interval')}. "
-             f"{odds_interval}{_guide_links(entries, links)}</p>"]
+             f"{odds_interval}{report.guide_links(entries, links)}</p>"]
     effects = _effects_figure(inputs, links, rankings, profile)
     if effects:
         shown.append(effects)
     claims = [claim for claim in inputs.earlier[TESTED].claims if claim.target == target]
     for ranking in rankings:
-        shown.append(_table_html(_ranking_as_shown(ranking)))
+        shown.append(table_or_collapsed_html(_ranking_as_shown(ranking)))
         shown += _ranked_claims_html(inputs, profile, ranking, claims, links)
     named = [claim for claim in claims if _cites_named_test(claim, target)]
     if named:
@@ -296,7 +295,7 @@ def _associations_html(links: report.ReportLinks, target: str, dataset: str) -> 
         shown.append("<p>No association matrix was made for this Target.</p>")
     else:
         entries = ("pearson-r", "spearman-rho", "correlation-ratio", "cramers-v")
-        guide = _guide_links(entries, links)
+        guide = report.guide_links(entries, links)
         shown.append(f"<p>{page.escaped_text(matrix.caption)} {guide}</p>")
         shown.append(_associations_figure(links, target))
     graph = links.artifacts.get(artifact_id_of(NUMBER_GRAPH_FIT, dataset))
@@ -318,7 +317,7 @@ def _associations_figure(links: report.ReportLinks, target: str) -> str:
         return ""
     chart = association_heatmap_chart(matrix.data, artifact_id_of(ASSOCIATIONS_GRAPH, target),
                                       drawn_for=drawn_from(links, matrix.id))
-    return _figure_drawn_from(chart, matrix, links)
+    return figure_drawn_from(chart, matrix, links)
 
 
 def _overlap_pointer(links: report.ReportLinks, target: str) -> str:
@@ -351,7 +350,8 @@ def _blanket_html(links: report.ReportLinks, target: str) -> str:
     table = blanket.data.copy()
     table["Column"] = [
         page.HtmlCell(html=report.column_html(name, links)) for name in table["Column"]]
-    return f"<p>{guide}. {selected} {source}</p>{_table_html(replace(blanket, data=table))}"
+    return (f"<p>{guide}. {selected} {source}</p>"
+            f"{table_or_collapsed_html(replace(blanket, data=table))}")
 
 
 def _number_graph_html(fit: ArtifactData, links: report.ReportLinks) -> str:
@@ -437,14 +437,14 @@ def _time_to_event_html(links: report.ReportLinks, profile: dict[str, object]) -
                                             event=event)
     said = [censoring, *(page.escaped_text(warning) for warning in follow_up["warnings"]),
             "Each curve steps down at each day an event was seen; a censored Unit leaves it "
-            "without a step.", _guide_links(("kaplan-meier", "log-rank", "rmst"), links)]
+            "without a step.", report.guide_links(("kaplan-meier", "log-rank", "rmst"), links)]
     shown = [f"<p>{' '.join(said)}</p>"]
     for name in ["", *follow_up["by"]]:
         curves = links.artifacts[artifact_id_of(CURVES, target, name)]
         levels = links.artifacts[artifact_id_of(LEVELS, target, name)]
         if name:
             shown.append(f"<h4>By {page.escaped_text(name)}</h4>")
-        shown.append(_figure_drawn_from(
+        shown.append(figure_drawn_from(
             _kaplan_meier_chart_of(links, target, name, curves, levels, follow_up), curves,
             links))
         if name:
@@ -452,7 +452,7 @@ def _time_to_event_html(links: report.ReportLinks, profile: dict[str, object]) -
             sentences = [_horizon_sentence(day, rows, event) for day in follow_up["horizons"]]
             shown.append(f"<p>{' '.join(sentences)}</p>")
             shown.append(f"<p>{_medians_sentence(rows, event)}</p>")
-        shown.append(_table_html(levels))
+        shown.append(table_or_collapsed_html(levels))
     return "\n".join(shown)
 
 

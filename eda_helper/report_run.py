@@ -29,8 +29,8 @@ from .report_pages import Section
 from .report_topics import Contribution
 from .run_summary import (ARTIFACT_ID, CANT_ESTIMATE, STUDY_RUNS, WHOLE_PIECE,
                           estimate_has_range, estimate_text, is_from_shipped_rates,
-                          now_and_earlier)
-from .text import duration_text, number_text, percent_text
+                          now_and_earlier, time_text)
+from .text import number_text, percent_text
 from .wording import count_of
 
 KEY = "how_this_run_ran"
@@ -38,14 +38,6 @@ KEY = "how_this_run_ran"
 STEP_TIMES_GRAPH_ID = "graph:run-step-times"
 # The most lines inside the steps the page lists, the longest; the Run summary lists them all.
 MOST_LINES = 30
-SECONDS_IN_A_MINUTE = 60
-
-
-def time_text(seconds: float) -> str:
-    """`seconds` as the page writes a time: in seconds below a minute, else in minutes."""
-    if seconds >= SECONDS_IN_A_MINUTE:
-        return duration_text(seconds / SECONDS_IN_A_MINUTE, "minute")
-    return duration_text(seconds)
 
 
 def how_this_run_ran(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:

@@ -1,7 +1,7 @@
 """What the parts of explore's Report share: the step names they read, the type words, the
-view of a Target (the Target, or each class against the rest), and the helpers that write a
-table, a figure's caption, the guide's links and the Evidence links, and say how many times
-the Confirmation part was opened.
+view of a Target (the Target, or each class against the rest), and the helpers that fold a
+calculation's tables, say how many times the Confirmation part was opened, and read what a
+claim can state.
 """
 
 from __future__ import annotations
@@ -11,10 +11,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from . import clean_dataset, page, report
-from .report_figures import add_figure, artifact_table_html, drawn_from, source_sentence
+from .report_figures import artifact_table_html
 from .report_results import OPENINGS_ID
 from .artifacts import packet_path_of
-from .charts_distributions import Chart, level_counts_chart_of_counts
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, StepInputs
 from .report_claims import Pointer, is_stateable
@@ -41,8 +40,6 @@ TYPE_WORDS = {"numeric": "a number", "integer": "a whole number", "boolean": "a 
 # The model no view compares: the 90th-percentile quantile regression aims above the middle
 # on purpose (`steps_explore`).
 NOT_COMPARED_ROWS = ("quantile_p90",)
-# A table with more rows than this is shown collapsed, never cut.
-LONG_TABLE_ROWS = 30
 # The parts of the Split a graph's rows were scored on, as `charts_findings`' graphs name them.
 VALIDATION_PART, CONFIRMATION_PART = "Validation", "Confirmation"
 
@@ -61,18 +58,6 @@ class _View:
     def leading_measure(self) -> str:
         """The measure the view's leaderboard ranks by first."""
         return ranking_measures_of(self.yes_no)[0]
-
-
-def _evidence(artifact_ids: list[str], links: report.ReportLinks) -> str:
-    """A paragraph of the Citation chips of `artifact_ids`, each opening its Data packet
-    file."""
-    return f"<p>Evidence: {report.citation_chips(artifact_ids, links)}</p>"
-
-
-def _available_guide_links(entries: tuple[str, ...], links: report.ReportLinks) -> str:
-    """Link just the entries present in this version of the Statistics guide."""
-    available = tuple(entry for entry in entries if entry in links.guide_titles)
-    return _guide_links(available, links) if available else ""
 
 
 def _openings_count_of(links: report.ReportLinks, target: str) -> int | None:
@@ -120,45 +105,6 @@ def how_computed(tables: list[ArtifactData]) -> str:
     """The calculation's tables in order under a collapsed "How this was computed"."""
     body = "".join(artifact_table_html(table) for table in tables)
     return page.collapsed(HOW_COMPUTED, body)
-
-
-def _guide_links(entries: tuple[str, ...], links: report.ReportLinks) -> str:
-    """A sentence's closing links to the Statistics guide's `entries`, as a method."""
-    named = ", ".join(report.guide_link(entry, links) for entry in entries)
-    return f'<span class="method">The Statistics guide explains: {named}</span>.'
-
-
-def _table_html(artifact: ArtifactData) -> str:
-    """A table Artifact as the page shows it: whole, or collapsed where it is long (never
-    cut)."""
-    rows = len(artifact.data)
-    if rows > LONG_TABLE_ROWS:
-        return page.collapsed(f"{artifact.title}: {count_of(rows, 'table row')}, open to read",
-                              artifact_table_html(artifact))
-    return artifact_table_html(artifact)
-
-
-def _figure_drawn_from(chart: Chart, source: ArtifactData, links: report.ReportLinks) -> str:
-    """A graph the Report drew from the step's table Artifact `source`, as a figure
-    (`report_figures.add_figure`) whose caption says so, linking the graph's own files and then
-    that table's file in the Data packet."""
-    caption = f"{chart.artifact.caption} {source_sentence('Drawn', source.id)}"
-    return add_figure(chart, links, sources=[source], caption=caption)
-
-
-def _counts_figure(links: report.ReportLinks, counts: list[int], levels: list[str],
-                   column: str, graph: str, source: ArtifactData, *, counted: str,
-                   title: str = "", ordered: bool = False) -> str:
-    """The rows at each of `levels`, `counts` of them counted from the Artifact `source`,
-    drawn as bars under the id `graph`, `column` up their side and the graph titled `title`
-    (else "Rows by `column`"), as a figure whose caption is `counted`, saying what each bar
-    counts, and where the counts were read, linking the graph's own files and then
-    `source`'s file in the Data packet."""
-    chart = level_counts_chart_of_counts(
-        counts, levels, 0, column, graph, drawn_for=drawn_from(links, source.id),
-        ordered=ordered, title=title)
-    caption = f"{counted} {source_sentence('Counted', source.id)}"
-    return add_figure(chart, links, sources=[source], caption=caption)
 
 
 def _with_columns_as_code(text: str, columns: list[str]) -> str:

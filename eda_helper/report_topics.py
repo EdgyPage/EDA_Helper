@@ -221,8 +221,10 @@ def elsewhere_reason(workflows: Sequence[str]) -> str:
     """A Topic this Workflow never fills: the `workflows` that do, by name."""
     if not workflows:
         return "No Workflow covers it yet."
-    names = ", ".join(workflows[:-1]) + " or " if len(workflows) > 1 else ""
-    return f"Another Workflow covers it: the {names}{workflows[-1]} Workflow."
+    names = workflows[-1]
+    if len(workflows) > 1:
+        names = f"{', '.join(workflows[:-1])} or {names}"
+    return f"Another Workflow covers it: the {names} Workflow."
 
 
 def setting_reason(why: str, setting: str, change: str) -> str:

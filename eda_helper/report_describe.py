@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from . import page, report, report_shared_topics
+from .artifacts import artifact_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import CSS as FINDINGS_CSS
 from .records import StepInputs
@@ -16,7 +17,7 @@ from .report_describe_relationships import (
     adjusted_graph_html, clusters_html, leading_pairs, pair_findings, pairs_part,
     questions_html,
 )
-from .report_describe_shared import clean_dataset_of, columns_of, part_of, rows_dropped
+from .report_describe_shared import MISSING_IDS, ROW_GROUPS_ID, clean_dataset_of, part_of
 from .report_explore_drift import drift_html, unusual_rows_html
 from .report_figures import requested_graphs
 from .report_overview import Finding
@@ -27,6 +28,7 @@ from .report_shared_topics import Part, impact_graph, impact_html
 from .report_topics import setting_reason, unmade_reason
 from .run_file import population_text, whole_population
 from .run_summary import DRIFT_READ_ID
+from .steps_describe import VIF_ID
 
 # Stable section keys keep notes attached to their findings.
 DISTRIBUTIONS = ("distributions", "Each column's distribution")
@@ -42,7 +44,7 @@ QUESTIONS = ("candidate_targets", "Questions worth asking")
 
 def describe_report(inputs: StepInputs) -> report.ReportPlan:
     """Record possible exposure across all columns when Describe used held-out rows."""
-    links = report.links_of(inputs, columns_of(inputs))
+    links = report.links_of(inputs, _columns_of(inputs))
     whole = whole_population(inputs.run_file)
     context = (f"<p>Describe used the {page.escaped_text(population_text(whole))}. Findings "
                "are exploratory.")
@@ -76,8 +78,28 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
                  f"{drift_read_html(links)}{notices}"),
         inapplicable=unavailable,
         lineage=folder_lineage([inputs.study_folder / clean_dataset_of(links)]),
-        rows_dropped=rows_dropped(links), data_names=data_names(links),
+        rows_dropped=_rows_dropped(links), data_names=data_names(links),
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS])
+
+
+def _columns_of(inputs: StepInputs) -> list[str]:
+    """Every column describe read, in the Clean dataset's order, as `missingness` lists them:
+    each is given its Lineage on the page."""
+    counts = artifact_of(inputs.earlier["missingness"], MISSING_IDS[0]).data
+    return counts["column"].astype(str).tolist()
+
+
+def _rows_dropped(links: report.ReportLinks) -> list[tuple[str, int, int, str]]:
+    """The selected rows the overlap and the groups of rows leave out, and why."""
+    training = links.artifacts[MISSING_IDS[0]].n
+    dropped = [("collinearity", training, links.artifacts[VIF_ID].n,
+              "a row missing any of the columns measured isn't read when their overlap is "
+              "measured; nothing is filled in")]
+    if ROW_GROUPS_ID in links.artifacts:
+        dropped.append(("row_groups", training, links.artifacts[ROW_GROUPS_ID].n,
+                      "a row missing any measure is in no group of rows; nothing is filled "
+                      "in"))
+    return dropped
 
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[Finding]:

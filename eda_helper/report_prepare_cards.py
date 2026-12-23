@@ -125,8 +125,8 @@ def _open_proposal_links(proposals: list[Proposal], inputs: StepInputs) -> list[
     for proposal in proposals:
         decision = decision_of(proposal.id, inputs)
         if is_open(decision):
-            pending.append(f'<a href="#{report.proposal_anchor_of(proposal.id)}">'
-                           f'{page.escaped_text(proposal.id)}</a>')
+            pending.append(page.link_html(f"#{report.proposal_anchor_of(proposal.id)}",
+                                          proposal.id))
     return pending
 
 

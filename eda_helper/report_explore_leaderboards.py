@@ -10,7 +10,9 @@ import numpy as np
 import pandas as pd
 
 from . import page, report, search
-from .report_figures import add_figure, add_packet_figure, drawn_from
+from .report_figures import (
+    add_figure, drawn_from, figure_drawn_from, register_drawing, table_or_collapsed_html,
+)
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import search_path_chart
@@ -18,9 +20,7 @@ from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tabl
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
-from .report_explore_shared import (
-    CLASS_TYPES, YES_NO_TYPES, _View, _figure_drawn_from, _guide_links, _table_html,
-)
+from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
 from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
 from .text import number_text
@@ -44,7 +44,7 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     stages = links.artifacts[artifact_id_of(SEARCH_STAGES, target)]
     skipped = searched.data.get("skipped", [])
     shown = [f"<p>{_search_description(links, target, bool(skipped))} "
-             f"{_guide_links(('guided-search', 'successive-halving'), links)}</p>"]
+             f"{report.guide_links(('guided-search', 'successive-halving'), links)}</p>"]
     for stage, rows in stages.data.groupby("stage", sort=False):
         name = str(stage).replace("_", " ")
         caption = (f"Each {name} option's Validation score and interval for each stand-in "
@@ -54,10 +54,10 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
             caption = (f"Validation scores and intervals for the {name} options each "
                        "stand-in model could score. The option it chose for later stages "
                        "is marked (frozen).")
-        shown.append(_table_html(replace(
+        shown.append(table_or_collapsed_html(replace(
             stages, title=f"The {name} stage", data=_stage_as_shown(rows), caption=caption)))
     rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
-    shown.append(_table_html(replace(rungs, data=rungs.data.rename(columns={
+    shown.append(table_or_collapsed_html(replace(rungs, data=rungs.data.rename(columns={
         "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
     shown.append(_search_path_figure(links, target))
     shown.append("<p>Fits spent counts every Validation score the search asked for: each "
@@ -132,7 +132,7 @@ def _search_path_figure(links: report.ReportLinks, target: str) -> str:
         best_validation_scores=source.data["best_validation_score"].astype(float).tolist())
     chart = search_path_chart(path, artifact_id_of("graph:search-path", target),
                               drawn_for=drawn_from(links, source.id))
-    return _figure_drawn_from(chart, source, links)
+    return figure_drawn_from(chart, source, links)
 
 
 # A ranking measure's words, where a sentence doesn't write it as its column's name.
@@ -190,7 +190,7 @@ def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) ->
     if _predictions_diagnosed(profile, links):
         prefixes = tuple(prefix for prefix in prefixes if prefix != PREDICTIONS_PREFIX)
     for chart in _winner_charts(profile, links, prefixes):
-        add_packet_figure(chart, links)
+        register_drawing(chart, links.drawn)
 
 
 def _predictions_diagnosed(profile: dict[str, object], links: report.ReportLinks) -> bool:
@@ -274,7 +274,8 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
     top_shown = _with_setting_links(_board_as_shown(top, leading, searched), marks)
     bests_shown = _with_setting_links(_board_as_shown(family_bests, leading, searched), marks)
-    return (f'<div class="numbers"><p>{opening} {_guide_links(("leaderboard",), links)}</p>'
+    return (f'<div class="numbers"><p>{opening} '
+            f"{report.guide_links(('leaderboard',), links)}</p>"
             f'<div class="table-scroll">{page.data_table(top_shown)}</div>'
             f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
             f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')

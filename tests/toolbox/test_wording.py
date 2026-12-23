@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import ast
 import re
+from operator import attrgetter
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+import report_checks
 from eda_helper import wording
 from eda_helper.records import Sample
 from eda_helper.refusals import Refused
@@ -505,20 +507,16 @@ def test_any_other_count_takes_the_plural_with_thousands_separators(count: int,
 
 # --- The messages the Toolbox's modules write ---------------------------------------------
 
-# The modules whose user-facing strings (messages, evidence, refusals, warnings, step
-# descriptions) were reworded to pass the banned check.
-REWORDED_MODULES = [
-    "column_types", "graph", "graph_data", "units", "workflows", "report", "report_claims",
-    "report_explore_models", "report_explore_shared", "report_figures", "report_periods_weeks",
-    "report_results", "report_statements",
-]
+# The modules besides the Report's own whose user-facing strings (messages, evidence,
+# refusals, warnings, step descriptions) were reworded to pass the banned check.
+REWORDED_MODULES = ("column_types", "graph", "graph_data", "units", "workflows")
+TOOLBOX = Path(wording.__file__).parent
 
 
-def _message_strings(module: str) -> list[tuple[int, str]]:
+def _message_strings(path: Path) -> list[tuple[int, str]]:
     """Every string a module writes outside its docstrings, with its line; the slots of an
     f-string become "X", and one of under 25 characters (a key, a label) is left out."""
-    source = (Path(wording.__file__).parent / f"{module}.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     docstrings = {id(node.body[0].value) for node in ast.walk(tree)
                   if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))
                   and ast.get_docstring(node, clean=False) is not None}
@@ -533,12 +531,14 @@ def _message_strings(module: str) -> list[tuple[int, str]]:
     return [(line, text) for line, text in found if len(text) >= 25]
 
 
-@pytest.mark.parametrize("module", REWORDED_MODULES)
-def test_the_strings_a_module_writes_pass_the_banned_check(module: str) -> None:
+@pytest.mark.parametrize("path", [*(TOOLBOX / f"{module}.py" for module in REWORDED_MODULES),
+                                  *report_checks.report_modules()],
+                         ids=attrgetter("stem"))
+def test_the_strings_a_module_writes_pass_the_banned_check(path: Path) -> None:
     """Held as an effects run's text outside "If the drawn graph is right", the strictest
     reading, since graph.py, graph_data.py, units.py and workflows.py serve effects."""
-    for line, text in _message_strings(module):
-        assert _found(text, is_effects=True) == [], f"{module}.py:{line}: {text}"
+    for line, text in _message_strings(path):
+        assert _found(text, is_effects=True) == [], f"{path.name}:{line}: {text}"
 
 
 # --- The confidence level ---------------------------------------------------------------------

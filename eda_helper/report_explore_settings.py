@@ -181,6 +181,7 @@ def _name_linked_to_setting(model: str, marks: dict[str, str]) -> page.HtmlCell:
     matched = FITTED_MODEL_NAME.match(model)
     anchor = marks.get(matched["row"]) if matched is not None else None
     if anchor is not None:
-        name += (f' <a href="#{anchor}" title="A setting changed in the Run file, said at the '
-                 'top of this part">†</a>')
+        mark = page.link_html(f"#{anchor}", "†", title="A setting changed in the Run file, "
+                                                       "said at the top of this part")
+        name = f"{name} {mark}"
     return page.HtmlCell(html=name)

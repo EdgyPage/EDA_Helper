@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report
+from .report_figures import LONG_TABLE_ROWS, figure_drawn_from, table_or_collapsed_html
 from .report_overview import Finding
 from .report_results import OPENINGS_ID
 from .report_statements import claims_html
@@ -28,9 +29,8 @@ from .steps_explore_confirmation import SEARCH_GAIN
 from .text import number_text
 from .wording import level_words
 from .report_explore_shared import (
-    CONFIRMATION, CONFIRMATION_PART, LONG_TABLE_ROWS, _View, _artifacts_from,
-    _available_guide_links, _figure_drawn_from, _openings_count_of, _openings_sentence,
-    _packet_pointer, _row_estimate_of, _table_html, how_computed,
+    CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _openings_count_of,
+    _openings_sentence, _packet_pointer, _row_estimate_of, how_computed,
 )
 from .steps_explore_models import _interval_kind
 from .text import percent_text
@@ -107,7 +107,7 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
     scores = links.artifacts.get(artifact_id_of("table:confirmation-scores", target))
     if scores is not None:
         shown += [_errors_figure(scores, view, links) for view in views]
-        shown.append(_table_html(scores))
+        shown.append(table_or_collapsed_html(scores))
         chosen = _chosen_models_of(links, target, views)
         shown += _score_details_html(links, target, CONFIRMATION_PART, chosen, chosen)
     coverage = links.artifacts.get(artifact_id_of("table:confirmation-coverage", target))
@@ -127,14 +127,14 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
                                  artifact_id_of(CONFIRMATION_COST_DECISION, target))
     redrawn = links.artifacts.get(artifact_id_of(CONFIRMATION_COST_CONFUSION, target))
     if redrawn is not None:
-        shown.append(_table_html(redrawn))
+        shown.append(table_or_collapsed_html(redrawn))
     for view in views:
         again = links.artifacts.get(artifact_id_of("table:segments-confirmation", target,
                                                view.label))
         if again is not None:
             shown.append(f"<p>{page.escaped_text(again.caption)}</p>")
-            shown.append(_figure_drawn_from(_gaps_chart(again, view, CONFIRMATION_PART, links),
-                                            again, links))
+            shown.append(figure_drawn_from(_gaps_chart(again, view, CONFIRMATION_PART, links),
+                                           again, links))
             shown.append(_segment_comparisons_html([("Chosen model", again.id)],
                                                    claims_by_table, CONFIRMATION_PART, links))
     calibration = _artifacts_from(inputs, CONFIRMATION,
@@ -214,7 +214,7 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
              "Units, or the Unit resamples give no spread, a share has no confidence "
              "interval: its coverage says which, and its warning is left undecided. Evidence: "
              f"{report.citation_chips([coverage.id], links)} "
-             f"{_available_guide_links(entry, links)}</p>")
+             f"{report.available_guide_links(entry, links)}</p>")
     table = pd.DataFrame({
         "Model": data["model"], "Segment": data["segment"], "Rows": data["rows"],
         f"Prediction {kind} coverage": data["sentence"],

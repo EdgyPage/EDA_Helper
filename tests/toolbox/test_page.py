@@ -10,6 +10,7 @@ import inspect
 import json
 import re
 from html.parser import HTMLParser
+from operator import attrgetter
 from pathlib import Path
 
 import numpy as np
@@ -650,30 +651,30 @@ def test_a_seed_is_written_whole_with_no_commas() -> None:
 def test_link_html_escapes_its_href_and_label_as_escaped_text_does() -> None:
     assert page.link_html('a&b "c".html#x', "<Fit> & 'odds'") == (
         '<a href="a&amp;b &quot;c&quot;.html#x">&lt;Fit&gt; &amp; &#x27;odds&#x27;</a>')
+    assert page.link_html("#x", "†", title='"Fit"') == (
+        '<a href="#x" title="&quot;Fit&quot;">†</a>')
 
 
-@pytest.mark.parametrize("module", [
-    "report", "report_claims", "report_explore_models", "report_explore_shared",
-    "report_figures", "report_gallery", "report_overview", "report_pages",
-    "report_periods_weeks", "report_results", "report_share", "report_statements",
-])
-def test_report_modules_build_no_link_by_hand(module: str) -> None:
-    """A link to another file is `page.link_html`'s, so its href and label are escaped."""
-    source = (TOOLBOX / f"{module}.py").read_text(encoding="utf-8")
-    assert '<a href="{' not in source
+def test_a_packet_link_names_its_file_and_stays_in_the_page_s_folder() -> None:
+    assert page.packet_link("packet/graph/distance.svg") == (
+        '<a href="packet/graph/distance.svg">distance.svg</a>')
+    with pytest.raises(ValueError, match="page's folder"):
+        page.packet_link("/elsewhere/distance.svg")
 
 
-@pytest.mark.parametrize("module", ["report_describe.py", "report_describe_shared.py",
-                                    "report_describe_distributions.py",
-                                    "report_describe_relationships.py",
-                                    "report_describe_process.py", "report_effects.py",
-                                    "report_experiment.py", "report_explore_cards.py",
-                                    "page.py"])
-def test_each_link_is_built_by_link_html(module: str) -> None:
-    # A link to another file or place is written by page.link_html alone, never by hand.
-    tree = ast.parse((Path(page.__file__).parent / module).read_text(encoding="utf-8"))
-    builders = [node for node in ast.walk(tree)
-                if isinstance(node, ast.FunctionDef) and node.name == "link_html"]
+# The functions that write a link's `<a href` themselves: page.link_html, which every other
+# link goes through, and report.guide_link, whose titles guide.html holds already escaped.
+LINK_BUILDERS = {("page", "link_html"), ("report", "guide_link")}
+
+
+@pytest.mark.parametrize("path", [Path(page.__file__), *report_checks.report_modules()],
+                         ids=attrgetter("stem"))
+def test_each_link_is_built_by_link_html(path: Path) -> None:
+    """A link to another file or place is written by `page.link_html` alone, never by hand, so
+    its href and label are escaped."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    builders = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+                and (path.stem, node.name) in LINK_BUILDERS]
     inside = {id(node) for builder in builders for node in ast.walk(builder)}
     found = [node.lineno for node in ast.walk(tree)
              if isinstance(node, ast.Constant) and isinstance(node.value, str)

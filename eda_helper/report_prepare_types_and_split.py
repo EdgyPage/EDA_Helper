@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import page, report
-from .report_figures import artifact_table_html
+from .report_figures import artifact_table_html, table_or_collapsed_html
 from .report_results import decision_of
 from .report_statements import proposal_html
 from .column_types import sampled_columns_sentence
@@ -26,10 +26,6 @@ from .wording import count_of
 # The Statistics guide's entries on the Split, and on reading a number column's skew.
 SPLIT_ENTRIES = ("the-split", "standardized-mean-difference", "ks-statistic",
                  "stratum-weights")
-
-
-# A table of the Split with more rows than this is shown collapsed.
-LONG_TABLE_ROWS = 30
 
 
 def _types_form_html(links: report.ReportLinks) -> str:
@@ -159,7 +155,4 @@ def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
     if table_rows == 0:
         return (f"<p>{page.escaped_text(artifact.title)}: none. Evidence: "
                 f"{report.citation_chips([artifact_id], links)}</p>")
-    if table_rows > LONG_TABLE_ROWS:
-        return page.collapsed(f"{artifact.title}: {count_of(table_rows, 'table row')}, open "
-                              "to read", artifact_table_html(artifact))
-    return artifact_table_html(artifact)
+    return table_or_collapsed_html(artifact)

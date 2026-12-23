@@ -13,7 +13,7 @@ from .artifacts import artifact_id_of, packet_path_of
 from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
-from .report_explore_shared import MODELS, _artifacts_from, _guide_links
+from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
 from .steps_explore import WITH_INTERACTIONS
@@ -61,7 +61,7 @@ def cards_html(inputs: StepInputs, links: report.ReportLinks,
     parts += [f"<p>{page.link_html(f'#card:{card.id}', card.title)}</p>" for card in cards]
     shows_importances = any("importances" in card.data for card in cards)
     if shows_importances and IMPORTANCE_ENTRY in links.guide_titles:
-        parts.append(f"<p>{_guide_links((IMPORTANCE_ENTRY,), links)}</p>")
+        parts.append(f"<p>{report.guide_links((IMPORTANCE_ENTRY,), links)}</p>")
     return "\n".join(parts)
 
 
@@ -82,8 +82,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
-    packet_file = page.link_html(page.packet_href(data_file), data_file.rsplit("/", 1)[-1])
-    parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: {packet_file}</p>"]
+    parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: "
+             f"{page.packet_link(data_file)}</p>"]
     if data["chosen_by_only"]:
         parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
                      "the models fitted.</p>")
@@ -96,7 +96,7 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         predicts = _baseline_prediction(target_type)
         parts.append(f"<p>It predicts {predicts}, and is fitted in every run as the yardstick "
                      f"the other models are scored against. "
-                     f"{_guide_links(('baseline-model',), links)}</p>")
+                     f"{report.guide_links(('baseline-model',), links)}</p>")
     compact = data["predictor_set"] == WITH_INTERACTIONS
     parts.append(_card_predictors_html(data["predictors"], links, compact=compact))
     settings = [f"{SETTINGS[data['model']][each['setting']].shown_as(each['value'])} (default "
@@ -144,7 +144,7 @@ def _kernel_fit_html(data: dict[str, object], links: report.ReportLinks) -> str:
             f"The run's seed is {data['seed']}.</p>"
             f"<p>The fit used {columns}. {note} "
             f"The solver took {counts} iterations in the three calibration folds, in order. "
-            f"{_guide_links(('approximate-kernel-svm',), links)}</p>")
+            f"{report.guide_links(('approximate-kernel-svm',), links)}</p>")
 
 
 def _card_decision_html(decision: dict[str, object], links: report.ReportLinks) -> str:
@@ -156,12 +156,12 @@ def _card_decision_html(decision: dict[str, object], links: report.ReportLinks) 
         return ("<p>The decision from your stated costs uses this model: it decides each row "
                 "by the cost-weighted rule, as the class of least expected cost under this "
                 f"model's chances.{page.escaped_text(warning)} "
-                f"{_guide_links(('cost-weighted-rule',), links)}</p>")
+                f"{report.guide_links(('cost-weighted-rule',), links)}</p>")
     if decision["threshold"] is None:
         return ("<p>The decision from your stated costs uses this model and a threshold on "
                 "its chance of a yes, but no threshold could be chosen."
                 f"{page.escaped_text(warning)} "
-                f"{_guide_links(('threshold-from-costs',), links)}</p>")
+                f"{report.guide_links(('threshold-from-costs',), links)}</p>")
     threshold = number_text(float(decision["threshold"]))
     interval = ""
     if decision.get("threshold_low") is not None and decision.get("threshold_high") is not None:
@@ -171,7 +171,7 @@ def _card_decision_html(decision: dict[str, object], links: report.ReportLinks) 
     return ("<p>The decision from your stated costs uses this model: it decides a row a yes "
             f"where this model's chance of a yes is at or above a threshold of {threshold}"
             f"{interval}, chosen on the Validation part.{page.escaped_text(warning)} "
-            f"{_guide_links(('threshold-from-costs',), links)}</p>")
+            f"{report.guide_links(('threshold-from-costs',), links)}</p>")
 
 
 def _no_cox_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> str:
@@ -277,7 +277,7 @@ def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> st
     if "smearing" in data:
         sentences.append(f"The prediction is then multiplied by its smearing factor, "
                          f"{number_text(float(data['smearing']))}, so it estimates the mean. "
-                         f"{_guide_links(('smearing',), links)}")
+                         f"{report.guide_links(('smearing',), links)}")
     bracket = ("A term in brackets, such as [site = south], is 1 on that level's rows and 0 "
                "on the rest; each category's first level has no term, as the constant holds "
                "it")
@@ -346,7 +346,8 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
         "horizon": "horizon (days)", "share": "reference Unit's share without the event"})
     return (f"<p>Its formula, which gives each Unit's log hazard ratio: "
             f"<code>{page.escaped_text(str(data['formula']))}</code>. "
-            f"{page.escaped_text(' '.join(sentences))} {_guide_links(('cox',), links)}</p>"
+            f"{page.escaped_text(' '.join(sentences))} "
+            f"{report.guide_links(('cox',), links)}</p>"
             f'<div class="table-scroll">{page.data_table(shown)}</div>'
             f"<p>The reference Unit's share without the event at each horizon:</p>"
             f"{page.data_table(reference)}")

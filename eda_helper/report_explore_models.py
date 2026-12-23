@@ -15,7 +15,8 @@ import pandas as pd
 
 from . import intervals, page, report
 from .report_figures import (
-    add_figure, artifact_table_html, collapsed_table, drawn_from, source_sentence,
+    add_figure, artifact_table_html, collapsed_table, drawn_from, figure_drawn_from,
+    source_sentence, table_or_collapsed_html,
 )
 from .report_results import TRANSFORM_PROPOSAL_PREFIX, decision_of
 from .report_statements import proposal_html
@@ -37,8 +38,7 @@ from .report_explore_settings import (
 )
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION_PART, MODELS, NOT_COMPARED_ROWS, VALIDATION_PART, YES_NO_TYPES,
-    _View, _artifacts_from, _figure_drawn_from, _guide_links, _table_html,
-    _with_columns_as_code, how_computed,
+    _View, _artifacts_from, _with_columns_as_code, how_computed,
 )
 from .run_plan import BASELINE_ROW
 from .segments import BEST_MODELS_PREFIX
@@ -94,7 +94,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_not_compared_sentence(scores))
         linked = _with_setting_links(scores.data, marks)
-        shown.append(_table_html(replace(scores, data=linked)))
+        shown.append(table_or_collapsed_html(replace(scores, data=linked)))
         shown += _leaderboards_html(inputs, links, target, views, marks)
     _add_winner_graphs(profile, links)
     warnings = _winner_warnings_of(target, links, inputs.run_file.get("suite", {}))
@@ -109,7 +109,7 @@ def _design_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> 
     for model in ("", BAYESIAN_NETWORK_ROW):
         pooled = links.artifacts.get(_pooled_levels_id(target, model))
         if pooled is not None:
-            shown.append(_table_html(pooled))
+            shown.append(table_or_collapsed_html(pooled))
     shown += _fills_html(inputs, links, target)
     shown += _features_html(inputs, links, target)
     shown += _interactions_html(inputs, links, target)
@@ -125,7 +125,7 @@ def _evaluation_html(inputs: StepInputs, links: report.ReportLinks,
         board = links.artifacts[artifact_id_of("table:leaderboard", target)]
         winner = board.data.iloc[0]
         horizons = _horizons_sentence(calibration.data, winner["model"], links.level)
-        return f"<p>{page.escaped_text(horizons)}</p>{_table_html(calibration)}"
+        return f"<p>{page.escaped_text(horizons)}</p>{table_or_collapsed_html(calibration)}"
     shown = [_models_opening_html(profile, links)]
     scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
     if scores is not None:
@@ -164,13 +164,13 @@ def _time_to_event_models_html(inputs: StepInputs, links: report.ReportLinks,
         for prefix in ("table:model-scores", "table:leaderboard"))
     winner = board.data.iloc[0]
     shown = [f"<p>{page.escaped_text(TIME_TO_EVENT_OPENING)} "
-             f"{_guide_links(TIME_TO_EVENT_ENTRIES, links)}</p>",
-             _table_html(scores),
+             f"{report.guide_links(TIME_TO_EVENT_ENTRIES, links)}</p>",
+             table_or_collapsed_html(scores),
              f"<p>{page.escaped_text(_harrell_c_sentence(winner, level))}</p>",
-             _table_html(board)]
+             table_or_collapsed_html(board)]
     warned = links.artifacts.get(artifact_id_of("table:model-warnings", target))
     if warned is not None:
-        shown.append(_table_html(warned))
+        shown.append(table_or_collapsed_html(warned))
     return "\n".join(shown)
 
 
@@ -230,7 +230,7 @@ def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) 
             "Units, all of a model's "
             f"measures read from the same resamples. {measures} Skill is measured against the "
             "baseline model. Full and pruned models are both shown, never picked between by a "
-            f"p-value. {_guide_links(entries, links)}</p>")
+            f"p-value. {report.guide_links(entries, links)}</p>")
 
 
 def _chosen_models_of(links: report.ReportLinks, target: str, views: list[_View]) -> list[str]:
@@ -265,7 +265,7 @@ def _score_details_html(links: report.ReportLinks, target: str, part_name: str,
     percentiles = links.artifacts.get(artifact_id_of(ids.error_percentiles, target))
     if percentiles is None:
         return shown
-    shown.append(_table_html(percentiles))
+    shown.append(table_or_collapsed_html(percentiles))
     bins = links.artifacts[artifact_id_of(ids.error_bins, target)]
     shown += [_error_histogram(bins, target, model, links, part_name) for model in chosen]
     return shown
@@ -376,7 +376,7 @@ def _errors_figure(scores: ArtifactData, view: _View, links: report.ReportLinks)
     chart = model_errors_chart(tables, baselines[0], view.whose, graph_id, yes_no=view.yes_no,
                                drawn_for=drawn_from(links, scores.id),
                                part=part)
-    return _figure_drawn_from(chart, scores, links)
+    return figure_drawn_from(chart, scores, links)
 
 
 def _not_compared_sentence(scores: ArtifactData) -> str:
@@ -431,7 +431,7 @@ def _fills_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> l
     shown = []
     fills = links.artifacts.get(artifact_id_of("table:model-fills", target))
     if fills is not None:
-        shown.append(_table_html(fills))
+        shown.append(table_or_collapsed_html(fills))
     warning = links.artifacts.get(artifact_id_of(FILL_WARNING, target))
     if warning is not None:
         shown.append(f'<p class="warning">{page.escaped_text(warning.data["warning"])}</p>')
@@ -442,7 +442,7 @@ def _fills_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> l
             shown += [collapsed_table(links.artifacts[cited])
                       for cited in proposal.artifact_ids]
     if shown and FILL_ENTRY in links.guide_titles:
-        shown.append(f"<p>{_guide_links((FILL_ENTRY,), links)}</p>")
+        shown.append(f"<p>{report.guide_links((FILL_ENTRY,), links)}</p>")
     return shown
 
 

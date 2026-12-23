@@ -9,16 +9,14 @@ places.
 from __future__ import annotations
 
 from . import page, report
-from .report_figures import drawn_from
+from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
 from .report_results import decision_of
 from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .charts_place import hexbin_chart, target_by_distance_chart
 from .features import FEATURE_CATALOG
 from .records import StepInputs
-from .report_explore_shared import (
-    MODELS, _available_guide_links, _figure_drawn_from, _guide_links, _table_html,
-)
+from .report_explore_shared import MODELS
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_features import (
     FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, PLACE_HEXAGONS, PLACES, TARGET_BY_DISTANCE,
@@ -56,7 +54,7 @@ def _features_html(inputs: StepInputs, links: report.ReportLinks, target: str) -
     possible = [entry.guide_entry for entry in FEATURE_CATALOG if entry.name in used]
     guides = tuple(dict.fromkeys(entry for entry in possible if entry in links.guide_titles))
     if guides:
-        shown.append(f"<p>{_guide_links(guides, links)}</p>")
+        shown.append(f"<p>{report.guide_links(guides, links)}</p>")
     return shown
 
 
@@ -69,9 +67,9 @@ def _text_html(links: report.ReportLinks, target: str) -> str:
         if key.startswith(prefix):
             shown.append(f"<p>{page.escaped_text(artifact.caption)} "
                          f"{report.citation_chips([artifact.id], links)}</p>")
-            shown.append(_table_html(artifact))
+            shown.append(table_or_collapsed_html(artifact))
     if shown and TOP_TERMS_ENTRY in links.guide_titles:
-        shown.append(f"<p>{_guide_links((TOP_TERMS_ENTRY,), links)}</p>")
+        shown.append(f"<p>{report.guide_links((TOP_TERMS_ENTRY,), links)}</p>")
     return "\n".join(shown)
 
 
@@ -99,16 +97,16 @@ def _locations_html(links: report.ReportLinks, target: str) -> str:
                                  artifact_id_of("graph:place-hexagons", target, name, colour),
                                  target=by_target,
                                  drawn_for=drawn_from(links, hexagons.id))
-            shown.append(_figure_drawn_from(chart, hexagons, links))
+            shown.append(figure_drawn_from(chart, hexagons, links))
         by_distance = links.artifacts.get(artifact_id_of(TARGET_BY_DISTANCE, target, name))
         if by_distance is not None:
             chart = target_by_distance_chart(
                 by_distance.data, target, by_distance.id.replace("table:", "graph:", 1),
                 drawn_for=drawn_from(links, by_distance.id))
-            shown.append(_figure_drawn_from(chart, by_distance, links))
+            shown.append(figure_drawn_from(chart, by_distance, links))
         if place.data["warning"]:
             shown.append(f'<p class="warning">{page.escaped_text(place.data["warning"])}</p>')
-    guides = _available_guide_links(LOCATION_ENTRIES, links)
+    guides = report.available_guide_links(LOCATION_ENTRIES, links)
     if shown and guides:
         shown.append(f"<p>{guides}</p>")
     return "\n".join(shown)

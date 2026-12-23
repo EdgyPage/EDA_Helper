@@ -18,10 +18,9 @@ from .paths import PACKET_FOLDER
 from .records import ArtifactData, LineageEntry, StepInputs, UndirectedEdge
 from .report_describe_distributions import QUANTILES_ID
 from .report_describe_shared import clean_dataset_of, part_of
-from .report_explore_shared import (
-    _available_guide_links, _evidence, _figure_drawn_from, _guide_links, _table_html,
+from .report_figures import (
+    add_figure, drawn_from, figure_drawn_from, register_drawing, table_or_collapsed_html,
 )
-from .report_figures import add_figure, add_packet_figure, drawn_from
 from .report_overview import Finding
 from .report_results import folder_lineage
 from .report_shared_topics import Part
@@ -66,7 +65,7 @@ def _pairs_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              f"strongest first, each with its {level} interval. Each is exploratory: found by "
              "looking at every pair, it says two columns are associated, not that one sets "
              "the other.</p>",
-             _evidence([ASSOCIATIONS_ID], links),
+             report.evidence_html([ASSOCIATIONS_ID], links),
              claims_html(training_claims, links)]
     return "\n".join(shown)
 
@@ -167,7 +166,7 @@ def _pairs_figure(links: report.ReportLinks, leading: pd.DataFrame,
     caption = report_claims.caption_stating(chart.artifact.caption, headline)
     chart = dataclasses.replace(chart, artifact=dataclasses.replace(chart.artifact,
                                                                     caption=caption))
-    return _figure_drawn_from(chart, matrix, links)
+    return figure_drawn_from(chart, matrix, links)
 
 
 # --- Columns that overlap ---------------------------------------------------------------------
@@ -181,8 +180,8 @@ def clusters_html(links: report.ReportLinks) -> str:
              "the variance of its estimated effect, and the condition indices, the "
              "combinations that nearly cancel out. A model given all of a cluster's columns "
              f"finds their effects hard to tell apart. "
-             f"{_guide_links(COLLINEARITY_ENTRIES, links)}</p>",
-             _evidence([CLUSTERS_ID, VIF_ID, CONDITION_ID], links)]
+             f"{report.guide_links(COLLINEARITY_ENTRIES, links)}</p>",
+             report.evidence_html([CLUSTERS_ID, VIF_ID, CONDITION_ID], links)]
     clusters = _clusters_of(links)
     if not clusters:
         shown.append("<p>No columns overlap enough to make a cluster.</p>")
@@ -192,7 +191,7 @@ def clusters_html(links: report.ReportLinks) -> str:
         rule = page.escaped_text(links.artifacts[CLUSTERS_ID].caption)
         shown.append(f"<p>The clusters of columns that overlap. {rule}</p>"
                      f"<ul>{''.join(items)}</ul>")
-    shown += [_table_html(links.artifacts[artifact_id])
+    shown += [table_or_collapsed_html(links.artifacts[artifact_id])
               for artifact_id in (VIF_ID, CONDITION_ID)]
     return "\n".join(shown)
 
@@ -219,7 +218,7 @@ def _graph_link_html(chart: Chart) -> str:
     svg_file = packet_path_of(chart.artifact, PACKET_FOLDER)[0]
     return (f'<p class="graph-link"><b>{page.escaped_text(chart.artifact.id)}</b> '
             f"{page.escaped_text(chart.artifact.title)}. Open the graph: "
-            f"{page.link_html(page.packet_href(svg_file), svg_file.rsplit('/', 1)[-1])}"
+            f"{page.packet_link(svg_file)}"
             f'<span class="figure-source">{page.escaped_text(chart.source_line)}</span></p>')
 
 
@@ -229,11 +228,11 @@ def adjusted_graph_html(links: report.ReportLinks) -> str:
     edges = links.artifacts.get(GGM_ID)
     if status is None or edges is None:
         return "<p>No adjusted graph was recorded for this run.</p>"
-    guide = _available_guide_links(("gaussian-graphical-model",), links)
+    guide = report.available_guide_links(("gaussian-graphical-model",), links)
     reason = status.data.get("reason")
     if reason:
         return (f"<p>{page.escaped_text(reason)} {guide}</p>"
-                f"{_evidence([GGM_FIT_ID], links)}")
+                f"{report.evidence_html([GGM_FIT_ID], links)}")
     if status.data.get("penalty") is None:
         return "<p>No adjusted graph was recorded for this run.</p>"
     columns = status.data["columns"]
@@ -249,12 +248,12 @@ def adjusted_graph_html(links: report.ReportLinks) -> str:
     )
     caption = _adjusted_graph_caption(status, edges)
     intro = f"<p>Exploratory. {guide}</p>"
-    evidence = _evidence([GGM_ID], links)
+    evidence = report.evidence_html([GGM_ID], links)
     if (len(columns) > ADJUSTED_GRAPH_COLUMNS_SHOWN
             or len(chart.artifact.data) > ADJUSTED_GRAPH_EDGES_SHOWN):
         chart = dataclasses.replace(chart, artifact=dataclasses.replace(
             chart.artifact, caption=caption))
-        add_packet_figure(chart, links)
+        register_drawing(chart, links.drawn)
         return (f"{intro}<p>{page.escaped_text(caption)} The full graph is in the "
                 f"Data packet.</p>{_graph_link_html(chart)}{evidence}")
     return f"{intro}{add_figure(chart, links, caption=caption)}{evidence}"
@@ -306,7 +305,7 @@ def questions_html(links: report.ReportLinks) -> str:
         source = ASSOCIATIONS_ID if number <= len(pairs) else CLUSTERS_ID
         written = json.dumps(question, ensure_ascii=False, indent=1)
         shown.append(f"<h3>Question {number_text(number)}: {page.escaped_text(heading)}</h3>"
-                     f'{_evidence([source], links)}'
+                     f'{report.evidence_html([source], links)}'
                      f'<pre class="question">{page.escaped_text(written)}</pre>')
     return "\n".join(shown)
 

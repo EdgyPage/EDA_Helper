@@ -14,7 +14,9 @@ import math
 import pandas as pd
 
 from . import page, report, report_claims, report_shared_topics
-from .report_figures import drawn_from, requested_graphs
+from .report_figures import (
+    drawn_from, figure_drawn_from, requested_graphs, table_or_collapsed_html,
+)
 from .report_overview import Finding
 from .report_results import clean_folder_of, exposure_scopes, folder_lineage
 from .artifacts import artifact_id_of
@@ -24,8 +26,6 @@ from .charts_models import method_scores_chart
 from .charts_time import forecast_chart
 from .forecasting import LEVELS, Forecast
 from .records import ArtifactData, StepInputs
-from .report_explore_shared import (_available_guide_links, _evidence, _figure_drawn_from,
-                                    _table_html)
 from .report_pages import Section
 from .report_shared_topics import Part
 from .steps_forecast import (
@@ -164,7 +164,7 @@ def _read_html(links: report.ReportLinks) -> str:
             "cuts its own Split from the weeks, never from the Clean dataset's parts: the last "
             "weeks are held out as two separate blocks, the earlier to compare the methods on "
             "(Validation) and the last to score the kept one on (Confirmation).</p>"
-            f"{_table_html(links.artifacts[READ_ID])}")
+            f"{table_or_collapsed_html(links.artifacts[READ_ID])}")
 
 
 def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -174,7 +174,7 @@ def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Se
     for measure in _read_table(links)["measure"]:
         weeks = links.artifacts[artifact_id_of(WEEKS_PREFIX, measure)]
         parts.append(Part(key=weeks.id, heading=weeks.title,
-                          body=_table_html(_with_dated_weeks(weeks)),
+                          body=table_or_collapsed_html(_with_dated_weeks(weeks)),
                           graph=_weeks_figure(weeks, str(measure), links)))
     return report_shared_topics.temporal_structure(parts)
 
@@ -214,7 +214,7 @@ def _series_part(score: dict[str, object], body: str, links: report.ReportLinks)
                        for warning in score["warnings"])
     scores = artifact_id_of(SCORES_PREFIX, str(score["measure"]), str(score["series"]))
     return Part(key=_series_key(score), heading=_series_label(score),
-                body=f"{warnings}{body}{_evidence([scores], links)}")
+                body=f"{warnings}{body}{report.evidence_html([scores], links)}")
 
 
 def _series_section(score: dict[str, object], body: str, links: report.ReportLinks) -> Section:
@@ -224,12 +224,12 @@ def _series_section(score: dict[str, object], body: str, links: report.ReportLin
 def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Compare the candidates on the same Validation weeks, each series' weeks drawn by the
     part of the Split they fell in."""
-    guide = _available_guide_links(GUIDE_ENTRIES, links)
+    guide = report.available_guide_links(GUIDE_ENTRIES, links)
     parts = []
     for score in scores_of(inputs):
         key = artifact_id_of(METHODS_PREFIX, str(score["measure"]), str(score["series"]))
         choice = page.escaped_text(str(score["choice_line"]))
-        body = f"<p>{choice}</p>{_table_html(links.artifacts[key])}<p>{guide}</p>"
+        body = f"<p>{choice}</p>{table_or_collapsed_html(links.artifacts[key])}<p>{guide}</p>"
         parts.append(dataclasses.replace(_series_part(score, body, links),
                                          graph=_parts_figure(score, links)))
     return report_shared_topics.model_selection(parts)
@@ -280,7 +280,7 @@ def _with_caption(chart: Chart, source: ArtifactData, caption: str,
     its own."""
     chart = dataclasses.replace(chart, artifact=dataclasses.replace(chart.artifact,
                                                                     caption=caption))
-    return _figure_drawn_from(chart, source, links)
+    return figure_drawn_from(chart, source, links)
 
 
 def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -292,7 +292,7 @@ def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
         body = (f"<p>{ahead} Empirical intervals use the selected method's errors on "
                 "Validation weeks. Where available, the model's own intervals assume "
                 "that its errors follow a normal distribution.</p>"
-                f"{_table_html(_with_dated_weeks(_forward_of(score, links)))}")
+                f"{table_or_collapsed_html(_with_dated_weeks(_forward_of(score, links)))}")
         headline = _ahead_finding(score, links)
         sections.append(dataclasses.replace(
             _series_section(score, body, links), headline=headline,
@@ -322,7 +322,7 @@ def _forecast_figure(score: dict[str, object], links: report.ReportLinks,
                            drawn_for=drawn_from(links, forward.id),
                            taken_by=_taken_by(links, measure))
     if headline is None:
-        return _figure_drawn_from(chart, forward, links)
+        return figure_drawn_from(chart, forward, links)
     stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
                                          level=headline.level)
     caption = f"{chart.artifact.caption} The first week ahead is expected at {stated}."
@@ -358,7 +358,7 @@ def _number_of(saved: object) -> float:
 
 def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Show the independent check for the selected method alone."""
-    guide = _available_guide_links(("mase",), links)
+    guide = report.available_guide_links(("mase",), links)
     parts = []
     for score in scores_of(inputs):
         line = page.escaped_text(str(score["confirmation_line"]))
@@ -380,7 +380,7 @@ def _methods_figure(score: dict[str, object], links: report.ReportLinks) -> str:
     chart = method_scores_chart(methods.data, str(score["kept"]), measure,
                                 artifact_id_of("graph:forecast-method-scores", measure, series),
                                 drawn_for=drawn_from(links, methods.id))
-    return _figure_drawn_from(chart, methods, links)
+    return figure_drawn_from(chart, methods, links)
 
 
 def _series_label(one: dict[str, object]) -> str:

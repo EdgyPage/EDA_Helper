@@ -48,7 +48,7 @@ from scipy import special
 
 import build_guide
 import report_checks
-from eda_helper import (artifacts, bayesian_network, intervals, model_cards, report,
+from eda_helper import (artifacts, bayesian_network, intervals, model_cards,
                         report_explore_cards, suite_models, understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.text import number_text
@@ -264,10 +264,8 @@ def test_the_kernel_card_saves_and_shows_the_columns_used_and_each_fold_s_iterat
     card = model_cards.model_card_of(fit, rows)
     written = artifacts.write_artifact(card, tmp_path)
     saved = json.loads(written.read_text(encoding="utf-8"))
-    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
-                               run="run-explore-orders-1", datasets=["clean-orders-1"],
-                               units={}, made_by={}, level=rows.level)
-    body = report_explore_cards.card_html(replace(card, data=saved), links, "boolean")
+    body = report_explore_cards.card_html(replace(card, data=saved),
+                                          report_checks.links(rows.level), "boolean")
     words = report_checks.text_of(report_checks.tree_of(body))
 
     settings = {entry["setting"]: entry["value"] for entry in saved["settings"]}
@@ -313,10 +311,8 @@ def test_the_kernel_card_distinguishes_real_training_rows_from_the_sample_after_
     assert saved["sample"]["population"] == 1_200
     assert saved["kernel_rows"] == used
     assert saved["kernel_columns"] == columns
-    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
-                               run="run-explore-orders-1", datasets=["clean-orders-1"],
-                               units={}, made_by={}, level=rows.level)
-    body = report_explore_cards.card_html(replace(card, data=saved), links, "boolean")
+    body = report_explore_cards.card_html(replace(card, data=saved),
+                                          report_checks.links(rows.level), "boolean")
     words = report_checks.text_of(report_checks.tree_of(body))
     assert "1,200 complete Training rows" in words
     assert "class balancing" in words
@@ -330,10 +326,7 @@ def test_the_kernel_card_names_a_single_column_in_the_request_and_fit() -> None:
     model = "approximate_kernel_svm"
     rows = rows_with_settings("boolean", {model: {"components": 1}})
     card = model_cards.model_card_of(quiet_fit(model, rows), rows)
-    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
-                               run="run-explore-orders-1", datasets=["clean-orders-1"],
-                               units={}, made_by={}, level=rows.level)
-    body = report_explore_cards.card_html(card, links, "boolean")
+    body = report_explore_cards.card_html(card, report_checks.links(rows.level), "boolean")
     assert "1 kernel columns" not in body
     assert "The fit used 1 kernel column." in body
 

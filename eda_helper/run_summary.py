@@ -578,10 +578,10 @@ def _measured_sentence(lines: list[RunSummaryRow], estimate: pd.DataFrame | None
     sittings took besides, and the scope of the Run plan's estimate."""
     now = latest_piece_lines(lines, key=lambda line: (line.step, line.piece, line.sitting))
     now_seconds = sum(line.seconds for line in now)
-    took = f"The steps took {_time_text(now_seconds)} in all."
+    took = f"The steps took {time_text(now_seconds)} in all."
     earlier = sum(line.seconds for line in lines if not is_inner(line.piece)) - now_seconds
     if earlier > 0:
-        took = (f"{took} Earlier sittings also spent {_time_text(earlier)}, not in that "
+        took = (f"{took} Earlier sittings also spent {time_text(earlier)}, not in that "
                 "total, on pieces a later sitting ran again.")
     if estimate is None:
         return took
@@ -612,7 +612,7 @@ def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFr
         return f"The Run plan estimated {estimated}."
     counted_seconds = sum(row.seconds for row in rows if row.step in set(counted["step"]))
     return (f"The Run plan estimated {estimated} for the steps it could count, which "
-            f"took {_time_text(counted_seconds)}.")
+            f"took {time_text(counted_seconds)}.")
 
 
 def estimate_text(estimate: pd.DataFrame) -> str | None:
@@ -642,7 +642,7 @@ def estimate_text(estimate: pd.DataFrame) -> str | None:
     if high < SECONDS_IN_A_MINUTE:
         return "under a minute"
     unit = _unit_of(middle)
-    return (f"about {_time_text(middle, unit)} ({duration_text(low / unit, None)} to "
+    return (f"about {time_text(middle, unit)} ({duration_text(low / unit, None)} to "
             f"{duration_text(high / unit, None)})")
 
 
@@ -665,8 +665,8 @@ def _shipped_estimate_text(counted: pd.DataFrame) -> str | None:
     unit = _unit_of(middle)
     # Its range names its unit, "(1 to 6 hours)", as a wide spread reads plainer so; the
     # Study's runs' range keeps the form its earlier Proposals had, "(15 to 40)".
-    return (f"about {_time_text(middle, unit)} on {REFERENCE_MACHINE} "
-            f"({duration_text(low / unit, None)} to {_time_text(high, unit)}){scope}")
+    return (f"about {time_text(middle, unit)} on {REFERENCE_MACHINE} "
+            f"({duration_text(low / unit, None)} to {time_text(high, unit)}){scope}")
 
 
 def estimate_has_range(estimated: str) -> bool:
@@ -681,7 +681,7 @@ def is_from_shipped_rates(estimate: pd.DataFrame) -> bool:
     return RATES_FROM in estimate and bool((estimate[RATES_FROM] == REFERENCE_MACHINE).any())
 
 
-def _time_text(seconds: float, unit: int | None = None) -> str:
+def time_text(seconds: float, unit: int | None = None) -> str:
     """`seconds` in hours, in minutes below an hour, or in seconds below a minute, unless
     `unit` (a key of `TIME_UNITS`) says which: "3 hours", "21 minutes", "40 seconds"."""
     unit = unit or _unit_of(seconds)
@@ -890,13 +890,13 @@ def component_estimate(measured: list[tuple[EarlierRun, dict[str, object]]],
         text = "unmeasured" if value is None else _multiple(value, comparison.ranges[label])
         if value is not None:
             start, stop = baseline[label]
-            text = f"{text} of {_time_text(stop - start)}"
+            text = f"{text} of {time_text(stop - start)}"
         parts.append(f"{label} {text}")
     if comparison.total_ratio is not None:
         seconds = _elapsed(baseline)
         ratio = _multiple(comparison.total_ratio, comparison.total_range)
-        estimate = _time_text(seconds * comparison.total_ratio)
-        parts.append(f"whole Workflow {ratio} of {_time_text(seconds)}, about {estimate}")
+        estimate = time_text(seconds * comparison.total_ratio)
+        parts.append(f"whole Workflow {ratio} of {time_text(seconds)}, about {estimate}")
     else:
         parts.append(f"no Workflow total. {comparison.reason.rstrip('.')}")
     return (f"Expected time for {workload} relative to {name} at matching settings, "
