@@ -186,7 +186,8 @@ def stability(rows: ModelRows) -> Screen:
     is at most sqrt((2 x `CHOSEN_SHARE` - 1) x `MOST_FALSE_KEEPS` x m), so 4 of 32. Under the
     method's assumptions that bounds the noise Predictors kept to `MOST_FALSE_KEEPS` on
     average. A Target of three or more classes is read one class against the rest, and a half
-    chooses a Predictor when any class's fit does. More than `STABILITY_ROWS` Training rows are read as a stated sample."""
+    chooses a Predictor when any class's fit does. More than `STABILITY_ROWS` Training
+    rows are read as a stated sample."""
     training = _training_rows_of(rows)
     positions = training[stated_sample(len(training), STABILITY_ROWS, rows.seed).rows]
     names = _judged_predictors_of(rows)
