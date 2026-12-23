@@ -25,6 +25,9 @@ Segment:
   `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
   difference and its interval, which says whether it is consistent with the earlier
   estimate: where that interval holds 0.
+- **An exposure made from a Node's events** (`graph.event_columns_of`) moves by one visit or
+  one hour, a count most Units share included, and its claim says so in plain words: "each
+  further visit to Inspection", "having been to Rework", "each further hour at Picking".
 - **A category exposure** has no contrast: its levels are each compared with the best level
   in the direction the Objective names as better (`better_of`), or with the level with the
   most rows where it names none, by `best_level.comparison_with_best` (Hsu's MCB), on the
@@ -70,11 +73,18 @@ from .cache import exact_quantiles
 from .text import TINY_NUMBER, number_text, p_value_text, percent_text
 from .effect_sizes import percentile_contrast
 from .graph import (
+    COUNT,
+    DURATION,
+    HAPPENED,
     AdjustmentSet,
     CausalGraph,
+    EventColumn,
     Node,
     adjustment_set,
     check_causal_graph,
+    column_text,
+    event_column_named,
+    event_step_text,
     node_named,
 )
 from .intervals import (benjamini_hochberg_adjusted, interval_ends_of, level_text,
@@ -91,6 +101,14 @@ CONTRAST_PERCENTILES = [0.25, 0.75]
 PERCENTILES_TEXT = "its 25th to 75th percentile"
 # How a claim names a contrast `earlier_contrasts` gave, read on the earlier estimate's rows.
 EARLIER_CONTRAST_TEXT = "in the earlier estimate"
+# What an exposure made from a Node's events moves by, for a caption that says how the others
+# move.
+EVENT_CONTRASTS_TEXT = ("Where an exposure is made from a Node's events, a count moves by one "
+                        "more visit, a duration by one more hour, and whether it happened from "
+                        "no to yes.")
+# The least share of Units that had been to a Node, and that hadn't, below which the Report
+# warns that nearly every Unit is alike.
+LEAST_SHARE_ON_EACH_SIDE = 0.05
 # Below this many days, standard errors clustered by day run too small (Cameron and Miller
 # 2015).
 FEWEST_DAYS = 30
@@ -119,8 +137,8 @@ class NodeEffect:
     - `graph` (its version), `node`, `exposure`, `target`, and `segment` (EVERY_UNIT or the
       Segment's name);
     - `model`: OLS or LOGIT, "" where not estimated;
-    - `contrast` in words ("from 8 to 14, its 25th to 75th percentile", or "yes rather than
-      no") and `contrast_values`, its low and high ends;
+    - `contrast` in words ("from 8 to 14, its 25th to 75th percentile", "yes rather than
+      no", or "each further visit to Inspection") and `contrast_values`, its low and high ends;
     - `estimate` and its `interval`, at the run's confidence level: the Target's change across
       the contrast, in its own units, or in `units` (YES_NO_UNITS) for a yes/no Target; NaN
       where not estimated; `units` holds the units the Run file names for a numeric Target, or
@@ -142,6 +160,8 @@ class NodeEffect:
       `sentences`, the ones a Report shows after it; both empty where not estimated;
     - `reaches_target`: False where the graph draws no path from the exposure's Node to the
       Target, so the estimate is a check of the graph (it should stay near 0), not an effect;
+    - `is_from_events`: whether the exposure is made from its Node's events, so that `contrast`
+      names it in plain words;
     - `why_not_estimated`: "" or the plain sentences saying why;
     - `comparison`: for a category exposure, each level against the best level
       (`best_level.comparison_with_best`, on the Target with what the adjustment set explains
@@ -179,6 +199,7 @@ class NodeEffect:
     claim: str = ""
     sentences: list[str] = field(default_factory=list)
     reaches_target: bool = True
+    is_from_events: bool = False
     why_not_estimated: str = ""
     comparison: BestLevelComparison | None = None
 
@@ -226,9 +247,13 @@ class _Estimate:
 class _Wording:
     """What sets one exposure's claim apart: whether its own Node has no Unit key (so the
     claim speaks of the days Units pass on), whether its contrast is an earlier estimate's,
-    and whether the graph draws a path from its Node to the Target (where it doesn't, the
-    estimate is a check of the graph)."""
+    whether the graph draws a path from its Node to the Target (where it doesn't, the
+    estimate is a check of the graph), `drawn`, the graph itself, which says how its columns
+    are named, and `event_column`, what the exposure holds where it is made from a Node's
+    events."""
 
+    drawn: CausalGraph
+    event_column: EventColumn | None
     is_keyless_exposure: bool
     is_earlier_contrast: bool
     reaches_target: bool
@@ -333,7 +358,8 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
         return [_not_estimated(graph, node, exposure, target, name,
                                adjustment.why_not_estimable) for name, _ in parts]
     day_column = _day_column_of(graph, adjustment, day_columns)
-    claim_wording = _Wording(is_keyless_exposure=_is_keyless(node),
+    claim_wording = _Wording(drawn=graph, event_column=event_column_named(graph, exposure),
+                             is_keyless_exposure=_is_keyless(node),
                              is_earlier_contrast=earlier_contrast is not None,
                              reaches_target=adjustment.reaches_target)
     effects = []
@@ -451,7 +477,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
     with the best in the direction `better` instead (`_level_comparison_of`)."""
     exposure = adjustment.exposure_column
     model = _model_of(table, target, exposure, adjustment.columns, day_column, contrast,
-                      level)
+                      level, claim_wording.drawn)
     if exposure in model.levels:
         return _level_comparison_of(model, adjustment, rows=len(table), graph=graph,
                                     target=target, is_yes_no_target=is_yes_no_target,
@@ -463,7 +489,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
     if adjustment.minimal_columns != adjustment.columns:
         minimal_model = _model_of(table[model.complete], target, exposure,
                                   adjustment.minimal_columns, day_column, model.contrast,
-                                  level)
+                                  level, claim_wording.drawn)
         minimal = _estimate_of(minimal_model, is_yes_no_target)
     model_name, sensitivity_measure = OLS, ROBUSTNESS_VALUE
     if is_yes_no_target:
@@ -471,7 +497,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
     effect = NodeEffect(
         graph=graph, node=adjustment.exposure_node, exposure=exposure, target=target,
         segment=segment, model=model_name,
-        contrast=_contrast_text(model, claim_wording.is_earlier_contrast),
+        contrast=_contrast_text(model, claim_wording),
         contrast_values=model.contrast, estimate=found.estimate, interval=found.interval,
         units=units, risk_ratio=found.risk_ratio, risk_ratio_interval=found.risk_ratio_interval,
         p_value=found.p_value, standard_error_kind=found.standard_error_kind, days=found.days,
@@ -481,19 +507,22 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         minimal_estimate=minimal.estimate, minimal_interval=minimal.interval,
         sensitivity_measure=sensitivity_measure, sensitivity=found.sensitivity,
         interval_sensitivity=found.interval_sensitivity,
-        reaches_target=claim_wording.reaches_target)
+        reaches_target=claim_wording.reaches_target, 
+        is_from_events=claim_wording.event_column is not None)
     return replace(effect, claim=_claim_of(effect, model, claim_wording),
-                   sentences=(_sensitivity_sentences(effect, level)
-                              + _warning_sentences(effect, level)
+                   sentences=(_sensitivity_sentences(effect, level, graph=claim_wording.drawn)
+                              + _warning_sentences(effect, level, graph=claim_wording.drawn)
+                              + _event_sentences(effect, model, claim_wording.event_column)
                               + _dropped_out_sentences(target, dropped_out_share)
                               + adjustment.notes))
 
 
 def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[str],
               day_column: str | None, contrast: tuple[float, float] | None,
-              level: float) -> _Model:
+              level: float, graph: CausalGraph) -> _Model:
     """The model's columns on its complete rows, and the exposure's contrast: `contrast`, or,
-    where None, the one found among those rows; its intervals at confidence `level`."""
+    where None, the one found among those rows; its intervals at confidence `level`.
+    `graph` says which columns are made from a Node's events."""
     target_values = _target_values_of(table, target)
     exposure_values, exposure_levels = _column_of(table, exposure)
     predictors = {exposure: exposure_values}
@@ -514,9 +543,16 @@ def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[
         complete &= days >= 0
         days = days[complete]
     exposure_values = predictors[exposure][complete]
-    is_yes_no_exposure = exposure not in levels and is_yes_no(exposure_values)
+    for column, values in predictors.items():
+        _refuse_events_all_alike(graph, column, values[complete])
+    event_column = event_column_named(graph, exposure)
+    is_event_amount = event_column is not None and event_column.holds in (COUNT, DURATION)
+    is_yes_no_exposure = (exposure not in levels and not is_event_amount
+                          and is_yes_no(exposure_values))
     if exposure in levels:
         contrast = (math.nan, math.nan)
+    elif contrast is None and is_event_amount:
+        contrast = _one_step_contrast_of(exposure_values, event_column)
     elif contrast is None:
         contrast = _contrast_of(exposure, exposure_values, is_yes_no_exposure)
     return _Model(target=target_values[complete],
@@ -581,8 +617,44 @@ def _contrast_of(exposure: str, values: np.ndarray,
     return (low, high)
 
 
-def _contrast_text(model: _Model, is_earlier_contrast: bool) -> str:
+def _refuse_events_all_alike(graph: CausalGraph, column: str, values: np.ndarray) -> None:
+    """Refuse a `column` made from a Node's events whose `values` are the same for every Unit,
+    whether it is the exposure or held fixed, in the words a claim gives it."""
+    event_column = event_column_named(graph, column)
+    if event_column is None or (values.size > 0 and values.min() < values.max()):
+        return
+    refuse(f"Every Unit here has the same value for {column_text(graph, column)}, or no Unit "
+           "has one, so there is nothing to compare. In the next version of the graph, name "
+           f"another of {event_column.node}'s columns in its place.")
+
+
+def _one_step_contrast_of(values: np.ndarray,
+                          event_column: EventColumn) -> tuple[float, float]:
+    """The contrast of a count or a duration: one more visit or hour, from the median, or
+    from one below the most where a step from the median would pass the most, and never from
+    below 0."""
+    low = max(0.0, min(float(np.median(values)), float(values.max()) - 1.0))
+    if event_column.holds == COUNT:
+        low = math.floor(low)
+    return (float(low), low + 1.0)
+
+
+def _event_step_of(model: _Model, event_column: EventColumn) -> str:
+    """How an exposure made from a Node's events moves: "each further visit to Inspection",
+    with where it moves from and to for a yes/no Target, whose share of yes changes by a
+    different amount from another start."""
+    step = event_step_text(event_column)
+    if event_column.holds == HAPPENED or not is_yes_no(model.target):
+        return step
+    low, high = model.contrast
+    return f"{step} (from {number_text(low)} to {number_text(high)})"
+
+
+def _contrast_text(model: _Model, claim_wording: _Wording) -> str:
     """The contrast in words, for the effects table."""
+    if claim_wording.event_column is not None:
+        return _event_step_of(model, claim_wording.event_column)
+    is_earlier_contrast = claim_wording.is_earlier_contrast
     if model.is_yes_no_exposure:
         return "yes rather than no"
     low, high = model.contrast
@@ -725,7 +797,7 @@ def _level_claims_of(effect: NodeEffect, clauses: list[str], target: str,
     fixed and the first level (the estimate's) against the reference, and one such sentence
     for each other level. Where the graph draws no path from the Node to the Target, the
     claim says the Target would stay as it is, and the levels follow as a check of the graph."""
-    held_fixed = joined_as_list(effect.adjustment) if effect.adjustment else "nothing"
+    held_fixed = _held_fixed_text(effect.adjustment, claim_wording.drawn)
     segment = ""
     if effect.segment != EVERY_UNIT:
         segment = f"among Units in the Segment {effect.segment}, "
@@ -928,18 +1000,19 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
     moves, what is held fixed, and the Target's change with its interval and n. Where the graph
     draws no path from the exposure's Node to the Target, it says the Target would stay as it
     is, and gives the change as a check of the graph."""
-    held_fixed = "nothing"
-    if effect.adjustment:
-        held_fixed = joined_as_list(effect.adjustment)
+    held_fixed = _held_fixed_text(effect.adjustment, claim_wording.drawn)
     segment = ""
     if effect.segment != EVERY_UNIT:
         segment = f"among Units in the Segment {effect.segment}, "
     target = _target_text(effect)
     change = estimate_text(effect.estimate, effect.interval, n=effect.n, level=model.level,
                            units=effect.units, days=effect.days)
-    moved = _moved_text(model, claim_wording.is_earlier_contrast)
+    moved = (f"moving {effect.exposure} "
+             f"{_moved_text(model, claim_wording.is_earlier_contrast)}")
+    if claim_wording.event_column is not None:
+        moved = _event_step_of(model, claim_wording.event_column)
     if not claim_wording.reaches_target:
-        claim = (f"{segment}moving {effect.exposure} {moved} leaves {target} as it is, since "
+        claim = (f"{segment}{moved} leaves {target} as it is, since "
                  f'{effect.graph} draws no path from "{effect.node}" to the Target; as a check '
                  f"of that graph, with {held_fixed} held fixed, {target} changes by {change}, "
                  "where it should stay near 0")
@@ -948,9 +1021,16 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
                  f"{_keyless_moved_text(model, claim_wording.is_earlier_contrast)}, with "
                  f"{held_fixed} held fixed, {target} changes by {change}")
     else:
-        claim = (f"{segment}moving {effect.exposure} {moved}, with {held_fixed} held fixed, "
+        claim = (f"{segment}{moved}, with {held_fixed} held fixed, "
                  f"changes {target} by {change}")
     return graph_conditional_sentence(claim)
+
+
+def _held_fixed_text(columns: list[str], graph: CausalGraph) -> str:
+    """The columns held fixed as `graph` has a sentence name them, or "nothing"."""
+    if not columns:
+        return "nothing"
+    return joined_as_list([column_text(graph, column) for column in columns])
 
 
 def _moved_text(model: _Model, is_earlier_contrast: bool) -> str:
@@ -1057,18 +1137,20 @@ def _decimals_for(interval: tuple[float, float]) -> int:
     return decimals
 
 
-def _sensitivity_sentences(effect: NodeEffect, level: float) -> list[str]:
+def _sensitivity_sentences(effect: NodeEffect, level: float, *,
+                           graph: CausalGraph) -> list[str]:
     """What it would take of something not measured to explain the estimate away, its
-    intervals at confidence `level`."""
+    intervals at confidence `level`, each column named as `graph` has a sentence name it."""
     beyond = ""
     if effect.adjustment:
-        beyond = f", beyond {joined_as_list(effect.adjustment)},"
+        beyond = f", beyond {_held_fixed_text(effect.adjustment, graph)},"
+    exposure = column_text(graph, effect.exposure)
     if effect.sensitivity_measure == E_VALUE:
-        return _e_value_sentences(effect, beyond, level)
+        return _e_value_sentences(effect, exposure, beyond, level)
     sentences = [
         f"To bring this estimate to zero, something not measured{beyond} would have to explain "
         f"at least {percent_text(effect.sensitivity)} of what the model "
-        f"leaves unexplained in {effect.exposure}, and as much in {effect.target} (its "
+        f"leaves unexplained in {exposure}, and as much in {effect.target} (its "
         "robustness value)."]
     if effect.days is not None:
         sentences.append("The robustness value reads the model's plain standard errors, not "
@@ -1077,9 +1159,10 @@ def _sensitivity_sentences(effect: NodeEffect, level: float) -> list[str]:
     return sentences
 
 
-def _e_value_sentences(effect: NodeEffect, beyond: str, level: float) -> list[str]:
+def _e_value_sentences(effect: NodeEffect, exposure: str, beyond: str,
+                       level: float) -> list[str]:
     """The ratio of the two shares with its interval at confidence `level`, and the E-values
-    of both."""
+    of both; `exposure` is the exposure as a sentence names it."""
     low, high = effect.risk_ratio_interval
     e_value = number_text(effect.sensitivity)
     sentences = [
@@ -1088,7 +1171,7 @@ def _e_value_sentences(effect: NodeEffect, beyond: str, level: float) -> list[st
         f"{level_text(level)} interval {number_text(low)} to {number_text(high)}).",
         f"To explain this estimate away, something not measured{beyond} would have to make "
         f"{effect.target} yes at least {e_value} times as likely, and go with "
-        f"{effect.exposure} at least {e_value} times as strongly, both at once (its "
+        f"{exposure} at least {e_value} times as strongly, both at once (its "
         "E-value)."]
     if effect.interval_sensitivity == 1.0:
         sentences.append("The ratio's interval already reaches 1, no change.")
@@ -1098,9 +1181,10 @@ def _e_value_sentences(effect: NodeEffect, beyond: str, level: float) -> list[st
     return sentences
 
 
-def _warning_sentences(effect: NodeEffect, level: float) -> list[str]:
+def _warning_sentences(effect: NodeEffect, level: float, *, graph: CausalGraph) -> list[str]:
     """Too few days behind clustered standard errors, and a minimal set's estimate further
-    from this one than its interval, at confidence `level`, is wide."""
+    from this one than its interval, at confidence `level`, is wide, its columns named as
+    `graph` has a sentence name them."""
     sentences = []
     if effect.days is not None and effect.days < FEWEST_DAYS:
         sentences.append(f"Only {number_text(effect.days)} days stand behind this estimate, "
@@ -1110,7 +1194,7 @@ def _warning_sentences(effect: NodeEffect, level: float) -> list[str]:
     if abs(effect.minimal_estimate - effect.estimate) > width:
         held = "nothing"
         if effect.minimal_adjustment:
-            held = f"only {joined_as_list(effect.minimal_adjustment)}"
+            held = f"only {_held_fixed_text(effect.minimal_adjustment, graph)}"
         sentences.append(
             f"Holding fixed {held}, the smallest set the graph allows, gives "
             f"{number_text(effect.minimal_estimate)} instead on the same Units ("
@@ -1118,6 +1202,29 @@ def _warning_sentences(effect: NodeEffect, level: float) -> list[str]:
             f"{number_text(effect.minimal_interval[1])}), further from this estimate than its "
             "interval is wide: the estimate leans on which columns are held fixed.")
     return sentences
+
+
+def _event_sentences(effect: NodeEffect, model: _Model,
+                     event_column: EventColumn | None) -> list[str]:
+    """What to know of an exposure made from a Node's events: that nearly every Unit is alike
+    in whether any happened, or that a Unit never there has no hours to read. None for a
+    measured one."""
+    if event_column is None or event_column.holds == COUNT:
+        return []
+    if event_column.holds == DURATION:
+        if effect.rows_left_out == 0:
+            return []
+        return [f"A Unit that was never at {event_column.node} has no hours there, so it isn't "
+                "in this estimate."]
+    there = int(model.predictors[model.exposure].sum())
+    never = effect.n - there
+    if min(there, never) >= LEAST_SHARE_ON_EACH_SIDE * effect.n:
+        return []
+    few = f"only {number_text(there)} of the {number_text(effect.n)} had been there"
+    if never < there:
+        few = f"only {number_text(never)} of the {number_text(effect.n)} had not been there"
+    return [f"Whether a Unit had been to {event_column.node} is the same for nearly every Unit "
+            f"here ({few}), so there is little to compare: the estimate rests on those few."]
 
 
 def _dropped_out_sentences(target: str, dropped_out_share: float) -> list[str]:

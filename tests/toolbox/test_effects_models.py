@@ -1008,6 +1008,107 @@ def test_a_difference_reads_a_clustered_interval_on_the_t_of_its_days_less_one()
     assert interval == pytest.approx((-1.96 * math.sqrt(2), 1.96 * math.sqrt(2)), rel=1e-3)
 
 
+# --- An exposure made from a Node's events --------------------------------------------------
+
+# The planted change in delivery days per visit, for having been, and per hour there.
+PER_VISIT = 0.5
+HAVING_BEEN = 1.2
+PER_HOUR_THERE = 0.3
+
+
+def _events_table(share_reworked: float = 0.3, seed: int = 17, units: int = 4_000
+                  ) -> pd.DataFrame:
+    """One row per Unit, with a column made from the events of each of three Nodes. Most Units
+    have one visit to Inspection, so its 25th and 75th percentiles are both 1."""
+    rng = np.random.default_rng(seed)
+    visits = rng.choice([0, 1, 2, 3], units, p=[0.1, 0.7, 0.1, 0.1])
+    reworked = rng.random(units) < share_reworked
+    hours = rng.uniform(1.0, 9.0, units)
+    days = (4.0 + PER_VISIT * visits + HAVING_BEEN * reworked + PER_HOUR_THERE * hours
+            + rng.normal(0.0, 1.0, units))
+    return pd.DataFrame({"Inspection: count": visits, "Rework: happened": reworked,
+                         "Picking: duration in hours": hours, "delivery days": days,
+                         "on time": days < 6.5})
+
+
+def _events_effects(share_reworked: float = 0.3, target: str = "delivery days"
+                    ) -> list[effects_models.NodeEffect]:
+    """The effect of each Node's column made from its events, each Node drawn into the last."""
+    made = {"Inspection": "Inspection: count", "Rework": "Rework: happened",
+            "Picking": "Picking: duration in hours"}
+    nodes = [_node(name, [column], [column]) for name, column in made.items()]
+    drawn = CausalGraph(version="causal-graph-1", nodes=[*nodes, _delivery()],
+                        edges=[(name, "delivery") for name in made])
+    return _effects_of(_events_table(share_reworked), [drawn], [target])
+
+
+@pytest.mark.parametrize(("node", "planted"), [
+    ("Inspection", PER_VISIT), ("Rework", HAVING_BEEN), ("Picking", PER_HOUR_THERE)])
+def test_an_exposure_made_from_events_is_estimated_per_event_or_hour(
+        node: str, planted: float) -> None:
+    effect = _one(_events_effects(), node=node)
+
+    low, high = effect.contrast_values
+    assert high - low == pytest.approx(1.0)
+    assert effect.interval[0] < planted < effect.interval[1]
+    assert effect.interval[0] > 0
+
+
+@pytest.mark.parametrize("target", ["delivery days", "on time"])
+@pytest.mark.parametrize(("node", "words"), [
+    ("Inspection", "each further visit to Inspection"), ("Rework", "having been to Rework"),
+    ("Picking", "each further hour at Picking")])
+def test_a_claim_names_an_exposure_made_from_events_in_plain_words(
+        node: str, words: str, target: str) -> None:
+    effect = _one(_events_effects(target=target), node=node)
+
+    assert words in effect.claim
+    # Neither the exposure nor what is held fixed is given by its column's name.
+    for text in [effect.claim, *effect.sentences]:
+        for made in (": count", ": happened", ": duration in hours"):
+            assert made not in text
+    assert wording.banned_phrases_in(effect.claim, is_effects=True,
+                                     inside_conditional=True) == []
+
+
+@pytest.mark.parametrize("share", [0.005, 0.995])
+def test_happened_the_same_for_nearly_every_unit_is_warned_about(share: float) -> None:
+    assert "nearly every Unit" in " ".join(
+        _one(_events_effects(share), node="Rework").sentences)
+
+
+@pytest.mark.parametrize("target", ["delivery days", "on time"])
+@pytest.mark.parametrize("share", [0.0, 1.0])
+def test_happened_the_same_for_every_unit_is_refused_in_plain_words(
+        share: float, target: str) -> None:
+    # Whether it is the exposure (Rework's) or held fixed (the others').
+    for effect in _events_effects(share, target):
+        assert "whether the Unit had been to Rework" in effect.why_not_estimated
+        assert "Rework: happened" not in effect.why_not_estimated
+
+
+@pytest.mark.parametrize(("column", "words"), [
+    ("Inspection: count", "the number of visits to Inspection"),
+    ("Picking: duration in hours", "the hours at Picking")])
+def test_an_amount_the_same_for_every_unit_is_refused_in_plain_words(
+        column: str, words: str) -> None:
+    node = column.partition(":")[0]
+    drawn = CausalGraph(version="causal-graph-1", nodes=[_node(node, [column], [column]),
+                                                         _delivery()],
+                        edges=[(node, "delivery")])
+    table = _events_table().assign(**{column: 2})
+
+    refusal = _one(_effects_of(table, [drawn], ["delivery days"]), node=node).why_not_estimated
+
+    assert f"the same value for {words}" in refusal
+
+
+def test_happened_with_units_enough_on_both_sides_has_no_such_warning() -> None:
+    for effect in _events_effects():
+        assert effect.sentences
+        assert "nearly every Unit" not in " ".join(effect.sentences)
+
+
 def test_every_record_here_is_frozen_and_built_by_name() -> None:
     records = [value for value in vars(effects_models).values()
                if isinstance(value, type) and dataclasses.is_dataclass(value)

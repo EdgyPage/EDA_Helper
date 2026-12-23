@@ -15,7 +15,7 @@ from .artifacts import artifact_id_of, packet_path_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart
 from .effects_models import EVERY_UNIT, YES_NO_UNITS
-from .graph import CausalGraph, columns_of
+from .graph import CausalGraph, column_text, columns_of, event_column_named
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, LineageEntry, StepInputs
 from .refusals import refuse
@@ -30,7 +30,8 @@ from .report_statements import proposal_html
 from .report_effects_checks import (
     GRAPH_CHECK_ENTRY, SEARCH_ENTRY, _check_sentence_html, _checks_html, _search_html,
 )
-from .report_effects_read import _Read, _graph_version_id_of, _read_of
+from .report_effects_read import (_Read, _event_contrasts_text, _graph_version_id_of,
+                                  _read_of)
 from .report_claims import MOST_FINDINGS, NumberClaim, Pointer
 from .report_effects_targets import (
     EFFECT_ENTRY, _confirmation_figure_html, _confirmation_html, _contradicted_html,
@@ -152,7 +153,7 @@ def effect_estimation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
                                   & (read.effects["segment"] == EVERY_UNIT)]
         leads[target_anchor_of(target)] = _Lead(
             headline=headline,
-            graph=_effects_figure_html(every_unit, target, links, headline))
+            graph=_effects_figure_html(read, every_unit, target, links, headline))
     return report_shared_topics.effect_estimation([
         Part(key=ESTIMATES[0], heading=ESTIMATES[1], body=_estimates_html(read, links)),
         *_target_parts([(target, _target_html(read, target, links))
@@ -266,6 +267,7 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
     the figure it states: checked by its estimate made again on the Confirmation part, where
     one was, that estimate pointing at its own result; else not checked."""
     unit = _unit_of(row)
+    drawn = {graph.version: graph for graph in read.graphs}[str(row["graph"])]
     pointer = _row_pointer(read.artifacts[str(row["artifact_id"])], row)
     how_sure = report_claims.not_checked(WHY_NOT_CHECKED)
     again = None
@@ -277,7 +279,7 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
         checked = (report_claims.held if made_again["verdict"] == CONSISTENT
                    else report_claims.did_not_hold)
         how_sure = checked(number, interval)
-        again = NumberClaim(what=_estimate_clause_of(row, "on the Confirmation part"),
+        again = NumberClaim(what=_estimate_clause_of(row, drawn, "on the Confirmation part"),
                             number=number, interval=interval, unit=unit, level=links.level,
                             pointer=_row_pointer(read.artifacts[str(made_again["artifact_id"])],
                                                  made_again),
@@ -289,21 +291,24 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
                     "data disagree with: read it as a check of the graph.",)
     finding = Finding(
         topic="effect_estimation", evidence=str(row["artifact_id"]),
-        targets=(str(row["target"]),), measure=f"{row['exposure']} (Node \"{row['node']}\")",
+        targets=(str(row["target"]),),
+        measure=f"{column_text(drawn, row['exposure'])} (Node \"{row['node']}\")",
         difference=True,
-        what=_estimate_clause_of(row, "on the Training and Validation parts"),
+        what=_estimate_clause_of(row, drawn, "on the Training and Validation parts"),
         number=float(row["estimate"]), interval=(float(row["low"]), float(row["high"])),
         unit=unit, level=links.level, pointer=pointer, how_sure=how_sure, warnings=warnings)
     return _Estimated(finding=finding, again=again)
 
 
-def _estimate_clause_of(row: dict[str, object], part: str) -> str:
-    """What an every-Unit estimate's `row` measures, on the `part` it was made on, inside the
-    clause every effects claim sits in."""
+def _estimate_clause_of(row: dict[str, object], drawn: CausalGraph, part: str) -> str:
+    """What an every-Unit estimate's `row` under the graph `drawn` measures, on the `part` it
+    was made on, inside the clause every effects claim sits in. The contrast of an exposure
+    made from its Node's events names it in plain words already."""
+    moved = f"{row['exposure']} (Node \"{row['node']}\") {row['contrast']}"
+    if event_column_named(drawn, row["exposure"]) is not None:
+        moved = row["contrast"]
     return (f"if the drawn graph is right and complete ({row['graph']}), the change in "
-            f"{row['target']} with {row['exposure']} (Node \"{row['node']}\") "
-            f"{row['contrast']}, "
-            f"{part}")
+            f"{row['target']} with {moved}, {part}")
 
 
 def _row_pointer(table: ArtifactData, row: dict[str, object]) -> Pointer:
@@ -367,10 +372,12 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
              "exposure moves from its 25th to its 75th percentile (or from no to yes), for "
              "every Unit, on the Training and Validation parts, in the Target's units, or in "
              "percentage points for a yes/no Target")
-    shown = [f"<p>{page.escaped_text(graph_conditional_sentence(claim))} But a number marked "
+    shown = [f"<p>{page.escaped_text(graph_conditional_sentence(claim))}"
+             f" But a number marked "
              f"{CHECK_MARK} is under a graph that draws no path from that Node to the Target: "
              f"it is not an effect but a check of that graph: if the graph is right, the "
-             f"number should stay near 0. Each "
+             f"number should stay near 0."
+             f"{page.escaped_text(_event_contrasts_text(read))} Each "
              f"estimate is set out with its interval and n in Effect estimation. Read "
              f"it with {guide_link(CONDITIONAL_ENTRY, links)}.</p>"]
     for graph in read.graphs:
@@ -494,7 +501,8 @@ def _estimates_html(read: _Read, links: ReportLinks) -> str:
             f"day shares that day's values, so the standard errors are clustered by day: the "
             f"Units of one day count together, and the interval rests on the number of days, "
             f"not of Units. A numeric exposure moves from its 25th to its 75th percentile "
-            f"({guide_link(CONTRAST_ENTRY, links)}), a yes/no one from no to yes. A category "
+            f"({guide_link(CONTRAST_ENTRY, links)}), a yes/no one from no to yes."
+            f"{page.escaped_text(_event_contrasts_text(read))} A category "
             f"exposure's levels are each compared with the best level "
             f"({guide_link(BEST_LEVEL_ENTRY, links, fallback='comparison with the best level')}"
             f"), in the direction the Objective names "

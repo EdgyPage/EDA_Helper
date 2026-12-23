@@ -33,6 +33,21 @@ the Run file names.
   Confirmation part, each estimate moves the exposure between the same two values as its
   estimate on the Training and Validation parts did, so the two measure the same step, and
   the Report says whether it is consistent with the earlier estimate there (below).
+- A Node with a Unit key can also name what each Unit's events there give: a count, whether any
+  happened, or a duration. Tick them in the Dashboard's Causal graph panel, or write them among
+  the Node's columns.
+- "Inspection: count" is how many visits the Unit made to Inspection, a visit being one of its
+  events there. It moves by one visit. A Unit never there has a count of 0.
+- "Rework: happened" is whether the Unit had any event at Rework. It moves from no to yes. A
+  Unit never there has the value "no". This and the count tell one thing two ways, so a Node
+  names one of them, never both.
+- "Picking: duration in hours" is the hours from the first start to the last end, the time
+  between events included. It moves by one hour. It needs the Node's start and end times
+  attached, and no other date. A Unit never there has no duration, so it isn't in that
+  column's estimate.
+- Only events before the Unit's outcome count. Naming the duration also leaves out, for every
+  column of that Node, an event that started before the outcome and ended after it, so adding a
+  duration can change the Node's other estimates.
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
   HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
   staffing per day, every Unit passing on one day shares its value, so the standard errors are
@@ -81,6 +96,15 @@ percentiles), with nothing held fixed, delivery days changes by −0.41 (95% int
 −0.25; n = 800 Units on 20 days, standard errors clustered by day)", and, with under 30 days, the warning that
 its standard errors may run too small. Its p-value, and that p-value adjusted across the Target's
 family, come next.
+
+A claim names an exposure made from a Node's events in plain words: "each further visit to
+Inspection", "having been to Rework" or "each further hour at Picking". Tables and charts show
+its column's name, such as "Inspection: count". For a yes/no Target, the claim also says which
+visit or hour, such as "(from 1 to 2)", since the share of yes moves by a different amount from
+another start. The step starts at the median (rounded down for a count), or lower where one more
+would pass the most any Unit has. Where fewer than 1 Unit in 20 had been to the Node, or fewer
+than 1 in 20 had not, the Report warns that nearly every Unit is the same, so there is little to
+compare.
 
 Where the graph draws no path from the exposure's Node to the Target, the graph says the Target
 would stay as it is, and the estimate is a check of the graph: "If the drawn graph is right and

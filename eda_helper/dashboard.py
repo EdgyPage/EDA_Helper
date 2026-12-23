@@ -4906,6 +4906,13 @@ function columnsOf(node) {
   return found;
 }
 
+// The name of each column an effects run can make from the events of the Node `name`, by what
+// it holds, as graph.event_columns_of gives them.
+function eventColumnsOf(name) {
+  return Object.fromEntries(Object.entries(GRAPH_RULES.event_columns).map(
+    ([holds, pattern]) => [holds, pattern.replace('{node}', () => name)]));
+}
+
 // Each Node's parents, the Nodes with an edge into it, by Node name.
 function parentsOf(graph) {
   const parents = new Map(graph.nodes.map(node => [node.name, new Set()]));
@@ -4982,7 +4989,8 @@ function graphRefusal(graph, version) {
     return graphSentence('last_node_unmeasured', {version, name: target.name});
   }
   for (const node of graph.nodes) {
-    const refusal = nodeRefusal(node, version);
+    const refusal = nodeRefusal(node, version)
+      || eventColumnsRefusal(node, version, node === target);
     if (refusal !== '') {
       return refusal;
     }
@@ -5027,6 +5035,31 @@ function nodeRefusal(node, version) {
       return graphSentence('column_not_held',
         {version, name: node.name, column: notHeld, as_what: asWhat});
     }
+  }
+  return '';
+}
+
+// Why graph.py would refuse a column made from `node`'s events: on the last Node (`isLast`),
+// beside a dataset with no Unit key, or its count and whether any happened both named; ''
+// where it wouldn't.
+function eventColumnsRefusal(node, version, isLast) {
+  const made = eventColumnsOf(node.name);
+  const named = columnsOf(node).filter(column => Object.values(made).includes(column));
+  if (named.length === 0) {
+    return '';
+  }
+  if (isLast) {
+    return graphSentence('event_column_on_last_node',
+      {version, name: node.name, column: named[0]});
+  }
+  const keyless = node.datasets.find(dataset => dataset.unit_key === null);
+  if (keyless !== undefined) {
+    return graphSentence('event_column_no_unit_key',
+      {version, name: node.name, column: named[0], dataset: keyless.dataset});
+  }
+  if (named.includes(made.count) && named.includes(made.happened)) {
+    return graphSentence('event_columns_both',
+      {version, name: node.name, count: made.count, happened: made.happened});
   }
   return '';
 }
@@ -6250,10 +6283,25 @@ function renameNode(node, name) {
       edge.effect = name;
     }
   }
+  renameEventColumns(node, name);
   showGraphMessage(`Renamed "${node.name}" to "${name}".`);
   node.name = name;
   drawing.chosen = name;
   redrawGraphAndPanel();
+}
+
+// Give each column made from `node`'s events its name under the Node's new name, `name`,
+// wherever the Node lists it.
+function renameEventColumns(node, name) {
+  const renamed = eventColumnsOf(name);
+  const newNames = new Map(Object.entries(eventColumnsOf(node.name)).map(
+    ([holds, column]) => [column, renamed[holds]]));
+  const inNewNames = columns => columns.map(column => newNames.get(column) ?? column);
+  for (const dataset of node.datasets) {
+    dataset.columns = inNewNames(dataset.columns);
+  }
+  node.exposures = inNewNames(node.exposures);
+  node.recorded_before_exposure = inNewNames(node.recorded_before_exposure);
 }
 
 // Move the Node in place `index` one place earlier (`step` -1) or later (1) in time order.
@@ -6296,21 +6344,56 @@ function attachableColumnsOf(name, attached) {
   return [...columns, ...attached.filter(column => !columns.includes(column))];
 }
 
-// One dataset attached to `node`: a box for each of its columns, its Unit key, and a button
-// that detaches it.
+// The columns made from `node`'s events that `dataset`'s boxes offer: each one it names
+// already, and, on a Node with a Unit key that isn't the last, its count, whether any happened
+// and, where the dataset isn't known to hold fewer than two date columns, the hours there.
+function eventColumnsOffered(node, dataset) {
+  const isLast = drawing.graph.nodes[drawing.graph.nodes.length - 1] === node;
+  const read = cleanDatasets.get(dataset.dataset);
+  const hasStartAndEnd = read === undefined
+    || read.filter(column => GRAPH_REQUESTS.menu_types[column.type] === 'date').length >= 2;
+  return Object.entries(eventColumnsOf(node.name)).filter(
+    ([holds, column]) => dataset.columns.includes(column)
+      || (dataset.unit_key !== null && !isLast && (holds !== 'duration' || hasStartAndEnd))
+  ).map(([, column]) => column);
+}
+
+// The boxes that name what an effects run makes from `node`'s events in `dataset`, `boxOf`
+// making each; none where nothing is offered.
+function eventColumnParts(offered, boxOf) {
+  if (offered.length === 0) {
+    return [];
+  }
+  return [make('p', {className: 'help'}, ['An effects run can also read each Unit\'s events '
+    + 'here, up to its outcome: how many there were (count), whether there were any '
+    + '(happened), or the hours from the first start to the last end, the time between events '
+    + 'included (duration). Tick count or happened, not both. To estimate the influence of the '
+    + 'one you tick here, tick it below too, under Columns to estimate the influence of.']),
+  make('p', {className: 'help'}, ['For the duration, also tick the start and the end above, '
+    + 'and no other date. Every column of this Node then leaves out an event that had not '
+    + 'ended by the outcome.']),
+  ...offered.map(boxOf)];
+}
+
+// One dataset attached to `node`: a box for each of its columns, its Unit key, a box for each
+// column that can be made from its events, and a button that detaches it.
 function datasetField(node, dataset, index) {
-  const columns = attachableColumnsOf(dataset.dataset, dataset.columns);
-  const boxes = columns.map(column => {
+  const made = Object.values(eventColumnsOf(node.name));
+  const columns = attachableColumnsOf(dataset.dataset,
+    dataset.columns.filter(column => !made.includes(column)));
+  const offered = eventColumnsOffered(node, dataset);
+  const boxOf = column => {
     const isAttached = dataset.columns.includes(column);
     const box = keyed(make('input', {type: 'checkbox', checked: isAttached}, []),
       `column-${index}-${column}`, null);
     box.addEventListener('change', () => {
-      dataset.columns = columnsTicked(columns, dataset.columns, column, box.checked);
+      dataset.columns = columnsTicked([...columns, ...offered], dataset.columns, column,
+        box.checked);
       keepListedColumns(node);
       redrawGraphAndPanel();
     });
     return make('label', {className: 'inline-label'}, [box, ' ' + column]);
-  });
+  };
   const unitKey = keyed(make('select', {}, [make('option', {value: '', textContent: 'No Unit '
     + 'key'}, []), ...columns.map(column => make('option', {value: column, textContent: column},
     []))]), `unit-key-${index}`, null);
@@ -6336,9 +6419,10 @@ function datasetField(node, dataset, index) {
     help += ` Read ${dataset.dataset}'s columns.json above to tick others.`;
   }
   return make('fieldset', {}, [legendOf(dataset.dataset, 'datasets'),
-    make('p', {className: 'help'}, [help]), ...boxes,
+    make('p', {className: 'help'}, [help]), ...columns.map(boxOf),
     labelled({label: 'Unit key', help: 'The column that names each Unit in this dataset, such '
-      + 'as an order number.'}, unitKey, 'unit_key'), detach]);
+      + 'as an order number.'}, unitKey, 'unit_key'), ...eventColumnParts(offered, boxOf),
+    detach]);
 }
 
 // The columns of `columns` ticked once `column`'s box is ticked (`isTicked`) or not, the rest

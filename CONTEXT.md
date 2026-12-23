@@ -286,6 +286,10 @@ _Avoid_: DAG, causal diagram, model graph
 One business quantity in a Causal graph.
 _Avoid_: vertex, variable
 
+**Visit**:
+One of a Unit's events at a Node, such as one inspection of an order. An effects run can read
+how many visits a Unit made before its outcome, and whether it made any.
+
 **What-if analysis**:
 The Topic that compares the estimated outcomes of requested scenarios, including
 the uncertainty and causal assumptions behind each estimate.
