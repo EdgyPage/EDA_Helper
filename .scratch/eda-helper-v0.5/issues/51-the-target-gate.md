@@ -54,15 +54,16 @@ relationship. Do not claim to have ruled out every possible model.
 
 - `eda_helper/steps_explore.py` (or the search's entry in `steps_explore_models.py`): the
   gate before the search, its record and its Report sentence.
-- Use `eda_helper/shuffle_test.py` (50) as a caller. Keep the gate logic
-  together in `eda_helper/target_gate.py`, register it in the Toolbox registry
-  and test the statistic directly.
+- Call `target_gate.target_gate_of` in `eda_helper/target_gate.py` (70), which holds the
+  statistic, the copies, the decision and the sentences (`TargetGate.sentences`). Give it the
+  design with every missing cell filled and the Training rows' Units. It scales the design itself.
 - The Explore Run file rule, its checks and settings, the Run plan, Dashboard
   and generated files and their tests. Share the one setting with 53.
 - The Run summary and Report writers for the refusal sentence.
 - `tests/toolbox/test_steps_explore_search.py`: a seeded noise Target is refused, a planted
-  relation is kept, a run repeats exactly; the gate's two fits are counted.
-- `CHANGES.md` (the line below), the Statistics guide entry "Target gate", and this ticket.
+  relation is kept, a run repeats exactly.
+- `CHANGES.md` (the line below), and this ticket. 70 wrote the Statistics guide entry `target-gate`:
+  link to it, and change it only if the behaviour here differs.
 
 ## Done when
 
@@ -101,3 +102,6 @@ relationship. Do not claim to have ruled out every possible model.
   unavailable, passing and stopped searches, their saved records and links.
 
 - 2026-12-22, maintainer: [70](70-the-target-gate-module.md) builds `target_gate.py`, its tests and its guide entry. This ticket keeps the rest.
+- 2026-12-22, from 70's review: the guide entry `target-gate` already says the search stops and that `rounds: off` skips the check, which is true only once this ticket lands. Export no `main` that holds 70 without this ticket.
+- 2026-12-22, from 70's review: past 15 design columns scikit-learn's neighbour search compares every Validation row with every Training row, so its time grows with the square of the rows. 70's Comments hold the timings. 27 measured the gate on every row up to 20,000 and no cap is set; weigh one here if large runs need it, since a cap changes the statistic.
+- 2026-12-22, from 70's beginner reader: when the gate is wired in, say in the stopped sentence and the guide entry what else `rounds: off` changes; open the entry's "When the Toolbox runs or proposes it" with the Workflow and the step; link the entry where the sentences are shown; and give a number Target's unit beside its median absolute error.

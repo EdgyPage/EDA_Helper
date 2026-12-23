@@ -175,6 +175,7 @@
   "tests/toolbox/test_suite_transforms.py": 12.8,
   "tests/toolbox/test_survival.py": 9.4,
   "tests/toolbox/test_synthetic.py": 0.2,
+  "tests/toolbox/test_target_gate.py": 77.3,
   "tests/toolbox/test_text.py": 0.0,
   "tests/toolbox/test_text_features.py": 3.5,
   "tests/toolbox/test_threads.py": 8.0,
