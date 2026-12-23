@@ -126,3 +126,14 @@ Comments with the smallest change that can, and build that.
   3, 5, 9 and 14.
 - Wording phase, routine edits outside Files: `rules.json`'s two event refusals, their
   expectations in `test_dashboard_graph_and_plan.py`, `dashboard.html` and `guide.html`.
+- 2026-12-23, finish phase, the byte check:
+  [30b285a against 675d4b6](../../byte-check/30b285a-675d4b6.md), 10 of 3,002 files differ, so
+  "Done when"'s "the same for every Workflow" isn't met to the letter. Nine are the run folders'
+  copies of the Dashboard, whose page now holds the offer. The tenth is effects' `library.html`,
+  whose first difference is the guide's new bullet, which that page shows. Every other Report
+  page and every Data packet is byte-equal. The result file shows each file's first difference
+  only, so anything further down those ten files wasn't seen.
+- 2026-12-23, finish phase: the Unit table's two scaling tests in `test_units.py` (time as
+  datasets are joined, memory per Unit) pass. No other test was run here; the workflow's suite
+  passed before this phase. The reader's stops 1, 2 (the claim's words), 3, 5, 9 and 14 stay open
+  for the user.
