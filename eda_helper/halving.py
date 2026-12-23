@@ -471,9 +471,17 @@ def round_samples(training: np.ndarray, validation: np.ndarray, units: np.ndarra
 
 def round_charges(training_rows: float, validation_rows: float) -> tuple[float, ...]:
     """The fits a budget pays in each round for one candidate planned, on average: the share of
-    candidates that reach the round (1, 1/3, then 1/9), at any `training_rows` and
-    `validation_rows`."""
-    return tuple(RUNG_ADVANCE_SHARE ** rung for rung in range(len(RUNG_TRAINING_ROWS)))
+    candidates that reach the round (1, 1/3, then 1/9), or 0 where its rows are an earlier
+    round's, whose scores are read again. Up to the first Training limit (25,000 rows) every
+    round reads the same Training rows, so a later round is new only where the last one scores
+    more Validation rows than the earlier rounds' limit (50,000). Past the first Training limit
+    each round is charged."""
+    charges = [RUNG_ADVANCE_SHARE ** rung for rung in range(len(RUNG_TRAINING_ROWS))]
+    if training_rows <= RUNG_TRAINING_ROWS[0]:
+        charges[1:-1] = [0] * len(charges[1:-1])
+        if validation_rows <= RUNG_VALIDATION_ROWS:
+            charges[-1] = 0
+    return tuple(charges)
 
 
 def _distinct_candidates(candidates: list[HalvingCandidate]) -> dict[int, HalvingCandidate]:

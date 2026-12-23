@@ -24,7 +24,7 @@ import scaling
 from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan,
                         run_summary, search, segments, steps_explore_dataset,
                         steps_explore_features, suite_models, wording, workflows)
-from eda_helper.costs import COSTS
+from eda_helper.costs import COSTS, model_cost_of
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
                                 RunSummaryRow, StepInputs, StepResult)
@@ -988,6 +988,47 @@ def test_with_a_finished_run_the_search_plan_spends_a_planted_budget_as_operatio
     assert plan is not None
     assert search.budget_text(90) in plan.caption
     assert f"{search.FIRST_RUN_FITS} fits" not in plan.caption
+
+
+def search_plan_at(training_rows: int, validation_rows: int) -> ArtifactData:
+    """The Search plan of ols alone over nine number Targets, the sizes given as counts. Its
+    rate is so slow that the budget buys only the halving's one default per Target."""
+    values = pd.Series(np.arange(10, dtype=float))
+    predictors = [f"measure_{index}" for index in range(4)]
+    names = [f"target_{index}" for index in range(9)]
+    columns = dict.fromkeys([*predictors, *names], values)
+    dataset = SimpleNamespace(columns=columns, types=dict.fromkeys(columns, "numeric"))
+    content = explore_run_file(targets=dict.fromkeys(names, predictors), grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    content["suite"]["only"] = ["ols"]
+    sizes = {"n": float(training_rows + validation_rows), "n_tr": float(training_rows),
+             "n_v": float(validation_rows)}
+    return run_plan.search_plan_artifact(content["suite"], sizes, run_plan._roles_of(content),
+                                         [dataset], 1e9)
+
+
+@pytest.mark.parametrize(("training_rows", "validation_rows", "expected"), [
+    (25_000, 50_000, 9), (25_000, 50_001, 10), (25_001, 50_000, 13),
+])
+def test_the_search_plan_counts_no_fit_for_a_halving_round_that_repeats_its_rows(
+        training_rows: int, validation_rows: int, expected: int) -> None:
+    # Nine defaults: a third reach round two and a ninth round three.
+    table = search_plan_at(training_rows, validation_rows).data.set_index("stage")
+    assert table.at["models", "fits"] == expected
+
+
+def test_the_search_plan_s_relative_cost_prices_only_the_first_round_where_rows_repeat(
+        ) -> None:
+    plan = search_plan_at(25_000, 50_000)
+    table = plan.data.set_index("stage")
+    sizes = {"n": 75_000.0, "n_tr": 25_000.0, "n_v": 50_000.0, "p": 4, "q": 5, "K": 1}
+    ols = model_cost_of("ols", sizes, {}).operations
+    tree = model_cost_of(search.TREE_STAND_IN, sizes, search.TREE_STAND_IN_SETTINGS).operations
+    # A stage's fits are half ols and half the tree stand-in.
+    stage = table.at["interactions", "fits"] / 2 * (ols + tree)
+    assert table.at["models", "relative_cost"] / table.at["interactions", "relative_cost"] == (
+        pytest.approx(9 * ols / stage))
+    assert "fits a candidate again at each round it reaches" not in plan.caption
 
 
 @pytest.mark.parametrize("count", [1, 4])

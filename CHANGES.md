@@ -48,6 +48,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
   a quantile model, it can rebuild it from saved coefficients without
   estimating them again. The step uses Training rows to refit any other
   model it cannot recover.
+- **Explore.** The guided search now tries more settings for the same budget when a Target
+  has up to 25,000 Training rows. Later rounds of successive halving then read the same
+  Training rows, and a score already measured on the same rows needs no new fit. The budget
+  no longer pays for those repeats. A third of the candidates (each a model with one choice
+  of settings) reach the second round and a ninth the third, so a candidate used to cost
+  about 1.44 fits on average and now costs 1. The part of the budget left after the search's
+  stages then buys about 44% more candidates. With more than 50,000 Validation rows, the last
+  round scores rows the earlier ones did not, so it is still paid for: a candidate costs
+  about 1.11 fits and the gain is 30%. Picks, scores and the search's path can differ from
+  0.4's. Above 25,000 Training rows the budget is spent as before. The
+  Search plan counts its fits the same way, and the Report says how the fits spent differ
+  from the fits the budget pays for.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

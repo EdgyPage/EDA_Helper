@@ -1212,8 +1212,8 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                 "planned operations, as the models' stated costs count them. In all, the "
                 f"plan makes {number_text(stage_fits + model_fits)} model fits. Halving tries "
                 "as many settings of the models as the budget leaves after the stages, at "
-                "least each model's default, and fits a candidate again at each round it "
-                "reaches. The Statistics guide's \"The search budget\" "
+                f"least each model's default. {_rounds_text(charges)} "
+                "The Statistics guide's \"The search budget\" "
                 "entry says how the budget is read and what happens past it.",
         n=len(table), data=table)
 
@@ -1265,6 +1265,15 @@ def _round_charges_at(sizes: dict[str, float]) -> tuple[float, ...]:
     """The fits one halving candidate is charged in each round (`halving.round_charges`) at
     the run's `sizes`."""
     return round_charges(sizes.get("n_tr", 0), sizes.get("n_v", 0))
+
+
+def _rounds_text(charges: tuple[float, ...]) -> str:
+    """The Search plan caption's sentence on how halving's rounds count fits, by each round's
+    `charges`: a round charged nothing reads an earlier round's rows again."""
+    if all(charges):
+        return "It fits a candidate again at each round it reaches."
+    return ("The plan counts no fit for a round of halving that uses the same rows as an "
+            "earlier round.")
 
 
 def _candidate_cost(model: str, sizes: dict[str, float], settings: dict[str, object]) -> float:

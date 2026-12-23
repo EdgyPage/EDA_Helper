@@ -161,6 +161,23 @@ def test_integral_vetted_settings_stay_in_range_when_budget_allows_more_variants
     assert all(isinstance(value, int) and depth.low <= value <= depth.high for value in values)
 
 
+@pytest.mark.parametrize(("training_rows", "validation_rows", "expected"), [
+    (600, 200, (1, 0, 0)),
+    (25_000, 50_000, (1, 0, 0)),
+    (25_000, 50_001, (1, 0, 1 / 9)),
+    (25_001, 50_000, (1, 1 / 3, 1 / 9)),
+    (25_001, 50_001, (1, 1 / 3, 1 / 9)),
+    (1_000_000, 200_000, (1, 1 / 3, 1 / 9)),
+])
+def test_a_round_that_reads_an_earlier_round_s_rows_again_is_charged_nothing(
+        training_rows: int, validation_rows: int, expected: tuple[float, ...]) -> None:
+    # Each round's fits for one candidate planned: the share of candidates that reach it,
+    # or 0 where every row it reads was read before. Past the first Training limit, each
+    # round is charged.
+    charges = halving.round_charges(training_rows, validation_rows)
+    assert charges == pytest.approx(expected)
+
+
 def kernel_ranges(cap: int) -> dict[str, tuple[float, float]]:
     """The kernel SVM's ranges where its column cap binds: every rows setting then reads
     every Training row, so only the columns are drawn."""
