@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -642,6 +643,90 @@ def test_the_path_s_best_score_so_far_only_improves_as_the_fits_are_spent(
     assert (np.diff(best) <= 0).all(), "a loss: the best so far never rises"
     found = min(candidate.validation_score for candidate in recorded.halved)
     assert best[-1] <= found + 1e-9, "the best found at the end"
+
+
+def budgeted_search(folder: Path, monkeypatch: pytest.MonkeyPatch, *, fits: int,
+                    training_limit: int, validation_limit: int
+                    ) -> tuple[StepInputs, StepResult]:
+    """The models step on 300 Training and 300 Validation rows, its budget `fits` fits past
+    the stages', the halving's row limits lowered to stand for a larger Study. It searches
+    linear_svr alone, whose settings all cost the same, so each fit buys one candidate."""
+    limits = (training_limit, 2 * training_limit, 3 * training_limit)
+    monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(halving, "RUNG_VALIDATION_ROWS", validation_limit)
+    inputs = _rote_feature_inputs(folder, _rote_feature_rows(300, 0), ["amount"],
+                                  split_date=None)
+    inputs.run_file["suite"]["only"] = ["linear_svr"]
+    # One Predictor leaves no interactions and the full Predictor list as the stages' only
+    # options, each fitted by two stand-ins.
+    stage_fits = 4
+    with fewer_resamples():
+        result = search_with_fits_at(inputs, stage_fits + fits)()
+    assert len(path_item(result, STAGES_TABLE)) == stage_fits
+    return inputs, result
+
+
+@pytest.mark.parametrize(("training_limit", "validation_limit", "expected"), [
+    pytest.param(300, 300, 14, id="every-round-repeats"),
+    pytest.param(300, 299, 12, id="last-round-scores-more-validation-rows"),
+    pytest.param(299, 300, 9, id="more-training-rows-than-the-first-limit"),
+])
+def test_the_budget_buys_candidates_at_the_fits_their_rounds_make(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, training_limit: int,
+        validation_limit: int, expected: int) -> None:
+    # 14 fits buy 14 candidates at 1 fit each, 12 at 1 + 1/9, or 9 at 1 + 1/3 + 1/9.
+    _, result = budgeted_search(tmp_path, monkeypatch, fits=14, training_limit=training_limit,
+                                validation_limit=validation_limit)
+    assert path_item(result, SEARCH_PROFILE)["candidates"] == expected
+    rungs = path_item(result, RUNGS_TABLE)
+    assert rungs.loc[rungs["rung"] == 1, "entered"].sum() == expected
+
+
+def test_a_round_the_budget_does_not_pay_for_fits_no_model(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fitted_choice = steps_explore_models._fitted_choice
+    settings_loss = steps_explore_models._settings_loss
+    fits_made = 0
+    fits_by_score = []
+
+    def counted_fit(*args: object) -> object:
+        nonlocal fits_made
+        fits_made += 1
+        return fitted_choice(*args)
+
+    def counted_score(*args: object) -> object:
+        before = fits_made
+        loss = settings_loss(*args)
+        fits_by_score.append(fits_made - before)
+        return loss
+
+    monkeypatch.setattr(steps_explore_models, "_fitted_choice", counted_fit)
+    monkeypatch.setattr(steps_explore_models, "_settings_loss", counted_score)
+    _, result = budgeted_search(tmp_path, monkeypatch, fits=14, training_limit=300,
+                                validation_limit=300)
+    entered = path_item(result, RUNGS_TABLE).set_index("rung")["entered"]
+    assert entered.to_dict() == {1: 14, 2: 5, 3: 2}
+    assert len(fits_by_score) == 21, "a score asked for each candidate in each round"
+    # The default's score can come from the plain fit, made before the halving.
+    assert sum(fits_by_score[:14]) in (13, 14)
+    assert sum(fits_by_score[14:]) == 0, "the later rounds read their scores again"
+
+
+def test_the_path_says_how_its_fits_spent_differ_from_the_fits_the_budget_pays_for(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs, result = budgeted_search(tmp_path, monkeypatch, fits=5, training_limit=300,
+                                     validation_limit=300)
+    inputs.earlier["models"] = result
+    _, path = report_explore.model_selection(inputs, report.links_of(inputs, ["amount"]))
+    said = " ".join(path.finding.split())
+    assert "Fits spent counts every Validation score the search asked for" in said
+    sentences = re.split(r"(?<=[.])\s+", said)
+    assert any("budget" in sentence and "fit" in sentence and
+               re.search(r"\b(again|repeat\w*|already)\b", sentence)
+               for sentence in sentences), "what the budget doesn't pay for"
+    count = path_item(result, SEARCH_PROFILE)["candidates"]
+    assert f"Choosing the best of {count} candidates on the Validation part" in said
 
 
 def test_a_search_past_its_budget_carries_the_warning_into_its_path(

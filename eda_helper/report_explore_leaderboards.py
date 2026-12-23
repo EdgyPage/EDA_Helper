@@ -17,6 +17,7 @@ from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import search_path_chart
 from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tables
+from .halving import RUNG_TRAINING_ROWS
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
@@ -64,7 +65,11 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     shown.append("<p>Fits spent counts every Validation score the search asked for: each "
                  "stand-in's score at each stage option and each candidate's score in each "
                  "round, a score read again from a fit already made counting once more. So it "
-                 "can run past the candidates tried. The scores along the line come from "
+                 "can run past the candidates tried. The search's budget is counted "
+                 f"differently: with up to {number_text(RUNG_TRAINING_ROWS[0])} Training rows, "
+                 "later rounds use the same Training rows, so the budget counts no fit for a "
+                 "score that a later round reads again instead of fitting the model once "
+                 "more. The scores along the line come from "
                  "different models, Training sizes and Validation rows, so it shows where the "
                  "search found its best, not steady progress; compare scores within a round."
                  "</p>")

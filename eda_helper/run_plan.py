@@ -127,7 +127,7 @@ from .wording import DETECTABLE_POWER, count_of, joined_as_list
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
-from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
+from .halving import RUNG_TRAINING_ROWS, round_charges
 from .run_file import (OUT, RUN_PLAN_ID, fits_models, is_time_to_event, models_fitted_by,
                        read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
@@ -1192,8 +1192,10 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                             for name in fitted]
     options[MODELS_STAGE] = [name for name in models if name in searched]
     stage_fits = sum(fits.values())
+    charges = _round_charges_at(sizes)
     model_fits, operations[MODELS_STAGE], spent = _halving_plan(
-        allowance, stage_fits, sum(operations.values()), default_fits, candidate_costs)
+        allowance, stage_fits, sum(operations.values()), default_fits, candidate_costs,
+        sum(charges))
     fits[MODELS_STAGE] = model_fits
     shares = search.split_allowance(1.0, operations)
     table = pd.DataFrame({"stage": list(options),
@@ -1210,8 +1212,8 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                 "planned operations, as the models' stated costs count them. In all, the "
                 f"plan makes {number_text(stage_fits + model_fits)} model fits. Halving tries "
                 "as many settings of the models as the budget leaves after the stages, at "
-                "least each model's default, and fits a candidate again at each round it "
-                "reaches. The Statistics guide's \"The search budget\" "
+                f"least each model's default. {_rounds_text(charges)} "
+                "The Statistics guide's \"The search budget\" "
                 "entry says how the budget is read and what happens past it.",
         n=len(table), data=table)
 
@@ -1236,14 +1238,13 @@ def _add_target_stages(options: dict[str, list[str]], fits: dict[str, int],
 
 
 def _halving_plan(allowance: search.Allowance, stage_fits: int, stage_operations: float,
-                  default_fits: int, candidate_costs: list[float]) -> tuple[int, float, str]:
+                  default_fits: int, candidate_costs: list[float],
+                  fits_per_candidate: float) -> tuple[int, float, str]:
     """Successive halving's fits and stated operations within `allowance`, after the stages'
     `stage_fits` and `stage_operations`, at least its `default_fits`, each candidate's stated
-    operations among `candidate_costs`; and the sentence saying how the budget was read."""
+    operations among `candidate_costs` and its fits `fits_per_candidate`, over the rounds it
+    reaches; and the sentence saying how the budget was read."""
     candidate_cost = float(np.mean(candidate_costs)) if candidate_costs else 0.0
-    # A candidate fits at each rung it reaches, a share of them going on to the next.
-    fits_per_candidate = sum(RUNG_ADVANCE_SHARE ** rung
-                             for rung in range(len(RUNG_TRAINING_ROWS)))
     if allowance.fits is not None:
         model_fits = max(allowance.fits - stage_fits, default_fits)
         return (model_fits, model_fits / fits_per_candidate * candidate_cost,
@@ -1260,13 +1261,29 @@ def _halving_plan(allowance: search.Allowance, stage_fits: int, stage_operations
             f"Study, it allows about {operations_text(allowance.operations)} operations.")
 
 
+def _round_charges_at(sizes: dict[str, float]) -> tuple[float, ...]:
+    """The fits one halving candidate is charged in each round (`halving.round_charges`) at
+    the run's `sizes`."""
+    return round_charges(sizes.get("n_tr", 0), sizes.get("n_v", 0))
+
+
+def _rounds_text(charges: tuple[float, ...]) -> str:
+    """The Search plan caption's sentence on how halving's rounds count fits, by each round's
+    `charges`: a round charged nothing reads an earlier round's rows again."""
+    if all(charges):
+        return "It fits a candidate again at each round it reaches."
+    return ("The plan counts no fit for a round of halving that uses the same rows as an "
+            "earlier round.")
+
+
 def _candidate_cost(model: str, sizes: dict[str, float], settings: dict[str, object]) -> float:
     """The stated operations of one halving candidate of `model` at the run's `sizes`: a fit
-    at each rung's Training rows, weighted by the share of candidates that reach it."""
-    return sum(RUNG_ADVANCE_SHARE ** rung
+    at each round's Training rows, weighted by what the round is charged."""
+    return sum(charge
                * model_cost_of(model, sizes | {"n_tr": min(sizes.get("n_tr", 0), rows)},
                                settings).operations
-               for rung, rows in enumerate(RUNG_TRAINING_ROWS))
+               for charge, rows in zip(_round_charges_at(sizes), RUNG_TRAINING_ROWS,
+                                       strict=True))
 
 
 def _estimate_sentence(estimate: pd.DataFrame) -> str:
