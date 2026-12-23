@@ -462,11 +462,18 @@ def round_samples(training: np.ndarray, validation: np.ndarray, units: np.ndarra
                   seed: int) -> Iterator[tuple[np.ndarray, np.ndarray]]:
     """The Training and Validation rows each round offers, including empty Unit samples."""
     training_samples = _nested_samples(training, RUNG_TRAINING_ROWS, units, seed)
-    early = next(_nested_samples(validation, (RUNG_VALIDATION_ROWS,), units, seed + 1))
+    early = stated_row_sample(validation, RUNG_VALIDATION_ROWS, units, seed + 1)
     full = _readonly(validation)
     early = full if early is validation else _readonly(early)
     for rung, train_rows in enumerate(training_samples, start=1):
         yield train_rows, full if rung == len(RUNG_TRAINING_ROWS) else early
+
+
+def stated_row_sample(rows: np.ndarray, limit: int, units: np.ndarray | None,
+                      seed: int) -> np.ndarray:
+    """At most `limit` of `rows`, drawn from `seed` and kept in their order, with every row of
+    a Unit kept or left out together where `units` gives each row's."""
+    return next(_nested_samples(rows, (limit,), units, seed))
 
 
 def round_charges(training_rows: float, validation_rows: float) -> tuple[float, ...]:

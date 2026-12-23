@@ -307,6 +307,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A Validation gain and its paired interval over whole Units | `interactions._paired_gain_of` (0.3's 21) |
 | The draw count and cutoff resolution before testing interaction candidates | `interactions.validation_interaction_draws_of` (0.3's 21) |
 | The guided search's first-round model settings | `halving.candidates_of` (0.3's 23) |
+| A stated sample of rows that keeps each Unit whole | `halving.stated_row_sample` (0.5's 76) |
 | The fits the search's budget pays for in each round | `halving.round_charges` (0.5's 64) |
 | Comparing model settings on successively larger Training samples | `halving.run_halving` (0.3's 23) |
 | Fingerprinting row positions or Unit codes | `checkpoints.rows_fingerprint` (0.3's 23) |
@@ -325,6 +326,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A graph's column as a sentence names it, measured or made from events | `graph.column_text` (0.5's 74) |
 | Whether a Proposal is open (no Decision, or a stale one) | `lineage.is_open` (0.5's 77) |
 | The few-Units warning in an estimate's saved sentences | `effects_models.nearly_alike_warning_in` (0.5's 77) |
+| What a run found of every Predictor offered for a Target, the class of each one left out, and the partner of one that tells about the Target only with another | `predictor_record.predictor_record_of` (0.5's 76) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
 | Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |

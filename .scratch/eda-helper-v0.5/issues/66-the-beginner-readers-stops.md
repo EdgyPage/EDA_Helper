@@ -169,3 +169,9 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   line, so look at those rows before resting a conclusion on either (28). `CHANGES.md` says the
   Dashboard's check fires on a third date too (31). Reword the three over-claims it lists.
   10's stop 3 stays as the index is designed.
+
+- 2026-12-23, maintainer, from 76's reader ([its report](../reports/76-beginner-reader.md)), once 53
+  shows the record. An uncertain row says what is uncertain and why no other class fits (stop 1). A
+  row where adding a Predictor helped but no fitted model leaned on it says that the two can differ,
+  and why (2). A row says why a shared fall in score rules out noise and a shared gain doesn't (3).
+  Give both evidence sentences their sizes, and soften the five guide sentences.

@@ -93,18 +93,20 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
 
 - `eda_helper/steps_explore.py` and `eda_helper/steps_explore_models.py`: the rounds, the
   rule, round 3's drop and round 4's shortening.
-- A new `eda_helper/predictor_record.py` (registered in `tools/toolbox_registry.py`): the
-  classes and their evidence, read from the grid's and mutual information's tests (52), the
-  pick's list and its correlations, and the interaction test above (on 50's module).
+- `eda_helper/predictor_record.py` is 76's: call `predictor_record_of` with the grid's and mutual
+  information's screens (52), the pick's list, the paired list comparisons and each model's
+  importance. What is left here is handing it those and showing its record. Hand it only the models
+  whose importance this ticket means to judge by: one that read a Predictor with no measured
+  importance makes that Predictor uncertain, never noise. Round 3's dropped models get no
+  importance intervals, so leave them out.
 - The Run file's `rounds` rule and its check, Run plan, Dashboard and generated settings,
   the Model selection section, its table and links, and their tests. Coordinate the rule
   with 51 so a single setting controls the gate.
-- `tests/toolbox/test_steps_explore_search.py` and a new `test_predictor_record.py`: on
-  small planted data, a near-copy pair is classed redundant with its partner named, an
-  interaction-only pair interaction-only with its partner, noise as noise; every Predictor
-  of the design is in the record at every level; `off` is byte-equal to today.
-- `CHANGES.md` (the line below), the Statistics guide entries "interaction information" and
-  "redundant Predictor", and this ticket.
+- `tests/toolbox/test_steps_explore_search.py`: every Predictor of the design is in the record at
+  every level; `off` is byte-equal to today. The classes' own tests are 76's, in
+  `tests/toolbox/test_predictor_record.py`.
+- `CHANGES.md` (the line below) and this ticket. The Statistics guide entries "interaction
+  information" and "redundant Predictor" are 76's.
 
 ## Done when
 
@@ -134,3 +136,9 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
 - 2026-12-23, maintainer: the default byte check's searched run is at `one` once this lands. Also run
   it at `rounds: off` and `gate` against the base, as Done when asks. `gate` keeps kNN's check (54);
   `off` skips it.
+- 2026-12-23, from 76: the interaction test's cost is bounded in 76's module, so nothing is left to
+  bound here. It reads at most 20,000 Training rows (a stated sample, whole Units kept together),
+  and one matrix product counts a block of copies against every partner. With 40 of 50 number
+  Predictors left out (799 copies each) it took 118 to 129 s on one core at the sample's size,
+  measured once at 20,000 and once at 1,000,000 Training rows. The record's `most_information` is
+  the scale to show beside each interaction information.

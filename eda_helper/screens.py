@@ -114,7 +114,7 @@ def mutual_information(rows: ModelRows) -> Screen:
 
     Predictors with the same bin sizes share one set of copies. Where whole Units move, the
     copies also depend on how the bins lie across the Units, so each Predictor has its own."""
-    training = _training_rows_of(rows)
+    training = training_positions_of(rows)
     rng = np.random.default_rng(rows.seed)
     target = _bins_of(rows.values[training], rows.target_type not in NUMBER_TYPES, rng)
     units = _training_units_of(rows, training)
@@ -143,7 +143,7 @@ def relief(rows: ModelRows) -> Screen:
 
     The nearest rows are found once, from the Predictors alone, and read again for every
     shuffled copy of the Target."""
-    training = _training_rows_of(rows)
+    training = training_positions_of(rows)
     names = _judged_predictors_of(rows)
     is_category = np.array([name in rows.levels for name in names], dtype=bool)
     values = np.empty((len(names), len(training)))
@@ -188,7 +188,7 @@ def stability(rows: ModelRows) -> Screen:
     average. A Target of three or more classes is read one class against the rest, and a half
     chooses a Predictor when any class's fit does. More than `STABILITY_ROWS` Training
     rows are read as a stated sample."""
-    training = _training_rows_of(rows)
+    training = training_positions_of(rows)
     positions = training[stated_sample(len(training), STABILITY_ROWS, rows.seed).rows]
     names = _judged_predictors_of(rows)
     design, predictor_of_column = _standardized_design_of(rows, names, positions)
@@ -228,9 +228,17 @@ def _judged_predictors_of(rows: ModelRows) -> list[str]:
     return [name for name in rows.predictor_sets["full"] if name not in indicators]
 
 
-def _training_rows_of(rows: ModelRows) -> np.ndarray:
+def training_positions_of(rows: ModelRows) -> np.ndarray:
     """The positions of the Training rows the models read."""
     return np.flatnonzero(rows.part == TRAINING)
+
+
+def predictor_column_of(rows: ModelRows, name: str, positions: np.ndarray) -> pd.Series:
+    """The Predictor `name` at `positions` as a named column, a category by its levels."""
+    values = rows.predictors[name][positions]
+    if name in rows.levels:
+        values = pd.Categorical.from_codes(values, rows.levels[name])
+    return pd.Series(values, name=name)
 
 
 def _training_units_of(rows: ModelRows, training: np.ndarray) -> np.ndarray | None:
@@ -271,15 +279,13 @@ def _dropped_by_vif(rows: ModelRows, predictors: list[str]) -> list[str]:
     """The Predictors VIF pruning drops from `predictors`, read on the Training rows. One that
     holds a single value there, such as a category whose levels were all pooled, overlaps with
     nothing and is left out of the reading."""
-    training = _training_rows_of(rows)
+    training = training_positions_of(rows)
     columns = {}
     for name in predictors:
         values = rows.predictors[name][training]
         if (values == values[0]).all():
             continue
-        if name in rows.levels:
-            values = pd.Categorical.from_codes(values, rows.levels[name])
-        columns[name] = pd.Series(values, name=name)
+        columns[name] = predictor_column_of(rows, name, training)
     if len(columns) < 2:
         return []
     dropped = []
