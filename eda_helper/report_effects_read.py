@@ -10,8 +10,8 @@ from dataclasses import dataclass
 import pandas as pd
 
 from .artifacts import artifact_id_of
-from .effects_models import effects_table_of
-from .graph import CausalGraph, read_causal_graph
+from .effects_models import EVENT_CONTRASTS_TEXT, effects_table_of
+from .graph import CausalGraph, has_event_exposure, read_causal_graph
 from .records import ArtifactData, Claim, StepInputs
 from .report import ReportLinks
 from .report_results import claims_of
@@ -70,6 +70,14 @@ def _tables_of(artifacts: dict[str, ArtifactData], prefix: str) -> pd.DataFrame:
     if not tables:
         return effects_table_of([]).assign(artifact_id="", claim="", sentences="")
     return pd.concat(tables, ignore_index=True)
+
+
+def _event_contrasts_text(read: _Read) -> str:
+    """How an exposure made from a Node's events moves, after a space, to follow the words on
+    how the others move; "" where no graph the run read names one."""
+    if not has_event_exposure(read.graphs):
+        return ""
+    return f" {EVENT_CONTRASTS_TEXT}"
 
 
 def _graph_version_id_of(prefix: str, version: str) -> str:

@@ -64,6 +64,15 @@ def _nodes() -> list[units.NodeEvents]:
     ]
 
 
+def _pick_naming(*made: str, nodes: list[units.NodeEvents] | None = None
+                 ) -> list[units.NodeEvents]:
+    """The small data's Nodes, or `nodes`, with the pick Node naming the columns `made` from
+    its events after its measured one."""
+    named = _nodes() if nodes is None else nodes
+    named[1] = dataclasses.replace(named[1], columns=["weight", *made])
+    return named
+
+
 def _unit_table(nodes: list[units.NodeEvents] | None = None, **changes: object
                 ) -> units.UnitTable:
     """The Unit table of the small data, or of `nodes`, with the ship Node's `on_time` as the
@@ -149,11 +158,26 @@ def test_unit_keys_match_by_value_across_types_in_either_order(
     assert _column(result, "days") == expected
 
 
-def test_count_and_whether_it_happened_are_always_kept() -> None:
-    result = _unit_table()
-    assert _column(result, "order: count") == [1, 1, 1, 1]
+def test_a_count_named_is_each_unit_s_events_before_its_outcome_and_0_for_none() -> None:
+    result = _unit_table(_pick_naming("pick: count"))
+    # u2's second pick came after it shipped; u4 was never picked.
     assert _column(result, "pick: count") == [2, 1, 1, 0]
-    assert _column(result, "pick: happened") == [True, True, True, False]
+    assert "pick: happened" not in result.table.columns
+
+
+def test_happened_named_is_yes_or_no_for_every_unit() -> None:
+    nodes = _nodes()
+    # u3's one pick now ends after u3 shipped, so before its outcome none happened.
+    nodes[1].events.loc[3, "pick_end"] = pd.Timestamp("2025-01-04 07:30")
+    result = _unit_table(_pick_naming("pick: happened", nodes=nodes))
+    assert _column(result, "pick: happened") == [True, True, False, False]
+    assert "pick: count" not in result.table.columns
+
+
+def test_no_column_is_made_from_a_node_s_events_unless_it_is_named() -> None:
+    result = _unit_table()
+    assert [column for column in result.table.columns
+            if column.startswith(("order: ", "pick: "))] == []
 
 
 def test_each_measured_column_is_its_last_value_under_its_name_on_the_graph() -> None:
@@ -163,11 +187,35 @@ def test_each_measured_column_is_its_last_value_under_its_name_on_the_graph() ->
     assert _column(result, "weight") == [1.5, 2.0, 3.0, None]
 
 
-def test_the_duration_is_kept_where_start_and_end_times_exist() -> None:
-    result = _unit_table()
+def test_a_duration_named_is_first_start_to_last_end_and_missing_for_no_event() -> None:
+    result = _unit_table(_pick_naming("pick: duration in hours"))
     # u1: first start 10:00, last end 12:30; u2: 11:00 to 13:00; u3: 06:00 to 07:30.
     assert _column(result, "pick: duration in hours") == [2.5, 2.0, 1.5, None]
-    assert "order: duration in hours" not in result.table.columns
+
+
+def test_a_duration_named_where_the_dataset_has_no_start_and_end_is_refused() -> None:
+    nodes = _nodes()
+    nodes[0] = dataclasses.replace(nodes[0], columns=["amount", "order: duration in hours"])
+    with pytest.raises(Refused, match="start"):
+        _unit_table(nodes)
+
+
+@pytest.mark.parametrize(("made", "said"), [
+    ("pick: count", ["pick"]),
+    ("pick: happened", ["pick"]),
+    ("pick: duration in hours", ["first start", "last end"]),
+])
+def test_a_column_made_from_events_has_a_lineage_entry_as_a_measured_one_does(
+        made: str, said: list[str]) -> None:
+    result = _unit_table(_pick_naming(made))
+    assert result.graph_names == ["amount", "weight", made, "staff"]
+    assert [entry.column for entry in result.lineage_entries] == result.graph_names
+    entry = result.lineage_entries[2]
+    assert set(entry.raw_columns) == {"order_id", "picked_at", "pick_end"}
+    assert entry.artifact_id == units.NODES_ARTIFACT_ID
+    assert "1 pick event that ended after its Unit's outcome is left out" in entry.reason
+    for words in said:
+        assert words in entry.reason
 
 
 def test_each_measured_column_has_a_lineage_entry_that_cites_an_artifact() -> None:
@@ -186,9 +234,8 @@ def test_each_measured_column_has_a_lineage_entry_that_cites_an_artifact() -> No
 def test_the_targets_node_gives_targets_not_predictors() -> None:
     result = _unit_table()
     assert list(result.table.columns) == [
-        "order: count", "order: happened", "amount",
-        "pick: count", "pick: happened", "weight", "pick: duration in hours",
-        "on_time", "reached the end", "staff", "staffing: day read for pick"]
+        "amount", "weight", "on_time", "reached the end", "staff",
+        "staffing: day read for pick"]
     assert "on_time" not in result.graph_names
     assert _column(result, "on_time") == [1.0, 0.0, 1.0, None]
 
@@ -226,13 +273,13 @@ def test_an_event_ending_after_the_outcome_is_dropped_though_it_started_before()
     pick = nodes[1].events
     # u3's pick now ends a day after u3 shipped: it didn't wholly precede the outcome.
     pick.loc[3, "pick_end"] = pd.Timestamp("2025-01-04 07:30")
-    result = _unit_table(nodes)
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes))
     assert _node_events_left_out(result)["pick"] == 2
     assert _column(result, "pick: count")[2] == 0
 
 
 def test_with_no_outcome_time_the_order_could_not_be_checked() -> None:
-    result = _unit_table(outcome_time_column=None)
+    result = _unit_table(_pick_naming("pick: count"), outcome_time_column=None)
     assert _node_events_left_out(result) == {"order": None, "pick": None, "ship": None}
     assert _column(result, "pick: count") == [2, 2, 1, 0]
     assert any("couldn't be checked against each Unit's outcome" in warning
@@ -428,7 +475,8 @@ def test_two_datasets_for_one_node_are_refused() -> None:
 
 def _many_units(count: int, seed: int) -> list[units.NodeEvents]:
     """Synthetic data of `count` Units: one order event each, three pick events each, a ship
-    event for nine in ten, and a staffing value for each of 400 days."""
+    event for nine in ten, and a staffing value for each of 400 days. The pick Node names
+    each column made from its events."""
     rng = np.random.default_rng(seed)
     keys = np.arange(count) + 1_000_000
     placed = np.datetime64("2025-01-01", "s") + rng.integers(0, 365 * 86400, count).astype(
@@ -444,8 +492,12 @@ def _many_units(count: int, seed: int) -> list[units.NodeEvents]:
             "order_id": keys, "placed_at": placed, "amount": rng.normal(size=count)}),
             unit_key="order_id", time_column="placed_at", columns=["amount"]),
         units.NodeEvents(node="pick", events=pd.DataFrame({
-            "order_id": pick_keys, "picked_at": picked, "weight": rng.normal(size=3 * count)}),
-            unit_key="order_id", time_column="picked_at", columns=["weight"]),
+            "order_id": pick_keys, "picked_at": picked,
+            "pick_end": picked + np.timedelta64(1800, "s"),
+            "weight": rng.normal(size=3 * count)}),
+            unit_key="order_id", time_column="picked_at", start_column="picked_at",
+            end_column="pick_end", columns=["weight", "pick: count", "pick: happened",
+                                            "pick: duration in hours"]),
         units.NodeEvents(node="ship", events=pd.DataFrame({
             "order_id": keys[shipped_units], "shipped_at": shipped,
             "on_time": rng.integers(0, 2, int(shipped_units.sum())).astype(float)}),
@@ -468,6 +520,8 @@ def _peak_bytes_per_unit(count: int) -> float:
     finally:
         tracemalloc.stop()
     assert len(result.table) == count
+    assert {"pick: count", "pick: happened", "pick: duration in hours"} <= set(
+        result.graph_names)
     return peak / count
 
 

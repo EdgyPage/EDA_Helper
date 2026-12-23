@@ -51,6 +51,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   and need to share a gap for a Lead. This can change which models win and which Leads
   appear. A model that reached Confirmation only by winning a Segment may lose that
   check. The full Leaderboard stays in the Data packet.
+- **Explore.** With three or more years of history, Confirmation now scores the models chosen
+  on Validation and the models with Segment tables, which it uses to check whether each
+  Lead's gap shows again. 0.4 scored every model compared on Validation there. On its own,
+  scoring fewer models changes no score of a model still scored, no Lead and no claim; the
+  change to Segment tables above can. The Confirmation table can be shorter. The
+  Confirmation part's coverage, calibration, confusion and error results cover the same
+  models as that table, whose new why_scored column says why each is there and whose
+  caption says how many models, if any, were compared on Validation only.
 - **Explore.** Each permutation importance interval now uses 500 Unit resamples at every
   confidence level. At 95% confidence this is a quarter of the previous 2,000 resamples.
   The five shuffles and the importance estimates stay the same. The interval limits can
@@ -96,7 +104,17 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **kNN is left out where its nearest rows show nothing.** For each Target it searches, explore
   now checks whether kNN's nearest rows predict Validation better than they do on at least 95
   of 99 shuffles of the Training Target. Where they don't, kNN has no rank, and the leaderboard
-  and Model card say why. Setting `suite.rounds` to `off` skips this check too. A kNN you name under `suite.pin` is still fitted and ranked.
+  and Model card say why. Setting `suite.rounds` to `off` skips this check too. A kNN you name
+  under `suite.pin` is still fitted and ranked.
+- **Effects.** A Node with a Unit key can now offer what each Unit's events there give: how many
+  there were, whether there were any, and the hours from the first start to the last end, the
+  time between events included. Tick them on the Dashboard's Causal graph panel, or name them
+  in the graph's file, such as "Inspection: count". If the drawn graph is right and complete,
+  the Report then says how much the Target changes with each further visit, with having been
+  there, or with each further hour. Where the graph names an outcome time, only events before
+  the Unit's outcome count. Naming the hours leaves out a Node's events that hadn't ended by then, so its
+  other estimates can change too. A run whose graphs name none of them gives the same results
+  as before.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

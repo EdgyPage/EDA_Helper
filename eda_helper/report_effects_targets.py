@@ -19,7 +19,7 @@ from .report import ReportLinks, citation_chips, guide_link, predictor_link, tar
 from .report_figures import add_figure, drawn_from, effect_ledger_id_of
 from .report_statements import claim_html
 from .report_claims import NumberClaim
-from .report_effects_read import _Read, _graph_version_id_of
+from .report_effects_read import _Read, _event_contrasts_text, _graph_version_id_of
 from .steps_effects import (
     BLANKETS_ID, GRAPH_CHECK_ID, CONSISTENT, NETWORK_CARD_ID, NETWORK_SCORE_ID,
 )
@@ -272,8 +272,8 @@ def _contradicted_html(read: _Read, version: str, links: ReportLinks) -> list[st
             "on a graph the data disagree with: read it as a check of the graph.</p>"]
 
 
-def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLinks,
-                         headline: NumberClaim | None) -> str:
+def _effects_figure_html(read: _Read, every_unit: pd.DataFrame, target: str,
+                         links: ReportLinks, headline: NumberClaim | None) -> str:
     """Each Node's every-Unit estimate on `target` under each graph, side by side on one axis,
     its caption stating the section's `headline` where it has one; nothing where `target` has
     no estimate."""
@@ -284,7 +284,8 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     chart = effects_chart(_drawn_estimates(every_unit), target, _unit_words(every_unit, target),
                           artifact_id_of("graph:effects", target),
                           drawn_for=drawn_from(links, str(cited[0]), ledger_ids=ledger_ids))
-    caption = report_claims.caption_stating(chart.artifact.caption, headline)
+    caption = report_claims.caption_stating(
+        chart.artifact.caption + _event_contrasts_text(read), headline)
     return add_figure(chart, links, caption=caption)
 
 

@@ -143,3 +143,19 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
 - From 54's text: every caller of `shuffle_test.py` now exists. If all use `ALPHA`, drop the wording
   of `ShuffleTest.sentence` for other thresholds with its test cases, and move the explanation of
   ties and rounding to `docs/guide/shuffle-test.md`. If nothing calls the sentence, delete it.
+
+- 2026-12-23, maintainer, from 74's reader ([its report](../reports/74-beginner-reader.md)), all in
+  effects. The Report and guide say that naming a duration also drops Units never at that Node from
+  the other estimates that hold it fixed, with how many (stop 1). The claim says "each further hour
+  from first start to last end" (2). The Dashboard's graph page checks that a duration's Node has
+  exactly the two date columns the run asks for (3). The warning that few Units differ on
+  "happened" shows wherever the claim does, the Overview and Confirmation pages too (5). The guide
+  and Dashboard say that only events before the outcome count where the graph names an outcome time
+  (9; `CHANGES.md` is done). The Lineage says "came after" for events with one time (14).
+- From 75's reader ([its report](../reports/75-beginner-reader.md)): the Confirmation caption says what
+  a Bayesian network does to the rows every model is scored on (stops 7 and 8), and its older text
+  (9, 10).
+
+- 2026-12-23, maintainer: [77](77-the-readers-stops-outside-the-search.md) takes the stops outside the
+  search, and lists which. This ticket keeps the rest, and goes last. Read 77's table first, so no
+  stop is done twice, and join both tables for the user's review.

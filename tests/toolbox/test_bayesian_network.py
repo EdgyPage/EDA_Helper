@@ -146,16 +146,25 @@ def test_missing_confirmation_parents_do_not_choose_the_validation_models() -> N
     name = suite_models.model_name_of("bayesian_network", "full")
     assert name in {fit.name for fit in fits.fits}
     assert np.count_nonzero(validation.part == suite_models.VALIDATION) == 8
+    candidates = steps_explore_confirmation._Candidates(
+        chosen=[name], for_leads=None, scored=[name], boards=[])
     held_out, chosen, unavailable = steps_explore_confirmation._confirmation_scope(
-        validation, [name])
+        validation, fits, candidates)
     assert unavailable and chosen == []
     scores = suite_models.confirmation_scores_of(fits.fits, chosen, held_out, 0)
     assert set(scores.predictions) == {baseline.name}
     assert len(scores.positions) == 8
     result = steps_explore_confirmation._confirmation_scores_result(
-        "target", held_out, scores, [name], False, ranked=set(),
+        "target", held_out, scores, candidates, ranked=set(),
         unavailable=unavailable)
     assert "Confirmation score is unavailable" in result.artifacts[0].caption
+
+    # A long history that doesn't score the network still says its score is unavailable.
+    without_network = steps_explore_confirmation._Candidates(
+        chosen=[baseline.name], for_leads=[baseline.name], scored=[baseline.name], boards=[])
+    held_out, scored, unavailable = steps_explore_confirmation._confirmation_scope(
+        validation, fits, without_network)
+    assert held_out is validation and scored == [baseline.name] and unavailable
 
 
 @pytest.mark.parametrize("exposed", [0, 1])

@@ -892,6 +892,11 @@
  },
  "graph": {
   "version_pattern": "causal-graph-[1-9][0-9]*",
+  "event_columns": {
+   "count": "{node}: count",
+   "happened": "{node}: happened",
+   "duration": "{node}: duration in hours"
+  },
   "keys": {
    "graph": [
     "nodes",
@@ -946,6 +951,9 @@
    "unmeasured_with_datasets": "In {version}, \"{name}\" is marked as a Node that can't be measured, but has datasets attached. Remove them, or mark it as measured.",
    "no_columns": "In {version}, \"{name}\" has no columns attached. Attach the columns of a Clean dataset that measure it, or mark it as a Node that can't be measured.",
    "column_not_held": "In {version}, \"{name}\" names \"{column}\" as {as_what}, but it isn't one of the Node's columns. Attach the dataset that holds it, or remove the name.",
+   "event_column_on_last_node": "In {version}, \"{name}\", the last Node, names \"{column}\". The last Node holds the Target, so no column is made from its events. Untick or remove that name.",
+   "event_column_no_unit_key": "In {version}, \"{name}\" names \"{column}\", which is made from each Unit's events there, but {dataset} has no Unit key. Choose its Unit key, or untick or remove that name.",
+   "event_columns_both": "In {version}, \"{name}\" names both \"{count}\" and \"{happened}\". They tell one thing two ways, how many times a Unit was there and whether it was there at all, so neither can be estimated apart from the other. Keep one and remove the other.",
    "as_exposure": "a column whose influence on the Target to estimate",
    "as_recorded_before": "recorded before those columns",
    "loop": "{version} has a loop: {loop}. A Causal graph's edges follow time, so one Node can't lead back to itself, even through others. Remove one of these edges.",

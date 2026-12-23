@@ -124,6 +124,7 @@ profile and 05's profiling run explore with every model named.
   From the user's answers of 2026-12-23 (D37, D38): [74 a Node's events in an effects run](issues/74-a-nodes-events-as-exposures.md),
   [75 long histories score fewer models](issues/75-long-histories-score-fewer-models.md).
   Split from 53: [76 the Predictor record module](issues/76-the-predictor-record-module.md).
+  Split from 66: [77 the readers' stops outside the search](issues/77-the-readers-stops-outside-the-search.md).
   From 06 (D29, D30): [61](issues/61-importance-intervals-on-500-resamples.md), [62](issues/62-importance-where-it-is-read.md), [63](issues/63-segment-tables-for-the-top-five.md), [64](issues/64-the-budget-counts-free-rounds-as-free.md), [65](issues/65-convergence-is-the-stop.md), [66](issues/66-the-beginner-readers-stops.md).
   [60 stage choices by the paired interval](issues/60-stage-choices-by-the-paired-interval.md) (from 18; a result change, after 27 and the user's call on D26).
   [29 Predictor relevance, discovery and prediction: the design](issues/29-predictor-relevance-design.md)
