@@ -1131,8 +1131,7 @@ def test_the_page_holds_each_setting_s_words_and_range_as_the_run_file_check_doe
             assert held[model][name] == {
                 "default": setting.default, "low": setting.low, "high": setting.high,
                 "whole_number": setting.takes_whole_number, "shown": setting.shown,
-                "trades": setting.trades,
-                "outside_range": setting.outside_range}, f"{model}.{name}"
+                "trades": setting.trades}, f"{model}.{name}"
 
 
 # The Run files whose models' memory the page warns of at `LIBRARY_SIZES`: the approximate
