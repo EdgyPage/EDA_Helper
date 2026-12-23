@@ -135,3 +135,10 @@ example Study and 14's planted data), and record non-convergence on the card. A 
   unconverged fit and whether its scores are in doubt (stop 1), why a solver stops early, on the
   card and in the guide entries (stop 2), convergence in the elastic net's entry (stop 4), and
   "A fit now stops when it converges" in `CHANGES.md` and the guide.
+
+- Finish phase: the byte check of `18ebc06` against `93e8901` finds 37 of 1,930 files different,
+  all in the explore run ([18ebc06-93e8901.md](../../byte-check/18ebc06-93e8901.md), which
+  quotes each file's first difference). Those are the cards' new `convergence` key, and the
+  prediction intervals for `order_value`, now two quantile fits widened where 0.4 fell back to
+  one shared width, with their coverage. Both are this ticket's changes. The SVM scaling test
+  hasn't run: this phase may not use `--full`. It stays for the maintainer, before the merge.
