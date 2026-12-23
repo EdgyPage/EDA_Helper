@@ -220,6 +220,16 @@ stage. Its Files left out where a user meets them. Its builder and
 - Fix phase, second pass. kNN's and the stand-ins' reason says "the paired Validation interval for
   that difference" again, the predictors stage's rule's own words, which the wording phase had
   shortened. The Report's lists of Predictors step over the stage's trials as records.
+- Finish phase, second pass. The byte check, `f6d15b1` against `ec16fbe`
+  ([result](../../byte-check/f6d15b1-ec16fbe.md)): 58 of 3002 files differ. It names every file that
+  differs, with the first difference in each. Those are: the pin values in each Dashboard page;
+  kNN's stated cost; the search path of `order_value`, which reaches the same losses in two fewer
+  fits (12 for 14 where its third loss is reached); the Run plan's search table; the stages
+  tables' new columns and kNN's rows; and the reworded reasons and notes in the Model cards,
+  profiles and Report. No leaderboard file is among them.
+- Left for the maintainer: `docs/guide/markov-blanket.md`, outside Files, still says "Predictor
+  search can try the blanket as a Predictor list", where only a pin reads it (the second reader's
+  stop 5).
 
 ### Rows for the one-function table
 
