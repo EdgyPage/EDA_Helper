@@ -1,7 +1,7 @@
 # 69: The four Predictor screens, one module
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 50
 
 ## What to build
@@ -53,6 +53,7 @@ its evidence; the matrices, tables and batches stay inside. Bound its memory by 
 - Review fixes, Spec (b) 2: a three-class Target is now tested, for the planted relation on each screen and for stability's noise rate.
 - Review fixes, Spec (c): 52's table says a Unit key gives each Predictor its own null; `Screen.unconverged_fits` counts stability's fits that reached their limit (D29), tested, and the guide entry says so. 52 states the count where it isn't 0.
 - 2026-12-22, wording phase: the beginner reader's report is [reports/69-beginner-reader.md](../reports/69-beginner-reader.md) (its user folder written as `<user folder>`). Fixed: stops 1, 4 to 8, 10 to 13 and 16 to 19; of 2, that the example's Target is yes/no; of 9, which fits are counted; of 15, where `ModelRows` comes from; of 20, that `kept` is before VIF pruning; and the glossary's "judges each Predictor whole". The guide is rebuilt. Not added: a `>>>` example for the four functions (15), as most Toolbox modules have none and no Workflow calls these yet. Left for the user, as they change what a sentence claims: the rest of 2, 3, 9 and 20, all of 14, and the five over-claiming sentences.
+- 2026-12-22, finish phase: the module is `3a3024e`. The byte check of `8e998b8` against `3a3024e` [passes](../../byte-check/8e998b8-3a3024e.md): 1930 files are the same. That and the beginner reader's report above close Spec (a) 1 and 2.
 
 ### Rows for the one-function table
 
