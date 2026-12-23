@@ -152,6 +152,9 @@ RUN_FILE_LINES = {
         'and accepted Proposals. Give `suite.budget` in minutes, such as `"90 minutes"`, '
         'or use `null` for the default. The search spends this allowance on work to try. '
         'The amount sets no clock deadline.',
+        '- `suite.rounds`: `"gate"` first checks whether two simple models show evidence of '
+        'predicting each Target, and skips the search where they don\'t. `"off"` searches '
+        'without this check.',
         '- `objective.costs`: give the costs of decisions for a class Target, by actual '
         'class and then by decided class. Example: `{"units": "$", "late": {"yes": '
         '{"no": 400}, "no": {"yes": 50}}}`. Deciding no when an order is actually late '

@@ -15,9 +15,13 @@ It uses successive halving, which fits promising candidates again on larger Trai
 
 ## When the Toolbox runs or proposes it
 
-The explore Workflow will run the search with `suite.search` set to `"default"`.
+The explore Workflow runs the search where `suite.search` is `"default"`.
 Set it to `"off"` for the plain fit. A model listed in `suite.pin` is fitted once
 with its pinned choices and skips the search stages.
+
+Before a Target's search, the Target gate checks whether two simple models show evidence of
+predicting it. Where they don't, the search stops for that Target. Set `suite.rounds` to
+`"off"` to search without the check.
 
 The search saves each fit of a stage, a runner-up check or a pinned model in a
 Checkpoint. After an interruption, it keeps those fits and restarts at the first

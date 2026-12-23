@@ -31,7 +31,8 @@ from .report_explore_grid import (
     _test_finding, _time_to_event_html,
 )
 from .report_explore_leaderboards import (
-    _firsts_on_validation_html, _search_path_html, _winner_predictions_figure,
+    _firsts_on_validation_html, _search_path_html, _target_gate_html,
+    _winner_predictions_figure,
     _winner_warnings_html, _winner_warnings_of,
 )
 from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
@@ -336,7 +337,7 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
         parts.append(_part(target, "models", "Candidate comparison",
                            body + cards_html(inputs, links, profile),
                            how_we_know=_firsts_on_validation_html(links, target, views)))
-        search = _search_path_html(links, target)
+        search = _target_gate_html(links, target) + _search_path_html(links, target)
         if search:
             parts.append(_part(target, "search", "The search's path", search))
     return report_shared_topics.model_selection(parts)

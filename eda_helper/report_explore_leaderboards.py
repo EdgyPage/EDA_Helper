@@ -4,6 +4,7 @@ chose the winner, and the winner's graphs and warnings.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -24,6 +25,7 @@ from .report_explore_settings import _with_setting_links
 from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
 from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
+from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
 from .wording import count_of, joined_as_list, level_words
@@ -89,6 +91,16 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     for message in skipped:
         shown.append(f"<p>{page.escaped_text(message)}</p>")
     return "\n".join(shown)
+
+
+def _target_gate_html(links: report.ReportLinks, target: str) -> str:
+    """What the Target gate found for `target` and its decision, empty where it didn't look."""
+    record = links.artifacts.get(artifact_id_of(TARGET_GATE, target))
+    if record is None:
+        return ""
+    gate_html = re.sub(r"`([^`]+)`", r"<code>\1</code>",
+                       page.escaped_text(TargetGate(**record.data).sentences))
+    return f"<p>{gate_html} {report.guide_links(('target-gate',), links)}</p>"
 
 
 def _search_description(links: report.ReportLinks, target: str, skipped: bool) -> str:

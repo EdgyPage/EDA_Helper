@@ -18,9 +18,9 @@ from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
 from eda_helper import (costs, halving, model_cards, report, report_explore, run_file,
-                        search, workflows)
-from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps_explore_models,
-                        suite_models)
+                        run_summary, search, shuffle_test, target_gate, workflows)
+from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
+                        steps_explore_models, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.model_cards import card_id_of
@@ -31,6 +31,8 @@ from eda_helper.records import (
     StepInputs,
     StepResult,
 )
+from eda_helper.report import ReportPlan
+from eda_helper.report_results import RUN_RECORD
 from eda_helper.run import Run
 from eda_helper.workflows import Step, Workflow
 
@@ -63,6 +65,15 @@ def searched(inputs: StepInputs, setting: str = "default") -> StepResult:
         return steps_explore_models.models(inputs)
 
 
+def ungated_interaction_study(folder: Path) -> StepInputs:
+    """`interaction_study` with the Target gate off, for the tests of the search itself. Its
+    Units hold the same rows as one another, so a shuffle of whole Units changes almost
+    nothing and the gate stops its search."""
+    inputs = interaction_study(folder)
+    inputs.run_file["suite"]["rounds"] = "off"
+    return inputs
+
+
 def board_in(result: StepResult, target: str = "value") -> pd.DataFrame:
     """The models step's leaderboard of `target`: every candidate ranked."""
     return artifact_of(result, artifact_id_of("table:leaderboard", target)).data
@@ -93,7 +104,7 @@ def test_the_default_search_ranks_its_candidates_beside_the_plain_fit_with_their
     (tmp_path / "off").mkdir()
     (tmp_path / "default").mkdir()
     off = board_in(searched(interaction_study(tmp_path / "off"), "off"))
-    board = board_in(searched(interaction_study(tmp_path / "default")))
+    board = board_in(searched(ungated_interaction_study(tmp_path / "default")))
     plain = board[plain_rows(board)]
     assert sorted(plain["model"]) == sorted(off["model"]), "the plain fit, always beside"
     found = board[~plain_rows(board)]
@@ -107,7 +118,7 @@ def test_the_default_search_ranks_its_candidates_beside_the_plain_fit_with_their
 def test_a_planted_variant_that_helps_wins_the_search_and_is_confirmed(tmp_path: Path) -> None:
     # The site slopes differ, so the screened interaction helps the straight-line stand-in;
     # the plain fit, with no interaction accepted, misses it.
-    earlier = through_confirmation(interaction_study(tmp_path))
+    earlier = through_confirmation(ungated_interaction_study(tmp_path))
     board = board_in(earlier["models"])
     winner = board.iloc[0]
     assert not winner["plain_fit"], "a searched variant wins on the Validation part"
@@ -131,7 +142,7 @@ def test_confirmation_scores_the_winner_each_family_s_best_and_the_plain_fit_onc
         return original(fits, chosen, rows, seed, **options)
 
     monkeypatch.setattr(steps_explore_confirmation, "confirmation_scores_of", counted)
-    inputs = interaction_study(tmp_path)
+    inputs = ungated_interaction_study(tmp_path)
     inputs.run_file["suite"]["only"] = ["ols", "gradient_boosting"]
     earlier = through_confirmation(inputs)
     board = board_in(earlier["models"])
@@ -147,7 +158,7 @@ def test_confirmation_scores_the_winner_each_family_s_best_and_the_plain_fit_onc
 
 
 def test_a_pinned_model_skips_every_stage(tmp_path: Path) -> None:
-    inputs = interaction_study(tmp_path)
+    inputs = ungated_interaction_study(tmp_path)
     inputs.run_file["suite"]["pin"] = {"ols": {"interactions": 0}}
     board = board_in(searched(inputs))
     pinned = board[~plain_rows(board)]
@@ -161,7 +172,7 @@ def test_a_pinned_model_skips_every_stage(tmp_path: Path) -> None:
 def test_a_pinned_model_is_fitted_at_the_run_file_s_settings(
         tmp_path: Path, model: str, requested: dict[str, int | float]) -> None:
     # The Target is a number, so the kernel SVM's columns have no cap.
-    inputs = interaction_study(tmp_path)
+    inputs = ungated_interaction_study(tmp_path)
     inputs.run_file["suite"].update(only=[model], pin={model: {"interactions": 0}},
                                     settings={model: requested})
     result = searched(inputs)
@@ -598,7 +609,7 @@ def test_a_pinned_kernel_fit_keeps_its_run_file_settings_over_the_memory_limit(
 def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_choice(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
-    result = searched(interaction_study(tmp_path))
+    result = searched(ungated_interaction_study(tmp_path))
     table = path_item(result, STAGES_TABLE)
     assert recorded.stages, "the search ran its stages"
     expected = sorted((stage.stage, trial.option, trial.stand_in)
@@ -616,7 +627,7 @@ def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_c
 def test_the_path_counts_the_candidates_entering_each_rung_and_going_on(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
-    result = searched(interaction_study(tmp_path))
+    result = searched(ungated_interaction_study(tmp_path))
     rungs = path_item(result, RUNGS_TABLE)
     assert recorded.halved, "the halving ran"
     for model in {candidate.model for candidate in recorded.halved}:
@@ -633,7 +644,7 @@ def test_the_path_counts_the_candidates_entering_each_rung_and_going_on(
 def test_the_path_s_best_score_so_far_only_improves_as_the_fits_are_spent(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
-    result = searched(interaction_study(tmp_path))
+    result = searched(ungated_interaction_study(tmp_path))
     path = path_item(result, PATH_TABLE)
     fits = path["fits_spent"].tolist()
     best = path["best_validation_score"].to_numpy(dtype=float)
@@ -736,14 +747,14 @@ def test_a_search_past_its_budget_carries_the_warning_into_its_path(
     monkeypatch.setattr(search, "past_budget_warning",
                         lambda minutes, seconds: budget_warning(minutes, seconds + hours))
     with pytest.warns(UserWarning, match="past its budget"):
-        result = searched(interaction_study(tmp_path))
+        result = searched(ungated_interaction_study(tmp_path))
     warned = path_item(result, SEARCH_PROFILE)["past_budget"]
     assert warned is not None and warned.startswith("The search took 6"), warned
     assert "past its budget of 2 minutes" in warned
 
 
 def test_a_search_within_its_budget_carries_no_warning(tmp_path: Path) -> None:
-    result = searched(interaction_study(tmp_path))
+    result = searched(ungated_interaction_study(tmp_path))
     assert path_item(result, SEARCH_PROFILE)["past_budget"] is None
 
 
@@ -963,7 +974,7 @@ def card_json_of(result: StepResult, target: str, name: str) -> dict[str, object
 
 def test_each_searched_card_records_every_stage_s_choice_as_the_leaderboard_ranks_it(
         tmp_path: Path) -> None:
-    result = searched(interaction_study(tmp_path))
+    result = searched(ungated_interaction_study(tmp_path))
     board = board_in(result)
     assert (~plain_rows(board)).any(), "the search's candidates, carded"
     for row in board.to_dict("records"):
@@ -1064,14 +1075,15 @@ def stage_fits_counted(stop_after: int | None = None) -> Iterator[StageFits]:
         yield counted
 
 
-def searching_run(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Run, Path]:
-    """A new explore run in a new Study at `folder`, on the interaction study's Clean dataset:
+def searching_run(folder: Path, monkeypatch: pytest.MonkeyPatch, *,
+                  study: Callable[[Path], StepInputs] = ungated_interaction_study
+                  ) -> tuple[Run, Path]:
+    """A new explore run in a new Study at `folder`, on the Clean dataset `study` makes there:
     a Workflow of explore's read step, a pruning step that prunes nothing and explore's models
     step, which searches within SMALL_BUDGET and stops for no Decision. Its run folder too."""
-    study = eh.new_study(folder)
-    run = study.new_run("explore", "search")
+    run = eh.new_study(folder).new_run("explore", "search")
     run_folder = folder / "run-explore-search-1"
-    made = interaction_study(folder).run_file
+    made = study(folder).run_file
     content = run_file.read_run_file(run_folder / "run.json")
     for section in ("objective", "inputs", "columns", "suite"):
         content[section] = made[section]
@@ -1148,3 +1160,206 @@ def test_an_input_changed_back_reads_back_every_stage_fit_made_before_its_change
             run.go()
     assert first.made > 0
     assert changed_back.made == 0, "each stage fit of the first budget, read back"
+
+
+# --- The Target gate: a check before the search --------------------------------------------
+
+
+# The gate's record, one for each Target the gate looked at (`artifact_id_of(TARGET_GATE,
+# target)`), its data the fields of `target_gate.TargetGate`: `measure`, `copies`, `seed`,
+# `baseline`, `linear`, `neighbours`, `at_least_as_good`, `p` and `why_not`. A Target the gate
+# didn't look at (`suite.rounds` or `suite.search` is "off") has none.
+TARGET_GATE = "profile:target-gate"
+
+
+def gate_study(folder: Path, *, signal: float = 0.0, confirmation_signal: float | None = None,
+               kind: str = "numeric", unit_rows: int = 4) -> StepInputs:
+    """A Target of noise plus `signal` times `staff`, in dollars, beside `load`, which never
+    moves it. On the Confirmation part the signal is `confirmation_signal`, where given. A
+    boolean Target is whether that number is over 0. Each Unit has `unit_rows` rows. `pay`, a
+    column for a second Target, follows `staff` in every part."""
+    table = _rote_feature_rows(320, 0)
+    rng = np.random.default_rng(51)
+    table["staff"] = rng.normal(size=len(table))
+    table["load"] = rng.normal(size=len(table))
+    signals = np.full(len(table), signal)
+    if confirmation_signal is not None:
+        signals[640:] = confirmation_signal
+    number = signals * table["staff"] + rng.normal(size=len(table))
+    table["pay"] = 2.0 * table["staff"] + rng.normal(size=len(table))
+    table["value"] = number if kind == "numeric" else np.where(number > 0, "true", "false")
+    table["unit_id"] = (np.arange(len(table)) // unit_rows).astype(str)
+    inputs = _rote_feature_inputs(folder, table, ["staff", "load"], split_date=None,
+                                  kinds={"value": kind})
+    inputs.run_file["objective"]["targets"][0]["units"] = "dollars"
+    return inputs
+
+
+def gate_record(result: StepResult, target: str = "value") -> dict[str, object] | None:
+    """The gate's record of `target` in the models step's `result`, or None."""
+    found = artifact_of(result, artifact_id_of(TARGET_GATE, target), missing_ok=True)
+    return None if found is None else found.data
+
+
+def was_searched(result: StepResult, target: str = "value") -> bool:
+    """Whether `target` has a searched fit on its leaderboard and a search path."""
+    path = artifact_of(result, artifact_id_of(SEARCH_PROFILE, target), missing_ok=True)
+    has_fits = not plain_rows(board_in(result, target)).all()
+    assert has_fits == (path is not None), "searched fits and their path come together"
+    return has_fits
+
+
+@pytest.mark.parametrize("kind", ["numeric", "boolean"])
+def test_a_noise_target_gets_only_its_plain_fits_and_keeps_its_evidence(
+        tmp_path: Path, kind: str) -> None:
+    (tmp_path / "gated").mkdir()
+    (tmp_path / "unsearched").mkdir()
+    result = searched(gate_study(tmp_path / "gated", kind=kind))
+    record = gate_record(result)
+    assert record is not None, "the Target stays in the record"
+    assert record["p"] > shuffle_test.ALPHA
+    assert not was_searched(result)
+    unsearched = searched(gate_study(tmp_path / "unsearched", kind=kind), "off")
+    pd.testing.assert_frame_equal(board_in(result), board_in(unsearched))
+
+
+def test_a_planted_relation_passes_the_gate_and_is_searched(tmp_path: Path) -> None:
+    result = searched(gate_study(tmp_path, signal=2.0))
+    record = gate_record(result)
+    assert record is not None
+    assert record["p"] <= shuffle_test.ALPHA
+    # The search's best fit here is the plain fit itself, which adds no leaderboard row
+    # (`_searched_fits_of`), so its path shows that it ran, not `was_searched`.
+    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
+    assert len(path_item(result, STAGES_TABLE)) > 0, "the search scored its stages' options"
+
+
+@pytest.mark.parametrize("kind", ["numeric", "boolean"])
+def test_the_gate_reads_the_training_and_validation_rows_and_moves_whole_units(
+        tmp_path: Path, kind: str) -> None:
+    inputs = gate_study(tmp_path, signal=0.1, kind=kind)
+    columns = open_clean_dataset(tmp_path / "clean-orders-1",
+                                 ["staff", "load", "value", "unit_id"])
+    design = np.column_stack([columns["staff"], columns["load"]]).astype(float)
+    values = columns["value"].to_numpy()
+    expected = target_gate.target_gate_of(
+        "value", kind, training_design=design[:320], training_values=values[:320],
+        validation_design=design[320:640], validation_values=values[320:640],
+        seed=steps_explore.SEED, units=np.arange(320) // 4)
+    record = gate_record(searched(inputs))
+    assert record is not None
+    for name in ("measure", "copies", "seed", "at_least_as_good", "why_not"):
+        assert record[name] == getattr(expected, name), name
+    for name in ("baseline", "linear", "neighbours", "p"):
+        assert record[name] == pytest.approx(getattr(expected, name)), name
+
+
+def test_no_confirmation_value_changes_the_gate_s_record(tmp_path: Path) -> None:
+    records = []
+    for name, confirmation_signal in (("noise", 0.0), ("signal", 5.0)):
+        (tmp_path / name).mkdir()
+        records.append(gate_record(searched(gate_study(
+            tmp_path / name, confirmation_signal=confirmation_signal))))
+    assert records[0] is not None
+    assert records[0] == records[1]
+
+
+def test_a_gated_run_repeats_exactly(tmp_path: Path) -> None:
+    results = []
+    for name in ("first", "second"):
+        (tmp_path / name).mkdir()
+        results.append(searched(gate_study(tmp_path / name, signal=2.0)))
+    first, second = results
+    assert gate_record(first) is not None
+    assert gate_record(first) == gate_record(second)
+    pd.testing.assert_frame_equal(board_in(first), board_in(second))
+
+
+def test_rounds_off_searches_a_noise_target_without_the_check(tmp_path: Path) -> None:
+    found = {}
+    for rounds in ("gate", "off"):
+        (tmp_path / rounds).mkdir()
+        inputs = gate_study(tmp_path / rounds)
+        inputs.run_file["suite"]["rounds"] = rounds
+        found[rounds] = searched(inputs)
+    assert not was_searched(found["gate"])
+    assert was_searched(found["off"])
+    assert gate_record(found["off"]) is None
+
+
+def test_the_gate_checks_nothing_where_there_is_no_search_to_stop(tmp_path: Path) -> None:
+    (tmp_path / "default").mkdir()
+    (tmp_path / "off").mkdir()
+    assert gate_record(searched(gate_study(tmp_path / "default"))) is not None
+    assert gate_record(searched(gate_study(tmp_path / "off"), "off")) is None
+
+
+def test_a_target_the_gate_cannot_check_says_why_and_is_searched(tmp_path: Path) -> None:
+    # Two Units a part: too few orders for a shuffle test.
+    result = searched(gate_study(tmp_path, unit_rows=160))
+    record = gate_record(result)
+    assert record is not None
+    assert "Units" in record["why_not"]
+    assert record["p"] is None
+    assert was_searched(result)
+
+
+def test_a_filled_predictor_and_a_category_enter_the_gate_with_no_cell_missing(
+        tmp_path: Path) -> None:
+    inputs = interaction_study(tmp_path, with_fill=True)
+    inputs.run_file["columns"]["fills"] = {"staff": "median"}
+    result = searched(inputs)
+    record = gate_record(result)
+    assert record is not None
+    assert record["why_not"] == ""
+    assert np.isfinite([record["baseline"], record["linear"], record["neighbours"]]).all()
+
+
+def test_a_refused_target_still_gets_the_model_the_run_file_pins(tmp_path: Path) -> None:
+    inputs = gate_study(tmp_path)
+    inputs.run_file["suite"].update(only=["ols"], pin={"shallow_tree": {"interactions": 0}})
+    result = searched(inputs)
+    board = board_in(result)
+    record = gate_record(result)
+    assert record is not None and record["p"] > shuffle_test.ALPHA
+    found = board.loc[~plain_rows(board), "model"].tolist()
+    assert len(found) == 1 and found[0].startswith("shallow_tree"), found
+
+
+def test_the_gate_decides_each_target_on_its_own(tmp_path: Path) -> None:
+    inputs = gate_study(tmp_path)
+    content = json.loads(json.dumps(inputs.run_file))
+    (noise,) = content["objective"]["targets"]
+    content["objective"]["targets"].append({**noise, "target": "pay"})
+    inputs = dataclasses.replace(inputs, run_file=content)
+    inputs.earlier[steps_explore.STEP_TWO] = (
+        steps_explore_dataset.clean_dataset_and_objective(inputs))
+    result = searched(inputs)
+    assert not was_searched(result)
+    assert was_searched(result, "pay")
+
+
+def test_the_later_steps_read_a_refused_target_s_plain_fits(tmp_path: Path) -> None:
+    earlier = through_confirmation(gate_study(tmp_path))
+    assert not was_searched(earlier["models"])
+    gain = artifact_of(earlier["confirmation"], artifact_id_of(SEARCH_GAIN, "value"),
+                       missing_ok=True)
+    assert gain is None, "no search, so no gain from one"
+
+
+def test_the_run_summary_says_which_target_s_search_stopped(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given = []
+
+    def kept_report(inputs: StepInputs) -> ReportPlan:
+        given.append(inputs)
+        return stub_report(inputs)
+
+    run, _ = searching_run(tmp_path, monkeypatch, study=gate_study)
+    explore = workflows.WORKFLOWS["explore"]
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore",
+                        dataclasses.replace(explore, report=kept_report))
+    with fewer_resamples():
+        run.go()
+    summary = artifact_of(given[-1].earlier[RUN_RECORD], run_summary.ARTIFACT_ID)
+    assert "The search stopped for value." in summary.caption

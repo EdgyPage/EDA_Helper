@@ -17,9 +17,14 @@ Training Target is shuffled. If it doesn't, the search stops for that Target.
 
 ## When the Toolbox runs or proposes it
 
-It is made for one Target at a time, on the Training and Validation rows. It never reads the
-Confirmation rows. The Target stays in the record with its scores and p whether or not the search
-goes ahead. To search without the check, set `rounds` to `off` in the Run file.
+The explore Workflow makes it in its models step, before each Target's search. It reads the
+Training and Validation rows, never the Confirmation rows. The Target stays in the record with its
+scores and p whether or not the search goes ahead. After a stop, the Target still gets its plain
+fits and any model `suite.pin` names.
+
+To search without the check, set `rounds` to `off` in the Run file's `suite`. That skips it for
+every Target in the run. The check isn't made where `suite.search` is `off` or every model is
+pinned, as there is then no search to stop. A time-to-event Target has no search, so no check.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -53,9 +58,15 @@ p would be 0.01 and the search would go ahead.
 ## What it can't tell you
 
 That a Target is unrelated to its Predictors. The check can miss a weak relation, above all on few
-rows, and it can miss one that neither simple model can use. A stop means these two models did not
-show clear evidence on these rows. It doesn't rule out every model. When you have a reason to
-expect a relation, collect more rows or search without the check.
+rows, and it can miss one that neither simple model can use.
+
+It can also stop a strong relation that repeats in the same way in every Unit, as in a balanced
+design where each Unit is measured under the same settings. Whole Units are shuffled, and swapping
+Units that look alike changes little, so the shuffles do about as well as the real rows. The sign
+is a simple model's score far below the baseline's beside a large p. Search without the check then.
+
+A stop means these two models did not show clear evidence on these rows. It doesn't rule out every
+model. When you have a reason to expect a relation, collect more rows or search without the check.
 
 A Target that passes may still have no useful model. With no relation at all, about 1 Target in 20
 passes by chance.
@@ -67,7 +78,8 @@ fall. It is blind to a pure interaction, where a Predictor raises the Target at 
 another Predictor and lowers it at the other level. The nearest-neighbour fit can find that
 pattern, but it weakens as Predictors that don't matter are added, since they blur which rows are
 similar. The better of the two is taken in every shuffle too, so having two tries earns the real
-rows no advantage.
+rows no advantage, as long as the rows, or their Units, can be swapped. Rows that follow their
+neighbours in time can't be swapped this way, so p isn't valid for them.
 
 Each model is fitted once. A shuffle changes only the Training Target, so the solved linear fit
 and the list of nearest rows are used again for each one. Every Predictor column is first put on

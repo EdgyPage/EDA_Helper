@@ -905,6 +905,7 @@ PAGE_RUN_FILE_TEXT = (
     '    "winner_small_bin_share": 0.2,\n'
     '    "winner_min_distinct": 5,\n'
     '    "search": "default",\n'
+    '    "rounds": "gate",\n'
     '    "pin": {},\n'
     '    "budget": null,\n'
     '    "fit_weights": null,\n'

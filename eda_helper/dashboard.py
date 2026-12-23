@@ -409,6 +409,11 @@ SUITE_MODEL_FIELDS = [
           '"default" asks for a search that tries and scores model choices on the Validation '
           'part. "off" asks for only the plain fit, using the Run file and accepted Proposals.',
           allowed="search"),
+    field("rounds", "Check before the search", "one_of",
+          '"gate" compares two simple models with a baseline before each Target\'s search, '
+          'and skips the search where they show no clear evidence. It can miss a weak '
+          'relation. "off" searches every Target without the check.',
+          allowed="rounds"),
     field("pin", "Fixed choices by model", "json",
           'A pinned model skips the search and uses the plain fit\'s choices for anything '
           'omitted. Copy a model name from the Model library. Example: '
@@ -2062,6 +2067,7 @@ function suiteProblems(suite) {
 
 function searchProblems(suite) {
   const problems = oneOfProblems('suite.search', suite.search, ALLOWED_VALUES.search);
+  problems.push(...oneOfProblems('suite.rounds', suite.rounds, ALLOWED_VALUES.rounds));
   problems.push(...pinProblems(suite.pin));
   if (suite.budget !== null && !isBudget(suite.budget)) {
     problems.push(checkSentence('budget_minutes', {value: jsonOf(suite.budget)}));

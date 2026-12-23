@@ -72,7 +72,7 @@ from explore_walks import (
     fewer_resamples,
 )
 from test_steps_explore_search import (PATH_TABLE, RUNGS_TABLE, SEARCH_PROFILE,
-                                       STAGES_TABLE, class_study, searched)
+                                       STAGES_TABLE, class_study, gate_study, searched)
 from test_steps_explore import (
     LEADERBOARD_VIEWS,
     MISSINGNESS_FOUND,
@@ -1301,6 +1301,42 @@ def test_the_search_path_distinguishes_tried_options_from_scored_ones(
     assert "It scored each option" not in path
     assert "Each rote features option's Validation score" not in path
     assert "15 candidates" in path
+
+
+def gated_search_sections(folder: Path, **study: object) -> tuple[list[str], str]:
+    """The Model selection sections of a searched `gate_study` made with `study`, as HTML, and
+    the text they show."""
+    inputs = gate_study(folder, **study)
+    inputs.earlier["models"] = searched(inputs)
+    sections = report_explore.model_selection(inputs, report.links_of(inputs,
+                                                                      ["staff", "load"]))
+    findings = [section.finding for section in sections]
+    return findings, flat_text_of("\n".join(findings))
+
+
+@pytest.mark.parametrize(("kind", "measure"), [("numeric", "median absolute error"),
+                                               ("boolean", "Brier score")])
+def test_a_stopped_search_shows_its_evidence_and_how_to_run_without_the_check(
+        tmp_path: Path, kind: str, measure: str) -> None:
+    findings, text = gated_search_sections(tmp_path, kind=kind)
+    assert "The search stopped for value." in text
+    evidence = text[text.index("The search stopped for value."):]
+    for told in (measure, "baseline", "linear fit", "nearest-neighbour fit", "99 shuffles",
+                 f"seed {steps_explore.SEED}", "p = ", "can miss", "rounds", "off"):
+        assert told in evidence, told
+    assert ("dollars" in evidence) == (kind == "numeric"), "a number Target's own unit"
+    assert 'href="#guide-target-gate"' in "".join(findings)
+
+
+@pytest.mark.parametrize(("study", "said"), [
+    ({"signal": 2.0}, "The search goes ahead for value."),
+    ({"unit_rows": 160}, "The Target gate could not check value.")])
+def test_a_search_that_goes_ahead_says_what_the_gate_found_beside_its_path(
+        tmp_path: Path, study: dict[str, object], said: str) -> None:
+    findings, text = gated_search_sections(tmp_path, **study)
+    assert said in text
+    assert "Best Validation score so far by fits spent" in text
+    assert 'href="#guide-target-gate"' in "".join(findings)
 
 
 def test_a_refused_fit_is_explained_in_the_comparison_search_and_card(tmp_path: Path) -> None:

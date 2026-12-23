@@ -73,6 +73,7 @@ from .run_file import RUN_PLAN_ID, runs_of, whole_population
 from .search import SECONDS_IN_A_MINUTE
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
+from .target_gate import stopped_searches_text
 from .text import duration_text, number_text
 from .wording import count_of
 
@@ -517,11 +518,13 @@ def _measures_in(names: list[str], column_types: dict[str, str]) -> int:
 def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                          estimate: pd.DataFrame | None = None,
                          drift_artifacts: Sequence[ArtifactData] = (),
+                         models_artifacts: Sequence[ArtifactData] = (),
                          ) -> ArtifactData:
     """The `table:run-summary` Artifact: every line in `rows`, in order, each with its step's
     title from `titles`, by the step's name. Its caption says how long the steps took in all,
     beside the Run plan's estimate, `estimate`, its table (`run_plan.ESTIMATE_ARTIFACT_ID`),
-    for a Workflow with a Run plan."""
+    for a Workflow with a Run plan, and names each Target whose search the Target gate among
+    `models_artifacts` stopped."""
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
     table = pd.DataFrame(lines, columns=COLUMNS)
@@ -533,6 +536,8 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     empty_calls = (' A row that says "no method calls recorded" has zero operations from '
                    'recorded calls.' if any(row.big_o == NO_CALLS_RECORDED for row in rows)
                    else "")
+    stopped = stopped_searches_text(models_artifacts)
+    stopped_note = f" {stopped}" if stopped else ""
     return ArtifactData(
         id=ARTIFACT_ID, kind="table",
         title="The Run summary: each step's times, memory and work",
@@ -563,7 +568,7 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 f"not counted where a size is not known.{empty_calls} "
                 "Nothing here names the computer that ran it; the reference machine an "
                 "estimate names is the one the Toolbox's shipped rates were measured on. "
-                f"{_measured_sentence(rows, estimate)}{read_note}",
+                f"{_measured_sentence(rows, estimate)}{read_note}{stopped_note}",
         n=len(table), data=table)
 
 

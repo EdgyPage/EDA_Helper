@@ -18,7 +18,7 @@ The check never reads the Confirmation part, and it says when it can't run.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -28,9 +28,14 @@ from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
 from . import shuffle_test
+from .records import ArtifactData
 from .suite_models import KNN_NEIGHBOURS, KNN_WORKING_MEGABYTES, NUMBER_TYPES
 from .text import number_text, p_value_text
 
+# A Target's gate as a run records it, a `TargetGate`'s fields, by the Target's name.
+TARGET_GATE = "profile:target-gate"
+# The measure a Target of numbers is scored in. Classes are scored by the Brier score.
+NUMBER_MEASURE = "median absolute error"
 # The most bytes one block of copies' shuffled Targets or predictions holds.
 _BLOCK_BYTES = 16 * 2**20
 # The share of the design's largest variance below which a direction is a repeat of others.
@@ -46,7 +51,8 @@ class TargetGate:
     better), the Validation scores of the `baseline`, the `linear` fit and the nearest
     `neighbours`, how many of the `copies` (the shuffles) did `at_least_as_good` as the real
     rows, their `p`, and the `seed` they were drawn from. Where the check couldn't run,
-    `why_not` says why and the scores, count and p are None."""
+    `why_not` says why and the scores, count and p are None. `unit` is what a number Target is
+    measured in, where the Run file says."""
 
     target: str
     measure: str
@@ -58,6 +64,7 @@ class TargetGate:
     at_least_as_good: int | None = None
     p: float | None = None
     why_not: str = ""
+    unit: str = ""
 
     @property
     def ran(self) -> bool:
@@ -76,44 +83,71 @@ class TargetGate:
         if not self.ran:
             return (f"The Target gate could not check {self.target}. {self.why_not} "
                     "The search goes ahead without this check.")
+        in_unit = f" in {self.unit}" if self.unit else ""
+        brier_gloss = ("" if self.measure == NUMBER_MEASURE else
+                       " The Brier score here is the squared miss of the predicted chances, "
+                       "summed over the classes.")
+        gain = self.baseline - min(self.linear, self.neighbours)
         evidence = (
-            f"The {self.measure} on Validation (lower is better, 0 is perfect) was "
+            f"The {self.measure}{in_unit} on Validation (lower is better, 0 is perfect) was "
             f"{number_text(self.baseline)} for the baseline (which uses no Predictor), "
             f"{number_text(self.linear)} for the linear fit and "
-            f"{number_text(self.neighbours)} for the nearest-neighbour fit. The gain is the "
-            f"baseline's score less the better fit's. In {number_text(self.copies)} shuffles "
-            f"of the Training Target from seed {self.seed}, "
-            f"{number_text(self.at_least_as_good)} did at least as well as the real rows on "
-            f"this gain ({p_value_text(self.p)}).")
+            f"{number_text(self.neighbours)} for the nearest-neighbour fit (which reads "
+            f"the {KNN_NEIGHBOURS} most similar Training rows).{brier_gloss} The gain is the "
+            f"baseline's score less the better fit's, here {number_text(gain)}. To see what "
+            f"gains chance alone can give, it was measured again on "
+            f"{number_text(self.copies)} shuffles of the Training Target, from seed "
+            f"{self.seed}. Of these, {number_text(self.at_least_as_good)} did at least as "
+            f"well as the real rows ({p_value_text(self.p)}, which counts the real rows as "
+            "one more shuffle).")
         threshold = number_text(shuffle_test.ALPHA, pastable=True)
         if self.refused:
             return (f"The search stopped for {self.target}. Two simple models did not show "
                     f"clear predictive evidence on these rows. {evidence} The search goes "
-                    f"ahead only where p is at most {threshold}. This check can miss a weak "
-                    "relation, or one that neither model can use. To search anyway, set "
-                    "`rounds` to `off` in the Run file.")
+                    f"ahead only where p is at most {threshold}. The Target still gets its "
+                    "plain fits and any model `suite.pin` names. This check can miss a weak "
+                    "relation, one that neither model can use, or one that every Unit (such "
+                    "as each customer) repeats, as where each is measured under the same "
+                    "settings. To search anyway, set `rounds` to `off` in the "
+                    "Run file's `suite`. That skips this check for every Target in the run.")
         return (f"The search goes ahead for {self.target}. At least one of two simple models "
                 f"showed predictive evidence on these rows. {evidence} The search goes ahead "
-                f"where p is at most {threshold}.")
+                f"where p is at most {threshold}. About 1 Target in "
+                f"{round(1 / shuffle_test.ALPHA)} with no relation to its Predictors also "
+                "passes, by chance.")
+
+
+def stopped_searches_text(artifacts: Sequence[ArtifactData]) -> str:
+    """The decision and evidence of each gate among `artifacts` that stopped its Target's
+    search, then where the check is explained, empty where none did."""
+    gates = [TargetGate(**artifact.data) for artifact in artifacts
+             if artifact.id.startswith(f"{TARGET_GATE}-")]
+    stopped = [gate.sentences for gate in gates if gate.refused]
+    if not stopped:
+        return ""
+    return " ".join([*stopped,
+                     "The Statistics guide's Target gate entry explains this check."])
 
 
 def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray,
                    training_values: np.ndarray, validation_design: np.ndarray,
                    validation_values: np.ndarray, seed: int,
-                   units: np.ndarray | None = None) -> TargetGate:
+                   units: np.ndarray | None = None, unit: str = "") -> TargetGate:
     """The Target gate's result for `target`. `target_type` is "numeric" or "integer" for a
     Target of numbers, and "boolean", "categorical" or "ordinal" for one of classes.
     `training_design` and `validation_design` hold the Predictors as numbers, with no cell
     missing, on any scale and without an intercept column. `training_values` and
     `validation_values` hold the Target's numbers, or each row's class. The copies, which are
     shuffles of the Training Target, are drawn from `seed` and the Target's name, and move
-    whole Units where `units` gives each Training row's."""
+    whole Units where `units` gives each Training row's. `unit` is what a number Target is
+    measured in, for the sentences."""
     is_number = target_type in NUMBER_TYPES
-    measure = "median absolute error" if is_number else "Brier score"
+    measure = NUMBER_MEASURE if is_number else "Brier score"
+    unit = unit if is_number else ""
     why_not = _why_not(training_design, training_values, validation_design, units)
     if why_not:
         return TargetGate(target=target, measure=measure, copies=shuffle_test.DEFAULT_COPIES,
-                          seed=seed, why_not=why_not)
+                          seed=seed, why_not=why_not, unit=unit)
     models = _models_of(training_design, validation_design)
     if is_number:
         training = np.asarray(training_values, dtype=float)
@@ -146,7 +180,7 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
     return TargetGate(
         target=target, measure=measure, copies=result.copies, seed=seed, baseline=baseline,
         linear=float(linear), neighbours=float(neighbours), p=result.p,
-        at_least_as_good=result.at_least_as_good)
+        at_least_as_good=result.at_least_as_good, unit=unit)
 
 
 def _why_not(training_design: np.ndarray, training_values: np.ndarray,
@@ -163,8 +197,10 @@ def _why_not(training_design: np.ndarray, training_values: np.ndarray,
     if (training_values == training_values[0]).all():
         return "Every Training row has the same value, so a shuffle changes nothing."
     if units is not None and not shuffle_test.can_reach_alpha(units):
-        return ("Only Units with the same number of rows can be swapped, and these Units "
-                f"allow fewer than {round(1 / shuffle_test.ALPHA)} different shuffles.")
+        return ("The check shuffles whole Units, and only Units with the same number of rows "
+                "can be swapped. These Units allow fewer than "
+                f"{round(1 / shuffle_test.ALPHA)} different shuffles, too few for p to reach "
+                f"{number_text(shuffle_test.ALPHA, pastable=True)}.")
     return ""
 
 

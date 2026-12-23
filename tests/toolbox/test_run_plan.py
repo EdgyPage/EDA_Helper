@@ -944,12 +944,16 @@ def test_a_step_with_no_earlier_rate_prevents_a_total(
 
 
 def search_plan_of(study: Path, *, search_setting: str = "default",
-                   budget: str | None = None) -> ArtifactData | None:
-    """The Search plan of an explore run over the Clean dataset in `study`, or None."""
+                   budget: str | None = None, rounds: str | None = None
+                   ) -> ArtifactData | None:
+    """The Search plan of an explore run over the Clean dataset in `study`, or None. The Run
+    file's `suite.rounds` is `rounds`, where given."""
     explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
                                periods=[], clean_datasets=[CLEAN])
     explore["suite"]["search"] = search_setting
     explore["suite"]["budget"] = budget
+    if rounds is not None:
+        explore["suite"]["rounds"] = rounds
     result = plan_of(study, explore)
     return next((artifact for artifact in result.artifacts
                  if artifact.id == run_plan.SEARCH_PLAN_ID), None)
@@ -969,6 +973,17 @@ def test_the_search_plan_shows_each_stage_s_options_fits_and_relative_cost(
     # Relative costs only: no clock estimate in the table.
     assert not [column for column in table.columns
                 if "second" in column or "minute" in column]
+
+
+def test_the_search_plan_says_the_target_gate_can_stop_a_target_s_search_unless_it_is_off(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    gated = search_plan_of(tmp_path)
+    ungated = search_plan_of(tmp_path, rounds="off")
+    assert gated is not None and ungated is not None
+    assert "Target gate" in gated.caption
+    assert "Target gate" not in ungated.caption
+    pd.testing.assert_frame_equal(gated.data, ungated.data)
 
 
 def test_a_first_run_s_search_plan_reads_the_budget_as_fits_and_says_so(

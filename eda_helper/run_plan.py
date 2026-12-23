@@ -1214,8 +1214,19 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                 "as many settings of the models as the budget leaves after the stages, at "
                 f"least each model's default. {_rounds_text(charges)} "
                 "The Statistics guide's \"The search budget\" "
-                "entry says how the budget is read and what happens past it.",
+                "entry says how the budget is read and what happens past it."
+                f"{_target_gate_note(suite)}",
         n=len(table), data=table)
+
+
+def _target_gate_note(suite: dict[str, object]) -> str:
+    """The Search plan's sentences on the Target gate, empty where `suite.rounds` is "off"."""
+    if suite.get("rounds") == "off":
+        return ""
+    return (" Before each Target's search, the Target gate checks whether two simple models "
+            "show evidence of predicting it. Where they don't, the search stops for that "
+            "Target and the fits planned here for its search aren't made. Set suite.rounds "
+            "to \"off\" to search without this check.")
 
 
 def _add_target_stages(options: dict[str, list[str]], fits: dict[str, int],

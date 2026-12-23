@@ -199,6 +199,7 @@ def test_explore_s_model_choices_are_read_from_its_models_step_on() -> None:
 
 @pytest.mark.parametrize(("workflow", "section", "key", "value", "first_step"), [
     ("explore", "suite", "search", "off", "run_plan_proposal"),
+    ("explore", "suite", "rounds", "off", "run_plan_proposal"),
     ("explore", "suite", "pin", {"logit": {"weights": "balanced"}}, "models"),
     ("explore", "suite", "budget", "90 minutes", "run_plan_proposal"),
     ("explore", "suite", "fit_weights", "stratum", "models"),
@@ -356,10 +357,16 @@ def test_no_earlier_workflow_reads_the_new_workflows_sections(name: str) -> None
     assert not {"experiment", "forecast"} & reads
 
 
-def test_explore_s_run_plan_reads_the_search_and_its_budget() -> None:
+def test_explore_s_models_step_reads_the_rounds() -> None:
+    (models,) = [step for step in workflows.WORKFLOWS["explore"].steps
+                 if step.function.__name__ == "models"]
+    assert "suite.rounds" in models.reads
+
+
+def test_explore_s_run_plan_reads_the_search_its_rounds_and_its_budget() -> None:
     first = workflows.WORKFLOWS["explore"].steps[0]
     assert first.function.__name__ == "run_plan_proposal"
-    assert {"suite.search", "suite.budget"} <= set(first.reads)
+    assert {"suite.search", "suite.rounds", "suite.budget"} <= set(first.reads)
     assert "suite" not in first.reads
 
 
