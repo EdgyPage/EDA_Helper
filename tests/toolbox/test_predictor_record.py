@@ -699,6 +699,24 @@ def test_each_fitted_model_says_whether_it_relied_on_the_predictor() -> None:
     assert len(said) == 5
 
 
+def test_an_omitted_measurement_is_told_from_one_with_no_interval() -> None:
+    omitted = predictor_record.ModelReliance(model="forest", predictors=("lead", "noise_0"),
+                                             importances=None)
+    blank = _fit({"lead": (0.3, 0.1, 0.5), "noise_0": (0.3, math.nan, math.nan)},
+                 model="forest")
+
+    said = []
+    for fit in (omitted, blank):
+        row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                               reliance=[fit]))["noise_0"]
+        assert row.reliance[0].state == "not measured"
+        assert row.kind == "uncertain", "never noise for want of a measurement"
+        said.append(row.reliance[0].sentence)
+
+    assert "interval" not in said[0], "nothing was measured"
+    assert "interval" in said[1], "measured, but with no interval"
+
+
 def test_a_fall_measured_only_with_its_cluster_is_not_the_predictors_own() -> None:
     table = pd.concat([_importances({"lead": (0.3, 0.1, 0.5), "noise_0": (0.0, -0.1, 0.1)}),
                        pd.DataFrame({"predictors": [["lead", "noise_0"]], "importance": [0.6],

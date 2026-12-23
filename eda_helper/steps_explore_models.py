@@ -62,7 +62,10 @@ from .run_plan import (BASELINE_ROW, BEST, BLANKET_SOURCE, SCREEN_METHODS, add_r
                        best_of_latest_run, column_types_of, has_rare_class,
                        interaction_options_of)
 from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE, model_sizes_of
-from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
+from .segments import (
+    leaderboard_of, leaderboard_slots_of, ranked_rows_of, ranking_measures_of,
+    ranking_rule_of,
+)
 from .steps_explore import (
     MODELS_PROFILE, NOT_COMPARED_ROWS, PREDICTOR_RECORD, RULED_OUT, SEARCH_PATH,
     SEARCH_RUNGS, SEARCH_STAGES, SEED,
@@ -291,9 +294,11 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     """Score the surviving fits, the plain fit's and the search's together, and save the
     evidence and settings later steps replay. The coefficients, trees and learning curves are
     the plain fit's. A fit the search refused (`setup["refusals"]`) isn't scored. One its
-    `rounds` ruled out (`setup["ruled_out"]`) is scored and shown, but has no rank and no
-    importance, isn't saved and is left out of the later steps. Where the search ran with its
-    rounds, what they ruled out and the record of every Predictor are saved too."""
+    `rounds` ruled out (`setup["ruled_out"]`) is scored and shown, but has no rank, isn't
+    saved and is left out of the later steps. Permutation importance is measured for the
+    models in the leaderboards' shown slots and the fits the rounds read. Where the search
+    ran with its rounds, what they ruled out and the record of every Predictor are saved
+    too."""
     target = rows.target
     plain, fits = plain_and_every
     to_score = _without_refusals(fits, setup.get("refusals", {})).fits
@@ -333,10 +338,10 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
         pick = str(leaderboards[0].data["model"].iloc[0])
         result.artifacts.extend(_ruled_out_artifacts(
             inputs, rows, rounds, scored, scores, clusters, pick=pick))
-    result.artifacts.extend(_model_evidence_of(
+    result.artifacts.extend(_measure_model_evidence(
         inputs, profile, rows, fits, refusals=ruled_out | refusals, chosen=setup["only"],
-        entries=result.lineage_entries,
-        leaderboard=leaderboards[0], clusters=clusters, importances=importances,
+        entries=result.lineage_entries, leaderboard=leaderboards[0], clusters=clusters,
+        shown=_models_shown_of(inputs, leaderboards), importances=importances,
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
         searched={item["name"]: item["settings"] for item in setup["search"]["candidates"]},
         network=network))
@@ -366,6 +371,16 @@ def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits,
     _add_unranked_rows(leaderboards, list(candidates.values()), ruled_out,
                        _refused_rows_of(plain, setup.get("refusals", {}), choices))
     return leaderboards
+
+
+def _models_shown_of(inputs: StepInputs, leaderboards: list[ArtifactData]) -> set[str]:
+    """The models in the slots the Report shows on any of a Target's `leaderboards`."""
+    size = leaderboard_slots_of(inputs.run_file)
+    shown = set()
+    for board in leaderboards:
+        ranked = ranked_rows_of(board.data)
+        shown.update(ranked.loc[ranked["slot"] <= size, "model"].astype(str))
+    return shown
 
 
 def _without_refusals(fits: ModelFits, refusals: dict[str, str]) -> ModelFits:
@@ -588,15 +603,16 @@ def _model_score_table_of(target: str, rows: ModelRows, scores: ModelScores,
         n=len(scores.positions), data=scores.table)
 
 
-def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
-                       fits: ModelFits, *, refusals: dict[str, str], chosen: list[str] | None,
-                       entries: list[LineageEntry], leaderboard: ArtifactData,
-                       clusters: list[list[str]], fitted_with: dict[str, FittedWith],
-                       searched: dict[str, dict[str, object]], network: _ExploreNetwork,
-                       importances: dict[str, understanding.Importances] | None = None
-                       ) -> list[ArtifactData]:
-    """Build the cards and best model's curves, reading one model's importance at a time, or
-    from `importances`, by the fit's name, where the search's rounds measured it.
+def _measure_model_evidence(
+        inputs: StepInputs, profile: dict[str, object], rows: ModelRows, fits: ModelFits, *,
+        refusals: dict[str, str], chosen: list[str] | None, entries: list[LineageEntry],
+        leaderboard: ArtifactData, shown: set[str], clusters: list[list[str]],
+        fitted_with: dict[str, FittedWith], searched: dict[str, dict[str, object]],
+        network: _ExploreNetwork, importances: dict[str, understanding.Importances]
+        ) -> list[ArtifactData]:
+    """Build the cards and best model's curves. The importance of each of the `shown` models is
+    put in `importances`, by the fit's name, where the search's rounds didn't measure it;
+    every other card says why it has none.
     Each card records what `fitted_with` holds for its fit, and a searched candidate's card
     its own settings, `searched` by its name."""
     lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0], *entries]
@@ -616,10 +632,16 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
             steps[name] = [entry.reason for entry in lineage_of(lineage, name)
                            if entry.artifact_id != excluded]
         refusal = refusals.get(fit.name)
-        importance = None if importances is None else importances.get(fit.name)
+        if refusal is None and fit.name in shown:
+            _measure_importance(fit, rows, clusters, importances)
+        importance = importances.get(fit.name)
+        not_measured = None
         if refusal is None and importance is None:
-            importance = understanding.permutation_importances_of(
-                fit, fitted_rows, clusters=clusters)
+            not_measured = (
+                "This fit isn't in a slot the Report shows on any leaderboard of "
+                f"{rows.target} (suite.leaderboard is "
+                f"{leaderboard_slots_of(inputs.run_file)}), and nothing else in the Report "
+                "needs its importance.")
         card_rows = fitted_rows
         if fit.name in searched:
             card_rows = replace(fitted_rows, settings={**fitted_rows.settings,
@@ -627,7 +649,8 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
         artifacts.append(model_card_of(
             fit, card_rows, chosen_by_only=chosen is not None and fit.row in chosen,
             lineage=steps, transforms=profile["transform_changes"], importances=importance,
-            fitted_with=fitted_with[fit.name], network=nodes, refusal=refusal))
+            fitted_with=fitted_with[fit.name], network=nodes, refusal=refusal,
+            not_measured=not_measured))
         if fit.name == best and importance is not None:
             artifacts.extend(_model_curves_of(fit, fitted_rows, importance))
     return artifacts
@@ -1851,7 +1874,7 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
         refused = gate.refused
     if refused and not suite["pin"]:
         judged = _judged_models_of(rows, fits.fits, level)
-        return rows, fits, search_artifacts, _rounds_of(level, fits.fits, [judged], [])
+        return rows, fits, search_artifacts, _rounds_of(level, fits.fits, [judged], [], {})
     if refused:
         # Only the pinned models, added below, are left to fit.
         searched = []
@@ -3286,8 +3309,7 @@ def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
         if not isinstance(measured, tuple):
             judged.append(_JudgedModel(model=model, best=fit, reason=(
                 f"The search dropped {model}: its best fit, {fit.name}, couldn't be "
-                "compared with the baseline on Validation. It has no importance intervals "
-                "and no Segment tables.")))
+                "compared with the baseline on Validation.")))
             continue
         gain, (low, high) = measured
         reason = ""
@@ -3297,8 +3319,7 @@ def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
                 "shown to beat the baseline, which reads no Predictor. Its gain on Validation "
                 f"was {number_text(gain)} ({level_words(rows.level, 'interval')} "
                 f"{number_text(low)} to {number_text(high)}), and a model stays only where the "
-                "whole interval is above 0. It has no importance intervals and no Segment "
-                "tables.")
+                "whole interval is above 0.")
         judged.append(_JudgedModel(model=model, best=fit, gain=gain, interval=(low, high),
                                    reason=reason))
     return judged
@@ -3368,7 +3389,7 @@ def _shortened(found: _SearchRows, removed: set[str]) -> _SearchRows:
 
 def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_JudgedModel]],
                cycles: list[_SearchCycle],
-               importances: dict[str, understanding.Importances] | None = None, *,
+               importances: dict[str, understanding.Importances], *,
                stopped: bool = False) -> _Rounds:
     """What the rounds found of `fits`, every fit the search didn't refuse, from the models
     judged in each cycle and the `cycles` themselves, none where the Target gate `stopped` the
@@ -3385,17 +3406,25 @@ def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_
         if fit.row in (BASELINE_ROW, *NOT_COMPARED_ROWS):
             continue
         if fit.row in dropped:
-            ruled_out[fit.name] = dropped[fit.row].reason
+            why = (f"{dropped[fit.row].reason} It has no importance intervals and no Segment "
+                   "tables.")
+            # At "shrink" an earlier cycle can have measured a fit of a model dropped later.
+            if fit.name in importances:
+                why = (f"{why} An earlier cycle measured its importance to decide which "
+                       "Predictors to remove, and its Model card leaves that "
+                       "measurement out.")
+            ruled_out[fit.name] = why
         elif removed & _columns_read_by(fit, sources):
             ruled_out[fit.name] = (
-                "It reads Predictors the search removed from every list, so "
+                "This fit reads Predictors the search removed from every list, so "
                 "fits on the shorter lists are ranked in its place.")
     return _Rounds(
         level=level, compared=[] if level == "gate" else list(judged_by_model.values()),
         cycles=[] if stopped else [{"lists": _different_lists_of(cycle.found),
                                     "removed": cycle.removed} for cycle in cycles],
         ruled_out=ruled_out, best_fits=[judged.best for judged in last if not judged.reason],
-        importances={} if importances is None else importances,
+        importances={fit.name: importances[fit.name] for fit in fits
+                     if fit.name in importances and fit.row not in dropped},
         screened={} if not cycles else cycles[0].found.screened,
         comparisons=list(chain.from_iterable(_list_comparisons_of(cycle.found, cycle.stages)
                                              for cycle in cycles)),

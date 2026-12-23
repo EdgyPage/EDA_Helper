@@ -419,9 +419,10 @@ def test_the_models_step_evidence_scales_as_the_model_list_doubles(
             for model in models}
 
         def evidence() -> list[ArtifactData]:
-            found = steps_explore_models._model_evidence_of(
-                inputs, profile, rows, fits, chosen=None, entries=[], leaderboard=leaderboard,
-                clusters=[], fitted_with=fitted_with, searched={},
+            found = steps_explore_models._measure_model_evidence(
+                inputs, profile, rows, fits, refusals={}, chosen=None, entries=[],
+                leaderboard=leaderboard, shown=set(fitted_with), clusters=[],
+                fitted_with=fitted_with, searched={}, importances={},
                 network=steps_explore_model_rows._ExploreNetwork())
             cards = [item for item in found if item.id.startswith("model-card:")]
             assert len(found) == count + 1 and len(cards) == count

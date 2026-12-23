@@ -415,8 +415,10 @@ def _reliance_reading_of(name: str, model: ModelReliance, column_of: dict[str, s
         return reading(NOT_USED, f"{model.model} did not use it for {covered}.")
     own, joint = _falls_of(name, model.importances, column_of)
     if not own or any(math.isnan(fall.low) for fall in own):
-        return reading(NOT_MEASURED, f"{model.model} read it, but how far it relied on it for "
-                                     f"{covered} was not measured with an interval.")
+        lacks = " with an interval" if model.importances is not None else ""
+        return reading(NOT_MEASURED, f"{model.model} read this Predictor, but how far the "
+                                     f"model relied on it for {covered} was not "
+                                     f"measured{lacks}.")
     # A Predictor with a missing indicator has two falls; relying on either counts.
     largest = max(own, key=lambda fall: fall.low)
     amount = _amount_text(largest.amount, (largest.low, largest.high), level)
