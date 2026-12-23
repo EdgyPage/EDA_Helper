@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from functools import partial
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -33,7 +34,7 @@ from .segments import (
     rows_meeting, segment_table_of, segment_tables_of, segment_tests_of,
 )
 from .steps_explore import (
-    MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
+    MODELS_PROFILE, SEED, SEGMENTS_PROFILE,
     YEARS_TO_TEST_PERSISTENCE, _for_each_target, _interval_of, _profile_of, _table_artifact,
     _whose_of,
 )
@@ -81,6 +82,13 @@ RANKED_SENTENCE = ("The compared_for_first column marks the models compared for 
                    "baseline. Where the two parts' winners differ, the sentence saying which "
                    "comes first ranks these. A model scored here for another reason, such as a "
                    "Segment's best, is not compared for first place.")
+# Why each model of a long history is scored, in the table's why_scored column.
+CHOSEN, FOR_LEADS, BASELINE = "chosen", "for the Leads", "baseline"
+WHY_SCORED_SENTENCE = ("The why_scored column says why each model is scored here: "
+                       f"\"{CHOSEN}\" for a model picked on the Validation part, to be "
+                       "compared for first place or as a Segment's best; "
+                       f"\"{FOR_LEADS}\" for a model not picked that has a Segment table; and "
+                       f"\"{BASELINE}\" for the baseline where it is neither.")
 # The Statistics guide entries of a Confirmation score's claim.
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 
@@ -91,6 +99,35 @@ def confirmation(inputs: StepInputs, *, saved: FitCheckpoints | None = None) -> 
 
 
 # --- Confirmation -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Candidates:
+    """The models one Target's Confirmation part needs, by name: those `chosen` on the
+    Validation part and, in a history long enough to test persistence, those with Segment
+    tables (`for_leads`, None in a shorter history). `scored` lists each once, in the order
+    they are scored. `boards` holds each ranked Leaderboard."""
+
+    chosen: list[str]
+    for_leads: list[str] | None
+    scored: list[str]
+    boards: list[pd.DataFrame]
+
+    @property
+    def tests_persistence(self) -> bool:
+        """Whether the history is long enough to test the Leads' persistence."""
+        return self.for_leads is not None
+
+    def why_scored(self, model: str) -> str:
+        """Why a long history scores `model`."""
+        if model in self.chosen:
+            return CHOSEN
+        return FOR_LEADS if model in self.for_leads else BASELINE
+
+    def left_out_count_of(self, scores: ModelScores) -> int:
+        """How many models were compared on Validation and not needed here."""
+        compared = set(chain.from_iterable(board["model"] for board in self.boards))
+        return len(compared - {*self.scored, *scores.predictions})
 
 
 def _segment_parts_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
@@ -124,10 +161,11 @@ def _confirmation_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints |
     profile = _persistence_profile(inputs, profile)
     rows, fits = _rows_and_fits_again_of(inputs, profile, saved)
     persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
-    chosen, scored, boards = _confirmation_candidates_of(inputs, rows, fits, persistence)
-    held_out, scored, unavailable = _confirmation_scope(rows, scored)
+    candidates = _confirmation_candidates_of(inputs, rows, fits, persistence)
+    boards = candidates.boards
+    held_out, scored, unavailable = _confirmation_scope(rows, fits, candidates)
     scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
-    result = _confirmation_scores_result(target, held_out, scores, chosen, persistence,
+    result = _confirmation_scores_result(target, held_out, scores, candidates,
                                           ranked=_mapped_model_names_of(scores, boards),
                                           unavailable=unavailable)
     result.artifacts.extend(_search_gain_artifacts(held_out, scores, boards))
@@ -276,11 +314,19 @@ def _cost_confusion_of(rows: ModelRows, positions: np.ndarray, model: str,
         n=int(table["rows"].sum()), data=table)
 
 
-def _confirmation_scope(rows: ModelRows, scored: list[str]
+def _confirmation_scope(rows: ModelRows, fits: ModelFits, candidates: _Candidates
                         ) -> tuple[ModelRows, list[str], bool]:
-    """Keep the Validation choices. Omit a held-out score if no rows support it."""
+    """The rows to score on, the models to score, and whether the Bayesian network's score is
+    unavailable because it shares no complete Confirmation row with the other models. Scoring
+    the network limits every model to the rows it can predict too. A long history treats a
+    fitted network the same way even where the network itself isn't scored, so leaving it out
+    changes no other model's result."""
     name = model_name_of(bayesian_network.MODEL, "full")
-    if rows.graph_rows is None or name not in scored:
+    scored = candidates.scored
+    network_limits_rows = name in scored
+    if candidates.tests_persistence:
+        network_limits_rows = name in {fit.name for fit in fits.fits}
+    if rows.graph_rows is None or not network_limits_rows:
         return rows, scored, False
     shared = _shared_scoring_rows(rows, rows.graph_rows, CONFIRMATION)
     if shared is not None:
@@ -289,10 +335,10 @@ def _confirmation_scope(rows: ModelRows, scored: list[str]
 
 
 def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
-                                persistence: bool
-                                ) -> tuple[list[str], list[str], list[pd.DataFrame]]:
-    """The Validation choices, the models to score and each Leaderboard. A run with enough
-    history to test persistence keeps Confirmation scores for every compared model."""
+                                persistence: bool) -> _Candidates:
+    """The Validation choices and each Leaderboard, with the models that have Segment tables
+    where the history is long enough to test the Leads' persistence. A long history's models
+    keep the order they were fitted in, which breaks ties between their scores."""
     labels = list(rows.classes) if rows.target_type in CLASS_TYPES else [""]
     chosen = []
     boards = []
@@ -305,9 +351,14 @@ def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows, fits: Model
         boards.append(board)
     chosen = list(dict.fromkeys(chosen))
     scored = chosen
+    for_leads = None
     if persistence:
-        scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
-    return chosen, scored, boards
+        compared = artifact_of(inputs.earlier["segments_and_leads"],
+                               artifact_id_of(SEGMENTS_PROFILE, rows.target)
+                               ).data["compared_models"]
+        for_leads = list(dict.fromkeys(chain.from_iterable(compared.values())))
+        scored = [fit.name for fit in fits.fits if fit.name in {*chosen, *for_leads}]
+    return _Candidates(chosen=chosen, for_leads=for_leads, scored=scored, boards=boards)
 
 
 def _winner_artifacts_of(inputs: StepInputs, rows: ModelRows, scores: ModelScores,
@@ -456,15 +507,16 @@ def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
 
 
 def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScores,
-                                chosen: list[str], every_model: bool, *, ranked: set[str],
+                                candidates: _Candidates, *, ranked: set[str],
                                 unavailable: bool = False) -> StepResult:
     """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
     matrices or error distributions, and a claim for each chosen model, marked as checked on
     the Confirmation part: exploratory, never primary, since the run chose the model itself.
-    `every_model` says every compared model was scored, as in runs with three or more years
-    of history. Of these, the Leads' persistence reads only those with Segment tables. The
-    table's `compared_for_first` column marks the `ranked` models, those compared for first
-    place on each part, where any model was checked."""
+    With three or more years of history the models with Segment tables are scored too, for
+    the Leads' persistence, and the table's `why_scored` column says why each model is there.
+    Its `compared_for_first` column marks the `ranked` models, those compared for first place
+    on each part, where any model was checked."""
+    chosen = candidates.chosen
     scores_id = artifact_id_of("table:confirmation-scores", target)
     checked = [name for name in chosen if name in scores.predictions]
     scoring = f"The models checked from the Validation part ({', '.join(checked)}): each "
@@ -481,19 +533,28 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
     if unavailable:
         sentences.append("The Bayesian network shares no complete Confirmation rows with the "
                          "other models, so its Confirmation score is unavailable.")
-    elif every_model:
-        sentences.append("Every model compared on Validation is scored here. Where at least "
-                         "two models have Segment tables, Confirmation checks whether each "
-                         "Lead's gap persisted for those same models.")
-    table = scores.table
+    table = scores.table.copy()
     if checked:
         sentences.append(RANKED_SENTENCE)
-        table = table.copy()
         table.insert(1, "compared_for_first", table["model"].isin(ranked))
+    if candidates.tests_persistence:
+        sentences.append(WHY_SCORED_SENTENCE)
+        if not unavailable:
+            sentences.append("Where at least two models have Segment tables, Confirmation "
+                             "checks whether each Lead's gap shows again for those same "
+                             "models, picked or not.")
+        left_out_count = candidates.left_out_count_of(scores)
+        if left_out_count:
+            verb = "was" if left_out_count == 1 else "were"
+            sentences.append(f"{count_of(left_out_count, 'other model')} {verb} compared on "
+                             "Validation only: neither picked nor given a Segment table.")
+        reasons = {model: candidates.why_scored(model) for model in table["model"].unique()}
+        table.insert(2 if checked else 1, "why_scored", table["model"].map(reasons))
     caption = " ".join(sentence for sentence in sentences if sentence)
+    shown = "chosen models and those for the Leads" if candidates.tests_persistence \
+        else "chosen models"
     result = StepResult(artifacts=[_table_artifact(
-            scores_id, f"{target}'s chosen models on the "
-            "Confirmation part", table, caption)])
+            scores_id, f"{target}'s {shown} on the Confirmation part", table, caption)])
     result.artifacts.extend(_score_details_of(rows, scores))
     for name, curve in scores.calibration.items():
         result.artifacts.append(_table_artifact(

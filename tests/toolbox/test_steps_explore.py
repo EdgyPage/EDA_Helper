@@ -45,7 +45,8 @@ from eda_helper import augmentation
 from eda_helper import cache as column_cache
 from eda_helper import (clean_dataset, collinearity, graph_data, intervals, leads,
                         model_cards, predictions, run_file, steps_explore_interactions)
-from eda_helper import conformal, report, report_explore, segments
+from eda_helper import (conformal, report, report_explore, report_explore_confirmation,
+                        segments)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_grid,
                         steps_explore_model_rows, steps_explore_models, steps_explore_segments,
@@ -1695,9 +1696,10 @@ def through_segments(inputs: StepInputs) -> dict[str, StepResult]:
 
 
 def segment_study(folder: Path, *, three_years: bool = False, few: bool = False,
-                  weighted: bool = False) -> StepInputs:
+                  weighted: bool = False, also: tuple[str, ...] = ()) -> StepInputs:
     """Only the baseline predicts north well. The other fits learn the slope at south,
-    where most rows are. Each part has the same gap, on different Units."""
+    where most rows are. Each part has the same gap, on different Units. The suite fits the
+    models in `also` too."""
     table = _rote_feature_rows(480, 0)
     rng = np.random.default_rng(82)
     table["amount"] = rng.normal(size=len(table))
@@ -1716,7 +1718,7 @@ def segment_study(folder: Path, *, three_years: bool = False, few: bool = False,
         table["order_date"] = np.repeat(table["order_date"].to_numpy()[:480], 3)
     inputs = _rote_feature_inputs(folder, table, ["amount"], grouping=True)
     models = ["ols", "robust_regression", "linear_svr", "shallow_tree", "elastic_net"]
-    inputs.run_file["suite"].update(only=["ols"] if few else models, leaderboard=2,
+    inputs.run_file["suite"].update(only=["ols"] if few else [*models, *also], leaderboard=2,
                                     interactions=0)
     through_segments(inputs)
     return inputs
@@ -1883,18 +1885,31 @@ def test_an_interaction_lead_can_appear_without_a_shared_gap(tmp_path: Path) -> 
     assert "shared gap" in shown
 
 
-def test_each_class_has_segment_tables_for_its_own_five_leading_models(tmp_path: Path) -> None:
+def class_study(folder: Path, *, three_years: bool = False,
+                also: tuple[str, ...] = ()) -> StepInputs:
+    """A Target of three classes, whose leaderboards don't share their five leading models.
+    The suite fits the models in `also` too."""
     table = _rote_feature_rows(240, 0)
+    if three_years:
+        days = pd.to_timedelta(2 * np.arange(len(table)), unit="D")
+        table["order_date"] = (pd.Timestamp("2022-01-01") + days).strftime("%Y-%m-%d")
     rng = np.random.default_rng(17)
     table["amount"] = rng.normal(size=len(table))
     score = table["amount"] + (table["site"] == "north")
     score += rng.normal(scale=0.7, size=len(table))
     table["value"] = np.array(["low", "middle", "high"])[np.digitize(score, [-0.5, 0.5])]
-    inputs = _rote_feature_inputs(tmp_path, table, ["amount", "site"], split_date=None,
+    inputs = _rote_feature_inputs(folder, table, ["amount", "site"],
+                                  split_date="order_date" if three_years else None,
                                   kinds={"value": "categorical"})
     models = ["multinomial_logit", "shallow_tree", "naive_bayes", "lda", "qda", "knn"]
-    inputs.run_file["suite"].update(only=models, interactions=0)
+    inputs.run_file["suite"].update(only=[*models, *also], leaderboard=2,
+                                    interactions=0)
     through_segments(inputs)
+    return inputs
+
+
+def test_each_class_has_segment_tables_for_its_own_five_leading_models(tmp_path: Path) -> None:
+    inputs = class_study(tmp_path)
     selections = {}
     for label in ("low", "middle", "high"):
         board_id = artifact_id_of("table:leaderboard", "value", label)
@@ -1904,6 +1919,190 @@ def test_each_class_has_segment_tables_for_its_own_five_leading_models(tmp_path:
     for label, expected in selections.items():
         check_segment_tables(inputs, label, expected)
     assert inputs.earlier["segments_and_leads"].sizes["compared_fits"] == 15
+
+
+# --- A long history scores only the models it needs on Confirmation ---------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class ConfirmedStudy:
+    """A Study's Confirmation step: what it was given and gave, the models named and the rows
+    given at each scoring call, and the same step with every compared model scored."""
+
+    inputs: StepInputs
+    result: StepResult
+    calls: list[tuple[list[str], suite_models.ModelRows]]
+    every_model: StepResult
+
+    @property
+    def compared(self) -> set[str]:
+        """Every model compared on Validation, on any leaderboard."""
+        return {name for item in self.inputs.earlier["models"].artifacts
+                if item.id.startswith("table:leaderboard-value") for name in item.data["model"]}
+
+    @property
+    def chosen(self) -> set[str]:
+        """The models each leaderboard marks for Confirmation and the best of each Segment."""
+        marked = {name for item in self.inputs.earlier["models"].artifacts
+                  if item.id.startswith("table:leaderboard-value")
+                  for name in item.data.loc[item.data["checked_on_confirmation"].astype(bool),
+                                            "model"]}
+        return marked | {name for item in self.inputs.earlier["segments_and_leads"].artifacts
+                         if item.id.startswith("table:best-models-value")
+                         for name in item.data["best_model"]}
+
+    @property
+    def with_segment_tables(self) -> set[str]:
+        """The models the Leads' persistence reads, over every view of the Target."""
+        profile = artifact_of(self.inputs.earlier["segments_and_leads"],
+                              "profile:segments-value").data
+        return {name for names in profile["compared_models"].values() for name in names}
+
+
+def confirmed_study(inputs: StepInputs) -> ConfirmedStudy:
+    """The Confirmation step of `inputs`, and the reference it is held to: the same step with
+    every compared model scored at its scoring call, as each long history once did."""
+    original = steps_explore_confirmation.confirmation_scores_of
+    calls = []
+
+    def counted(fits: list[suite_models.FittedModel], chosen: list[str],
+                rows: suite_models.ModelRows, seed: int, **options: object
+                ) -> suite_models.ModelScores:
+        calls.append((list(chosen), rows))
+        return original(fits, chosen, rows, seed, **options)
+
+    def every_model(fits: list[suite_models.FittedModel], chosen: list[str],
+                    rows: suite_models.ModelRows, seed: int, **options: object
+                    ) -> suite_models.ModelScores:
+        compared = [fit.name for fit in fits if fit.row not in steps_explore.NOT_COMPARED_ROWS]
+        return original(fits, compared, rows, seed, **options)
+
+    results = []
+    for scorer in (counted, every_model):
+        with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
+            patch.setattr(steps_explore_confirmation, "confirmation_scores_of", scorer)
+            results.append(steps_explore_confirmation.confirmation(inputs))
+    return ConfirmedStudy(inputs=inputs, result=results[0], calls=calls,
+                          every_model=results[1])
+
+
+@pytest.fixture(scope="module", params=["number", "classes"])
+def long_history(request: pytest.FixtureRequest,
+                 tmp_path_factory: pytest.TempPathFactory) -> ConfirmedStudy:
+    """Over three years, with more compared models than have Segment tables: a number Target's
+    one leaderboard, or a class Target's three, each with its own five leading models."""
+    folder = tmp_path_factory.mktemp(f"long-history-{request.param}")
+    if request.param == "number":
+        return confirmed_study(segment_study(folder, three_years=True,
+                                             also=("knn", "quantile_median")))
+    return confirmed_study(class_study(
+        folder, three_years=True, also=("linear_svm", "random_forest", "gradient_boosting")))
+
+
+def test_a_long_history_scores_only_the_chosen_models_and_those_with_segment_tables(
+        long_history: ConfirmedStudy) -> None:
+    needed = long_history.chosen | long_history.with_segment_tables
+    baseline = suite_models.model_name_of("baseline", "full")
+    assert long_history.compared - needed - {baseline}, "the Study compares more than it needs"
+    assert long_history.with_segment_tables - long_history.chosen, "some are only for the Leads"
+    (named, _), = long_history.calls
+    assert len(named) == len(set(named)), "each once"
+    assert set(named) | {baseline} == needed | {baseline}
+    scores = artifact_of(long_history.result, "table:confirmation-scores-value").data
+    assert set(scores["model"]) == needed | {baseline}
+    coverage = artifact_of(long_history.result, "table:confirmation-coverage-value").data
+    assert set(coverage["model"]) == needed | {baseline}
+
+
+def test_a_long_history_s_kept_scores_leads_and_claims_match_scoring_every_model(
+        long_history: ConfirmedStudy) -> None:
+    result, reference = long_history.result, long_history.every_model
+    kept = {*long_history.calls[0][0], suite_models.model_name_of("baseline", "full")}
+    every_id = {item.id: item for item in reference.artifacts}
+    by_model = {item.id for item in result.artifacts
+                if isinstance(item.data, pd.DataFrame) and "model" in item.data}
+    left_out = 0
+    for item in result.artifacts:
+        whole = every_id[item.id].data
+        if not isinstance(whole, pd.DataFrame):
+            assert item.data == whole, item.id
+            continue
+        if item.id in by_model:
+            left_out += int((~whole["model"].isin(kept)).sum())
+            whole = whole[whole["model"].isin(kept)]
+        # The order of the rows follows the order of scoring, which is free to change.
+        columns = [name for name in whole if name != "why_scored"]
+        order = [name for name in ("model", "class") if name in whole]
+        tables = [table[columns].sort_values(order, kind="stable") if order else table[columns]
+                  for table in (item.data, whole)]
+        pd.testing.assert_frame_equal(*[table.reset_index(drop=True) for table in tables],
+                                      obj=item.id)
+    assert left_out, "the reference scores models that the step leaves out"
+    assert [item for item in result.artifacts if item.id.startswith("table:leads-value")]
+    assert sorted(claim.text for claim in result.claims) == sorted(
+        claim.text for claim in reference.claims)
+    claimed = {name for name in long_history.compared
+               if any(f" {name} predicts " in claim.text for claim in result.claims)}
+    assert claimed == long_history.chosen, "a model there for the Leads makes no claim"
+
+
+def test_a_long_history_s_confirmation_table_says_why_each_model_is_there(
+        long_history: ConfirmedStudy) -> None:
+    scores = artifact_of(long_history.result, "table:confirmation-scores-value")
+    why = scores.data.groupby("model")["why_scored"].unique().map(list).to_dict()
+    for name, reasons in why.items():
+        expected = ("chosen" if name in long_history.chosen
+                    else "for the Leads" if name in long_history.with_segment_tables
+                    else "baseline")
+        assert reasons == [expected], name
+    assert "why_scored" in scores.caption, "the caption explains the column"
+    assert "Every model compared on Validation is scored here" not in scores.caption
+    assert "compared on Validation only" in scores.caption
+    links = report.links_of(dataclasses.replace(long_history.inputs, earlier={
+        **long_history.inputs.earlier, "confirmation": long_history.result}), ["amount"])
+    shown = report_checks.text_of(report_checks.tree_of(
+        report_explore_confirmation.table_or_collapsed_html(
+            links.artifacts["table:confirmation-scores-value"])))
+    assert "compared on Validation only" in shown and "for the Leads" in shown
+
+
+def test_a_long_history_that_leaves_no_model_out_does_not_say_it_did(tmp_path: Path) -> None:
+    inputs = segment_study(tmp_path, three_years=True, few=True)
+    with fewer_resamples():
+        result = steps_explore_confirmation.confirmation(inputs)
+    scores = artifact_of(result, "table:confirmation-scores-value")
+    board = artifact_of(inputs.earlier["models"], "table:leaderboard-value").data
+    assert set(scores.data["model"]) == set(board["model"])
+    assert "why_scored" in scores.data
+    assert "compared on Validation only" not in scores.caption
+
+
+def test_a_network_left_out_of_a_long_history_s_scores_still_limits_their_rows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every compared model is scored on the rows the network can predict too, so leaving the
+    # network out of the scoring must not give the kept models other rows.
+    inputs = segment_study(tmp_path, three_years=True, few=True)
+    again = steps_explore_confirmation._rows_and_fits_again_of
+    confirmation_part = clean_dataset.PARTS.index("confirmation")
+    network = suite_models.model_name_of("bayesian_network", "full")
+    shared = []
+
+    def with_network(*args: object) -> tuple[suite_models.ModelRows, suite_models.ModelFits]:
+        rows, fits = again(*args)
+        part = rows.part.copy()
+        part[np.flatnonzero(part == confirmation_part)[:40]] = -1
+        shared.append(part == confirmation_part)
+        ols, = [fit for fit in fits.fits if fit.name == "ols (full)"]
+        fit = suite_models.fit_bayesian_network(
+            dataclasses.replace(rows, part=part, graph_regression=ols), "full")
+        return (dataclasses.replace(rows, graph_rows=dataclasses.replace(rows, part=part)),
+                dataclasses.replace(fits, fits=[*fits.fits, fit]))
+
+    monkeypatch.setattr(steps_explore_confirmation, "_rows_and_fits_again_of", with_network)
+    study = confirmed_study(inputs)
+    (named, rows), = study.calls
+    assert network not in named, "it has no Segment table and wasn't chosen"
+    assert np.array_equal(rows.part == confirmation_part, shared[0])
 
 
 def test_each_class_names_its_models_once_above_its_leads(tmp_path: Path) -> None:
