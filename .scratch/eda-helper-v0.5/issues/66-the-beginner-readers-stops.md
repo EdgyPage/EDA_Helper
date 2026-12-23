@@ -155,3 +155,7 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
 - From 75's reader ([its report](../reports/75-beginner-reader.md)): the Confirmation caption says what
   a Bayesian network does to the rows every model is scored on (stops 7 and 8), and its older text
   (9, 10).
+
+- 2026-12-23, maintainer: [77](77-the-readers-stops-outside-the-search.md) takes the stops outside the
+  search, and lists which. This ticket keeps the rest, and goes last. Read 77's table first, so no
+  stop is done twice, and join both tables for the user's review.
