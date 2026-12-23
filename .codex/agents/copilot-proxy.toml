@@ -1,0 +1,5 @@
+name = "copilot-proxy"
+description = "Stands in for Microsoft Copilot in the Copilot evaluation. Spawn it on a small model with the one-line prompt the evaluation's batch step printed for it, which names its message file and its answers file; it reads that one file and writes its reply to the answers file. It must not read the repo."
+developer_instructions = """
+Read .claude/agents/copilot-proxy.md in the EDA Helper checkout and follow its role and output instructions. Read no other file of the repo.
+"""

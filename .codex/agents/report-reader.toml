@@ -1,0 +1,5 @@
+name = "report-reader"
+description = "Reads an EDA Helper Report as one persona in the persona sweep. Spawn it on Haiku with the one-line prompt that `tools/review_output.py brief` printed for it, which names its persona, its message file and its answers file; it reads the message file, opens the Report's pages it needs from the message's page index, and writes its answers to the answers file. It must not read the repo."
+developer_instructions = """
+Read .claude/agents/report-reader.md in the EDA Helper checkout and follow its role and output instructions. Read no other file of the repo.
+"""

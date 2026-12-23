@@ -24,7 +24,6 @@ import re
 import sys
 from pathlib import Path
 
-import pandas as pd
 import pytest
 
 import copilot_eval
@@ -210,14 +209,16 @@ def published_page_text(run: Path, key: str) -> str:
 def test_the_lead_the_tutorial_points_to_is_in_the_report(walked: Tutorial) -> None:
     tables = walked.work / "practice" / "run-explore-order-value-1" / "packet" / "table"
 
-    def times_worse(leads: pd.DataFrame) -> pd.Series:
-        return leads["error_here"] / leads["error_overall"]
+    def times_worse(target: str, place: str = "") -> list[float]:
+        """How many times the overall miss each of the Target's Leads at `place` misses by."""
+        with (tables / f"leads-{target}.csv").open(encoding="utf-8", newline="") as file:
+            return [float(lead["error_here"]) / float(lead["error_overall"])
+                    for lead in csv.DictReader(file) if place in lead["segment"]]
 
-    value = pd.read_csv(tables / "leads-order_value.csv")
-    at_harbour = value[value["segment"].str.contains("harbour")]
-    assert len(at_harbour) >= 2 and times_worse(at_harbour).max() > 3
-    late = pd.read_csv(tables / "leads-late.csv")
-    assert len(late) and times_worse(late).between(1, 1.25).all()
+    at_harbour = times_worse("order_value", "harbour")
+    assert len(at_harbour) >= 2 and max(at_harbour) > 3
+    late = times_worse("late")
+    assert late and all(1 < times < 1.25 for times in late)
     text = re.sub(r"\s+", " ", tutorial_text())
     assert SMALL_LATE_GAPS in text and "`packet/table/leads-late.csv`" in text
 
