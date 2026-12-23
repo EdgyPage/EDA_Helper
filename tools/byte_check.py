@@ -9,7 +9,8 @@ ticket can cite it; it exits 1 when they differ. The runs are the seven Workflow
 example Study's small walks (tests/toolbox/explore_walks.py): prepare on the small example,
 explore fitting SMALL_SUITE, explore again with the guided search on, fitting SEARCHED_SUITE,
 then describe, periods, experiment, forecast and effects as the full walks run them
-(ORDERS_RUNS), each gone to its end. A build holds one folder per Workflow, each holding its runs' Report folders and Data packets:
+(ORDERS_RUNS), each gone to its end. A build holds one folder per Workflow, each holding its
+runs' Report folders and Data packets:
 
     .venv/Scripts/python tools/byte_check.py build COMMIT FOLDER
     .venv/Scripts/python tools/byte_check.py compare BEFORE_FOLDER AFTER_FOLDER
@@ -341,10 +342,13 @@ def _searched_run_walked(study: Path) -> None:
     run = walks.new_explore_run(study, walks.TARGETS, slug=SEARCHED_SLUG,
                                 hypotheses=walks.HYPOTHESES, grouping=["site"],
                                 units=walks.UNITS, costs=walks.COSTS)
-    walks.edit_run_file(run._folder, lambda content: content["suite"].update(
-        only=SEARCHED_SUITE, search="default", budget=SEARCHED_BUDGET))
+
+    def search_on(content: dict[str, object]) -> None:
+        content["suite"].update(only=SEARCHED_SUITE, search="default", budget=SEARCHED_BUDGET)
+
+    walks.edit_run_file(run._folder, search_on)
     with walks.fewer_resamples(), pytest.MonkeyPatch.context() as patch:
-        patch.setattr(search, "perf_counter", lambda: 0.0)
+        patch.setattr(search, "perf_counter", float)
         walks.go_to_the_end(run, decide=walks.keep_hypotheses_predictors)
 
 
