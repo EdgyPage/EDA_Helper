@@ -159,3 +159,13 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
 - 2026-12-23, maintainer: [77](77-the-readers-stops-outside-the-search.md) takes the stops outside the
   search, and lists which. This ticket keeps the rest, and goes last. Read 77's table first, so no
   stop is done twice, and join both tables for the user's review.
+
+- 2026-12-23, maintainer, from 77 ([its reader](../reports/77-beginner-reader.md)). Left here: 09's
+  stops in `report_shared_topics.py`, 10's stop 4 and its process performance row, 11's stops in
+  `report_run.py`, 36's half in `successive-halving.md`. The Dashboard says when it hasn't read
+  `columns.json`, so it couldn't check a duration's dates (77's stop 2). The total-effect-model entry
+  says the few-Units warning covers "happened" alone (9; its category sentence is done).
+  `robust-regression.md` says what a gap from OLS's coefficients means: some rows drive the straight
+  line, so look at those rows before resting a conclusion on either (28). `CHANGES.md` says the
+  Dashboard's check fires on a third date too (31). Reword the three over-claims it lists.
+  10's stop 3 stays as the index is designed.

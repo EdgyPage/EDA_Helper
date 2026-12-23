@@ -323,6 +323,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | What a graph's column holds where it is made from a Node's events | `graph.event_column_named` (0.5's 74) |
 | How a claim says a column made from events moves | `graph.event_step_text` (0.5's 74) |
 | A graph's column as a sentence names it, measured or made from events | `graph.column_text` (0.5's 74) |
+| Whether a Proposal is open (no Decision, or a stale one) | `lineage.is_open` (0.5's 77) |
+| The few-Units warning in an estimate's saved sentences | `effects_models.nearly_alike_warning_in` (0.5's 77) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
 | Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |

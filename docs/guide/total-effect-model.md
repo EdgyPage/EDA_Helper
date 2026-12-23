@@ -80,8 +80,8 @@ the Run file names.
   own.
 
 Where a Node that can't be measured, such as market conditions, leaves no valid set, the
-estimate isn't made, and the Report says which Node to measure. A category exposure isn't
-estimated either: give a yes/no column for each of its levels.
+estimate isn't made, and the Report says which Node to measure. A category exposure
+has no single change to report: each of its levels is compared with the best level instead.
 
 ## Its effect size, and how to read it
 

@@ -38,14 +38,14 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, T
                             VALIDATION, read_profile)
 from .collinearity import PRUNE_VIF
 from .leakage import after_outcome_findings
-from .lineage import decision_in, stands
+from .lineage import decision_in, is_open, stands
 from .missing_data import fitted_fill
 from .model_cards import (
     RoteFeature, RoteInputs, replay_rote_feature, target_signal, text_units, tfidf_fit_of,
     tfidf_scores_of,
 )
 from .paths import RUN_FILE
-from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
+from .records import ArtifactData, Decision, LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused, refuse
 from .run_file import read_run_file
 from .run_plan import may_have_kept_copies, prepared_split_unit
@@ -368,7 +368,7 @@ def _fitted_rote_feature(feature: features.FittedFeature) -> RoteFeature:
 def _add_rote_feature(context: RoteInputs, result: _RoteResult,
                       columns: dict[str, pd.Series], feature: RoteFeature, *,
                       proposal: Proposal | None = None,
-                      decision: dict[str, object] | None = None,
+                      decision: Decision | None = None,
                       made: dict[str, pd.Series] | None = None) -> None:
     """Add a model feature and its Lineage, preserving any existing column of that name: its
     columns `made` where the fit made them, else replayed from its recipe."""
@@ -402,7 +402,7 @@ def _add_rote_feature(context: RoteInputs, result: _RoteResult,
             raw_columns=_feature_raw_columns(context.profile, feature.sources),
             artifact_id=artifact_id_of(MODELS_PROFILE, context.profile["target"]),
             decision_id=None if proposal is None else proposal.id,
-            accepted_in_bulk=bool(decision and decision["made_in_bulk"])))
+            accepted_in_bulk=decision is not None and decision.made_in_bulk))
 
 
 def _feature_raw_columns(profile: dict[str, object], sources: tuple[str, ...]) -> list[str]:
@@ -818,18 +818,18 @@ def _propose_feature(inputs: StepInputs, context: RoteInputs, result: _RoteResul
         title=f"{feature.kind.capitalize()} for {feature.sources[0]}",
         caption=evidence, n=n, data=table))
     result.result.proposals.append(proposal)
-    decision = inputs.run_file.get("decisions", {}).get(proposal_id)
-    if decision is None or decision["stale"]:
+    decision = decision_in(inputs.run_file.get("decisions", {}), proposal_id)
+    if is_open(decision):
         return
-    if decision["answer"] == "reject":
+    if decision.answer == "reject":
         result.result.lineage_entries.append(LineageEntry(
             column=feature.sources[0], step="models",
             reason=f"The Decision declined {feature.kind} for this Predictor.",
             raw_columns=_feature_raw_columns(context.profile, feature.sources),
             artifact_id=artifact_id, decision_id=proposal_id, left_as_it_was=True))
         return
-    if decision["answer"] == "change":
-        feature = _changed_rote_feature(context, result, feature, decision.get("new_value"))
+    if decision.answer == "change":
+        feature = _changed_rote_feature(context, result, feature, decision.new_value)
         if feature is None:
             return
     _add_rote_feature(context, result, columns, feature, proposal=proposal, decision=decision)
