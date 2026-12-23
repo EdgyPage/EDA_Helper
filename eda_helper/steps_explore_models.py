@@ -36,11 +36,11 @@ from .conformal import (
     MIN_LEVEL_VALIDATION_ROWS, ConformalIntervals, ConformalSets, QuantileEnds,
     calibrate_intervals, calibrate_sets, quantile_ends_of,
 )
-from .costs import model_cost_of
+from .costs import StatedCost, model_cost_of
 from .error_costs import CostAssessment, CostDecision, DecisionRows, decisions_from_costs
 from .graph import read_causal_graph
-from .halving import (RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS, candidates_of, round_samples,
-                      run_halving)
+from .halving import (FIT_MEMORY_LIMIT, RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS,
+                      HalvingCandidate, candidates_of, round_samples, run_halving)
 from .interactions import saved_interaction_of
 from .lineage import decision_in, lineage_of, read_lineage, standing_ids_under, stands
 from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of, filled_n_text
@@ -1583,8 +1583,10 @@ class _SearchRows:
     search's winner of each model isn't fitted again: one fit for each model, however many
     candidates the budget buys; `path_losses`, each Validation loss the stages and the
     halving asked for, in order (None where it had none), and `entered`, how many candidates
-    tried each round by model; `skipped`, the fits without scores and why; and `lines`, the
-    search's lines inside the models step."""
+    tried each round by model; `skipped`, the fits without scores and why; `lines`, the
+    search's lines inside the models step; `balanced`, each sample's row count after class
+    balance; and `memory_notes`, the sentence on the settings the memory limit left out of
+    the kernel SVM's draw, or none."""
 
     rows: ModelRows
     plain: dict[str, str]
@@ -1606,6 +1608,7 @@ class _SearchRows:
     entered: dict[str, Counter[int]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     balanced: dict[tuple[int, str], int] = field(default_factory=dict)
+    memory_notes: list[str] = field(default_factory=list)
 
     def balanced_rows(self, training: np.ndarray, balance: str) -> int:
         """A fit's Training rows, including any added by class balance. Halving samples
@@ -1750,13 +1753,16 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     """The search's path for its Report: its stages (`_search_stages_table`), the halving's
     rounds (`_search_rungs_table`), the best Validation score so far by fits spent
     (`_search_path_table`), and how many candidates the halving tried, with the past-budget
-    warning or None and any fits the search skipped (SEARCH_PROFILE)."""
+    warning or None, any fits the search skipped, and `memory_limit`'s sentence where the
+    limit left settings out (SEARCH_PROFILE)."""
     target = found.rows.target
     # Only the first round a model enters can introduce candidates.
     tried = sum(max(rounds.values()) for rounds in found.entered.values())
     profile = {"candidates": tried, "past_budget": past_budget}
     if found.skipped:
         profile["skipped"] = found.skipped
+    if found.memory_notes:
+        profile["memory_limit"] = found.memory_notes[0]
     return [
         _search_stages_table(target, stages),
         _search_rungs_table(target, found.entered),
@@ -2005,43 +2011,49 @@ def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str
 def _halve(found: _SearchRows, suite: dict[str, object],
             choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
     """Successive halving over the settings of each model the stages gave `choices`, as many
-    as the `suite.budget` buys after the stages' fits, read as fits of each model at its
-    defaults (`search.allowance_of`'s fits: no seconds per operation is read here yet), at
-    least each model's default. Counts every attempt for the path and returns eligible
-    scores."""
+    as the `suite.budget` buys (`_candidates_bought`). The kernel SVM's settings stay
+    within the memory limit, and `found.memory_notes` says what that left out. Counts every
+    attempt for the path and returns eligible scores."""
     models = {model: model_row(model).family for model in choices}
-    allowance = search.allowance_of(suite["budget"], None)
-    stage_fits = 2 * sum(len(options) for options in found.options.values())
-    # A candidate is fitted again at each round it reaches, a share of them going on.
-    fits_per_candidate = sum(RUNG_ADVANCE_SHARE ** rung
-                             for rung in range(len(RUNG_TRAINING_ROWS)))
-    candidates = max((allowance.fits - stage_fits) / fits_per_candidate, len(models))
+    candidates = _candidates_bought(found, suite["budget"], len(models))
     first = min(len(found.training), RUNG_TRAINING_ROWS[0])
     ranges = {}
     defaults = {}
     samples = None
+    fit_memory = None
+    if KERNEL_SVM in models:
+        balance = (found.plain | choices[KERNEL_SVM]).get(CLASS_BALANCE, "none")
+        fit_memory = partial(_kernel_memory, found,
+                             found.balanced_rows(found.training, balance))
     if KERNEL_SVM in models and found.rows.target_type in CHANCE_TYPES:
-        columns = SETTINGS[KERNEL_SVM]["components"]
-        sample_rows, samples = _kernel_rounds(found, choices[KERNEL_SVM])
+        columns, rows = (SETTINGS[KERNEL_SVM][name] for name in ("components", "rows"))
+        sample_rows, samples = _kernel_rounds(found, balance)
         cap = kernel_column_cap(sample_rows)
         if cap < columns.high:
-            ranges[KERNEL_SVM] = {"components": (columns.low, cap)}
+            # The cap binds only below 6,000 Training rows. Even the smallest rows setting
+            # reads them all, so only the columns are drawn.
+            ranges[KERNEL_SVM] = {"components": (columns.low, cap),
+                                  "rows": (rows.default, rows.default)}
             # A mixed search reserves the other models' turns at the original prices.
             if len(models) == 1:
                 first = sample_rows
                 defaults[KERNEL_SVM] = {"components": min(columns.default, cap)}
-    default_costs = {model: _fit_operations(found, model, defaults.get(model, {}), first)
+    default_costs = {model: _fit_cost(found, model, defaults.get(model, {}), first).operations
                      for model in models}
 
     def default_fits(model: str, settings: dict[str, int | float | str]) -> float:
         """A candidate's stated cost counted in fits of its model at its defaults, so a
         setting that costs more buys fewer candidates."""
-        return _fit_operations(found, model, settings, first) / default_costs[model]
+        return _fit_cost(found, model, settings, first).operations / default_costs[model]
+    memory_limited = set()
     planned = candidates_of(models, choices, fit_cost=default_fits, allowance=candidates,
-                            seed=SEED, setting_ranges=ranges)
+                            seed=SEED, setting_ranges=ranges, fit_memory=fit_memory,
+                            memory_limited=memory_limited)
+    if KERNEL_SVM in memory_limited:
+        found.memory_notes.append(_memory_limit_sentence(fit_memory, planned))
     # Every planned candidate may reach every round: the allowance the rounds spend within.
-    most = sum(_fit_operations(found, candidate.model, candidate.settings,
-                               len(found.training)) for candidate in planned)
+    most = sum(_fit_cost(found, candidate.model, candidate.settings,
+                         len(found.training)).operations for candidate in planned)
     with found.lines.halving():
         return run_halving(
             planned, found.training, found.validation,
@@ -2050,11 +2062,22 @@ def _halve(found: _SearchRows, suite: dict[str, object],
             entered=found.entered, samples=samples)
 
 
-def _kernel_rounds(found: _SearchRows, choices: dict[str, str]
+def _candidates_bought(found: _SearchRows, budget: str | None, model_count: int) -> float:
+    """How many candidates `budget` buys the halving after the stages' fits, read as fits of
+    each model at its defaults (`search.allowance_of`'s fits: no seconds per operation is
+    read here yet), at least one for each of the `model_count` models."""
+    allowance = search.allowance_of(budget, None)
+    stage_fits = 2 * sum(len(options) for options in found.options.values())
+    # A candidate is fitted again at each round it reaches, a share of them going on.
+    fits_per_candidate = sum(RUNG_ADVANCE_SHARE ** rung
+                             for rung in range(len(RUNG_TRAINING_ROWS)))
+    return max((allowance.fits - stage_fits) / fits_per_candidate, model_count)
+
+
+def _kernel_rounds(found: _SearchRows, balance: str
                    ) -> tuple[int, Iterator[tuple[np.ndarray, np.ndarray]]]:
     """Count the first usable round's Training rows after class balance. Hand the same
     samples on to halving, preserving skipped rounds and drawing later ones on demand."""
-    balance = (found.plain | choices).get(CLASS_BALANCE, "none")
     samples = round_samples(found.training, found.validation, found.rows.units, SEED)
     prefix = []
     count = 0
@@ -2066,9 +2089,35 @@ def _kernel_rounds(found: _SearchRows, choices: dict[str, str]
     return count, chain(iter(prefix), samples)
 
 
-def _fit_operations(found: _SearchRows, model: str, settings: dict[str, int | float | str],
-                    training_rows: int) -> float:
-    """The stated operations of one fit of `model` at `settings` on `training_rows`."""
+def _kernel_memory(found: _SearchRows, training_rows: int, model: str,
+                   settings: dict[str, int | float | str]) -> float:
+    """The stated bytes of one kernel SVM fit at `settings` where `training_rows` are offered
+    (`halving.candidates_of`'s `fit_memory`), and 0 for any other model, as only the kernel
+    SVM's draw is limited."""
+    if model != KERNEL_SVM:
+        return 0
+    return _fit_cost(found, model, settings, training_rows).memory_bytes
+
+
+def _memory_limit_sentence(fit_memory: Callable[[str, dict[str, int | float | str]], float],
+                           planned: list[HalvingCandidate]) -> str:
+    """What the memory limit left out of the kernel SVM's draw, where it left any out."""
+    limit = f"{number_text(FIT_MEMORY_LIMIT / 2**30)} GB of memory"
+    if not any(candidate.model == KERNEL_SVM for candidate in planned):
+        return (f"The search tried no settings of {KERNEL_SVM}, because even its smallest fit "
+                f"would need more than {limit}. The limit does not apply to its plain fit.")
+    # The stated memory grows with the rows read times the components alone.
+    most_cells = int(FIT_MEMORY_LIMIT // fit_memory(KERNEL_SVM, {"rows": 1, "components": 1}))
+    return (f"The search tried only settings of {KERNEL_SVM} whose fit is estimated to need at "
+            f"most {limit}. That is at most {number_text(most_cells)} rows times components "
+            "(the kernel columns the fit makes). The rows here are the rows setting or all the "
+            "Training rows, counting any that class balancing adds, whichever is fewer. The "
+            "search left out larger pairs of the rows and components settings.")
+
+
+def _fit_cost(found: _SearchRows, model: str, settings: dict[str, int | float | str],
+              training_rows: int) -> StatedCost:
+    """The stated cost of one fit of `model` at `settings` on `training_rows`."""
     listed = found.rows.predictor_sets["full"]
     terms = 1 + sum(max(1, len(found.rows.levels.get(name, ())) - 1) for name in listed)
     validation = len(found.validation)
@@ -2076,14 +2125,14 @@ def _fit_operations(found: _SearchRows, model: str, settings: dict[str, int | fl
     sizes = {"n": training_rows + validation + confirmation, "n_tv": training_rows + validation,
              "n_tr": training_rows, "n_v": validation, "n_c": confirmation, "c": len(listed),
              "p": len(listed), "q": terms, "K": max(1, len(found.rows.classes))}
-    return model_cost_of(model, sizes, {model: dict(settings)}).operations
+    return model_cost_of(model, sizes, {model: dict(settings)})
 
 
 def _rung_operations(found: _SearchRows, model: str, settings: dict[str, int | float | str],
                      training_rows: int, _validation_rows: int) -> float:
     """A halving round's stated operations for one fit (`halving.run_halving`'s
     `fit_cost`), which its Training rows set."""
-    return _fit_operations(found, model, settings, training_rows)
+    return _fit_cost(found, model, settings, training_rows).operations
 
 
 def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],

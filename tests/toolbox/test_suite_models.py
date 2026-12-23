@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import functools
+import itertools
 import math
 import os
 import time
@@ -47,7 +48,7 @@ from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.tools.numdiff import approx_fprime
 
 from eda_helper import cache as column_cache
-from eda_helper import (costs, intervals, missing_data, predictions, rules, run_file,
+from eda_helper import (costs, halving, intervals, missing_data, predictions, rules, run_file,
                         segments, steps_explore_model_rows, suite_models, suite_tests,
                         understanding)
 from eda_helper.clean_dataset import PARTS
@@ -2122,6 +2123,74 @@ def test_the_capped_kernel_svm_scales_with_rows_at_the_column_floor() -> None:
         return fit
 
     scaling.check_time_scales(fit_at, (400, 800))
+
+
+def eight_class_predictor_rows(rows: int, predictors: int) -> suite_models.ModelRows:
+    """`many_predictor_columns` with its Target cut into eight classes of equal size, every
+    Predictor in one list."""
+    columns = many_predictor_columns(rows, predictors)
+    values = columns["target"].to_numpy()
+    codes = np.searchsorted(np.quantile(values, np.arange(1, 8) / 8), values)
+    columns["target"] = _categories(codes, list("abcdefgh"), "target")
+    names = [f"x{position}" for position in range(predictors)]
+    return suite_models.model_rows_of(columns, "target", "categorical", {"full": names}, seed=3,
+                                      level=0.95)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+@pytest.mark.parametrize(("rows_at", "classes", "copied_share"), [
+    pytest.param(many_predictor_rows, 1, 1, id="number"),
+    pytest.param(boolean_predictor_rows, 2, 2 / 3, id="yes-no"),
+    pytest.param(eight_class_predictor_rows, 8, 2 / 3, id="eight-classes"),
+])
+def test_the_largest_kernel_pair_the_search_may_draw_fits_within_its_memory_limit(
+        monkeypatch: pytest.MonkeyPatch, rows_at: Callable[[int, int], suite_models.ModelRows],
+        classes: int, copied_share: float) -> None:
+    # Small fits give the traced bytes each row times column adds, as the rows double and then
+    # as the columns do. The greater speaks for the largest pair. tracemalloc can't see
+    # liblinear's own copy: a 4-byte index and an 8-byte value, padded to 16 bytes, for each
+    # cell of the rows it reads (`copied_share`: all for a number, a calibration fold's two
+    # thirds for classes). Its memory is the same at every iteration, so five are enough.
+    linear_svr, linear_svm = suite_models._linear_svr, suite_models._calibrated_linear_svm
+    monkeypatch.setattr(suite_models, "_linear_svr",
+                        lambda *given: linear_svr(*given).set_params(max_iter=5))
+    monkeypatch.setattr(suite_models, "_calibrated_linear_svm",
+                        lambda *given: linear_svm(*given).set_params(estimator__max_iter=5))
+
+    def cells_and_peak(size: int, columns: int) -> tuple[int, int]:
+        rows = replace(rows_at(size, 4),
+                       settings={"approximate_kernel_svm": {"components": columns}})
+        peak = scaling.peak_bytes_of(
+            functools.partial(quiet_fit, "approximate_kernel_svm", rows))
+        return int(np.sum(rows.part == TRAINING)) * columns, peak
+
+    fits = [cells_and_peak(4_000, 200), cells_and_peak(8_000, 200), cells_and_peak(8_000, 400)]
+    by_rows, by_columns = ((later[1] - earlier[1]) / (later[0] - earlier[0])
+                           for earlier, later in itertools.pairwise(fits))
+    copied = 16 * copied_share
+    process = max(by_rows, by_columns) + copied
+    print(f"Traced bytes a cell: {by_rows:.1f} by rows, {by_columns:.1f} by columns; "
+          f"{process:.1f} at most with liblinear's copy")
+    if classes == 2:
+        # Ticket 17 (0.5) read 200,000 rows at 1,000 columns of a yes/no Target: 3,079 MB
+        # traced, 5,393 MB in the process. Growth each way must account for that.
+        for traced in (by_rows, by_columns):
+            assert traced * 200 == pytest.approx(3_079, rel=0.2)
+            assert (traced + copied) * 200 == pytest.approx(5_393, rel=0.2)
+
+    sizes = {"n": 750_000, "n_tv": 500_000, "n_tr": 250_000, "n_v": 250_000, "n_c": 250_000,
+             "p": 4, "c": 4, "q": 5, "K": classes}
+
+    def memory(model: str, settings: dict[str, int | float | str]) -> float:
+        return costs.model_cost_of(model, sizes, {model: settings}).memory_bytes
+
+    planned = halving.candidates_of(
+        {"approximate_kernel_svm": "support vector machines"}, {}, allowance=200, seed=41,
+        fit_cost=lambda model, settings: 1, fit_memory=memory)
+    cells = max(fit.settings["rows"] * fit.settings["components"] for fit in planned)
+    print(f"Largest drawn pair: {cells:,} cells, {process * cells / 2**20:,.0f} MiB")
+    assert process * cells <= halving.FIT_MEMORY_LIMIT
 
 
 # --- Each model's settings --------------------------------------------------------------------

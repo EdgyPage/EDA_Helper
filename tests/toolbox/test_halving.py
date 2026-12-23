@@ -19,6 +19,7 @@ from eda_helper.suite_models import ScoreRefusal
 
 FIT_COUNTS = (25_000, 75_000, 200_000)
 PLANTED_LOSSES = (5, 4, 8, 0, 6, 3, 7, 2, 1)
+KERNEL = "approximate_kernel_svm"
 
 
 def planted_candidates(count: int) -> list[halving.HalvingCandidate]:
@@ -160,6 +161,12 @@ def test_integral_vetted_settings_stay_in_range_when_budget_allows_more_variants
     assert all(isinstance(value, int) and depth.low <= value <= depth.high for value in values)
 
 
+def kernel_ranges(cap: int) -> dict[str, tuple[float, float]]:
+    """The kernel SVM's ranges where its column cap binds: every rows setting then reads
+    every Training row, so only the columns are drawn."""
+    return {"components": (100, cap), "rows": (50_000, 50_000)}
+
+
 @pytest.mark.parametrize(("cap", "allowance", "default"), [
     (100, 900, 100), (103, 406, 103), (103, 900, 103), (301, 45_000, 300),
 ])
@@ -170,7 +177,7 @@ def test_the_kernel_draw_charges_the_capped_default_and_each_distinct_fit_once(
     model = "approximate_kernel_svm"
     plan = partial(halving.candidates_of, {model: "support vector machines"}, {},
                    fit_cost=lambda model, settings: settings["components"], seed=29,
-                   setting_ranges={model: {"components": (100, cap)}})
+                   setting_ranges={model: kernel_ranges(cap)})
     candidates = plan(allowance=allowance)
     assert candidates == plan(allowance=allowance)
     assert candidates[0].settings["components"] == default
@@ -197,7 +204,7 @@ def test_a_capped_kernel_draw_preserves_the_other_models_settings_and_order() ->
                    seed=41)
     original = plan()
     assert plan(setting_ranges={kernel: {"components": (100, 1_000)}}) == original
-    capped = plan(setting_ranges={kernel: {"components": (100, 200)}})
+    capped = plan(setting_ranges={kernel: kernel_ranges(200)})
     assert [fit.model for fit in capped] == [fit.model for fit in original]
     assert [fit for fit in capped if fit.model != kernel] == [
         fit for fit in original if fit.model != kernel]
@@ -217,7 +224,7 @@ def test_a_mixed_search_draws_replacement_kernel_columns_on_a_separate_stream() 
     models = {kernel: "support vector machines", "linear_svm": "linear"}
 
     plan = partial(halving.candidates_of, stage_choices={}, fit_cost=one_operation, seed=41,
-                   setting_ranges={kernel: {"components": (100, 200)}})
+                   setting_ranges={kernel: kernel_ranges(200)})
     mixed = plan(models, allowance=12)
     alone = plan({kernel: models[kernel]}, allowance=6)
     assert mixed == plan(models, allowance=12)
@@ -228,6 +235,119 @@ def test_a_mixed_search_draws_replacement_kernel_columns_on_a_separate_stream() 
     assert replacements != [fit.settings for fit in alone]
 
 
+def test_a_supplied_range_narrows_any_setting_and_clamps_its_numeric_default() -> None:
+    forest = halving.candidates_of(
+        {"random_forest": "forests"}, {}, fit_cost=one_operation, allowance=30, seed=41,
+        setting_ranges={"random_forest": {"trees": (10, 40), "leaves": (2_000, 3_000)}})
+    assert forest[0].settings == {"trees": 40, "leaves": 2_000, "rows_per_tree": 20_000}
+    assert len(forest) == 30
+    assert all(10 <= fit.settings["trees"] <= 40 for fit in forest)
+    assert all(2_000 <= fit.settings["leaves"] <= 3_000 for fit in forest)
+    assert len({fit.settings["rows_per_tree"] for fit in forest}) > 1
+
+    kernel = halving.candidates_of(
+        {KERNEL: "support vector machines"}, {}, fit_cost=one_operation, allowance=30, seed=41,
+        setting_ranges={KERNEL: {"components": (100, 200), "gamma": (0.1, 0.5)}})
+    assert kernel[0].settings == {"components": 200, "rows": 50_000, "gamma": "scale"}
+    assert all(0.1 <= fit.settings["gamma"] <= 0.5 for fit in kernel[1:])
+    assert len({fit.settings["rows"] for fit in kernel}) > 1, "no range given for the rows"
+
+
+def test_narrowing_any_model_preserves_the_other_models_settings() -> None:
+    models = {"random_forest": "forests", "linear_svm": "linear"}
+
+    def price(model: str, settings: dict[str, int | float | str]) -> float:
+        return settings["trees"] / 100 if model == "random_forest" else 1
+
+    plan = partial(halving.candidates_of, models, {}, fit_cost=price, allowance=20, seed=41)
+    original = plan()
+    whole = SETTINGS["random_forest"]["trees"]
+    same = {"random_forest": {"trees": (whole.low, whole.high)}}
+    assert plan(setting_ranges=same) == original
+    narrowed = plan(setting_ranges={"random_forest": {"trees": (10, 40)}})
+    assert [fit for fit in narrowed if fit.model != "random_forest"] == [
+        fit for fit in original if fit.model != "random_forest"]
+    trees = [fit.settings["trees"] for fit in narrowed if fit.model == "random_forest"]
+    assert len(trees) > 1 and all(10 <= count <= 40 for count in trees)
+
+
+# --- The memory limit on one fit --------------------------------------------------------------
+# `candidates_of(..., fit_memory=...)` takes the stated bytes of one fit of a model at its
+# settings on every Training row it may read, nondecreasing in each setting as `fit_cost` is.
+# No candidate, the default included, is planned above `halving.FIT_MEMORY_LIMIT` bytes.
+
+def kernel_memory(training_n: int, classes: int, model: str,
+                  settings: dict[str, int | float | str]) -> float:
+    """The Model library's stated bytes of one fit on `training_n` Training rows."""
+    sizes = {"n_tr": training_n, "n_v": training_n, "n_c": training_n, "n": 3 * training_n,
+             "n_tv": 2 * training_n, "p": 4, "c": 4, "q": 5, "K": classes}
+    return costs.model_cost_of(model, sizes, {model: settings}).memory_bytes
+
+
+@pytest.mark.parametrize("classes", [1, 2, 8])
+def test_no_planned_kernel_fit_passes_the_memory_limit_on_every_training_row(
+        classes: int) -> None:
+    # The first round reads 25,000 rows, where 1,000 columns take 0.8 GB for a number. The
+    # same setting takes 6.4 GB on 200,000 rows. At eight classes even the default is over.
+    asked = Counter()
+
+    def memory(model: str, settings: dict[str, int | float | str]) -> float:
+        asked[tuple(settings.items())] += 1
+        return kernel_memory(250_000, classes, model, settings)
+
+    plan = partial(halving.candidates_of, {KERNEL: "support vector machines"}, {},
+                   fit_cost=one_operation, allowance=200, seed=41)
+    assert halving.FIT_MEMORY_LIMIT == 2**30
+    unbounded = [memory(fit.model, fit.settings) for fit in plan()]
+    assert max(unbounded) > 2**30, "the draw needs the limit"
+    assert (unbounded[0] > 2**30) == (classes == 8)
+    asked.clear()
+    planned = plan(fit_memory=memory)
+    assert len(planned) == 200, "a pair left out costs no allowance"
+    assert asked.total() < 200 * 100, "no walk over the possible pairs"
+    peaks = [memory(fit.model, fit.settings) for fit in planned]
+    assert 0.8 * 2**30 < max(peaks) <= 2**30, "the draw still reaches up to the limit"
+    settings = [fit.settings for fit in planned]
+    assert len({tuple(held.items()) for held in settings}) == 200
+    assert all(100 <= held["components"] <= 1_000 for held in settings)
+    assert all(10_000 <= held["rows"] <= 200_000 for held in settings)
+    assert len({held["rows"] for held in settings}) > 1
+    if classes < 8:
+        assert settings[0] == {"components": 300, "rows": 50_000, "gamma": "scale"}
+
+
+def test_the_memory_limit_keeps_a_fit_exactly_at_it() -> None:
+    def memory(model: str, settings: dict[str, int | float | str]) -> float:
+        return 2**30 + settings["components"] - 103
+
+    planned = halving.candidates_of(
+        {KERNEL: "support vector machines"}, {}, fit_cost=one_operation, allowance=50, seed=41,
+        setting_ranges={KERNEL: kernel_ranges(1_000)}, fit_memory=memory)
+    assert planned[0].settings["components"] == 103
+    assert sorted(fit.settings["components"] for fit in planned) == [100, 101, 102, 103]
+
+
+def test_a_memory_limit_no_pair_reaches_leaves_the_plan_unchanged() -> None:
+    models = {"random_forest": "forests", KERNEL: "support vector machines",
+              "linear_svm": "linear"}
+    plan = partial(halving.candidates_of, models, {}, fit_cost=one_operation, allowance=40,
+                   seed=41)
+    assert plan(fit_memory=partial(kernel_memory, 2_000, 2)) == plan()
+
+
+def test_a_model_whose_smallest_fit_passes_the_memory_limit_is_left_out_alone() -> None:
+    def memory(model: str, settings: dict[str, int | float | str]) -> float:
+        return 2**30 + 1 if model == KERNEL else 1
+
+    plan = partial(halving.candidates_of, stage_choices={}, fit_cost=one_operation,
+                   allowance=12, seed=41, fit_memory=memory)
+    planned = plan({KERNEL: "support vector machines", "linear_svm": "linear"})
+    assert {fit.model for fit in planned} == {"linear_svm"}
+    assert planned[0].settings == {"C": 1.0}
+    assert len(planned) > 1
+    assert plan({KERNEL: "support vector machines"}) == []
+
+
 @pytest.mark.scaling
 @pytest.mark.slow
 def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:
@@ -236,7 +356,7 @@ def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:
     kernel = "approximate_kernel_svm"
     models = {kernel: "support vector machines", "linear_svm": "linear"}
     plan = partial(halving.candidates_of, models, {}, fit_cost=one_operation, seed=41,
-                   setting_ranges={kernel: {"components": (100, 750)}})
+                   setting_ranges={kernel: kernel_ranges(750)})
 
     def job_at(count: int) -> Callable[[], list[halving.HalvingCandidate]]:
         return partial(plan, allowance=count)

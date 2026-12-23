@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from heapq import nsmallest
 from math import ceil, exp, isfinite, log, nextafter
 from numbers import Integral, Real
@@ -16,13 +17,16 @@ from .cache import nested_sample_positions
 from .intervals import unit_codes_of
 from .records import SearchCandidate
 from .run_file import SETTINGS, ModelSetting
-from .suite_models import KERNEL_SVM, ScoreRefusal, SkippedFitWarning, scoring_note
+from .suite_models import ScoreRefusal, SkippedFitWarning, scoring_note
 from .text import number_text
 
 # The Training row limits for the successive halving rungs.
 RUNG_TRAINING_ROWS = (25_000, 75_000, 200_000)
 # The share of candidates kept for the next rung.
 RUNG_ADVANCE_SHARE = 1 / 3
+# The most memory a drawn fit may be stated to need, in bytes: 1 GiB, half of the 2 GB a whole
+# run may reach.
+FIT_MEMORY_LIMIT = 2**30
 # The most Validation rows scored at a rung before the final full-part score.
 RUNG_VALIDATION_ROWS = 50_000
 
@@ -42,32 +46,27 @@ def candidates_of(
     fit_cost: Callable[[str, dict[str, int | float | str]], float],
     allowance: float, seed: int = 0,
     setting_ranges: Mapping[str, Mapping[str, tuple[float, float]]] | None = None,
+    fit_memory: Callable[[str, dict[str, int | float | str]], float] | None = None,
+    memory_limited: set[str] | None = None,
 ) -> list[HalvingCandidate]:
     """Plan the first rung for unpinned `models`, by name and family.
 
     Reserve one default per model, then draw distinct affordable settings in model order,
     one model per turn. `fit_cost` gives the first rung's positive stated operation count.
     It must be nondecreasing in each setting, as the Model library's stated costs are.
-    `setting_ranges` supplies numeric limits for settings whose vetted range comes from
-    the data. It can also narrow the kernel SVM's columns, including its default.
+    `setting_ranges` gives a setting the limits this draw keeps within: limits set from
+    the data, or narrower ones than the vetted range. A numeric default moves within them.
+    `fit_memory` gives the bytes one fit on every Training row it may read is estimated to need,
+    nondecreasing in each setting. No fit is planned above FIT_MEMORY_LIMIT, the default
+    included, and a model whose smallest fit is above it is left out. `memory_limited`, where
+    given, collects each model whose settings the limit held back or left out.
     """
     if setting_ranges is None:
         setting_ranges = {}
-    plans = []
-    candidates = []
-    capped = None
-    for model, family in models.items():
-        choices = stage_choices.get(model, {})
-        plan = _SettingsDraw(model, family, choices, setting_ranges.get(model, {}))
-        candidates.append(plan.default)
-        if len(models) > 1 and plan.capped_kernel:
-            # Reserve the same turns and random draws for every other model. Only
-            # the capped settings will be fitted in the kernel SVM's turns.
-            capped = plan
-            plan = _SettingsDraw(model, family, choices, {})
-        plans.append(plan)
+    candidates, plans, narrowed = _defaults_and_draws(models, stage_choices, setting_ranges,
+                                                      fit_memory, memory_limited)
     remaining = _balance_of(allowance)
-    kernel_allowance = 0
+    reserved = 0
     for plan in plans:
         candidate = plan.default
         operations = _operation_charge(fit_cost(candidate.model, candidate.settings.copy()))
@@ -75,8 +74,9 @@ def candidates_of(
             warn(f"The default for {candidate.model} has no valid stated operation cost. "
                  "The plan keeps the default fits.", stacklevel=2)
             return candidates
-        remaining, kernel_allowance = _allowances_after_turn(
-            candidate.model, operations, remaining, kernel_allowance)
+        remaining = max(0, remaining - operations)
+        if candidate.model in narrowed:
+            reserved += operations
     rng = np.random.default_rng(seed)
     while plans and remaining > 0:
         affordable = []
@@ -86,47 +86,73 @@ def candidates_of(
                 continue
             settings, operations = result
             candidates.append(replace(plan.default, settings=settings))
-            remaining, kernel_allowance = _allowances_after_turn(
-                plan.default.model, operations, remaining, kernel_allowance)
+            remaining = max(0, remaining - operations)
+            if plan.default.model in narrowed:
+                reserved += operations
             affordable.append(plan)
         plans = affordable
-    if capped is not None:
-        return _capped_candidates(candidates, capped, fit_cost, kernel_allowance + remaining,
-                                  seed)
+    if narrowed:
+        return _narrowed_candidates(candidates, narrowed, fit_cost, reserved + remaining, seed)
     return candidates
 
 
-def _allowances_after_turn(model: str, operations: float, remaining: float,
-                           kernel_allowance: float) -> tuple[float, float]:
-    """The allowance left and the part already reserved for the kernel SVM's turns."""
-    if model == KERNEL_SVM:
-        kernel_allowance += operations
-    return max(0, remaining - operations), kernel_allowance
+def _defaults_and_draws(
+    models: Mapping[str, str], stage_choices: Mapping[str, dict[str, str]],
+    setting_ranges: Mapping[str, Mapping[str, tuple[float, float]]],
+    fit_memory: Callable[[str, dict[str, int | float | str]], float] | None,
+    memory_limited: set[str] | None,
+) -> tuple[list[HalvingCandidate], list[_SettingsDraw], dict[str, _SettingsDraw]]:
+    """Each model's default, the draws that take turns, and the narrowed draws, by model, that
+    fill the turns reserved for them. A model over the memory limit has none of these. Adds
+    each model the limit held back to `memory_limited`, where given."""
+    plans = []
+    candidates = []
+    narrowed = {}
+    for model, family in models.items():
+        choices = stage_choices.get(model, {})
+        plan = _SettingsDraw(model, family, choices, setting_ranges.get(model, {}),
+                             fit_memory)
+        if memory_limited is not None and plan.fit_memory is not None:
+            memory_limited.add(model)
+        if plan.over_memory:
+            continue
+        candidates.append(plan.default)
+        if len(models) > 1 and plan.narrowed:
+            # Reserve the same turns and random draws for every other model. Only
+            # the narrowed settings will be fitted in this model's turns.
+            narrowed[model] = plan
+            plan = _SettingsDraw(model, family, choices, {}, None)
+        plans.append(plan)
+    return candidates, plans, narrowed
 
 
-def _capped_candidates(
-    candidates: list[HalvingCandidate], kernel: _SettingsDraw,
+def _narrowed_candidates(
+    candidates: list[HalvingCandidate], narrowed: dict[str, _SettingsDraw],
     fit_cost: Callable[[str, dict[str, int | float | str]], float], allowance: float,
     seed: int,
 ) -> list[HalvingCandidate]:
-    """Fill the reserved kernel SVM turns up to the allowance the other models left."""
+    """Fill the turns reserved for the `narrowed` models, by name, with draws from their own
+    ranges, up to the allowance the other models left."""
     rng = np.random.default_rng([seed, 1])
-    default = kernel.default
-    charge = _operation_charge(fit_cost(default.model, default.settings.copy()))
-    remaining = 0 if charge is None else max(0, allowance - charge)
+    remaining = allowance
+    for model, plan in narrowed.items():
+        charge = _operation_charge(fit_cost(model, plan.default.settings.copy()))
+        remaining = 0 if charge is None else max(0, remaining - charge)
     planned = []
+    finished = set()
     for candidate in candidates:
-        if candidate.model != KERNEL_SVM or candidate is default:
+        plan = narrowed.get(candidate.model)
+        if plan is None or candidate is plan.default:
             planned.append(candidate)
             continue
-        if remaining == 0:
+        if remaining == 0 or candidate.model in finished:
             continue
-        draw = kernel.next_fit(rng, fit_cost, remaining)
+        draw = plan.next_fit(rng, fit_cost, remaining)
         if draw is None:
-            remaining = 0
+            finished.add(candidate.model)
             continue
         settings, operations = draw
-        planned.append(replace(default, settings=settings))
+        planned.append(replace(plan.default, settings=settings))
         remaining -= operations
     return planned
 
@@ -151,45 +177,70 @@ def _balance_of(allowance: float) -> int | float:
     return balance
 
 
-def _draw_settings(model: str, data_ranges: Mapping[str, tuple[float, float]]
+def _draw_settings(model: str, setting_ranges: Mapping[str, tuple[float, float]]
                    ) -> dict[str, ModelSetting]:
-    """The settings for this draw, including those with only one possible value."""
+    """The settings for this draw, each within the range given for it, its numeric default
+    too, including those with only one possible value."""
     settings = SETTINGS.get(model, {}).copy()
-    for name, setting in settings.items():
-        if setting.range_from_data is not None and name in data_ranges:
-            low, high = data_ranges[name]
-            settings[name] = replace(setting, low=low, high=high)
+    for name, (low, high) in setting_ranges.items():
+        default = settings[name].default
+        if isinstance(default, Real):
+            default = min(max(default, low), high)
+        settings[name] = replace(settings[name], default=default, low=low, high=high)
     return settings
 
 
+def _narrows(setting: ModelSetting, low: float, high: float) -> bool:
+    """Whether `low` to `high` shrinks the setting's vetted range, if it has one."""
+    return setting.range_from_data is None and (low > setting.low or high < setting.high)
+
+
 class _SettingsDraw:
-    """Draw legal settings for one model and remember the configurations already admitted."""
+    """Draw legal settings for one model and remember the configurations already admitted.
+    `narrowed` is whether a supplied range or the memory limit leaves fewer settings to draw
+    than the vetted ranges. `fit_memory` is None where every setting is within the limit."""
 
     def __init__(self, model: str, family: str, choices: dict[str, str],
-                 data_ranges: Mapping[str, tuple[float, float]]) -> None:
-        settings = _draw_settings(model, data_ranges)
-        self.capped_kernel = (model == KERNEL_SVM and "components" in data_ranges
-                              and data_ranges["components"][1] < settings["components"].high)
-        if self.capped_kernel:
-            columns = settings["components"]
-            low, high = data_ranges["components"]
-            settings["components"] = replace(columns, default=min(columns.default, high),
-                                             low=low, high=high)
-            # The cap can narrow the draw only below 6,000 Training rows. Even the
-            # smallest rows setting reads them all, so only draw the columns.
-            rows = settings["rows"]
-            settings["rows"] = replace(rows, low=rows.default, high=rows.default)
+                 setting_ranges: Mapping[str, tuple[float, float]],
+                 fit_memory: Callable[[str, dict[str, int | float | str]], float] | None
+                 ) -> None:
+        settings = _draw_settings(model, setting_ranges)
+        self.narrowed = any(_narrows(SETTINGS[model][name], *limits)
+                            for name, limits in setting_ranges.items())
         defaults = {name: setting.default for name, setting in settings.items()}
-        self.default = HalvingCandidate(model=model, family=family,
-                                        stage_choices=choices.copy(), settings=defaults)
         self.ranges = {}
         for name, setting in settings.items():
             bounds = (setting.low, setting.high)
             if None not in bounds and all(map(isfinite, bounds)) and setting.low < setting.high:
                 self.ranges[name] = setting
+        self.fit_memory = None
+        self.over_memory = False
+        if fit_memory is not None:
+            highest = {name: setting.high for name, setting in self.ranges.items()}
+            if fit_memory(model, defaults | highest) > FIT_MEMORY_LIMIT:
+                self.narrowed = True
+                self.fit_memory = partial(fit_memory, model)
+                defaults = self._within_memory(defaults)
+                self.over_memory = self.fit_memory(defaults) > FIT_MEMORY_LIMIT
+        self.default = HalvingCandidate(model=model, family=family,
+                                        stage_choices=choices.copy(), settings=defaults)
         self.seen = {tuple(defaults[name] for name in self.ranges)}
         self.settings = tuple(self.ranges.values())
         self.lowest = tuple(setting.low for setting in self.settings)
+
+    def _within_memory(self, defaults: dict[str, int | float | str]
+                       ) -> dict[str, int | float | str]:
+        """The defaults, each number lowered in turn only as far as the memory limit needs."""
+        lowered = defaults.copy()
+        for name, setting in self.ranges.items():
+            if not isinstance(lowered[name], Real):
+                continue
+
+            def fits(value: int | float, name: str = name) -> bool:
+                return self.fit_memory(lowered | {name: value}) <= FIT_MEMORY_LIMIT
+
+            lowered[name] = _affordable_high(replace(setting, high=lowered[name]), fits)
+        return lowered
 
     def next_fit(
         self, rng: np.random.Generator,
@@ -219,7 +270,10 @@ class _SettingsDraw:
         fit_cost: Callable[[str, dict[str, int | float | str]], float], remaining: float,
     ) -> bool:
         operations = self._cost_at(point, fit_cost)
-        return operations is not None and 0 < operations <= remaining
+        if operations is None or not 0 < operations <= remaining:
+            return False
+        return (self.fit_memory is None
+                or self.fit_memory(self._settings_at(point)) <= FIT_MEMORY_LIMIT)
 
     def _draw(
         self, prefix: tuple[int | float, ...], rng: np.random.Generator,
@@ -248,7 +302,7 @@ class _SettingsDraw:
 
 
 def _affordable_high(setting: ModelSetting, fits: Callable[[int | float], bool]) -> int | float:
-    """Find the largest affordable value, given that the lower bound fits."""
+    """Find the largest affordable value, or the lower bound where none is."""
     low, high = setting.low, setting.high
     if fits(high):
         return high

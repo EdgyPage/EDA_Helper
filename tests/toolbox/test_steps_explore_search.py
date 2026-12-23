@@ -16,7 +16,8 @@ import pytest
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
-from eda_helper import halving, model_cards, run_file, search, workflows
+from eda_helper import (costs, halving, model_cards, report, report_explore, run_file,
+                        search, workflows)
 from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps_explore_models,
                         suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
@@ -460,6 +461,137 @@ def test_kernel_draw_counts_added_training_rows_without_merging_distinct_fits(
     assert len(above) >= 2 and above <= fitted_columns
     board = board_in(result)
     assert "random_oversampling" in set(board["class_balance"].astype(str))
+
+
+# The memory limit on a drawn fit. The search's profile holds `memory_limit`, the sentence on
+# the pairs of `rows` and `components` the limit left out of the draw, or that no pair was
+# within it. It is absent or None where every pair was within it, and it never goes on
+# `skipped`, the fits that failed.
+
+
+def kernel_memory_limited_to(monkeypatch: pytest.MonkeyPatch, cells: int, classes: int
+                             ) -> None:
+    """Scale the kernel SVM's stated memory so a fit of `cells` rows times columns, on a
+    Target of `classes` classes (1 for a number), is the most the 1 GiB limit allows. A small
+    Study then meets the limit a large one does."""
+    stated = costs.model_cost_of
+    scale = 2**30 / ((3 + classes) * 8 * (cells + 0.5))
+
+    def scaled(model: str, *sizes: object) -> costs.StatedCost:
+        cost = stated(model, *sizes)
+        if model != "approximate_kernel_svm":
+            return cost
+        return dataclasses.replace(cost, memory_bytes=cost.memory_bytes * scale)
+
+    monkeypatch.setattr(costs, "model_cost_of", scaled)
+    monkeypatch.setattr(steps_explore_models, "model_cost_of", scaled)
+
+
+def planned_kernel_columns(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The `components` of each kernel SVM candidate the models step then plans."""
+    columns = []
+    run_halving = steps_explore_models.run_halving
+
+    def kept(planned: list[halving.HalvingCandidate], *args: object, **options: object
+             ) -> list[SearchCandidate]:
+        columns.extend(fit.settings["components"] for fit in planned
+                       if fit.model == "approximate_kernel_svm")
+        return run_halving(planned, *args, **options)
+
+    monkeypatch.setattr(steps_explore_models, "run_halving", kept)
+    return columns
+
+
+@pytest.mark.parametrize(("cells", "most"), [
+    pytest.param(None, 300, id="every-pair-within"),
+    pytest.param(1_500 * 103, 103, id="upper-boundary"),
+    pytest.param(1_500 * 100, 100, id="only-the-fewest-columns"),
+    pytest.param(1_500 * 100 - 1, None, id="no-pair-within"),
+])
+def test_the_kernel_draw_keeps_a_full_fit_within_the_memory_limit_and_its_path_says_so(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cells: int | None, most: int | None
+        ) -> None:
+    # Round one reads 700 rows and the last all 1,500. Counting only round one would let
+    # through more than twice the columns. Every rows setting reads all 1,500.
+    limits = (700, 2_000, 3_000)
+    monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    if cells is not None:
+        kernel_memory_limited_to(monkeypatch, cells, classes=1)
+    columns = planned_kernel_columns(monkeypatch)
+    inputs = _rote_feature_inputs(tmp_path, _rote_feature_rows(1_500, 0), ["amount"],
+                                  split_date=None)
+    model = "approximate_kernel_svm"
+    inputs.run_file["suite"]["only"] = [model, "shallow_tree"]
+    result = searched(inputs)
+
+    if most is None:
+        assert columns == []
+    else:
+        assert columns[0] == most, "the default, within the limit"
+    if cells is not None:
+        assert all(100 <= count <= most for count in columns)
+    card = card_json_of(result, "value", f"{model} (full)")
+    settings = {entry["setting"]: entry["value"] for entry in card["settings"]}
+    assert settings["components"] == 300, "the plain fit is made as before"
+    rungs = path_item(result, RUNGS_TABLE)
+    assert "shallow_tree" in set(rungs["model"]), "the other model is still searched"
+
+    profile = path_item(result, SEARCH_PROFILE)
+    assert "skipped" not in profile, "the limit is no failed fit"
+    said = profile.get("memory_limit")
+    inputs.earlier["models"] = result
+    _, path = report_explore.model_selection(inputs, report.links_of(inputs, ["amount"]))
+    if cells is None:
+        assert said is None
+        assert "memory" not in path.finding
+        return
+    assert model in said and "memory" in said
+    if most is not None:
+        assert "rows" in said and "components" in said
+        assert f"{cells:,}" in said, "the most rows times components the draw offered"
+    assert said in path.finding
+
+
+def test_the_memory_limit_counts_the_rows_class_balancing_adds(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Balancing 1,080 against 120 gives 2,160 fitting rows. The limit allows 150 columns
+    # there. Counting only the 1,200 real rows would allow 270.
+    model = "approximate_kernel_svm"
+    table = _rote_feature_rows(1_200, 0)
+    table["value"] = np.where(table["amount"] % 10 == 0, "true", "false")
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], split_date=None,
+                                  kinds={"value": "boolean"})
+    inputs.run_file["suite"].update(only=[model], add=["random_oversampling"])
+
+    def balanced(*args: object,
+                 halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]],
+                 **kwargs: object) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
+        return [], halve({model: {"class_balance": "random_oversampling"}})
+
+    monkeypatch.setattr(search, "run_search", balanced)
+    kernel_memory_limited_to(monkeypatch, 2_160 * 150, classes=2)
+    columns = planned_kernel_columns(monkeypatch)
+    searched(inputs)
+    assert columns[0] == 150
+    assert all(100 <= count <= 150 for count in columns)
+
+
+def test_a_pinned_kernel_fit_keeps_its_run_file_settings_over_the_memory_limit(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    model = "approximate_kernel_svm"
+    kernel_memory_limited_to(monkeypatch, 320 * 100, classes=1)
+    inputs = _rote_feature_inputs(tmp_path, _rote_feature_rows(320, 0), ["amount"],
+                                  split_date=None)
+    inputs.run_file["suite"].update(only=[model], pin={model: {"interactions": 0}},
+                                    settings={model: {"components": 120}})
+    result = searched(inputs)
+    board = board_in(result)
+    name, = board.loc[~plain_rows(board), "model"]
+    fit, = [item.fit for item in result.study_items
+            if isinstance(item, ModelToWrite) and item.fit.name == name]
+    assert fit.estimator.kernel_columns == 120
+    assert path_item(result, SEARCH_PROFILE).get("memory_limit") is None, "no draw to limit"
 
 
 def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_choice(
