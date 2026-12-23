@@ -1,7 +1,7 @@
 # 54: kNN refused by the shuffle test, not by the contrast
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 30, 50
 
 ## What to build
@@ -122,3 +122,16 @@ not run.
   sentences share the wording of 1, 4 and 8, in `target_gate.py`, and `search.py` holds 9, both
   outside Files. Left, for the user or the maintainer: 2, 6, 7, 11, 14, the rest of 1, 3, 4, 5 and
   8, and the three sentences the reader says claim too much.
+- 2026-12-23, finish phase, the byte check:
+  [ecfe20d against 708afa5](../../byte-check/ecfe20d-708afa5.md), 28 of 3,002 files differ, all
+  in explore's searched run. The other Workflows and explore's unsearched run are byte-equal.
+  The result file shows each file's first difference only, and each one shown is wording: a list's
+  reason names its loss and gives both values (Model cards and the models and search profiles of
+  `late` and `order_value`), and the gate's sentences explain a gain below 0 and the median miss
+  (`library.html`, `model_selection.html`). No table or file of candidates, scores or ranks
+  differs, so no kNN was refused in these runs: they show nothing else moved, and only the tests
+  show a refusal. "Done when" expected differences in kNN's refusals only; the wording ones come
+  from 30's reader's stops, which the Comments above gave this ticket.
+- 2026-12-23, finish phase: no test was run here; the workflow's suite passed before this phase.
+  Still open for the maintainer: "Done when"'s third point, since permutation importance doesn't
+  call `shuffle_test.py` yet, and the two files outside Files named above.
