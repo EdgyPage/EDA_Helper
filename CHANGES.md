@@ -94,9 +94,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   data, where rows tie on distance, and the list and settings the search picks for it
   can differ.
 - **kNN is left out where its nearest rows show nothing.** For each Target it searches, explore
-  now checks whether kNN's nearest rows predict Validation better than they do on 99 shuffles
-  of the Training Target. Where they don't, kNN has no rank, and the leaderboard and Model card
-  say why. A kNN you name under `suite.pin` is still fitted and ranked.
+  now checks whether kNN's nearest rows predict Validation better than they do on at least 95
+  of 99 shuffles of the Training Target. Where they don't, kNN has no rank, and the leaderboard
+  and Model card say why. Setting `suite.rounds` to `off` skips this check too. A kNN you name under `suite.pin` is still fitted and ranked.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

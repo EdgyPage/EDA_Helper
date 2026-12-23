@@ -319,6 +319,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The stand-in model whose stage choices a model takes | `search.stand_in_of` (0.5's 60) |
 | Whether a guided search compared Predictor lists | `run_summary.predictor_lists_compared` (0.5's 60) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
+| Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
+| Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |
 | The Target gate's decision and evidence in words | `target_gate.TargetGate.sentences` (0.5's 70) |
 | Which reduction variants a model can try | `reduction.reduction_choices` (0.3's 24) |
 | Fitting a Predictor reduction on given Training rows | `reduction.fit_reduction` (0.3's 24) |

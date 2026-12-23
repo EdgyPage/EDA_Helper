@@ -2279,6 +2279,25 @@ def repeated_units_study(folder: Path) -> StepInputs:
     return inputs
 
 
+@pytest.fixture
+def gate_passed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Target gate passes every Target, as it does by chance about 1 time in 20, so kNN's
+    own check is the one that decides."""
+    checked = steps_explore_models._target_gate_of
+
+    def passed(*args: object) -> target_gate.TargetGate:
+        return dataclasses.replace(checked(*args), p=0.01, at_least_as_good=0)
+
+    monkeypatch.setattr(steps_explore_models, "_target_gate_of", passed)
+
+
+def noise_past_the_gate(folder: Path, **options: object) -> StepInputs:
+    """`noise_study` with the checks before the search on, for the `gate_passed` tests."""
+    inputs = noise_study(folder, **options)
+    inputs.run_file["suite"]["rounds"] = "gate"
+    return inputs
+
+
 def knn_refusal_of(result: StepResult) -> str:
     """Why the plain kNN fit has no rank, from the leaderboard; empty where it has one."""
     row = board_in(result).set_index("model").loc[PLAIN_KNN]
@@ -2300,12 +2319,12 @@ def assert_refused_by_shuffles(refusal: str) -> None:
     assert "contrast" not in refusal, "the contrast is no gate"
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "gate_passed")
 @pytest.mark.parametrize("kind", ["numeric", "boolean"])
 def test_knn_is_refused_on_a_noise_target_after_its_lists_are_compared(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
     recorded = recorded_search(monkeypatch)
-    result = searched(noise_study(tmp_path, kind=kind))
+    result = searched(noise_past_the_gate(tmp_path, kind=kind))
     refusal = knn_refusal_of(result)
     assert_refused_by_shuffles(refusal)
     assert "reduced" in path_item(result, SEARCH_PROFILE)[steps_explore_models.NEIGHBOUR_LISTS]
@@ -2317,6 +2336,15 @@ def test_knn_is_refused_on_a_noise_target_after_its_lists_are_compared(
     assert saved["neighbour_space"]["contrast"] > 0
     assert refusal in words and "relative contrast" in words
     assert "class balancing" not in words, "none ran"
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_rounds_off_searches_knn_on_a_noise_target_without_its_check(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(noise_study(tmp_path))
+    assert knn_refusal_of(result) == ""
+    assert knn_lists_halved(recorded)
 
 
 @pytest.mark.usefixtures("without_screens")
@@ -2361,28 +2389,28 @@ def test_a_target_the_gate_refused_is_not_tested_again_for_knn(
     assert not recorded.stages and not recorded.halved
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "gate_passed")
 def test_no_confirmation_value_changes_knn_s_refusal(tmp_path: Path) -> None:
     refusals = []
     for name, signal in (("noise", 0.0), ("signal", 5.0)):
         (tmp_path / name).mkdir()
-        refusals.append(knn_refusal_of(searched(noise_study(
+        refusals.append(knn_refusal_of(searched(noise_past_the_gate(
             tmp_path / name, confirmation_signal=signal))))
     assert refusals[0]
     assert refusals[0] == refusals[1]
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "gate_passed")
 def test_knn_s_shuffle_test_reads_the_gate_s_bounded_sample_and_says_so(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     limits = (200, 400, 500)
     monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
     monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
-    refusal = knn_refusal_of(searched(noise_study(tmp_path)))
+    refusal = knn_refusal_of(searched(noise_past_the_gate(tmp_path)))
     assert "200 of the 500 Training rows" in refusal
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "gate_passed")
 def test_knn_s_shuffles_search_for_the_nearest_rows_once(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     searches = []
@@ -2393,13 +2421,13 @@ def test_knn_s_shuffles_search_for_the_nearest_rows_once(
         return kneighbors(*args, **options)
 
     monkeypatch.setattr(KNeighborsMixin, "kneighbors", counted)
-    assert knn_refusal_of(searched(noise_study(tmp_path)))
+    assert knn_refusal_of(searched(noise_past_the_gate(tmp_path)))
     assert len(searches) < shuffle_test.DEFAULT_COPIES, "no copy searches again"
 
 
-@pytest.mark.usefixtures("without_screens")
+@pytest.mark.usefixtures("without_screens", "gate_passed")
 def test_the_later_steps_leave_a_refused_knn_out(tmp_path: Path) -> None:
-    inputs = noise_study(tmp_path)
+    inputs = noise_past_the_gate(tmp_path)
     inputs.run_file["suite"]["only"] = ["knn", "shallow_tree"]
     results = through_confirmation(inputs)
     assert knn_refusal_of(results["models"])

@@ -135,3 +135,7 @@ not run.
 - 2026-12-23, finish phase: no test was run here; the workflow's suite passed before this phase.
   Still open for the maintainer: "Done when"'s third point, since permutation importance doesn't
   call `shuffle_test.py` yet, and the two files outside Files named above.
+
+- 2026-12-23, maintainer, at the merge. `rounds: off` now skips kNN's check too, since D25 has `off`
+  mean one pass with nothing removed. The guide entry on kNN and the leaderboard's opening say a
+  model can be refused. The `ShuffleTest.sentence` clean-up moves to 66.

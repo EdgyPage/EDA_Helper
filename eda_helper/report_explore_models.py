@@ -223,7 +223,8 @@ def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) 
     setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, str(profile["target"])))
     if setup is not None and setup.data.get("refusals"):
         opening = ("Every model is fitted on the Training part. The comparison leaves out "
-                   "fits with missing predicted chances. The remaining fits are scored on "
+                   "fits the search refused, or whose predicted chances are missing. The "
+                   "remaining fits are scored on "
                    "the Validation part")
     return (f"<p>{opening}, "
             f"each measure with a {level_words(links.level, 'interval')} resampling whole "

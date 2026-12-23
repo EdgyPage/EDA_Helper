@@ -2419,7 +2419,10 @@ def _without_refused_neighbours(inputs: StepInputs, found: _SearchRows,
                                 choices: dict[str, dict[str, str]],
                                 planned: list[HalvingCandidate]) -> list[HalvingCandidate]:
     """The `planned` candidates, without kNN's where its check at its stage `choices` refuses
-    it, which `found.neighbour_refusals` then says."""
+    it, which `found.neighbour_refusals` then says. Where `suite.rounds` is "off", nothing is
+    checked before the search."""
+    if inputs.run_file["suite"]["rounds"] == "off":
+        return planned
     check = _neighbour_check_of(inputs, found, choices[search.NEIGHBOUR_MODEL])
     if not check.refused:
         return planned

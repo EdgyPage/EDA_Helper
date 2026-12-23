@@ -134,3 +134,12 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   73 leave: the k-nearest neighbours and intrinsic dimension entries explain the scaled design
   before naming it and say where 15 comes from (stop 8), say whether a low estimate keeps too few
   components (10), and drop the entry's two over-claims.
+
+- 2026-12-23, maintainer, from 54's reader ([its report](../reports/54-beginner-reader.md)). kNN's
+  refusal: shorten it and say it once a page (stop 1), say which columns it read (2), put it first
+  on the card with links to the Target gate and shuffle test entries (3, 6), say what a chance pass
+  means for a refusal (4) and what a pin gives up (5), and why it scores a yes/no Target by the
+  Brier score where the leaderboard uses AUC (8). Soften its three over-claims.
+- From 54's text: every caller of `shuffle_test.py` now exists. If all use `ALPHA`, drop the wording
+  of `ShuffleTest.sentence` for other thresholds with its test cases, and move the explanation of
+  ties and rounding to `docs/guide/shuffle-test.md`. If nothing calls the sentence, delete it.
