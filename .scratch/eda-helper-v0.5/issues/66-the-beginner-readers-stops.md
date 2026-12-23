@@ -92,3 +92,10 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   estimate, and don't say halving tried settings for a model it left out. Give 36's
   `CHANGES.md` line sizes. In `approximate-kernel-svm.md` and `successive-halving.md` say the
   default can be lowered, or the model left out of the search, where memory is short.
+
+- 2026-12-22, maintainer, from 65's reader ([its report](../reports/65-beginner-reader.md)). Say on
+  the Model card what to do with a fit that didn't converge and whether its scores are in doubt
+  (stop 1). Say why a solver can stop early, on the card and in the robust regression, ordered
+  Logit and quantile regression entries (stop 2). Cover convergence in the elastic net's entry
+  (stop 4). Soften "A fit now stops when it converges" in `CHANGES.md` and the guide, since some
+  fits still may not.
