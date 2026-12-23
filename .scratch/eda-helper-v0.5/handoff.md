@@ -17,6 +17,25 @@ beside `practice/`. The separate local archive
 index and revised opening instructions. All 71 linked HTML pages and
 the data files are unchanged. Keep these presentation files local.
 
+## After the hand-back, 22 December 2026
+
+Claude Code took the build back and read every commit from `91da10e` to `019785c`. The work was
+sound. Three branches then tidied it, each reviewed and byte-checked with no difference:
+the Report's shared helpers in their common modules, the model search and importance code, and
+the effects Unit table. `CHANGES.md` lists the three faults they fixed that a user could meet.
+
+The [dev push at `019785c`](https://github.com/EdgyPage/EDA_Helper/actions/runs/50891999970) and
+the nightly after it failed. The causes are fixed on dev and wait for a push to be confirmed:
+
+- the run page said "runner", GitHub's own account name, so the privacy test refused it;
+- five tests made pandas calls that pandas 3 warns about, or joined a missing value as text;
+- two Describe tests, run only by the nightly, published results without a Run summary;
+- the tutorial said `late` has no Leads. Since 63 it has two small ones.
+
+Left for the user: whether effects should offer the event counts and durations its code holds but
+no run reaches (v1-21 Q69), and whether runs with three or more years of history should stop
+scoring every compared model on Confirmation.
+
 ## Start here
 
 [36, the kernel SVM memory bound](issues/36-the-kernel-svm-within-the-memory-bound.md)
