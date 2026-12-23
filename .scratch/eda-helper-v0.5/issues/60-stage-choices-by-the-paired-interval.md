@@ -103,3 +103,8 @@ the paired interval. Every option is still measured and reported.
   Explain any wording-only differences separately in D08. Check the frozen
   choice and the option scores directly when the winning list has not
   changed.
+
+- 2026-12-22, maintainer. Built beside 51. In `steps_explore_models.py` change only the stages'
+  scoring and choice and what saves them. Leave the entry to each Target's search, the Run file
+  and the Run plan alone. The byte check now includes an explore run with the guided search on,
+  so its differences are this rule's: list them.

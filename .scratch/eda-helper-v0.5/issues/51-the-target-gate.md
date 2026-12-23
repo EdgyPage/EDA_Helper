@@ -112,3 +112,8 @@ relationship. Do not claim to have ruled out every possible model.
   that follow their neighbours in time can't be. No `main` is exported with 70 and without 51.
 - The byte check now includes an explore run with the guided search on, so it shows what the gate
   changes there.
+
+- 2026-12-22, maintainer. Built beside 60. In `steps_explore_models.py` change only the entry to
+  each Target's search and what saves the gate. Leave `search.py`, the stages' scoring and the
+  search stages table alone. The `rounds` rule has two values here, `off` and `gate`, with
+  `gate` the default. 53 adds `one` and `shrink` and moves the default.
