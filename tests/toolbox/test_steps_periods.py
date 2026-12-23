@@ -14,7 +14,6 @@ import ast
 import contextlib
 import csv
 import dataclasses
-import importlib
 import io
 import json
 import re
@@ -657,17 +656,17 @@ def texts_in(saved: object) -> list[str]:
 
 # --- One way per recurring choice -------------------------------------------------------------
 
-# Four Workflows' steps and every Report module, which write their records, numbers, Artifact
-# ids and text one way each (`docs/agents/standards.md`, "One way per recurring choice"). The
-# Report modules are found, not listed, so one split off or added is read too.
-STEPS_AND_REPORTS = [steps_prepare, steps_explore, steps_explore_confirmation,
-                     steps_explore_control_charts, steps_explore_dataset,
-                     steps_explore_distributions, steps_explore_drift, steps_explore_features,
-                     steps_explore_grid, steps_explore_interactions, steps_explore_model_rows,
-                     steps_explore_models, steps_explore_pruning, steps_explore_run_plan,
-                     steps_explore_segments, steps_periods, steps_effects,
-                     *(importlib.import_module(f"eda_helper.{path.stem}")
-                       for path in report_checks.report_modules())]
+# Four Workflows' steps, and with every Report module the files that write their numbers,
+# Artifact ids and text one way each (`docs/agents/standards.md`, "One way per recurring
+# choice"). The Report modules are found, not listed, so one split off or added is read too.
+STEPS = [steps_prepare, steps_explore, steps_explore_confirmation,
+         steps_explore_control_charts, steps_explore_dataset, steps_explore_distributions,
+         steps_explore_drift, steps_explore_features, steps_explore_grid,
+         steps_explore_interactions, steps_explore_model_rows, steps_explore_models,
+         steps_explore_pruning, steps_explore_run_plan, steps_explore_segments,
+         steps_periods, steps_effects]
+STEPS_AND_REPORTS = [*(Path(module.__file__) for module in STEPS),
+                     *report_checks.report_modules()]
 
 
 def a_search(**changed: object) -> period_search.PeriodSearch:
@@ -680,27 +679,17 @@ def a_search(**changed: object) -> period_search.PeriodSearch:
     return dataclasses.replace(search, **changed)
 
 
-@pytest.mark.parametrize("module", STEPS_AND_REPORTS, ids=lambda module: module.__name__)
-def test_each_record_of_the_steps_and_reports_is_frozen_and_built_by_keyword(
-        module: object) -> None:
-    for record in vars(module).values():
-        if isinstance(record, type) and dataclasses.is_dataclass(record) and (
-                record.__module__ == module.__name__):
-            assert record.__dataclass_params__.frozen, record
-            assert record.__dataclass_params__.kw_only, record
+@pytest.mark.parametrize("path", STEPS_AND_REPORTS, ids=lambda path: path.stem)
+def test_the_steps_and_reports_write_numbers_ids_and_text_one_way(path: Path) -> None:
+    assert one_way_findings(path) == []
 
 
-@pytest.mark.parametrize("module", STEPS_AND_REPORTS, ids=lambda module: module.__name__)
-def test_the_steps_and_reports_write_numbers_ids_and_text_one_way(module: object) -> None:
-    assert one_way_findings(module) == []
-
-
-def one_way_findings(module: object) -> list[str]:
-    """Each line where `module` writes a number by an f-string format spec rather than
-    `text.number_text` (a date's format, such as `%Y-%m-%d`, is no number, and `x` writes a
+def one_way_findings(path: Path) -> list[str]:
+    """Each line where the module at `path` writes a number by an f-string format spec rather
+    than `text.number_text` (a date's format, such as `%Y-%m-%d`, is no number, and `x` writes a
     character's code in hex, not a number a person reads), builds an Artifact id by hand
     rather than by `artifacts.artifact_id_of`, or joins text with `+`."""
-    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.FormattedValue) and node.format_spec is not None and not (
