@@ -109,3 +109,8 @@ No number changes: a run gone to its end gives the same results by either path.
 - 2026-12-23, finish phase. The suite passed. Not done here: the byte check, which compares
   commits and so follows this one, and the edits outside Files listed above
   (`copilot/20-the-guided-search.md` Output step 3 is untrue until it is edited).
+
+- 2026-12-23, maintainer, the byte check. `7289b23` against `edeecb3`
+  ([result](../../byte-check/7289b23-edeecb3.md)): 9 of 3,002 files differ, each run's copy of the
+  Dashboard, with its new sentence on where a run goes on from. Every Report and Data packet is the
+  same.
