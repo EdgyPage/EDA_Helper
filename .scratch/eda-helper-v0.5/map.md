@@ -120,6 +120,7 @@ profile and 05's profiling run explore with every model named.
   [70 the Target gate module](issues/70-the-target-gate-module.md),
   [71 kNN's reduced space](issues/71-the-reduced-neighbour-space.md).
   From 51: [72 the gate stops only what it can test](issues/72-the-gate-stops-only-what-it-can-test.md).
+  From 52: [73 the screens' lists where a user meets them](issues/73-the-screens-lists-where-a-user-meets-them.md).
   From 06 (D29, D30): [61](issues/61-importance-intervals-on-500-resamples.md), [62](issues/62-importance-where-it-is-read.md), [63](issues/63-segment-tables-for-the-top-five.md), [64](issues/64-the-budget-counts-free-rounds-as-free.md), [65](issues/65-convergence-is-the-stop.md), [66](issues/66-the-beginner-readers-stops.md).
   [60 stage choices by the paired interval](issues/60-stage-choices-by-the-paired-interval.md) (from 18; a result change, after 27 and the user's call on D26).
   [29 Predictor relevance, discovery and prediction: the design](issues/29-predictor-relevance-design.md)

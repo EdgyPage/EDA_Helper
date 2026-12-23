@@ -123,3 +123,9 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   many Units the gate's sample left out (stop 5). Without a Unit key, the pass sentence warns of
   time-ordered rows, and the guide says what to do about drift (6). Soften its four over-claiming
   sentences. The Shuffle test entry describes the shuffle inside Units (9; the glossary is done).
+
+- 2026-12-23, maintainer, from 52's reader ([its report](../reports/52-beginner-reader.md)), what 73
+  leaves: the searched Model cards' list-choice paragraph puts this model's own result first and
+  the version notes last (stop 10). ReliefF's entry says plainly why more noise Predictors helped
+  (7) and gives how many datasets it tried. Stability selection's entry drops "matter little", or
+  gives its source (9).
