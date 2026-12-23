@@ -248,8 +248,8 @@ def test_resampled_quantiles_match_each_resample_s_rows_taken_one_by_one(
     rng = np.random.default_rng(5)
     unit_counts = rng.integers(0, 4, (30, 9)).astype(np.int32)
     unit_counts[:, 0] += 1
-    quantiles = intervals.resampled_quantiles_of(values, unit_codes, unit_counts,
-                                                 [probability])[0]
+    quantiles = intervals.resampled_quantiles_of(values, unit_codes, [probability])(
+        unit_counts)[0]
     for resample, counts in enumerate(unit_counts):
         rows = np.repeat(values, counts[unit_codes])
         assert quantiles[resample] == np.quantile(rows, probability)
@@ -260,10 +260,10 @@ def test_the_weighted_unit_intervals_draw_the_same_resamples_as_one_at_a_time() 
     unit_codes = intervals.unit_codes_of(units)
     unit_sums = np.bincount(unit_codes, weights=values)
     unit_rows = np.bincount(unit_codes)
+    quantiles_of = intervals.resampled_quantiles_of(values, unit_codes, [0.5, 0.9])
 
     def weighted(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
-        median, p90 = intervals.resampled_quantiles_of(values, unit_codes, unit_counts,
-                                                       [0.5, 0.9])
+        median, p90 = quantiles_of(unit_counts)
         return {"mean": unit_counts @ unit_sums / (unit_counts @ unit_rows), "median": median,
                 "p90": p90}
 
@@ -361,11 +361,12 @@ def test_several_estimates_come_from_every_unit_once_and_share_one_set_of_resamp
     unit_codes = intervals.unit_codes_of(units)
     unit_sums = np.bincount(unit_codes, weights=values)
     unit_rows = np.bincount(unit_codes)
+    medians_of = intervals.resampled_quantiles_of(values, unit_codes, [0.5])
     calls = []
 
     def statistics(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
         calls.append(len(unit_counts))
-        median = intervals.resampled_quantiles_of(values, unit_codes, unit_counts, [0.5])[0]
+        median = medians_of(unit_counts)[0]
         return {"mean": unit_counts @ unit_sums / (unit_counts @ unit_rows), "median": median}
 
     found = intervals.estimates_with_unit_intervals_of(statistics, units, seed=8, level=0.95)
@@ -439,17 +440,89 @@ def test_resampled_quantiles_with_row_weights_are_each_resample_s_weighted_quant
     rng = np.random.default_rng(16)
     unit_counts = rng.integers(0, 4, (30, 9)).astype(np.int32)
     unit_counts[:, 0] += 1
-    quantiles = intervals.resampled_quantiles_of(values, unit_codes, unit_counts,
-                                                 [probability], row_weights=row_weights)[0]
-    plain = intervals.resampled_quantiles_of(values, unit_codes, unit_counts, [probability],
-                                             row_weights=np.ones(len(values)))[0]
+    quantiles = intervals.resampled_quantiles_of(
+        values, unit_codes, [probability], row_weights=row_weights)(unit_counts)[0]
+    plain = intervals.resampled_quantiles_of(
+        values, unit_codes, [probability], row_weights=np.ones(len(values)))(unit_counts)[0]
     assert plain == pytest.approx(intervals.resampled_quantiles_of(
-        values, unit_codes, unit_counts, [probability])[0], rel=1e-12)
+        values, unit_codes, [probability])(unit_counts)[0], rel=1e-12)
     for resample, counts in enumerate(unit_counts):
         times = counts[unit_codes]
         expected = intervals.weighted_quantiles_of(np.repeat(values, times),
                                                    np.repeat(row_weights, times), [probability])
         assert quantiles[resample] == pytest.approx(expected[0], rel=1e-12)
+
+
+QUANTILES_READ = [0.0, 0.1, 0.5, 0.9, 1.0]
+
+
+def _one_resample_s_quantiles(values: np.ndarray, times: np.ndarray,
+                              row_weights: np.ndarray | None) -> list[float]:
+    """The quantiles at `QUANTILES_READ` of `values`, each taken `times` times, worked for one
+    resample alone from a sort of its own, in the order of steps ticket 79's base worked them,
+    so every rounding falls the same: numpy's quantile of the rows, or, with `row_weights`,
+    the places each sorted value fills summed over every value, scaled to the rows' count."""
+    if row_weights is None:
+        return [float(np.quantile(np.repeat(values, times), probability))
+                for probability in QUANTILES_READ]
+    order = np.argsort(values, kind="stable")
+    rows = times.sum()
+    places = np.cumsum(times[order] * row_weights[order])
+    places = places * (rows / places[-1]) - rows * intervals.PLACE_TOLERANCE
+    found = []
+    for probability in QUANTILES_READ:
+        position = (rows - 1) * probability
+        below = np.floor(position)
+        lower, upper = (values[order][min(np.count_nonzero(places <= place), len(values) - 1)]
+                        for place in (below, min(below + 1, rows - 1)))
+        share = position - below
+        gap = upper - lower
+        found.append(float(upper - gap * (1 - share) if share >= 0.5 else lower + gap * share))
+    return found
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("one_row_units", [False, True])
+def test_resampled_quantiles_prepared_once_are_the_base_s_bit_for_bit(
+        one_row_units: bool, weighted: bool) -> None:
+    values, units = _uneven_units(20)
+    assert len(np.unique(values)) < len(values), "the values hold ties"
+    if one_row_units:
+        units = np.random.default_rng(21).permutation(len(values))
+    unit_codes = intervals.unit_codes_of(units)
+    row_weights = None
+    if weighted:
+        row_weights = np.random.default_rng(22).uniform(0.2, 3.0, len(values))
+    quantiles_of = intervals.resampled_quantiles_of(values, unit_codes, QUANTILES_READ,
+                                                    row_weights=row_weights)
+    # Batches of several sizes, one resample alone among them, read from one preparation.
+    for resamples in (1, 30, 7):
+        (unit_counts,) = intervals.unit_count_batches(len(np.unique(units)), len(values),
+                                                      resamples, seed=resamples)
+        found = np.array(quantiles_of(unit_counts)).T
+        expected = [_one_resample_s_quantiles(values, counts[unit_codes], row_weights)
+                    for counts in unit_counts]
+        np.testing.assert_array_equal(found, expected)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_a_batch_of_resampled_quantiles_sorts_nothing(
+        weighted: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    values, units = _uneven_units(23)
+    row_weights = None
+    if weighted:
+        row_weights = np.random.default_rng(24).uniform(0.2, 3.0, len(values))
+    quantiles_of = intervals.resampled_quantiles_of(
+        values, intervals.unit_codes_of(units), [0.5, 0.9], row_weights=row_weights)
+    batches = list(intervals.unit_count_batches(9, len(values), 3, seed=1))
+
+    def refused(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a batch sorted again what was prepared before it")
+
+    for name in ("argsort", "sort", "unique"):
+        monkeypatch.setattr(np, name, refused)
+    for unit_counts in batches:
+        assert len(quantiles_of(unit_counts)) == 2
 
 
 # --- The confidence level --------------------------------------------------------------------

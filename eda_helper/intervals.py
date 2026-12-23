@@ -335,41 +335,58 @@ def unit_count_batches(unit_count: int, row_count: int, draws: int, seed: int
                            dtype=np.int32)
 
 
-def resampled_quantiles_of(values: np.ndarray, unit_codes: np.ndarray, unit_counts: np.ndarray,
+def resampled_quantiles_of(values: np.ndarray, unit_codes: np.ndarray,
                            probabilities: list[float], *,
-                           row_weights: np.ndarray | None = None) -> list[np.ndarray]:
-    """Each resample's quantile of `values` at each of `probabilities`, one array of the
-    resamples' quantiles per probability: as `cache.exact_quantiles` gives it on the
-    resample's rows. `unit_counts` is a batch of `unit_resampled_intervals_of`'s, one row per
-    resample, and `unit_codes` each value's Unit as `unit_codes_of` numbers it, so each value
-    is taken as many times as its Unit was drawn. `values` has no missing value. Between two
-    values, the straight line between them, worked as numpy's quantile works it.
+                           row_weights: np.ndarray | None = None
+                           ) -> Callable[[np.ndarray], list[np.ndarray]]:
+    """The quantiles of `values` at each of `probabilities` as one function of a batch of Unit
+    resamples' counts (`unit_resampled_intervals_of`), giving one array of the resamples'
+    quantiles per probability: as `cache.exact_quantiles` gives it on the resample's rows. The
+    values are sorted here, once, however many batches the function then measures.
+    `unit_codes` is each value's Unit as `unit_codes_of` numbers it, so each value is taken as
+    many times as its Unit was drawn. `values` has no missing value. Between two values, the
+    straight line between them, worked as numpy's quantile works it.
 
     `row_weights`, each value's own weight (such as the Split's stratum weight, every one
     above 0), gives instead each resample's `weighted_quantiles_of` its rows, each row's
     weight its own times the times its Unit was drawn."""
     order = np.argsort(values, kind="stable")
     sorted_values = values[order]
-    totals = unit_counts @ np.bincount(unit_codes, minlength=unit_counts.shape[1])
-    if row_weights is not None:
-        weights = np.take(unit_counts, unit_codes[order], axis=1) * row_weights[order]
-        return _weighted_quantiles_by_row(sorted_values, weights, totals, probabilities)
+    sorted_codes = unit_codes[order]
+    sorted_weights = None if row_weights is None else row_weights[order]
+    unit_rows = np.bincount(unit_codes)
+
+    def quantiles_of(unit_counts: np.ndarray) -> list[np.ndarray]:
+        totals = unit_counts @ unit_rows
+        # np.take keeps each resample's weights side by side in memory, unlike
+        # unit_counts[:, codes], which makes every sum along a resample several times slower.
+        times_drawn = np.take(unit_counts, sorted_codes, axis=1)
+        if sorted_weights is None:
+            return _drawn_quantiles_by_row(sorted_values, times_drawn, totals, probabilities)
+        return _weighted_quantiles_by_row(sorted_values, times_drawn * sorted_weights, totals,
+                                          probabilities)
+
+    return quantiles_of
+
+
+def _drawn_quantiles_by_row(sorted_values: np.ndarray, times_drawn: np.ndarray,
+                            totals: np.ndarray, probabilities: list[float]) -> list[np.ndarray]:
+    """The quantiles of `sorted_values` (sorted, no missing value) for each row of
+    `times_drawn` (how many times a resample took each value), each row summing to its count
+    in `totals`: one array of each resample's quantile per probability."""
     # Each resample's positions are lifted above every earlier resample's, so one sorted
     # search over them all finds, for every resample at once, how many of its values come at
     # or before a position: the sorted value at that position.
-    lifts = np.arange(len(unit_counts)) * (int(totals.max()) + 1)
+    lifts = np.arange(len(times_drawn)) * (int(totals.max()) + 1)
     whole_numbers = np.int64
     if lifts[-1] + totals.max() < 2**31:
         # Narrower whole numbers where they hold every position: twice as quick to sum.
         whole_numbers = np.int32
-    # np.take keeps each resample's weights side by side in memory, unlike
-    # unit_counts[:, codes], which makes every sum along a resample several times slower.
-    weights = np.take(unit_counts, unit_codes[order], axis=1)
     # The last of each value's positions among its resample's rows, counted from 1, lifted.
-    lifted = np.cumsum(weights, axis=1, dtype=whole_numbers)
+    lifted = np.cumsum(times_drawn, axis=1, dtype=whole_numbers)
     lifted += lifts[:, np.newaxis].astype(whole_numbers)
     lifted = lifted.ravel()
-    earlier_values = np.arange(len(unit_counts)) * len(values)
+    earlier_values = np.arange(len(times_drawn)) * len(sorted_values)
     quantiles = []
     for probability in probabilities:
         position = (totals - 1) * probability

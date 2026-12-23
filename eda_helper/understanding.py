@@ -100,9 +100,11 @@ class _Validation:
             return resampled_auc_of(self.actual, predicted, self.units, weights=self.weights)
         losses = suite_models.row_losses_of(self.actual, predicted, target_type)
         if self.measure == "median_error":
+            quantiles_of = resampled_quantiles_of(losses, self.units, [0.5],
+                                                  row_weights=self.weights)
+
             def medians(counts: np.ndarray) -> np.ndarray:
-                return resampled_quantiles_of(
-                    losses, self.units, counts, [0.5], row_weights=self.weights)[0]
+                return quantiles_of(counts)[0]
 
             return medians
         unit_rows = np.bincount(self.units, weights=self.weights)

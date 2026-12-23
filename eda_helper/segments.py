@@ -28,7 +28,7 @@ The Confirmation part is scored once, elsewhere. The work runs in this order:
 The misses are summed up by medians and percentiles, never by a mean alone (Gneiting
 2011). Memory holds a few copies of one column per row (about 100 bytes a row), and each
 Segment's intervals measure their resamples a batch at a time, as weights, within
-`intervals.WEIGHT_CELLS`.
+`intervals.WEIGHT_CELLS`, and their models a group at a time, within `MODEL_ROWS_AT_ONCE`.
 """
 
 from __future__ import annotations
@@ -66,6 +66,9 @@ LARGE_MISS_QUANTILE = 0.9
 # its own: below either, it uses the model chosen best overall.
 FLOOR_ROWS = 100
 FLOOR_UNITS = 5
+# The most models times rows of a Segment measured in one pass over its resamples. Each model
+# keeps its misses in order, about 32 bytes a row, until the pass ends: about 32 MB here.
+MODEL_ROWS_AT_ONCE = 2**20
 # The tree on the errors: how deep it grows, and the smallest share of the rows a leaf holds
 # (SliceLine's n/100, Sagadeeva and Boehm 2021), never under FLOOR_ROWS.
 TREE_DEPTH = 3
@@ -292,12 +295,37 @@ def error_statistics_of(actual: np.ndarray, predicted: np.ndarray, units: np.nda
     measure on every resample at once: what `error_measures_of` measures, for a caller that
     measures more on the same resamples, as the models' scores do. Refuses rows it can't
     measure, as `error_measures_of` does."""
-    _check_rows(actual, predicted, units, yes_no, weights)
-    if overall_p90 is None:
-        overall_p90 = p90_miss_of(actual - predicted, weights)
-    if yes_no:
-        return _resampled_yes_no_measures_of(actual, predicted, units, overall_p90, weights)
-    return _resampled_number_measures_of(actual, predicted, units, overall_p90, weights)
+    # The one model measured, under a name that only keys it here.
+    statistics = _error_statistics_by_model_of(
+        actual, {"model": predicted}, units, overall_p90s={"model": overall_p90},
+        yes_no=yes_no, weights=weights)
+
+    def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        return statistics(unit_counts)["model"]
+
+    return measures_of
+
+
+def _error_statistics_by_model_of(actual: np.ndarray, predictions: Mapping[str, np.ndarray],
+                                  units: np.ndarray, *,
+                                  overall_p90s: Mapping[str, float | None], yes_no: bool,
+                                  weights: np.ndarray | None
+                                  ) -> Callable[[np.ndarray], dict[str, dict[str, np.ndarray]]]:
+    """`error_statistics_of`'s measures of the same rows for each model of `predictions`, by
+    model, as one function of a batch of Unit resamples' counts: what every model shares, the
+    rows' Units and the actual values in order, is worked out once for them all. Each model's
+    large misses are those above its own in `overall_p90s`, or its rows' own where that is
+    None."""
+    cut_offs = {}
+    for model, predicted in predictions.items():
+        _check_rows(actual, predicted, units, yes_no, weights)
+        cut_off = overall_p90s[model]
+        if cut_off is None:
+            cut_off = p90_miss_of(actual - predicted, weights)
+        cut_offs[model] = cut_off
+    resampled_measures_of = (_resampled_yes_no_measures_of if yes_no
+                             else _resampled_number_measures_of)
+    return resampled_measures_of(actual, predictions, unit_codes_of(units), cut_offs, weights)
 
 
 def _weighted(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
@@ -307,64 +335,92 @@ def _weighted(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
     return values * weights
 
 
-def _resampled_number_measures_of(actual: np.ndarray, predicted: np.ndarray,
-                                  units: np.ndarray, overall_p90: float,
+def _resampled_number_measures_of(actual: np.ndarray, predictions: Mapping[str, np.ndarray],
+                                  unit_codes: np.ndarray, overall_p90s: Mapping[str, float],
                                   weights: np.ndarray | None
-                                  ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
-    """A number Target's error measures on every resample of a batch at once, from the
-    resamples' Unit counts (`intervals.unit_resampled_intervals_of`), each the same as the
-    measure's own statistic on the resample's rows, weighted by `weights` where given. A sum
-    over a resample's rows is the sum over its Units of each Unit's own sum times the times
-    it was drawn."""
-    misses = actual - predicted
-    unit_codes = unit_codes_of(units)
+                                  ) -> Callable[[np.ndarray], dict[str, dict[str, np.ndarray]]]:
+    """A number Target's error measures for each model on every resample of a batch at once,
+    from the resamples' Unit counts (`intervals.unit_resampled_intervals_of`), each the same
+    as the measure's own statistic on the resample's rows, weighted by `weights` where given.
+    A sum over a resample's rows is the sum over its Units of each Unit's own sum times the
+    times it was drawn."""
     unit_rows = np.bincount(unit_codes, weights=weights)
-    unit_large_misses = np.bincount(unit_codes,
-                                    weights=_weighted(np.abs(misses) > overall_p90, weights))
-    unit_misses = np.bincount(unit_codes, weights=_weighted(np.abs(misses), weights))
+    actual_quantiles_of = resampled_quantiles_of(actual, unit_codes, [0.5], row_weights=weights)
 
-    def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
-        median_error, p90_error = resampled_quantiles_of(
-            np.abs(misses), unit_codes, unit_counts, [0.5, LARGE_MISS_QUANTILE],
-            row_weights=weights)
-        median_actual = resampled_quantiles_of(actual, unit_codes, unit_counts, [0.5],
-                                               row_weights=weights)[0]
+    def model_measures_of(predicted: np.ndarray, overall_p90: float
+                          ) -> Callable[[np.ndarray, np.ndarray], dict[str, np.ndarray]]:
+        """One model's measures of a batch, given also each resample's summed distance of the
+        actual values from their median."""
+        misses = actual - predicted
+        sizes = np.abs(misses)
+        unit_large_misses = np.bincount(unit_codes,
+                                        weights=_weighted(sizes > overall_p90, weights))
+        unit_misses = np.bincount(unit_codes, weights=_weighted(sizes, weights))
+        size_quantiles_of = resampled_quantiles_of(
+            sizes, unit_codes, [0.5, LARGE_MISS_QUANTILE], row_weights=weights)
+        miss_quantiles_of = resampled_quantiles_of(misses, unit_codes, [0.5],
+                                                   row_weights=weights)
+
+        def measures_of(unit_counts: np.ndarray, spread: np.ndarray) -> dict[str, np.ndarray]:
+            median_error, p90_error = size_quantiles_of(unit_counts)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                skill = 1 - unit_counts @ unit_misses / spread
+            return {"median_error": median_error, "p90_error": p90_error,
+                    "large_miss_share": (unit_counts @ unit_large_misses
+                                         / (unit_counts @ unit_rows)),
+                    "bias": miss_quantiles_of(unit_counts)[0],
+                    "skill": np.where(spread == 0, math.nan, skill)}
+
+        return measures_of
+
+    statistics_by_model = {model: model_measures_of(predicted, overall_p90s[model])
+                           for model, predicted in predictions.items()}
+
+    def measures_by_model_of(unit_counts: np.ndarray) -> dict[str, dict[str, np.ndarray]]:
+        median_actual = actual_quantiles_of(unit_counts)[0]
         row_weights = _weighted(np.take(unit_counts, unit_codes, axis=1), weights)
         spread = (np.abs(actual - median_actual[:, np.newaxis]) * row_weights).sum(axis=1)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            skill = 1 - unit_counts @ unit_misses / spread
-        return {"median_error": median_error, "p90_error": p90_error,
-                "large_miss_share": unit_counts @ unit_large_misses / (unit_counts @ unit_rows),
-                "bias": resampled_quantiles_of(misses, unit_codes, unit_counts, [0.5],
-                                               row_weights=weights)[0],
-                "skill": np.where(spread == 0, math.nan, skill)}
+        return {model: measures_of(unit_counts, spread)
+                for model, measures_of in statistics_by_model.items()}
 
-    return measures_of
+    return measures_by_model_of
 
 
-def _resampled_yes_no_measures_of(actual: np.ndarray, predicted: np.ndarray,
-                                  units: np.ndarray, overall_p90: float,
+def _resampled_yes_no_measures_of(actual: np.ndarray, predictions: Mapping[str, np.ndarray],
+                                  unit_codes: np.ndarray, overall_p90s: Mapping[str, float],
                                   weights: np.ndarray | None
-                                  ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
-    """A yes/no Target's error measures on every resample of a batch at once, from the
-    resamples' Unit counts, each the same as the measure's own statistic on the resample's
-    rows, weighted by `weights` where given: the AUC as `resampled_auc_of` gives it."""
-    unit_codes = unit_codes_of(units)
+                                  ) -> Callable[[np.ndarray], dict[str, dict[str, np.ndarray]]]:
+    """A yes/no Target's error measures for each model on every resample of a batch at once,
+    from the resamples' Unit counts, each the same as the measure's own statistic on the
+    resample's rows, weighted by `weights` where given: the AUC as `resampled_auc_of` gives
+    it."""
     unit_rows = np.bincount(unit_codes, weights=weights)
-    is_large_miss = np.abs(actual - predicted) > overall_p90
-    unit_large_misses = np.bincount(unit_codes, weights=_weighted(is_large_miss, weights))
     unit_yes = np.bincount(unit_codes, weights=_weighted(actual, weights))
-    unit_chances = np.bincount(unit_codes, weights=_weighted(predicted, weights))
-    aucs_of = _resampled_aucs_of(actual, predicted, unit_codes, weights)
 
-    def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
-        rows = unit_counts @ unit_rows
-        return {"auc": aucs_of(unit_counts),
-                "calibration": (unit_counts @ unit_yes / rows
-                                - unit_counts @ unit_chances / rows),
-                "large_miss_share": unit_counts @ unit_large_misses / rows}
+    def model_measures_of(predicted: np.ndarray, overall_p90: float
+                          ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+        is_large_miss = np.abs(actual - predicted) > overall_p90
+        unit_large_misses = np.bincount(unit_codes, weights=_weighted(is_large_miss, weights))
+        unit_chances = np.bincount(unit_codes, weights=_weighted(predicted, weights))
+        aucs_of = _resampled_aucs_of(actual, predicted, unit_codes, weights)
 
-    return measures_of
+        def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+            rows = unit_counts @ unit_rows
+            return {"auc": aucs_of(unit_counts),
+                    "calibration": (unit_counts @ unit_yes / rows
+                                    - unit_counts @ unit_chances / rows),
+                    "large_miss_share": unit_counts @ unit_large_misses / rows}
+
+        return measures_of
+
+    statistics_by_model = {model: model_measures_of(predicted, overall_p90s[model])
+                           for model, predicted in predictions.items()}
+
+    def measures_by_model_of(unit_counts: np.ndarray) -> dict[str, dict[str, np.ndarray]]:
+        return {model: measures_of(unit_counts)
+                for model, measures_of in statistics_by_model.items()}
+
+    return measures_by_model_of
 
 
 def resampled_auc_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
@@ -694,10 +750,12 @@ def _paired_median_misses(before: np.ndarray, after: np.ndarray, units: np.ndarr
                           ) -> tuple[float, float, tuple[float, float, float]]:
     """Use the same Unit draws for both medians and for their difference."""
     codes = unit_codes_of(units)
+    before_quantiles_of = resampled_quantiles_of(before, codes, [0.5])
+    after_quantiles_of = resampled_quantiles_of(after, codes, [0.5])
 
     def difference(counts: np.ndarray) -> dict[str, np.ndarray]:
-        (plain,) = resampled_quantiles_of(before, codes, counts, [0.5])
-        (augmented,) = resampled_quantiles_of(after, codes, counts, [0.5])
+        (plain,) = before_quantiles_of(counts)
+        (augmented,) = after_quantiles_of(counts)
         return {"gain": plain - augmented}
 
     (median_before,) = exact_quantiles(before, [0.5])
@@ -724,7 +782,10 @@ def _table_rows(segment: Segment, actual: np.ndarray,
                 yes_no: bool, seed: int, level: float, part: str
                 ) -> dict[str, dict[str, object]]:
     """One Segment's row of each model's Segment table, before its gap and ranks, each
-    interval at confidence `level`, every model measured on the same Unit resamples."""
+    interval at confidence `level`, every model measured on the same Unit resamples. The
+    models are measured a group at a time, at most `MODEL_ROWS_AT_ONCE` models times rows
+    (always at least one model), each group on the same seeded resamples drawn again, so
+    memory doesn't grow with the models."""
     positions = segment.positions
     units_here = units[positions]
     unit_count = len(np.unique(units_here))
@@ -737,14 +798,16 @@ def _table_rows(segment: Segment, actual: np.ndarray,
                  "ranked": _is_rankable(segment, unit_count),
                  "note": _note_of(segment, unit_count, part)}
     rows = {model: dict(described) for model in predictions}
-    measures = _error_measures_by_model_of(
-        actual[positions], {model: predicted[positions]
-                            for model, predicted in predictions.items()},
-        units_here, seed, level=level, overall_p90s=overall_p90s, yes_no=yes_no)
-    for (model, name), (estimate, low, high) in measures.items():
-        rows[model][name] = estimate
-        rows[model][f"{name}_low"] = low
-        rows[model][f"{name}_high"] = high
+    actual_here = actual[positions]
+    models_at_once = max(1, MODEL_ROWS_AT_ONCE // len(positions))
+    for models in itertools.batched(predictions, models_at_once):
+        measures = _error_measures_by_model_of(
+            actual_here, {model: predictions[model][positions] for model in models},
+            units_here, seed, level=level, overall_p90s=overall_p90s, yes_no=yes_no)
+        for (model, name), (estimate, low, high) in measures.items():
+            rows[model][name] = estimate
+            rows[model][f"{name}_low"] = low
+            rows[model][f"{name}_high"] = high
     return rows
 
 
@@ -755,16 +818,16 @@ def _error_measures_by_model_of(actual: np.ndarray, predictions: Mapping[str, np
     """`error_measures_of`'s measures of a Segment's rows for each model of `predictions`, by
     model and measure, each model's the same as its own call's: every model's statistics are
     read from each batch of the one seeded set of Unit resamples, drawn once."""
-    statistics = {model: error_statistics_of(actual, predicted, units,
-                                             overall_p90=overall_p90s[model], yes_no=yes_no)
-                  for model, predicted in predictions.items()}
+    statistics = _error_statistics_by_model_of(actual, predictions, units,
+                                               overall_p90s=overall_p90s, yes_no=yes_no,
+                                               weights=None)
 
     def statistics_of_every_model(unit_counts: np.ndarray
                                   ) -> dict[tuple[str, str], np.ndarray]:
         by_model_and_measure: dict[tuple[str, str], np.ndarray] = {}
-        for model, measures_of in statistics.items():
+        for model, measured in statistics(unit_counts).items():
             by_model_and_measure.update({(model, name): values
-                                         for name, values in measures_of(unit_counts).items()})
+                                         for name, values in measured.items()})
         return by_model_and_measure
 
     return estimates_with_unit_intervals_of(statistics_of_every_model, units, seed, level)
