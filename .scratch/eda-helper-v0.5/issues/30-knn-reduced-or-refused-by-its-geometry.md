@@ -1,7 +1,7 @@
 # 30: Offer a reduced Predictor list to kNN
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 15, 27, 60, 71
 
 ## What to build
@@ -125,3 +125,8 @@ didn't test; or a decision about whether kNN beats chance.
 - Review-fix phase, left for the finish phase: the byte check and the beginner reader's report. The version item is moot if the maintainer agrees: `eda_helper/version.txt` already reads 0.5.0.
 - Wording phase: the beginner reader's report is [reports/30-beginner-reader.md](../reports/30-beginner-reader.md) (its absolute path written as `<user folder>`, as git holds none). Fixed: kNN's reason says the Report's stage tables leave its comparison out (2, in part); the searched card gives the reason first, then the rule (4, in part); the card links the PCA entry (6, in part); the card's columns have a sentence of their own, in the guide's words (7); both guide entries say what the scaled design is where they first name it (8, in part); the contrast sentence drops "a row's farthest row" and says it is a median over up to 200 rows (9, in part); the change note names k-nearest neighbours in place of "its" (11); class balancing is said only of a class Target (12); the long line is wrapped (15). `eda_helper/guide.html` regenerated.
 - Wording phase, left for the user or maintainer, as each changes a claim or a file outside Files: `guided-search.md` (1) and `principal-component-analysis.md` (6) don't describe kNN's own comparison; "the loss is the Validation score the stage's table shows" (2); "full" with and without rote features (3); "at the predictors stage" and whether the runner-up check changed this model (4); the loss's measure and starting value (5); why 15 (8); what a high contrast is (9); whether a low estimate keeps too few components (10); `CHANGES.md`'s "wide" and "that many" (13); what the fit memory limit is (14); and the six sentences that claim more than their numbers show.
+- 2026-12-23, finish phase, the byte check: [93dd6cf against 5d2f4f9](../../byte-check/93dd6cf-5d2f4f9.md), 122 of 2,988 files differ, all in explore's searched run, the one with kNN in a search. The other Workflows and explore's unsearched run are byte-equal. The result file shows each file's first difference only. What differs there:
+  - `priority`: `knn (full)`'s scores, calibration, confusion, Segments, Confirmation scores and the Leads read from them (AUC for High 0.5381 to 0.5357 on Validation). No list changed. The likely cause is tied distances: the old and new makers' scaled designs agree to about 3e-14, and on made-up integers and categories alone that rounding changed the chances of 268 of 1,500 rows, with a continuous number none. So kNN's scores can move from 0.4's even where it reads every column. This was not traced on the Study's own rows.
+  - `late` and `order_value`: no score or leaderboard table differs. The search path counts kNN's extra fits (the last best score at candidate 14, not 12, and 16, not 12), and the search profiles hold kNN's comparison. For `order_value` the pruned list scored best but wasn't shown better, so kNN kept "full".
+  - Every kNN Model card gains `neighbour_space`, and the searched card `list_choice`. The Run summary, run record and pages count and name the new pieces.
+- Finish phase: no other test was run here; the workflow's suite passed before this phase. The version item is not opened, since `eda_helper/version.txt` already reads 0.5.0.
