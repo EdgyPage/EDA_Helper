@@ -54,8 +54,12 @@ refusal that `run.json` isn't a valid Run file, even one naming a model, is fixe
 
 - **A1** Copy each section you change whole, every key in `run.json` kept unless asked.
 - **A2** Never write `workflow`, `proposals` or `decisions`.
-- **A3** Say where explore reruns from: its first step after a change to `suite.only` or
-  `suite.add`, its models step after one to `suite.settings`.
+- **A3** Say where explore reruns from. After a change to `suite.only`, `suite.add` or
+  `suite.budget`: the Run plan is made again, then the run goes on from its models step (in
+  `suite.add`, a chart: from its distributions step; `"mahalanobis"`: from its unusual rows
+  and drift step; a test: from its predictors against targets step). After one to
+  `suite.settings` or `columns.fills`: from its models step. After one to
+  `objective.targets`: from its first step.
 
 ## Worked patterns
 

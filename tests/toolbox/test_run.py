@@ -2210,3 +2210,257 @@ def test_go_s_docstring_tells_where_a_note_goes_as_the_page_shows_it() -> None:
     assert "placeholder" not in said, said
     assert "Source line" not in said, said
     assert "notes.md" in said, said
+
+
+# --- The Run plan made again alone (0.5 build ticket 78) --------------------------------------
+
+EXPLORE_STEPS = [step.function.__name__ for step in workflows.EXPLORE.steps]
+BETWEEN = EXPLORE_STEPS[1:EXPLORE_STEPS.index("models")]
+PLAN_AND_FROM_THE_MODELS_STEP = ["run_plan_proposal",
+                                 *EXPLORE_STEPS[EXPLORE_STEPS.index("models"):]]
+# A changed value of each `suite` key the Run plan reads. `add` names a model here.
+PLAN_KEY_CHANGES = [("only", ["ols"]), ("add", ["knn"]), ("budget", "90 minutes"),
+                    ("rounds", "off"), ("search", "off"), ("interaction_models", 1)]
+LEAVE_OUT_STAFF = "leave_out:revenue:staff"
+# A run gone to its end twice scores the Confirmation part twice, and says so.
+opened_twice = pytest.mark.filterwarnings(
+    "ignore:The Confirmation part has now been opened:UserWarning")
+
+
+def finished_explore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calls: Calls,
+                     results: dict[str, Callable[[StepInputs], StepResult]] | None = None
+                     ) -> tuple[Run, Path]:
+    """An explore run of one Target gone to its end, `calls` emptied after it. Its steps are
+    explore's own rows, each with a stub for its function: `results` gives what the stub of a
+    step returns, where it isn't empty."""
+    results = results or {}
+    steps = [dataclasses.replace(step, function=stub_step(
+        step.function.__name__, calls, results.get(step.function.__name__)))
+        for step in workflows.EXPLORE.steps]
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", dataclasses.replace(
+        workflows.EXPLORE, steps=tuple(steps), report=stub_report, topics=()))
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    run.go()
+    run.accept_all()
+    run.go()
+    assert list(dict.fromkeys(calls.steps_called())) == EXPLORE_STEPS
+    calls.made.clear()
+    return run, run_folder
+
+
+def change_suite(run_folder: Path, key: str, value: object) -> None:
+    """Change one `suite` key of the run's Run file."""
+    edit_run_file(run_folder, lambda content: content["suite"].update({key: value}))
+
+
+@opened_twice
+@pytest.mark.parametrize(("key", "value"), PLAN_KEY_CHANGES)
+def test_a_changed_run_plan_key_runs_the_run_plan_and_goes_on_from_the_models_step(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        key: str, value: object) -> None:
+    calls = Calls()
+    run, run_folder = finished_explore(tmp_path, monkeypatch, calls)
+    change_suite(run_folder, key, value)
+    capsys.readouterr()
+    run.go()
+    assert calls.steps_called() == PLAN_AND_FROM_THE_MODELS_STEP
+    kept = [line for line in capsys.readouterr().out.splitlines()
+            if line.endswith("done before, kept from its Checkpoint.")]
+    assert [int(line.split()[1]) for line in kept] == [2, 3, 4, 5, 6]
+    calls.made.clear()
+    run.go()
+    assert calls.steps_called() == [], "a run gone to its end again runs nothing"
+
+
+@opened_twice
+@pytest.mark.parametrize(("name", "first_step"), [
+    ("control_chart:staff", "distributions"),
+    ("capability:revenue:0:10", "distributions"),
+    ("mahalanobis", "unusual_rows_and_drift"),
+    ("one_variance:revenue:4", "predictors_against_targets"),
+])
+def test_a_technique_named_in_suite_add_goes_on_from_the_step_that_runs_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, first_step: str) -> None:
+    # A step between reads `suite.add` for its own techniques, never for a model's name.
+    calls = Calls()
+    run, run_folder = finished_explore(tmp_path, monkeypatch, calls)
+    change_suite(run_folder, "add", [name])
+    run.go()
+    assert calls.steps_called() == ["run_plan_proposal",
+                                    *EXPLORE_STEPS[EXPLORE_STEPS.index(first_step):]]
+
+
+def test_opening_a_run_says_the_run_plan_runs_again_and_where_the_run_goes_on(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, run_folder = finished_explore(tmp_path, monkeypatch, Calls())
+    change_suite(run_folder, "only", ["ols"])
+    capsys.readouterr()
+    eh.open_study(run_folder.parent).open_run("look")
+    lines = capsys.readouterr().out.splitlines()
+    (heading,) = [line for line in lines if "run.go()" in line]
+    assert "run_plan_proposal" in heading and "models" in heading
+    # Each step's line: its state in the first nine characters, its name, then why.
+    done = [line[9:] for line in lines if line.startswith("  done ")]
+    again = [line[9:].partition(":")[0] for line in lines
+             if line.startswith(("  next ", "  to do ")) and "runs again" in line]
+    assert done == BETWEEN
+    assert again == PLAN_AND_FROM_THE_MODELS_STEP
+
+
+# Each part of the Run plan's result a later step reads: its Markov blanket, by the models step,
+# and the Decisions on its `leave_out:` Proposals, by the steps from the second on.
+
+
+@opened_twice
+def test_the_models_step_is_given_the_remade_run_plan_s_blanket(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given = []
+
+    def plan(inputs: StepInputs) -> StepResult:
+        return StepResult(artifacts=[ArtifactData(
+            id="record:markov-blanket-source-revenue", kind="test result", title="Blanket",
+            caption="Staff.", n=10,
+            data={"selected_predictors": inputs.run_file["suite"]["only"]})])
+
+    def fit(inputs: StepInputs) -> StepResult:
+        (blanket,) = inputs.earlier["run_plan_proposal"].artifacts
+        given.append(blanket.data["selected_predictors"])
+        return StepResult()
+
+    calls = Calls()
+    run, run_folder = finished_explore(tmp_path, monkeypatch, calls,
+                                       {"run_plan_proposal": plan, "models": fit})
+    change_suite(run_folder, "only", ["ols"])
+    run.go()
+    assert given == [None, ["ols"]]
+    assert calls.steps_called() == PLAN_AND_FROM_THE_MODELS_STEP
+
+
+def test_no_step_between_reads_the_run_plan_s_result() -> None:
+    folder = Path(steps_explore.__file__).parent
+    readers = set()
+    for path in folder.glob("steps_explore*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Constant) and node.value == "run_plan_proposal"
+                    or isinstance(node, ast.alias) and node.name == "RUN_PLAN_STEP"):
+                readers.add(path.stem)
+    assert readers == {"steps_explore_models"}, (
+        "a step before the models step that reads the Run plan's result must run again when "
+        "a change to that result reaches it")
+
+
+def test_the_models_step_reads_every_suite_key_the_run_plan_reads() -> None:
+    steps = {step.function.__name__: step for step in workflows.EXPLORE.steps}
+    plan_keys = {read for read in steps["run_plan_proposal"].reads if read.startswith("suite.")}
+    assert plan_keys == {f"suite.{key}" for key, _ in PLAN_KEY_CHANGES}
+    assert plan_keys <= set(steps["models"].reads)
+
+
+def leaving_out_staff(why_of: Callable[[StepInputs], str]
+                      ) -> Callable[[StepInputs], StepResult]:
+    """A stub Run plan proposing to leave staff out, its change holding `why_of(inputs)`."""
+    return lambda inputs: StepResult(proposals=[proposal(
+        LEAVE_OUT_STAFF, "run_plan_proposal",
+        change={"target": "revenue", "leave_out": "staff", "why": why_of(inputs)})])
+
+
+@opened_twice
+def test_a_remade_run_plan_that_keeps_its_proposal_keeps_its_decision_and_the_steps_between(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run, run_folder = finished_explore(tmp_path, monkeypatch, calls, {
+        "run_plan_proposal": leaving_out_staff(lambda inputs: "echo")})
+    change_suite(run_folder, "only", ["ols"])
+    run.go()
+    assert calls.steps_called() == PLAN_AND_FROM_THE_MODELS_STEP
+
+
+@opened_twice
+def test_a_remade_run_plan_that_changes_a_proposal_runs_the_steps_that_read_it_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run, run_folder = finished_explore(tmp_path, monkeypatch, calls, {
+        "run_plan_proposal": leaving_out_staff(
+            lambda inputs: json.dumps(inputs.run_file["suite"]["only"]))})
+    change_suite(run_folder, "only", ["ols"])
+    run.go()
+    assert calls.steps_called() == ["run_plan_proposal"], "the run waits for the new Decision"
+    # The same answer on the same day: the Decision reads as before, the Proposal doesn't.
+    run.accept_all()
+    run.go()
+    assert calls.steps_called() == EXPLORE_STEPS
+
+
+@opened_twice
+def test_a_changed_decision_on_a_leave_out_proposal_runs_again_from_the_second_step(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run, _ = finished_explore(tmp_path, monkeypatch, calls, {
+        "run_plan_proposal": leaving_out_staff(lambda inputs: "echo")})
+    run.decide(LEAVE_OUT_STAFF, "reject", reason="It is known beforehand.")
+    run.go()
+    assert calls.steps_called() == EXPLORE_STEPS[1:]
+
+
+@pytest.mark.parametrize(("section", "key", "value"), [
+    ("inputs", "clean_datasets", ["clean-orders-2"]),
+    ("objective", "targets", [{"target": "revenue", "predictors": ["site"], "notes": ""}]),
+    ("objective", "confidence", 0.9),
+])
+def test_a_changed_dataset_predictor_list_or_confidence_level_reruns_every_step(
+        tmp_path: Path, section: str, key: str, value: object) -> None:
+    # A changed Split is a new version of the Clean dataset, so a changed `inputs`.
+    content = run_file.starting_run_file("explore")
+    before = run_module.step_fingerprints_of(tmp_path, content)
+    content[section][key] = value
+    after = run_module.step_fingerprints_of(tmp_path, content)
+    assert [name for name in after if after[name] == before[name]] == []
+
+
+@opened_twice
+def test_a_run_gone_on_from_the_models_step_equals_a_new_run_file_for_file(
+        tmp_path: Path) -> None:
+    # Imported here: those modules' own helpers import this one.
+    from explore_walks import decide_warned, fewer_resamples, go_to_the_end, new_explore_run
+    from test_steps_explore_drift import _shifted_explore_study
+
+    changed, new = tmp_path / "changed", tmp_path / "new"
+    runs = []
+    for folder in (changed, new):
+        eh.new_study(folder)
+        _shifted_explore_study(folder)
+        run = new_explore_run(folder, {"value": ["amount", "reading_0"]})
+        edit_run_file(run._folder, lambda content: content["suite"].update(interactions=0))
+        runs.append(run)
+    changed_run, new_run = runs
+    with fewer_resamples():
+        change_suite(changed_run._folder, "only", ["ols"])
+        go_to_the_end(changed_run, decide_warned)
+        change_suite(changed_run._folder, "only", ["ols", "shallow_tree"])
+        printed = "".join(go_to_the_end(changed_run, decide_warned))
+        # The same Run file, its Decisions too, so the new run goes to its end in one go.
+        run_file.write_run_file(read_content(changed_run._folder), new_run._folder / "run.json")
+        go_to_the_end(new_run, decide_warned)
+    assert results_by_file(changed_run._folder) == results_by_file(new_run._folder)
+    for number in range(2, 7):
+        (first, *_) = [line for line in printed.splitlines()
+                       if line.startswith(f"Step {number} of 9: ")]
+        assert first.endswith("done before, kept from its Checkpoint."), first
+
+
+# What differs between two runs of one Run file: each run's own times, memory and sittings.
+OWN_RECORDS = ("run-summary", "run-step-times", "confirmation-openings", "run-plan-estimate")
+
+
+def results_by_file(run_folder: Path) -> dict[str, str]:
+    """Each result file's hash, by its path in the run's folder: the Data packet's tables and
+    tests, and the models, all but the run's own records of its time."""
+    found = {}
+    for folder in ("packet", "models"):
+        for path in sorted((run_folder / folder).rglob("*")):
+            if path.is_file() and not path.stem.startswith(OWN_RECORDS):
+                name = path.relative_to(run_folder).as_posix()
+                found[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert found
+    return found

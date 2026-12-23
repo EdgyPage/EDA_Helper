@@ -9,7 +9,8 @@ writes what it returns; no step writes anything itself.
 
 - **Skips a step done before**: one whose Checkpoint was saved under its fingerprint now
   (`step_fingerprints_of`, each fingerprint made from the one before), its result read
-  back from the Checkpoint.
+  back from the Checkpoint. A step done before is kept even after one that runs again, where
+  only that step's `own_reads` changed.
 - **Runs a step in pieces**: a step that reads the Objective is called once for
   each Target, with the Objective narrowed to that Target and its declared hypotheses; a step
   that reads the inputs is called once for each Batch folder, as a batch. Each piece is
@@ -494,7 +495,7 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
             results.append(saved)
             lines.append(saved_lines[piece])
             continue
-        sections = run_file_sections(step.reads, piece_content)
+        sections = step.sections_of(piece_content)
         inputs = StepInputs(columns=dict(columns), run_file=sections, earlier=dict(earlier),
                             study_folder=run_folder.parent)
         start = datetime.datetime.now(datetime.UTC)
@@ -1472,15 +1473,22 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
     the runner and the Study's `open_run` both call.
 
     Each step's fingerprint (`checkpoints.fingerprint_of`) is made from the Run file sections
-    and keys it reads (`workflows.run_file_sections`); the Study items it reads, by their
+    and keys it reads (`workflows.Step.sections_of`); the Study items it reads, by their
     versions, when it reads `inputs`; each Cleaning script, by its name and the hash of its
     text, when it reads `cleaning_scripts`, since a person edits a script in place; the
-    Toolbox's version; and the step before it."""
+    Toolbox's version; and the step before it.
+
+    A step's `own_reads` are in its own fingerprint and not in the one the next step's is made
+    from, so a change to one alone keeps each later step that doesn't read it. What such a step
+    makes again can still change a Proposal, so a later step that reads the Decision on it takes
+    in the Proposal's change too: the same answer to a changed Proposal is a changed input."""
     workflow = workflow_of(run_file)
     version = toolbox_version()
     fingerprints = {}
     earlier_fingerprint = ""
+    made_again_alone = set()
     for step in workflow.steps:
+        name = step.function.__name__
         data_versions = []
         if "inputs" in step.reads:
             for key in INPUT_KEYS:
@@ -1490,18 +1498,37 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
                               for script in run_file["cleaning_scripts"]]
         if step.function is explore_models and _reads_study_graphs(run_file):
             data_versions += [path.stem for path in causal_graph_files(study_folder)]
-        sections = run_file_sections(step.reads, run_file)
+        sections = step.sections_of(run_file)
         if step.reuse_on_rejection:
             sections["decisions"] = {
-                name: decision for name, decision in sections["decisions"].items()
+                proposal_id: decision for proposal_id, decision in sections["decisions"].items()
                 if (decision["answer"] != "reject"
-                    or not name.startswith(step.reuse_on_rejection))
+                    or not proposal_id.startswith(step.reuse_on_rejection))
             }
-        fingerprint = fingerprint_of(step.function.__name__, data_versions, sections,
-                                     version, earlier_fingerprint=earlier_fingerprint)
-        fingerprints[step.function.__name__] = fingerprint
-        earlier_fingerprint = fingerprint
+        if made_again_alone and "decisions" in sections:
+            sections["proposals"] = {
+                entry["id"]: entry["change"] for entry in run_file["proposals"]
+                if entry["step"] in made_again_alone and entry["id"] in sections["decisions"]}
+        fingerprints[name] = fingerprint_of(name, data_versions, sections, version,
+                                            earlier_fingerprint=earlier_fingerprint)
+        if step.own_reads:
+            made_again_alone.add(name)
+            handed_on = _without_keys(sections, step.own_reads)
+            earlier_fingerprint = fingerprint_of(name, data_versions, handed_on, version,
+                                                 earlier_fingerprint=earlier_fingerprint)
+        else:
+            earlier_fingerprint = fingerprints[name]
     return fingerprints
+
+
+def _without_keys(sections: dict[str, object], reads: tuple[str, ...]) -> dict[str, object]:
+    """`sections` without the keys `reads` names, each as `section.key`."""
+    remaining = dict(sections)
+    for read in reads:
+        section, _, key = read.partition(".")
+        remaining[section] = {name: value for name, value in remaining[section].items()
+                              if name != key}
+    return remaining
 
 
 def _reads_study_graphs(run_file: dict[str, object]) -> bool:

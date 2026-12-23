@@ -496,6 +496,25 @@ def test_how_far_a_run_got_when_every_step_is_done(tmp_path: Path) -> None:
         "  done   segments_and_leads")
 
 
+def test_a_step_kept_between_two_that_run_again_is_done(tmp_path: Path) -> None:
+    # 0.5 build ticket 78: a key only the Run plan and the models step read has changed.
+    before = fingerprints_of(RUN_FILE)
+    finish_every_step(tmp_path, before)
+    now = {step: fingerprint if step == "distributions" else f"changed {fingerprint}"
+           for step, fingerprint in before.items()}
+
+    assert checkpoints.steps_to_run(tmp_path, STEPS, now) == [
+        "run_plan_proposal", "models", "segments_and_leads"]
+    heading, *lines = checkpoints.progress_text(tmp_path, STEPS, now).splitlines()
+    assert heading.startswith("1 of this run's 4 steps is done")
+    assert "run_plan_proposal" in heading and "models" in heading, "where the run goes on from"
+    kept = [line for line in lines if "distributions" in line]
+    assert kept == ["  done   distributions"]
+    for step in ("run_plan_proposal", "models", "segments_and_leads"):
+        (line,) = [line for line in lines if line[9:].startswith(step)]
+        assert "runs again" in line, line
+
+
 # --- The Run summary's lines ------------------------------------------------------------------
 
 

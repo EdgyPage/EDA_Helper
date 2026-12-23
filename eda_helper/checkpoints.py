@@ -1,13 +1,13 @@
 """Checkpoints: what each step of a run saves, with a fingerprint of its inputs, so a run
-that stops resumes at the first step whose fingerprint doesn't match; and how far a run
-got, for `open_run` and a Workflow notebook's first cell to print.
+that stops resumes at the first step whose fingerprint doesn't match, and keeps each later
+step whose fingerprint still matches; and how far a run got, for `open_run` and a Workflow
+notebook's first cell to print.
 
 The runner uses them in this order:
 
 - `fingerprint_of` each step of the Workflow, in order, each from the step before it;
-- `steps_to_run`: the first step without a finished Checkpoint under its fingerprint now,
-  and every step after it. A step before those is skipped, and its result read back with
-  `saved_result`;
+- `steps_to_run`: each step without a finished Checkpoint under its fingerprint now. Any
+  other is skipped, and its result read back with `saved_result`;
 - in a long step, `piece_results` gives each Target or model it saved before it stopped, with
   `piece_lines` its Run summary line, and `write_piece_checkpoint` saves each one it does
   next, with its line;
@@ -42,6 +42,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import hashlib
+import itertools
 import json
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -146,13 +147,15 @@ def fingerprint_of(step: str, data_versions: list[str], sections: dict[str, obje
                    toolbox_version: str, *, earlier_fingerprint: str) -> str:
     """The fingerprint of a step's inputs: the data versions it reads, such as
     `clean-orders-3`; the Run file sections it reads, by section name, as JSON values; the
-    Toolbox's version; and `earlier_fingerprint`, the fingerprint of the step before it in its
-    Workflow, or "" for the first step. The one function for a step's fingerprint.
+    Toolbox's version; and `earlier_fingerprint`, the fingerprint the step before it in its
+    Workflow hands on, or "" for the first step. The one function for a step's fingerprint.
 
     A step reads the results of the steps before it, so their fingerprints are its inputs too:
     a change to any step's inputs changes the fingerprint of that step and of every step after
-    it. The fingerprint is the SHA-256 hash of all of these written as JSON, with each
-    section's keys in order, so the order a Run file keeps them in changes nothing.
+    it. The exception is a Run file key in the step's `workflows.Step.own_reads`: it is left out
+    of the fingerprint handed on, so a change to it reaches only the steps that read it. The
+    fingerprint is the SHA-256 hash of all of these written as JSON, with each section's keys
+    in order, so the order a Run file keeps them in changes nothing.
     """
     inputs = {"step": step, "data_versions": data_versions, "sections": sections,
               "toolbox_version": toolbox_version, "earlier_fingerprint": earlier_fingerprint}
@@ -333,21 +336,21 @@ def piece_lines(run_folder: Path, step: str,
 
 def steps_to_run(run_folder: Path, steps: list[str], fingerprints: dict[str, str]) -> list[str]:
     """The steps a run runs next, given its Workflow's `steps` in order and each step's
-    fingerprint now: the first step with no finished Checkpoint under its fingerprint, and
-    every step after it. None when every step's Checkpoint matches."""
-    for position, step in enumerate(steps):
-        if not _is_finished(run_folder, step, fingerprints[step]):
-            return steps[position:]
-    return []
+    fingerprint now: each step with no finished Checkpoint under its fingerprint. None when
+    every step's Checkpoint matches."""
+    return [step for step in steps if not _is_finished(run_folder, step, fingerprints[step])]
 
 
 def progress_text(run_folder: Path, steps: list[str], fingerprints: dict[str, str]) -> str:
     """How far a run got, for `open_run` and a Workflow notebook's first cell to print: how
     many of the Workflow's `steps` are done, where `run.go()` carries on, and a line for each
     step. The next step says which Targets or models it has done already, or why it runs
-    again."""
+    again, and so does the first to run after a step that is kept, where the heading says the
+    run goes on."""
     to_run = steps_to_run(run_folder, steps, fingerprints)
     done = len(steps) - len(to_run)
+    goes_on_at = [step for before, step in itertools.pairwise(steps)
+                  if step in to_run[1:] and before not in to_run]
     if not to_run:
         heading = (f"All {done} of this run's steps are done, each saved as a Checkpoint. "
                    "run.go() has no step left to run.")
@@ -359,30 +362,37 @@ def progress_text(run_folder: Path, steps: list[str], fingerprints: dict[str, st
         if done == 1:
             verb = "is"
         heading = (f"{done} of this run's {len(steps)} steps {verb} done, each saved as a "
-                   f"Checkpoint. Call run.go() to carry on at {to_run[0]}.")
+                   f"Checkpoint. Call run.go() to carry on at {to_run[0]}")
+        if goes_on_at:
+            heading += (", keep the finished steps after it, then go on at "
+                        + ", then at ".join(goes_on_at))
+        heading += "."
     lines = [heading]
-    for step in steps[:done]:
-        lines.append(f"  done   {step}")
-    if to_run:
-        lines.append(_next_step_line(run_folder, to_run[0], fingerprints[to_run[0]]))
-    for step in to_run[1:]:
-        lines.append(_later_step_line(run_folder, step))
+    for step in steps:
+        if step not in to_run:
+            lines.append(f"  done   {step}")
+        elif step == to_run[0]:
+            lines.append(_starting_step_line("next ", run_folder, step, fingerprints[step]))
+        elif step in goes_on_at:
+            lines.append(_starting_step_line("to do", run_folder, step, fingerprints[step]))
+        else:
+            lines.append(_later_step_line(run_folder, step))
     return "\n".join(lines)
 
 
-def _next_step_line(run_folder: Path, step: str, fingerprint: str) -> str:
-    """The line for the step a run carries on at: the pieces it has done already, or why it
-    runs again."""
+def _starting_step_line(state: str, run_folder: Path, step: str, fingerprint: str) -> str:
+    """The line, its `state` first, for a step a run carries on at, or goes on at after the
+    steps it keeps: the pieces it has done already, or why it runs again."""
     step_file = _read_step_file(run_folder, step)
     if step_file is None:
-        return f"  next   {step}"
+        return f"  {state}  {step}"
     if (_is_current(run_folder / CHECKPOINTS_FOLDER, step, step_file, fingerprint)
             and not step_file["finished"]):
         # The pieces' names only: their results aren't read back to say how far it got.
         names = "; ".join(" with ".join(saved_piece["piece"])
                           for saved_piece in step_file["pieces"])
-        return f"  next   {step}: already done for {names}. It keeps those and does the rest."
-    return (f"  next   {step}: runs again from its start, because something it reads (a "
+        return f"  {state}  {step}: already done for {names}. It keeps those and does the rest."
+    return (f"  {state}  {step}: runs again from its start, because something it reads (a "
             "dataset, a Run file section, an earlier step's result) or the Toolbox's version "
             "has changed since it ran.")
 

@@ -101,8 +101,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
   a screen's list, or kNN to its `reduced` list. Pinning a model to `blanket` now fits it on
   the Markov blanket the Run plan found. Before, the search warned that it couldn't.
 - **The Run plan counts the models you chose.** Explore's Run plan now reads `suite.only` and
-  `suite.add`, so its search and memory warnings cover the models the run fits. A change to
-  `suite.only` therefore runs explore again from its first step, not from its models step.
+  `suite.add`, so its search and memory warnings cover the models the run fits.
+- **A change to the models or the search keeps more of a finished run.** After a change to
+  `suite.only`, `suite.add`, `suite.search`, `suite.rounds`, `suite.budget` or
+  `suite.interaction_models`, explore makes the Run plan again, then goes on from the models
+  step. It keeps the distributions, the unusual rows and drift, the tests and the pruning it
+  had. A control chart, run rule, capability study, `mahalanobis` or test in `suite.add` goes
+  on from the earlier step that runs it. If the new Run plan changes a Proposal you decided
+  on, the run waits for your Decision again. The results are the same as a new run's.
+  `study.open_run` and the Dashboard say where the run goes on from.
 - **kNN reads fewer columns where the data allows.** Where k-nearest neighbours would read more
   than 15 columns, explore estimates how many directions the rows spread in. The search then
   also offers kNN about that many principal components in place of the columns, or fewer where
