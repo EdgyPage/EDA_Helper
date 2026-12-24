@@ -55,9 +55,10 @@ Two stand-ins compare how to prepare the columns before the last stage fits the 
 under consideration: one for tree models and one for the rest. For tree models, it is
 histogram gradient boosting with 100 trees of maximum depth 6. For the others, it is the
 explanatory model for the Target type, such as OLS for a number Target or Poisson for a
-count. k-nearest neighbours takes that one's choices too, but picks its own Predictor list
-(see the next section). Both use the same sample of up to 50,000 Training rows and all
-Validation rows. Each stand-in picks options for its own group of models.
+count. Both use the same sample of up to 50,000 Training rows and all Validation rows. Each
+stand-in picks options for its own group of models. The Predictor list is the exception: each
+Family, such as the linear models or the forests, chooses one from its own models' fits (see
+the next section).
 
 ## Its effect size, and how to read it
 
@@ -104,11 +105,20 @@ example, a pruned list that lowers the loss by 0.03 with an interval from -0.01 
 was not shown better, so the search keeps every Predictor.
 With an interval from 0.01 to 0.05 it takes the pruned list. If the two cannot be
 compared, the search takes the smallest loss and warns. The Report says which list
-each stand-in kept and why. The best of several lists looks better than it is on the
-Validation rows that chose it, so read the Confirmation score as the check.
+each stand-in kept and why. That list serves only the stand-in's later stages. The best of
+several lists looks better than it is on the Validation rows that chose it, so read the
+Confirmation score as the check.
 
-One model doesn't take its stand-in's list. k-nearest neighbours compares the lists by its
-own Validation scores, with the same rule, `reduced` among them where its design has more
+Then each Family takes one list for all its models, by the same rule. The search compares two
+fits: the Family's best on every Predictor and its best on any other list. The two can be of
+different models in the Family. These are fits it already has: its models' plain fits and, where one of its
+models is a stand-in, that stand-in's fits on each list. A Family with no fit on another list
+keeps every Predictor. With more than 50,000 Training rows, a stand-in's fits read a sample and
+the plain fits read every row, which favours the full list. A model pinned to a list in
+`suite.pin` keeps it. The leaderboard's column "family's list" shows each Family's list.
+
+The neighbours Family's one model makes that comparison itself. k-nearest neighbours compares
+the lists by its own Validation scores, with the same rule, `reduced` among them where its design has more
 than 15 columns. The `reduced` list is every Predictor, read through a few principal
 components in place of the columns (see "Principal component analysis (PCA)" and "kNN: k
 nearest neighbours"). The Report shows how many components. The Report shows this comparison in a table of its own.
@@ -119,7 +129,7 @@ even if it scored earlier. A model may have no candidate left. The search orders
 the remaining candidates by the furthest round reached, then by the lowest
 Validation loss within that round.
 Validation rows can differ across rounds. For up to three models, the search tries
-the runner-up for interactions and the runner-up for Predictors. Each comparison
+the runner-up for interactions, the option that came second at that stage. Each comparison
 measures the reduction in loss on the same Validation rows as the current choice.
 A reduction of 0.04 with an interval from 0.01 to 0.07 keeps the runner-up. An interval
 from -0.01 to 0.09 includes zero, so the current choice stays.
