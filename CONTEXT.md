@@ -592,6 +592,14 @@ other family represented in the displayed slots are Checked on Confirmation. The
 shows ten slots by default. In the guided search, the plain fit is checked too.
 _Avoid_: model table, scoreboard
 
+**Size group**:
+Models whose fits read a like number of Predictors: 1-2, 3-4, 5-8, 9-16, or 17 or more. The
+Report compares each group's best model with the best overall.
+
+**Smallest list**:
+Of the Predictor lists one model was scored on, the one with the fewest Predictors whose loss is
+within one standard error of that model's best. The Report shows it, and it is never the pick.
+
 **Guided search**:
 An ordered comparison of ways to prepare Predictors and fit models for a Target. Choices
 made on the Validation part carry forward into later stages.
@@ -599,6 +607,15 @@ made on the Validation part carry forward into later stages.
 **Stage**:
 In the guided search, one comparison of options for a fitting choice, such as which
 Predictors to offer. It starts from the choices made in earlier stages.
+
+**Round**:
+In the guided search, a step that only takes something out: a Target, a model or a Predictor. The
+Run file's `suite.rounds` says how far they go. Successive halving, which drops options as it gives
+the rest more rows, also has rounds: call those "halving rounds".
+
+**Cycle**:
+One pass of the whole guided search. A Target is searched again, in a next cycle, only where the
+rounds took out Predictors.
 
 **Stand-in model**:
 A model used to compare a stage's options on the Validation part. For example, a stand-in
