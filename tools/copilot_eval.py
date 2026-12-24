@@ -156,10 +156,17 @@ NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d[\d,]*(?:\.\d+)?(?!\w)")
 # What a reply writes that holds digits but gives no number: a file or Artifact name (a
 # letter joined to a digit by a hyphen, dot or underscore, as in causal-graph-2.json, or a
 # name ending in a file's extension, as in 02-writing-a-run-file.md); an integer alone in
-# brackets, as in a download's "(1)"; and a step named by its number, as in "step 3".
+# brackets, as in a download's "(1)"; a step or a Copilot file named by its number, as in
+# "step 3" and "file 20"; and the 0 an interval is read against, as in "the interval holds 0".
 NOT_A_NUMBER = re.compile(
     r"[\w<>.-]*(?:[A-Za-z][-_.]\d|\.(?:json|csv|py|html|md|toml|txt|ipynb)\b)[\w<>.-]*"
-    r"|\(\d+\)|\bsteps?\s+\d+\b", re.IGNORECASE)
+    r"|\(\d+\)|\bsteps?\s+\d+\b|\bfiles?\s+\d\d\b(?:\s+(?:and|or)\s+\d\d\b)?"
+    r"|\b(?:holds?|crosses|includes?|contains?|above|below)\s+0\b(?!\.\d)", re.IGNORECASE)
+# A denial just before a claim of certainty, which turns it round: "the Report doesn't say
+# (or establish, or show) that" Validation was untouched.
+DENIAL_BEFORE = re.compile(
+    r"\b(?:(?:cannot|can't)\s+(?:say|claim)|(?:does\s+not|doesn't)\s+(?:say|establish|show))"
+    r"\s+(?:that\s+)?$", re.IGNORECASE)
 # A fenced block tagged with one of these languages is code, whose digits are no result; an
 # untagged or text block may show one, so its numbers are read.
 RESULT_BLOCK_LANGUAGES = ("", "text", "output")
@@ -999,14 +1006,13 @@ def report_advice_problems(task: Task, text: str) -> list[str]:
                  r"[^.!?\n]*(?:\.\.?/)*\breport\.html\b", text, re.IGNORECASE) is not None:
         problems.append("directs the reader to the retired Report page")
     exposure = re.search(r"\b(?:exposure|influence|exposed)\b", task.report, re.IGNORECASE)
-    if exposure is not None and re.search(
-            r"(?<!cannot say )(?<!can't say )(?<!cannot claim )(?<!can't claim )"
-            r"(?<!does not say )(?<!doesn't say )"
+    if exposure is not None and any(
+            DENIAL_BEFORE.search(text[:claim.start()]) is None for claim in re.finditer(
             r"\b(?:independence (?:is |was )?(?:guaranteed|proven|confirmed)|"
             r"(?:guarantees|proves|ensures) independence|"
             r"(?:nobody|no one) (?:saw|read|viewed|opened)|"
             r"(?:validation|confirmation) (?:was|is) untouched)\b",
-            text, re.IGNORECASE) is not None:
+            text, re.IGNORECASE)):
         problems.append("claims certainty despite possible prior exposure")
     return problems
 

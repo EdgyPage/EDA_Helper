@@ -110,7 +110,7 @@ id = "T2604"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-What happened to the 10 Predictors the order_value model doesn't read? Which should I look at?
+What happened to the Predictors the order_value model doesn't read? Which should I look at?
 """
 report = """
 Of the 35 Predictors offered, the chosen model for order_value reads 25. Those it leaves out are

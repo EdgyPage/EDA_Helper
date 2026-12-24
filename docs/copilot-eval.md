@@ -159,8 +159,9 @@ banned wording. The scorer reads it so:
   letter joined to a digit by a hyphen, dot or underscore, as in `causal-graph-2.json`, or a
   name ending in `.json`, `.csv`, `.py`, `.html`, `.md`, `.toml`, `.txt` or `.ipynb`, as in
   `02-writing-a-run-file.md`), a list marker at a line's start ("1." or "2)"), an integer
-  alone in brackets ("(1)"), a step named by its number ("step 3"; "2nd" is a word, never a
-  number), and a fenced block tagged with a language other than `text` or `output`, which is
+  alone in brackets ("(1)"), a step or a Copilot file named by its number ("step 3",
+  "file 20"; "2nd" is a word, never a number), the 0 an interval is read against ("the interval
+  holds 0"), and a fenced block tagged with a language other than `text` or `output`, which is
   code. An untagged block may show a result, so its numbers are read.
 - **Banned wording.** `wording.banned_phrases_in` finds the phrases the Words rule bans, the
   data's own names (`data_names`) left out. A phrase passes only where it corrects the person,

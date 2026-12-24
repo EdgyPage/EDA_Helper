@@ -143,10 +143,13 @@ Person: "the search stopped for returned; search it anyway."
    on from its models step. After one to `suite.search`, `suite.rounds`, `suite.budget` or
    `suite.only`, or a model in `suite.add`, it makes the Run plan again, then does the same.
 
-For P3 or P5 alone, reply in plain sentences, with no block.
+For P3 or P5 alone, reply in plain sentences, with no block. Put the Artifact id the Report
+gives, such as `table:search-stages-late`, in brackets after each number, and give no number
+from this file, such as its 15 columns.
 
 ## Self-check
 
 - **C1** Each budget is in minutes, or `null`.
 - **C2** Each pin names a Stage and one of its choices from R2.
-- **C3** The ```json block is the reply's last fenced block, `suite` in it whole.
+- **C3** An explanation of a Report cites its Artifact id at least once.
+- **C4** The ```json block is the reply's last fenced block, `suite` in it whole.

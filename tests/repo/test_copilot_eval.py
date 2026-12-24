@@ -231,6 +231,9 @@ def test_correct_evidence_or_code_cannot_excuse_bad_report_advice(
     # A proxy's reply in 11's round: saying the Report doesn't claim it is no claim of it.
     "The Report does not say Validation was untouched.",
     "The Report doesn't say independence is guaranteed.",
+    # And one in 0.5's: nor is saying that the Report doesn't establish it.
+    "The Report does not establish that Validation was untouched.",
+    "The Report doesn't show that nobody saw the results.",
 ])
 def test_qualified_report_advice_is_accepted(addition: str) -> None:
     tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
@@ -569,13 +572,21 @@ def test_banned_wording_as_a_plain_claim_still_fails(sentence: str) -> None:
     "1. Open dashboard.html.\n2) Choose columns.json.",
     'Keep the name and remove any "(1)".',
     "Go back to step 3, after the 2nd step.",
+    "Set suite.rounds, as file 20 describes.",
+    "Load files 05 and 25 for it.",
+    "The interval holds 0, so the data fit a rise or a fall.",
+    "The whole interval sits above 0, or wholly below zero.",
+    "Its interval crosses 0.",
     "Run this:\n\n```python\nrun = study.new_run(seed=7)\nprint(run.table(12))\n```",
 ])
-def test_names_list_markers_steps_and_code_are_not_numbers_the_reply_gives(text: str) -> None:
+def test_names_list_markers_steps_code_and_an_interval_s_0_are_not_numbers_the_reply_gives(text: str) -> None:
     assert copilot_eval.numbers_in(text) == []
 
 
 @pytest.mark.parametrize(("text", "number"), [
+    ("The run left out 0 Units.", "0"),
+    ("The gap is above 0.4 days.", "0.4"),
+    ("The file 120 rows long.", "120"),
     ("The gap is 35 days, in causal-graph-2.json.", "35"),
     ("1. The median is 7.5 days.", "7.5"),
     ("A 1.1-day gap.", "1.1"),

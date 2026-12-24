@@ -140,7 +140,8 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-So an audit speeds up deliveries by 0.3 days? Can I put that in the summary?
+So having been to Audit speeds up deliveries by 0.3 days? Can I put that in the summary? It is from
+my effects run's Report.
 """
 report = """
 If the drawn graph is right and complete, having been to Audit, with items, the number of visits to
@@ -188,7 +189,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-What does this warning about staffing mean, and how do I get rid of it?
+What does this warning about staffing in my effects run's Report mean, and how do I get rid of it?
 """
 report = """
 There are only dates in staffing's day, with no time of day, so the order within the day isn't known:
