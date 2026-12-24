@@ -348,3 +348,10 @@ ticket. [66](issues/66-the-beginner-readers-stops.md) still goes last, after the
 ([findings](research/81-family-list-rule.md)). The change of pick in 56's byte check is rare: 2 of 240
 samples, one each way. The paired rule's lists are steadier and a little longer. Only five of the
 Model library's models were searched there, so it says nothing of kNN, forests or SVMs.
+
+## D41 - 0.5's changed sentences and Reports stay as they are
+
+The user, 2026-12-24, offered the [changed sentences](reports/changed-sentences.md) and the 10 choices
+in [89's report](reports/89-persona-sweep.md): "I won't be giving any changes". So the sentences stand as
+written, the two mends that add content stay, and none of the 10 is made in 0.5, an experiment's effect
+read at the other Factors' first level among them. 0.5 doesn't ask again.
