@@ -722,6 +722,19 @@ def test_the_share_of_units_that_dropped_out_is_said_but_not_for_reaching_the_en
     assert not says_dropped_out(effects[1])
 
 
+@pytest.mark.parametrize("has_unmatched_units", [False, True])
+def test_units_missing_from_the_end_are_said_to_be_unmatched_only_where_some_are(
+        has_unmatched_units: bool) -> None:
+    effects = effects_models.node_effects_of(
+        _delivery_table(), [_true_graph()], targets=["delivery days"], day_columns={},
+        dropped_out_share=0.25, segments={}, level=0.95,
+        has_unmatched_units=has_unmatched_units)
+    [sentence] = [sentence for sentence in effects[0].sentences
+                  if sentence.startswith("25.0% of the run's Units")]
+    assert ("weren't matched" in sentence) == has_unmatched_units
+    assert "hadn't reached" in sentence
+
+
 def test_the_formulas_are_checked_so_no_sensitivity_sentence_says_otherwise() -> None:
     effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
 

@@ -10,16 +10,17 @@ Node's events are collapsed to one row per Unit, and the rows joined on the Unit
 - from the Node that holds the Target: each Target's last value, and a second Target,
   "reached the end" (yes or no), with the share of Units that never got there.
 - from a Node with no Unit key, such as staffing per day: its value on the day the Unit was
-  first at the Node the edge points into, less the Run file's lag. Every Unit there on the
-  same day shares the value, so the day goes in the table too, for standard errors
-  clustered by day.
+  first at the Node the edge points into, less the Run file's lag. Units there on the same
+  day share the value, so the day goes in the table too, for standard errors clustered by
+  day.
 
 Only what precedes the outcome counts: an event that ends after its Unit's outcome is left out
-of that Unit's Predictors, and counted in their Lineage. Given the Run file's follow-up days,
-an outcome counts only within that many days of the Unit's first event, and a Unit that started
-too late to be followed for all of them is left out. Each edge is checked against the times:
-the share of Units whose times run against it, and the Units that came back to an earlier Node,
-are warned about, never refused.
+of that Unit's Predictors, and counted in their Lineage. From a Node with no Unit key, a Unit
+takes the last row of its day stamped no later than its outcome. Given the Run file's
+follow-up days, an outcome counts only within that many days of the Unit's first event, and a
+Unit that started too late to be followed for all of them is left out. Each edge is
+checked against the times: the share of Units whose times run against it, and the Units that
+came back to an earlier Node, are warned about, never refused.
 
 Unit keys are matched as they are written. Where more would match with their spelling set
 aside, such as A-01 and a-1, the run warns and never joins them.
@@ -133,6 +134,8 @@ class UnitTable:
       value, named "<Node>: day read for <Node it points into>", to cluster standard errors
       on;
     - `dropped_out_share`: the share of Units that never reached the end;
+    - `has_unmatched_units`: whether some Units seem to be at the Target's Node under another
+      spelling of their key, so having no event there doesn't mean they never reached it;
     - `units_left_out`: the Units that started too late to be followed for all the follow-up
       days, and aren't in the table;
     - `warnings`: plain sentences for the Report;
@@ -145,6 +148,7 @@ class UnitTable:
     graph_names: list[str]
     day_columns: list[str]
     dropped_out_share: float
+    has_unmatched_units: bool
     units_left_out: int
     warnings: list[str]
     artifacts: list[ArtifactData]
@@ -220,6 +224,27 @@ class _Outcomes:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _KeylessRows:
+    """The row each Unit takes from a Node with no Unit key, and what its outcome changed.
+
+    - `places`, by Unit code: the row's place among the Node's sorted times, -1 for none;
+    - `has_only_later_rows`, by Unit code: whether the Unit takes none only because every row
+      of its day came after its outcome;
+    - `units_with_earlier_row`: how many Units take an earlier row than their day's last;
+    - `date_columns`: the time columns that are only dates, so give no order within a day,
+      each with whose it is, such as "staffing's stamped_at";
+    - `units_of_unknown_order`: how many Units take a row from their outcome's day where such
+      a column leaves the order unknown.
+    """
+
+    places: np.ndarray
+    has_only_later_rows: np.ndarray
+    units_with_earlier_row: int = 0
+    date_columns: list[str] = field(default_factory=list)
+    units_of_unknown_order: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
 class _UnitTableParts:
     """What `unit_table_of` builds as it goes.
 
@@ -288,7 +313,7 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     for source, into in edges:
         if by_name[source].unit_key is None and into in keyed:
             _add_keyless_columns(parts, by_name[source], into, first_counted_times[into],
-                                 keyless_lag_days)
+                                 keyless_lag_days, outcomes)
     edge_orders = [_edge_order_of(keyed.get(source), keyed.get(into), source, into, tolerance)
                    for source, into in edges]
     _add_time_warnings(parts, nodes, edge_orders, outcomes, follow_up_days, tolerance)
@@ -296,16 +321,23 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
                               tolerance)
     if not outcomes.followed.all():
         part_codes = part_codes[outcomes.followed]
-        for column, values in parts.columns.items():
-            if isinstance(values, pd.Series):
-                parts.columns[column] = pd.Series(values.array[outcomes.followed], copy=False)
-            else:
-                parts.columns[column] = values[outcomes.followed]
+        _keep_followed_units(parts, outcomes.followed)
     return UnitTable(table=pd.DataFrame(parts.columns, copy=False), part_codes=part_codes,
                      graph_names=parts.graph_names, day_columns=parts.day_columns,
                      dropped_out_share=dropped_out_share,
+                     has_unmatched_units=any(row.get(UNITS_WRITTEN_ANOTHER_WAY, 0) > 0
+                                             for row in parts.node_rows),
                      units_left_out=int((~outcomes.followed).sum()), warnings=parts.warnings,
                      artifacts=artifacts, lineage_entries=parts.lineage_entries)
+
+
+def _keep_followed_units(parts: _UnitTableParts, followed: np.ndarray) -> None:
+    """Keep, in each column of `parts`, only the Units that `followed` marks."""
+    for column, values in parts.columns.items():
+        if isinstance(values, pd.Series):
+            parts.columns[column] = pd.Series(values.array[followed], copy=False)
+        else:
+            parts.columns[column] = values[followed]
 
 
 # --- Checking what was given ----------------------------------------------------------------
@@ -783,21 +815,22 @@ def _add_targets(parts: _UnitTableParts, target: _KeyedNode, targets: list[str],
 
 
 def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
-                         first_times: np.ndarray, lag_days: int) -> None:
+                         first_times: np.ndarray, lag_days: int, outcomes: _Outcomes) -> None:
     """Add, for each measured column of `keyless`, a Node with no Unit key, its value on the
-    day each Unit was first at `into`, less `lag_days` (its last value that day where it has
-    several, which it warns of); and that day, to cluster on. Warn of Units whose day has no
-    value."""
+    day each Unit was first at `into`, less `lag_days`: its last value that day no later than
+    the Unit's outcome. Add that day too, to cluster on. Warn of days with several rows, of
+    rows kept out for coming after an outcome, and of Units whose day has no value."""
     units_count = len(first_times)
     unit_days = (first_times.astype("datetime64[D]") - np.timedelta64(lag_days, "D")).astype(
         SECONDS)
     times = _seconds_of(keyless.events, keyless.time_column)
-    day_codes, days = pd.factorize(times.astype("datetime64[D]").astype(SECONDS))
-    rows, codes = _last_event_rows(day_codes, times, day_codes >= 0)
-    value_days = pd.DatetimeIndex(days[codes])
+    # A missing time sorts last, so cutting the order short leaves it out.
+    order = np.argsort(times, kind="stable")[:np.count_nonzero(~np.isnat(times))]
+    times = times[order]
+    days, rows_a_day = np.unique(times.astype("datetime64[D]"), return_counts=True)
     with_a_day = ~np.isnat(unit_days)
     name = keyless.node
-    crowded_days = int((np.bincount(day_codes[day_codes >= 0]) > 1).sum())
+    crowded_days = int((rows_a_day > 1).sum())
     if crowded_days:
         parts.warnings.append(
             f"{name} has more than one row on {number_text(crowded_days)} of its "
@@ -805,15 +838,22 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
             f"one per site. A Node with no Unit key is read as one row a day, so each Unit "
             f"takes its day's last row (by time, then by its place in the file), whatever "
             f"else that row holds: a Unit may take another site's value.")
+    taken = _keyless_rows_of(keyless, times, unit_days, outcomes)
+    outcome_text = _keyless_outcome_text(name, taken, outcomes)
+    if outcome_text:
+        parts.warnings.append(outcome_text)
+    codes = np.flatnonzero(taken.places >= 0)
+    rows = order[taken.places[codes]]
     on_the_day = _on_the_day_text(lag_days, into)
     for column in keyless.columns:
-        values = keyless.events[column].iloc[rows].set_axis(value_days).reindex(
-            pd.DatetimeIndex(unit_days)).set_axis(pd.RangeIndex(units_count))
+        values = _values_by_unit(keyless.events[column], rows, codes, units_count)
         _add_graph_column(
             parts, column, values,
-            reason=f"{name}'s {column} {on_the_day}, joined by day: {name} has no Unit key.",
+            reason=f"{name}'s {column} {on_the_day}, joined by day: {name} has no Unit "
+                   f"key. {outcome_text}".rstrip(),
             raw_columns=[keyless.time_column, column])
-        missing = int((with_a_day & values.isna().to_numpy()).sum())
+        missing = int((with_a_day & ~taken.has_only_later_rows
+                       & values.isna().to_numpy()).sum())
         if missing:
             parts.warnings.append(
                 f"{name} had no {column} {_day_read_text(lag_days)} at {into} for "
@@ -823,6 +863,52 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
     day_column = f"{name}: day read for {into}"
     parts.columns[day_column] = unit_days
     parts.day_columns.append(day_column)
+
+
+def _keyless_rows_of(keyless: NodeEvents, times: np.ndarray, unit_days: np.ndarray,
+                     outcomes: _Outcomes) -> _KeylessRows:
+    """The row of `keyless`, whose sorted times are `times`, that each Unit takes: the last on
+    its day in `unit_days` that is no later than its outcome. Where the rows' times or the
+    outcomes' are only dates, their order within the day isn't known, so each Unit takes its
+    day's last row."""
+    last_places = _last_places_on(times, unit_days, NO_TIME)
+    no_units = np.zeros(len(unit_days), dtype=bool)
+    if outcomes.outcome_time_column is None:
+        return _KeylessRows(places=last_places, has_only_later_rows=no_units)
+    limits = outcomes.last_counted_times
+    date_columns = []
+    if _holds_only_dates(times):
+        date_columns.append(f"{keyless.node}'s {keyless.time_column}")
+    if _holds_only_dates(limits[outcomes.reached]):
+        date_columns.append(f"the outcome's {outcomes.outcome_time_column}")
+    if date_columns:
+        on_outcome_day = (outcomes.reached & (last_places >= 0)
+                          & (limits.astype("datetime64[D]") == unit_days))
+        return _KeylessRows(places=last_places, has_only_later_rows=no_units,
+                            date_columns=date_columns,
+                            units_of_unknown_order=int(on_outcome_day.sum()))
+    places = _last_places_on(times, unit_days, limits)
+    took_earlier_row = (places >= 0) & (places < last_places)
+    return _KeylessRows(places=places,
+                        has_only_later_rows=(places < 0) & (last_places >= 0),
+                        units_with_earlier_row=int(took_earlier_row.sum()))
+
+
+def _last_places_on(times: np.ndarray, days: np.ndarray,
+                    limits: np.ndarray | np.datetime64) -> np.ndarray:
+    """For each of `days`, the place in the sorted `times` of the last one that day and no
+    later than its limit (NaT for no limit); -1 for none, or for a missing day."""
+    day_ends = days + np.timedelta64(1, "D") - np.timedelta64(1, "s")
+    # A comparison with NaT is false, so a missing limit gives the day's end.
+    ends = np.where(limits < day_ends, limits, day_ends)
+    places = np.searchsorted(times, ends, side="right") - 1
+    return np.where(places >= np.searchsorted(times, days, side="left"), places, -1)
+
+
+def _holds_only_dates(times: np.ndarray) -> bool:
+    """Whether every time there is falls at midnight, as a column of dates is read."""
+    timed = times[~np.isnat(times)]
+    return bool((timed == timed.astype("datetime64[D]")).all())
 
 
 # --- Time order -------------------------------------------------------------------------------
@@ -996,6 +1082,15 @@ def _written_two_ways_text(pair: _KeysWrittenTwoWays) -> str:
             f"counts as two. {advice}")
 
 
+def without_end_text(has_unmatched_units: bool) -> str:
+    """What is said of the Units with no event at the end: "hadn't reached the end", or, where
+    `has_unmatched_units` (as `UnitTable` names it), that some may not have been matched."""
+    if has_unmatched_units:
+        return ("weren't matched at the end, because their keys seem to be written another "
+                "way there, or hadn't reached it")
+    return "hadn't reached the end"
+
+
 def _they_are(count: int) -> str:
     """"it is" for one, "they are" for any other count."""
     if count == 1:
@@ -1021,15 +1116,48 @@ def _left_out_text(name: str, left_out: int, has_times: bool, outcomes: _Outcome
         return f"{not_checked}: no outcome time is named."
     if not has_times:
         return f"{not_checked}: {name} has no time column."
-    limit = "outcome"
-    if outcomes.follow_up_days is not None:
-        limit = f"outcome or its {count_of(outcomes.follow_up_days, 'follow-up day')}"
+    limit = _limit_text(outcomes)
     if left_out == 0:
         return f"No {name} event {came_or_ended} after its Unit's {limit}."
     if left_out == 1:
         return f"1 {name} event that {came_or_ended} after its Unit's {limit} is left out."
     return (f"{number_text(left_out)} {name} events that {came_or_ended} after their Unit's "
             f"{limit} are left out.")
+
+
+def _limit_text(outcomes: _Outcomes) -> str:
+    """What a Unit's events may not come after: "outcome", or "outcome or its 30 follow-up
+    days"."""
+    if outcomes.follow_up_days is None:
+        return "outcome"
+    return f"outcome or its {count_of(outcomes.follow_up_days, 'follow-up day')}"
+
+
+def _keyless_outcome_text(name: str, taken: _KeylessRows, outcomes: _Outcomes) -> str:
+    """The sentences on the Units whose row of `name`, a Node with no Unit key, their outcome
+    changed or may have come before; "" for none."""
+    if taken.units_of_unknown_order:
+        return (f"There are only dates in {joined_as_list(taken.date_columns)}, with no time "
+                f"of day, so the order within the day isn't known: "
+                f"{count_of(taken.units_of_unknown_order, 'Unit')} took a {name} row from the "
+                f"day of the outcome, and that row may have come after it.")
+    of_the_units = f"of the {number_text(len(taken.places))} Units"
+    counts = []
+    if taken.units_with_earlier_row:
+        counts.append(f"{number_text(taken.units_with_earlier_row)} {of_the_units} took an "
+                      f"earlier row of the same day")
+    units_without_row = int(taken.has_only_later_rows.sum())
+    if units_without_row:
+        counts.append(f"{number_text(units_without_row)} {of_the_units} had no earlier row "
+                      f"that day, so no value from {name}")
+    if not counts:
+        return ""
+    follow_up = ""
+    if outcomes.follow_up_days is not None:
+        follow_up = (f", or after the end of the Unit's "
+                     f"{count_of(outcomes.follow_up_days, 'follow-up day')},")
+    return (f"A {name} row stamped after a Unit's outcome{follow_up} isn't read for that Unit, "
+            f"since the outcome was already settled by then: {joined_as_list(counts)}.")
 
 
 def _on_the_day_text(lag_days: int, into: str) -> str:

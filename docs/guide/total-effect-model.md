@@ -60,6 +60,13 @@ the Run file names.
   judged by its start alone unless the Node names its duration. Naming it leaves out, for every
   column of that Node, an event that started before the outcome and ended after it, so adding a
   duration can change the Node's other estimates.
+- A Node with no Unit key, such as staffing, gives each Unit a row from one day: the day the Unit was
+  first at the Node that staffing points into, or as many days before it as the Run file's
+  `effects.keyless_lag_days` says. Where the Run file names an outcome time, the Unit takes the last
+  row of that day stamped at or before its outcome. Where the Run file also names follow-up days, the row must also come
+  before they end. If every row that day came later, the Unit has no value from that Node. The Report
+  counts the Units that took an earlier row than the day's last, and those left with no value. If the outcome times or the Node's times are only dates, the order within the day
+  isn't known, so each Unit takes its day's last row, and the Report warns of it.
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
   HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
   staffing per day, every Unit passing on one day shares its value, so the standard errors are
