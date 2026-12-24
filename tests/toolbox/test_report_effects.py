@@ -23,6 +23,7 @@ import html
 import importlib
 import math
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -42,7 +43,7 @@ from test_report_describe import (headlines_not_drawn_in, sections_of, stated_nu
                                   topic_pages_without_a_figure)
 from test_report_explore import findings_section_of
 from eda_helper import (report, report_claims, report_effects, report_overview, run_file,
-                        steps_effects, wording, workflows)
+                        steps_effects, units, wording, workflows)
 from eda_helper.report_figures import effect_ledger_id_of, requested_graphs
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import proposals_of
@@ -54,6 +55,7 @@ from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS, NodeEffect
 from eda_helper.graph import CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
+from eda_helper.text import percent_text
 
 EXTRA_GRAPH = "causal-graph-3"
 GRAPHS = [effects_study.TRUE_GRAPH, effects_study.WRONG_GRAPH, EXTRA_GRAPH]
@@ -576,6 +578,68 @@ def test_the_units_section_gives_the_drop_out_share_and_edges_against_time(
     assert re.search(r"\d\.\d+% of the 6,000 Units hadn't reached deliveries", section)
     assert "No Unit's times run against an edge beyond the leeway" in section
     assert "table:units-edge-order" in section
+    assert "weren't matched" not in section
+
+
+def test_units_whose_keys_are_written_two_ways_are_said_to_be_unmatched(
+        finished: Finished, tmp_path: Path) -> None:
+    # Every second delivery names its order O00012 as o-12.
+    tables = effects_study.raw_tables()
+    ids = tables["deliveries"]["order_id"]
+    respelled = ids.index % 2 == 1
+    tables["deliveries"]["order_id"] = ids.mask(
+        respelled, "o-" + ids.str.slice(1).astype(int).astype(str))
+    folder = tmp_path / "study"
+    effects_study.write_study(folder, tables)
+    shutil.copy(finished.inputs.study_folder / f"{EXTRA_GRAPH}.json", folder)
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    result = steps_effects.graphs_and_units(effects_study.piece_inputs(
+        content, ("objective", "inputs", "effects"), finished.inputs.earlier, folder))
+    inputs = results_with(finished, "graphs_and_units", result)
+    run_folder = tmp_path / "run"
+    run_folder.mkdir()
+    publish(run_folder, inputs, report_effects.effects_report(inputs),
+            workflows.workflow_of(content).topics, content, rebuilt=False)
+    text = report_checks.published_text(run_folder)
+
+    section = shown_text(section_of(text, report_effects.UNITS[0]))
+    assert "weren't matched" in section
+    assert "cleaning script" in section.lower()
+    assert number_text(int(respelled.sum())) in section
+    # The unmatched Units aren't in a share of Units that hadn't reached the last Node.
+    record = next(artifact.data for artifact in result.artifacts
+                  if artifact.id == steps_effects.GRAPHS_READ_ID)
+    share = re.escape(percent_text(record["dropped_out_share"]))
+    assert not re.search(rf"{share} of the [\d,]+ Units hadn't reached", section)
+    # Nor does the table of rows dropped give that as the only reason.
+    dropped = re.search(r"<h3>Rows dropped</h3>.*?</table>", text, re.DOTALL)
+    assert dropped is not None
+    assert "weren't matched" in shown_text(dropped.group())
+
+
+def test_a_key_warning_that_spares_the_last_node_is_not_said_to_be_about_times(
+        finished: Finished, tmp_path: Path) -> None:
+    # Two earlier Nodes write keys two ways, and none of their Units is unmatched at the last.
+    result = finished.inputs.earlier["graphs_and_units"]
+    artifacts = []
+    for artifact in result.artifacts:
+        if artifact.id == units.NODES_ARTIFACT_ID:
+            artifact = dataclasses.replace(
+                artifact, data=artifact.data.assign(**{units.UNITS_WRITTEN_ANOTHER_WAY: 0}))
+        elif artifact.id == steps_effects.GRAPHS_READ_ID:
+            artifact = dataclasses.replace(
+                artifact, data={**artifact.data, "warnings": ["Keys are written two ways."]})
+        artifacts.append(artifact)
+    inputs = results_with(finished, "graphs_and_units",
+                          dataclasses.replace(result, artifacts=artifacts))
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    publish(tmp_path, inputs, report_effects.effects_report(inputs),
+            workflows.workflow_of(content).topics, content, rebuilt=False)
+    section = shown_text(section_of(report_checks.published_text(tmp_path),
+                                    report_effects.UNITS[0]))
+    assert "Warnings about the data's Unit keys and times:" in section
+    assert "hadn't reached deliveries" in section
+    assert "weren't matched" not in section
 
 
 def test_e_values_and_robustness_values_are_shown_with_their_entries(

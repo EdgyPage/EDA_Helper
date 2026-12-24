@@ -21,6 +21,9 @@ too late to be followed for all of them is left out. Each edge is checked agains
 the share of Units whose times run against it, and the Units that came back to an earlier Node,
 are warned about, never refused.
 
+Unit keys are matched as they are written. Where more would match with their spelling set
+aside, such as A-01 and a-1, the run warns and never joins them.
+
 Unit keys become integer codes, and the table is built one column at a time by placing each
 Unit's value at its code, so no join ever holds two Nodes' events side by side.
 """
@@ -28,6 +31,7 @@ Unit's value at its code, so no join ever holds two Nodes' events side by side.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -37,7 +41,7 @@ from .cache import code_dtype_of
 from .clean_dataset import read_unit_key_levels, unit_numbers_in_code_order_of
 from .graph import DURATION, HAPPENED, event_columns_among, event_columns_of
 from .records import ArtifactData, LineageEntry
-from .wording import count_of
+from .wording import count_of, joined_as_list
 from .refusals import refuse
 from .text import duration_text, number_text, percent_text
 
@@ -53,6 +57,15 @@ SHARE_AGAINST_WARNED = 0.01
 # The Artifacts this module makes; the Lineage cites the first.
 NODES_ARTIFACT_ID = "table:units-by-node"
 EDGES_ARTIFACT_ID = "table:units-edge-order"
+# The Nodes' Artifact's columns on how each Node's Unit keys match the Target's Node's. The
+# second is there only where some two Nodes' keys are written two ways.
+UNITS_SHARED = "Units shared with the Target's Node"
+UNITS_WRITTEN_ANOTHER_WAY = "Units written another way at the Target's Node"
+# What to do about keys written two ways, as the warning and the Report say it.
+MAKE_KEYS_ALIKE = ("make the keys alike in a Cleaning script, prepare the dataset it changes "
+                   "again, and run effects with the new version")
+# How many Unit keys are respelled at once, so their text is never held for every Unit.
+KEYS_RESPELLED_AT_ONCE = 50_000
 # Every time here is held at one-second resolution, as a Clean dataset holds it.
 SECONDS = "datetime64[s]"
 NO_TIME = np.datetime64("NaT", "s")
@@ -139,6 +152,31 @@ class UnitTable:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _NodeSpelling:
+    """How one Node of a pair writes its Unit keys.
+
+    - `node`: its name;
+    - `example`: a key the pair writes two ways, as the warning quotes this Node's spelling;
+    - `keys_merged`: how many of its own different keys would become one with another of its
+      keys, a sign that the spellings are different Units.
+    """
+
+    node: str
+    example: str
+    keys_merged: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _KeysWrittenTwoWays:
+    """Two Nodes whose Unit keys match more often once their spelling is set aside, and how
+    many more Units they would then have in common."""
+
+    first: _NodeSpelling
+    second: _NodeSpelling
+    more_units: int
+
+
+@dataclass(frozen=True, kw_only=True)
 class _KeyedNode:
     """A Node whose dataset carries the Unit key, read once.
 
@@ -221,7 +259,12 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     """
     _check_nodes(nodes, edges, target_node, targets, outcome_time_column)
     keyed_events = [node for node in nodes if node.unit_key is not None]
-    codes, units_count = _event_codes_and_unit_count_of(keyed_events)
+    codes, keys = _event_codes_and_keys_of(keyed_events)
+    units_count = len(keys)
+    present = {name: _codes_present(node_codes, units_count)
+               for name, node_codes in codes.items()}
+    written_two_ways = _keys_written_two_ways_of(present, keys)
+    del keys
     keyed = {node.node: _keyed_node_of(node, codes[node.node], units_count)
              for node in keyed_events}
     part_codes = _unit_parts_of(keyed, target_node, units_count)
@@ -239,6 +282,7 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
             _add_node_summary(parts, keyed_node, counted, left_out)
         if name != target_node:
             _add_node_columns(parts, keyed_node, counted, left_out, outcomes)
+    _add_key_matches(parts, present, written_two_ways, target_node)
     dropped_out_share = _add_targets(parts, keyed[target_node], targets, outcomes)
     by_name = {node.node: node for node in nodes}
     for source, into in edges:
@@ -334,11 +378,10 @@ def _check_columns(node: NodeEvents, targets: list[str], outcome_time_column: st
 # --- Reading each Node once -------------------------------------------------------------------
 
 
-def _event_codes_and_unit_count_of(keyed_events: list[NodeEvents]
-                                   ) -> tuple[dict[str, np.ndarray], int]:
-    """Each Node's event codes in one shared numbering and how many Units they name.
-    Each dataset contributes its keys once, in the order events first name them. Only
-    numbers survive the join."""
+def _event_codes_and_keys_of(keyed_events: list[NodeEvents]
+                             ) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """Each Node's event codes in one shared numbering, and each code's Unit key. Each
+    dataset contributes its keys once, in the order events first name them."""
     by_dataset: dict[tuple[Path, str], int] = {}
     sources: dict[str, list[int]] = {}
     datasets = []
@@ -362,7 +405,7 @@ def _event_codes_and_unit_count_of(keyed_events: list[NodeEvents]
     # The largest dataset gives a lower bound on how many distinct Units to allow for.
     numbers, keys = pd.factorize(values, size_hint=max(sizes))
     count = len(keys)
-    del values, keys
+    del values
     start = 0
     for index, size in enumerate(sizes):
         lookup = np.full(size + 1, -1, dtype=code_dtype_of(count))
@@ -373,7 +416,7 @@ def _event_codes_and_unit_count_of(keyed_events: list[NodeEvents]
     for name, indices in sources.items():
         pieces = [event_codes[index] for index in indices]
         by_node[name] = pieces[0] if len(pieces) == 1 else np.concatenate(pieces)
-    return by_node, count
+    return by_node, keys
 
 
 def _column_key_of(column: pd.Series) -> tuple[np.ndarray, np.ndarray]:
@@ -395,6 +438,89 @@ def _used_levels_of(codes: np.ndarray, levels: np.ndarray) -> tuple[np.ndarray, 
         # NumPy would turn nanosecond timestamps into integers when cast to object.
         values = pd.DatetimeIndex(values).to_numpy(dtype=object)
     return lookup[codes], values
+
+
+def _codes_present(codes: np.ndarray, count: int) -> np.ndarray:
+    """Whether each code below `count` is among `codes`, where -1 stands for no code."""
+    # The extra place at -1 takes the events that name no Unit.
+    present = np.zeros(count + 1, dtype=bool)
+    present[codes] = True
+    return present[:count]
+
+
+def _keys_written_two_ways_of(present: dict[str, np.ndarray], keys: np.ndarray
+                              ) -> list[_KeysWrittenTwoWays]:
+    """Each pair of Nodes with Unit keys that differ only in spelling. `present` holds, for
+    each Node, whether each Unit is there. A key both Nodes write alike is already matched,
+    so only the others are compared, and none is read unless both Nodes have some."""
+    respelled: list[np.ndarray] = []
+    found = []
+    for first, second in combinations(present, 2):
+        only_first = present[first] & ~present[second]
+        only_second = present[second] & ~present[first]
+        if not (only_first.any() and only_second.any()):
+            continue
+        if not respelled:
+            respelled = _spelling_codes_of(keys)
+        # The Nodes' keys are read in the one way that matches more of them.
+        shared_spellings = [_shared_codes_of(codes[only_first], codes[only_second])
+                            for codes in respelled]
+        way = int(np.argmax([len(shared) for shared in shared_spellings]))
+        codes, shared = respelled[way], shared_spellings[way]
+        if not len(shared):
+            continue
+        has_example_spelling = codes == shared[0]
+        first_key = keys[(only_first & has_example_spelling).argmax()]
+        second_key = keys[(only_second & has_example_spelling).argmax()]
+        say_type = isinstance(first_key, str) != isinstance(second_key, str)
+        found.append(_KeysWrittenTwoWays(
+            first=_NodeSpelling(node=first, example=_example_text(first_key, say_type),
+                                keys_merged=_repeated_count_of(codes[present[first]])),
+            second=_NodeSpelling(node=second, example=_example_text(second_key, say_type),
+                                 keys_merged=_repeated_count_of(codes[present[second]])),
+            more_units=len(shared)))
+    return found
+
+
+def _shared_codes_of(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """The codes in both `first` and `second`, neither of them empty."""
+    count = int(max(first.max(), second.max())) + 1
+    return np.flatnonzero(_codes_present(first, count) & _codes_present(second, count))
+
+
+def _repeated_count_of(codes: np.ndarray) -> int:
+    """How many places in `codes` hold a code that another place holds too."""
+    places = np.bincount(codes)
+    return int(places[places > 1].sum())
+
+
+def _spelling_codes_of(keys: np.ndarray) -> list[np.ndarray]:
+    """Each Unit key's code for its spelling with case, spaces, separators and leading zeros
+    set aside, read in two ways: 2024-001 as 2024-1, and as 2024001. Keys are respelled in
+    blocks and kept only as hashes, so their text is never held for every Unit."""
+    hashes = np.empty((2, len(keys)), dtype=np.uint64)
+    for start in range(0, len(keys), KEYS_RESPELLED_AT_ONCE):
+        block = slice(start, start + KEYS_RESPELLED_AT_ONCE)
+        texts = pd.Series(keys[block], dtype=object).astype(str).str.lower()
+        # A number, or its text, without empty decimals: 71.0 is 71.
+        texts = texts.str.replace(r"^(-?\d+)\.0$", r"\1", regex=True)
+        for way, spelled in enumerate([
+                _without_separators(_without_leading_zeros(texts)),
+                _without_leading_zeros(_without_separators(texts))]):
+            hashes[way, block] = pd.util.hash_array(spelled.to_numpy(dtype=object),
+                                                    categorize=False)
+    return [pd.factorize(way_hashes)[0].astype(code_dtype_of(len(keys)))
+            for way_hashes in hashes]
+
+
+def _without_separators(texts: pd.Series) -> pd.Series:
+    """`texts` with only their letters and digits."""
+    return texts.str.replace(r"[\W_]+", "", regex=True)
+
+
+def _without_leading_zeros(texts: pd.Series) -> pd.Series:
+    """`texts` with no zero leading any run of digits in them."""
+    return texts.str.replace(r"(?<!\d)0+(?=\d)", "", regex=True)
 
 
 def _keyed_node_of(node: NodeEvents, codes: np.ndarray, units_count: int) -> _KeyedNode:
@@ -546,6 +672,25 @@ def _add_node_summary(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndar
     if unnamed:
         parts.warnings.append(f"{count_of(unnamed, f'{events.node} event')} name no Unit in "
                               f"{events.unit_key}, so they are left out.")
+
+
+def _add_key_matches(parts: _UnitTableParts, present: dict[str, np.ndarray],
+                     written_two_ways: list[_KeysWrittenTwoWays], target_node: str) -> None:
+    """Add to each Node's row the Units it shares with the Target's Node and, where any two
+    Nodes' keys are written two ways, those written another way there; and warn of each such
+    pair of Nodes."""
+    units_another_way = {}
+    for pair in written_two_ways:
+        parts.warnings.append(_written_two_ways_text(pair))
+        if pair.first.node == target_node:
+            units_another_way[pair.second.node] = pair.more_units
+        elif pair.second.node == target_node:
+            units_another_way[pair.first.node] = pair.more_units
+    for row in parts.node_rows:
+        name = row["Node"]
+        row[UNITS_SHARED] = int((present[name] & present[target_node]).sum())
+        if written_two_ways:
+            row[UNITS_WRITTEN_ANOTHER_WAY] = units_another_way.get(name, 0)
 
 
 def _add_node_columns(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndarray,
@@ -778,12 +923,19 @@ def _add_edge_warnings(parts: _UnitTableParts, edge: _EdgeOrder,
 def _artifacts_of(node_rows: list[dict[str, object]], edge_orders: list[_EdgeOrder],
                   units_count: int, tolerance: pd.Timedelta) -> list[ArtifactData]:
     """The Nodes' Artifact, one row per Node, and the edges' Artifact, one row per edge."""
+    node_table = pd.DataFrame(node_rows)
+    caption = ("For each Node whose dataset names Units: its events, those naming no Unit, "
+               "those left out for coming or ending after their Unit's outcome time (blank "
+               "where no outcome time is named), and the Units with an event counted. Then "
+               "the Units whose key, as written, is also at the Target's Node, including any "
+               "with no event counted; the Target's Node's own row has all its Units.")
+    if UNITS_WRITTEN_ANOTHER_WAY in node_table.columns:
+        caption += (" The last column counts the Units that seem to be at the Target's Node "
+                    "under another spelling, which weren't matched; it is 0 for the Target's "
+                    "Node itself.")
     nodes = ArtifactData(
         id=NODES_ARTIFACT_ID, kind="table", title="Each Node's events, by Unit",
-        caption="For each Node whose dataset names Units: its events, those naming no Unit, "
-                "those left out for coming or ending after their Unit's outcome time (blank "
-                "where no outcome time is named), and the Units with an event counted.",
-        n=units_count, data=pd.DataFrame(node_rows))
+        caption=caption, n=units_count, data=node_table)
     edge_table = pd.DataFrame({
         "from": [edge.from_node for edge in edge_orders],
         "to": [edge.into_node for edge in edge_orders],
@@ -811,6 +963,37 @@ def _rounded_share(share: float | None) -> float | None:
     if share is None:
         return None
     return round(share, 3)
+
+
+def _example_text(key: object, say_type: bool) -> str:
+    """One Unit key as a warning quotes it: "A-01", or, where `say_type` says a number stands
+    against text, the number 71 or the text "71"."""
+    if not say_type:
+        return f'"{key}"'
+    if isinstance(key, str):
+        return f'the text "{key}"'
+    return f"the number {str(key).removesuffix('.0')}"
+
+
+def _written_two_ways_text(pair: _KeysWrittenTwoWays) -> str:
+    """The warning that two Nodes seem to write the same Units' keys two ways, with whether
+    either has different keys of its own that would become one."""
+    first, second = pair.first, pair.second
+    merged = [f"{count_of(side.keys_merged, 'different key')} at {side.node}"
+              for side in (first, second) if side.keys_merged]
+    if merged:
+        advice = (f"But {joined_as_list(merged)} would then be the same as another key at the "
+                  f"same Node, a sign that these spellings can be different Units. Check them. "
+                  f"Only where they name the same Unit, {MAKE_KEYS_ALIKE}.")
+    else:
+        advice = (f"Neither dataset has two keys of its own that differ only in these ways. "
+                  f"If they are the same Units, {MAKE_KEYS_ALIKE}.")
+    return (f"Unit keys may be written two ways at {first.node} and {second.node}. Ignoring "
+            f"case, spaces, separators, leading zeros and whether a key is a number or text, "
+            f"they would have {count_of(pair.more_units, 'more Unit')} in common than as "
+            f"written, such as {first.example} at {first.node} and {second.example} at "
+            f"{second.node}. Keys written differently are never joined, so each such Unit "
+            f"counts as two. {advice}")
 
 
 def _they_are(count: int) -> str:
