@@ -334,6 +334,10 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Say where a finished run goes on from after a change to a Run file key | `workflows.rerun_text` (0.5's 78) |
 | The Predictors a fit reads, those only through an interaction too | `steps_explore_models._columns_read_by` (0.5's 53) |
 | A ranking key on some rows, every Unit counted once | `steps_explore_models._loss_on_every_unit` (0.5's 53) |
+| How many Predictors a fit reads | `steps_explore_models._predictor_count_of` (0.5's 55) |
+| The size group of a count of Predictors | `steps_explore_models._size_group_of` (0.5's 55) |
+| Ranked models' losses less the best's, paired on the same resamples | `steps_explore_models._loss_less_best_intervals` (0.5's 55) |
+| A search fit's loss on each Unit resample, to pair with another's | `steps_explore_models._loss_draws_of` (0.5's 55) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
 | Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |

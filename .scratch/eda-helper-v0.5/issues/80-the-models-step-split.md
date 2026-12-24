@@ -35,3 +35,14 @@ some). **No result change**
 
 - 2026-12-23, maintainer, from 62. "The slots the Report shows" is worked out in the models step and
   in the leaderboard's writer. Give it one home in `segments.py`.
+
+- 2026-12-23, maintainer. The file is now about 4,200 lines, in six marked sections: the models (400), a
+  time-to-event Target (600), decisions from the stated costs (600), the guided search (1,770), the
+  search's rounds (420) and prediction intervals (200). The search's section holds several parts of
+  its own: the saved fits and rows a search reads, the stages and lists, kNN's lists and check, the
+  Family's list, the halving's calls and the tables of its path. Sizes and the smallest lists (55) are
+  another. Start from what changes together, not from the marks.
+- 81 measures the Family's list rule beside this ticket. Leave that rule in one small function, so a
+  change to it is one edit.
+- A module name that no longer says what it holds, such as `steps_explore_model_rows.py` once this is
+  done, may be renamed here.

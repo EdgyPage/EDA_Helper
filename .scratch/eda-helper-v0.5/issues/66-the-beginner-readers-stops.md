@@ -206,3 +206,9 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   models, and says the second "scored lower on these rows" (stop 4). A card says when a comparison
   was made with rote features on and its model has them off (5). `CHANGES.md` explains Family, gives
   the test and says that picks can move; the line above it drops the runner-up check (14).
+
+- 2026-12-23, maintainer, from 55's reader ([its report](../reports/55-beginner-reader.md)). The size
+  columns' headers say what they hold (stop 4) and the missing number is shown (5). The smallest-list
+  table gives what to write in `suite.pin` to have that list, since one name can have two counts (2).
+  The one-SE entry is Green Belt (11). Soften its four over-claims; `CHANGES.md`'s line is done (8). A
+  Predictor whose coefficient is 0 counts, since the fit reads its column: say so beside the count.
