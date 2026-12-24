@@ -102,3 +102,31 @@ The user, 2026-12-23: "yes, add threadpoolctl". The Toolbox may import it for on
 matrix library, the processor code it chose and the threads (D11). scikit-learn already installs it. It
 is optional: where it is missing, the run says so and carries on. The build ticket for D11 adds it to
 `tools/toolbox_registry.py` and settles its pins in the requirements files.
+
+## D13 - The Toolbox marks suspicious data and never repairs it
+
+The user, 2026-12-24: "I would prefer that level of data cleaning to be out of the toolbox because there are so
+many rules eg when it's safe to lowercase. Don't let assumptions make their way in to data integrity, but you're
+free to Mark suspicious activity for the user."
+
+- Keys match exactly as written. The Toolbox marks keys that look written two ways, datasets that look like two
+  processes mixed, and keys that look reused, with the evidence. It proposes no repair and no split.
+- The repair is the user's, in a cleaning script. This replaces 03's advice to propose one.
+
+## D14 - The baseline is the Target's own shares
+
+The user, 2026-12-24: "Two options for a target that's split 70/30 means the baseline for the first option is 70
+because that's a random guess."
+
+- `fit_baseline` does this today: each class's share of Training. For a number Target it is Training's median.
+- A model beats it by its average miss, or log loss for classes, in place of the median miss (06). The build
+  ticket first measures false finds on small data, and corrects for how many models are compared.
+
+## D15 - What the search may refuse
+
+The user, 2026-12-24: "All else as you said", to these three.
+
+- **Interactions.** The main-effect rule goes. A pair still needs proof on Validation, and a pair that has it
+  always reaches the models.
+- **The Target gate** is a warning, and the search runs anyway.
+- **Predictor lists** keep today's rule: a switch only where the new list is shown to be better.

@@ -15,3 +15,5 @@ how do they compete on Validation? What does the search give up to pay for them?
 - 2026-12-24, maintainer, from [06](06-planted-interactions-across-nodes.md). Leaning: drop the main-effect rule; let
   a pair of categories, or one with a filled value, join the search; leave the all-pairs scan out of the
   models' choice until wide data asks for it (02's gain was at 200 Predictors).
+- 2026-12-24, the user: the main-effect rule goes and the proof stays
+  ([D15](../decisions.md#d15---what-the-search-may-refuse)). Still open: how many pairs compete, and the scan.

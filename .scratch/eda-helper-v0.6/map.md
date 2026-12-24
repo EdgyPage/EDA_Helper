@@ -53,6 +53,8 @@ built from this map.
   processor four things break, and mending them moves published numbers once.
 - [What explore misses across Nodes](issues/06-planted-interactions-across-nodes.md): joining matters most; drop the main-effect
   rule but keep the proof on Validation; the Target gate and the median miss throw out real models.
+- [How much proof an option needs](issues/10-how-much-proof.md): lists as today, pairs proven on Validation, models
+  against the Target's own shares by the average miss, and the Target gate only warns.
 
 ## Not yet specified
 

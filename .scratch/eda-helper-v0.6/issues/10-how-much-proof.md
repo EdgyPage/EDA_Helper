@@ -2,7 +2,7 @@
 
 Type: grilling
 Label: wayfinder:grilling
-Status: open
+Status: resolved
 Blocked by: 01
 
 ## Question
@@ -33,3 +33,14 @@ list.
   - The Target gate no longer stops the search by itself: 0.5's 82 rescued 12 of 32 wrongly refused Studies, and
     0 of 184 in 06. Searching anyway found a proven model in all 40 small planted Studies and in none of 40
     noise ones. The cost is a search on Targets that hold nothing.
+
+## Answer
+
+Resolved with the user, 2026-12-24 ([D14](../decisions.md#d14---the-baseline-is-the-targets-own-shares),
+[D15](../decisions.md#d15---what-the-search-may-refuse)). It isn't one rule.
+
+- **Lists:** today's rule stays. **Pairs:** proof on Validation stays, with no main effect asked first.
+- **Models:** a model beats the baseline, the Target's own shares, by its average miss or log loss.
+- **The Target gate:** a warning; the search runs anyway.
+- **For the build ticket:** 0.5's 82 found that plain fits let 8.3% of small noise Targets pass (400 Training rows)
+  before it corrected for the number compared. Measure false finds at that size first, and correct the same way.
