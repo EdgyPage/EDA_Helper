@@ -19,8 +19,8 @@ the data files are unchanged. Keep these presentation files local.
 
 ## Sharing dev with 0.6, 24 December 2026
 
-The 0.6 session builds on `build/v0.6` and merges nothing to dev until the maintainer of 0.5 says
-that dev is free, or the user decides otherwise. Message it before the Runtime profile starts and
+The user, 2026-12-24: 0.6 holds off until 0.5 is done. The 0.6 session merges nothing to dev until
+0.5 is exported to `main` and the maintainer of 0.5 says so. It may build on `build/v0.6`. Message it before the Runtime profile starts and
 when it ends: it runs no builds or tests in between.
 
 ## After the hand-back, 22 December 2026
