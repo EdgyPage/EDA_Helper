@@ -443,6 +443,176 @@ def test_a_keyless_node_with_one_row_a_day_gives_no_such_warning() -> None:
     assert not any("more than one row" in warning for warning in _unit_table().warnings)
 
 
+# --- A keyless Node is read no later than the outcome -----------------------------------------
+
+
+def _crew_table(crew: dict[str, float], passed: list[tuple[str, str | None]], *,
+                outcome_time_column: str | None = "shipped_at", keyless_lag_days: int = 0
+                ) -> units.UnitTable:
+    """The Unit table of one Unit for each (picked, shipped) time in `passed`, None for one
+    that never shipped, with a keyless staffing Node whose rows `crew` gives in the file's
+    order, as the staff by the time each row is stamped."""
+    picked, shipped = zip(*passed, strict=True)
+    keys = pd.Series([f"u{number}" for number in range(1, len(passed) + 1)])
+    shipments = pd.DataFrame({"order_id": keys, "shipped_at": _times(*shipped),
+                              "on_time": 1.0}).dropna(ignore_index=True)
+    nodes = [
+        units.NodeEvents(node="pick", unit_key="order_id", time_column="picked_at", columns=[],
+                         events=pd.DataFrame({"order_id": keys, "picked_at": _times(*picked)})),
+        units.NodeEvents(node="ship", unit_key="order_id", time_column="shipped_at",
+                         columns=["on_time"], events=shipments),
+        units.NodeEvents(node="staffing", unit_key=None, time_column="stamped_at",
+                         columns=["staff"], events=pd.DataFrame({
+                             "stamped_at": _times(*crew), "staff": list(crew.values())}))]
+    return units.unit_table_of(nodes, [("pick", "ship"), ("staffing", "pick")],
+                               target_node="ship", targets=["on_time"],
+                               outcome_time_column=outcome_time_column,
+                               keyless_lag_days=keyless_lag_days)
+
+
+def _staff_reason(result: units.UnitTable) -> str:
+    """The Lineage's reason for the staffing Node's `staff`."""
+    return next(entry.reason for entry in result.lineage_entries if entry.column == "staff")
+
+
+def _staffing_outcome_warnings(result: units.UnitTable) -> str:
+    """The warnings that name both the staffing Node and the outcome, as one text."""
+    return " ".join(warning for warning in result.warnings
+                    if "staffing" in warning and "outcome" in warning)
+
+
+def _says_units(text: str, count: int) -> bool:
+    """Whether `text` counts `count` Units: "3 Units" or "3 of the 7 Units"."""
+    return re.search(rf"(?<![\d,.]){count} (of the \d+ )?Units?\b", text) is not None
+
+
+def test_a_keyless_row_after_the_outcome_is_not_read_and_the_one_before_it_is() -> None:
+    # The day's rows are out of time order in the file.
+    result = _crew_table({"2025-03-01 23:00": 9.0, "2025-03-01 06:00": 5.0,
+                          "2025-03-01 11:00": 7.0},
+                         [("2025-03-01 05:00", "2025-03-01 12:00"),
+                          ("2025-03-01 05:00", "2025-03-01 08:00"),
+                          ("2025-03-01 05:00", "2025-03-02 12:00"),
+                          ("2025-03-01 05:00", None)])
+    # Each Unit of one day reads up to its own outcome: u3's is a day later, u4 has none.
+    assert _column(result, "staff") == [7.0, 5.0, 9.0, 9.0]
+    # The day's several rows are still warned of.
+    assert any("staffing has more than one row on 1 of its 1 days" in warning
+               and "another site's value" in warning for warning in result.warnings)
+
+
+def test_a_keyless_row_stamped_at_the_outcome_is_read() -> None:
+    result = _crew_table({"2025-03-01 11:00": 7.0, "2025-03-01 12:00": 8.0,
+                          "2025-03-01 12:01": 9.0},
+                         [("2025-03-01 05:00", "2025-03-01 12:00")])
+    assert _column(result, "staff") == [8.0]
+
+
+def test_a_unit_whose_keyless_day_is_wholly_after_its_outcome_gets_no_value() -> None:
+    # The day before has a row, which isn't this day's.
+    result = _crew_table({"2025-02-28 09:00": 4.0, "2025-03-01 13:00": 7.0,
+                          "2025-03-01 23:00": 9.0},
+                         [("2025-03-01 05:00", "2025-03-01 12:00"),
+                          ("2025-03-01 05:00", "2025-03-01 14:00")])
+    assert _column(result, "staff") == [None, 7.0]
+    # The day is still kept, to cluster on.
+    assert _column(result, "staffing: day read for pick") == [pd.Timestamp("2025-03-01")] * 2
+
+
+def test_the_lineage_and_a_warning_count_the_units_kept_from_a_later_keyless_row() -> None:
+    result = _crew_table({"2025-03-01 09:00": 5.0, "2025-03-01 23:00": 9.0},
+                         [("2025-03-01 05:00", "2025-03-01 12:00")] * 3
+                         + [("2025-03-01 05:00", "2025-03-01 08:00")] * 2
+                         + [("2025-03-01 05:00", "2025-03-02 08:00")])
+    assert _column(result, "staff") == [5.0, 5.0, 5.0, None, None, 9.0]
+    # Three Units take an earlier row than their day's last, and two have none to take.
+    for text in [_staff_reason(result), _staffing_outcome_warnings(result)]:
+        assert _says_units(text, 3), text
+        assert _says_units(text, 2), text
+
+
+def test_a_keyless_node_with_no_row_after_an_outcome_gives_no_warning_of_one() -> None:
+    result = _crew_table({"2025-03-01 09:00": 5.0, "2025-03-01 11:00": 7.0},
+                         [("2025-03-01 05:00", "2025-03-01 12:00")])
+    assert _column(result, "staff") == [7.0]
+    assert _staffing_outcome_warnings(result) == ""
+
+
+def test_the_lag_in_days_applies_before_the_outcome_is_checked() -> None:
+    # The lagged day's 23:00 is before an outcome at 12:00 the day after it.
+    crew = {"2025-02-28 09:00": 3.0, "2025-02-28 23:00": 4.0, "2025-03-01 09:00": 5.0,
+            "2025-03-01 23:00": 9.0}
+    passed: list[tuple[str, str | None]] = [("2025-03-01 05:00", "2025-03-01 12:00")]
+    assert _column(_crew_table(crew, passed), "staff") == [5.0]
+    lagged = _crew_table(crew, passed, keyless_lag_days=1)
+    assert _column(lagged, "staff") == [4.0]
+    assert _staffing_outcome_warnings(lagged) == ""
+
+
+def test_a_keyless_node_dated_by_day_alone_is_read_as_before_with_a_warning() -> None:
+    result = _crew_table({"2025-03-01": 5.0, "2025-03-02": 7.0},
+                         [("2025-03-01 05:00", "2025-03-01 12:00"),
+                          ("2025-03-02 05:00", "2025-03-02 12:00")])
+    assert _column(result, "staff") == [5.0, 7.0]
+    warning = _staffing_outcome_warnings(result)
+    assert "only dates" in warning
+    assert "within the day" in warning
+
+
+def test_with_no_outcome_time_a_keyless_node_is_read_exactly_as_before() -> None:
+    result = _crew_table({"2025-03-01 09:00": 5.0, "2025-03-01 23:00": 9.0},
+                         [("2025-03-01 05:00", "2025-03-01 08:00"),
+                          ("2025-03-01 05:00", "2025-03-01 12:00")], outcome_time_column=None)
+    pd.testing.assert_frame_equal(result.table, pd.DataFrame({
+        "on_time": [1.0, 1.0], "reached the end": [True, True], "staff": [9.0, 9.0],
+        "staffing: day read for pick": _times("2025-03-01", "2025-03-01")}))
+    assert _staff_reason(result) == ("staffing's staff on the day each Unit was first at pick, "
+                                     "joined by day: staffing has no Unit key.")
+    assert [warning for warning in result.warnings if "staffing" in warning] == [
+        "staffing has more than one row on 1 of its 1 days, such as one per site. A Node with "
+        "no Unit key is read as one row a day, so each Unit takes its day's last row (by time, "
+        "then by its place in the file), whatever else that row holds: a Unit may take another "
+        "site's value."]
+
+
+@pytest.mark.scaling
+def test_reading_a_keyless_node_up_to_each_outcome_scales_with_the_rows() -> None:
+    # As many crew rows as Units, over 400 days, each Unit picked and shipped within one day,
+    # both files in day order, so the time read is the work's and not scattered memory's.
+    def job_at(count: int) -> Callable[[], units.UnitTable]:
+        rng = np.random.default_rng(84)
+        days = np.datetime64("2025-01-01", "s") + np.sort(
+            rng.integers(0, 400, (2, count))).astype("timedelta64[D]")
+        picked = days[0] + rng.integers(0, 43_200, count).astype("timedelta64[s]")
+        shipped = picked + rng.integers(0, 43_200, count).astype("timedelta64[s]")
+        stamped = days[1] + rng.integers(0, 86_400, count).astype("timedelta64[s]")
+        keys = np.arange(count)
+        crew = pd.DataFrame({"stamped_at": stamped, "staff": rng.normal(size=count)})
+        nodes = [
+            units.NodeEvents(node="pick", unit_key="id", time_column="picked_at", columns=[],
+                             events=pd.DataFrame({"id": keys, "picked_at": picked})),
+            units.NodeEvents(node="ship", unit_key="id", time_column="shipped_at",
+                             columns=["on_time"], events=pd.DataFrame({
+                                 "id": keys, "shipped_at": shipped, "on_time": 1.0})),
+            units.NodeEvents(node="staffing", unit_key=None, time_column="stamped_at",
+                             columns=["staff"], events=crew)]
+
+        def build() -> units.UnitTable:
+            return units.unit_table_of(nodes, [("staffing", "pick")], target_node="ship",
+                                       targets=["on_time"], outcome_time_column="shipped_at")
+
+        ordered = crew.sort_values("stamped_at", kind="stable")
+        rows = np.searchsorted(ordered["stamped_at"].to_numpy(), shipped, side="right") - 1
+        same_day = (rows >= 0) & (ordered["stamped_at"].to_numpy()[rows] >= days[0])
+        expected = np.where(same_day, ordered["staff"].to_numpy()[rows], np.nan)
+        np.testing.assert_array_equal(build().table["staff"], expected)
+        return build
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    # One Unit and one crew row more: the few columns of each, and their order in time.
+    scaling.check_peak_grows_at_most(job_at, scaling.ROWS, 2 * scaling.COLUMN_COPIES_BYTES)
+
+
 def test_an_edge_no_unit_has_both_times_for_is_said_to_be_unchecked() -> None:
     nodes = _nodes()
     pick = nodes[1].events
