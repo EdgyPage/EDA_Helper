@@ -26,36 +26,33 @@ new fit, so the budget counts none for it. With up to 25,000 Training rows that 
 after the first, except that the last still counts where there are more than 50,000 Validation
 rows.
 
-To turn minutes into work, the Toolbox uses seconds per operation: the seconds a step took
-divided by the operations its stated cost counts (the stated cost is the Toolbox's own
-formula for a step's work). The
-Search plan reads it from this Workflow's latest finished run in the Study. On a first run,
-with no finished run to read, the plan reads the default budget as 60 fits instead, and a
-larger budget as more fits in proportion: 40 minutes as 120 fits. The Search plan says which
-way it read the budget. The 60 fits are a fallback, not a measure, so a later run's plan,
-read at the measured speed, can make more fits or fewer than a first run's for the same
-budget. The budget is then split over the search's stages by each stage's
-share of the stated operations.
+The search reads the minutes as a number of fits: 60 for the default 20 minutes, and more in
+proportion, so 120 for 40 minutes. It reads them the same way in every run, so the same rows and
+settings try the same candidates on a fast computer and a slow one.
+
+The Search plan, shown before the run, reads the budget the same way on a first run. After a run of
+this Workflow has finished in the Study, the plan uses its measured speed instead: seconds per
+operation, the seconds a step took divided by the operations its stated cost counts (the stated cost
+is the Toolbox's own formula for a step's work). The Search plan says which way it read the budget.
+The search itself still counts fits, so it can make more fits or fewer than such a plan says.
 
 ## What it assumes, and how the Toolbox checks
 
-It assumes the work runs at about the same seconds per operation as the run it was measured
-on. A busier computer, or fits whose work the stated cost counts less well, take longer. The
-search counts the seconds its fits actually take. Where they pass the budget, the run's
-messages and the Report's Run summary give a warning, and the search goes on to the end. A
+It assumes that 60 fits take about 20 minutes. More rows, slower models or a busier computer take
+longer. The search counts the seconds its fits actually take. Where they pass the budget, the run's
+messages and the Report's Model selection give a warning, and the search goes on to the end. A
 search that stopped and carried on later counts the time its saved fits took in the first
 sitting too.
 
 ## Its effect size, and how to read it
 
-The Run summary shows what the search cost beside what it bought. It gives the fits made and
-the minutes they took against the budget. It then gives the Validation loss of the plain fit,
-which takes every default, and of the best candidate. For example, "The search made 48 fits
-in 4.0 minutes, against a budget of 10 minutes. It bought a Validation loss of 0.31 for the
-best candidate, against 0.42 for the plain fit." A smaller loss means better predictions by
-the measure used for the Target (the Statistics guide's "Successive halving" entry gives an
-example). One line for each stage and each round of successive halving, "rung 1", "rung 2"
-and on, shows where the time went.
+Set what the search cost beside what it bought. The Run summary gives the time: a line for each
+stage of the search, and one for successive halving as a whole. Model selection gives the rest: the
+stages and the halving rounds, and how the best Validation score fell as more scores were asked for.
+There, compare the search's winner with the plain fit, which takes every default. For example, a
+Validation loss of 0.31 for the winner against 0.42 for the plain fit is what the time bought. A
+smaller loss means better predictions by the measure used for the Target (the Statistics guide's
+"Successive halving" entry gives an example).
 
 ## What it can't tell you
 

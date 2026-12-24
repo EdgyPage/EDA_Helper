@@ -19,7 +19,9 @@ of that Unit's Predictors, and counted in their Lineage. So is an event with no 
 can't be shown to come before the outcome: the Unit may have been there by then, so what that
 event leaves unknown (how many it had, whether it had any) is missing, not 0 or no. A Unit whose
 outcome has no time is left out altogether. From a Node with no Unit key, a Unit
-takes the last row of its day stamped no later than its outcome. Given the Run file's
+takes the last row of its day stamped no later than its outcome; where the rows' times or the
+outcomes' are only dates, the order within a day isn't known, so it takes its day's last row,
+and the run warns. Given the Run file's
 follow-up days, an outcome counts only within that many days of the Unit's first event, and a
 Unit that started too late to be followed for all of them is left out. Each edge is
 checked against the times: the share of Units whose times run against it, and the Units that
@@ -1168,8 +1170,9 @@ def _artifacts_of(node_rows: list[dict[str, object]], edge_orders: list[_EdgeOrd
     if EVENTS_OF_UNITS_LEFT_OUT in node_table.columns:
         caption += (" The events of Units left out are those of the Units in no estimate, "
                     "whose outcome has no time or who couldn't be followed for all the "
-                    "follow-up days. No other column counts them, except that the Units "
-                    "shared with the Target's Node include theirs.")
+                    "follow-up days. Besides events, which counts every event, no other "
+                    "column counts them, except that the Units shared with the Target's Node "
+                    "include theirs.")
     if EVENTS_COUNTED in node_table.columns:
         caption += (" The events that count are the rest: a Node's events = those naming no "
                     "Unit + those in each left-out column + those that count.")

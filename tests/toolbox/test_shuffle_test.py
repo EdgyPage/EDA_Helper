@@ -15,7 +15,7 @@ import pytest
 from scipy import stats
 from statsmodels.stats.proportion import proportion_confint
 
-from eda_helper import intervals, shuffle_test, steps_explore
+from eda_helper import shuffle_test, steps_explore
 
 SEED = steps_explore.SEED
 
@@ -291,11 +291,6 @@ def test_a_screen_of_m_predictors_draws_enough_copies_for_its_floor_to_sit_below
         assert 1 / (shuffle_test.copies_for_family(size) + 1) <= 0.05 / size
 
 
-def test_a_family_is_kept_by_benjamini_hochberg() -> None:
-    p_values = [0.001, 0.008, 0.039, 0.041, 0.6]
-    adjusted = intervals.benjamini_hochberg_adjusted(p_values)
-    assert shuffle_test.kept_in_family(p_values) == [value <= 0.05 for value in adjusted]
-    assert shuffle_test.kept_in_family(p_values) == [True, True, False, False, False]
 
 
 def test_a_test_s_result_writes_no_sentence_of_its_own() -> None:

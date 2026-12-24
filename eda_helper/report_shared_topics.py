@@ -21,6 +21,7 @@ from . import page, report, wording
 from .report_figures import add_figure, drawn_from
 from .report_statements import assumptions_html, claim_numbers
 from .charts_quality import missing_shares_chart
+from .column_types import MOST_LEVELS_HELD
 from .guide import ANCHOR_PREFIX
 from .page import escaped_text
 from .paths import RAW_FOLDER
@@ -370,7 +371,8 @@ def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
                          "level shares": ", ".join(shares) if shares else "–"})
     if rows:
         shown.append("<p>The table uses Training rows only. Means and level shares use present "
-                     "values. A dash means the measure doesn't apply to that column: means and "
-                     "ranges are for numbers, level shares for categories.</p>")
+                     "values. A dash means the column has no such value: means and ranges are "
+                     "for numbers with at least one value, and level shares for categories "
+                     f"with at most {number_text(MOST_LEVELS_HELD)} levels.</p>")
         shown.append(f'<div class="table-scroll">{page.data_table(pd.DataFrame(rows))}</div>')
     return "\n".join(shown)

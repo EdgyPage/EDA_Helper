@@ -471,8 +471,7 @@ def _read_step_file(run_folder: Path, step: str) -> dict[str, object] | None:
         return _read_checkpoint_json(path)
     except json.JSONDecodeError:
         refuse(f"The Checkpoint {path.name}, in {path.parent}, can't be read. Delete it, "
-               f"and the next run.go() does the step {step}, and every step after it, "
-               "again.")
+               f"and the next run.go() does the step {step} again.")
 
 
 def _read_checkpoint_json(path: Path) -> dict[str, object] | None:

@@ -141,8 +141,8 @@ Trying many options can flatter the winner's score on Validation. Use the score
 from the separate Confirmation part to judge how the chosen model may do on new
 rows. The search checks each option after earlier choices have been made, so it
 can miss a combination that would work well if tried together.
-The planned search budget will set an allowance for fitting work. Elapsed time
-depends on the computer and the work each fit takes.
+The budget (`suite.budget`) sets how much the search tries, not when it stops: "The search
+budget" explains it. Elapsed time depends on the computer and the work each fit takes.
 
 ## Sources
 

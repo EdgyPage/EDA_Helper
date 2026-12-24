@@ -26,8 +26,9 @@ Segment:
   difference and its interval, which says whether it is consistent with the earlier
   estimate: where that interval holds 0.
 - **Which Segments.** The graph is asked before an exposure is estimated within a column's
-  levels (`graph.why_no_estimate_within`). Where the exposure may change the column, or
-  looking within it would open another route to the Target, one entry for the column says why
+  levels (`graph.why_no_estimate_within`). Where the exposure may change the column, the
+  column is at the Target's own Node, or looking within it would open another route to the
+  Target, one entry for the column says why
   in place of its Segments' estimates.
 - **An exposure made from a Node's events** (`graph.event_columns_of`) moves by one visit or
   one hour, a count most Units share included, and its claim says so in plain words: "each

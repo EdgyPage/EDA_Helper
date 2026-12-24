@@ -69,14 +69,13 @@ REDUCED_LIST = "reduced"
 PINNED_LIST = "blanket"
 # The Predictor list the plain fit reads, which the search keeps unless another is shown better.
 EVERY_PREDICTOR = "full"
-# The rule for every choice of a Predictor list, as the Report, the Model cards and the Run
-# summary say it.
+# The rule for every choice of a Predictor list, as the Report and the Model cards say it.
 PREDICTOR_LIST_RULE = (
     "Choosing between Predictor lists, the search keeps every Predictor unless another list is "
     "shown better: the paired Validation interval for how much lower its loss is, with both "
     "lists scored on the same rows, must lie wholly above 0. Where no such interval can be "
     "made, the search takes the list with the smallest loss.")
-# What the rule changed, as the Model cards and the Run summary say it.
+# What the rule changed, as the Model cards say it.
 PREDICTOR_LIST_CHANGE = (
     "This rule is new in version 0.5: version 0.4 took the list with the smallest loss, even "
     "when the interval for the difference held 0, so the full list could score as well. Also "

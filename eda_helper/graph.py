@@ -46,8 +46,8 @@ leaving the last Node, or a Node's column it doesn't hold is refused as read and
   measured Nodes that can stand in for it are used; where none can, the result says the
   effect can't be estimated and why;
 - whether an exposure's effect may be estimated within one level of another column, a Segment:
-  not where that would hold fixed something the exposure may change, or open a route between
-  the exposure and the Target;
+  not where that would hold fixed something the exposure may change or the Target's own Node, or
+  open a route between the exposure and the Target;
 - the independences the graph implies, for the graph check (`graph_data.graph_check`) to test
   against the data: one for each pair of Nodes with no edge between them, given both Nodes'
   causes (their parents) (Shipley 2000's basis set);

@@ -22,9 +22,10 @@ its own values. Asked `within_units`, a shuffle instead reorders the rows inside
 every Unit keeps its own values.
 
 `NullTable` keeps one null per shape: every Predictor whose statistic has the same null (equal
-counts of equal-count bins, for mutual information) reads one set of shuffles. A screen of many
-Predictors decides as one family with Benjamini-Hochberg (`kept_in_family`), and draws enough
-copies (`copies_for_family`) for the floor to sit below alpha over the family's size.
+counts of equal-count bins, for mutual information) reads one set of shuffles. A family of
+tests adjusted together by Benjamini-Hochberg draws enough copies (`copies_for_family`) for the
+floor to sit below alpha over the family's size, as the Predictor record's interaction tests do.
+The screens (`screens`) draw a fixed number of copies.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .intervals import benjamini_hochberg_adjusted, unit_codes_of
+from .intervals import unit_codes_of
 
 # The copies a shuffle test draws by default: p's floor is then 1 / 100.
 DEFAULT_COPIES = 99
@@ -158,12 +159,6 @@ def can_reach_alpha(units: np.ndarray, alpha: float = ALPHA, *,
     groups = np.sort(sizes)[-fewest:] if within_units else np.bincount(sizes)
     counted = np.minimum(groups, fewest).tolist()
     return math.prod(math.factorial(count) for count in counted) >= fewest
-
-
-def kept_in_family(p_values: list[float], alpha: float = ALPHA) -> list[bool]:
-    """Whether each of one family's shuffle tests is kept, its Benjamini-Hochberg adjusted
-    p-value at most `alpha`, in the order given."""
-    return [adjusted <= alpha for adjusted in benjamini_hochberg_adjusted(p_values)]
 
 
 def _name_seed(name: str) -> int:
