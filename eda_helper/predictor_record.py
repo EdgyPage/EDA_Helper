@@ -228,11 +228,11 @@ class _ScoreFall:
 @dataclass(frozen=True, kw_only=True)
 class _ScreenAnswer:
     """What one `screen`, named in words, gave a Predictor on its own: its `adjusted_p_value`,
-    or None and `why_none`."""
+    or None and `why_no_p_value`."""
 
     screen: str
     adjusted_p_value: float | None
-    why_none: str
+    why_no_p_value: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -278,9 +278,10 @@ def predictor_record_of(rows: ModelRows, *, offered: Sequence[str], pick: Sequen
     left_out = [name for name in names if name not in picked]
     by_screen = {"the test grid": _adjusted_p_values_of(grid),
                  "mutual information": _adjusted_p_values_of(mutual_information)}
-    why_none = {screen: "this run has none for this Target" if found is None
-                else "it gave no p-value for this Predictor"
-                for screen, found in zip(by_screen, (grid, mutual_information), strict=True)}
+    why_no_p_value = {
+        screen: "this run has none for this Target" if found is None
+        else "it gave no p-value for this Predictor"
+        for screen, found in zip(by_screen, (grid, mutual_information), strict=True)}
     tests = _interaction_tests_of(rows, left_out, names)
     training = training_positions_of(rows)
     # Held once for every Predictor left out, None for one the models' rows don't hold.
@@ -289,12 +290,12 @@ def predictor_record_of(rows: ModelRows, *, offered: Sequence[str], pick: Sequen
         picked_columns = {name: _column_or_none(rows, name, training) for name in picked}
     record = []
     for name in names:
-        why_none_here = why_none
+        why_no_p_value_here = why_no_p_value
         if name in made_after_grid:
-            why_none_here = why_none | {
+            why_no_p_value_here = why_no_p_value | {
                 "the test grid": "this column was made after the test grid ran"}
         answers = [_ScreenAnswer(screen=screen, adjusted_p_value=by_predictor.get(name),
-                                 why_none=why_none_here[screen])
+                                 why_no_p_value=why_no_p_value_here[screen])
                    for screen, by_predictor in by_screen.items()]
         readings = tuple(_reliance_reading_of(name, model, column_of, rows.level)
                          for model in reliance)
@@ -358,7 +359,7 @@ def _association_sentence(answers: list[_ScreenAnswer]) -> str:
         adjusted = answer.adjusted_p_value
         if adjusted is None:
             findings.append(f"the result of {answer.screen} was unavailable "
-                            f"({answer.why_none})")
+                            f"({answer.why_no_p_value})")
             continue
         verdict = "showed a relation" if adjusted <= ALPHA else "didn't show a relation"
         findings.append(f"{answer.screen} {verdict} (adjusted {p_value_text(adjusted)})")
@@ -498,8 +499,8 @@ def _class_of(rows: ModelRows, name: str, picked_columns: dict[str, pd.Series | 
                  and answer.adjusted_p_value <= ALPHA]
     if relations:
         return _class_beside_the_picked(rows, name, picked_columns, joined_as_list(relations))
-    unavailable = [f"the result of {answer.screen} ({answer.why_none})" for answer in answers
-                   if answer.adjusted_p_value is None]
+    unavailable = [f"the result of {answer.screen} ({answer.why_no_p_value})"
+                   for answer in answers if answer.adjusted_p_value is None]
     test = tests.by_predictor.get(name)
     interaction = _interaction_found(test, tests)
     if interaction and not unavailable:

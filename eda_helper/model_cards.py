@@ -241,9 +241,8 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
     if network is not None:
         card["nodes"] = [_node_json(column, node) for column, node in network.fits.items()]
     if refusal is not None:
-        card["not_saved"] = True
-        card |= {"refused_by_neighbour_check": True} if refused_by_neighbour_check else {}
-        card |= {} if importances is None else {"not_saved_reason": refusal}
+        card |= _not_saved_json(refusal, by_neighbour_check=refused_by_neighbour_check,
+                                has_importances=importances is not None)
     not_measured = _reason_not_measured(fit, refusal, not_measured)
     if importances is None and not_measured is not None:
         card["importances"] = {"table": [], "not_measured": not_measured,
@@ -261,6 +260,19 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                  "importances or the reason they weren't measured. A formula or tree rules "
                  "are included where available. The card holds no data row."),
         n=fit.rows_used, data=card)
+
+
+def _not_saved_json(refusal: str, *, by_neighbour_check: bool, has_importances: bool
+                    ) -> dict[str, object]:
+    """What the card of a fit the run didn't save holds: that it isn't saved, whether kNN's own
+    check refused it, and its `refusal`, where the card has importances and so no place for the
+    reason beside them."""
+    held: dict[str, object] = {"not_saved": True}
+    if by_neighbour_check:
+        held["refused_by_neighbour_check"] = True
+    if has_importances:
+        held["not_saved_reason"] = refusal
+    return held
 
 
 def _reason_not_measured(fit: FittedModel, refusal: str | None, not_measured: str | None

@@ -389,7 +389,9 @@ def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLink
         if not separator:
             compared = f"{levels[1]} less {levels[0]}"
         read_at = read_at_text(factor, read["levels"])
-        what = f"{target}, {factor} {compared}{f', {read_at}' if read_at else ''}"
+        what = f"{target}, {factor} {compared}"
+        if read_at:
+            what += f", {read_at}"
     limitations = [line for line in read["alias_lines"]
                    if term in aliased_terms(str(line))]
     if fit_table["intent_to_treat"]:

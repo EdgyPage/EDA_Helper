@@ -56,7 +56,7 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
 | Record, association | "the result of the test grid was unavailable" | The same, then the reason: "(this column was made after the test grid ran)", "(it gave no p-value for this Predictor)" or "(this run has none for this Target)" | 6 |
 | Record, why: a shared fall | "That model leaned on at least one of the Predictors shuffled together, and it may be this one." | "That suggests the model leaned on at least one of the Predictors shuffled together, which may be this one." | claim |
 | Search's path, lists that tie | "the lists full and relief score the same but hold different Predictors, so on these rows those they don't share didn't change its score." | "the lists full and relief score the same, to the digits shown, but hold different Predictors. On these rows, those they don't share didn't change those digits." | claim |
-| Smallest lists | "in trials on made-up data, some models' smallest lists did worse on new rows than one standard error allows." | "in trials on 160 made-up samples, a smallest list shorter than the best one did worse on new rows than one standard error allows about 1 time in 4 for gradient boosting and 1 in 3 for k-nearest neighbours." | claim |
+| Smallest lists | "in trials on made-up data, some models' smallest lists did worse on new rows than one standard error allows." | "it is never the pick. In trials on 160 made-up samples, some smallest lists were shorter than the best one. Those did worse on new rows than one standard error allows about 1 time in 4 for gradient boosting and 1 in 3 for k-nearest neighbours." | claim |
 | `one-se-rule.md` | "about 1 time in 4 for gradient boosting and 1 in 3 for k-nearest neighbours. The logistic model's (Logit's) held each time." | "about 1 time in 4 for gradient boosting (14 of 55) and 1 in 3 for k-nearest neighbours (11 of 31). The logistic model's (Logit's) was shorter only 10 times. It held in all 10, too few to show that it always would." Counts from 27's research | claim |
 | `robust-regression.md`, a fit that didn't converge | "Compare its coefficients with OLS's before you use them: where they differ, some rows pull the straight line, so look at those rows first." | "Compare its coefficients with OLS's before you use them. Where one lies outside OLS's interval, it is a sign that some rows pull the straight line, so look at the rows with large misses first." | claim |
 | `robust-regression.md`, its effect size | "A gap means that some rows, those with large misses, pull OLS's straight line. It doesn't say which of the two is right. Look at those rows before you rest a conclusion on either." | "A coefficient outside OLS's interval is a sign that a few rows with large misses, or misses spread more on one side, pull OLS's straight line. A smaller gap can be chance. Neither says which of the two is right. Look at the rows with large misses before you rest a conclusion on either." | claim |
@@ -144,7 +144,7 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
 | Explore: a model of one prediction | "gives only 1 distinct predictions" | "gives only 1 distinct prediction" | Grammar |
 | Explore: coverage by Segment, the fold's line | "Prediction set coverage in each Segment: open to read" | "Prediction set coverage in each Segment: 4 of 36 rows carry a warning, open to read" | That anything inside warns |
 | Explore: smallest lists | Nothing on shorter lists | "It need not be the shortest list the search tried, since a shorter one can score worse: What explore left out gives every list with how many Predictors it holds." | See the task above |
-| Explore: under a Segment graph | "The graph's linked CSV gives the scores, intervals and full notes for every Segment." | "This table shows the overall row alone. Every Segment's scores, intervals and full notes, such as those of one level of a Grouping column over the whole time, are in packet/graph/<file>.csv, one row for each Segment." | See the tasks above |
+| Explore: under a Segment graph | "The graph's linked CSV gives the scores, intervals and full notes for every Segment." | "This table shows the overall row alone. Every Segment's scores, intervals and full notes are in packet/graph/<file>.csv, one row for each Segment." | See the tasks above |
 | Effects: how each estimate is made | "a model of its own, The total-effect model: ..., holding fixed" | "a model of its own (The total-effect model: ...), holding fixed" | Reads as a broken sentence |
 
 - Changes to what a Report shows, for the user. None is made:
@@ -173,3 +173,48 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
   the search's test file whole before the last wording. `standard` was not run in this phase.
 - Routine edit outside the ticket's files: the baseline's four rows in the report-readability
   `decisions.md` name `010e1674`.
+
+- 2026-12-24, finish phase. Round 9 is scored: 185 of 205 right, 2 wrong and 18 not found. Eleven of its 20
+  misses are one reader's, the operations manager on explore, who said it ran out of time. The rates, each miss
+  of both rounds with its cause, the mends and the user's list are in
+  [89-persona-sweep.md](../reports/89-persona-sweep.md). The scorecard is `../../report-readability/reports/9.md`.
+  No round 9 miss led to a mend. Three of round 8's four page faults weren't tested again, since that reader
+  never reached the pages.
+- Finish phase: [changed-sentences.md](../reports/changed-sentences.md) is whole. It has 90's 34 rows and this
+  ticket's 24, all sorted by page, and 23 changes at its top that alter what a reader would conclude.
+- Finish phase, the Standards review. Done: 1, the row below; 2, the suffix is set in an `if`; 3, the card's
+  field is set in an `if`; 4, `why_no_p_value` and `why_no_p_value_here`; 5, `_tied_check_of`; 6, the trials have
+  sentences of their own.
+- Finish phase, the Spec review:
+  - The note under a Segment graph lost "such as those of one level of a Grouping column over the whole time",
+    which echoed `ops-late-site`. No reader has read it since.
+  - "It need not be the shortest list the search tried" stays. It corrects the very misreading, "smallest" for
+    "shortest tried", and holds for any Study. The link alone wouldn't say that the two differ.
+  - `director-winner-held` and `analyst-late-model-default-cut` stay as they were read in both rounds. Neither is
+    compared with round 7: the report compares only questions worded the same. "Reworded, the same answer" above
+    is right about the key alone. The second is a plainer question than round 7's.
+  - The report and the table were missing. Both are written.
+  - No new question asks **why** something was left out. That is a gap. A question written now, after the
+    reading, would need another round, so the report says so.
+  - The byte check runs on this phase's commit, and its result follows here.
+  - Describe's list of left-out pairs and the coverage folds' count add content. The report puts both to the
+    user.
+- Owed: the beginner reader hasn't read this ticket's changes, the guide's five sentences among them. The personas
+  read the Reports alone.
+- Finish phase, checks. `standard` ran once, with 11,325 passed and 3 failed. Two failures are fixed: the link to
+  what explore left out was written by hand (from the round 8 mends, now `page.link_html`), and ruff found four
+  long lines and one function too complex, from this phase's own edits. `_not_saved_json` now holds what a card
+  says of a fit not saved. The third, `test_the_report_shows_how_this_run_ran`, looked for a step's time of 5.9
+  seconds and didn't find it. It passed when `test_report_explore.py` ran again whole. The page and the test
+  each add up the same times and round them, so a sum on a rounding edge could differ, but that run's files
+  were gone before this was checked. After the fixes, the five test files near them and
+  `test_report_explore.py` pass, and so do the slow tests of `test_report_explore_full.py`,
+  `test_end_to_end_explore.py` and `test_workflow_notebooks.py` (19). `standard` wasn't run a second time.
+- The ticket stays open for one thing, the beginner reader, which AGENTS.md's definition of done asks for. Its own
+  "Done when" holds.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| The level of the other Factors at which a Factor's effect is read, in words | `designs.read_at_text` (0.5's 89) |

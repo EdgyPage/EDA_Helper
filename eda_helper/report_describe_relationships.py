@@ -78,7 +78,7 @@ def _left_out_html(inputs: StepInputs, links: report.ReportLinks, leading: pd.Da
     construction, so the Headline and graph leave them out; empty where none does."""
     if leading.empty:
         return ""
-    tied = _tied_of(inputs, links)
+    tied = _tied_check_of(inputs, links)
     stronger = _measured_pairs(links).loc[:leading.index[-1]]
     left_out = [_columns_text([str(first), str(second)])
                 for first, second in zip(stronger["first"], stronger["second"], strict=True)
@@ -108,7 +108,7 @@ def leading_pairs(inputs: StepInputs, links: report.ReportLinks) -> pd.DataFrame
     such a pair would lead with a strength the Study put there, so the next strongest pair
     takes its place. The pairs are read strongest first only until that many are found."""
     held = _measured_pairs(links)
-    tied = _tied_of(inputs, links)
+    tied = _tied_check_of(inputs, links)
     leading: list[int] = []
     pairs = zip(held["first"].to_numpy(), held["second"].to_numpy(), strict=True)
     for position, (first, second) in enumerate(pairs):
@@ -125,7 +125,7 @@ def _measured_pairs(links: report.ReportLinks) -> pd.DataFrame:
     return rows[(rows["low"] <= rows["estimate"]) & (rows["estimate"] <= rows["high"])]
 
 
-def _tied_of(inputs: StepInputs, links: report.ReportLinks) -> Callable[[str, str], bool]:
+def _tied_check_of(inputs: StepInputs, links: report.ReportLinks) -> Callable[[str, str], bool]:
     """Whether two columns of the run's Clean dataset go together by construction."""
     return _tied_by_construction(
         folder_lineage([inputs.study_folder / clean_dataset_of(links)]))
