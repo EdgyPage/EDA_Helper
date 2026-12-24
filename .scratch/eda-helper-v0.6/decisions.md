@@ -95,3 +95,10 @@ The user, 2026-12-23: "save the runtime versions somehow to preserve and replica
 - Saved versions don't replace D09's recorded choices. The work computer is offline and managed, so an
   old version may not be there to go back to. The saved weights and recorded choices are what hold then.
 - How much a refit must match under other versions is [13](issues/13-tracing-every-number.md)'s.
+
+## D12 - `threadpoolctl` is approved
+
+The user, 2026-12-23: "yes, add threadpoolctl". The Toolbox may import it for one purpose: to record the
+matrix library, the processor code it chose and the threads (D11). scikit-learn already installs it. It
+is optional: where it is missing, the run says so and carries on. The build ticket for D11 adds it to
+`tools/toolbox_registry.py` and settles its pins in the requirements files.
