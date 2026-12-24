@@ -1,7 +1,7 @@
 # 86: No effect is estimated within a Segment the exposure itself changes
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -121,3 +121,10 @@ and only tests call it today. It is in `04-effects-that-depend-on-another-node.m
   of 3 alone. No code or test changed: `charts_findings.py`, which it times, is not in the ticket's diff. The
   test's job, timed directly at 96 and 192 columns, took 1.99x to 2.30x in six checks, and ran 2.00x the Python
   lines (23,562 to 47,082), so its work grows linearly and the failure was the parallel run's noise.
+- Finish phase. The byte check, [d81eb66 against 3db6f7c](../../byte-check/d81eb66-3db6f7c.md): 27 of 2,962 files
+  differ. It shows each file's first difference, and every one shown is a result change this ticket asks for or its
+  wording. In the effects run, `staff_scheduled`'s six estimates within a Segment are refused (`effects_fits` 7 to 1),
+  with their robustness and Test ledger rows; the every-Unit estimates and their p-values stand, and the adjusted
+  p-values move as the family goes from 7 tests to 1 (`late`: 0.021 to 0.003). In all seven Workflows the Dashboard
+  differs in the Run plan's `model_fits` caption, which is wording and outside the "Done when" line's two kinds.
+- For the user: whether this result change moves the Toolbox version, and the beginner reader's stops left above.
