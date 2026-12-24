@@ -100,7 +100,7 @@ from .refusals import Refused, refuse
 
 from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
 from .suite_transforms import is_yes_no
-from .units import REACHED_THE_END
+from .units import REACHED_THE_END, without_end_text
 from .wording import (
     count_of, graph_conditional_sentence, joined_as_list, level_against_best_text,
 )
@@ -264,14 +264,16 @@ class _Wording:
     claim speaks of the days Units pass on), whether its contrast is an earlier estimate's,
     whether the graph draws a path from its Node to the Target (where it doesn't, the
     estimate is a check of the graph), `drawn`, the graph itself, which says how its columns
-    are named, and `event_column`, what the exposure holds where it is made from a Node's
-    events."""
+    are named, `event_column`, what the exposure holds where it is made from a Node's events,
+    and `has_unmatched_units`, whether some Units may be missing from the end only because
+    their keys are written another way there."""
 
     drawn: CausalGraph
     event_column: EventColumn | None
     is_keyless_exposure: bool
     is_earlier_contrast: bool
     reaches_target: bool
+    has_unmatched_units: bool
 
 
 # --- Every effect of a run --------------------------------------------------------------------
@@ -282,7 +284,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                     column_of_segment: dict[str, str] | None = None,
                     earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
                     | None = None, units_of: dict[str, str] | None = None,
-                    better_of: dict[str, str] | None = None) -> list[NodeEffect]:
+                    better_of: dict[str, str] | None = None,
+                    has_unmatched_units: bool = False) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, for every Unit and
     then each named Segment, in that order: Target, graph, Node, exposure, Segment.
 
@@ -313,6 +316,9 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
       "higher" or "lower" (the Objective's `better`). A category exposure's levels are each
       compared with the best level in that direction, or, for a Target it leaves out, with the
       level with the most rows, and none is called best.
+    - `has_unmatched_units` is whether some Units may be missing from the end only because
+      their keys are written another way there (`UnitTable.has_unmatched_units`), which the
+      sentence on `dropped_out_share` then says.
 
     For example, `node_effects_of(unit_table.table, [graph], targets=["delivery days"],
     day_columns={"staffing": "staffing: day read for pick"}, dropped_out_share=0.04,
@@ -342,7 +348,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                         table, graph, node, exposure, target=target,
                         is_yes_no_target=is_yes_no_target, units=units_of.get(target, ""),
                         better=better_of.get(target), day_columns=day_columns,
-                        dropped_out_share=dropped_out_share, segments=segments,
+                        dropped_out_share=dropped_out_share,
+                        has_unmatched_units=has_unmatched_units, segments=segments,
                         column_of_segment=column_of_segment,
                         earlier_contrast=earlier_contrasts.get(
                             (graph.version, node.name, exposure, target)), level=level)
@@ -362,7 +369,8 @@ def _check_segments(table: pd.DataFrame, segments: dict[str, np.ndarray]) -> Non
 def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, exposure: str, *,
                          target: str, is_yes_no_target: bool, units: str,
                          better: str | None, day_columns: dict[str, str],
-                         dropped_out_share: float, segments: dict[str, np.ndarray],
+                         dropped_out_share: float, has_unmatched_units: bool,
+                         segments: dict[str, np.ndarray],
                          column_of_segment: dict[str, str],
                          earlier_contrast: tuple[float, float] | None,
                          level: float) -> list[NodeEffect]:
@@ -387,7 +395,8 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
     claim_wording = _Wording(drawn=graph, event_column=event_column_named(graph, exposure),
                              is_keyless_exposure=_is_keyless(node),
                              is_earlier_contrast=earlier_contrast is not None,
-                             reaches_target=adjustment.reaches_target)
+                             reaches_target=adjustment.reaches_target,
+                             has_unmatched_units=has_unmatched_units)
     effects = []
     contrast = earlier_contrast
     for name in names:
@@ -559,7 +568,8 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
                               + _nearly_alike_sentences(effect, model,
                                                         claim_wording.event_column)
                               + _never_there_sentences(table, effect, claim_wording.drawn)
-                              + _dropped_out_sentences(target, dropped_out_share)
+                              + _dropped_out_sentences(target, dropped_out_share,
+                                                       claim_wording.has_unmatched_units)
                               + adjustment.notes))
 
 
@@ -785,7 +795,8 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.
                    sentences=(level_sentences
                               + _comparison_sentences(effect, comparison, target_words)
                               + _never_there_sentences(table, effect, claim_wording.drawn)
-                              + _dropped_out_sentences(target, dropped_out_share)
+                              + _dropped_out_sentences(target, dropped_out_share,
+                                                       claim_wording.has_unmatched_units)
                               + adjustment.notes))
 
 
@@ -1299,14 +1310,19 @@ def _never_there_sentences(table: pd.DataFrame, effect: NodeEffect,
     return sentences
 
 
-def _dropped_out_sentences(target: str, dropped_out_share: float) -> list[str]:
-    """The share of the run's Units that never reached the end, which an estimate on the
-    Target leaves out; none for "reached the end" itself, which every Unit has."""
+def _dropped_out_sentences(target: str, dropped_out_share: float,
+                           has_unmatched_units: bool) -> list[str]:
+    """The share of the run's Units with no event at the end, which an estimate on the Target
+    leaves out, said of them as `units.without_end_text` does; none for
+    "reached the end" itself, which every Unit has."""
     if target == REACHED_THE_END or dropped_out_share == 0.0:
         return []
-    return [f"{percent_text(dropped_out_share)} of the run's Units hadn't "
-            "reached the end, so they aren't in this estimate, which holds for the Units that "
-            "did."]
+    estimated = "that did"
+    if has_unmatched_units:
+        estimated = "matched there"
+    return [f"{percent_text(dropped_out_share)} of the run's Units "
+            f"{without_end_text(has_unmatched_units)}, so they aren't in this estimate, which "
+            f"holds for the Units {estimated}."]
 
 
 # --- The table the findings graph draws -------------------------------------------------------

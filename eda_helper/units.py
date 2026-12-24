@@ -133,6 +133,8 @@ class UnitTable:
       value, named "<Node>: day read for <Node it points into>", to cluster standard errors
       on;
     - `dropped_out_share`: the share of Units that never reached the end;
+    - `has_unmatched_units`: whether some Units seem to be at the Target's Node under another
+      spelling of their key, so having no event there doesn't mean they never reached it;
     - `units_left_out`: the Units that started too late to be followed for all the follow-up
       days, and aren't in the table;
     - `warnings`: plain sentences for the Report;
@@ -145,6 +147,7 @@ class UnitTable:
     graph_names: list[str]
     day_columns: list[str]
     dropped_out_share: float
+    has_unmatched_units: bool
     units_left_out: int
     warnings: list[str]
     artifacts: list[ArtifactData]
@@ -304,6 +307,8 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     return UnitTable(table=pd.DataFrame(parts.columns, copy=False), part_codes=part_codes,
                      graph_names=parts.graph_names, day_columns=parts.day_columns,
                      dropped_out_share=dropped_out_share,
+                     has_unmatched_units=any(row.get(UNITS_WRITTEN_ANOTHER_WAY, 0) > 0
+                                             for row in parts.node_rows),
                      units_left_out=int((~outcomes.followed).sum()), warnings=parts.warnings,
                      artifacts=artifacts, lineage_entries=parts.lineage_entries)
 
@@ -994,6 +999,15 @@ def _written_two_ways_text(pair: _KeysWrittenTwoWays) -> str:
             f"written, such as {first.example} at {first.node} and {second.example} at "
             f"{second.node}. Keys written differently are never joined, so each such Unit "
             f"counts as two. {advice}")
+
+
+def without_end_text(has_unmatched_units: bool) -> str:
+    """What is said of the Units with no event at the end: "hadn't reached the end", or, where
+    `has_unmatched_units` (as `UnitTable` names it), that some may not have been matched."""
+    if has_unmatched_units:
+        return ("weren't matched at the end, because their keys seem to be written another "
+                "way there, or hadn't reached it")
+    return "hadn't reached the end"
 
 
 def _they_are(count: int) -> str:

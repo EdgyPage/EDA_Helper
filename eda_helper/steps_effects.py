@@ -111,7 +111,9 @@ from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text
-from .units import REACHED_THE_END, NodeEvents, UnitTable, unit_table_of
+from .units import (
+    REACHED_THE_END, NodeEvents, UnitTable, unit_table_of, without_end_text,
+)
 from .wording import (
     count_of,
     found_edge_sentence,
@@ -1484,12 +1486,17 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
     segments, column_of_segment = _segments_of(table, segment_columns)
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
+                              has_unmatched_units=built.unit_table.has_unmatched_units,
                               segments=segments, column_of_segment=column_of_segment,
                               level=level, earlier_contrasts=earlier_contrasts,
                               units_of=target_units_of(objective),
                               better_of=_better_of(objective))
     unreached = table[table[REACHED_THE_END].to_numpy() == 0]
-    return [_with_reached_note(effect, unreached, graphs) for effect in effects]
+    compared = "the Units that did and the Units that didn't can't be compared on it."
+    if built.unit_table.has_unmatched_units:
+        compared = ("the Units that did can't be compared on it with the rest. The rest "
+                    f"{without_end_text(True)}.")
+    return [_with_reached_note(effect, unreached, graphs, compared) for effect in effects]
 
 
 def _better_of(objective: dict[str, object]) -> dict[str, str]:
@@ -1501,10 +1508,11 @@ def _better_of(objective: dict[str, object]) -> dict[str, str]:
 
 
 def _with_reached_note(effect: NodeEffect, unreached: pd.DataFrame,
-                       graphs: list[CausalGraph]) -> NodeEffect:
+                       graphs: list[CausalGraph], compared: str) -> NodeEffect:
     """`effect`, where it is on "reached the end" and couldn't be estimated because a column
     its model needs has a value only for Units that reached the end, saying so in place of
-    the model's own refusal. A Segment the graph rules out keeps the graph's reason."""
+    the model's own refusal, and ending with `compared`, which Units can't be compared. A
+    Segment the graph rules out keeps the graph's reason."""
     if (effect.target != REACHED_THE_END or not effect.why_not_estimated
             or effect.is_ruled_out_by_graph):
         return effect
@@ -1518,8 +1526,8 @@ def _with_reached_note(effect: NodeEffect, unreached: pd.DataFrame,
     if not missing:
         return effect
     return replace(effect, why_not_estimated=(
-        f"{', '.join(missing)} has a value only for Units that reached the end, so the Units "
-        "that did and the Units that didn't can't be compared on it."))
+        f"{', '.join(missing)} has a value only for Units that reached the end, so "
+        f"{compared}"))
 
 
 def _effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:

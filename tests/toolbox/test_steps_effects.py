@@ -686,6 +686,20 @@ def test_the_first_target_s_piece_also_estimates_reached_the_end(finished: Finis
     assert items["note"] == ""
     staff = one_row(reached, graph=TRUE_GRAPH, exposure="staff", segment=EVERY_UNIT)
     assert staff["note"].startswith("staff has a value only for Units that reached the end")
+    assert "weren't matched" not in staff["note"]
+
+
+def test_reached_the_end_s_note_says_some_units_may_be_unmatched(finished: Finished) -> None:
+    graphs = steps_effects._graphs_of(finished.study_folder, [TRUE_GRAPH])
+    built = steps_effects._units_of(finished.study_folder, graphs,
+                                    steps_effects._read_of(finished.results).effects)
+    built = dataclasses.replace(built, unit_table=dataclasses.replace(
+        built.unit_table, has_unmatched_units=True))
+    effects = steps_effects._effects_of(
+        built, graphs, [units.REACHED_THE_END], np.arange(len(built.table)), [],
+        {"targets": []}, 0.95)
+    [note] = {effect.why_not_estimated for effect in effects if effect.exposure == "staff"}
+    assert "weren't matched at the end" in note
 
 
 def test_reached_the_end_s_claims_and_ledger_entries_cite_its_own_table(

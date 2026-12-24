@@ -512,6 +512,13 @@ def test_keys_written_two_ways_are_warned_of_and_never_joined(order_keys: list[s
                for first, second in zip(order_keys[:2], ship_keys[:2], strict=True))
     # The two spellings stay two Units.
     assert len(result.table) == 5
+    assert result.has_unmatched_units
+
+
+def test_keys_that_match_as_written_leave_no_unit_unmatched() -> None:
+    result = _order_and_ship(pd.Series(["A-01", "B-05"]), pd.Series(["A-01"]))
+    assert result.dropped_out_share == pytest.approx(0.5)
+    assert not result.has_unmatched_units
 
 
 @pytest.mark.parametrize("reverse", [False, True])
