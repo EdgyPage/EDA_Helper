@@ -25,9 +25,11 @@ from .records import ArtifactData, SearchPath, StepInputs
 from .report_explore_settings import _with_setting_links
 from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
 from .run_summary import SEARCH_PROFILE
-from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
+from .segments import (leaderboard_slots_of, ranked_rows_of, ranking_rule_of,
+                       shown_rows_of)
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
-from .steps_explore_models import MISSING_LISTS, NEIGHBOUR_REASON, SIZE_GROUPS_TEXT
+from .steps_explore_model_sizes import SIZE_GROUPS_TEXT
+from .steps_explore_search_path import MISSING_LISTS, NEIGHBOUR_REASON
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
@@ -445,7 +447,7 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     with the winner, and a winner alone of its family among slots another family holds. A
     model whose settings changed carries a mark linking to its line (`marks`)."""
     table = ranked_rows_of(board.data)
-    top = table[table["slot"] <= size]
+    top = shown_rows_of(board.data, size=size)
     leading = view.leading_measure
     cited = (f"The leaderboard of {view.whose}: the top {number_text(len(top))} of "
              f"{count_of(len(table), 'compared model')}, best first by "

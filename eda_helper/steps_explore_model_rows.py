@@ -1,13 +1,15 @@
 """The rows and fits explore's model steps share: the columns a Target's models read, its
 `ModelRows` and the fits on them, each kept under its design so a later pass reads it back
 (D13), the Bayesian network beside them, the rows two sets of models are scored on together,
-and the weights sentence every overall score carries.
+one part's rows with their Units and weights, and the sentences on weights and filled values
+the overall scores carry.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -20,15 +22,16 @@ from .cache import read_column_index
 from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset,
                             unit_key_codes_column_of)
 from .graph import CausalGraph
+from .missing_data import filled_n_text
 from .paths import toolbox_version
 from .records import Sample
 from .refusals import Refused
 from .run_plan import BASELINE_ROW
-from .steps_explore import SEED, _every_predictor_in, _opened_columns
+from .steps_explore import SEED, _column_types_of, _every_predictor_in, _opened_columns
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
     EXPLANATORY_ROWS, TRAINING, FittedModel, KeptFits, ModelFits, ModelRow, ModelRows,
-    effective_settings_of, fitted_models_of, model_row, model_rows_of, settings_of,
+    ModelScores, effective_settings_of, fitted_models_of, model_row, model_rows_of, settings_of,
 )
 from .text import number_text
 from .wording import joined_as_list
@@ -402,3 +405,62 @@ def _weights_sentence_of(rows: ModelRows) -> str:
     if rows.weights is None:
         return ""
     return WEIGHTS_SENTENCE
+
+
+def _filled_n_sentence_of(rows: ModelRows, scores: ModelScores) -> str:
+    """The scores' captions' sentence on their n, where any row they read holds a filled
+    value: "The scores read n = 1,200 rows (80 with a filled value)."; empty where none
+    does."""
+    filled = int(rows.filled[scores.positions].sum())
+    if filled == 0:
+        return ""
+    return f"The scores read {filled_n_text(len(scores.positions), filled)}."
+
+
+def _part_positions_of(rows: ModelRows, part: str) -> np.ndarray:
+    """The positions of the rows of `part` (`clean_dataset.PARTS`) the models read."""
+    return np.flatnonzero(rows.part == PARTS.index(part))
+
+
+def _units_at(rows: ModelRows, positions: np.ndarray) -> np.ndarray:
+    """Each row's Unit at `positions`, each row its own where there is no Unit key."""
+    return positions if rows.units is None else rows.units[positions]
+
+
+def _weights_at(rows: ModelRows, positions: np.ndarray) -> np.ndarray | None:
+    """Each row's stratum weight at `positions`, or None where the rows carry none."""
+    return None if rows.weights is None else rows.weights[positions]
+
+
+def _without_refusals(fits: ModelFits, refusals: dict[str, str]) -> ModelFits:
+    """Keep only fits usable on Validation, also when later steps replay them."""
+    if not refusals:
+        return fits
+    return replace(fits, fits=[fit for fit in fits.fits if fit.name not in refusals])
+
+
+def _with_lists(rows: ModelRows, setup: dict[str, object]) -> ModelRows:
+    """`rows` with each searched candidate's list of Predictors beside the plain fit's."""
+    return replace(rows, predictor_sets={**rows.predictor_sets,
+                                         **setup["search"]["lists"]})
+
+
+def _columns_read_by(names: Iterable[str], sources: dict[str, list[str]]) -> set[str]:
+    """The columns a fit on the list `names` reads, each interaction read as the ones it is
+    made from (`sources`)."""
+    return set(chain.from_iterable(sources.get(name, [name]) for name in names))
+
+
+def _named_network_of(study_folder: Path, profile: dict[str, object], added: list[str],
+                       chosen: list[str] | None, level: float,
+                       settings: dict[str, object]) -> _ExploreNetwork:
+    """Choose a graph only when the Run file names the Bayesian network."""
+    if bayesian_network.MODEL not in (*added, *(chosen or [])):
+        return _ExploreNetwork()
+    types, *_ = _column_types_of(study_folder, profile["dataset"], [])
+    graph = bayesian_network.latest_graph_of(study_folder, types)
+    if graph is None:
+        return _ExploreNetwork(warnings=(
+            f"The Bayesian network was skipped for {profile['target']!r}. The Study has no "
+            "drawn Causal graph with all its columns in this Clean dataset.",))
+    return _explore_network_of(study_folder, profile, graph, types, level, settings)

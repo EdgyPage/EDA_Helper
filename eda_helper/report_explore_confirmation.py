@@ -31,9 +31,9 @@ from .report_explore_shared import (
     CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _measure_words,
     _openings_count_of, _openings_sentence, _packet_pointer, _row_estimate_of, how_computed,
 )
-from .steps_explore_models import _interval_kind
+from .steps_explore_model_intervals import _interval_kind
 from .text import percent_text
-from .steps_explore_models import CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION
+from .steps_explore_model_costs import CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION
 
 # What a finding on the chosen model's Validation score says beside it.
 SELECTION_LIMITATION = ("Choosing the best of several models on the Validation part can make "

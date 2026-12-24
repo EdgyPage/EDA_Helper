@@ -2,7 +2,7 @@
 
 Level: Black Belt
 Kind: Method
-Runs as: `steps_explore_models._smallest_lists_of`
+Runs as: `steps_explore_model_sizes._smallest_lists_of`
 Source checked: no
 
 ## What it is

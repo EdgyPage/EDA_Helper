@@ -36,7 +36,7 @@ from .steps_explore import (
 )
 from .steps_explore_dataset import _persistence_profile
 from .steps_explore_model_rows import FitCheckpoints
-from .steps_explore_models import _rows_and_fits_again_of
+from .steps_explore_model_replay import _rows_and_fits_again_of
 from .suite_models import CLASS_TYPES, NUMBER_TYPES, ModelFits, ModelRows, predictions_of
 from .text import number_text
 from .wording import joined_as_list

@@ -13,7 +13,8 @@ import pandas as pd
 import pytest
 from statsmodels.regression.quantile_regression import QuantReg
 
-from eda_helper import (steps_explore_confirmation, steps_explore_models,
+from eda_helper import (steps_explore, steps_explore_confirmation,
+                        steps_explore_model_intervals, steps_explore_models,
                         steps_explore_segments)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.records import (
@@ -63,10 +64,10 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
         # high end is fitted once where the intervals use the ends, at most once where they
         # don't, and never twice.
         setup = artifact_of(result, artifact_id_of(
-            steps_explore_models.MODELS_PROFILE, "order_value")).data
+            steps_explore.MODELS_PROFILE, "order_value")).data
         medians = [0.5] * (2 + ("quantile_median" in setup.get("tried_with_interactions", [])))
         intervals = artifact_of(result, artifact_id_of(
-            steps_explore_models.PREDICTION_INTERVALS, "order_value")).data
+            steps_explore_model_intervals.PREDICTION_INTERVALS, "order_value")).data
         high_ends = (1,) if intervals["quantile_ends"].any() else (0, 1)
         assert quantiles.count(0.95) in high_ends
         assert sorted(q for q in quantiles if q != 0.95) == [0.05, *medians, 0.9, 0.9]

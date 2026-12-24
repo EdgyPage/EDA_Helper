@@ -13,7 +13,7 @@ import report_checks
 import scaling
 
 from eda_helper import (bayesian_network, costs, run_summary, steps_explore_confirmation,
-                        steps_explore_model_rows, steps_explore_models, suite_models)
+                        steps_explore_model_details, steps_explore_model_rows, suite_models)
 from eda_helper.artifacts import artifact_of
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
 from eda_helper.graph import AttachedDataset, CausalGraph, Node
@@ -193,8 +193,8 @@ def test_graph_pooling_has_its_own_evidence_for_parent_columns() -> None:
     fitted = bayesian_network.fit_network(columns, graph, keep_rows_for="target")
     result = StepResult()
 
-    steps_explore_models._add_pooling_evidence(result, fitted.target_rows,
-                                               model="bayesian_network")
+    steps_explore_model_details._add_pooling_evidence(result, fitted.target_rows,
+                                                      model="bayesian_network")
 
     evidence = artifact_of(result, "table:pooled-levels-target-bayesian_network")
     assert list(evidence.data["level"]) == ["rare"]

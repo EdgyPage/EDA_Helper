@@ -7,6 +7,7 @@ each kind of finding is shown on a sample folder planted for the test.
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from types import ModuleType
 
@@ -262,3 +263,125 @@ def test_each_report_module_let_past_its_siblings_size_is_still_past_it() -> Non
     within = [name for name in REPORT_MODULES_PAST_THE_BAR
               if lines_of(name) <= size_bar()]
     assert not within, within
+
+
+# The models step is split along its parts, one module for each reason to change (0.5's 80).
+MODELS_STEP = "steps_explore_models"
+MODELS_STEP_LINES = 1_050  # "about 1,000"
+
+# The steps layer's modules that hold another step's work: every module of the layer but
+# these is a part of the models step, so a new one is held to its bar without being named here.
+OTHER_STEP_MODULES = frozenset({
+    "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
+    "steps_describe", "steps_experiment", "steps_forecast", "steps_explore_confirmation",
+    "steps_explore_control_charts", "steps_explore_dataset", "steps_explore_distributions",
+    "steps_explore_drift", "steps_explore_features", "steps_explore_grid",
+    "steps_explore_interactions", "steps_explore_pruning", "steps_explore_run_plan",
+    "steps_explore_segments",
+})
+
+
+def models_step_modules() -> list[str]:
+    """The modules of the models step: the step's own, and those it is split into."""
+    return sorted(set(dict(toolbox_registry.LAYERS)["L4 steps"]) - OTHER_STEP_MODULES)
+
+
+def toolbox_trees(folder: Path) -> dict[str, ast.Module]:
+    """Each Python module of the Toolbox's `folder`, parsed, by name."""
+    return {path.stem: ast.parse(path.read_text(encoding="utf-8"))
+            for path in folder.glob("*.py")}
+
+
+def names_defined_in(tree: ast.Module) -> set[str]:
+    """The functions, classes and constants a module defines itself."""
+    found = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            found.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found |= {name.id for target in targets for name in ast.walk(target)
+                      if isinstance(name, ast.Name)}
+    return found
+
+
+def hands_on_its_arguments(function: ast.FunctionDef) -> bool:
+    """Whether all a function does is call another with its own arguments, unchanged."""
+    body = function.body[1:] if ast.get_docstring(function) else function.body
+    if len(body) != 1 or not isinstance(body[0], (ast.Return, ast.Expr)):
+        return False
+    call = body[0].value
+    if not isinstance(call, ast.Call) or not isinstance(call.func, (ast.Name, ast.Attribute)):
+        return False
+    if isinstance(call.func, ast.Attribute) and not isinstance(call.func.value, ast.Name):
+        return False
+    arguments = function.args
+    own = [each.arg for each in
+           (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)]
+    given = [*call.args, *(keyword.value for keyword in call.keywords)]
+    # A method called on an argument, such as `levels.astype`, does work of its own.
+    called_on = call.func.value.id if isinstance(call.func, ast.Attribute) else None
+    return (called_on not in own
+            and [value.id if isinstance(value, ast.Name) else None for value in given] == own)
+
+
+def passed_through(folder: Path, module: str) -> list[str]:
+    """What `module` only passes on: each name another module of `folder` imports from it that
+    it doesn't define, and each of its functions that only calls another."""
+    trees = toolbox_trees(folder)
+    defined = names_defined_in(trees[module])
+    imported = {alias.name for tree in trees.values() for node in ast.walk(tree)
+                if isinstance(node, ast.ImportFrom) and node.level == 1
+                and node.module == module for alias in node.names}
+    calls_only = {node.name for node in trees[module].body
+                  if isinstance(node, ast.FunctionDef) and hands_on_its_arguments(node)}
+    return sorted((imported - defined) | calls_only)
+
+
+def test_each_module_of_the_models_step_holds_about_1_000_lines_at_most() -> None:
+    past = {name: lines_of(f"{name}.py") for name in models_step_modules()
+            if lines_of(f"{name}.py") > MODELS_STEP_LINES}
+    assert not past, past
+
+
+def test_no_module_of_the_models_step_imports_the_step() -> None:
+    folder = ROOT / toolbox_registry.FOLDER
+    parts = set(models_step_modules()) - {MODELS_STEP}
+    importers = {name for name, tree in toolbox_trees(folder).items() for node in ast.walk(tree)
+                 if isinstance(node, ast.ImportFrom) and node.level == 1
+                 and (node.module == MODELS_STEP or node.module is None
+                      and MODELS_STEP in {alias.name for alias in node.names})}
+    assert not parts & importers, sorted(parts & importers)
+
+
+def test_no_module_of_the_models_step_passes_through_another_s_work() -> None:
+    folder = ROOT / toolbox_registry.FOLDER
+    found = {name: passed_through(folder, name) for name in models_step_modules()}
+    assert not any(found.values()), found
+
+
+def test_a_name_or_a_call_only_passed_through_is_found(tmp_path: Path) -> None:
+    folder = planted(tmp_path, {
+        "home.py": "def fitted(rows, seed): return rows * seed\nLIMIT = 3\n",
+        "between.py": ("from .home import LIMIT, fitted\n"
+                       "OWN = LIMIT + 1\n"
+                       "def refit(rows, seed):\n    \"\"\"Fit.\"\"\"\n"
+                       "    return fitted(rows, seed=seed)\n"
+                       "def fitted_twice(rows):\n    return fitted(rows, 2)\n"),
+        "reader.py": "from .between import LIMIT, OWN, refit\n",
+    })
+    assert passed_through(folder, "between") == ["LIMIT", "refit"]
+    assert passed_through(folder, "home") == []
+
+
+def test_only_segments_works_out_the_slots_a_report_shows() -> None:
+    trees = toolbox_trees(ROOT / toolbox_registry.FOLDER)
+    found = sorted({
+        name for name, tree in trees.items()
+        if name.startswith(("steps_explore", "report_explore"))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Compare)
+        and isinstance(node.ops[0], (ast.Lt, ast.LtE))
+        and any(isinstance(part, ast.Constant) and part.value == "slot"
+                for part in ast.walk(node.left))})
+    assert found == [], "segments.shown_rows_of is the one home of a leaderboard's shown slots"

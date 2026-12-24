@@ -1613,7 +1613,7 @@ def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
                                      warnings=[])
         if with_network:
             profile = steps_explore._profile_of(inputs.earlier, target)
-            network = steps_explore_models._named_network_of(
+            network = steps_explore_model_rows._named_network_of(
                 folder.parent, profile, ["bayesian_network"], None, 0.95, {})
             rows, fits = steps_explore_model_rows._with_network_fit(rows, fits, network)
             assert rows.graph_rows is not None and network.version

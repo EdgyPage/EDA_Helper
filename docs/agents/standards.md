@@ -332,12 +332,12 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Take the Training rows the search's stages fit on | `search.stage_rows_of` (0.5's 73) |
 | What a step sees of the Run file, in its fingerprint and when it runs | `workflows.Step.sections_of` (0.5's 78), which reads through `workflows.run_file_sections` |
 | Say where a finished run goes on from after a change to a Run file key | `workflows.rerun_text` (0.5's 78) |
-| The Predictors a fit reads, those only through an interaction too | `steps_explore_models._columns_read_by` (0.5's 53) |
-| A ranking key on some rows, every Unit counted once | `steps_explore_models._loss_on_every_unit` (0.5's 53) |
-| How many Predictors a fit reads | `steps_explore_models._predictor_count_of` (0.5's 55) |
-| The size group of a count of Predictors | `steps_explore_models._size_group_of` (0.5's 55) |
-| Ranked models' losses less the best's, paired on the same resamples | `steps_explore_models._loss_less_best_intervals` (0.5's 55) |
-| A search fit's loss on each Unit resample, to pair with another's | `steps_explore_models._loss_draws_of` (0.5's 55) |
+| The Predictors a fit reads, those only through an interaction too | `steps_explore_model_rows._columns_read_by` (0.5's 53) |
+| A ranking key on some rows, every Unit counted once | `steps_explore_search_fits._loss_on_every_unit` (0.5's 53) |
+| How many Predictors a fit reads | `steps_explore_model_sizes._predictor_count_of` (0.5's 55) |
+| The size group of a count of Predictors | `steps_explore_model_sizes._size_group_of` (0.5's 55) |
+| Ranked models' losses less the best's, paired on the same resamples | `steps_explore_model_sizes._loss_less_best_intervals` (0.5's 55) |
+| A search fit's loss on each Unit resample, to pair with another's | `steps_explore_model_sizes._loss_draws_of` (0.5's 55) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
 | Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |
@@ -358,7 +358,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The fills a search may try | `missing_data.fill_choices` (0.3's 29) |
 | Fitting and replaying one search fill | `missing_data.fitted_search_fill` (0.3's 29) |
 | Comparing search fills with dropping rows on paired Validation rows | `missing_data.compare_fill_choices` (0.3's 29) |
-| Whether a Target's models predict an interval or a set | `steps_explore_models._interval_kind` (0.3's 35) |
+| Whether a Target's models predict an interval or a set | `steps_explore_model_intervals._interval_kind` (0.3's 35) |
 | A `suite.budget`'s minutes, or the default's | `search.budget_minutes_of` (0.3's 36) |
 | A budget in words, with its hours from an hour up | `search.budget_text` (0.3's 36) |
 | A budget as the search spends it, operations or a first run's fits | `search.allowance_of` (0.3's 36) |
@@ -373,7 +373,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A Run summary line's step, piece and sitting, read back from its Data packet | `run_summary.packet_line_key` (0.5's 03) |
 | A line's Progress line, as the runner prints it | `run_summary.progress_line` (0.5's 03) |
 | Marking one part inside a long step, for its line | `checkpoints.inner_part` (0.5's 03) |
-| The units the Objective states its costs in | `steps_explore_models._cost_units_of` (0.3's 37) |
+| The units the Objective states its costs in | `steps_explore_model_costs._cost_units_of` (0.3's 37) |
 | The Validation rows two runs' Splits share, None where they differ | `comparing.paired_rows_of` (0.3's 45) |
 | The models a paired difference compares: each run's chosen, then each shared name and Predictor list | `comparing.models_compared` (0.3's 45) |
 | Each error measure's paired difference between two runs, newer less earlier, on the same Unit resamples | `comparing.paired_differences_of` (0.3's 45) |
