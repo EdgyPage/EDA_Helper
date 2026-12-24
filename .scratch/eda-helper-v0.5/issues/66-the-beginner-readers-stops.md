@@ -212,3 +212,7 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   table gives what to write in `suite.pin` to have that list, since one name can have two counts (2).
   The one-SE entry is Green Belt (11). Soften its four over-claims; `CHANGES.md`'s line is done (8). A
   Predictor whose coefficient is 0 counts, since the fit reads its column: say so beside the count.
+
+- 2026-12-23, maintainer. 66 goes last of the tickets that change the Toolbox, after 82 to 86. The
+  Copilot files' content, their testing and the persona sweep (87 to 89) follow it. Correct a Copilot
+  line here only where this ticket makes it untrue.
