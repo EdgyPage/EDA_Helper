@@ -28,7 +28,7 @@ from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
 from .run_summary import SEARCH_PROFILE
 from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
-from .steps_explore_models import MISSING_LISTS, NEIGHBOUR_REASON
+from .steps_explore_models import MISSING_LISTS, NEIGHBOUR_REASON, family_lists_sentence
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
@@ -162,7 +162,11 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
             caption = (f"{caption} {LIST_MEANINGS} The Predictors column counts those the "
                        "model reads from the list, after its choices at the stages before. A "
                        "list that comes to the same Predictors as another has no row of its "
-                       "own: the other's row names it, in the column \"same list as\".")
+                       "own: the other's row names it, in the column \"same list as\". A "
+                       "frozen list serves only the stand-in's later stages. Each Family's "
+                       "list is chosen after them, from its own models' best fits, and the "
+                       "leaderboard names it. A model's plain fit can score differently from "
+                       "its stand-in's fit on the same list.")
             caption = _with_rote_features_text(caption, rows)
         shown.append(table_or_collapsed_html(replace(
             stages, title=f"The {name} stage", data=_stage_as_shown(rows), caption=caption)))
@@ -274,8 +278,9 @@ def _search_description(links: report.ReportLinks, target: str, skipped: bool,
     exception = ""
     if compared:
         exception = (f"{search.PREDICTOR_LIST_RULE} The loss is the Validation score the "
-                     "stage's table shows. A later check of runner-up choices can still "
-                     "change a model's list. ")
+                     "stage's table shows. The models of a Family then share one list by "
+                     "the same rule, from the Family's own best fits in place of the "
+                     "stand-ins'. ")
     if skipped:
         but_predictors = ", except at the predictors stage" if compared else ""
         target_type = links.artifacts[artifact_id_of(PROFILE, target)].data["target_type"]
@@ -487,11 +492,13 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         *(page.escaped_text(sentence) for sentence in after_citation if sentence)])
     family_bests = table[table["family_best"]]
     searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
+    family_lists = _paragraphs([family_lists_sentence(board.data, searched)])
     top_shown = _with_setting_links(_board_as_shown(top, leading, searched), marks)
     bests_shown = _with_setting_links(_board_as_shown(family_bests, leading, searched), marks)
     return (f'<div class="numbers"><p>{opening} '
             f"{report.guide_links(('leaderboard',), links)}</p>"
             f'<div class="table-scroll">{page.data_table(top_shown)}</div>'
+            f"{''.join(family_lists)}"
             f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
             f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
 
@@ -515,6 +522,8 @@ def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.Data
         for stage in search.STAGES:
             if stage in rows:
                 shown[stage.replace("_", " ")] = rows[stage].astype(str).to_numpy()
+        if "family_list" in rows:
+            shown["family's list"] = rows["family_list"].to_numpy()
     return shown
 
 

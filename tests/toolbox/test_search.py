@@ -176,13 +176,13 @@ def test_a_pinned_model_stays_out_of_halving_and_runner_up_checks_during_a_searc
     )
 
     assert pinned_fits == ["logit"]
-    assert runner_up_fits == ["random_forest", "random_forest"]
+    assert runner_up_fits == ["random_forest"]
     assert {item.model: item.stage_choices for item in candidates} == {
         "logit": pinned_choices, "random_forest": TREE_CHOICES,
     }
 
 
-def test_only_three_winners_try_each_runner_up_once_and_keep_only_a_paired_gain() -> None:
+def test_only_three_winners_try_the_runner_up_once_and_keep_only_a_paired_gain() -> None:
     models = {**MODELS, "qda": "discriminant and Bayes",
               "linear_svm": "support vector machines"}
     winners: list[SearchCandidate] = []
@@ -199,11 +199,8 @@ def test_only_three_winners_try_each_runner_up_once_and_keep_only_a_paired_gain(
         trial = replace(baseline, stage_choices=alternative,
                         validation_score=baseline.validation_score - 0.5,
                         validation_interval=(0.0, 10.0))
-        if baseline.stage_choices["interactions"] != alternative["interactions"]:
-            return trial, (0.0, 1.0)
-        if baseline.model == "qda":
-            return trial, (-0.2, -0.1)
-        return trial, (0.1, 0.9)
+        return trial, {"logit": (0.1, 0.9), "random_forest": (0.0, 1.0),
+                       "qda": (-0.2, -0.1)}[baseline.model]
 
     stages, candidates = search.run_search(
         "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=models,
@@ -211,20 +208,14 @@ def test_only_three_winners_try_each_runner_up_once_and_keep_only_a_paired_gain(
 
     expected = [
         ("logit", {**STRAIGHT_CHOICES, "interactions": "none"}),
-        ("logit", {**STRAIGHT_CHOICES, "predictors": "full"}),
         ("random_forest", {**TREE_CHOICES, "interactions": "top_25"}),
-        ("random_forest", {**TREE_CHOICES, "predictors": "pruned"}),
         ("qda", {**STRAIGHT_CHOICES, "interactions": "none"}),
-        ("qda", {**STRAIGHT_CHOICES, "predictors": "full"}),
     ]
-    assert len(tried) == 6
-    assert all(attempt in tried for attempt in expected)
+    assert tried == expected
     by_model = {item.model: item for item in candidates}
-    assert by_model["logit"] == replace(winners[0], stage_choices=expected[1][1],
+    assert by_model["logit"] == replace(winners[0], stage_choices=expected[0][1],
                                         validation_score=0.5, validation_interval=(0.0, 10.0))
-    assert by_model["random_forest"] == replace(winners[1], stage_choices=expected[3][1],
-                                                validation_score=1.5,
-                                                validation_interval=(0.0, 10.0))
+    assert by_model["random_forest"] == winners[1]
     assert by_model["qda"] == winners[2]
     assert by_model["linear_svm"] == winners[3]
     assert stages[3].choices == {"logit": "pruned", "gradient_boosting": "full"}
@@ -421,7 +412,7 @@ def test_a_rejected_runner_up_cannot_mutate_its_baseline_or_the_resumed_choice(
         fit_stage=planted_score, halve=halve, check_runner_up=check, run_folder=tmp_path,
     )
     first = job()
-    assert attempts == [STRAIGHT_CHOICES, STRAIGHT_CHOICES]
+    assert attempts == [STRAIGHT_CHOICES]
     assert first[1][0].stage_choices == STRAIGHT_CHOICES
     assert first[1][0].settings == {"iterations": 500}
     attempts.clear()
@@ -429,28 +420,20 @@ def test_a_rejected_runner_up_cannot_mutate_its_baseline_or_the_resumed_choice(
     assert attempts == []
 
 
-def test_resuming_keeps_late_fits_and_an_accepted_interaction_flows_to_predictors(
+def test_resuming_keeps_late_fits_and_an_accepted_runner_up(
     tmp_path: Path,
 ) -> None:
     models = {**MODELS, "qda": "discriminant and Bayes"}
     pins = dict.fromkeys(("random_forest", "qda"), TREE_CHOICES)
     completed: list[str] = []
-    stop_before: str | None = "predictors"
+    stop_before: str | None = "random_forest"
 
     def halve(choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
         return [candidate("logit", models["logit"], choices["logit"], 1.0)]
 
     def check(baseline: SearchCandidate, alternative: dict[str, str]
               ) -> tuple[SearchCandidate, tuple[float, float]]:
-        stage = "interactions"
-        if baseline.stage_choices["interactions"] == alternative["interactions"]:
-            stage = "predictors"
-        if stage == stop_before:
-            raise SearchInterrupted
-        if stage == "predictors":
-            assert baseline.stage_choices["interactions"] == "none"
-            assert alternative["interactions"] == "none"
-        completed.append(stage)
+        completed.append("interactions")
         return replace(baseline, stage_choices=alternative), (0.25, 0.75)
 
     def fit_pin(model: str, family: str, choices: dict[str, str]) -> SearchCandidate:
@@ -471,9 +454,8 @@ def test_resuming_keeps_late_fits_and_an_accepted_interaction_flows_to_predictor
         job()
     stop_before = None
     _, results = job()
-    assert completed == ["interactions", "predictors", "random_forest", "qda"]
-    assert results[0].stage_choices == {**STRAIGHT_CHOICES, "interactions": "none",
-                                       "predictors": "full"}
+    assert completed == ["interactions", "random_forest", "qda"]
+    assert results[0].stage_choices == {**STRAIGHT_CHOICES, "interactions": "none"}
 
 
 def test_a_changed_kernel_cap_rechecks_only_its_runner_ups(tmp_path: Path) -> None:
@@ -504,14 +486,14 @@ def test_a_changed_kernel_cap_rechecks_only_its_runner_ups(tmp_path: Path) -> No
                   models=models, fit_stage=stage, halve=halve, check_runner_up=compare,
                   run_folder=tmp_path)
     run()
-    assert Counter(checks) == Counter(dict.fromkeys(models, 2))
+    assert Counter(checks) == Counter(dict.fromkeys(models, 1))
     assert trials
     trials.clear()
     for cap in (200, 133):
         checks.clear()
         run(model_inputs=inputs)
         run(model_inputs=inputs)
-        assert checks == [kernel, kernel], "interactions and Predictors once each"
+        assert checks == [kernel]
         assert not trials
 
 
@@ -918,19 +900,250 @@ def test_a_choice_saved_without_the_paired_rule_is_made_again_under_it(
     assert ("logit", "mean") not in fits, "the stage before it is read back"
 
 
-def test_the_runner_up_check_can_still_take_the_list_the_stage_left() -> None:
+# --- Each Family's one Predictor list, chosen on its own models' fits ------------------------
+
+
+FAMILY_STAGE = "family_predictors"
+FAMILY_MODELS = {"ols": "linear", "robust_regression": "linear", "random_forest": "forests"}
+# Each model's Validation loss on each list it was fitted on. The two linear models disagree:
+# OLS does best on "pruned", robust regression on "full".
+FAMILY_LOSSES = {"ols": {"full": 5.0, "pruned": 1.0}, "robust_regression": {"full": 2.0,
+                                                                           "pruned": 4.0},
+                 "random_forest": {"full": 3.0}}
+
+
+def family_search(comparison: Comparison = None, *,
+                  losses: dict[str, dict[str, float]] = FAMILY_LOSSES,
+                  compared: list[tuple[str, StageTrial, StageTrial]] | None = None,
+                  asked: list[tuple[str, set[str]]] | None = None,
+                  halved: list[dict[str, dict[str, str]]] | None = None,
+                  folder: Path | None = None, stop_comparing: bool = False,
+                  models: dict[str, str] = FAMILY_MODELS) -> partial:
+    """A search of the Predictor lists whose stand-ins, OLS and the trees', both choose
+    "elastic_net". `family_fits` gives the fits already made of a Family's models, at `losses`,
+    and `compare_family` gives `comparison` for the two that decide its list."""
+    def fit(_stage: str, _stand_in: str, choices: dict[str, str], *_: object
+            ) -> tuple[float, tuple[float, float]]:
+        loss = {"full": 9.0, "pruned": 8.0, "elastic_net": 7.0}[choices["predictors"]]
+        return loss, (loss - 0.25, loss + 0.25)
+
+    def family_fits(family: str, choices: dict[str, dict[str, str]]) -> list[StageTrial]:
+        if asked is not None:
+            asked.append((family, set(choices)))
+        return [StageTrial(option=option, stand_in=model, validation_score=loss,
+                           validation_interval=(loss - 0.25, loss + 0.25))
+                for model in choices for option, loss in losses.get(model, {}).items()]
+
+    def compare_family(family: str, full: StageTrial, alternative: StageTrial) -> Comparison:
+        if stop_comparing:
+            raise SearchInterrupted
+        if compared is not None:
+            compared.append((family, full, alternative))
+        return comparison
+
+    def halve(choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
+        if halved is not None:
+            halved.append(choices)
+        return [candidate(model, models[model], chosen, 1.0)
+                for model, chosen in choices.items()]
+
+    return partial(search.run_search, "numeric",
+                   {"predictors": ["full", "pruned", "elastic_net"]}, FIT_TRAINING,
+                   FIT_VALIDATION, models=models, fit_stage=fit, halve=halve,
+                   family_fits=family_fits, compare_family=compare_family, run_folder=folder,
+                   input_fingerprint="this target and split")
+
+
+def lists_of(choices: dict[str, dict[str, str]]) -> dict[str, str]:
+    """The Predictor list each model's choices name."""
+    return {model: chosen["predictors"] for model, chosen in choices.items()}
+
+
+def family_stage(stages: list[SearchStageResult]) -> SearchStageResult:
+    """The one stage that chose each Family's list."""
+    (found,) = [stage for stage in stages if stage.stage == FAMILY_STAGE]
+    return found
+
+
+@pytest.mark.parametrize(("interval", "kept", "said"), [
+    ((0.5, 1.5), "pruned", "was shown better"),
+    ((0.0, 2.0), "full", "was not shown better"),
+    ((-0.5, 2.5), "full", "was not shown better"),
+])
+def test_a_family_s_best_fits_choose_one_list_for_all_its_models(
+    interval: tuple[float, float], kept: str, said: str,
+) -> None:
+    compared: list[tuple[str, StageTrial, StageTrial]] = []
+    halved: list[dict[str, dict[str, str]]] = []
+
+    stages, _ = family_search((1.0, interval), compared=compared, halved=halved)()
+
+    # The best fit on each list, though different models made them.
+    ((family, full, alternative),) = compared
+    assert family == "linear"
+    assert (full.stand_in, full.option) == ("robust_regression", "full")
+    assert (alternative.stand_in, alternative.option) == ("ols", "pruned")
+    # No forest was fitted on another list, so the tree stand-in's choice doesn't move it.
+    assert list(map(lists_of, halved)) == [
+        {"ols": kept, "robust_regression": kept, "random_forest": "full"}]
+    stage = family_stage(stages)
+    assert stage.choices == {"linear": kept, "forests": "full"}
+    assert {(trial.stand_in, trial.option): trial.validation_score for trial in stage.trials
+            } == {(model, option): loss for model, losses in FAMILY_LOSSES.items()
+                  for option, loss in losses.items()}, "every fit that was read stays"
+    (made,) = stage.comparisons
+    assert (made.stand_in, made.current, made.alternative) == ("linear", "full", "pruned")
+    assert (made.gain, made.interval) == (1.0, interval)
+    assert said in made.reason
+    for name in ("linear", "ols", "robust_regression", "pruned"):
+        assert name in made.reason
+
+
+def test_two_families_can_keep_different_lists() -> None:
+    losses = {"ols": {"full": 5.0, "pruned": 1.0}, "robust_regression": {"full": 6.0},
+              "random_forest": {"full": 1.0, "pruned": 3.0}}
+    compared: list[tuple[str, StageTrial, StageTrial]] = []
+    halved: list[dict[str, dict[str, str]]] = []
+
+    family_search((4.0, (2.0, 6.0)), losses=losses, compared=compared, halved=halved)()
+
+    assert [family for family, _, _ in compared] == ["linear"], "the forests' best is full"
+    assert list(map(lists_of, halved)) == [
+        {"ols": "pruned", "robust_regression": "pruned", "random_forest": "full"}]
+
+
+def test_a_family_whose_best_fits_tie_keeps_the_full_list() -> None:
+    losses = {**FAMILY_LOSSES, "ols": {"pruned": 2.0, "full": 5.0}}
+    halved: list[dict[str, dict[str, str]]] = []
+
+    stages, _ = family_search((0.0, (0.0, 0.0)), losses=losses, halved=halved)()
+
+    assert set(lists_of(halved[0]).values()) == {"full"}
+    assert family_stage(stages).choices["linear"] == "full"
+
+
+@pytest.mark.parametrize("comparison", [
+    None, (1.0, (float("nan"), 2.0)), ScoreRefusal(reason="A chance is missing.")])
+def test_a_family_with_no_paired_interval_takes_the_smallest_loss_with_a_warning(
+    comparison: Comparison,
+) -> None:
+    halved: list[dict[str, dict[str, str]]] = []
+    with pytest.warns(SkippedFitWarning, match="no paired Validation interval") as caught:
+        stages, _ = family_search(comparison, halved=halved)()
+
+    assert lists_of(halved[0])["robust_regression"] == "pruned"
+    (made,) = family_stage(stages).comparisons
+    assert (made.gain, made.interval) == (None, None)
+    assert "linear" in made.reason and "shown better" not in made.reason
+    refused = isinstance(comparison, ScoreRefusal)
+    assert ("A chance is missing." in made.reason) == refused
+    assert made.reason in [str(warning.message) for warning in caught]
+
+
+def test_a_family_whose_full_fits_failed_takes_its_best_other_list_with_a_warning() -> None:
+    losses = {"ols": {"pruned": 1.0}, "random_forest": {"full": 3.0}}
+    compared: list[tuple[str, StageTrial, StageTrial]] = []
+    halved: list[dict[str, dict[str, str]]] = []
+    with pytest.warns(SkippedFitWarning, match="no paired Validation interval"):
+        stages, _ = family_search((1.0, (0.5, 1.5)), losses=losses, compared=compared,
+                                  halved=halved)()
+
+    assert compared == [], "nothing to pair with"
+    assert lists_of(halved[0]) == {"ols": "pruned", "robust_regression": "pruned",
+                                   "random_forest": "full"}
+    (made,) = family_stage(stages).comparisons
+    assert (made.stand_in, made.alternative, made.interval) == ("linear", "pruned", None)
+
+
+def test_a_pinned_model_keeps_its_own_list_and_its_family_shares_theirs() -> None:
+    asked: list[tuple[str, set[str]]] = []
+    halved: list[dict[str, dict[str, str]]] = []
+
+    def fit_pinned(model: str, family: str, choices: dict[str, str]) -> SearchCandidate:
+        return candidate(model, family, choices, 1.0)
+
+    _, found = family_search((4.0, (2.0, 6.0)), asked=asked, halved=halved)(
+        pinned={"robust_regression": {"predictors": "elastic_net"}}, fit_pinned=fit_pinned)
+
+    assert ("linear", {"ols"}) in asked, "only the models that share the choice"
+    assert list(map(lists_of, halved)) == [{"ols": "pruned", "random_forest": "full"}]
+    assert {each.model: each.stage_choices["predictors"] for each in found} == {
+        "ols": "pruned", "random_forest": "full", "robust_regression": "elastic_net"}
+
+
+def test_no_runner_up_check_moves_one_model_off_its_family_s_list() -> None:
     tried: list[dict[str, str]] = []
 
     def check(baseline: SearchCandidate, alternative: dict[str, str]
               ) -> tuple[SearchCandidate, tuple[float, float]]:
-        assert baseline.stage_choices["predictors"] == "full"
         tried.append(alternative)
         return replace(baseline, stage_choices=alternative), (0.1, 0.9)
 
-    stages, (found,) = list_search((3.0, (-0.5, 6.5)))(check_runner_up=check)
+    _, found = family_search((1.0, (0.5, 1.5)))(check_runner_up=check)
 
-    assert [alternative["predictors"] for alternative in tried] == ["pruned"]
-    assert found.stage_choices["predictors"] == "pruned"
-    stage = predictors_stage(stages)
-    assert stage.choices["logit"] == "full", "the stage's own decision stands beside it"
-    assert "was not shown better" in stage.comparisons[0].reason
+    assert tried == []
+    assert {each.model: each.stage_choices["predictors"] for each in found} == {
+        "ols": "pruned", "robust_regression": "pruned", "random_forest": "full"}
+
+
+def test_knn_s_own_comparison_is_its_family_s_only_one() -> None:
+    models = {**FAMILY_MODELS, "knn": "neighbours"}
+    asked: list[tuple[str, set[str]]] = []
+    halved: list[dict[str, dict[str, str]]] = []
+
+    stages, _ = family_search((1.0, (0.5, 1.5)), models=models, asked=asked, halved=halved)(
+        neighbour_lists=lambda _: ["full", "elastic_net"])
+
+    assert "neighbours" not in [family for family, _ in asked]
+    assert lists_of(halved[0])["knn"] == "elastic_net", "by its own scores"
+    assert "neighbours" not in family_stage(stages).choices
+
+
+def test_a_resumed_search_reads_its_families_lists_back_until_a_fit_of_theirs_changes(
+    tmp_path: Path,
+) -> None:
+    result = (1.0, (0.5, 1.5))
+    whole = family_search(result, folder=tmp_path)()
+    assert family_search(result, folder=tmp_path, stop_comparing=True)() == whole
+
+    compared: list[tuple[str, StageTrial, StageTrial]] = []
+    changed = {**FAMILY_LOSSES, "ols": {"full": 5.0, "pruned": 1.5}}
+    family_search(result, folder=tmp_path, losses=changed, compared=compared)()
+    assert [alternative.validation_score for _, _, alternative in compared] == [1.5]
+
+
+def many_family_search(count: int, *, compared: list[str] | None = None) -> partial:
+    """`count` Families of one model each, on 250,000 rows, with every Family's best list to
+    pair on the Validation rows; no ML solver and no disk writes."""
+    models = {f"model_{number}": f"family_{number}" for number in range(count)}
+    training = np.arange(250_000)
+    validation = np.arange(250_000.0)
+
+    def family_fits(_family: str, choices: dict[str, dict[str, str]]) -> list[StageTrial]:
+        return [StageTrial(option=option, stand_in=model, validation_score=loss,
+                           validation_interval=(loss - 0.25, loss + 0.25))
+                for model in choices for option, loss in (("full", 2.0), ("pruned", 1.0))]
+
+    def compare_family(family: str, _full: StageTrial, _alternative: StageTrial) -> Comparison:
+        if compared is not None:
+            compared.append(family)
+        gain = float((validation + 1.0 - validation).mean())
+        return gain, (gain - 0.5, gain + 0.5)
+
+    return partial(search.run_search, "numeric", {"predictors": ["full", "pruned"]}, training,
+                   validation, models=models, fit_stage=controlled_fit, halve=no_candidates,
+                   family_fits=family_fits, compare_family=compare_family)
+
+
+def test_each_family_s_list_costs_at_most_one_comparison() -> None:
+    for count in (8, 16):
+        compared: list[str] = []
+        many_family_search(count, compared=compared)()
+        assert compared == [f"family_{number}" for number in range(count)]
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_families_lists_scale_with_families_and_keep_the_peak_nearly_flat() -> None:
+    scaling.check_time_scales(many_family_search, (8, 16))
+    scaling.check_peak_flat(many_family_search, (8, 16))

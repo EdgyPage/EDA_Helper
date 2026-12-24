@@ -24,8 +24,9 @@ from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
 from eda_helper import (costs, halving, model_cards, predictor_record, reduction, report,
-                        report_explore, run_file, run_plan, run_summary, screens, search,
-                        shuffle_test, target_gate, understanding, workflows)
+                        report_explore, run_file, run_plan,
+                        run_summary, screens, search, shuffle_test, target_gate,
+                        understanding, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_grid, steps_explore_models, steps_explore_pruning,
                         suite_models)
@@ -38,6 +39,7 @@ from eda_helper.records import (
     ModelToWrite,
     SearchCandidate,
     SearchStageResult,
+    StageTrial,
     StepInputs,
     StepResult,
 )
@@ -624,16 +626,19 @@ def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_c
     recorded = recorded_search(monkeypatch)
     result = searched(ungated_interaction_study(tmp_path))
     table = path_item(result, STAGES_TABLE)
-    assert recorded.stages, "the search ran its stages"
+    # The Families' choice fits nothing: it reads fits made before it, and the leaderboard
+    # names those that decided it.
+    stages = [stage for stage in recorded.stages if stage.stage != FAMILY_STAGE]
+    assert stages, "the search ran its stages"
     expected = sorted((stage.stage, trial.option, trial.stand_in)
-                      for stage in recorded.stages for trial in stage.trials)
+                      for stage in stages for trial in stage.trials)
     assert sorted(zip(table["stage"], table["option"].astype(str), table["stand_in"])) == (
         expected), "every option tried, by each stand-in"
     assert (table["validation_low"] <= table["validation_score"]).all()
     assert (table["validation_score"] <= table["validation_high"]).all()
     chosen = table[table["chosen"].astype(bool)]
     assert sorted(zip(chosen["stage"], chosen["stand_in"], chosen["option"].astype(str))) == (
-        sorted((stage.stage, stand_in, option) for stage in recorded.stages
+        sorted((stage.stage, stand_in, option) for stage in stages
                for stand_in, option in stage.choices.items())), "each stand-in's choice"
 
 
@@ -1598,7 +1603,8 @@ def test_a_list_clearly_better_on_paired_validation_rows_is_chosen(
     assert (ols.stand_in, trees.stand_in) == ("ols", search.TREE_STAND_IN)
     assert ols.interval[0] > 0
     assert trees.interval[0] <= 0 < trees.interval[1]
-    assert path_item(result, SEARCH_PROFILE)["comparisons"] == [ols.reason, trees.reason]
+    # Each Family's own reasons follow the stand-ins'.
+    assert path_item(result, SEARCH_PROFILE)["comparisons"][:2] == [ols.reason, trees.reason]
 
 
 @pytest.mark.usefixtures("screens_keep_nothing")
@@ -1737,6 +1743,232 @@ def test_the_report_says_which_list_was_kept_and_whether_another_was_shown_bette
     assert "elastic_net (frozen)" in text and "full (frozen)" in text
     assert "froze each stand-in's option with the smallest score" not in text
     assert "every Predictor unless" in text
+
+
+# --- Each Family's one Predictor list, chosen on its own models' fits ------------------------
+
+
+# The stage that chose each Family's list: its trials name the model fitted, its choices and
+# comparisons the Family. The leaderboard's `family_list` gives each model's Family's list, and
+# `family_list_decided_by` names the fits that decided it, each with its list.
+FAMILY_STAGE = "family_predictors"
+
+
+def family_study(folder: Path, models: list[str], *, pruned: bool = False) -> StepInputs:
+    """Few signals among many Predictors on 60 Training rows, for `models` alone:
+    `clear_list_study`, or with `pruned` 30 near copies that an accepted pruning drops."""
+    if pruned:
+        inputs = with_pruning_accepted(
+            predictor_list_study(folder, rows_per_part=60, copies=30, noise=3, seed=5))
+    else:
+        inputs = clear_list_study(folder)
+    inputs.run_file["suite"].update(only=models)
+    return inputs
+
+
+def family_stage_of(recorded: Recorded) -> SearchStageResult:
+    """The one stage of a recorded search that chose each Family's list."""
+    found = [stage for stage in recorded.stages if stage.stage == FAMILY_STAGE]
+    assert len(found) == 1, "one choice of each Family's list"
+    return found[0]
+
+
+def halved_lists_of(recorded: Recorded) -> dict[str, set[str]]:
+    """The Predictor lists each model's halving candidates read."""
+    lists: dict[str, set[str]] = {}
+    for candidate in recorded.halved:
+        lists.setdefault(candidate.model, set()).add(candidate.stage_choices["predictors"])
+    return lists
+
+
+def searched_fits_of(result: StepResult) -> dict[str, suite_models.FittedModel]:
+    """The search's fit of each model, by the model."""
+    board = board_in(result)
+    names = set(board.loc[~plain_rows(board), "model"])
+    return {item.fit.row: item.fit for item in result.study_items
+            if isinstance(item, ModelToWrite) and item.fit.name in names}
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_each_family_reads_the_one_list_its_own_fits_show_better(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    inputs = family_study(tmp_path, ["ols", "robust_regression", "random_forest"])
+    result = searched(inputs)
+    stage = family_stage_of(recorded)
+    assert stage.choices == {"linear": "elastic_net", "forests": "full"}
+    assert halved_lists_of(recorded) == {
+        "ols": {"elastic_net"}, "robust_regression": {"elastic_net"},
+        "random_forest": {"full"}}
+    (made,) = stage.comparisons
+    assert made.stand_in == "linear" and made.interval[0] > 0
+    fits = searched_fits_of(result)
+    assert fits["ols"].predictors == fits["robust_regression"].predictors
+    assert len(fits["ols"].predictors) == 24, "elastic net's list, in the saved models too"
+    # The leaderboard names the list and what decided it, on every row of the Family.
+    board = board_in(result).set_index("model")
+    linear = board[board["family"] == "linear"]
+    assert set(linear["family_list"]) == {"elastic_net"}
+    (decided_by,) = set(linear["family_list_decided_by"])
+    assert "ols" in decided_by and "elastic_net" in decided_by and "full" in decided_by
+    assert set(board.loc[board["family"] == "forests", "family_list"]) == {"full"}
+    # Each searched model's card gives its Family's reason, not a stand-in's.
+    for fit in (fits["ols"], fits["robust_regression"]):
+        choice = card_json_of(result, "value", fit.name)["list_choice"]
+        assert made.reason in choice
+        assert "stand-in" not in choice
+    # And the Report shows both.
+    inputs.earlier["models"] = result
+    links = report.links_of(inputs, inputs.run_file["objective"]["targets"][0]["predictors"])
+    text = " ".join(" ".join(shown(part.finding) for part in
+                             report_explore.model_selection(inputs, links)).split())
+    assert made.reason in text
+    assert decided_by in text
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_a_family_keeps_the_full_list_where_one_model_s_gain_is_not_its_best_fit_s(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # OLS is clearly better on elastic net's list, but the elastic net model on every Predictor
+    # is better still.
+    recorded = recorded_search(monkeypatch)
+    searched(family_study(tmp_path, ["ols", "elastic_net"]))
+    ols = next(made for made in predictors_stage_of(recorded).comparisons
+               if made.stand_in == "ols")
+    assert ols.interval[0] > 0
+    assert family_stage_of(recorded).choices == {"linear": "full"}
+    assert halved_lists_of(recorded) == {"ols": {"full"}, "elastic_net": {"full"}}
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_a_family_s_best_fits_are_paired_though_different_models_made_them(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(family_study(tmp_path, ["ols", "elastic_net"], pruned=True))
+    stage = family_stage_of(recorded)
+    best = {option: min((trial for trial in stage.trials if trial.option == option),
+                        key=lambda trial: trial.validation_score)
+            for option in ("full", "pruned")}
+    assert (best["full"].stand_in, best["pruned"].stand_in) == ("elastic_net", "ols")
+    (made,) = stage.comparisons
+    assert (made.stand_in, made.alternative) == ("linear", "pruned")
+    assert made.gain == pytest.approx(
+        best["full"].validation_score - best["pruned"].validation_score)
+    assert made.interval[0] <= 0 < made.interval[1]
+    assert set(stage.choices.values()) == {"full"}
+    board = board_in(result)
+    (decided_by,) = set(board.loc[board["family"] == "linear", "family_list_decided_by"])
+    for name in ("elastic_net", "ols", "full", "pruned"):
+        assert name in decided_by
+
+
+@pytest.mark.parametrize("searched_board", [True, False])
+def test_the_leaderboard_names_the_family_s_list_column_only_where_it_has_one(
+        searched_board: bool) -> None:
+    board = pd.DataFrame({"family": ["linear"], "family_list": ["full"],
+                          "family_list_decided_by": ["ols on the full list"]})
+    text = steps_explore_models.family_lists_sentence(board, searched_board)
+    assert ('column "family\'s list"' in text) is searched_board
+    assert ("ranks none of the models the search tried" in text) is not searched_board
+    assert "linear, the full list (decided by ols on the full list)" in text
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_a_family_s_choice_makes_no_fit_of_its_own(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fitted_on_list = steps_explore_models.fitted_on_list
+    run_halving = steps_explore_models.run_halving
+    made = []
+    at_halving = []
+
+    def counted(rows: suite_models.ModelRows, model: str, set_name: str, listed: list[str],
+                *args: object) -> object:
+        made.append((model, len(listed)))
+        return fitted_on_list(rows, model, set_name, listed, *args)
+
+    def halve(*args: object, **options: object) -> object:
+        at_halving.append(len(made))
+        return run_halving(*args, **options)
+
+    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
+    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    recorded = recorded_search(monkeypatch)
+    searched(family_study(tmp_path, ["ols", "robust_regression", "random_forest"]))
+    assert family_stage_of(recorded).comparisons
+    # The two stand-ins' own stage fits: OLS on every Predictor is the plain fit.
+    assert sorted(made[:at_halving[0]]) == [
+        (search.TREE_STAND_IN, 24), (search.TREE_STAND_IN, 43), ("ols", 24)]
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_a_pinned_model_keeps_its_list_where_its_family_changes_to_another(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    inputs = family_study(tmp_path, ["ols", "robust_regression"])
+    # Round 3 would drop the pinned model on these few rows, and a dropped fit isn't saved.
+    inputs.run_file["suite"]["rounds"] = "off"
+    inputs.run_file["suite"]["pin"] = {"robust_regression": {"predictors": "full"}}
+    result = searched(inputs)
+    assert family_stage_of(recorded).choices == {"linear": "elastic_net"}
+    assert halved_lists_of(recorded) == {"ols": {"elastic_net"}}
+    fits = searched_fits_of(result)
+    assert len(fits["robust_regression"].predictors) == 43
+    assert len(fits["ols"].predictors) == 24
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_a_family_with_no_score_on_the_full_list_says_so_and_takes_the_smallest_loss(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    loss_of = steps_explore_models._loss_of
+    planted = "Its planted score is missing."
+
+    def unscored_on_every_predictor(rows: suite_models.ModelRows, positions: np.ndarray,
+                                    fits: list[suite_models.FittedModel]) -> object:
+        if len(fits) == 1 and fits[0].row != search.TREE_STAND_IN and len(
+                fits[0].predictors) == 43:
+            return suite_models.ScoreRefusal(reason=planted)
+        return loss_of(rows, positions, fits)
+
+    monkeypatch.setattr(steps_explore_models, "_loss_of", unscored_on_every_predictor)
+    recorded = recorded_search(monkeypatch)
+    result = searched(family_study(tmp_path, ["ols", "robust_regression"]))
+    stage = family_stage_of(recorded)
+    assert stage.choices == {"linear": "elastic_net"}
+    (made,) = stage.comparisons
+    assert made.interval is None and "no paired Validation interval" in made.reason
+    assert halved_lists_of(recorded)["robust_regression"] == {"elastic_net"}
+    text = path_text(result)
+    assert made.reason in text and planted in text
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_knn_s_family_is_chosen_once_by_knn_s_own_comparison(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    inputs = predictor_list_study(tmp_path, rows_per_part=400, copies=0, noise=30, seed=2)
+    inputs.run_file["suite"].update(only=["knn", "ols"], rounds="off", interactions=0)
+    result = searched(inputs)
+    own = [made for stage in recorded.stages for made in stage.comparisons
+           if made.stand_in in ("knn", "neighbours")]
+    assert [made.alternative for made in own] == ["elastic_net"]
+    assert halved_lists_of(recorded)["knn"] == {"elastic_net"}
+    assert "neighbours" not in family_stage_of(recorded).choices
+    board = board_in(result)
+    neighbours = board[board["family"] == "neighbours"]
+    assert set(neighbours["family_list"]) == {"elastic_net"}
+
+
+def test_a_family_that_kept_the_full_list_says_whether_it_had_another_to_compare() -> None:
+    trials = [StageTrial(option=option, stand_in=model, validation_score=loss,
+                         validation_interval=(loss - 0.5, loss + 0.5))
+              for model, option, loss in (("ols", "full", 1.0), ("ols", "pruned", 2.0),
+                                          ("random_forest", "full", 1.0))]
+    stage = SearchStageResult(stage=FAMILY_STAGE, options=["full", "pruned"], trials=trials,
+                              choices={"linear": "full", "forests": "full"})
+    reasons = {family: steps_explore_models._kept_full_reason(family, [stage])
+               for family in stage.choices}
+    assert "no fit of its models on another list had a smaller" in reasons["linear"]
+    assert "had no scored fit of its models on another list" in reasons["forests"]
 
 
 # --- The four Predictor screens, options of the predictors stage -----------------------------
