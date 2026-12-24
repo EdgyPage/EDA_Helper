@@ -12,7 +12,7 @@ import datetime
 import time
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field, replace
 from itertools import chain
@@ -54,7 +54,7 @@ from .reduction import (NEIGHBOUR_COLUMNS_AS_IS, NEIGHBOUR_LISTS_CHANGE,
                         exceeds_neighbour_memory, fit_neighbour_space)
 from .records import (
     ArtifactData, Claim, LineageEntry, ModelToWrite, Proposal, Sample, SearchCandidate,
-    SearchStageResult, StepInputs, StepResult,
+    SearchStageResult, StageTrial, StepInputs, StepResult,
 )
 from .refusals import Refused, refuse
 from .run_file import FILLS, OUT, SETTINGS, SHRINK_CYCLES, target_units_of
@@ -370,6 +370,9 @@ def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits,
                         for board in leaderboards]
     _add_unranked_rows(leaderboards, list(candidates.values()), ruled_out,
                        _refused_rows_of(plain, setup.get("refusals", {}), choices))
+    family_lists = setup["search"].get("family_lists", {})
+    if family_lists:
+        leaderboards = [_with_family_lists(board, family_lists) for board in leaderboards]
     return leaderboards
 
 
@@ -381,6 +384,50 @@ def _models_shown_of(inputs: StepInputs, leaderboards: list[ArtifactData]) -> se
         ranked = ranked_rows_of(board.data)
         shown.update(ranked.loc[ranked["slot"] <= size, "model"].astype(str))
     return shown
+
+
+def _with_family_lists(board: ArtifactData, family_lists: dict[str, dict[str, str]]
+                       ) -> ArtifactData:
+    """A leaderboard with its Families' `family_lists` (`_family_lists_of`) as columns, empty
+    for a Family the search chose no list for."""
+    data = board.data.copy()
+    for name in ("family_list", "family_list_decided_by"):
+        texts = {family: found[name] for family, found in family_lists.items()}
+        data[name] = data["family"].map(texts).fillna("")
+    return replace(board, data=data, caption=(
+        f"{board.caption} family_list is the one Predictor list the search gave the models of "
+        "the Family, which its candidates read unless the Run file pins them to another; a "
+        "plain fit keeps its own. family_list_decided_by names the Family's best fits on the "
+        "full list and on another, by Validation loss. The fit whose list was taken is named "
+        "first."))
+
+
+def family_lists_sentence(board: pd.DataFrame, searched: bool) -> str:
+    """Which Predictor list each Family's searched models share and the fits that decided it;
+    empty where the search chose none. Only a board that ranks a search's candidate
+    (`searched`) has the column the sentence names."""
+    if "family_list" not in board:
+        return ""
+    chosen = board[board["family_list"] != ""].drop_duplicates("family")
+    if chosen.empty:
+        return ""
+    # One row a Family, of which the Model library has a few.
+    each = [f"{row['family']}, the {row['family_list']} list (decided by "
+            f"{row['family_list_decided_by']})" if row["family_list_decided_by"] else
+            f"{row['family']}, the {row['family_list']} list (no fit had a score)"
+            for row in chosen.to_dict("records")]
+    where = ("The column \"family's list\" shows it, blank for a Family the search chose no "
+             "list for." if searched else
+             "This leaderboard ranks none of the models the search tried.")
+    return (f"The search gave each Family one Predictor list. {where} "
+            "Every model the search tried reads its Family's list, unless the Run file pins "
+            "the model to another. A plain fit keeps the list it was fitted on. To choose, the "
+            "search compared the Family's best fit on the full list (every Predictor) with its "
+            "best fit on any other list. It kept the full list unless the other was shown "
+            "better, or had the smaller loss where the two couldn't be compared. Where only "
+            "one of the two had a score, it took that fit's list, and only that fit is named. "
+            "Where another list had the smaller loss, \"The search's path\" gives the "
+            f"comparison. {search.FAMILY_SAMPLE_NOTE} The lists: {'; '.join(each)}.")
 
 
 def _without_refusals(fits: ModelFits, refusals: dict[str, str]) -> ModelFits:
@@ -1713,6 +1760,8 @@ class _SearchRows:
     most two of each stand-in's stage fits with their losses, those its comparison of Predictor
     lists may read (`_keep_to_compare`), until the halving begins; and `component_counts`, how
     many principal components each of kNN's stage fits read, None for one on its columns;
+    `stages`, the stand-ins' stages once chosen, for each Family's choice of a list
+    (`_family_fits`);
     `screened`, what each Predictor screen that ran found; `interaction_sources`, the columns
     each interaction's column is made from, by its name; and `cycle`, which of the search's
     cycles this is, from 1."""
@@ -1745,6 +1794,7 @@ class _SearchRows:
     fits_to_compare: dict[str, dict[tuple[object, ...], tuple[float, FittedModel]]] = field(
         default_factory=dict)
     component_counts: dict[tuple[object, ...], int | None] = field(default_factory=dict)
+    stages: list[SearchStageResult] = field(default_factory=list)
     screened: dict[str, screens.Screen] = field(default_factory=dict)
     interaction_sources: dict[str, list[str]] = field(default_factory=dict)
     cycle: int = 1
@@ -1773,7 +1823,7 @@ class _SearchRows:
     def model_inputs(self, model: str, choices: dict[str, str]
                      ) -> dict[str, int | float | str] | None:
         """A class kernel pin's settings if they differ from its old defaults, or the
-        column limit for a narrowed search. Both runner-up checks keep the same balance."""
+        column limit for a narrowed search. The runner-up check keeps the same balance."""
         if model != KERNEL_SVM or self.rows.target_type not in CHANCE_TYPES:
             return None
         balance = choices.get(CLASS_BALANCE, "none")
@@ -1844,7 +1894,8 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     is no search to stop, so it doesn't look.
     Each model the plain fit fitted is searched: its stages (`search.run_search`) choose the
     interactions, Predictor list, rote features and class balance on the Validation part, two
-    stand-in models trying each option and kNN its own lists (`_neighbour_lists_of`), then
+    stand-in models trying each option and kNN its own lists (`_neighbour_lists_of`), each
+    Family takes the one list its own fits show better (`_family_fits`), then
     successive halving tries its settings within the `suite.budget`, and the best candidate of
     each model is fitted on every Training row. kNN is refused before the halving where the
     nearest rows on its list show nothing (`_neighbour_check_of`), and its plain fits then
@@ -1996,10 +2047,12 @@ def _target_gate_artifact(rows: ModelRows, gate: TargetGate) -> ArtifactData:
 def _add_list_choices(record: dict[str, object], found: _SearchRows,
                       stages: list[SearchStageResult],
                       pinned: dict[str, dict[str, str]]) -> None:
-    """Save in the search's `record` how the predictors stage chose each searched candidate's
-    list, for its Model card, where the stage compared lists for its stand-in, or kNN its own.
-    A pinned model skips the stages."""
+    """Save in the search's `record` how each searched candidate's list was chosen, for its
+    Model card, where the search compared any: its Family's choice, or kNN's own. A pinned
+    model skips the stages."""
     reasons = _comparison_reasons_of(stages)
+    if not reasons:
+        return
     knn_compared_lists = any(stage.stage == search.NEIGHBOUR_STAGE for stage in stages)
     changes = search.PREDICTOR_LIST_CHANGE
     if not found.lists.keys().isdisjoint(SCREEN_LISTS):
@@ -2017,22 +2070,60 @@ def _add_list_choices(record: dict[str, object], found: _SearchRows,
             if model not in pinned and model in reasons:
                 list_choices[candidate["name"]] = (
                     f"{reasons[model]}{without_rote} {search.PREDICTOR_LIST_RULE} "
-                    f"{NEIGHBOUR_LISTS_CHANGE} A later check of runner-up choices can change "
-                    "the model's list.")
+                    f"{NEIGHBOUR_LISTS_CHANGE}")
             continue
-        stand_in = search.stand_in_of(model_row(model).family, found.rows.target_type)
-        if model not in pinned and stand_in in reasons:
+        if model not in pinned:
+            family = model_row(model).family
+            reason = reasons.get(family) or _kept_full_reason(family, stages)
+            if len(found.training) > search.STAGE_TRAINING_ROWS:
+                reason = f"{reason} {search.FAMILY_SAMPLE_NOTE}"
             list_choices[candidate["name"]] = (
-                f"This model starts from the Predictor list chosen with {stand_in} as the "
-                "stand-in model, though a later check of runner-up choices can change its "
-                f"list. {reasons[stand_in]}{without_rote} {search.PREDICTOR_LIST_RULE} "
-                f"{changes}")
+                f"{reason}{without_rote} {search.PREDICTOR_LIST_RULE} {changes}")
     if list_choices:
         record["list_choices"] = list_choices
 
 
+def _kept_full_reason(family: str, stages: list[SearchStageResult]) -> str:
+    """Why a Family kept the full list where the search compared no two of its fits."""
+    tried_another = False
+    for stage in stages:
+        if stage.stage == search.FAMILY_STAGE:
+            others = [trial for trial in stage.trials if trial.option != search.EVERY_PREDICTOR]
+            tried_another = any(model_row(trial.stand_in).family == family for trial in others)
+    why = ("no fit of its models on another list had a smaller Validation loss"
+           if tried_another else
+           "the search had no scored fit of its models on another list to compare it with")
+    return f"The {family} Family kept the full list (every Predictor): {why}."
+
+
+def _family_lists_of(stages: list[SearchStageResult]) -> dict[str, dict[str, str]]:
+    """Each Family's Predictor list ("family_list") and its best fits on the full list and on
+    another, the fit whose list was taken named first ("family_list_decided_by"), for the
+    leaderboard's columns of those names. kNN's own comparison is its Family's."""
+    found = {}
+    for stage in stages:
+        if stage.stage == search.FAMILY_STAGE:
+            choices = stage.choices
+        elif stage.stage == search.NEIGHBOUR_STAGE:
+            choices = {model_row(model).family: option
+                       for model, option in stage.choices.items()}
+        else:
+            continue
+        for family, option in choices.items():
+            best = search.best_on_full_and_another([
+                trial for trial in stage.trials if model_row(trial.stand_in).family == family])
+            decided_by = sorted((trial for trial in best if trial is not None),
+                                key=lambda trial: trial.option != option)
+            found[family] = {
+                "family_list": option,
+                "family_list_decided_by": ", against ".join(
+                    f"{trial.stand_in} on the {trial.option} list" for trial in decided_by)}
+    return found
+
+
 def _comparison_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
-    """Each stand-in's reason for its Predictor list, and kNN's own, where two were compared."""
+    """The reason for the Predictor list of each stand-in, of kNN and of each Family, by its
+    name, where two lists were compared."""
     reasons = {}
     for stage in stages:
         reasons |= {comparison.stand_in: comparison.reason for comparison in stage.comparisons}
@@ -2060,7 +2151,9 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
             run_folder=saved.run_folder, input_fingerprint=found.design(),
             checkpoint_scope=_checkpoint_scope_of(found), model_inputs=found.model_inputs,
             neighbour_lists=partial(_neighbour_lists_of, found),
-            distinct_lists=found.distinct_lists,
+            distinct_lists=found.distinct_lists, keep_stages=found.stages.extend,
+            family_fits=partial(_family_fits, found),
+            compare_family=partial(_family_gain, found),
             budget_minutes=search.budget_minutes_of(inputs.run_file["suite"]["budget"]))
     found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages,
                                                     found.distinct_lists)
@@ -2148,10 +2241,13 @@ def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) ->
     interval, whether the stand-in chose it, and, for a Predictor list, the Predictors it has
     that stand-in read, their count, whether its choices leave the rote features out of them,
     how many components kNN's reduced list reads them through, and its other names, a list the
-    same as an earlier one having no row of its own (SEARCH_STAGES)."""
+    same as an earlier one having no row of its own (SEARCH_STAGES). The Families' choices read
+    these fits and the plain ones, so they have no rows; the leaderboard names them."""
     target = found.rows.target
     trials = []
     for stage, choices_so_far in _stages_with_choices(found, stages):
+        if stage.stage == search.FAMILY_STAGE:
+            continue
         for trial in stage.trials:
             other_names, listed, count, components, left_out = [], [], None, None, False
             if stage.stage in (search.PREDICTORS_STAGE, search.NEIGHBOUR_STAGE):
@@ -2709,25 +2805,86 @@ def _list_gain(found: _SearchRows, stand_in: str, current: dict[str, str],
                ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """How much a stand-in's `alternative` choices lower its Validation loss from its
     `current` ones, with the paired interval (`search.run_search`'s `compare_lists`). It reads
-    the stage's own fits, and fits again only one a stopped search no longer holds."""
+    the stage's own fits (`_held_stage_fit`)."""
     def fits_on_both() -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
-        scored_fits = found.fits_to_compare.get(stand_in, {})
-        fits = []
-        for choices in (current, alternative):
-            key = _fit_key(found, stand_in, choices, _stand_in_settings(stand_in), training,
-                           validation)
-            if key in scored_fits:
-                fits.append(scored_fits[key][1])
-                continue
-            fit = found.plain_fits.get(key)
-            if fit is None:
-                fit, _ = _fitted_choice(found, stand_in, "search", choices,
-                                        _stand_in_settings(stand_in), training)
-            if fit is None:
-                return None
-            fits.append(fit)
-        return _loss_of(found.rows, validation, fits)
+        fits = [_held_stage_fit(found, stand_in, choices, training, validation)
+                for choices in (current, alternative)]
+        return None if None in fits else _loss_of(found.rows, validation, fits)
     return found.lines.fitted(search.list_stage_of(stand_in), fits_on_both)
+
+
+def _held_stage_fit(found: _SearchRows, stand_in: str, choices: dict[str, str],
+                    training: np.ndarray, validation: np.ndarray) -> FittedModel | None:
+    """A stand-in's stage fit at `choices`, fitted again only where a stopped search no longer
+    holds it; None where it can't be."""
+    key = _fit_key(found, stand_in, choices, _stand_in_settings(stand_in), training, validation)
+    scored_fits = found.fits_to_compare.get(stand_in, {})
+    if key in scored_fits:
+        return scored_fits[key][1]
+    if key in found.plain_fits:
+        return found.plain_fits[key]
+    fit, _ = _fitted_choice(found, stand_in, "search", choices, _stand_in_settings(stand_in),
+                            training)
+    return fit
+
+
+def _plain_trials_of(found: _SearchRows, models: Iterable[str]
+                     ) -> list[tuple[StageTrial, FittedModel]]:
+    """Each scored plain fit of `models` on a list the search still has, as a trial of that
+    list, beside the fit: a later cycle's shorter lists leave out the fits on the longer."""
+    trials = []
+    for key, fit in found.plain_fits.items():
+        loss = found.losses.get(key)
+        if (fit.row in models and isinstance(loss, tuple) and fit.predictor_set in found.lists
+                and found.listed({search.PREDICTORS_STAGE: fit.predictor_set})
+                == list(fit.predictors)):
+            trials.append((StageTrial(option=fit.predictor_set, stand_in=fit.row,
+                                      validation_score=loss[0], validation_interval=loss[1]),
+                           fit))
+    return trials
+
+
+def _family_fits(found: _SearchRows, _family: str, choices: dict[str, dict[str, str]]
+                 ) -> list[StageTrial]:
+    """The scored fits already made of a Family's models, those of `choices`, on each Predictor
+    list (`search.run_search`'s `family_fits`): their plain fits, and the predictors stage's of
+    one that is a stand-in."""
+    trials = [trial for trial, _ in _plain_trials_of(found, choices)]
+    for stage in found.stages:
+        if stage.stage == search.PREDICTORS_STAGE:
+            trials += [trial for trial in stage.trials if trial.stand_in in choices]
+    # A stand-in's plain fit can be its stage fit too.
+    return list(dict.fromkeys(trials))
+
+
+def _choices_before_lists(stages: list[SearchStageResult], stand_in: str) -> dict[str, str]:
+    """What `stand_in` had chosen when the predictors stage began."""
+    choices = {}
+    for stage in stages:
+        if stage.stage == search.PREDICTORS_STAGE:
+            break
+        if stand_in in stage.choices:
+            choices[stage.stage] = stage.choices[stand_in]
+    return choices
+
+
+def _family_gain(found: _SearchRows, _family: str, full: StageTrial, alternative: StageTrial
+                 ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+    """How much a Family's best fit on another list, `alternative`, lowers the Validation loss
+    from its best on every Predictor, `full`, with the paired interval (`search.run_search`'s
+    `compare_family`)."""
+    plain_fits = dict(_plain_trials_of(found, [full.stand_in, alternative.stand_in]))
+    fits = []
+    for trial in (full, alternative):
+        if trial in plain_fits:
+            fits.append(plain_fits[trial])
+            continue
+        choices = _choices_before_lists(found.stages, trial.stand_in)
+        choices[search.PREDICTORS_STAGE] = trial.option
+        fits.append(_held_stage_fit(found, trial.stand_in, choices,
+                                    search.stage_rows_of(found.training, SEED),
+                                    found.validation))
+    return None if None in fits else _loss_of(found.rows, found.validation, fits)
 
 
 def _halve(inputs: StepInputs, found: _SearchRows,
@@ -3217,7 +3374,8 @@ def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedM
     stages, candidates, past_budget = _searched_with_budget(inputs, found, models, pinned,
                                                             saved)
     found.lines.end_stage()
-    record = {"lists": lists, "candidates": [], "choices": {}}
+    record = {"lists": lists, "candidates": [], "choices": {},
+              "family_lists": _family_lists_of(stages)}
     fits, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates), plain,
                                            record)
     _add_list_choices(record, found, stages, pinned)
@@ -3268,7 +3426,9 @@ def _keep_last_fits(saved: dict[str, object], cycles: list[_SearchCycle]
     `_without_replaced_fits` leaves, its records put in `saved` (`setup["search"]`)."""
     kept = []
     list_choices = {}
+    family_lists = {}
     for cycle in cycles:
+        family_lists |= cycle.saved["family_lists"]
         for candidate, fit in zip(cycle.saved["candidates"], cycle.fits, strict=True):
             kept.append(fit)
             saved["candidates"].append(candidate)
@@ -3278,6 +3438,8 @@ def _keep_last_fits(saved: dict[str, object], cycles: list[_SearchCycle]
                 list_choices[fit.name] = cycle.saved["list_choices"][fit.name]
     if list_choices:
         saved["list_choices"] = list_choices
+    if family_lists:
+        saved["family_lists"] = family_lists
     return kept
 
 
@@ -3383,7 +3545,7 @@ def _shortened(found: _SearchRows, removed: set[str]) -> _SearchRows:
         interactions=interactions, options=options, pin=pin, cycle=found.cycle + 1,
         lines=_search_lines_of(found.rows.target, options), current={}, best_fits={},
         path_losses=[], entered={}, skipped=[], memory_notes=[], fits_to_compare={},
-        component_counts={})
+        component_counts={}, stages=[])
 
 
 def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_JudgedModel]],
@@ -3440,8 +3602,10 @@ def _different_lists_of(found: _SearchRows) -> dict[str, list[str]]:
 def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult]
                          ) -> Iterator[ListComparison]:
     """Each paired comparison of two Predictor lists in `stages`, with the Predictors the
-    model read from each."""
+    model read from each. A Family's isn't one: two models can have made its fits."""
     for stage, choices_so_far in _stages_with_choices(found, stages):
+        if stage.stage == search.FAMILY_STAGE:
+            continue
         for made in stage.comparisons:
             if made.gain is None or made.interval is None:
                 continue

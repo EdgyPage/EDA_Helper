@@ -108,6 +108,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   is clearly better on Validation, by the same paired interval the runner-up check uses.
   Before, it took whichever list scored lower, even by less than the noise. So the lists it
   chooses change less from one run to the next.
+- **Models in a Family share a Predictor list.** A Family switches lists when its best fit
+  on another list clearly beats its best fit on the full list on Validation rows.
 - **Four more Predictor lists are tried.** Explore's search now also tries the Predictors kept
   by four screens (one-Predictor tests, mutual information, ReliefF and stability selection).
   Each screen limits the noise it keeps by a rule its guide entry states. A list replaces

@@ -57,3 +57,14 @@ What 27 measured (round 1's fits of the rounds, 175 samples past the gate):
 - **Models are read beside their size.** The leaderboard groups models by how many
   Predictors they use, and shows, for each model, the shortest list that scores about as
   well as its best on rows it hasn't seen. Nothing is picked differently.
+
+## Comments
+
+- 2026-12-23, maintainer. First, as a commit of its own, bring `docs/guide/guided-search.md` and
+  `docs/guide/leaderboard.md` in line with 56: a Family, no longer a stand-in's group, takes its
+  Predictor list from its own fits; the runner-up check covers interactions alone; the leaderboard
+  has the "family's list" column ([56's reader](../reports/56-beginner-reader.md), stop 10).
+- 2026-12-23, maintainer. A model's lists here are those its fits were scored on, whatever its Family
+  chose. A measurement of 56's rule runs beside this ticket and may change which list a Family takes,
+  not which fits are scored: read the saved scores and don't copy the rule.
+- The byte check and the slow Report tests run in this ticket's finish.

@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import partial
 from heapq import nsmallest
+from itertools import chain
 from math import isfinite
 from pathlib import Path
 from time import perf_counter
@@ -29,7 +30,7 @@ STAGE_TRAINING_ROWS = 50_000
 STAND_IN_TREES = 100
 # The tree stand-in's maximum depth.
 STAND_IN_DEPTH = 6
-# The number of best models that check the runner-up choices.
+# The number of best models that check their runner-up interactions.
 RUNNER_UP_CHECK_MODELS = 3
 # The fallback allowance in fits for a first run without a seconds-per-operation estimate, at
 # the default budget; a larger budget reads as more fits in proportion.
@@ -53,11 +54,14 @@ STAGE_PINS = {"missing_values": "fills", "rote_features": "features",
 # Only a Target of classes has a class balance to choose.
 CLASS_BALANCE_STAGE = "class_balance"
 PREDICTORS_STAGE = "predictors"
-RUNNER_UP_STAGES = ("interactions", PREDICTORS_STAGE)
+RUNNER_UP_STAGE = "interactions"
 # k-nearest neighbours, the model that compares its Predictor lists with its own scores, and the
 # stage it does so in, after every stand-in's: its choice is one of the predictors stage.
 NEIGHBOUR_MODEL = "knn"
 NEIGHBOUR_STAGE = "knn_predictors"
+# The stage that gives each Family one Predictor list, after every other: its trials name the
+# models fitted, its choices and comparisons the Family. It makes no fit.
+FAMILY_STAGE = "family_predictors"
 # Its list of every Predictor read through the principal components of their design.
 REDUCED_LIST = "reduced"
 # The Predictor list only a pin has a model read, which no stage tries: the Markov blanket the
@@ -65,15 +69,33 @@ REDUCED_LIST = "reduced"
 PINNED_LIST = "blanket"
 # The Predictor list the plain fit reads, which the search keeps unless another is shown better.
 EVERY_PREDICTOR = "full"
-# The predictors stage's rule, as the Report, the Model cards and the Run summary say it.
+# The rule for every choice of a Predictor list, as the Report, the Model cards and the Run
+# summary say it.
 PREDICTOR_LIST_RULE = (
-    "At the predictors stage, the search keeps every Predictor unless another list is shown "
-    "better: the paired Validation interval for how much that list lowers the loss, with both "
-    "lists scored on the same rows, must lie wholly above 0.")
+    "Choosing between Predictor lists, the search keeps every Predictor unless another list is "
+    "shown better: the paired Validation interval for how much that list lowers the loss, with "
+    "both lists scored on the same rows, must lie wholly above 0.")
 # What the rule changed, as the Model cards and the Run summary say it.
 PREDICTOR_LIST_CHANGE = (
     "This rule is new in version 0.5: version 0.4 took the list with the smallest loss, even "
-    "when the difference was within the noise.")
+    "when the difference was within the noise. Also new in version 0.5, the models of a Family "
+    "share one list, chosen by the same rule: every Predictor, unless the Family's best fit on "
+    "another list is shown better than its best fit on every Predictor. Version 0.4 gave every "
+    "tree model one list and every other model another. So a model's list, its scores and "
+    "which model is chosen can differ from version 0.4's.")
+# Why a Family leans toward the full list on many rows, as its Model cards and Report say it.
+FAMILY_SAMPLE_NOTE = (
+    f"Past {STAGE_TRAINING_ROWS:,} Training rows, the search's fits on each list read a "
+    f"sample of {STAGE_TRAINING_ROWS:,} rows, and the plain fits read them all. A Family's "
+    "comparison can set a fit on that sample against one on every row, which favours the full "
+    "list.")
+
+# How much a second fit lowers the first one's Validation loss, with the paired interval; the
+# refusal, or None, where the two can't be compared.
+PairedGain = tuple[float, tuple[float, float]] | ScoreRefusal | None
+# `run_search`'s `family_fits` and `compare_family`.
+FamilyFits = Callable[[str, dict[str, dict[str, str]]], list[StageTrial]]
+FamilyComparison = Callable[[str, StageTrial, StageTrial], PairedGain]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -181,8 +203,7 @@ class _StageFits:
     fit: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
                   tuple[float, tuple[float, float]] | ScoreRefusal | None]
     compare: Callable[[str, dict[str, str], dict[str, str], dict[str, int], np.ndarray,
-                       np.ndarray],
-                      tuple[float, tuple[float, float]] | ScoreRefusal | None] | None
+                       np.ndarray], PairedGain] | None
 
     def trial_fields(self, stage: str, stand_in: str, option: str,
                      choices: dict[str, str], settings: dict[str, int]) -> dict[str, object]:
@@ -206,22 +227,12 @@ class _StageFits:
         under "comparison", its gain and interval None without a usable paired interval.
         `losses` is each scored option's Validation loss."""
         gain = None
-        why = " The full list has no Validation score."
         if EVERY_PREDICTOR in losses:
             gain = self.compare(stand_in, {**choices, PREDICTORS_STAGE: EVERY_PREDICTOR},
                                 {**choices, PREDICTORS_STAGE: alternative}, settings.copy(),
                                 self.training, self.validation)
-            why = scoring_note(gain.reason) if isinstance(gain, ScoreRefusal) else ""
-        difference = interval = None
-        if isinstance(gain, tuple) and all(map(isfinite, (gain[0], *gain[1]))):
-            difference = float(gain[0])
-            interval = (float(gain[1][0]), float(gain[1][1]))
-        comparison = StageComparison(
-            stand_in=stand_in, current=EVERY_PREDICTOR, alternative=alternative,
-            gain=difference, interval=interval,
-            reason=_comparison_reason(stand_in, alternative, difference, interval, why,
-                                      losses, self.measure))
-        return {"comparison": asdict(comparison)}
+        return {"comparison": asdict(_comparison_of(stand_in, alternative, gain, losses,
+                                                    self.measure))}
 
 
 def _choice_stage_of(stage: str) -> str:
@@ -248,31 +259,60 @@ def _loss_name_of(target_type: str) -> str:
             "log loss")
 
 
-def _comparison_reason(stand_in: str, alternative: str, gain: float | None,
+def _comparison_of(chosen_for: str, alternative: str, gain: PairedGain,
+                   losses: dict[str, float], measure: str,
+                   fitted: dict[str, str] | None = None) -> StageComparison:
+    """The comparison of every Predictor with the list `alternative` for `chosen_for`, a
+    stand-in, kNN or a Family, its gain and interval None where `gain`, what pairing the two
+    gave, has no usable interval. `losses` is each scored list's Validation loss, in
+    `measure`. For a Family, `fitted` names the model whose fit has that loss, by list."""
+    why = scoring_note(gain.reason) if isinstance(gain, ScoreRefusal) else ""
+    if EVERY_PREDICTOR not in losses:
+        why = " The full list has no Validation score."
+    difference = interval = None
+    if isinstance(gain, tuple) and all(map(isfinite, (gain[0], *gain[1]))):
+        difference = float(gain[0])
+        interval = (float(gain[1][0]), float(gain[1][1]))
+    return StageComparison(
+        stand_in=chosen_for, current=EVERY_PREDICTOR, alternative=alternative,
+        gain=difference, interval=interval,
+        reason=_comparison_reason(chosen_for, alternative, difference, interval, why, losses,
+                                  measure, fitted))
+
+
+def _comparison_reason(chosen_for: str, alternative: str, gain: float | None,
                        interval: tuple[float, float] | None, why: str,
-                       losses: dict[str, float], measure: str) -> str:
-    """Which Predictor list the stage took for `stand_in` and why; `why` says what stopped
-    the comparison, where something did. `losses` is each list's Validation loss, in
-    `measure`."""
-    # kNN's own comparison comes after the predictors stage, so its reason names the search.
-    chooser = "search" if stand_in == NEIGHBOUR_MODEL else "predictors stage"
+                       losses: dict[str, float], measure: str,
+                       fitted: dict[str, str] | None) -> str:
+    """Which Predictor list was taken for `chosen_for` and why; `why` says what stopped the
+    comparison, where something did. The rest are `_comparison_of`'s."""
+    # kNN's comparison and a Family's come after the predictors stage, so they name the search.
+    decider = "predictors stage"
+    if fitted is not None or chosen_for == NEIGHBOUR_MODEL:
+        decider = "search"
+    whose, made_by = chosen_for, {}
+    if fitted is not None:
+        whose = f"the {chosen_for} Family"
+        made_by = {option: f" ({model}'s fit)" for option, model in fitted.items()}
     components = (" (the principal components of every Predictor)"
                   if alternative == REDUCED_LIST else "")
     if interval is None:
-        return (f"{stand_in} has no paired Validation interval to compare the full list "
+        opening = whose if fitted is None else f"The {chosen_for} Family"
+        return (f"{opening} has no paired Validation interval to compare the full list "
                 f"(every Predictor) with the {alternative} list{components}, which has the "
-                f"smallest loss.{why} The {chooser} took the {alternative} list on its "
-                "loss alone.")
+                f"smallest loss{made_by.get(alternative, '')}.{why} The {decider} took the "
+                f"{alternative} list on its loss alone.")
     measured = (f"it lowers the Validation loss (the {measure}) by {number_text(gain)}, from "
-                f"{number_text(losses[EVERY_PREDICTOR])} to {number_text(losses[alternative])}"
-                ", and the paired Validation interval for that difference is from "
+                f"{number_text(losses[EVERY_PREDICTOR])}{made_by.get(EVERY_PREDICTOR, '')} to "
+                f"{number_text(losses[alternative])}{made_by.get(alternative, '')}, and the "
+                "paired Validation interval for that difference is from "
                 f"{_interval_end_text(interval[0])} to {_interval_end_text(interval[1])}")
     if interval[0] > 0:
-        return (f"For {stand_in}, the {alternative} list{components} was shown better than the "
-                f"full list (every Predictor): {measured}, wholly above 0. So the {chooser} "
+        return (f"For {whose}, the {alternative} list{components} was shown better than the "
+                f"full list (every Predictor): {measured}, wholly above 0. So the {decider} "
                 "took it.")
-    return (f"For {stand_in}, the {alternative} list{components} has the smallest loss but was "
-            f"not shown better: {measured}, not wholly above 0. So the {chooser} kept the "
+    return (f"For {whose}, the {alternative} list{components} has the smallest loss but was "
+            f"not shown better: {measured}, not wholly above 0. So the {decider} kept the "
             "full list (every Predictor).")
 
 
@@ -300,7 +340,7 @@ def run_search(
     halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]],
     compare_lists: Callable[
         [str, dict[str, str], dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-        tuple[float, tuple[float, float]] | ScoreRefusal | None] | None = None,
+        PairedGain] | None = None,
     check_runner_up: Callable[
         [SearchCandidate, dict[str, str]],
         tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None] | None = None,
@@ -312,6 +352,9 @@ def run_search(
     model_inputs: Callable[[str, dict[str, str]], object] | None = None,
     neighbour_lists: Callable[[dict[str, str]], list[str]] | None = None,
     distinct_lists: Callable[[dict[str, str]], list[str]] | None = None,
+    keep_stages: Callable[[list[SearchStageResult]], None] | None = None,
+    family_fits: FamilyFits | None = None,
+    compare_family: FamilyComparison | None = None,
     budget_minutes: float = DEFAULT_BUDGET_MINUTES,
 ) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
     """Choose options for each stand-in, hand those choices to halving, and recheck runners-up.
@@ -326,14 +369,25 @@ def run_search(
     warning. `SearchStageResult.comparisons` keeps each comparison with its reason. Each stage
     fit gets the same Training sample and all Validation rows. A fit can return a ScoreRefusal
     or None when it cannot be scored. When none of a stand-in's options has a score and
-    interval, that stage adds no choice for it. Ties keep the earlier option. Halving gets
-    one set of frozen choices per unpinned model. A runner-up fit returns the candidate
-    and an interval for the loss reduction on the same Validation rows.
+    interval, that stage adds no choice for it. Ties keep the earlier option. Halving gets one
+    set of frozen choices per unpinned model. Then up to three models check the runner-up for
+    interactions, never one for Predictors. A runner-up fit returns the candidate and an
+    interval for the loss reduction on the same Validation rows.
 
     Given `neighbour_lists`, an unpinned kNN then chooses its own Predictor list, by its own
     scores and the predictors stage's rule. `neighbour_lists` gives the lists it compares at
     its frozen choices, "full" first. That comparison is the last of the stages returned,
-    NEIGHBOUR_STAGE, and kNN's runner-up list is the runner-up there.
+    NEIGHBOUR_STAGE unless a Family's choice follows it.
+
+    Given `family_fits` and `compare_family`, the unpinned models of each Family then share one
+    Predictor list, in place of the stand-ins' (FAMILY_STAGE, the last of the stages returned).
+    `family_fits` gives the scored fits already made of a Family's models, given each model's
+    choices so far, with the model as each trial's `stand_in`. `compare_family` gives the loss
+    of the Family's best fit on every Predictor less that of its best on another list, as
+    `compare_lists` does, and the predictors stage's rule decides. It is asked only where the
+    other list has the smaller loss. A Family with no fit on another list keeps every Predictor.
+    kNN's own comparison is its Family's where it made one. `keep_stages` is given the
+    stand-ins' stages first, made or read back, for `family_fits` to read.
 
     Given `distinct_lists`, a stand-in tries at the predictors stage only the options it names
     at that stand-in's choices so far, "full" among them: a list that comes to the same
@@ -375,17 +429,15 @@ def run_search(
                                 compare=compare_lists)
         stages, choices, earlier = _choose_stages(
             explanatory, options, stage_fits, saved, fingerprint, stage_inputs, spent,
-            distinct_lists,
-        )
-        model_stand_ins = {
-            model: stand_in_of(family, target_type)
-            for model, family in unpinned.items()
-        }
+            distinct_lists)
+        if keep_stages is not None:
+            keep_stages(stages)
+        model_stand_ins = {model: stand_in_of(family, target_type)
+                           for model, family in unpinned.items()}
         frozen = {model: choices[stand_in].copy()
                   for model, stand_in in model_stand_ins.items()}
-        if neighbour_lists is not None and NEIGHBOUR_MODEL in frozen:
-            stages += _neighbour_stages(frozen, neighbour_lists, stage_fits, saved, earlier,
-                                        spent)
+        stages += _own_list_stages(frozen, unpinned, stages, neighbour_lists, family_fits,
+                                   compare_family, stage_fits, saved, earlier, spent)
         started = perf_counter()
         candidates = halve(frozen)
         spent.seconds += perf_counter() - started
@@ -423,6 +475,24 @@ def stage_rows_of(training: np.ndarray, seed: int) -> np.ndarray:
     return training[stated_sample(len(training), STAGE_TRAINING_ROWS, seed).rows]
 
 
+def _own_list_stages(
+    frozen: dict[str, dict[str, str]], families: dict[str, str],
+    stages: list[SearchStageResult],
+    neighbour_lists: Callable[[dict[str, str]], list[str]] | None,
+    family_fits: FamilyFits | None, compare_family: FamilyComparison | None,
+    stage_fits: _StageFits, saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
+) -> list[SearchStageResult]:
+    """The stages after the stand-ins' `stages`, whose choices the models' `frozen` ones then
+    hold: kNN's own comparison of lists, then each Family's, each only where it is asked for."""
+    own = []
+    if neighbour_lists is not None and NEIGHBOUR_MODEL in frozen:
+        own += _neighbour_stages(frozen, neighbour_lists, stage_fits, saved, earlier, spent)
+    if family_fits is not None:
+        own += _family_stages(frozen, families, [*stages, *own], family_fits, compare_family,
+                              stage_fits.measure, saved, earlier, spent)
+    return own
+
+
 def _neighbour_stages(
     frozen: dict[str, dict[str, str]], neighbour_lists: Callable[[dict[str, str]], list[str]],
     stage_fits: _StageFits, saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
@@ -440,6 +510,86 @@ def _neighbour_stages(
     if NEIGHBOUR_MODEL in stage.choices:
         choices[PREDICTORS_STAGE] = stage.choices[NEIGHBOUR_MODEL]
     return [stage]
+
+
+def _family_stages(
+    frozen: dict[str, dict[str, str]], families: dict[str, str],
+    stages: list[SearchStageResult],
+    family_fits: FamilyFits, compare_family: FamilyComparison,
+    measure: str, saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
+) -> list[SearchStageResult]:
+    """Each Family's one choice of a Predictor list, as the one stage FAMILY_STAGE, which the
+    `frozen` choices of its models then hold; none where the `stages` had no lists to choose
+    between, or only kNN, which compared its own. `families` is each model's Family."""
+    options_by_stage = {stage.stage: stage.options for stage in stages}
+    options = options_by_stage.get(PREDICTORS_STAGE, [])
+    if EVERY_PREDICTOR not in options:
+        return []
+    if NEIGHBOUR_STAGE in options_by_stage:
+        families = {model: family for model, family in families.items()
+                    if model != NEIGHBOUR_MODEL}
+    if not families:
+        return []
+    choices_by_family: dict[str, dict[str, dict[str, str]]] = {}
+    for model, family in families.items():
+        choices_by_family.setdefault(family, {})[model] = frozen[model].copy()
+    trials = {family: family_fits(family, choices)
+              for family, choices in choices_by_family.items()}
+    name = ("stage", FAMILY_STAGE)
+    fingerprint = _fingerprint_after(
+        earlier, FAMILY_STAGE, options=options,
+        trials={family: list(map(asdict, made)) for family, made in trials.items()})
+    result = _finished_stage(saved, name, fingerprint, spent)
+    if result is None:
+        started = perf_counter()
+        result, skipped = _family_stage_result(options, trials, compare_family, measure)
+        seconds = perf_counter() - started
+        spent.seconds += seconds
+        _save_stage(saved, name, fingerprint, result, seconds, skipped)
+    for model, family in families.items():
+        frozen[model][PREDICTORS_STAGE] = result.choices[family]
+    return [result]
+
+
+def _family_stage_result(
+    options: list[str], trials: dict[str, list[StageTrial]],
+    compare_family: FamilyComparison, measure: str,
+) -> tuple[SearchStageResult, list[str]]:
+    """The result of FAMILY_STAGE from each Family's `trials`, and a message, warned too, for
+    each Family whose two best fits have no paired interval."""
+    choices = {}
+    comparisons = []
+    skipped = []
+    for family, made in trials.items():
+        choices[family] = EVERY_PREDICTOR
+        full, other = best_on_full_and_another(made)
+        if other is None or (full is not None
+                             and full.validation_score <= other.validation_score):
+            continue
+        best = [trial for trial in (full, other) if trial is not None]
+        comparison = _comparison_of(
+            family, other.option, None if full is None else compare_family(family, full, other),
+            {trial.option: trial.validation_score for trial in best}, measure,
+            fitted={trial.option: trial.stand_in for trial in best})
+        comparisons.append(comparison)
+        if comparison.interval is None:
+            skipped.append(comparison.reason)
+            warn(comparison.reason, SkippedFitWarning, stacklevel=2)
+        if comparison.interval is None or comparison.interval[0] > 0:
+            choices[family] = other.option
+    return SearchStageResult(stage=FAMILY_STAGE, options=options,
+                             trials=list(chain.from_iterable(trials.values())),
+                             choices=choices, comparisons=comparisons), skipped
+
+
+def best_on_full_and_another(trials: list[StageTrial]
+                             ) -> tuple[StageTrial | None, StageTrial | None]:
+    """The trial with the smallest loss on every Predictor and the one on any other list, None
+    where `trials` has none: the two that decide a Family's list."""
+    def best(made: list[StageTrial]) -> StageTrial | None:
+        return min(made, key=lambda trial: trial.validation_score, default=None)
+    return (best([trial for trial in trials if trial.option == EVERY_PREDICTOR]),
+            best([trial for trial in trials if trial.option != EVERY_PREDICTOR]))
 
 
 def _choose_stages(
@@ -502,6 +652,9 @@ def stage_fit_losses(
     choices = {stand_in: {} for stand_in in (*stand_ins, NEIGHBOUR_MODEL)}
     losses = []
     for stage in stages:
+        if stage.stage == FAMILY_STAGE:
+            # It reads fits already made.
+            continue
         scores = {(trial.stand_in, trial.option): trial.validation_score
                   for trial in stage.trials}
         fitted_models = list(stand_ins)
@@ -528,12 +681,9 @@ def _stage_result(
     """The stage's result, read from its Checkpoint or made, each stand-in trying its
     `own_options` among `options`."""
     name = ("stage", stage)
-    finished = saved.read(name, fingerprint)
+    finished = _finished_stage(saved, name, fingerprint, spent)
     if finished is not None:
-        spent.seconds += finished["seconds"]
-        for message in finished.get("skipped", []):
-            warn(message, SkippedFitWarning, stacklevel=2)
-        return _stage_from(finished["stage_result"])
+        return finished
 
     stage_spent = _FitSeconds()
     paired = stage_fits.is_paired_stage(stage, options)
@@ -552,13 +702,33 @@ def _stage_result(
             chosen[comparison.stand_in] = EVERY_PREDICTOR
     stage_result = SearchStageResult(stage=stage, options=options, trials=trials,
                                      choices=chosen, comparisons=comparisons)
-    if saved.run_folder is not None:
-        payload = {"stage_result": asdict(stage_result), "seconds": stage_spent.seconds}
-        if skipped:
-            payload["skipped"] = skipped
-        saved.write(name, fingerprint, payload)
+    _save_stage(saved, name, fingerprint, stage_result, stage_spent.seconds, skipped)
     spent.seconds += stage_spent.seconds
     return stage_result
+
+
+def _finished_stage(saved: ModelsCheckpoints, name: tuple[str, ...], fingerprint: str,
+                    spent: _FitSeconds) -> SearchStageResult | None:
+    """A stage's result from its Checkpoint, its seconds counted in `spent` and its messages
+    warned again; None where it has none."""
+    finished = saved.read(name, fingerprint)
+    if finished is None:
+        return None
+    spent.seconds += finished["seconds"]
+    for message in finished.get("skipped", []):
+        warn(message, SkippedFitWarning, stacklevel=2)
+    return _stage_from(finished["stage_result"])
+
+
+def _save_stage(saved: ModelsCheckpoints, name: tuple[str, ...], fingerprint: str,
+                result: SearchStageResult, seconds: float, skipped: list[str]) -> None:
+    """Save a stage's `result` for `_finished_stage`, with the messages it `skipped` fits by."""
+    if saved.run_folder is None:
+        return
+    payload = {"stage_result": asdict(result), "seconds": seconds}
+    if skipped:
+        payload["skipped"] = skipped
+    saved.write(name, fingerprint, payload)
 
 
 def _stage_trials(
@@ -685,30 +855,25 @@ def _with_runner_up_checks(
     saved: ModelsCheckpoints, fingerprint: str, spent: _FitSeconds,
     model_inputs: Callable[[str, dict[str, str]], object] | None,
 ) -> list[SearchCandidate]:
+    """`candidates` with the runner-up choice of interactions checked for each of the best
+    models. Their Predictor lists aren't: a Family shares its list."""
+    checked = [stage for stage in stages if stage.stage == RUNNER_UP_STAGE]
+    if not checked:
+        return candidates
+    (interactions,) = checked
     results = candidates.copy()
-    checks = [stage for stage in stages if stage.stage in RUNNER_UP_STAGES]
-    own_lists = [stage for stage in stages if stage.stage == NEIGHBOUR_STAGE]
     for position in _best_model_positions(candidates):
         candidate = candidates[position]
         stand_in = model_stand_ins[candidate.model]
+        runner_up = _best_trial(interactions.trials, stand_in,
+                                exclude_option=interactions.choices.get(stand_in))
+        if runner_up is None:
+            continue
         current = _model_fingerprint(fingerprint, candidate.model, candidate.stage_choices,
                                      model_inputs)
-        compared = [(stage, stand_in) for stage in checks]
-        if candidate.model == NEIGHBOUR_MODEL and own_lists:
-            # Its list is its own choice, so the runner-up is too, not its stand-in's.
-            compared = [(stage, stand_in) for stage in checks
-                        if stage.stage != PREDICTORS_STAGE]
-            compared += [(stage, NEIGHBOUR_MODEL) for stage in own_lists]
-        for stage, chooser in compared:
-            runner_up = _best_trial(stage.trials, chooser,
-                                    exclude_option=stage.choices.get(chooser))
-            if runner_up is None:
-                continue
-            chosen_stage = _choice_stage_of(stage.stage)
-            alternative = {**candidate.stage_choices, chosen_stage: runner_up.option}
-            candidate = _runner_up_result(candidate, chosen_stage, alternative, fit, saved,
-                                          current, spent)
-        results[position] = candidate
+        alternative = {**candidate.stage_choices, RUNNER_UP_STAGE: runner_up.option}
+        results[position] = _runner_up_result(candidate, RUNNER_UP_STAGE, alternative, fit,
+                                              saved, current, spent)
     return results
 
 

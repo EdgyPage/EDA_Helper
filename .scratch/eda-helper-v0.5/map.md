@@ -115,6 +115,7 @@ profile and 05's profiling run explore with every model named.
   [53 the rounds and the record](issues/53-the-rounds-and-the-record.md), [54 kNN refused by the shuffle test](issues/54-knn-refused-by-the-shuffle-test.md),
   [55 models read by their Predictor count](issues/55-models-read-by-their-predictor-count.md),
   [56 each Family keeps one list](issues/56-each-model-keeps-its-own-list.md).
+  From 56: [81 measuring the Family's rule](issues/81-measuring-the-family-list-rule.md) (research only).
   Split from 52, 51 and 30 to build beside the search tickets:
   [69 the screens module](issues/69-the-screens-module.md),
   [70 the Target gate module](issues/70-the-target-gate-module.md),

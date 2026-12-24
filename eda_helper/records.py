@@ -478,7 +478,8 @@ class SearchCandidate:
 
 @dataclass(frozen=True, kw_only=True)
 class StageTrial:
-    """The Validation score and interval for one option fitted with one stand-in model."""
+    """The Validation score and interval for one option fitted with one model, `stand_in`: a
+    stand-in, or any model whose fit helps choose its Family's Predictor list."""
 
     option: str
     stand_in: str
@@ -488,11 +489,12 @@ class StageTrial:
 
 @dataclass(frozen=True, kw_only=True)
 class StageComparison:
-    """One stand-in model's `current` option against the `alternative` with the smallest loss.
+    """One stand-in model's, or Family's, `current` option against the `alternative` with the
+    smallest loss.
 
     `gain` is how much the alternative lowers the Validation loss, and `interval` its paired
     interval on the same rows. Both are None where the two couldn't be compared. `reason` says
-    which option the stage took and why.
+    which option the stage took and why. `stand_in` names the stand-in or the Family.
     """
 
     stand_in: str

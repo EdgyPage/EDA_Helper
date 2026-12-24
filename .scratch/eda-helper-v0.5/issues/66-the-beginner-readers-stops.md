@@ -200,3 +200,9 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   Confirmation (7). A ruled-out fit's card keeps its two reasons together before the importance (10).
   The Model card list says that only some cards have an importance table (12). The baseline card's
   JSON gives the Report's reason, that it has no Predictor to shuffle (14). Stops 2 and 9 are done.
+
+- 2026-12-23, maintainer, from 56's reader ([its report](../reports/56-beginner-reader.md)), in the words
+  56's rule keeps after it is measured. A Family's reason names both fits when they are two different
+  models, and says the second "scored lower on these rows" (stop 4). A card says when a comparison
+  was made with rote features on and its model has them off (5). `CHANGES.md` explains Family, gives
+  the test and says that picks can move; the line above it drops the runner-up check (14).
