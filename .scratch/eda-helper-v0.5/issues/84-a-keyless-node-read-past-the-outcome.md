@@ -46,3 +46,11 @@ branch `plan/v0.6`.
 
 - **Effects no longer reads shared data from after the outcome.** For data with no Unit id, such as staffing by
   day, a Unit now takes the last row before its outcome. Before, it could take one from later that day.
+
+## Comments
+
+- 2026-12-24, maintainer, from 83. As a commit of its own, `steps_effects._with_reached_note` and the
+  dropped-out sentence in `effects_models.py` still say that a Unit "hadn't reached the end" where 83
+  finds its key written two ways. Both files are in Files for this: say that those Units weren't
+  matched, as 83's sentence does, from one place.
+- Built beside 82, which owns the Target gate and the search.

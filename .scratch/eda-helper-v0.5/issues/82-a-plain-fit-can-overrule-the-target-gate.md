@@ -69,3 +69,7 @@ is another chance to pass on noise.
 - 2026-12-23, maintainer. The user said to build 82 to 86 in 0.5. 72 made the gate test twice with a Unit
   key, on a bounded sample: this rule comes after both tests fail. The plain fits it compares read
   every Training row their own caps allow, not the gate's sample; say so in the evidence.
+
+- 2026-12-24, maintainer. 80 has landed: `_with_search` is in `steps_explore_search.py`,
+  `_target_gate_of` in `steps_explore_search_gate.py`, `_judged_models_of` in
+  `steps_explore_search_rounds.py`. Built beside 84, which owns `units.py` and effects.

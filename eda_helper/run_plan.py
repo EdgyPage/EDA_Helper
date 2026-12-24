@@ -112,7 +112,7 @@ from .clean_dataset import (
     read_split_units,
 )
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
-from .graph import read_causal_graph
+from .graph import adjustment_set, columns_ruled_out, read_causal_graph
 from .graphical_models import BLANKET_RESAMPLE_SEED, MarkovBlanket, markov_blanket_of
 from .group_features import ROLLING_WINDOW_DAYS
 from .intervals import confidence_of, detectable_difference_of, level_text, normal_reach_of
@@ -262,6 +262,18 @@ class _Section:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _SegmentExposure:
+    """One exposure an effects run can estimate under the Causal graph `graph` (its version),
+    and whether that graph rules out estimating it within the levels of `column`, a Grouping
+    or Period column."""
+
+    graph: str
+    exposure: str
+    column: str
+    is_ruled_out: bool
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Dataset:
     """One Clean dataset with mapped columns and any Derived sets named in the Run file.
 
@@ -330,6 +342,9 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     estimate, comparison = _estimate_artifact(sizes, inputs.study_folder, workflow,
                                               inputs.run_file.get("suite", {}),
                                               content=inputs.run_file)
+    segment_exposures = []
+    if workflow == "effects":
+        segment_exposures = _segment_exposures_of(inputs.run_file, inputs.study_folder, roles)
     leakage_refusals = []
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
@@ -344,7 +359,7 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
             target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate, comparison,
-                           leakage_refusals, memory_warnings,
+                           leakage_refusals, memory_warnings, segment_exposures,
                            level=confidence_of(inputs.run_file))
     if workflow == "explore":
         _add_feature_plan(result, inputs, roles, datasets)
@@ -856,17 +871,21 @@ def add_result(result: StepResult, other: StepResult) -> None:
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                   estimate: ArtifactData, comparison: str, leakage_refusals: list[str],
-                  memory_warnings: list[str], *, level: float) -> StepResult:
+                  memory_warnings: list[str], segment_exposures: list[_SegmentExposure], *,
+                  level: float) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, with each Target's detectable differences at confidence `level`, each
     Grouping column's groups, the time estimate `estimate` and its `comparison` with earlier
     measured runs, and every check, the leakage audit's refusals `leakage_refusals` and the
-    fits' `memory_warnings` among them."""
+    fits' `memory_warnings` among them; and which Segments an effects run won't estimate, from
+    `segment_exposures`."""
+    never_estimated_within = _columns_never_estimated_within(segment_exposures)
     rows = []
     for dataset in datasets:
         for section in _sections_of(roles, workflow, dataset):
             if _holds_section(dataset, section):
-                rows.append(_counted_section_row(section, dataset, roles, workflow) | (
+                rows.append(_counted_section_row(section, dataset, roles, workflow,
+                                                 never_estimated_within) | (
                     _detectable_of(section, dataset, roles, level)))
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage_refusals
@@ -885,7 +904,8 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                 f"from {names} "
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
                 f"makes and its counts.{_added_target_sentence(workflow)} "
-                f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)} "
+                f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)}"
+                f"{_not_estimated_within_sentences(segment_exposures)} "
                 f"{comparison}"
                 f"{_estimate_sentence(estimate.data)}"
                 f"{_checks_sentence(refusals, warnings, 'Every check')}")
@@ -1597,18 +1617,20 @@ def counted_caption(workflow: str) -> str:
 
 def _effects_caption() -> str:
     """An effects run's counted plan caption: it tests no grid and sets no floors, and
-    estimates within every group."""
+    estimates within every group of a column the Causal graphs allow."""
     return ("Each section the Report will have, in each Clean dataset holding its columns: "
             "the rows and Units it reads where its Target is present, and its groups. "
             "model_fits counts the times each Node's model is fitted, under each Causal graph: "
             "once on every row for a Target's own section, with no Grouping column, and once "
             "for each group, since an effects run estimates within every group, however "
-            "small. test_grid_cells and groups_meeting_floors are empty: an effects run tests "
-            "no grid of Predictor and Target pairs, and sets no floors. Its section for "
-            f'"{REACHED_THE_END}" isn\'t listed, as only the run knows whether it is '
-            "estimated. A count is empty where the run finds the groups itself (a date Period "
-            "column, whose Periods the run finds) or, for Units, where there is no Unit key. "
-            "A section whose column the checks refuse doesn't run until the Run file changes.")
+            "small, of a column the graphs allow for any exposure. It is 0 for a column they "
+            "allow for none. test_grid_cells and groups_meeting_floors are empty: an effects "
+            "run tests no grid of Predictor and Target pairs, and sets no floors. Its "
+            f'section for "{REACHED_THE_END}" isn\'t listed, as only the run knows whether it '
+            "is estimated. A count is empty where the run finds the groups itself (a date "
+            "Period column, whose Periods the run finds) or, for Units, where there is no Unit "
+            "key. A section whose column the checks refuse doesn't run until the Run file "
+            "changes.")
 
 
 def _added_target_sentence(workflow: str) -> str:
@@ -1634,9 +1656,10 @@ def _holds_section(dataset: _Dataset, section: _Section) -> bool:
 
 
 def _counted_section_row(section: _Section, dataset: _Dataset, roles: _Roles,
-                         workflow: str) -> dict[str, object]:
+                         workflow: str, never_estimated_within: set[str]) -> dict[str, object]:
     """One section's row in one dataset: what it makes and its counts, among the rows where
-    its Target is present."""
+    its Target is present. An effects run fits no model by a column of
+    `never_estimated_within`."""
     row = _section_row(section, workflow, dataset.name)
     present = dataset.columns[section.target].notna().to_numpy()
     row["rows"] = int(present.sum())
@@ -1655,6 +1678,8 @@ def _counted_section_row(section: _Section, dataset: _Dataset, roles: _Roles,
         row["test_grid_cells"] = None
         row["groups_meeting_floors"] = None
         row["model_fits"] = _effects_model_fits(is_target_section, row["groups"])
+        if never_estimated_within & {section.grouping_column, section.period_column}:
+            row["model_fits"] = 0
     elif workflow == "periods" and is_target_section:
         row["model_fits"] = int(_fits_models_for_leads(dataset, roles, section.target))
     elif workflow == "explore" and section.period_column is not None:
@@ -2125,6 +2150,61 @@ def _floors_warning(column: str, dataset: _Dataset, groups: _Groups,
         uses = "it uses the overall model rather than models of its own"
     return (f"{column} has {count_of(int(numbers.size), 'group')} in {dataset.name} below "
             f"the floors of {floors}, so {uses}: {'; '.join(named)}.")
+
+
+# The Segments an effects run won't estimate
+
+
+def _segment_exposures_of(run_file: dict[str, object], study_folder: Path,
+                          roles: _Roles) -> list[_SegmentExposure]:
+    """Each exposure the run can estimate under each Causal graph the Run file names, with each
+    Grouping and Period column, and whether the graph rules out the estimate within it."""
+    found = []
+    for version in run_file["inputs"]["causal_graphs"]:
+        graph = read_causal_graph(study_folder, version)
+        exposures = []
+        for node in graph.nodes:
+            exposures += [(node.name, exposure) for exposure in node.exposures]
+        for node_name, exposure in exposures:
+            try:
+                adjustment = adjustment_set(graph, node_name, exposure)
+            except Refused:
+                # The run's adjustment-sets step says why this one has no estimate at all.
+                continue
+            if adjustment.why_not_estimable is not None:
+                continue
+            columns = [*roles.grouping_columns, *roles.period_columns]
+            ruled_out = columns_ruled_out(graph, adjustment, columns)
+            for column in columns:
+                found.append(_SegmentExposure(graph=version, exposure=exposure, column=column,
+                                              is_ruled_out=column in ruled_out))
+    return found
+
+
+def _columns_never_estimated_within(segment_exposures: list[_SegmentExposure]) -> set[str]:
+    """The columns ruled out for every exposure under every graph."""
+    columns = {pair.column for pair in segment_exposures}
+    return columns - {pair.column for pair in segment_exposures if not pair.is_ruled_out}
+
+
+def _not_estimated_within_sentences(segment_exposures: list[_SegmentExposure]) -> str:
+    """Which exposures won't be estimated within which columns, a sentence for each
+    graph, then why, after a space; "" where every one will be."""
+    exposures: dict[str, dict[str, list[str]]] = {}
+    for pair in segment_exposures:
+        if pair.is_ruled_out:
+            by_column = exposures.setdefault(pair.graph, {})
+            by_column.setdefault(pair.column, []).append(pair.exposure)
+    if not exposures:
+        return ""
+    sentences = []
+    for graph, by_column in exposures.items():
+        parts = [f"{joined_as_list(list(dict.fromkeys(names)))} within the groups of {column}"
+                 for column, names in by_column.items()]
+        sentences.append(f"Under {graph}, the run won't estimate {', or '.join(parts)}.")
+    return (f" {' '.join(sentences)} As drawn, an estimate within those groups could show "
+            "a difference the exposure doesn't make, often because the exposure may change the "
+            "column. For a graph you drew, the Report gives each reason.")
 
 
 # The leakage audit

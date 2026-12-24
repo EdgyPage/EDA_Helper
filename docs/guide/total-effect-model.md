@@ -33,6 +33,15 @@ the Run file names.
   Confirmation part, each estimate moves the exposure between the same two values as its
   estimate on the Training and Validation parts did, so the two measure the same step, and
   the Report says whether it is consistent with the earlier estimate there (below).
+- A Segment is estimated only where the graph allows it. If the exposure comes before the
+  Segment's column in the graph, it may change that column, and comparing only Units alike in it
+  could show a difference the exposure doesn't make. A column at the Target's own Node is ruled
+  out too, since it may move with the Target. The Report then gives the reason in place of the
+  estimate (see the entry on adjustment sets).
+- This is decided for each exposure and each graph, so the same column can be allowed for one
+  exposure and not for another, and under one graph and not another.
+- If the Segment's column is at the exposure's own Node, the graph doesn't say which came first,
+  so the estimate is made, with a sentence saying so.
 - A Node with a Unit key can also name what each Unit's events there give: a count, whether any
   happened, or a duration. Tick them in the Dashboard's Causal graph panel, or write them among
   the Node's columns.
@@ -59,7 +68,8 @@ the Run file names.
   one.
 - Each graph's estimate sits beside the others', so you see how much the answer depends on the
   drawing. Each Target's estimates, under every graph and in every Segment, are one family,
-  their p-values adjusted together by Benjamini-Hochberg.
+  their p-values adjusted together by Benjamini-Hochberg. An estimate that isn't made isn't
+  counted.
 
 ## What it assumes, and how the Toolbox checks
 

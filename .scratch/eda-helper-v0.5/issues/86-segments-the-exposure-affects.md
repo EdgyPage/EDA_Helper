@@ -1,7 +1,7 @@
 # 86: No effect is estimated within a Segment the exposure itself changes
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -69,3 +69,62 @@ and only tests call it today. It is in `04-effects-that-depend-on-another-node.m
   refused Segment leaves none, the Report says so once and shows no empty table.
 - 74's made columns (count, happened, duration) can't be Segments' columns unless a Node names them as
   one: hold that with a test.
+- Tests phase. `tests/toolbox/test_steps_effects_segments.py` (new; its seconds measured into
+  `tests/file_seconds.json`) pins every "Done when" case through the steps (`run_plan_proposal`, `node_effects`,
+  `confirmation`), and `test_report_effects.py`'s two `refused_segment` tests pin the Report. They ask for:
+  the reason in the row's `note`, saying "comes before" only where the graph leads from the exposure to the
+  column; "came first" in the sentence on the exposure's own Node; the Target's Node refused even where the
+  graph draws no path to it (the backdoor check alone allows that one); a reason said once per exposure,
+  column and graph, not per level; and 0 `model_fits` for a column every exposure is refused. Five pass
+  already, as guards: a column before the exposure, the confirmation step (it estimates no Segment today),
+  the made columns (two) and the Report's own checks.
+- Implement phase. `graph.why_no_estimate_within` holds the rule and `order_not_drawn_note` the sentence;
+  `node_effects_of` (told each Segment's column by `segment_columns`) and the Run plan both ask them. Choices:
+  one row per refused column, its `segment` the column's name; a column marked `recorded_before_exposure`
+  gets no sentence; a column no Node of a graph holds is estimated as before; the Run plan's lines are
+  evidence, not warnings, so its Decision needs no reason. Where the search found every graph, the Report now
+  says so instead of that no column was named. The confirmation step still estimates no Segment. Not covered: the
+  minimal-set cross-check within an allowed Segment isn't checked against the graph on its own.
+- Implement phase, outside Files: `eda_helper/dashboard.html` and `eda_helper/guide.html` regenerated.
+- Review fixes phase. Fixed: `run_plan.py`'s names and sentence no longer call this a split (the Split is
+  the three parts); `graph.columns_ruled_out` is the one reader of which columns are refused, for the
+  estimates and the Run plan; the dict of each Segment's column is `column_of_segment`; the refused rows are
+  added in a plain loop; both guide entries say a column at the Target's own Node is refused.
+- Review: `CHANGES.md`'s line differs from the one above on purpose, for the same word: "Effects no longer
+  estimates an effect within groups the cause can change."
+- Review, declined: `segments` and `column_of_segment` stay two arguments. A caller may name a Segment that
+  is no column's level (as `node_effects_of`'s own example does), and it then has no column to ask about.
+- Review, kept as deliberate departures: a column at the Target's own Node is refused even where the held
+  Nodes pass with it, since it may move with the Target; and a column marked `recorded_before_exposure`
+  gets no sentence, since that mark already says which came first.
+- Review, for the finish phase: the byte check's result and the beginner reader's report are still to be
+  linked here. The confirmation step estimates no Segment, so it meets the rule without asking the graph.
+- Review fixes phase, outside Files: `eda_helper/dashboard.html` and `eda_helper/guide.html` regenerated.
+- Wording phase: the beginner reader's report is [reports/86-beginner-reader.md](../reports/86-beginner-reader.md)
+  (its one absolute path written with `<user folder>`). Fixed its small stops: the shared-cause reason starts with
+  a capital (part of 2); the Run plan has one sentence per graph (part of 3); the `model_fits` caption no longer
+  takes itself back (part of 5); a Segment's missing estimate is labelled "(within reworked)" (6); the guide says
+  "leads to the column along the arrows" and "opens a route" (8), and its example says humidity raises scrap (9);
+  the total-effect entry's bullet is three, after the model's (10); `effects_models`' docstring sentence is back
+  under "The contrast" (12). Left for the user, as they change what a sentence claims or what the Run plan counts:
+  1, the rest of 2, 3 and 5, 4, 7, 11 and the over-claiming sentences.
+- Wording phase, outside Files: `eda_helper/dashboard.html` and `eda_helper/guide.html` regenerated.
+- Test fixes phase: the Run plan's `model_fits` caption again says "estimates within every group", now "of a
+  column the graphs allow for any exposure", and its lines fit the standard's length. No test changed. Outside
+  Files: `eda_helper/dashboard.html` regenerated.
+- Test fixes phase, timing: four scaling tests failed once (Interactions' candidates, the scores at 250,000 rows
+  for both Targets, the diagram's layout). No code changed: the ticket's diff touches none of the modules they
+  time. Rerun with `--full -n 0`, on a machine still 64% busy with other work, all four passed at their own bounds:
+  1.94x and 2.11x (bound 2.5x), and each scores test finished within its limit (94.2 s and 51.4 s), taking 67.4 s
+  and 32.9 s with its set-up.
+- Test fixes phase, timing again: the diagram's layout failed once under `-n 5` (2.96x, bound 2.5x) and passed 3
+  of 3 alone. No code or test changed: `charts_findings.py`, which it times, is not in the ticket's diff. The
+  test's job, timed directly at 96 and 192 columns, took 1.99x to 2.30x in six checks, and ran 2.00x the Python
+  lines (23,562 to 47,082), so its work grows linearly and the failure was the parallel run's noise.
+- Finish phase. The byte check, [d81eb66 against 3db6f7c](../../byte-check/d81eb66-3db6f7c.md): 27 of 2,962 files
+  differ. It shows each file's first difference, and every one shown is a result change this ticket asks for or its
+  wording. In the effects run, `staff_scheduled`'s six estimates within a Segment are refused (`effects_fits` 7 to 1),
+  with their robustness and Test ledger rows; the every-Unit estimates and their p-values stand, and the adjusted
+  p-values move as the family goes from 7 tests to 1 (`late`: 0.021 to 0.003). In all seven Workflows the Dashboard
+  differs in the Run plan's `model_fits` caption, which is wording and outside the "Done when" line's two kinds.
+- For the user: whether this result change moves the Toolbox version, and the beginner reader's stops left above.

@@ -167,6 +167,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Effects warns when Unit keys don't match between datasets.** If the same Unit seems to be
   written two ways, such as A-01 and a-1, the Report says so. Before, it said that the Unit hadn't
   reached the last Node.
+- **Effects no longer estimates an effect within groups the cause can change.** Doing so can show
+  an effect that isn't there. The Report now says why there is no estimate, such as for temperature
+  within reworked orders when temperature can lead to rework.
 - **Explore.** A multinomial Logit now gives its chances on a row with very large values,
   so a model 0.4 left out for a missing chance there can now be scored and ranked.
 - **Explore.** A model pinned with `suite.pin` now uses the settings `suite.settings` gives

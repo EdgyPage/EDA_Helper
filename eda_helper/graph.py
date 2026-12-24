@@ -45,6 +45,9 @@ leaving the last Node, or a Node's column it doesn't hold is refused as read and
   graph doesn't say which came first. Where the O-set needs a Node that can't be measured, the
   measured Nodes that can stand in for it are used; where none can, the result says the
   effect can't be estimated and why;
+- whether an exposure's effect may be estimated within one level of another column, a Segment:
+  not where that would hold fixed something the exposure may change, or open a route between
+  the exposure and the Target;
 - the independences the graph implies, for the graph check (`graph_data.graph_check`) to test
   against the data: one for each pair of Nodes with no edge between them, given both Nodes'
   causes (their parents) (Shipley 2000's basis set);
@@ -824,6 +827,76 @@ def _why_not_estimable(graph: CausalGraph, exposure_node: str, exposure_column: 
             f"could come from {names} rather than from {exposure_column}. To estimate the "
             f'effect, measure {names}, or a Node between {it} and "{exposure_node}" or '
             f'"{target}", and attach its columns in the next version of the graph.')
+
+
+# --- An effect within a Segment ------------------------------------------------------------
+
+def why_no_estimate_within(graph: CausalGraph, adjustment: AdjustmentSet, column: str) -> str:
+    """Why the exposure of `adjustment` can't be estimated within one level of `column`, in
+    plain sentences, or "" where it can. Looking within a level holds the column's Node fixed
+    beside the adjustment set, so it can't where the exposure's Node leads to that Node, where
+    that Node is the Target's, or where the set passes the backdoor check without that Node
+    and no longer does with it.
+
+    A column at the exposure's own Node can (`order_not_drawn_note` says what to watch for),
+    and so can one no Node of `graph` holds, since the graph says nothing of it."""
+    exposure_node = adjustment.exposure_node
+    after = _descendants_of(parents_of(graph), {exposure_node})
+    exposure = column_text(graph, adjustment.exposure_column)
+    drawn = f"the drawn graph, {graph.version}"
+    could_mislead = (f"Comparing only Units with the same {column} could show a difference "
+                     f"that {exposure} doesn't make, or hide one it does.")
+    for name in _nodes_holding(graph, column):
+        if name == exposure_node:
+            continue
+        is_target_node = name == adjustment.target_node
+        if name in after:
+            where = ""
+            if is_target_node:
+                where = f' {column} is at "{name}", the Target\'s own Node.'
+            return (f"{exposure} comes before {column} in {drawn}, and may change it."
+                    f"{where} {could_mislead}")
+        if is_target_node:
+            return (f'{column} is at "{name}", the Target\'s own Node in {drawn}, so it may '
+                    f"move with the Target. {could_mislead}")
+        held = adjustment.nodes
+        if (is_valid_adjustment(graph, exposure_node, held)
+                and not is_valid_adjustment(graph, exposure_node, [*held, name])):
+            return (f"In {drawn}, {exposure} and the Target are each linked to something "
+                    f"that leads to {column}, so looking within {column} ties the two "
+                    f"together. {could_mislead}")
+    return ""
+
+
+def columns_ruled_out(graph: CausalGraph, adjustment: AdjustmentSet,
+                      columns: list[str]) -> dict[str, str]:
+    """Each of `columns` the exposure of `adjustment` can't be estimated within the levels of,
+    and why (`why_no_estimate_within`)."""
+    ruled_out = {}
+    for column in columns:
+        why = why_no_estimate_within(graph, adjustment, column)
+        if why:
+            ruled_out[column] = why
+    return ruled_out
+
+
+def order_not_drawn_note(graph: CausalGraph, adjustment: AdjustmentSet, column: str) -> str:
+    """The sentence after an estimate within one level of `column`, where the column is at the
+    exposure's own Node and so the graph doesn't say which came first; "" where it is at
+    another Node, is the exposure itself, or is marked as recorded before the exposure."""
+    node = node_named(graph, adjustment.exposure_node)
+    if (column not in columns_of(node) or column == adjustment.exposure_column
+            or column in node.recorded_before_exposure):
+        return ""
+    exposure = column_text(graph, adjustment.exposure_column)
+    return (f"{graph.version} doesn't say which of {exposure} and {column} came first, since "
+            f'both are at "{node.name}": if {exposure} can change {column}, this estimate '
+            "could mislead.")
+
+
+def _nodes_holding(graph: CausalGraph, column: str) -> list[str]:
+    """The names of the Nodes `column` is attached to, in the graph's order."""
+    return [node.name for node in graph.nodes if column in columns_of(node)]
 
 
 # --- The independences a graph implies -----------------------------------------------------

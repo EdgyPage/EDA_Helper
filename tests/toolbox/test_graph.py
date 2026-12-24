@@ -140,6 +140,31 @@ def test_the_backdoor_check_never_takes_a_collider() -> None:
     assert graph.is_valid_adjustment(collided, "X", ["W"])
 
 
+def test_no_estimate_is_made_within_a_column_whose_Node_opens_a_route() -> None:
+    m_bias = m_bias_graph()
+    adjustment = graph.adjustment_set(m_bias, "X", "x")
+    # Holding B closes the route M opens, so it is ruled out only where B can't be held.
+    assert graph.why_no_estimate_within(m_bias, adjustment, "m") == ""
+    assert "comes before" in graph.why_no_estimate_within(m_bias, adjustment, "y")
+    assert graph.why_no_estimate_within(m_bias, adjustment, "a") == ""
+    # The graph says nothing of a column none of its Nodes holds.
+    assert graph.why_no_estimate_within(m_bias, adjustment, "not drawn") == ""
+    unheld = graph_of(graph.node_names_of(m_bias), m_bias.edges, unmeasured=("A", "B"))
+    adjustment = graph.adjustment_set(unheld, "X", "x")
+    assert "ties the two together" in graph.why_no_estimate_within(unheld, adjustment, "m")
+
+
+def test_a_column_marked_as_recorded_before_the_exposure_needs_no_note_on_the_order() -> None:
+    picking = node("Picking", columns=["hours", "tenure", "tool"],
+                   recorded_before_exposure=["tenure"])
+    drawn = CausalGraph(version="causal-graph-1", nodes=[picking, node("Delivery")],
+                        edges=[("Picking", "Delivery")])
+    adjustment = graph.adjustment_set(drawn, "Picking", "hours")
+    assert "came first" in graph.order_not_drawn_note(drawn, adjustment, "tool")
+    for column in ("tenure", "hours", "delivery"):
+        assert graph.order_not_drawn_note(drawn, adjustment, column) == ""
+
+
 def test_the_backdoor_check_on_m_bias() -> None:
     m_bias = m_bias_graph()
     assert graph.is_valid_adjustment(m_bias, "X", [])

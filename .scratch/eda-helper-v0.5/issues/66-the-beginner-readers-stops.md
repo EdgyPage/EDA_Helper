@@ -216,3 +216,12 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
 - 2026-12-23, maintainer. 66 goes last of the tickets that change the Toolbox, after 82 to 86. The
   Copilot files' content, their testing and the persona sweep (87 to 89) follow it. Correct a Copilot
   line here only where this ticket makes it untrue.
+
+- 2026-12-24, maintainer, from 83's reader ([its report](../reports/83-beginner-reader.md)): give the
+  count in place of "some" and settle the doubled total (stop 1), give an example of keys within one
+  dataset that would become one (5), "would count as two", and the guide's "share that didn't".
+- From 86's reader ([its report](../reports/86-beginner-reader.md)). A column at the exposure's own
+  Node: don't call the comparison "still fair" just before saying that it could mislead (stop 1). The
+  shared-cause reason names the Nodes (2). The Run plan says each reason once, and promises no
+  Segment estimates for a graph the search found (3 to 5). One word, Segment, for one thing (7, 11).
+  Soften its over-claims: an exposure whose interval holds 0 isn't said to change the Target.

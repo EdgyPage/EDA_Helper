@@ -39,6 +39,7 @@ from test_chart_contract import report_contract_problems_in
 from test_refusals import worded_in_rules
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
+import test_steps_effects_segments as segments_study
 from test_report_describe import (headlines_not_drawn_in, sections_of, stated_numbers,
                                   topic_pages_without_a_figure)
 from test_report_explore import findings_section_of
@@ -91,6 +92,12 @@ def name_the_sites_run(content: dict[str, object]) -> None:
     _with_this_file_s_graphs_and_units(content)
 
 
+def name_the_rework_run(content: dict[str, object]) -> None:
+    """Ticket 86's run, its Grouping columns ones temperature leads to in both graphs."""
+    segments_study.name_the_run(
+        content, [segments_study.AFTER, segments_study.TEMPERATURE_ONLY], ["reworked", "grade"])
+
+
 def _with_this_file_s_graphs_and_units(content: dict[str, object]) -> None:
     """This file's three graphs, and the units delivery_days names."""
     content["inputs"]["causal_graphs"] = list(GRAPHS)
@@ -127,15 +134,28 @@ def finished_with_events(tmp_path_factory: pytest.TempPathFactory) -> Iterator[F
                             scenarios=False, events=True)
 
 
+@pytest.fixture(scope="module")
+def finished_with_rework(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
+    """The effects run over the Study whose oven and humidity cause rework."""
+    yield from finished_run(tmp_path_factory.mktemp("effects-report-rework"), 0.95,
+                            scenarios=False, rework=True)
+
+
 def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: bool = True,
-                 searched: bool = False, events: bool = False) -> Iterator[Finished]:
+                 searched: bool = False, events: bool = False,
+                 rework: bool = False) -> Iterator[Finished]:
     """One effects run in `base` over the Study with its three graphs, at the confidence level
     `confidence`: its Report and the inputs the Report was built from. With `sites`, the
     Study's sites carry planted shifts and the run reads the site as an exposure. With
-    `events`, the run is over the Study of Nodes' events instead, with its one graph."""
+    `events`, the run is over the Study of Nodes' events instead, with its one graph. With
+    `rework`, it is over ticket 86's Study, with a graph that allows some Segments and one that
+    allows none."""
     if events:
         folder = effects_study.make_events_study(base / "study")
         named = effects_study.name_the_events_run
+    elif rework:
+        folder = segments_study.make_study(base / "study")
+        named = name_the_rework_run
     elif sites:
         folder = effects_study.make_sites_study(base / "study")
         named = name_the_sites_run
@@ -147,7 +167,7 @@ def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: 
     edges = [("staffing", "orders"), ("staffing", "deliveries"), ("weather", "orders"),
              ("weather", "deliveries"), ("orders", "deliveries")]
     notes = steps_effects.SEARCHED_GRAPH_NOTES if searched else ""
-    if not events:
+    if not events and not rework:
         write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges,
                                        notes=notes), folder)
     guide_page = base / "guide.html"
@@ -451,6 +471,38 @@ def test_each_named_segment_has_its_estimate_adjusted_with_the_rest(finished: Fi
     family = sum(entry.target == "delivery_days" and entry.adjusted_p_value is not None
                  for entry in entries)
     assert f"after Benjamini-Hochberg over {number_text(family)} tests" in shown_text(segments)
+
+
+def test_a_refused_segment_is_said_once_under_its_graph_with_no_empty_table(
+        finished_with_rework: Finished) -> None:
+    section = target_section(finished_with_rework, "effect_estimation", "scrap")
+    segments = section.split("Within each named Segment")[1]
+    some, none = segments.split(f"<h4>Under {segments_study.TEMPERATURE_ONLY}</h4>")
+    # The section's graph and its table follow the collapsed part.
+    none = none.split("</details>")[0]
+
+    def said(under: str, exposure: str, column: str) -> int:
+        paragraphs = [shown_text(found)
+                      for found in re.findall(r"<p\b.*?</p>", under, re.DOTALL)]
+        return len([text for text in paragraphs if segments_study.COMES_BEFORE in text
+                    and re.search(rf"\b{exposure}\b", text)
+                    and re.search(rf"\b{column}\b", text)])
+
+    # Each column has two levels, and its reason is said once for both.
+    assert said(some, "temperature", "reworked") == 1
+    assert said(some, "wrap", "grade") == 1
+    assert "among Units in the Segment reworked = yes" in some
+    assert said(none, "temperature", "reworked") == 1
+    assert "among Units in the Segment" not in none
+    assert "<table" not in none
+    assert "names no Grouping or Period column" not in segments
+
+
+def test_the_report_with_refused_segments_passes_the_report_s_checks(
+        finished_with_rework: Finished) -> None:
+    report_file = report_checks.report_path(finished_with_rework.run_folder)
+    assert report_checks.problems_in_report(report_file, is_effects=True) == []
+    assert report_contract_problems_in(finished_with_rework.text) == []
 
 
 def test_a_site_exposure_shows_each_site_against_the_best_under_the_conditional(
