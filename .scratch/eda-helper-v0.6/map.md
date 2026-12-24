@@ -44,6 +44,8 @@ built from this map.
 - [Testing whether one Node's effect depends on another](issues/04-effects-that-depend-on-another-node.md): one
   model with curved main effects, every pair tried counted, the modifier settled before the exposure; a
   fourth fault found in effects.
+- [How others make a model reproducible](issues/05-replayable-exports.md): one generated script per model,
+  weights as plain arrays, and a run that records what its libraries chose, since a seed isn't enough.
 
 ## Not yet specified
 

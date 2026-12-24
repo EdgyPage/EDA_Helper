@@ -2,7 +2,7 @@
 
 Type: research
 Label: wayfinder:research
-Status: open
+Status: claimed
 Blocked by: 05
 Findings: branch `research/v06-07-can-every-model-replay`, file `research/07-can-every-model-replay.md` beside this map.
 
