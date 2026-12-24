@@ -253,8 +253,9 @@ def _alike_scores_notes(model: str, tried: pd.DataFrame) -> list[str]:
     for option, score in zip(lists["option"], lists["validation_score"], strict=True):
         names_by_score.setdefault(number_text(score), []).append(str(option))
     return [f"For {model}, the lists {joined_as_list(names)} score the same, to the "
-            "digits shown, but hold different Predictors. On these rows, those they don't "
-            "share didn't change those digits."
+            "digits shown, though they hold different Predictors. That compares whole "
+            "lists. It doesn't show that a Predictor only one of them holds has no use, "
+            "since others can stand in for it."
             for names in names_by_score.values() if len(names) > 1]
 
 

@@ -413,7 +413,9 @@ def _effects_artifacts(result: DesignEffects, units: str) -> list[ArtifactData]:
         caption=f"Each term's effect, {in_units}: a 2-level Factor's second level "
                 "less its first, a Factor of more levels each level less its first, with its "
                 "interval at the run's confidence level. Where another Factor has more than 2 "
-                "levels, the effect is read at that Factor's first level.",
+                "levels, the effect is read at that Factor's first level; where it has 2, "
+                "midway between them. The interactions' rows say whether a Factor's effect "
+                "differs by another's level.",
         n=n, data=result.effects.reset_index())]
     if result.anova is not None:
         anova = result.anova.rename(columns={"sum_sq": "sum_of_squares", "PR(>F)": "p_value"})

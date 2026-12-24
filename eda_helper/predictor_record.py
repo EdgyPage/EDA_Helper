@@ -279,7 +279,7 @@ def predictor_record_of(rows: ModelRows, *, offered: Sequence[str], pick: Sequen
     by_screen = {"the test grid": _adjusted_p_values_of(grid),
                  "mutual information": _adjusted_p_values_of(mutual_information)}
     why_no_p_value = {
-        screen: "this run has none for this Target" if found is None
+        screen: "this run didn't make it for this Target" if found is None
         else "it gave no p-value for this Predictor"
         for screen, found in zip(by_screen, (grid, mutual_information), strict=True)}
     tests = _interaction_tests_of(rows, left_out, names)
@@ -386,8 +386,8 @@ def _list_changes_of(name: str, comparisons: Sequence[ListComparison],
         changes.append(_ListChange(
             model=comparison.model, covers=comparison.covers, gain=gain, interval=interval,
             other_changes=len(changed) - 1,
-            compared=f"cycle {comparison.cycle}, {comparison.model}: {alternative} over "
-                     f"{current}"))
+            compared=f"cycle {comparison.cycle}, {comparison.model}: {alternative} compared "
+                     f"with {current}"))
     return changes
 
 
@@ -550,8 +550,8 @@ def _uncertain_evidence(interaction: str, against_noise: list[str], unavailable:
         opening = ("It wasn't shown to relate to the Target on its own. It isn't classed as "
                    "noise either, since a model's result speaks against that.")
     else:
-        opening = ("No check that ran showed a relation. It isn't classed as noise, since that "
-                   "needs every check.")
+        opening = ("No check that ran showed a relation. Calling it noise needs every check "
+                   "to have run, and one or more didn't.")
     if unavailable:
         reasons.append(f"Some evidence was unavailable: {joined_as_list(unavailable)}.")
     return " ".join([opening, *reasons])

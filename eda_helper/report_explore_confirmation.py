@@ -36,6 +36,8 @@ from .text import percent_text
 from .steps_explore_model_costs import CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION
 
 # What a finding on the chosen model's Validation score says beside it.
+# What a coverage row's Warning says where no confidence interval was measured.
+UNDECIDED = "Undecided: no confidence interval, for the reason the coverage column gives."
 SELECTION_LIMITATION = ("Choosing the best of several models on the Validation part can make "
                         "its score there optimistic.")
 
@@ -228,12 +230,22 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
                     f"{page.data_table(by_segment)}</div>")
         summary = f"Prediction {kind} coverage in each Segment"
         if len(by_segment) > LONG_TABLE_ROWS:
-            warned = int(by_segment["Warning"].ne("").sum())
             segments = page.collapsed(
-                f"{summary}: {number_text(warned)} of {count_of(len(by_segment), 'row')} "
-                f"{'carries' if warned == 1 else 'carry'} a warning, open to read", segments)
+                f"{summary}: {_warned_text(by_segment['Warning'])}, open to read", segments)
         shown.append(segments)
     return "\n".join(shown)
+
+
+def _warned_text(warnings: pd.Series) -> str:
+    """How many coverage rows carry a warning in `warnings`, and apart from them how many are
+    undecided, where nothing was measured."""
+    undecided = int(warnings.eq(UNDECIDED).sum())
+    warned = int(warnings.ne("").sum()) - undecided
+    text = (f"{number_text(warned)} of {count_of(len(warnings), 'row')} "
+            f"{'carries' if warned == 1 else 'carry'} a warning")
+    if undecided:
+        text += f" and {number_text(undecided)} {'is' if undecided == 1 else 'are'} undecided"
+    return text
 
 
 def _coverage_warnings(data: pd.DataFrame) -> pd.Series:
@@ -241,5 +253,4 @@ def _coverage_warnings(data: pd.DataFrame) -> pd.Series:
     measured."""
     warned = data["warning"].fillna("").astype(str)
     undecided = (warned == "") & (data["rows"] > 0) & ~np.isfinite(data["lower"].astype(float))
-    return warned.mask(undecided, "Undecided: no confidence interval, for the reason the "
-                                  "coverage column gives.")
+    return warned.mask(undecided, UNDECIDED)

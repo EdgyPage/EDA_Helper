@@ -390,6 +390,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Lenth's pseudo standard error of unreplicated effects | `designs.lenth_pse` (0.4's 15) |
 | Reading an experiment's design (kind, aliases, cells) | `designs.design_of` (0.4's 15) |
 | A designed experiment's effects on a Target | `designs.effects_of` (0.4's 15) |
+| The level of the other Factors at which a Factor's effect is read, in words | `designs.read_at_text` (0.5's 89) |
 | Words as a sentence or a heading begins, first letter a capital | `wording.sentence_start` (report-readability 14) |
 | A graph caption's sentence on the step Artifact it was read from | `report_figures.source_sentence` (report-readability 14) |
 | A section's line in its graph's place, saying why it has nothing to draw | `report_pages.nothing_to_draw_note` (report-readability 14) |

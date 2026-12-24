@@ -434,9 +434,9 @@ def _best_html(targets: list[str], design: Design, claims: list[Claim],
             "can't tell the two apart. Each level's spread is read raw and with the other "
             "Factors held fixed (each row less its combination's mean, plus its level's), so "
             "another Factor's pull doesn't widen it. Each difference is between two plain "
-            "means of the rows, over every level of the other Factors. The table of each "
-            "term's effect reads its differences from the fit of all the Factors, so the two "
-            "can differ."
+            "means of the rows, over every level of the other Factors. In the table of each "
+            "term's effect, another Factor with more than 2 levels is held at its first level, "
+            "so a difference there is that level's alone and can differ from the one here."
             f"</p>{found}{shown}"
             f'<p class="method">Method: {report.guide_link("comparison-with-the-best", links)}'
             ".</p>")

@@ -664,7 +664,7 @@ def test_a_list_that_changed_whole_gives_no_member_the_gain() -> None:
         assert "not isolated" in found[name].contribution
         assert "list" in found[name].contribution
         # The Report gives the comparison's numbers once, above the table (0.5 ticket 89).
-        assert "cycle 1, ols: relief over full" in found[name].contribution
+        assert "cycle 1, ols: relief compared with full" in found[name].contribution
         assert "0.4" not in found[name].contribution
     # With no comparison there is nothing to read, and the row says so.
     nothing = _by_name(_record(rows, ["lead"], associated={"lead"}))
@@ -915,7 +915,7 @@ def test_a_missing_grid_result_says_why() -> None:
     reasons = {
         "made after the test grid ran": {"grid": untested, "made_after_grid": {"noise_0"}},
         "gave no p-value": {"grid": untested},
-        "has none for this Target": {"grid": None},
+        "didn't make it for this Target": {"grid": None},
     }
     for reason, asked in reasons.items():
         row = _by_name(_record(rows, ["lead"], associated={"lead"}, **asked))["noise_0"]

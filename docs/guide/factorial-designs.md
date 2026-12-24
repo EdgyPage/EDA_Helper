@@ -43,15 +43,16 @@ that stop early, and choosing the runs of a new design.
 ## Its effect size, and how to read it
 
 Each 2-level Factor is coded -1 for its first level and +1 for its second, so its effect is the
-second level's mean less the first's, in the Target's units, with its 95% interval. A Factor
-of more levels is read level by level against its first. Where another Factor has more than two
-levels, the effect is the one at that Factor's first level, not a mean over its levels: the
-result names it, as in "with channel at phone". "Yield is 4.1 higher at 180 degrees
-than at 150 (95% interval 3.6 to 4.6, n = 64)." An interaction's effect is half of how much one
-Factor's effect changes between the other's two levels: a Factor whose effect is 4 at one
-level of the other and 6 at the other has an interaction of 1. For a yes/no Target the
-effect is in percentage points: "Conversion is 3.0 points higher with the new page (95%
-interval 2.4 to 3.6, n = 40,000)." The ANOVA table beside it tests each term.
+second level's mean less the first's, in the Target's units, with its 95% interval. A Factor of more
+levels is read level by level against its first. "Yield is 4.1 higher at 180 degrees than at 150
+(95% interval 3.6 to 4.6, n = 64)." Where every other Factor has two levels, the effect is read
+midway between them. Where another Factor has more than two, the effect is the one at that Factor's
+first level, not a mean over its levels: the result names it, as in "with channel at phone". Whether
+the effect differs by channel is in the interactions. An interaction's effect is half of how much
+one Factor's effect changes between the other's two levels: a Factor whose effect is 4 at one level
+of the other and 6 at the other has an interaction of 1. For a yes/no Target the effect is in
+percentage points: "Conversion is 3.0 points higher with the new page (95% interval 2.4 to 3.6, n =
+40,000)." The ANOVA table beside it tests each term.
 
 ## What it can't tell you
 

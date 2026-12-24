@@ -376,9 +376,9 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
 def _every_segment_note(artifact: ArtifactData) -> str:
     """Where the Segments a page's table leaves out are, by the graph's file, which a table of
     the same name could be taken for."""
-    return ("This table shows the overall row alone. Every Segment's scores, intervals and "
-            f"full notes are in {packet_path_of(artifact, PACKET_FOLDER)[-1]}, one row for "
-            "each Segment.")
+    return ("This table shows only the row for all the rows together. The scores, intervals "
+            "and full notes of every Segment drawn above are in "
+            f"{packet_path_of(artifact, PACKET_FOLDER)[-1]}, one row for each.")
 
 
 def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: str,

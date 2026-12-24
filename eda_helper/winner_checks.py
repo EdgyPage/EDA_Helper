@@ -258,7 +258,9 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
         if share is not None and share < threshold:
             percent = percent_text(share)
             warnings.append(f"{winner} ranks first by {criterion} in {percent} of the "
-                            f"Unit resamples on the {part} part.")
+                            f"Unit resamples on the {part} part, under the "
+                            f"{percent_text(threshold)} that suite.winner_min_first_share asks "
+                            "for.")
     if winner != later_winner:
         warnings.append(_overturn_of(facts))
     small = lead["rows"] < limits["winner_small_bin_share"] * facts.rows

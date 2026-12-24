@@ -146,7 +146,7 @@ grade = "name"
 from = "table:confirmation-coverage-late"
 
 # how sure: 0.5. The page says such a list did worse on new rows than one standard error allows
-# about 1 time in 4 for gradient boosting.
+# in 14 of 55 samples for gradient boosting.
 [[task]]
 id = "director-shorter-list-sure"
 persona = "logistics-director"

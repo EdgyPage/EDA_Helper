@@ -1,7 +1,7 @@
 # 89: The personas read 0.5's Reports
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 66
 
 ## What to build
@@ -216,6 +216,18 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
   isn't ruled out. Every other file is the same, the experiment's effects tables among them.
 - The ticket stays open for one thing, the beginner reader, which AGENTS.md's definition of done asks for. Its own
   "Done when" holds.
+
+- The [beginner reader](../reports/89-beginner-reader.md), 2026-12-24: 5 serious stops and 13 minor. Fixed:
+  S1 to S5, M1 to M6 and M8 to M13, and each over-claim. S2 was the code's: an undecided coverage row was counted
+  as a warning, and a test now holds the two apart. S3 names the pairs strong enough to lead and says that a
+  weaker one can be listed. M1's answer is in the effects table's caption and the guide, not in the claim, which
+  is long enough. The shallow tree's trials aren't in the guide, since 55 records how often its list was shorter
+  and not how often it held; both texts now say that a model not named isn't shown to be safer. Left: M7, the
+  baseline's one prediction, and "Since priority was assigned at random" beside a sample ratio mismatch, both
+  among the user's decisions.
+- The test that failed once, `test_the_report_shows_how_this_run_ran`: a step's pieces summed to a rounding edge
+  (such as 5.85 seconds) round either way by the order they are added in. About 1 random sum of 3 in 360 does. The
+  test now reads both.
 
 ### Rows for the one-function table
 

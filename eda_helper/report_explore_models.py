@@ -151,27 +151,30 @@ def _smallest_lists_html(links: report.ReportLinks, target: str) -> str:
         **_differences_shown(table, "list"),
         "to have the smallest list, in suite.pin": table["pin"]})
     rule = page.escaped_text(
-        "A model's smallest list is the one with the fewest Predictors whose Validation loss "
-        "is within one standard error (how far a score tends to move by chance alone) of its "
-        "best list's. The best list is the one with the smallest loss here, which need not be "
-        "the list the search kept. The smallest list shows how few Predictors scored about as "
-        "well on these rows, and it is never the pick. In trials on 160 made-up samples, some "
-        "smallest lists were shorter than the best one. Those did worse on new rows than one "
-        "standard error allows about 1 time in 4 for gradient boosting and 1 in 3 for "
-        "k-nearest neighbours. The table includes fits the search tried and the leaderboard "
-        "doesn't rank, so a list here can score better than every ranked model. One list's "
-        "name can have two counts, since the search's other choices can add columns to a list "
-        "or leave some out, such as the columns the Toolbox made from its Predictors. The "
-        "last column names those choices too, to copy into the Run file's suite.pin. There, "
-        "\"features\" is the choice on rote features and \"fills\" the one on missing values. "
-        "A cell that names only \"predictors\" is complete: a pin takes the plain fit's "
-        "choice for anything it leaves out.")
-    shortest = ("It need not be the shortest list the search tried, since a shorter one can "
-                "score worse")
+        "A model's smallest list is the one with the fewest Predictors whose Validation "
+        "loss is within one standard error (how far a score tends to move by chance alone) "
+        "of its best list's. The best list is the one with the smallest loss here, which "
+        "need not be the list the search kept. The smallest list shows how few Predictors "
+        "scored about as well on these rows, and it is never the pick. It need not be the "
+        "shortest list tried: a shorter one whose loss is more than one standard error "
+        "above the best list's is passed over. In trials on 160 made-up samples, gradient "
+        "boosting's smallest list was shorter than its best one in 55, and in 14 of those "
+        "it did worse on new rows than one standard error allows. For k-nearest neighbours "
+        "that was 11 of 31. A model not named here isn't shown to be safer. The table "
+        "includes fits the search tried and the leaderboard doesn't rank, so a list here "
+        "can score better than every ranked model. One list's name can have two counts, "
+        "since the search's other choices can add columns to a list or leave some out, such"
+        " as the columns the Toolbox made from its Predictors. The last column names those "
+        "choices too, to copy into the Run file's suite.pin. There, \"features\" is the "
+        "choice on rote features and \"fills\" the one on missing values. A cell that names "
+        "only \"predictors\" is complete: a pin takes the plain fit's choice for anything it "
+        "leaves out.")
+    every_list = ""
     if artifact_id_of(RULED_OUT, target) in links.artifacts:
         link = page.link_html("#ruled-out", "What explore left out")
-        shortest += f": {link} gives every list with how many Predictors it holds"
-    return (f"<p>{rule} {shortest}. {report.guide_links(('one-se-rule',), links)}</p>"
+        every_list = (f" {link} gives every list with how many Predictors it holds, in its "
+                      "table \"The Predictor lists the search tried\".")
+    return (f"<p>{rule}{every_list} {report.guide_links(('one-se-rule',), links)}</p>"
             f"{table_or_collapsed_html(replace(lists, data=shown))}")
 
 

@@ -4,7 +4,7 @@ Every sentence that 0.5's tickets [66](../issues/66-the-beginner-readers-stops.m
 [77](../issues/77-the-readers-stops-outside-the-search.md),
 [90](../issues/90-what-effects-cannot-count.md) and
 [89](../issues/89-the-personas-read-0.5-s-reports.md) changed because a reader stopped at it:
-194 rows (99 from 66, 37 from 77, 34 from 90, 24 from 89).
+201 rows (99 from 66, 37 from 77, 34 from 90, 31 from 89).
 
 ## The changes that alter what a reader would conclude
 
@@ -103,7 +103,7 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 | 66 | "Successive halving then tried settings for each model" | "... for each model the search didn't leave out" | 36, 4 |
 | 66 | After the list rule: "It is a 95% interval for the difference between the two lists" | "The paired interval is a 95% interval for the difference between the two lists" | 66, 5 |
 | 66 | "The limit falls as the Target has more classes." | "The number of kernel columns allowed falls as the Target has more classes." | 66, 16 |
-| 89 | **Search's path, lists that tie.** "the lists full and relief score the same but hold different Predictors, so on these rows those they don't share didn't change its score." | "the lists full and relief score the same, to the digits shown, but hold different Predictors. On these rows, those they don't share didn't change those digits." | 66, claim |
+| 89 | **Search's path, lists that tie.** "the lists full and relief score the same but hold different Predictors, so on these rows those they don't share didn't change its score." | "the lists full and relief score the same, to the digits shown, though they hold different Predictors. That compares whole lists. It doesn't show that a Predictor only one of them holds has no use, since others can stand in for it." | 66, claim |
 
 ### Explore, Model selection: the leaderboard and the smallest lists
 
@@ -121,10 +121,10 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 | 66 | Smallest lists: "The last column names those choices too, to copy into the Run file's suite.pin." | The same, then "There, "features" is the choice on rote features and "fills" the one on missing values. A cell that names only "predictors" is complete: a pin takes the plain fit's choice for anything it leaves out." | 66, 3 |
 | 66 | Smallest lists: nothing on the best list and the kept one | "The best list is the one with the smallest loss here, which need not be the list the search kept." | 66, 8 |
 | 66 | "The last pair of size columns name the best ranked model" | "The two columns on a model with fewer Predictors name the best ranked model" | 66, 10 |
-| 89 | **Smallest lists.** "in trials on made-up data, some models' smallest lists did worse on new rows than one standard error allows." | "it is never the pick. In trials on 160 made-up samples, some smallest lists were shorter than the best one. Those did worse on new rows than one standard error allows about 1 time in 4 for gradient boosting and 1 in 3 for k-nearest neighbours." | 66, claim |
-| 89 | **Selection warnings, overview and Model selection.** "gradient_boosting (searched 1) ranks first by the leaderboard in 47.0% ..." | "For order_value, gradient_boosting (searched 1) ranks first ..." | round 8: with two Targets won by one model's name, which one is meant |
+| 89 | **Smallest lists.** "in trials on made-up data, some models' smallest lists did worse on new rows than one standard error allows." | "it is never the pick. ... In trials on 160 made-up samples, gradient boosting's smallest list was shorter than its best one in 55, and in 14 of those it did worse on new rows than one standard error allows. For k-nearest neighbours that was 11 of 31. A model not named here isn't shown to be safer." | 66, claim |
+| 89 | **Selection warnings, overview and Model selection.** "gradient_boosting (searched 1) ranks first by the leaderboard in 47.0% ..." | "For order_value, gradient_boosting (searched 1) ranks first by the leaderboard in 47.0% of the Unit resamples on the Confirmation part, under the 50.0% that suite.winner_min_first_share asks for." | round 8: with two Targets won by one model's name, which one is meant |
 | 89 | **A model of one prediction.** "gives only 1 distinct predictions" | "gives only 1 distinct prediction" | round 8: grammar |
-| 89 | **Smallest lists.** Nothing on shorter lists | "It need not be the shortest list the search tried, since a shorter one can score worse: What explore left out gives every list with how many Predictors it holds." | round 8: see the task above |
+| 89 | **Smallest lists.** Nothing on shorter lists | "It need not be the shortest list tried: a shorter one whose loss is more than one standard error above the best list's is passed over." The link to what explore left out names the table to look for | round 8: see the task above |
 
 ### Explore, Model selection: what explore left out
 
@@ -149,6 +149,7 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 | 89 | **Record, why: a check is missing.** "Too little was measured to class it as noise. Some evidence was unavailable: the result of the test grid." | "No check that ran showed a relation. It isn't classed as noise, since that needs every check. Some evidence was unavailable: the result of the test grid (this column was made after the test grid ran)." | 66, 6 |
 | 89 | **Record, association.** "the result of the test grid was unavailable" | The same, then the reason: "(this column was made after the test grid ran)", "(it gave no p-value for this Predictor)" or "(this run has none for this Target)" | 66, 6 |
 | 89 | **Record, why: a shared fall.** "That model leaned on at least one of the Predictors shuffled together, and it may be this one." | "That suggests the model leaned on at least one of the Predictors shuffled together, which may be this one." | 66, claim |
+| 89 | **Predictor record.** "relief over full", "since that needs every check", "this run has none for this Target" | "relief compared with full", "Calling it noise needs every check to have run, and one or more didn't", "this run didn't make it for this Target" | beginner reader: M8 to M10 |
 
 ### Explore: the Model cards
 
@@ -174,6 +175,7 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 | 77 | Caption: "The models checked from the Validation part (...): each leaderboard's winner and ...", one long sentence | "This table scores, on the Confirmation part, the models picked on the Validation part, beside the baseline. The models picked are ...: each leaderboard's winner, the best of each other kind of model (family) in its top slots, the best plain fit where a guided search ran, and the best model of each Segment. The 95% intervals resample whole Units, the same resamples for every model (seed ...)." | 75, 10 |
 | 77 | Caption, on `compared_for_first`: "the best of each other family" | "the best of each other kind of model (family)", the words its first list uses | 77, 15 |
 | 89 | **Coverage by Segment, the fold's line.** "Prediction set coverage in each Segment: open to read" | "Prediction set coverage in each Segment: 4 of 36 rows carry a warning, open to read" | round 8: that anything inside warns |
+| 89 | **Coverage in each Segment.** "4 of 36 rows carry a warning", undecided rows counted among them | "4 of 36 rows carry a warning and 3 are undecided", where any is | beginner reader: S2 |
 
 ### Explore: Segments
 
@@ -181,6 +183,7 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 |---|---|---|---|
 | 66 | A refused Segment score: "some actual or predicted values here are missing. Leave out the rows ..." | "Error measures need an actual and a predicted value on every row. Here a predicted value is missing on 2 of 3 rows." | 28, 1 to 3 |
 | 89 | **Under a Segment graph.** "The graph's linked CSV gives the scores, intervals and full notes for every Segment." | "This table shows the overall row alone. Every Segment's scores, intervals and full notes are in packet/graph/<file>.csv, one row for each Segment." | round 8: see the tasks above |
+| 89 | **Under a Segment graph.** "This table shows the overall row alone. Every Segment's scores, intervals and full notes are in ..., one row for each Segment." | "This table shows only the row for all the rows together. The scores, intervals and full notes of every Segment drawn above are in ..., one row for each." | beginner reader: M5 |
 
 ### Explore: Patterns and relationships
 
@@ -224,6 +227,7 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 | Ticket | Before | After | Stop |
 |---|---|---|---|
 | 89 | **The strongest pairs.** "The 30 strongest pairs are shown in rank order", over a list opening at 0.999, a Headline of 0.9913 and a graph without the first pair | "... are listed below in rank order", then "The Headline and the graph leave out each pair whose columns go together by how they were made, such as two dates of one row or two columns made from one, since its strength says little new. Here that is ..." | round 8: the Headline looked false: "wrong" in all three of the analyst's views |
+| 89 | **Strongest pairs.** "Here that is order_date_days_since_first and billing_date_days_since_first." | "Among the pairs strong enough to lead, that is .... A weaker pair in the list below can be of this kind too." | beginner reader: S3 |
 
 ### Effects' Report and its warnings
 
@@ -263,6 +267,8 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 | 89 | **A Factor's claim and Headline.** "moving priority from Low to High changed order_value by 102.4"; "order_value, priority High less Low" | "moving priority from Low to High, with channel at phone, changed ..."; "order_value, priority High less Low, with channel at phone". Only where another Factor has more than 2 levels | round 8: the number is phone's own difference, not every channel's: checked against the Clean dataset (303.0 less 200.6) |
 | 89 | **Effects table, caption.** "... with its interval at the run's confidence level." | The same, then "Where another Factor has more than 2 levels, the effect is read at that Factor's first level." | round 8: the same. `factorial-designs.md` says it too |
 | 89 | **Each level against a reference.** Nothing on why 42.03 there is 42.63 in the effects table | "Each difference is between two plain means of the rows, over every level of the other Factors. The table of each term's effect reads its differences from the fit of all the Factors, so the two can differ." | round 8: two numbers for one contrast, called "wrong" |
+| 89 | **Two numbers for one Factor.** "The table of each term's effect reads its differences from the fit of all the Factors, so the two can differ." | "In the table of each term's effect, another Factor with more than 2 levels is held at its first level, so a difference there is that level's alone and can differ from the one here." | beginner reader: S1 |
+| 89 | **The effects table's caption.** Nothing on a Factor with 2 levels, or on where to see whether the effect differs | "where it has 2, midway between them. The interactions' rows say whether a Factor's effect differs by another's level." | beginner reader: M1, M2 |
 
 ### The Dashboard and the notebook
 
@@ -326,6 +332,7 @@ baseline (which reads no Predictor)") in `CHANGES.md`. The other tickets made no
 | 89 | **`robust-regression.md`, a fit that didn't converge.** "Compare its coefficients with OLS's before you use them: where they differ, some rows pull the straight line, so look at those rows first." | "Compare its coefficients with OLS's before you use them. Where one lies outside OLS's interval, it is a sign that some rows pull the straight line, so look at the rows with large misses first." | 66, claim |
 | 89 | **`robust-regression.md`, its effect size.** "A gap means that some rows, those with large misses, pull OLS's straight line. It doesn't say which of the two is right. Look at those rows before you rest a conclusion on either." | "A coefficient outside OLS's interval is a sign that a few rows with large misses, or misses spread more on one side, pull OLS's straight line. A smaller gap can be chance. Neither says which of the two is right. Look at the rows with large misses before you rest a conclusion on either." | 66, claim |
 | 89 | **`relieff.md`.** "More noise helped because it changed which rows were nearest: they no longer all came from the order's own site, so site could differ between them. The trouble here is too few Predictors, not too many." | "A likely reason is that more Predictors change which rows are nearest: they need not all come from the order's own site, so site can differ between them. In these trials the trouble came with too few Predictors, not too many." | 66, claim |
+| 89 | **one-se-rule, factorial-designs, robust-regression, relieff.** The trials' "depended on the model", "A smaller gap can be chance", "too few Predictors, not too many" with nothing to do | "differed between the models, on few samples each", "A smaller gap isn't taken as a sign of either", "look at its result in the other screens"; where every other Factor has two levels, the effect is read midway between them | beginner reader: M2, M11 to M13 |
 
 ### CHANGES.md
 

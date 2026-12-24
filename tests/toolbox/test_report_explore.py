@@ -314,9 +314,20 @@ def test_report_applies_edited_winner_limits_to_the_same_confirmation_facts() ->
 
     assert len(warnings) == 1
     assert "in 60.0% of the Unit resamples on the Validation part" in warnings[0]
+    assert "that suite.winner_min_first_share asks for" in warnings[0]
     assert len(before_links.drawn) == 3
     assert {key: chart.artifact.svg for key, chart in before_links.drawn.items()} == {
         key: chart.artifact.svg for key, chart in after_links.drawn.items()}
+
+
+def test_an_undecided_coverage_row_is_not_counted_as_a_warning() -> None:
+    data = pd.DataFrame({"warning": ["Covered fewer than promised.", "", None, ""],
+                         "rows": [40, 40, 3, 0], "lower": [0.6, 0.8, np.nan, np.nan]})
+    warnings = report_explore_confirmation._coverage_warnings(data)
+    assert report_explore_confirmation._warned_text(warnings) == (
+        "1 of 4 rows carries a warning and 1 is undecided")
+    assert report_explore_confirmation._warned_text(warnings[:2]) == (
+        "1 of 2 rows carries a warning")
 
 
 def artifact_of(inputs: StepInputs, artifact_id: str) -> object:
@@ -2578,12 +2589,14 @@ def test_the_page_never_calls_a_score_read_again_a_fit_spent() -> None:
     assert "fits spent" not in text.lower()
 
 
-def test_lists_that_score_alike_are_said_to_differ_in_nothing_that_helped() -> None:
-    # 73's reader, stop 9: the note said only that they hold different Predictors.
+def test_lists_that_score_alike_are_no_sign_that_a_predictor_has_no_use() -> None:
+    # 73's reader, stop 9: the note said only that they hold different Predictors. 89's reader,
+    # S4: told that those "didn't change" the score, it took them for useless.
     notes = " ".join(report_explore_leaderboards._list_choice_notes(list_trials([
         ("ols", "full", 1.0, True), ("ols", "relief", 2.0, False),
         ("ols", "stability", 2.0, False)])))
-    assert re.search(r"\b(?:made no difference|changed nothing|didn't change)\b", notes), notes
+    assert re.search(r"\bdoesn't show that a Predictor\b[^.]*\bno use\b", notes), notes
+    assert "didn't change" not in notes
 
 
 def test_a_shorter_list_names_the_predictors_it_leaves_out() -> None:

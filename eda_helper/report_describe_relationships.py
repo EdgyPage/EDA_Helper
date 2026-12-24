@@ -87,7 +87,9 @@ def _left_out_html(inputs: StepInputs, links: report.ReportLinks, leading: pd.Da
         return ""
     return ("<p>The Headline and the graph leave out each pair whose columns go together by "
             "how they were made, such as two dates of one row or two columns made from one, "
-            f"since its strength says little new. Here that is {'; '.join(left_out)}.</p>")
+            "since its strength says little new. Among the pairs strong enough to lead, that "
+            f"is {'; '.join(left_out)}. A weaker pair in the list below can be of this kind "
+            "too.</p>")
 
 
 def pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:

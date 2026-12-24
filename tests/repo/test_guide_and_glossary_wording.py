@@ -412,7 +412,7 @@ def test_the_robust_regression_entry_says_what_a_gap_from_ols_means() -> None:
     paragraph = " ".join(entry_text("robust-regression").partition(
         "Compare its coefficients with OLS's")[2].split()[:80])
     assert re.search(r"\bsome rows\b|\ba few rows\b", paragraph), paragraph
-    assert re.search(r"\blook at\b", paragraph), paragraph
+    assert re.search(r"\blook at\b", paragraph, re.IGNORECASE), paragraph
 
 
 def test_the_neighbour_entry_shows_the_pin_and_what_it_gives_up() -> None:
