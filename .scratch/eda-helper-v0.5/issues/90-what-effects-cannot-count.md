@@ -194,6 +194,12 @@ over-claims those four readers list, "what can't be placed in time is left out" 
 - 2026-12-24, fix phase. `test_interactions.py::test_rulefit_time_and_indicator_memory_when_rules_double` failed once in the
   workflow's run (3.50 times, bound 2.5). Run alone five times (`--full -n0`) it passed each time: 2.07, 2.01, 2.35, 1.82
   and 2.04 times. This ticket changes neither `interactions.py`, the test nor `scaling.py`, so nothing was changed for it.
+- 2026-12-24, finish phase. This ticket's commit is 5e264d0f. The
+  [byte check](../../byte-check/689c9e47-5e264d0f.md) against 689c9e47 finds 17 of 2,962 files that differ. The
+  difference it shows for each is this ticket's wording or the record's new `units_without_outcome_time`, 0 there. It
+  shows one difference a file, so a later one in those 17 isn't ruled out; the other files, among them every table but
+  `confirmation-late.csv`, are the same. The example Study has no untimed outcome, so the tests show the result change.
+- For the user: whether this result change moves the Toolbox version, and the reader's stops left above.
 
 ### Rows for the one-function table
 
