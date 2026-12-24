@@ -18,8 +18,9 @@ skips work: a search that takes longer still runs every stage to the end, then w
 The explore Workflow reads the budget whenever `suite.search` is `"default"`. Before anything
 runs, the Run plan shows the Search plan: one row for each stage of the search, with its
 options and its fits, then one for successive halving over the models. Each row has its
-relative cost, its share of the search's work, never a clock time. The fits of the stages are
-fixed. Successive halving tries as many settings of the models as the budget leaves, and at
+relative cost, its share of the search's work, never a clock time. The stages make
+the same fits whatever the budget, at most the number shown, since lists that come out the same are
+fitted once. Successive halving tries as many settings of the models as the budget leaves, and at
 least each model's default. A later round that reads the same rows as an earlier one needs no
 new fit, so the budget counts none for it. With up to 25,000 Training rows that is every round
 after the first, except that the last still counts where there are more than 50,000 Validation

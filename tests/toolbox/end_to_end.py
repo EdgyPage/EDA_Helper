@@ -161,7 +161,7 @@ STUDY_RANGE = rf"about {DURATION} \([\d.,]+ to [\d.,]+\)"
 SHIPPED_SHORT = "under a minute on the reference machine"
 SHIPPED_RANGE = rf"about {DURATION} on the reference machine \([\d.,]+ to {DURATION}\)"
 ESTIMATED_TIME = rf"(?:{SHIPPED_SHORT}|{SHIPPED_RANGE}|under a minute|{STUDY_RANGE})"
-COUNTED = "the work counted in the Run plan"
+COUNTED = r"(?:this run|the [\d,]+ of this run&#x27;s [\d,]+ steps it can count)"
 MEDIAN = r"multiplies each step&#x27;s operations by the median of its seconds per operation"
 STUDY_MEDIAN = (rf"{MEDIAN} in this Workflow&#x27;s last finished runs in the Study "
                 r"\(up to 3\)")

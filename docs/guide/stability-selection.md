@@ -49,10 +49,10 @@ Predictors (see the next part).
 - **Each fit settles (converges).** A fit works toward its answer in steps, called iterations, and
   has settled when another step would barely change it. One that hasn't settled after 1,000 steps
   counts as it stands, so it may have chosen a few Predictors it would have dropped, or missed a
-  few. The search's record in the Data packet, `packet/profile/search-<target>.json`, says how
-  many fits hadn't settled, where any hadn't. A few among the hundreds of fits matter little.
-  Where many hadn't, read the list with care. The search still scores it on Validation like any
-  other.
+  few. The search's record in the Data packet, `packet/profile/search-<target>.json`, says how many
+  of the hundreds of fits hadn't settled, where any hadn't. The more there are, the less certain the
+  list is, and how much a few change it wasn't measured. Where many hadn't, read the list with care.
+  The search still scores it on Validation like any other.
 
 ## Its effect size, and how to read it
 

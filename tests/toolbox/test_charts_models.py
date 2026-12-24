@@ -203,7 +203,7 @@ def test_search_path_draws_the_best_validation_score_at_each_recorded_fit_count(
     chart = search_path()
     line, = drawn(chart).iter("polyline")
     assert_curve(line, SEARCH.fits_spent, SEARCH.best_validation_scores)
-    assert "fits" in chart.x_title.lower()
+    assert "scores" in chart.x_title.lower()
     assert "Validation" in chart.y_title and "best" in chart.y_title.lower()
 
 

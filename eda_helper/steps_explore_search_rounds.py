@@ -1,5 +1,5 @@
 """The search's rounds: each cycle on its lists, the models judged against the baseline,
-the Predictors no surviving model needs, and the record of what was ruled out.
+the Predictors no surviving model was shown to need, and the record of what was left out.
 """
 
 from __future__ import annotations
@@ -81,7 +81,9 @@ class _Rounds:
     `removed`, `ruled_out`, why each fit has no rank, by its name, and what the record of every
     Predictor reads: `best_fits`, each surviving model's best, with the `importances` measured
     so far by the fit's name, what the screens found (`screened`), the paired `comparisons` of
-    lists, and the columns each interaction is made from (`interaction_sources`)."""
+    lists, and the columns each interaction is made from (`interaction_sources`).
+    `measured_then_dropped` names the fits whose importance an earlier cycle measured before
+    the search dropped their model."""
 
     level: str
     compared: list[_JudgedModel]
@@ -92,6 +94,7 @@ class _Rounds:
     screened: dict[str, screens.Screen] = field(default_factory=dict)
     comparisons: list[ListComparison] = field(default_factory=list)
     interaction_sources: dict[str, list[str]] = field(default_factory=dict)
+    measured_then_dropped: set[str] = field(default_factory=set)
 
 
 def _search_cycles_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedModel],
@@ -318,8 +321,8 @@ def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_
             # At "shrink" an earlier cycle can have measured a fit of a model dropped later.
             if fit.name in importances:
                 why = (f"{why} An earlier cycle measured its importance to decide which "
-                       "Predictors to remove, and its Model card leaves that "
-                       "measurement out.")
+                       "Predictors to remove (a cycle is one pass of the search). The search "
+                       "dropped it after that, so this card shows no importance table.")
             ruled_out[fit.name] = why
         elif removed & _columns_read_by(fit.predictors, sources):
             ruled_out[fit.name] = (
@@ -333,9 +336,12 @@ def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_
         importances={fit.name: importances[fit.name] for fit in fits
                      if fit.name in importances and fit.row not in dropped},
         screened={} if not cycles else cycles[0].found.screened,
-        comparisons=list(chain.from_iterable(_list_comparisons_of(cycle.found, cycle.stages)
-                                             for cycle in cycles)),
-        interaction_sources=sources)
+        comparisons=list(chain.from_iterable(
+            _list_comparisons_of(cycle.found, cycle.stages, number)
+            for number, cycle in enumerate(cycles, start=1))),
+        interaction_sources=sources,
+        measured_then_dropped={fit.name for fit in fits
+                               if fit.name in importances and fit.row in dropped})
 
 
 def _different_lists_of(found: _SearchRows) -> dict[str, list[str]]:
@@ -345,10 +351,11 @@ def _different_lists_of(found: _SearchRows) -> dict[str, list[str]]:
     return {name: tried[name] for name in _with_duplicates_grouped(tried)}
 
 
-def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult]
+def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult], cycle: int
                          ) -> Iterator[ListComparison]:
-    """Each paired comparison of two Predictor lists in `stages`, with the Predictors the
-    model read from each. A Family's isn't one: two models can have made its fits."""
+    """Each paired comparison of two Predictor lists in the `stages` of one `cycle`, with the
+    Predictors the model read from each. A Family's isn't one: two models can have made its
+    fits."""
     for stage, choices_so_far in _stages_with_choices(found, stages):
         if stage.stage == search.FAMILY_STAGE:
             continue
@@ -359,7 +366,8 @@ def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult]
                                                 | {search.PREDICTORS_STAGE: option}))
                              for option in (made.current, made.alternative))
             yield ListComparison(model=made.stand_in, before=before, after=after,
-                                 gain=made.gain, interval=made.interval)
+                                 gain=made.gain, interval=made.interval,
+                                 names=(made.current, made.alternative), cycle=cycle)
 
 
 def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
@@ -404,17 +412,29 @@ def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
     return [
         ArtifactData(
             id=artifact_id_of(RULED_OUT, target), kind="test result",
-            title=f"What the search's rounds ruled out for {target}",
+            title=f"What the search's rounds left out for {target}",
             caption=("Each model compared with the baseline on Validation, its best fit's gain "
                      f"with its {level_words(rows.level, 'interval')}, and whether the search "
                      "dropped it; then the lists of each cycle, one pass of the search over "
                      "its lists, and the Predictors it removed after that cycle."),
             n=len(_part_positions_of(rows, VALIDATION)),
-            data={"rounds": rounds.level, "models": models, "cycles": rounds.cycles}),
+            data={"rounds": rounds.level, "models": models, "cycles": rounds.cycles,
+                  "list_comparisons": _saved_comparisons_of(rounds.comparisons)}),
         ArtifactData(
             id=artifact_id_of(PREDICTOR_RECORD, target), kind="table",
             title=f"The record of every Predictor of {target}", caption=caption,
             n=len(_part_positions_of(rows, TRAINING)), data=table)]
+
+
+def _saved_comparisons_of(comparisons: list[ListComparison]) -> list[dict[str, object]]:
+    """Each comparison of two Predictor lists as the Data packet holds it: its cycle and model,
+    the current list and the alternative set against it, the alternative's gain with its
+    interval, and how many Predictors are in one list and not the other."""
+    return [{"cycle": made.cycle, "model": made.model, "current_list": made.names[0],
+             "alternative_list": made.names[1], "gain": made.gain,
+             "gain_low": made.interval[0], "gain_high": made.interval[1],
+             "differing_predictor_count": len(set(made.before) ^ set(made.after))}
+            for made in comparisons]
 
 
 def _reliance_text(row: PredictorRow) -> str:

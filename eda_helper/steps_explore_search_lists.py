@@ -192,11 +192,14 @@ def _stability_notes_of(rows: ModelRows, stability: screens.Screen) -> list[str]
                      f"{number_text(screens.STABILITY_ROWS)} of the "
                      f"{number_text(training_rows)} Training rows (seed {rows.seed}).")
     if stability.unconverged_fits:
-        notes.append("Stability selection's fits that reached their limit of "
+        outcomes = len(rows.classes) if len(rows.classes) > 2 else 1
+        fits = 2 * screens.HALF_PAIRS * screens.PENALTIES * outcomes
+        found = "what it kept" if stability.pruned else "that it kept nothing"
+        notes.append(f"Of stability selection's {number_text(fits)} fits, "
+                     f"{number_text(stability.unconverged_fits)} reached their limit of "
                      f"{number_text(screens.MOST_ITERATIONS)} iterations before they "
-                     f"converged: {number_text(stability.unconverged_fits)}. Their choices "
-                     "of Predictors count as they stood, so what it kept, or that it kept "
-                     "nothing, is less certain.")
+                     "converged. Their choices of Predictors count as they stood, so "
+                     f"{found} is less certain.")
     return notes
 
 

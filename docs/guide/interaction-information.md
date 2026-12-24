@@ -65,7 +65,8 @@ shows where that comes from).
 - Whether three Predictors matter only together, since it reads pairs.
 - That there is nothing to find. Quarters can hide a pattern finer than a quarter of the rows,
   and a weak one can need more rows than there are.
-- That the named partner is the only one. A near-copy of the partner would score almost as high.
+- That the named partner is the only one. A near-copy of the partner would usually score nearly as
+  high.
 
 ## Going further
 

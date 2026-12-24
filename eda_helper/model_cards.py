@@ -27,8 +27,10 @@ from Breslow's estimate); `cox_fit_of` rebuilds the fit from it.
 
 Every other card gives permutation importances on a stated Validation sample
 (`understanding.permutation_importances_of`), or an empty table and why they weren't measured
-(`importances["not_measured"]`, which a measured card lacks). A fit the run refused or ruled
-out also has `not_saved`, since the run doesn't keep it for prediction.
+(`importances["not_measured"]`, which a measured card lacks). There,
+`importances["measured_earlier"]` says an earlier cycle of the search measured them all the
+same. A fit the run refused or ruled out also has `not_saved`, since the run doesn't keep it for
+prediction. Where its importances stand, `not_saved_reason` says why.
 
 A card made with what its model was fitted with (`FittedWith`) also holds the Clean dataset
 (`dataset`), the weights (`weights`), the rows left out (`left_out`), the components'
@@ -193,7 +195,8 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                   fitted_with: FittedWith | None = None,
                   network: NetworkFit | None = None,
                   refusal: str | None = None,
-                  not_measured: str | None = None) -> ArtifactData:
+                  not_measured: str | None = None,
+                  measured_earlier: bool = False) -> ArtifactData:
     """The Model card of `fit`, fitted on `rows`, as an Artifact whose data is its JSON copy.
 
     `chosen_by_only` says the Run file's `suite.only` chose the model. `lineage` gives each
@@ -204,8 +207,10 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
     `fitted_with` for what `design_of` and `refit_of` read, and a Bayesian network's
     `network` for its Node formulas. A `refusal` says why this fit was refused or ruled out,
     so the run doesn't save it. `not_measured` says why a saved fit's permutation importance
-    was left out; where both are given, the card gives the `refusal`. With neither reason
-    and no `importances`, the card measures them."""
+    was left out; where both are given, the card gives the `refusal`. `measured_earlier` says
+    an earlier cycle of the search measured it all the same. A fit that reads no Predictor has
+    its own reason. With no reason and no `importances`, the card measures
+    them."""
     if lineage is None:
         lineage = {}
     if transforms is None:
@@ -234,10 +239,14 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         card["nodes"] = [_node_json(column, node) for column, node in network.fits.items()]
     if refusal is not None:
         card["not_saved"] = True
-        not_measured = refusal
-    if importances is None and not_measured is None:
-        importances = permutation_importances_of(fit, rows)
-    card["importances"] = _importances_json(importances, not_measured)
+        card |= {} if importances is None else {"not_saved_reason": refusal}
+    not_measured = _reason_not_measured(fit, refusal, not_measured)
+    if importances is None and not_measured is not None:
+        card["importances"] = {"table": [], "not_measured": not_measured,
+                               "measured_earlier": measured_earlier}
+    else:
+        card["importances"] = _importances_json(
+            importances or permutation_importances_of(fit, rows))
     return ArtifactData(
         id=card_id_of(rows.target, fit.name), kind="test result",
         title=f"The Model card of {fit.name}, for {rows.target}",
@@ -248,6 +257,18 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                  "importances or the reason they weren't measured. A formula or tree rules "
                  "are included where available. The card holds no data row."),
         n=fit.rows_used, data=card)
+
+
+def _reason_not_measured(fit: FittedModel, refusal: str | None, not_measured: str | None
+                         ) -> str | None:
+    """The reason a card gives in place of its importances: its `refusal`, that `fit` reads no
+    Predictor, or the one given; None where it is to measure them."""
+    if refusal is not None:
+        return refusal
+    if not fit.predictors:
+        return ("This model reads no Predictor, so permutation importance has no Predictor to "
+                "shuffle.")
+    return not_measured
 
 
 def _neighbour_space_json(space: NeighbourSpace) -> dict[str, object]:
@@ -352,12 +373,8 @@ def _node_json(column: str, fit: FittedModel) -> dict[str, object]:
                                     for row in table.to_dict("records")]}
 
 
-def _importances_json(importances: Importances | None, reason: str | None
-                      ) -> dict[str, object]:
-    """The measured drops with intervals, or the `reason` none was measured. A fit ruled out
-    after it was measured has both, the reason first in its sentences."""
-    if importances is None:
-        return {"table": [], "not_measured": reason}
+def _importances_json(importances: Importances) -> dict[str, object]:
+    """The measured drops with intervals, and their findings as sentences."""
     table = []
     for row in importances.table.to_dict("records"):
         predictors = row["predictors"]
@@ -367,7 +384,7 @@ def _importances_json(importances: Importances | None, reason: str | None
                       "interval_high": json_number_of(row["interval_high"])})
     return {"sample": _sample_json(importances.sample), "measure": importances.measure,
             "resamples": importances.resamples, "table": table,
-            "sentences": [*([] if reason is None else [reason]), *importances.sentences]}
+            "sentences": importances.sentences}
 
 
 def _sample_json(sample: Sample | None) -> dict[str, object] | None:

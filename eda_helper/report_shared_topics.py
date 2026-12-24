@@ -330,7 +330,8 @@ def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
     """Cite the packet snapshot behind population counts and Training distributions."""
     if artifact_id is None:
         return ("<p>Training comparisons are unavailable. There is no saved preparation "
-                "history for this Clean dataset.</p>")
+                "history for this Clean dataset. To save one, run prepare again and use the "
+                "Clean dataset it makes.</p>")
     saved = links.artifacts[artifact_id].data
     raw_rows = sum(source["rows"] for source in saved["sources"])
     quality = saved["quality"]
@@ -338,9 +339,10 @@ def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
     citation = report.citation_chips([artifact_id], links)
     shown = [f"<p>The Clean dataset profile records {number_text(raw_rows)} Raw rows, "
              f"{number_text(quality['rows'])} checked after cleaning and "
-             f"{number_text(saved['clean_rows'])} kept after quality checks. "
-             f"The Split left {number_text(saved['split_left_out'])} of the retained rows "
-             f"out of fitting and scoring. {citation}</p>",
+             f"{number_text(saved['clean_rows'])} kept after quality checks. Of the "
+             f"{number_text(saved['clean_rows'])} kept, the Split put "
+             f"{number_text(saved['split_left_out'])} in no part, so no model is fitted or "
+             f"scored on them. {citation}</p>",
              _history_html(saved, citation), "<h3>Training distributions</h3>"]
     rows = []
     for key, label in ((RAW_FOLDER, "Raw"), ("clean", "Clean")):
@@ -354,9 +356,9 @@ def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
             continue
         for column, detail in population.get("incomplete", {}).items():
             shown.append(f"<p>{label} Training comparison unavailable for "
-                         f"{escaped_text(column)}. The column covered "
+                         f"{escaped_text(column)}. Its values were found for only "
                          f"{number_text(detail['covered_rows'])} of "
-                         f"{number_text(population['rows'])} rows. "
+                         f"{number_text(population['rows'])} {label} Training rows. "
                          f"{escaped_text(detail['reason'])}</p>")
         for column, values in population["columns"].items():
             shares = [f"{level} ({percent_text(share)})"
@@ -368,6 +370,7 @@ def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
                          "level shares": ", ".join(shares) if shares else "–"})
     if rows:
         shown.append("<p>The table uses Training rows only. Means and level shares use present "
-                     "values. A dash means the profile has no summary for that measure.</p>")
+                     "values. A dash means the measure doesn't apply to that column: means and "
+                     "ranges are for numbers, level shares for categories.</p>")
         shown.append(f'<div class="table-scroll">{page.data_table(pd.DataFrame(rows))}</div>')
     return "\n".join(shown)

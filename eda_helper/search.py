@@ -22,7 +22,7 @@ from .run_file import ALLOWED_VALUES
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, ScoreRefusal, SkippedFitWarning, scoring_note,
 )
-from .text import TINY_NUMBER, duration_text, number_text
+from .text import MINUS, TINY_NUMBER, duration_text, number_text
 
 # The most Training rows used to fit a stage's stand-in models.
 STAGE_TRAINING_ROWS = 50_000
@@ -73,16 +73,18 @@ EVERY_PREDICTOR = "full"
 # summary say it.
 PREDICTOR_LIST_RULE = (
     "Choosing between Predictor lists, the search keeps every Predictor unless another list is "
-    "shown better: the paired Validation interval for how much that list lowers the loss, with "
-    "both lists scored on the same rows, must lie wholly above 0.")
+    "shown better: the paired Validation interval for how much lower its loss is, with both "
+    "lists scored on the same rows, must lie wholly above 0. Where no such interval can be "
+    "made, the search takes the list with the smallest loss.")
 # What the rule changed, as the Model cards and the Run summary say it.
 PREDICTOR_LIST_CHANGE = (
     "This rule is new in version 0.5: version 0.4 took the list with the smallest loss, even "
-    "when the difference was within the noise. Also new in version 0.5, the models of a Family "
-    "share one list, chosen by the same rule: every Predictor, unless the Family's best fit on "
-    "another list is shown better than its best fit on every Predictor. Version 0.4 gave every "
-    "tree model one list and every other model another. So a model's list, its scores and "
-    "which model is chosen can differ from version 0.4's.")
+    "when the interval for the difference held 0, so the full list could score as well. Also "
+    "new in version 0.5, the models of a Family share one list, chosen by the same rule: every "
+    "Predictor, unless the Family's best fit on another list is shown better than its best fit "
+    "on every Predictor. Version 0.4 gave every tree model one list and every other model "
+    "another. So a model's list, its scores and which model is chosen can differ from version "
+    "0.4's.")
 # Why a Family leans toward the full list on many rows, as its Model cards and Report say it.
 FAMILY_SAMPLE_NOTE = (
     f"Past {STAGE_TRAINING_ROWS:,} Training rows, the search's fits on each list read a "
@@ -198,7 +200,7 @@ class _StageFits:
 
     training: np.ndarray
     validation: np.ndarray
-    # The loss's name (`_loss_name_of`), for a comparison's reason.
+    # The loss's name (`loss_name_of`), for a comparison's reason.
     measure: str
     fit: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
                   tuple[float, tuple[float, float]] | ScoreRefusal | None]
@@ -250,7 +252,7 @@ def reads_reduced(choices: Mapping[str, str]) -> bool:
     return choices.get(PREDICTORS_STAGE) == REDUCED_LIST
 
 
-def _loss_name_of(target_type: str) -> str:
+def loss_name_of(target_type: str) -> str:
     """What the search's Validation loss is for a Target of `target_type`: the measure its
     leaderboards rank first (log loss across every class), counted so smaller is better."""
     if target_type not in CHANCE_TYPES:
@@ -302,27 +304,30 @@ def _comparison_reason(chosen_for: str, alternative: str, gain: float | None,
                 f"(every Predictor) with the {alternative} list{components}, which has the "
                 f"smallest loss{made_by.get(alternative, '')}.{why} The {decider} took the "
                 f"{alternative} list on its loss alone.")
-    measured = (f"it lowers the Validation loss (the {measure}) by {number_text(gain)}, from "
-                f"{number_text(losses[EVERY_PREDICTOR])}{made_by.get(EVERY_PREDICTOR, '')} to "
-                f"{number_text(losses[alternative])}{made_by.get(alternative, '')}, and the "
-                "paired Validation interval for that difference is from "
-                f"{_interval_end_text(interval[0])} to {_interval_end_text(interval[1])}")
+    measured = (f"Its Validation loss (the {measure}) was {number_text(gain)} lower on these "
+                f"rows, {number_text(losses[alternative])}{made_by.get(alternative, '')} "
+                f"against {number_text(losses[EVERY_PREDICTOR])}"
+                f"{made_by.get(EVERY_PREDICTOR, '')}. The paired Validation interval for that "
+                f"difference is from {_interval_end_text(interval[0])} to "
+                f"{_interval_end_text(interval[1])}")
+    if fitted is not None and fitted[EVERY_PREDICTOR] != fitted[alternative]:
+        measured = (f"These are fits of two different models, and {fitted[alternative]} on the "
+                    f"{alternative} list scored lower on these rows, so the difference isn't "
+                    f"the list's alone. {measured}")
     if interval[0] > 0:
         return (f"For {whose}, the {alternative} list{components} was shown better than the "
-                f"full list (every Predictor): {measured}, wholly above 0. So the {decider} "
-                "took it.")
+                f"full list (every Predictor) on these Validation rows. {measured}, wholly "
+                f"above 0. So the {decider} took it.")
     return (f"For {whose}, the {alternative} list{components} has the smallest loss but was "
-            f"not shown better: {measured}, not wholly above 0. So the {decider} kept the "
-            "full list (every Predictor).")
+            f"not shown better than the full list (every Predictor). {measured}, not wholly "
+            f"above 0. So the {decider} kept the full list.")
 
 
 def _interval_end_text(end: float) -> str:
-    """An end of a comparison's interval, its side of 0 said where it is too small to show:
-    the choice rests on it."""
-    if 0 < end < TINY_NUMBER:
-        return f"above 0 but {number_text(end)}"
-    if -TINY_NUMBER < end < 0:
-        return f"below 0 but {number_text(end)}"
+    """An end of a comparison's interval, its digits kept where it is close to 0: the choice
+    rests on its side of 0."""
+    if abs(end) < TINY_NUMBER:
+        return number_text(end, pastable=True).replace("-", MINUS)
     return number_text(end)
 
 
@@ -425,7 +430,7 @@ def run_search(
     if unpinned:
         explanatory = EXPLANATORY_ROWS[target_type]
         stage_fits = _StageFits(training=stage_rows_of(training, seed), validation=validation,
-                                measure=_loss_name_of(target_type), fit=fit_stage,
+                                measure=loss_name_of(target_type), fit=fit_stage,
                                 compare=compare_lists)
         stages, choices, earlier = _choose_stages(
             explanatory, options, stage_fits, saved, fingerprint, stage_inputs, spent,
@@ -688,7 +693,7 @@ def _stage_result(
     stage_spent = _FitSeconds()
     paired = stage_fits.is_paired_stage(stage, options)
     trials, skipped = _stage_trials(stage, own_options, stand_ins, choices, stage_fits, saved,
-                                    fingerprint, stage_spent, paired=paired)
+                                    fingerprint, stage_spent)
     chosen = _best_options(trials, stand_ins)
     comparisons = []
     if paired:
@@ -734,11 +739,10 @@ def _save_stage(saved: ModelsCheckpoints, name: tuple[str, ...], fingerprint: st
 def _stage_trials(
     stage: str, own_options: dict[str, list[str]], stand_ins: dict[str, dict[str, int]],
     choices: dict[str, dict[str, str]], stage_fits: _StageFits, saved: ModelsCheckpoints,
-    fingerprint: str, spent: _FitSeconds, *, paired: bool,
+    fingerprint: str, spent: _FitSeconds,
 ) -> tuple[list[StageTrial], list[str]]:
     """The trial of each stand-in with each of its `own_options`, and a message, warned
-    too, for each without a score. `paired` says the stage compares every Predictor with the
-    best list."""
+    too, for each without a score."""
     trials = []
     skipped = []
     for stand_in, settings in stand_ins.items():
@@ -758,9 +762,6 @@ def _stage_trials(
                 message = (f"{stand_in} has no Validation score and interval with option "
                            f"{option} {place}. The search "
                            f"skips this option{scope}.{scoring_note(refusal)}")
-                if paired and option == EVERY_PREDICTOR:
-                    message = (f"{message} So {stand_in} has no paired Validation interval "
-                               "between the full list and another.")
                 skipped.append(message)
                 warn(message, SkippedFitWarning, stacklevel=2)
     return trials, skipped

@@ -245,6 +245,21 @@ def test_the_glossary_says_what_held_up_needs_that_measured_doesn_t() -> None:
     ("intrinsic-dimension", "can hold most of what tells one row from another"),
     ("intrinsic-dimension", "says each column adds something of its own"),
     ("total-effect-model", "so it isn't in that column's estimate"),
+    # The entries of the search and its screens (ticket 66).
+    ("redundant-predictor", "because something else carries it"),
+    ("redundant-predictor", "It relates to the Target as its near-copy does"),
+    ("redundant-predictor", "wherever you put it"),
+    ("redundant-predictor", "would be useful if its near-copy were missing"),
+    ("interaction-information", "would score almost as high"),
+    ("target-gate", "already predicts it"),
+    ("target-gate", "The test is as valid on the sample as on every row"),
+    ("target-gate", "The settings matter within each machine"),
+    ("target-gate", "a wrong pass costs computing time"),
+    ("target-gate", "The plain fits add a little to this"),
+    ("target-gate", "A stop means these two models did not show clear evidence"),
+    ("stability-selection", "matter little"),
+    ("leaderboard", "are within each other's intervals"),
+    ("leaderboard", "the plain fit does about as well on the Confirmation part"),
 ])
 def test_an_entry_no_longer_claims_more_than_its_evidence(name: str, claimed: str) -> None:
     assert claimed not in entry_text(name)
@@ -316,3 +331,87 @@ def test_the_total_effect_entry_says_what_naming_a_duration_does_to_other_estima
                      r"|\bfixed\b[^.]*never (?:there|at)", text), text
     assert "each further hour from first start to last end" in text, text
     assert "outcome time" in text, text
+
+
+# --- The beginner readers' stops in the search and its entries (ticket 66) -------------------
+
+
+@pytest.mark.parametrize("claimed", [
+    "A fit now stops when it converges",
+    "Predictors no model needs",
+    "Explore rules things out",
+    "The search changes its Predictor list only on evidence",
+    "is clearly better on Validation",
+    "change less from one run to the next",
+    "clearly beats its best fit",
+    "kNN is left out where its nearest rows show nothing",
+    "can move a little from 0.4's",
+    "can differ from 0.4's only where a Study is large enough",
+])
+def test_the_change_notes_claim_no_more_than_was_measured(claimed: str) -> None:
+    # The readers of 36, 53, 54, 56, 60 and 65.
+    notes = " ".join((ROOT / "CHANGES.md").read_text(encoding="utf-8").split())
+    assert claimed not in notes
+
+
+def test_the_change_notes_say_a_longer_leaderboard_can_change_what_confirmation_checks(
+        ) -> None:
+    # 62's reader, stop 7.
+    notes = " ".join((ROOT / "CHANGES.md").read_text(encoding="utf-8").split())
+    advice = notes[notes.index("To measure more fits, raise `suite.leaderboard`"):]
+    assert "Confirmation" in " ".join(advice.split(". ")[:2]), advice[:300]
+
+
+def paragraph_with(name: str, words: str) -> str:
+    """The one paragraph of the guide entry `name` that holds `words`, on one line."""
+    blocks = (GUIDE / f"{name}.md").read_text(encoding="utf-8").split("\n\n")
+    found, = [text for text in (" ".join(block.split()) for block in blocks) if words in text]
+    return found
+
+
+def test_the_target_gate_entry_s_example_of_a_stop_mentions_the_plain_fits() -> None:
+    # 82's reader, stop 3: with no plain fit shown better either, the search stops.
+    assert "plain fit" in paragraph_with("target-gate", "30 of 99 shuffles")
+
+
+def test_the_target_gate_entry_says_what_to_do_about_drift() -> None:
+    # 72's reader, stop 6: turning the check off doesn't answer the drift.
+    paragraph = paragraph_with("target-gate", "it can be the drift alone")
+    assert re.search(r"\b(?:date|Period|later rows|over time|in time)\b",
+                     paragraph.partition("it can be the drift alone")[2]), paragraph
+
+
+def test_the_one_standard_error_entry_is_green_belt_and_counts_its_trials() -> None:
+    # 55's reader, stop 11 and its over-claims: 160 made-up samples, and the logistic model's
+    # smallest list held on every one.
+    assert "Level: Green Belt" in entry_text("one-se-rule")
+    trials = paragraph_with("one-se-rule", "The smallest list is never the pick")
+    assert "160" in trials and re.search(r"\bLogit\b|\blogistic\b", trials), trials
+
+
+def test_the_relieff_entry_says_how_many_datasets_it_tried() -> None:
+    # 52's reader, stop 7: three seeds of each made-up dataset.
+    found = " ".join(entry_text("relieff").split("made-up")[1:])
+    assert re.search(r"\b(?:3|three)\b[^.]*\b(?:datasets|draws|seeds|tries|samples)\b", found)
+
+
+def test_the_successive_halving_entry_says_what_to_do_where_memory_is_short() -> None:
+    # 36's reader: a default can be lowered, or the model left out of the search.
+    text = entry_text("successive-halving")
+    assert "memory" in text
+    assert "`suite.settings`" in text and "`suite.pin`" in text, text
+
+
+def test_the_robust_regression_entry_says_what_a_gap_from_ols_means() -> None:
+    # 77's reader, stop 28.
+    paragraph = " ".join(entry_text("robust-regression").partition(
+        "Compare its coefficients with OLS's")[2].split()[:80])
+    assert re.search(r"\bsome rows\b|\ba few rows\b", paragraph), paragraph
+    assert re.search(r"\blook at\b", paragraph), paragraph
+
+
+def test_the_neighbour_entry_shows_the_pin_and_what_it_gives_up() -> None:
+    # 54's reader, stops 5 and 6.
+    text = entry_text("k-nearest-neighbours")
+    assert '"knn": {}' in text, text
+    assert re.search(r"\bpin\w*\b[^.]*\b(?:skips|without) the search", text), text

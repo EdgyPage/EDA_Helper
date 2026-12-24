@@ -19,24 +19,26 @@ comes first. The version is the one `eda_helper/version.txt` names.
   applies its `rows` setting. If the resulting sample has fewer than about 6,000 rows,
   picks and scores can differ from 0.4's. The Model card shows the sample size and
   says when the column limit applied.
-- **The approximate kernel SVM's memory.** The guided search now tries only settings whose
-  fit needs at most 1 GB of memory by the Toolbox's estimate, for every kind of Target. 0.4
-  could try 200,000 rows with 1,000 kernel columns, which reached 5.4 GB. The estimate
-  counts all the Training rows a fit may read and any that class balancing adds. If even
-  the smallest settings need more, the search leaves this model out, gives its share of
-  the budget to the other models and still makes its plain fit. The Report's search path
-  says what was left out. Picks and scores can differ from 0.4's only where a Study is
-  large enough to meet the limit. The limit does not apply to settings you give in
-  the Run file.
-- **Models that fit by iterating.** A fit now stops when it converges, which means more
-  iterations would barely change it. In 0.4 the linear SVR, the approximate kernel SVM and
-  quantile regression could stop after 1,000 iterations, before they converged. Their limits,
-  and the elastic net's, are now far higher, so these models' coefficients, picks and scores
-  can differ from 0.4's and some fits take longer. Prediction intervals for a skewed Target can
-  also change. Each runs between the predictions of two quantile regressions, then is widened.
-  Where one of those fits stopped at the limit, 0.4 gave rows one shared interval width. Now the
-  width can differ from row to row. If a fit still can't converge, its Model card says where it
-  stopped. The card says whether the fit reached its limit or its solver stopped it earlier. It
+- **The approximate kernel SVM's memory.** The guided search now tries only settings whose fit
+  needs at most 1 GB of memory by the Toolbox's estimate, for every kind of Target. 0.4 could
+  try 200,000 rows with 1,000 kernel columns, which reached 5.4 GB. By the estimate, a fit with
+  1,000 kernel columns meets the limit at about 27,000 rows for a yes/no Target and about 12,000
+  for one of eight classes. The estimate counts all the Training rows a fit may read and any
+  that class balancing adds. If even the smallest settings need more, the search leaves this
+  model out, gives its share of the budget to the other models and still makes its plain fit.
+  The Report's search path says what was left out. Picks and scores can differ from 0.4's where
+  fits meet the limit, which depends on the rows, the kernel columns and the number of classes.
+  A plain fit and a pinned one have no such limit, so they use the settings you give in the Run
+  file.
+- **Models that fit by iterating.** More of these fits now run until they converge, which means more
+  iterations would barely change them. Some may still stop before that. In 0.4 the linear SVR, the
+  approximate kernel SVM and quantile regression could stop after 1,000 iterations, before they
+  converged. Their limits, and the elastic net's, are now far higher, so these models' coefficients,
+  picks and scores can differ from 0.4's and some fits take longer. Prediction intervals for a
+  skewed Target can also change. Each runs between the predictions of two quantile regressions, then
+  is widened. Where one of those fits stopped at the limit, 0.4 gave rows one shared interval width.
+  Now the width can differ from row to row. If a fit still can't converge, its Model card says where
+  it stopped. The card says whether the fit reached its limit or its solver stopped it earlier. It
   also says whether that was the final fit or one used to choose a penalty.
 - **Explore checks for a predictive signal before searching.** It compares two simple models
   with a baseline and repeats the comparison on shuffled data. With a Unit key it can make two
@@ -50,13 +52,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
   check above, finds no signal. This rescues some of the Targets the gate wrongly stops, not all.
   A stop can still be wrong, above all where only a pair of Predictors together moves the Target and
   the rows are few.
-- **Explore rules things out, and says why.** Explore now works in rounds that only remove:
-  a Target with no relation found, models not shown to beat a baseline that reads no
-  Predictor, and (at `rounds: shrink`) Predictors no model needs. Nothing leaves the Report:
-  each Predictor left out of the chosen model is marked noise, redundant (with its
-  near-copy), interaction-only (with its partner) or uncertain, with the evidence. Importance
-  intervals are computed only for models shown to beat the baseline, unless `suite.rounds` is `off` or
-  `gate`.
+- **Explore leaves things out, and says why.** Explore now works in rounds that only remove: a
+  Target with no relation found, models not shown to beat the baseline (which reads no
+  Predictor), and, at `rounds: shrink`, Predictors no kept model was shown to need. Nothing
+  leaves the Report: each Predictor left out of the chosen model is marked noise, redundant
+  (with its near-copy), interaction-only (with its partner) or uncertain, with the evidence.
+  Importance intervals are computed only for models shown to beat the baseline, unless
+  `suite.rounds` is `off` or `gate`.
 - **Explore.** Segment tables now cover the top five models on each Validation Leaderboard,
   or all models if fewer than five were compared. Each class has its own ranking. The
   Report names the models with tables. Only those models compete for best in each Segment
@@ -74,14 +76,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Explore.** Permutation importance is now measured only where the Report reads it. It is
   measured for the models in the Leaderboard slots the Report shows (`suite.leaderboard`, 10
   unless you change it), on any class's Leaderboard. It is also measured for the best fit of
-  each model the search's rounds keep, because the search and the record of every Predictor
-  use it. 0.4 measured every fit it scored. Every other Model card
-  says importance wasn't measured, and why. To measure more fits, raise `suite.leaderboard`.
-  The importance values still measured are the same as without this change. One result can
-  change: for a Target of several classes, the model checked on the Confirmation part is
-  chosen on all classes together, so it can be outside every class's shown slots. The
-  graph of where the winning model leads, in the Data packet, then groups rows by the first
-  Predictors in that model's own list, not by its most important ones.
+  each model the search's rounds keep, because the search and the record of every Predictor use
+  it. 0.4 measured every fit it scored. Every other Model card says importance wasn't measured,
+  and why. To measure more fits, raise `suite.leaderboard`. That can also change which models
+  are checked on Confirmation, since the best of each family in those slots is. The importance
+  values still measured are the same as without this change. One result can change: for a Target
+  of several classes, the model checked on the Confirmation part is chosen on all classes
+  together, so it can be outside every class's shown slots. The graph of where the winning model
+  leads, in the Data packet, then groups rows by the first Predictors in that model's own list,
+  not by its most important ones.
 - **Explore.** Each permutation importance interval now uses 500 Unit resamples at every
   confidence level. At 95% confidence this is a quarter of the previous 2,000 resamples.
   The five shuffles and the importance estimates stay the same. The interval limits can
@@ -96,28 +99,30 @@ comes first. The version is the one `eda_helper/version.txt` names.
   a quantile model, it can rebuild it from saved coefficients without
   estimating them again. The step uses Training rows to refit any other
   model it cannot recover.
-- **Explore.** The guided search now tries more settings for the same budget when a Target
-  has up to 25,000 Training rows. Later rounds of successive halving then read the same
-  Training rows, and a score already measured on the same rows needs no new fit. The budget
-  no longer pays for those repeats. A third of the candidates (each a model with one choice
-  of settings) reach the second round and a ninth the third, so a candidate used to cost
-  about 1.44 fits on average and now costs 1. The part of the budget left after the search's
-  stages then buys up to about 44% more candidates. With more than 50,000 Validation rows, the last
-  round scores rows the earlier ones did not, so it is still paid for: a candidate costs
-  about 1.11 fits and the gain is up to about 30%. Picks, scores and the search's path can differ from
-  0.4's. Above 25,000 Training rows the budget is spent as before. The
-  Search plan counts its fits the same way, and the Report says how the fits spent differ
-  from the fits the budget pays for.
-- **The search changes its Predictor list only on evidence.** Explore still tries every
-  Predictor list on each model's stand-in. It now keeps every Predictor unless another list
-  is clearly better on Validation, by the same paired interval the runner-up check uses.
-  Before, it took whichever list scored lower, even by less than the noise. So the lists it
-  chooses change less from one run to the next.
+- **Explore.** The guided search now tries more settings for the same budget when a Target has
+  up to 25,000 Training rows. Later rounds of successive halving then read the same Training
+  rows, and a score already measured on the same rows needs no new fit. The budget no longer
+  pays for those repeats. A third of the candidates (each a model with one choice of settings)
+  reach the second round and a ninth the third, so a candidate used to cost about 1.44 fits on
+  average and now costs 1. The part of the budget left after the search's stages then buys up to
+  about 44% more candidates. With more than 50,000 Validation rows, the last round scores rows
+  the earlier ones did not, so it is still paid for: a candidate costs about 1.11 fits and the
+  gain is up to about 30%. Picks, scores and the search's path can differ from 0.4's. Above
+  25,000 Training rows the budget is spent as before. The Search plan counts its fits the same
+  way, and the Report says how the scores the search asked for differ from the fits the budget
+  pays for.
+- **The search asks for more evidence before it changes the Predictor list.** Explore still
+  tries every Predictor list on each model's stand-in. It now keeps every Predictor unless
+  another list is shown better on the Validation rows: the whole paired interval for how much
+  lower its loss is must be above 0. Where the two can't be compared, it takes the list with the
+  smaller loss. Before, it took whichever list scored lower, however small the difference.
 - **Models are read beside their size.** The leaderboard groups models by how many
   Predictors they use, and shows, for each model, the shortest list that scores about as
   well as its best on the Validation rows. Nothing is picked differently.
-- **Models in a Family share a Predictor list.** A Family switches lists when its best fit
-  on another list clearly beats its best fit on the full list on Validation rows.
+- **Models in a Family share a Predictor list.** A Family is a kind of model, such as the linear
+  models or the forests. It leaves the full list only when its best fit on another list is shown
+  better than its best fit on the full list, by the same paired interval. So a model's list, its
+  scores and which model is chosen can differ from 0.4's.
 - **Four more Predictor lists are tried.** Explore's search now also tries the Predictors kept
   by four screens (one-Predictor tests, mutual information, ReliefF and stability selection).
   Each screen limits the noise it keeps by a rule its guide entry states. A list replaces
@@ -134,23 +139,25 @@ comes first. The version is the one `eda_helper/version.txt` names.
   `suite.only`, `suite.add`, `suite.search`, `suite.rounds`, `suite.budget` or
   `suite.interaction_models`, explore makes the Run plan again, then goes on from the models
   step. It keeps the distributions, the unusual rows and drift, the tests and the pruning it
-  had. A control chart, run rule, capability study, `mahalanobis` or test in `suite.add` goes
-  on from the earlier step that runs it. If the new Run plan changes a Proposal you decided
-  on, the run waits for your Decision again, then runs the steps that read it. The results are
-  the same as a new run's, but for the run's own records of its times and openings.
-  `study.open_run` and the Dashboard say where the run goes on from.
+  had. A control chart, run rule, capability study, `mahalanobis` or test in `suite.add` goes on
+  from the earlier step that runs it. If the new Run plan changes a Proposal you decided on, the
+  run waits for your Decision again, then runs the steps that read it. The results are the same
+  as a new run's, but for the run's own records of its times and openings. `study.open_run` and
+  the Dashboard say where the run goes on from, and `study.open_run` names the Run file keys
+  that changed.
 - **kNN reads fewer columns where the data allows.** Where k-nearest neighbours would read more
   than 15 columns, explore estimates how many directions the rows spread in. The search then
   also offers kNN about that many principal components in place of the columns, or fewer where
   90% of the variance needs fewer. It uses them only where they are shown better on Validation.
-  The Model card describes the space used. kNN's scores can move a little from 0.4's on any
-  data, where rows tie on distance, and the list and settings the search picks for it
-  can differ.
-- **kNN is left out where its nearest rows show nothing.** For each Target it searches, explore
-  now checks whether kNN's nearest rows predict Validation better than they do on at least 95
-  of 99 shuffles of the Training Target. Where they don't, kNN has no rank, and the leaderboard
-  and Model card say why. Setting `suite.rounds` to `off` skips this check too. A kNN you name
-  under `suite.pin` is still fitted and ranked.
+  The Model card describes the space used. kNN's scores can differ from 0.4's on any data, where
+  rows tie on distance (by how much wasn't measured), and the list and settings the search picks
+  for it can differ.
+- **kNN is left out where its nearest rows show no clear evidence.** For each Target it
+  searches, explore now checks whether kNN's nearest rows predict Validation better than they do
+  on at least 95 of 99 shuffles of the Training Target. With a Unit key there are two kinds of
+  shuffle, and either can keep kNN. Where they don't, kNN has no rank, and the leaderboard and
+  Model card say why. Setting `suite.rounds` to `off` skips this check too. A kNN you name under
+  `suite.pin` is still fitted and ranked.
 - **Effects.** A Node with a Unit key can now offer what each Unit's events there give: how many
   there were, whether there were any, and the hours from the first start to the last end, the
   time between events included. Tick them on the Dashboard's Causal graph panel, or name them
@@ -159,11 +166,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   there, or with each further hour from first start to last end. A run whose graphs name none of
   them gives the same results as before.
 - **Which events and Units those estimates use.** Where the Run file names an outcome time, only
-  events before the Unit's outcome count. If the Node also names the hours, its events that hadn't
-  ended by then are left out of all its estimates, so its other estimates can change too. A Unit
-  never at the Node has no hours, so every estimate that uses them leaves it out, and the Report
-  says how many. The Dashboard says when the hours lack their start or end date, once it has read
-  the dataset's `columns.json`.
+  events before the Unit's outcome count. If the Node also names the hours, its events that
+  hadn't ended by then are left out of all its estimates, so its other estimates can change too.
+  A Unit never at the Node has no hours, so every estimate that uses them leaves it out, and the
+  Report says how many. The Dashboard says when the hours lack their start or end date, or when
+  the Node holds a third date, once it has read the dataset's `columns.json`. Until then, it
+  says that it can't check.
 - **The Report's index.** Every Report now lists Experimental design and Design integrity
   before the effects, so an Experiment Report shows its checks first.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
@@ -180,9 +188,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   follow-up days, whichever comes first. Before, it could take one from later that day. A Unit with
   no such row has no value, so an estimate can rest on fewer Units. This needs an outcome time named
   in the Run file and data with times: from dates alone, the Report warns that it can't tell.
-- **Effects leaves out what it can't place in time.** Where you name an outcome time, an event with no time,
-  and a Unit whose outcome has no time, are left out, and the Report says how many. Before, they were used
-  without a word.
+- **Effects leaves out what it can't place in time.** Where you name an outcome time, an event
+  with no time, and a Unit whose outcome has no time, are left out, and the Report says how
+  many. Before, they were used without a word.
 - **Explore.** A multinomial Logit now gives its chances on a row with very large values,
   so a model 0.4 left out for a missing chance there can now be scored and ranked.
 - **Explore.** A model pinned with `suite.pin` now uses the settings `suite.settings` gives

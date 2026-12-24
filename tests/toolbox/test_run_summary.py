@@ -18,14 +18,16 @@ import platform
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from eda_helper import (artifacts, checkpoints, intervals, run_file, run_plan, run_summary,
+                        search, target_gate,
                         suite_models, wording)
 from eda_helper.costs import COSTS
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
-from eda_helper.records import RunSummaryRow
+from eda_helper.records import ArtifactData, RunSummaryRow
 
 from test_clean_dataset import write_example
 from test_run_plan import (TYPES, estimate_plan, orders_table, plant_finished_run, plant_runs,
@@ -475,3 +477,38 @@ def test_the_run_plan_s_rates_read_each_piece_s_latest_line_never_an_earlier_or_
     (run,) = run_summary.earlier_rates(tmp_path, "explore", 3)
     assert run.seconds == pytest.approx(10.0)
     assert run.rates == {"models": pytest.approx(10.0 / 1e6)}
+
+
+# --- The beginner readers' stops (0.5 build ticket 66) ---------------------------------------
+
+
+def test_the_caption_sends_a_reader_to_model_selection_for_the_list_rule() -> None:
+    # 60's reader, stop 10: the rule is Model selection's to give.
+    compared = ArtifactData(id=f"{run_summary.SEARCH_PROFILE}-revenue", kind="test result",
+                            title="", caption="", n=10, data={"comparisons": ["Kept full."]})
+    caption = run_summary.run_summary_artifact(lines_taking([60]), {},
+                                               model_artifacts=[compared]).caption
+    assert search.PREDICTOR_LIST_RULE not in caption
+    assert "Model selection" in caption
+
+
+def test_the_caption_names_the_stopped_targets_and_points_to_their_evidence() -> None:
+    # 51's reader, stop 10: a whole paragraph of evidence for each Target hid in the caption.
+    rng = np.random.default_rng(3)
+    design = rng.normal(size=(360, 3))
+    stopped = []
+    for target in ("revenue", "scrap"):
+        values = rng.normal(size=360)
+        gate = dataclasses.replace(target_gate.target_gate_of(
+            target, "numeric", training_design=design[:240], training_values=values[:240],
+            validation_design=design[240:], validation_values=values[240:], seed=41),
+            p=0.8, at_least_as_good=79)
+        assert gate.refused
+        stopped.append(ArtifactData(id=f"{target_gate.TARGET_GATE}-{target}",
+                                    kind="test result", title="", caption="", n=120,
+                                    data=dataclasses.asdict(gate)))
+    caption = run_summary.run_summary_artifact(lines_taking([60]), {},
+                                               model_artifacts=stopped).caption
+    assert "revenue" in caption and "scrap" in caption
+    assert "Model selection" in caption
+    assert "0.8" not in caption and "shuffle" not in caption

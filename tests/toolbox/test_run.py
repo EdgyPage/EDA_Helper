@@ -2308,6 +2308,23 @@ def test_opening_a_run_says_the_run_plan_runs_again_and_where_the_run_goes_on(
     assert again == PLAN_AND_FROM_THE_MODELS_STEP
 
 
+@pytest.mark.parametrize("changes", [
+    {"only": ["ols"]}, {"budget": "20 minutes", "leaderboard": 12}])
+def test_opening_a_run_names_the_run_file_keys_that_changed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        changes: dict[str, object]) -> None:
+    # 78's beginner reader, stop 3 (0.5 build ticket 66).
+    _, run_folder = finished_explore(tmp_path, monkeypatch, Calls())
+    for key, value in changes.items():
+        change_suite(run_folder, key, value)
+    capsys.readouterr()
+    eh.open_study(run_folder.parent).open_run("look")
+    printed = capsys.readouterr().out
+    named = {key for key in ("only", "add", "search", "rounds", "budget", "leaderboard", "pin")
+             if f"suite.{key}" in printed}
+    assert named == set(changes)
+
+
 # Each part of the Run plan's result a later step reads: its Markov blanket, by the models step,
 # and the Decisions on its `leave_out:` Proposals, by the steps from the second on.
 

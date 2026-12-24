@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import warnings
 from collections import Counter
 from dataclasses import replace
@@ -822,8 +823,8 @@ def test_every_predictor_is_kept_unless_the_best_list_s_paired_gain_is_wholly_ab
 
 
 @pytest.mark.parametrize(("interval", "said"), [
-    ((0.0004, 5.5), "from above 0 but below 0.001 to 5.5, wholly above 0"),
-    ((-0.0004, 5.5), "from below 0 but above \u22120.001 to 5.5, not wholly above 0")])
+    ((0.0004, 5.5), "from 0.0004 to 5.5, wholly above 0"),
+    ((-0.0004, 5.5), "from \u22120.0004 to 5.5, not wholly above 0")])
 def test_an_end_of_the_interval_too_small_to_show_keeps_its_side_of_0(
     interval: tuple[float, float], said: str,
 ) -> None:
@@ -862,7 +863,8 @@ def test_without_a_paired_interval_the_smallest_loss_wins_with_a_warning(
 
 def test_where_every_predictor_has_no_score_the_smallest_loss_wins_with_a_warning() -> None:
     compared: list[tuple[str, dict[str, str], dict[str, str]]] = []
-    with pytest.warns(SkippedFitWarning, match="no paired Validation interval"):
+    with pytest.warns(SkippedFitWarning, match="no paired Validation interval"
+                      "|no Validation score and interval with option full") as caught:
         stages, _ = list_search((3.0, (0.5, 5.5)), full_scored=False, compared=compared)()
 
     stage = predictors_stage(stages)
@@ -870,6 +872,10 @@ def test_where_every_predictor_has_no_score_the_smallest_loss_wins_with_a_warnin
     assert stage.choices == {"logit": "pruned", "gradient_boosting": "pruned"}
     assert [(made.stand_in, made.gain, made.interval) for made in stage.comparisons] == [
         ("logit", None, None), ("gradient_boosting", None, None)]
+    messages = [str(warning.message) for warning in caught]
+    for model in stage.choices:
+        assert len([message for message in messages if message.startswith(
+            f"{model} has no paired Validation interval")]) == 1, "said once a model"
 
 
 def test_a_search_stopped_at_the_comparison_resumes_to_the_same_choice_and_reason(
@@ -1157,3 +1163,47 @@ def test_each_family_s_list_costs_at_most_one_comparison() -> None:
 def test_the_families_lists_scale_with_families_and_keep_the_peak_nearly_flat() -> None:
     scaling.check_time_scales(many_family_search, (8, 16))
     scaling.check_peak_flat(many_family_search, (8, 16))
+
+
+# --- The beginner readers' stops on the reasons (0.5 build ticket 66) ------------------------
+
+
+def reason_of(interval: tuple[float, float], gain: float = 3.0) -> str:
+    """Why the predictors stage took logit's list, at a paired `gain` and `interval`."""
+    stages, _ = list_search((gain, interval))()
+    (comparison,) = predictors_stage(stages).comparisons
+    return comparison.reason
+
+
+@pytest.mark.parametrize("interval", [(0.5, 5.5), (-0.5, 6.5)])
+def test_a_reason_claims_a_lower_loss_on_these_rows_only(interval: tuple[float, float]
+                                                         ) -> None:
+    # 54's, 60's and 73's readers: "lowers the loss" states as fact what one interval allows.
+    reason = reason_of(interval)
+    assert "it lowers" not in reason
+    assert re.search(r"\bthese (?:Validation )?rows\b", reason), reason
+
+
+def test_an_end_of_the_interval_near_0_is_given_as_a_number() -> None:
+    # 73's reader, stop 4: "from above 0 but below 0.001 to 5.5" read as three numbers.
+    assert "0.0004" in reason_of((0.0004, 5.5))
+
+
+def test_a_family_s_reason_says_its_two_fits_are_of_two_models() -> None:
+    # 56's reader, stop 4.
+    stages, _ = family_search((1.0, (-0.5, 2.5)))()
+    (made,) = family_stage(stages).comparisons
+    assert re.search(r"\b(?:two|different) (?:different )?models\b", made.reason), made.reason
+    assert "scored lower on these rows" in made.reason, made.reason
+
+
+def test_the_rule_for_a_predictor_list_gives_its_exception() -> None:
+    # 60's reader, stop 2: with no paired interval, the smallest loss wins.
+    assert re.search(r"\b(?:no|without a) (?:such |paired )?(?:Validation )?interval\b"
+                     r"|can't be (?:compared|paired)", search.PREDICTOR_LIST_RULE)
+    assert "smallest loss" in search.PREDICTOR_LIST_RULE
+
+
+def test_the_list_change_s_note_defines_its_noise() -> None:
+    # 60's reader, stop 9.
+    assert "within the noise" not in search.PREDICTOR_LIST_CHANGE

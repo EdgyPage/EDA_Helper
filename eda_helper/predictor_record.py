@@ -104,7 +104,8 @@ _SCORE_DECIMALS = 12
 class ListComparison:
     """One `model` fitted on two lists of Predictors: the paired Validation `gain` of the list
     `after` over the list `before`, with its `interval` (NaN where it has none). `covers` names
-    the Target's class the gain is of, or is None for the whole Target."""
+    the Target's class the gain is of, or is None for the whole Target. `names` are the two
+    lists' own, and `cycle` the search's pass that compared them, for a page to say."""
 
     model: str
     before: tuple[str, ...]
@@ -112,6 +113,8 @@ class ListComparison:
     gain: float
     interval: tuple[float, float]
     covers: str | None = None
+    names: tuple[str, str] = ("", "")
+    cycle: int = 1
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -374,10 +377,10 @@ def _contribution_sentences(changes: list[_ListChange], level: float) -> str:
                          f"Predictors {outcome}.")
         else:
             with_others.append(
-                f"In {change.model}, for {covered}, using the list with this Predictor "
-                f"instead of the list without it {outcome}. The two lists also differed in "
-                f"{count_of(change.other_changes, 'other Predictor')}, so its own part was not "
-                "isolated.")
+                f"Its own part was not isolated in {change.model}, for {covered}: the list "
+                "with this Predictor and the list without it also differed in "
+                f"{count_of(change.other_changes, 'other Predictor')}. Using the first "
+                f"{outcome}.")
     if alone:
         return " ".join(alone)
     if with_others:
@@ -494,18 +497,12 @@ def _class_of(rows: ModelRows, name: str, picked_columns: dict[str, pd.Series | 
         unavailable.append(f"a measure of how far {joined_as_list(unmeasured)} "
                            "relied on it")
     if not readings:
-        unavailable.append("any fitted model's importance")
-    against_noise = _evidence_against_noise(changes, readings)
-    if interaction:
-        against_noise.insert(0, interaction)
-    if unavailable:
-        against_noise.append(f"some evidence was unavailable: {joined_as_list(unavailable)}")
-    if against_noise:
-        reasons = " ".join(f"{sentence_start(reason)}." for reason in against_noise)
+        unavailable.append("any fitted model's importance, since no model was kept to measure")
+    against_noise = _evidence_against_noise(changes, readings, rows.level)
+    if interaction or against_noise or unavailable:
         sample_words = "" if test is None else tests.sample_words
-        return _Classification(kind=UNCERTAIN, evidence=(
-            "Whether it tells anything about the Target is uncertain. "
-            f"{reasons}{sample_words}"))
+        evidence = _uncertain_evidence(interaction, against_noise, unavailable)
+        return _Classification(kind=UNCERTAIN, evidence=f"{evidence}{sample_words}")
     evidence = ("No relation was found, which doesn't mean there is none. It didn't show a "
                 "relation to the Target on its own, or together with another Predictor (its "
                 f"best partner was {test.partner}: {_interaction_text(test, tests)}), and no "
@@ -515,27 +512,51 @@ def _class_of(rows: ModelRows, name: str, picked_columns: dict[str, pd.Series | 
         evidence = (f"{evidence} For {joined_as_list(left_open)}, the interval of how far "
                     "the score fell when this Predictor was shuffled holds 0, which doesn't "
                     "show reliance and doesn't rule it out.")
+    if any(change.other_changes and change.interval[0] > 0 for change in changes):
+        evidence = (f"{evidence} A list with it scored better than a list without it. That "
+                    "gain doesn't count here, since the two lists differed in other Predictors "
+                    "too and any of them could have made it.")
     return _Classification(kind=NOISE, evidence=evidence)
 
 
-def _evidence_against_noise(changes: list[_ListChange],
-                            readings: tuple[RelianceReading, ...]) -> list[str]:
-    """Each finding that keeps a Predictor with no relation shown from being noise."""
+def _uncertain_evidence(interaction: str, against_noise: list[str], unavailable: list[str]
+                        ) -> str:
+    """Why a Predictor with no relation shown on its own fits no other class: the `interaction`
+    it showed, the findings `against_noise` and the evidence `unavailable`."""
+    reasons = [*against_noise]
+    if interaction:
+        opening = ("It isn't classed as interaction-only, since whether it also relates to the "
+                   "Target on its own is uncertain.")
+        reasons.insert(0, f"{sentence_start(interaction)}.")
+    elif against_noise:
+        opening = ("It wasn't shown to relate to the Target on its own. It isn't classed as "
+                   "noise either, since a model's result speaks against that.")
+    else:
+        opening = "Too little was measured to class it as noise."
+    if unavailable:
+        reasons.append(f"Some evidence was unavailable: {joined_as_list(unavailable)}.")
+    return " ".join([opening, *reasons])
+
+
+def _evidence_against_noise(changes: list[_ListChange], readings: tuple[RelianceReading, ...],
+                            level: float) -> list[str]:
+    """Each finding, as sentences, that keeps a Predictor with no relation shown from being
+    noise."""
+    improved = [f"{change.model} by {_amount_text(change.gain, change.interval, level)}"
+                for change in changes if change.other_changes == 0 and change.interval[0] > 0]
     evidence = []
-    improved = [change.model for change in changes
-                if change.other_changes == 0 and change.interval[0] > 0]
     if improved:
-        evidence.append("adding it alone improved the Validation score of "
-                        f"{joined_as_list(list(dict.fromkeys(improved)))}, with the gain's "
-                        "interval wholly above 0")
-    relied = [reading.model for reading in readings if reading.state == RELIED_ON]
-    if relied:
-        evidence.append(f"a fitted model relied on it: {joined_as_list(relied)}")
-    not_isolated = [reading.model for reading in readings if not reading.isolated]
-    if not_isolated:
-        evidence.append(f"the score of {joined_as_list(not_isolated)} fell when it was "
-                        "shuffled together with other Predictors, so its own part was not "
-                        "isolated")
+        evidence.append("Adding it alone improved the Validation score of "
+                        f"{joined_as_list(improved)}.")
+        if any(reading.state in (NOT_RELIED_ON, UNCERTAIN) for reading in readings):
+            evidence.append("That gain and a model's reliance can differ: the gain compares "
+                            "two fits, one without it, while reliance shuffles it in one fit, "
+                            "which can lean on other Predictors instead.")
+    evidence += [reading.sentence for reading in readings if reading.state == RELIED_ON]
+    shared = [reading.sentence for reading in readings if not reading.isolated]
+    if shared:
+        evidence += [*shared, "That model leaned on at least one of the Predictors shuffled "
+                              "together, and it may be this one."]
     return evidence
 
 

@@ -14,6 +14,7 @@ Unit, which is drawn only where the first fails or can't run. The models step's 
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections import Counter
 from collections.abc import Callable
 from functools import partial
@@ -835,3 +836,76 @@ def test_the_step_s_check_holds_no_more_past_the_search_s_first_round_of_rows() 
 def test_the_step_s_check_scales_with_a_category_s_levels() -> None:
     # Both sizes are past the 15 columns from which scikit-learn compares every pair of rows.
     scaling.check_time_scales(lambda levels: _step_gate_at(20_000, levels=levels), (24, 48))
+
+
+# The beginner readers' stops (0.5 build ticket 66)
+
+
+def _neighbour_refusal(target_type: str = "numeric") -> str:
+    """Why kNN's own check refuses it for a Target with no relation, on 3 columns."""
+    parts = _as_type(_parts(_nothing), target_type)
+    gate = target_gate_of("Yield", target_type, **parts, seed=SEED, neighbours_alone=True)
+    assert gate.refused
+    return gate.neighbour_refusal
+
+
+def test_a_refusal_of_knn_opens_with_how_it_did_and_is_short() -> None:
+    # 54's reader, stop 1: about 12 sentences, the plainest fact never in words.
+    said = _neighbour_refusal()
+    opening = " ".join(said.split(". ")[:2])
+    assert re.search(r"\b(?:worse|no better)\b", opening), opening
+    assert len(said.split()) <= 130, len(said.split())
+
+
+def test_a_refusal_of_knn_says_what_it_read_and_what_a_pin_gives_up() -> None:
+    # Stops 2 and 5.
+    said = _neighbour_refusal()
+    assert re.search(r"\b3 columns\b", said), said
+    pin = said[said.index("pin"):]
+    assert "search" in pin, pin
+
+
+def test_a_refusal_of_knn_for_a_yes_no_target_says_why_not_the_leaderboard_s_auc() -> None:
+    # Stop 8.
+    assert "AUC" in _neighbour_refusal("boolean")
+
+
+def test_a_refusal_of_knn_reads_the_chance_of_a_pass_for_a_refusal() -> None:
+    # Stop 4: the rate is of models kept by luck, not the chance that this refusal is wrong.
+    said = _neighbour_refusal()
+    rate = next(sentence for sentence in said.split(". ") if "1 Target in" in sentence)
+    assert re.search(r"\bnot\b|n't\b", rate), rate
+
+
+def test_a_pass_without_a_unit_key_warns_of_rows_in_time_order() -> None:
+    # 72's reader, stop 6.
+    gate = target_gate_of("Yield", "numeric", **_parts(_planted), seed=SEED)
+    assert "in time" in gate.sentences or "time order" in gate.sentences
+
+
+def test_a_sample_says_how_many_units_it_left_out() -> None:
+    # 72's reader, stop 5: a fact of these rows, not the rule alone. One Unit of 26,000 rows
+    # doesn't fit in the sample of 25,000, beside many that do.
+    training, validation = 56_000, 900
+    rng = np.random.default_rng(SEED)
+    part = np.repeat(PARTS[:2], [training, validation])
+    measures = {name: pd.Series(rng.normal(size=len(part))) for name in ("m0", "m1")}
+    unit = np.concatenate([np.zeros(26_000, dtype=int), 1 + np.arange(30_000) // 10,
+                           10_000 + np.arange(validation) // 10])
+    columns = measures | {
+        PART_COLUMN: pd.Series(pd.Categorical(part, categories=PARTS, ordered=True)),
+        "Yield": pd.Series(rng.normal(size=len(part))), "batch": pd.Series(unit.astype(str))}
+    offered = suite_models.model_rows_of(columns, "Yield", "numeric", {"full": [*measures]},
+                                         unit_key="batch", seed=SEED, level=0.95)
+    inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "Yield"}]}})
+    gate = steps_explore_search_gate._target_gate_of(inputs, offered)
+    assert gate.ran
+    assert re.search(r"\b1 (?:Training )?Unit\b", gate.sentences), gate.sentences
+
+
+def test_an_overruled_gate_has_its_chance_caveat_beside_its_size() -> None:
+    # 82's reader: the caveat came last, after all the shuffles' detail.
+    failed = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
+    said = _overruled(failed).sentences
+    shown_better = said[said.index("was shown to beat the baseline"):]
+    assert "chance" in " ".join(shown_better.split(". ")[:3]), "the caveat, beside the size"

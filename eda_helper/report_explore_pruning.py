@@ -1,5 +1,5 @@
 """What explore leaves out, in its Report. The *Collinearity and pruning* part of each Target's
-section has the VIFs and condition indices, with each pruning Proposal. *What explore ruled
+section has the VIFs and condition indices, with each pruning Proposal. *What explore left
 out*, in Model selection, has what the search's rounds removed and why.
 """
 
@@ -21,10 +21,11 @@ from .records import ArtifactData, StepInputs
 from .report_explore_leaderboards import LISTED_PREDICTORS, _paragraphs
 from .report_explore_shared import _View
 from .run_plan import SCREEN_METHODS
-from .steps_explore import PREDICTOR_RECORD, RULED_OUT, SEARCH_STAGES
+from .search import loss_name_of
+from .steps_explore import PREDICTOR_RECORD, PROFILE, RULED_OUT, SEARCH_STAGES
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text, p_value_text
-from .wording import count_of, joined_as_list
+from .wording import count_of, joined_as_list, level_words
 
 
 # explore's step, by its function's name, whose results this part reads.
@@ -35,12 +36,13 @@ COLLINEARITY_ENTRIES = ("vif", "gvif", "condition-indices", "vif-pruning")
 CLASS_MEANINGS = (
     "The classes: noise, no relation was found, which doesn't mean there is none; redundant, "
     "related to the Target on its own but a near-copy of a Predictor the chosen model reads, "
-    "named beside it; interaction-only, related to the Target only together with the partner "
-    "named beside it; and uncertain, anything else, such as where evidence is missing.")
+    "named beside it; interaction-only, a relation to the Target was shown together with the "
+    "partner named beside it and none was found alone, which doesn't mean there is none; and "
+    "uncertain, anything else, such as where evidence is missing.")
 CLASS_ENTRIES = ("redundant-predictor", "interaction-information", "permutation-importance")
 # The entries on the rounds and on the Target gate's p.
 ROUNDS_ENTRIES = ("guided-search", "target-gate")
-# What the search does at each level of the Run file's suite.rounds that rules anything out.
+# What the search does at each level of the Run file's suite.rounds that leaves anything out.
 ROUNDS_MEANINGS = {
     "gate": "the Target gate alone",
     "one": ("the Target gate, one search, then dropping each model not shown to beat the "
@@ -92,7 +94,7 @@ def _pruning_html(inputs: StepInputs, links: report.ReportLinks, target: str) ->
 
 
 def _ruled_out_html(links: report.ReportLinks, target: str, view: _View) -> str:
-    """What the search's rounds ruled out for `target`: the Target gate's p, the models round 3
+    """What the search's rounds left out for `target`: the Target gate's p, the models round 3
     compared with the baseline, each cycle's Predictor lists with their sizes, and the record
     of every Predictor beside the best model of the Target's first `view`; empty where the
     rounds were off or there was no search."""
@@ -107,7 +109,8 @@ def _ruled_out_html(links: report.ReportLinks, target: str, view: _View) -> str:
              f"on larger samples. {report.citation_chips([ruled_out.id], links)} "
              f"{report.guide_links(ROUNDS_ENTRIES, links)}</p>"]
     shown += _paragraphs([_gate_p_text(links, target)])
-    shown += _dropped_models_html(ruled_out)
+    profile = links.artifacts[artifact_id_of(PROFILE, target)].data
+    shown += _dropped_models_html(ruled_out, str(profile["target_type"]))
     shown += _tried_lists_html(ruled_out)
     shown += _predictor_record_html(links, target, view, ruled_out)
     if level != "gate":
@@ -134,14 +137,16 @@ def _gate_p_text(links: report.ReportLinks, target: str) -> str:
         outcome = ", so the search stopped before any list was tried"
     elif gate.overruled_by:
         outcome = (". That alone would have stopped the search, but a plain fit, "
-                   f"{gate.overruled_by}, was shown to beat the baseline, so the search went "
-                   "ahead")
+                   f"{gate.overruled_by}, was shown to beat the baseline by "
+                   f"{gate.overruled_gain_text}, so the search went ahead. A plain fit can "
+                   "beat it by chance too, so that alone doesn't show a relation")
     plain = " The plain fits are still made and scored." if gate.refused else ""
+    scores_in = "The check before the search" if gate.refused else "The search's path"
     return (f"Before the search, the Target gate gave {joined_as_list(measured)}"
-            f"{outcome}.{plain} The search's path gives its scores.")
+            f"{outcome}.{plain} {scores_in} gives its scores.")
 
 
-def _dropped_models_html(ruled_out: ArtifactData) -> list[str]:
+def _dropped_models_html(ruled_out: ArtifactData, target_type: str) -> list[str]:
     """Round 3's comparison of each model with the baseline, and which it dropped; none where
     the run compared none."""
     compared = pd.DataFrame(ruled_out.data["models"])
@@ -160,8 +165,8 @@ def _dropped_models_html(ruled_out: ArtifactData) -> list[str]:
     return [*_paragraphs([outcome]), _ruled_out_table_html(
         ruled_out, title="Each model against the baseline", table=table,
         caption=("The gain is the baseline's Validation loss less the model's best fit's, "
-                 "paired on the same rows. A model stays only where the whole interval is "
-                 "above 0."))]
+                 f"paired on the same rows. The loss is the {loss_name_of(target_type)}. A "
+                 "model stays only where the whole interval is above 0."))]
 
 
 def _ruled_out_table_html(ruled_out: ArtifactData, *, title: str, table: pd.DataFrame,
@@ -239,12 +244,33 @@ def _predictor_record_html(links: report.ReportLinks, target: str, view: _View,
         "model reliance": rows["reliance"].replace(
             "", "Unavailable: no model's importance was measured.")})
     return [
-        *_paragraphs([counted]),
+        *_paragraphs([counted, _shared_comparisons_text(ruled_out, links.level)]),
         f"<p>{_evidence_links_html(links, target, view, ruled_out)}</p>",
         table_or_collapsed_html(replace(record, data=table, caption=(
-            f"{CLASS_MEANINGS} {record.caption} A gain between two lists belongs to the whole "
-            "change of list, never to each of its Predictors."))),
+            f"{CLASS_MEANINGS} {record.caption}"))),
         f"<p>{report.guide_links(CLASS_ENTRIES, links)}</p>"]
+
+
+def _shared_comparisons_text(ruled_out: ArtifactData, level: float) -> str:
+    """Each comparison of two Predictor lists that differ in several Predictors, said once for
+    all of them; empty where there was none."""
+    shared = [made for made in ruled_out.data["list_comparisons"]
+              if made["differing_predictor_count"] > 1]
+    if not shared:
+        return ""
+    compared = [
+        f"In cycle {made['cycle']}, {made['model']}'s gain on the "
+        f"{made['alternative_list']} list over the {made['current_list']} "
+        f"list was {number_text(made['gain'])} (paired "
+        f"{level_words(level, 'interval')} "
+        f"{number_text(made['gain_low'])} to {number_text(made['gain_high'])}), and the two "
+        f"lists differ in {number_text(made['differing_predictor_count'])} Predictors."
+        for made in shared]
+    return (f"{' '.join(compared)} A gain above 0 means the first list scored better. It "
+            "belongs to the whole change of list, so the table says \"not isolated\" for each "
+            "of those Predictors. Where a row repeats one of these comparisons, it puts the "
+            "list that holds the row's Predictor first, so the gain's sign there can be the "
+            "opposite.")
 
 
 def _evidence_links_html(links: report.ReportLinks, target: str, view: _View,
@@ -263,8 +289,8 @@ def _evidence_links_html(links: report.ReportLinks, target: str, view: _View,
         association = ("see the Predictors ranked by effect size "
                        f"{report.citation_chips(rankings, links)}")
     stages = artifact_id_of(SEARCH_STAGES, target)
-    contribution = "the search tried no Predictor list"
-    if stages in links.artifacts:
+    contribution = "the search compared no two Predictor lists by a paired interval"
+    if ruled_out.data["list_comparisons"]:
         contribution = f"see the search's path {report.citation_chips([stages], links)}"
     kept = [str(model["fit"]) for model in ruled_out.data["models"] if not model["dropped"]]
     cards = [page.link_html(f"#card:{card_id_of(target, name)}", f"{name}'s Model card")

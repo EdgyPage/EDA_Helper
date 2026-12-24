@@ -92,7 +92,9 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
         inapplicable["hypothesis_testing"] = NO_HYPOTHESIS_REASON
     if not any(key.startswith(("table:control-chart-", "table:capability-"))
                for key in links.artifacts):
-        inapplicable["process_performance"] = "No weekly charts or capability measurements."
+        inapplicable["process_performance"] = setting_reason(
+            "This run made no weekly control chart and no capability study.", "suite.add",
+            "Name one, such as control_chart:<column> or capability:<column>:<lower>:<upper>,")
     if full and not any(key.startswith("table:model-checks-") for key in links.artifacts):
         inapplicable["diagnostics"] = "No model checks were recorded for these Target types."
     artifact_topics = _preparation_topics(inputs, links, list(datasets))
@@ -337,12 +339,14 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
         parts.append(_part(target, "models", "Candidate comparison",
                            body + cards_html(inputs, links, profile),
                            how_we_know=_firsts_on_validation_html(links, target, views)))
-        search = _target_gate_html(links, target) + _search_path_html(links, target)
+        path = _search_path_html(links, target)
+        search = _target_gate_html(links, target) + path
         if search:
-            parts.append(_part(target, "search", "The search's path", search))
+            heading = "The search's path" if path else "The check before the search"
+            parts.append(_part(target, "search", heading, search))
         ruled_out.append(_ruled_out_html(links, target, views[0]))
     if any(ruled_out):
-        parts.append(Part(key="ruled-out", heading="What explore ruled out",
+        parts.append(Part(key="ruled-out", heading="What explore left out",
                           body="\n".join(filter(None, ruled_out))))
     return report_shared_topics.model_selection(parts)
 

@@ -521,7 +521,8 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
     _write_study_items(run_folder, workflow, {**earlier, name: merged}, content, columns)
     merged = dataclasses.replace(
         merged, proposals=_write_proposals(run_folder / RUN_FILE, name, merged.proposals))
-    write_checkpoint(run_folder, name, fingerprint, merged, lines=lines)
+    write_checkpoint(run_folder, name, fingerprint, merged, lines=lines,
+                     sections=step.sections_of(content))
     return merged
 
 
@@ -1519,6 +1520,13 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
         else:
             earlier_fingerprint = fingerprints[name]
     return fingerprints
+
+
+def step_sections_of(run_file: dict[str, object]) -> dict[str, dict[str, object]]:
+    """What each step of `run_file`'s Workflow reads of it, by step, for `open_run` to say
+    which keys changed since a step ran."""
+    return {step.function.__name__: step.sections_of(run_file)
+            for step in workflow_of(run_file).steps}
 
 
 def _without_keys(sections: dict[str, object], reads: tuple[str, ...]) -> dict[str, object]:

@@ -18,23 +18,30 @@ type, beside the always-run models, never in place of one. It keeps its own stat
 of at most 20,000 Training rows, since every prediction searches all the rows it keeps; the Report
 states that sample's size, how many rows it was drawn from, and its seed.
 
-On each Target, the guided search compares kNN's Predictor lists by kNN's own Validation scores.
-kNN reads one column for each number Predictor and one 0/1 column for each level of a category after
-the first, all scaled to the same spread: its scaled design. Where that has more than 15 columns, one
-of the lists is the reduced list: every Predictor, read through a few principal components in place
-of the columns. The Toolbox chose 15 as a cut-off, since reducing a design of few columns made kNN
-worse on some of the data it was tried on. The reduced list keeps as many components as the
-rows' intrinsic dimension rounded up, or as hold 90% of the variance if that is fewer. kNN keeps
-every column unless another list is shown better on the same Validation rows. The plain fit always
-reads every column. The Model card says which it read, with the intrinsic dimension and the
-relative contrast. Neither number rules the model out.
+On each Target, the guided search compares kNN's Predictor lists by kNN's own Validation scores. kNN
+reads one column for each number Predictor and one 0/1 column for each level of a category after the
+first, all scaled to the same spread: its scaled design. Where that has more than 15 columns, one of
+the lists is the reduced list: every Predictor, read through a few principal components in place of
+the columns. The Toolbox chose 15 as a cut-off, since reducing a design of few columns made kNN
+worse on some of the data it was tried on. The reduced list keeps as many components as the rows'
+intrinsic dimension rounded up, or as hold 90% of the variance if that is fewer. kNN keeps every
+column unless another list is shown better on the same Validation rows. The plain fit always reads
+every column. The Model card says which it read, with the intrinsic dimension and the relative
+contrast. Neither number rules the model out.
 
 Before the search tries kNN's settings, it checks that the nearest rows say anything about the
 Target: do they predict the Validation rows better than on at least 95 of 99 shuffles of the
 Training Target? Where they don't, kNN is left out for that Target, with no rank, and its Model card
 says why. With a Unit key it is left out only where two kinds of shuffle both find nothing, as the
-Target gate does. A kNN pinned in the Run file is never left out, and `rounds` set to `off` skips
-the check. A Target with no relation can still pass by chance.
+Target gate does (see "Target gate" and "The shuffle test"). Being left out doesn't show that kNN
+can't work: the check can miss a weak relation. A Target with no relation can also pass by chance.
+For a yes/no Target the check reads the Brier score, which judges the predicted chances themselves,
+where the leaderboard's AUC judges only the order they put the rows in.
+
+To rank kNN anyway, pin it in the Run file: `"pin": {"knn": {}}` under `suite`. A pinned kNN skips
+the search, so you give up the search's choices for it: it is fitted with the plain fit's settings
+and Predictor list unless the pin names others. `rounds` set to `off` skips the check for every
+Target.
 
 Its settings, which the Run file's `suite.settings` may change under `"knn"`, are `neighbours` 25
 (from 5 to 200), the rows each prediction reads: more smooth each prediction over a wider crowd

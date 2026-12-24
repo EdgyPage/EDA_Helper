@@ -23,13 +23,13 @@ from .halving import RUNG_TRAINING_ROWS
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_explore_settings import _with_setting_links
-from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
+from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View, _measure_words
 from .run_summary import SEARCH_PROFILE
 from .segments import (leaderboard_slots_of, ranked_rows_of, ranking_rule_of,
                        shown_rows_of)
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
 from .steps_explore_model_sizes import SIZE_GROUPS_TEXT
-from .steps_explore_search_path import MISSING_LISTS, NEIGHBOUR_REASON
+from .steps_explore_search_path import EMPTIED_LISTS, MISSING_LISTS, NEIGHBOUR_REASON
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
@@ -54,8 +54,8 @@ LISTED_PREDICTORS = 20
 ROTE_FEATURES_LEFT_OUT = (
     "Where the rote features column says left out, the model's choice at that stage turned "
     "them off (they are Predictors made from a column, such as a category's frequency). Each "
-    "of its lists is then without them, full too. A list of rote features alone would then be "
-    "empty, so the model reads every other Predictor in its place.")
+    "of its lists is then without them, full too, and a list that held only rote features has "
+    "nothing left to try.")
 # The guide's entries on the lists k-nearest neighbours compares for itself.
 NEIGHBOUR_ENTRIES = ("k-nearest-neighbours", "principal-component-analysis",
                      "intrinsic-dimension")
@@ -66,17 +66,19 @@ WINNERS_CURSE = ("Choosing the best of {count} candidates on the Validation part
 # What the leaderboard's columns on a model's size say.
 SIZES_SENTENCE = (
     "The Predictors column counts the Predictors each model reads: an interaction counts as "
-    "the ones it is made from, and a Predictor the model gave no weight still counts. The "
+    "the ones it is made from. A Predictor whose coefficient is 0 still counts, since the fit "
+    "reads its column. The "
     f"size group is the group that count falls in: {SIZE_GROUPS_TEXT}. The rows stay in order "
-    "of score. Best with fewer names the best ranked model of any kind that reads strictly "
-    "fewer Predictors than the row's model, with its score beside it. The baseline reads no "
+    "of score. The two columns on a model with fewer Predictors name the best ranked model of "
+    "any kind that reads strictly fewer Predictors than the row's model, which can be a "
+    "different kind and score better or worse, with its score. The baseline reads no "
     "Predictor, so it has no size group and no model with fewer.")
 
 
 def _search_path_html(links: report.ReportLinks, target: str) -> str:
     """The search's path for `target`, empty where the search didn't run: a table per stage
     of each option's Validation score for each stand-in model, its choice marked "(frozen)";
-    the halving's rounds; the best Validation score so far by fits spent (drawn); the
+    the halving's rounds; the best Validation score so far by scores asked for (drawn); the
     sentence on choosing the best of the candidates tried; the past-budget warning; and what
     the memory limit left out."""
     searched = links.artifacts.get(artifact_id_of(SEARCH_PROFILE, target))
@@ -93,23 +95,20 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
         count = number_text(searched.data["cycles"])
         shown.append(f"<p>The search fitted its lists {count} times, on shorter lists each "
                      "time. The stages and the halving's rounds below are the last time's; the "
-                     "fits spent count all of them.</p>")
+                     "scores asked for count all of them.</p>")
     shown += _stage_tables(stages, searched.data, links, skipped=bool(skipped))
     rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
     shown.append(table_or_collapsed_html(replace(rungs, data=rungs.data.rename(columns={
         "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
     shown.append(_search_path_figure(links, target))
-    shown.append("<p>Fits spent counts every Validation score the search asked for: each "
+    shown.append("<p>The graph counts every Validation score the search asked for: each "
                  "stand-in's score at each stage option and each candidate's score in each "
                  "round, a score read again from a fit already made counting once more. So it "
-                 "can run past the candidates tried. The search's budget is counted "
-                 f"differently: with up to {number_text(RUNG_TRAINING_ROWS[0])} Training rows, "
-                 "later rounds use the same Training rows, so the budget counts no fit for a "
-                 "score that a later round reads again instead of fitting the model once "
-                 "more. The scores along the line come from "
-                 "different models, Training sizes and Validation rows, so it shows where the "
-                 "search found its best, not steady progress; compare scores within a round."
-                 "</p>")
+                 "can run past the candidates tried. The search's budget counts fits instead. "
+                 f"{_budget_case_text(int(searched.data['training_rows']))} The scores along "
+                 "the line come from different models, Training sizes and Validation rows, so "
+                 "it shows where the search found its best, not steady progress; compare "
+                 "scores within a round.</p>")
     count = int(searched.data["candidates"])
     if skipped and count:
         shown.append(f"<p>Successive halving tried {count_of(count, 'candidate')}.</p>")
@@ -126,6 +125,19 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     for message in skipped:
         shown.append(f"<p>{page.escaped_text(message)}</p>")
     return "\n".join(shown)
+
+
+def _budget_case_text(training_rows: int) -> str:
+    """Whether a Target with `training_rows` has later rounds that read an earlier round's rows
+    again, and so how the search's budget counts them."""
+    has = f"This Target has {number_text(training_rows)} Training rows"
+    limit = number_text(RUNG_TRAINING_ROWS[0])
+    if training_rows <= RUNG_TRAINING_ROWS[0]:
+        return (f"{has}, no more than the {limit} the first round can read, so later rounds "
+                "use the same Training rows. The budget counts no fit where a round only reads "
+                "a score again.")
+    return (f"{has}, more than the {limit} the first round can read, so later rounds fit each "
+            "model again on more rows, and the budget counts each of those fits.")
 
 
 def _target_gate_html(links: report.ReportLinks, target: str) -> str:
@@ -147,7 +159,8 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
     neighbour_reason = profile.get(NEIGHBOUR_REASON)
     reasons = [reason for reason in profile.get("comparisons", [])
                if reason != neighbour_reason]
-    notes = [*profile.get(MISSING_LISTS, {}).values(), *profile.get("screens", [])]
+    notes = [*profile[EMPTIED_LISTS], *profile.get(MISSING_LISTS, {}).values(),
+             *profile.get("screens", [])]
     shown = []
     for stage, rows in stages.data.groupby("stage", sort=False):
         if stage == search.NEIGHBOUR_STAGE:
@@ -240,13 +253,18 @@ def _alike_scores_notes(model: str, tried: pd.DataFrame) -> list[str]:
     for option, score in zip(lists["option"], lists["validation_score"], strict=True):
         names_by_score.setdefault(number_text(score), []).append(str(option))
     return [f"For {model}, the lists {joined_as_list(names)} score the same but hold "
-            "different Predictors." for names in names_by_score.values() if len(names) > 1]
+            "different Predictors, so on these rows those they don't share didn't change its "
+            "score." for names in names_by_score.values() if len(names) > 1]
 
 
 def _listed_predictors_html(stages: ArtifactData, rows: pd.DataFrame) -> str:
     """The Predictors of each list in `rows`, one stage's trials of `stages`, behind a line
     that opens them: the first LISTED_PREDICTORS of each, with a link to the Data packet's
-    file, which names them all."""
+    file, which names them all. A list longer than that also names those of the model's full
+    list it leaves out."""
+    full_lists = {trial["stand_in"]: str(trial["predictors"]).split(", ")
+                  for trial in rows.to_dict("records")
+                  if trial["option"] == search.EVERY_PREDICTOR}
     items = []
     # A stage's table holds one row a trial, a count the search's budget bounds.
     for trial in rows.to_dict("records"):
@@ -254,6 +272,12 @@ def _listed_predictors_html(stages: ArtifactData, rows: pd.DataFrame) -> str:
         shown = ", ".join(names[:LISTED_PREDICTORS])
         if len(names) > LISTED_PREDICTORS:
             shown = f"{shown} and more"
+            left_out = [name for name in full_lists.get(trial["stand_in"], [])
+                        if name not in names]
+            if left_out:
+                more = " and more" if len(left_out) > LISTED_PREDICTORS else ""
+                shown = (f"{shown}; it leaves out "
+                         f"{', '.join(left_out[:LISTED_PREDICTORS])}{more}")
         items.append(f"<li>{page.escaped_text(trial['stand_in'])}, "
                      f"<code>{page.escaped_text(trial['option'])}</code>: "
                      f"{page.escaped_text(shown)}</li>")
@@ -277,8 +301,9 @@ def _best_of_lists_text(took: dict[str, int]) -> str:
                                for model, count in took.items()])
         tried = f"several different lists ({each})"
     return (f"The list {joined_as_list(list(took))} took was chosen from {tried}, and the best "
-            "of several looks better than it is on the rows that chose it, so the score on "
-            "Confirmation is the check.")
+            "of several looks better than it is on the rows that chose it, so the check "
+            "is the score on Confirmation, in the Report's Confirmation section. The paired "
+            "interval doesn't allow for how many lists were tried.")
 
 
 def _search_description(links: report.ReportLinks, target: str, skipped: bool,
@@ -287,10 +312,12 @@ def _search_description(links: report.ReportLinks, target: str, skipped: bool,
     `compared` Predictor lists, the predictors stage's own rule."""
     exception = ""
     if compared:
-        exception = (f"{search.PREDICTOR_LIST_RULE} The loss is the Validation score the "
-                     "stage's table shows. The models of a Family then share one list by "
-                     "the same rule, from the Family's own best fits in place of the "
-                     "stand-ins'. ")
+        exception = (f"{search.PREDICTOR_LIST_RULE} The paired interval is a "
+                     f"{level_words(links.level, 'interval')} for the difference between the "
+                     "two lists, not either list's own interval in the stage's table. The loss "
+                     "is the Validation score that table shows. The models of a Family then "
+                     "share one list by the same rule, from the Family's own best fits in "
+                     "place of the stand-ins'. ")
     if skipped:
         but_predictors = ", except at the predictors stage" if compared else ""
         target_type = links.artifacts[artifact_id_of(PROFILE, target)].data["target_type"]
@@ -320,7 +347,8 @@ def _search_description(links: report.ReportLinks, target: str, skipped: bool,
     return ("The search tried each stage's options with two stand-in models. It scored "
             "each option on the Validation part by the measure the leaderboard ranks first, "
             f"counted so that a smaller score is better, and {freezing_text}"
-            "Successive halving then tried settings for each model on a small Training sample. "
+            "Successive halving then tried settings for each model the search didn't leave "
+            "out, on a small Training sample. "
             "In each round, the best third of the candidates, rounded up, "
             "went on to the next round, refitted on more Training rows where the Target "
             "had more to give.")
@@ -355,7 +383,7 @@ def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def _search_path_figure(links: report.ReportLinks, target: str) -> str:
-    """The best Validation score so far by fits spent, drawn from the search's path."""
+    """The best Validation score so far by scores asked for, drawn from the search's path."""
     source = links.artifacts[artifact_id_of(SEARCH_PATH, target)]
     path = SearchPath(
         fits_spent=source.data["fits_spent"].astype(int).tolist(),
@@ -461,9 +489,10 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
         _lone_winner_sentence(top), _search_sentence(table), SIZES_SENTENCE]
     if "refusal" in board.data:
-        refused = board.data.loc[board.data["slot"].isna(), ["model", "refusal"]]
-        after_citation.extend(
-            refused["model"].str.cat(refused["refusal"], sep=" has no rank. "))
+        refused = board.data[board.data["slot"].isna()]
+        for reason, fits in refused.groupby("refusal", sort=False)["model"]:
+            has = "has" if len(fits) == 1 else "have"
+            after_citation.append(f"{joined_as_list(fits.tolist())} {has} no rank. {reason}")
     opening = " ".join([
         f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
         f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
@@ -525,10 +554,11 @@ def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.Data
         "interval high": rows[f"{measure}_high"].to_numpy(), "against the winner": marks,
         "Confirmation": np.where(rows["checked_on_confirmation"], "Checked on Confirmation",
                                  ""),
-        "best with fewer": np.where(
+        "best model with fewer Predictors": np.where(
             (rows["predictor_count"] > 0) & (rows["best_with_fewer"] == ""),
             "none used fewer", rows["best_with_fewer"]),
-        f"{measure} with fewer": rows["score_with_fewer"].to_numpy()})
+        f"{_measure_words(measure)} of that model with fewer Predictors":
+            rows["score_with_fewer"].to_numpy()})
     if searched:
         shown["fit"] = np.where(rows["plain_fit"].astype(bool), "plain fit", "search")
         for stage in search.STAGES:
@@ -550,7 +580,9 @@ def _search_sentence(table: pd.DataFrame) -> str:
         return ""
     return ("Beside each model's plain fit, fitted on the Run file's choices and the Proposals "
             "accepted, the board ranks the guided search's candidates, each marked with its "
-            "choice at each stage of the search; the best plain fit is checked on the "
+            "choice at each stage of the search. A plain fit competes on its own score, "
+            "whichever Predictor list the search kept, so a list the search didn't keep can "
+            "still rank first here. The best plain fit is checked on the "
             "Confirmation part too, wherever it ranks, so the search's gain over it is "
             "measured there.")
 
@@ -562,10 +594,10 @@ def _ties_sentence(table: pd.DataFrame) -> str:
     if not tied:
         return ""
     if tied == list(range(2, len(tied) + 2)):
-        return (f"The top {number_text(len(tied) + 1)} are within each other's intervals; the "
-                "Validation part can't rank them.")
-    return (f"The winner and the {count_of(len(tied), 'model')} marked tied with the winner "
-            "are within its interval; the Validation part can't rank them.")
+        return (f"In the top {number_text(len(tied) + 1)}, each model's interval overlaps the "
+                "winner's; the Validation part can't rank them.")
+    return (f"The intervals of the {count_of(len(tied), 'model')} marked tied with the winner "
+            "overlap the winner's; the Validation part can't rank them.")
 
 
 def _lone_winner_sentence(top: pd.DataFrame) -> str:

@@ -846,3 +846,56 @@ def test_the_records_time_grows_with_its_pairs_and_copies_and_its_peak_with_neit
     assert growth <= limit
     # A Predictor more brings 20 copies more of its rows: values, order, pair and spare.
     check_peak_grows_at_most(at_width, widths, 20 * size * 4 * 8)
+
+
+# The beginner readers' stops (0.5 build ticket 66)
+
+
+ADDED_ALONE = {"before": ["lead"], "after": ["lead", "noise_0"]}
+
+
+def test_an_uncertain_row_says_what_is_uncertain_and_never_that_nothing_is_known() -> None:
+    # 76's reader, stop 1, with the size and interval of what was found.
+    relied = [_fit({"lead": (0.3, 0.1, 0.5), "noise_0": (0.25, 0.05, 0.45)})]
+    row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                           reliance=relied))["noise_0"]
+    assert row.kind == "uncertain"
+    assert "Whether it tells anything about the Target is uncertain" not in row.evidence
+    for told in ("0.25", "0.05", "0.45", "noise"):
+        assert told in row.evidence, (told, row.evidence)
+
+
+def test_a_predictor_that_helped_alone_has_its_gain_in_the_evidence() -> None:
+    row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                           comparisons=[_compared(**ADDED_ALONE)]))["noise_0"]
+    assert row.kind == "uncertain"
+    for told in ("0.4", "0.2", "0.6"):
+        assert told in row.evidence, (told, row.evidence)
+
+
+def test_a_row_says_a_gain_and_a_model_s_reliance_can_differ() -> None:
+    # Stop 2: adding it helped, but the fitted model didn't lean on it.
+    unmoved = [_fit({"lead": (0.3, 0.1, 0.5), "noise_0": (-0.1, -0.2, -0.05)})]
+    row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"}, reliance=unmoved,
+                           comparisons=[_compared(**ADDED_ALONE)]))["noise_0"]
+    assert row.reliance[0].state == "not relied on"
+    assert re.search(r"\b(?:differ|disagree)\b", row.evidence), row.evidence
+
+
+def test_noise_says_why_a_gain_shared_with_other_predictors_does_not_count() -> None:
+    # Stop 3.
+    shared = _compared(["lead"], ["lead", "noise_0", "noise_1"])
+    row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                           comparisons=[shared]))["noise_0"]
+    assert row.kind == "noise"
+    assert re.search(r"\bgain\b", row.evidence), row.evidence
+
+
+def test_a_shared_comparison_says_not_isolated_before_any_number() -> None:
+    # 53's reader, stop 1, the costliest: a useful Predictor read as harmful.
+    whole = _compared(["noise_1"], ["lead", "noise_0"], gain=-0.4, interval=(-0.6, -0.2))
+    row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                           comparisons=[whole]))["lead"]
+    before = row.contribution.partition("not isolated")
+    assert before[1], row.contribution
+    assert not re.search(r"\d|\bworse\b", before[0]), row.contribution

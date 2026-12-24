@@ -11,7 +11,7 @@ A Predictor that does relate to the Target, but that a chosen model does without
 already holds a near-copy. A temperature recorded in Celsius and again in Fahrenheit is the plain
 case: once a model has one, the other tells it almost nothing new. The record of a Target's
 Predictors marks such a Predictor redundant and names the near-copy, so you can tell "left out
-because something else carries it" from "left out because it showed nothing".
+beside a near-copy" from "left out, and no relation was found".
 
 ## When the Toolbox runs or proposes it
 
@@ -48,8 +48,8 @@ this, with that relation's own evidence.
 
 ## What it can't tell you
 
-- That the Predictor doesn't matter. It relates to the Target as its near-copy does, and which of
-  the two a model kept can turn on small differences in the rows.
+- That the Predictor doesn't matter. It relates to the Target much as its near-copy does, and which
+  of the two a model kept can turn on small differences in the rows.
 - Which of the two to act on or measure. Choose the one that is easier to control or cheaper to
   record.
 - That nothing would be gained by using both. Near-copies can still help a model together, and
@@ -64,8 +64,9 @@ second Predictor's variance is still its own, and it may hold something the firs
 correlation ratio's square is a share of variance too, so its 0.8 reads much the same way. Cramér's
 V isn't one, so its 0.8 says only that the two categories go together closely.
 
-A redundant Predictor isn't an irrelevant one. An irrelevant one shows no relation to the Target
-wherever you put it; a redundant one would be useful if its near-copy were missing.
+A redundant Predictor isn't an irrelevant one. An irrelevant one has no relation to the Target,
+alone or beside others; a redundant one could be useful if its near-copy were missing. The record
+doesn't test that.
 
 ## Sources
 

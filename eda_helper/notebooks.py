@@ -155,9 +155,9 @@ RUN_FILE_LINES = {
         '- `suite.rounds`: how much the search rules out. `"gate"` first checks whether two '
         'simple models show evidence of predicting each Target, and skips the search where '
         'neither they nor a plain fit do. `"one"`, the default, also drops each model not '
-        'shown to beat the baseline. `"shrink"` also takes the Predictors no model needs out '
-        'of the lists and searches again. `"off"` does none of these. Successive halving\'s '
-        'halving rounds are separate.',
+        'shown to beat the baseline. `"shrink"` also takes the Predictors no kept model was '
+        'shown to need out of the lists and searches again. `"off"` does none of these. '
+        'Successive halving\'s halving rounds are separate.',
         '- `objective.costs`: give the costs of decisions for a class Target, by actual '
         'class and then by decided class. Example: `{"units": "$", "late": {"yes": '
         '{"no": 400}, "no": {"yes": 50}}}`. Deciding no when an order is actually late '

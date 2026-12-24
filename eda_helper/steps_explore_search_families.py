@@ -16,6 +16,11 @@ from .steps_explore_search_lists import SCREENS_CHANGE, SCREEN_LISTS
 from .suite_models import FittedModel, ScoreRefusal, model_row
 
 
+# How a searched model's card opens on the rote features its choices turned off.
+ROTE_FEATURES_OFF = ("The search turned the rote features (Predictors made from a column, such "
+                     "as a category's frequency) off for this model,")
+
+
 def _plain_trials_of(found: _SearchRows, models: Iterable[str]
                      ) -> list[tuple[StageTrial, FittedModel]]:
     """Each scored plain fit of `models` on a list the search still has, as a trial of that
@@ -131,27 +136,40 @@ def _add_list_choices(record: dict[str, object], found: _SearchRows,
     list_choices = {}
     for candidate in record["candidates"]:
         model = candidate["model"]
-        without_rote = ""
-        if (found.features and record["choices"][candidate["name"]].get(
-                "rote_features") == "off"):
-            without_rote = (" The search turned the rote features (Predictors made from a "
-                            "column, such as a category's frequency) off for this model, so "
-                            "here every Predictor means every one but those.")
+        without_rote = (bool(found.features) and record["choices"][candidate["name"]].get(
+            "rote_features") == "off")
         if model == search.NEIGHBOUR_MODEL and knn_compared_lists:
             if model not in pinned and model in reasons:
+                reason = reasons[model]
+                if without_rote:
+                    reason = (f"{reason} {ROTE_FEATURES_OFF} so here every Predictor means "
+                              "every one but those.")
                 list_choices[candidate["name"]] = (
-                    f"{reasons[model]}{without_rote} {search.PREDICTOR_LIST_RULE} "
-                    f"{NEIGHBOUR_LISTS_CHANGE}")
+                    f"{reason} {search.PREDICTOR_LIST_RULE} {NEIGHBOUR_LISTS_CHANGE}")
             continue
         if model not in pinned:
             family = model_row(model).family
-            reason = reasons.get(family) or _kept_full_reason(family, stages)
-            if len(found.training) > search.STAGE_TRAINING_ROWS:
-                reason = f"{reason} {search.FAMILY_SAMPLE_NOTE}"
+            reason = _family_list_reason(reasons.get(family) or
+                                         _kept_full_reason(family, stages),
+                                         len(found.training), without_rote=without_rote)
             list_choices[candidate["name"]] = (
-                f"{reason}{without_rote} {search.PREDICTOR_LIST_RULE} {changes}")
+                f"{reason} {search.PREDICTOR_LIST_RULE} {changes}")
     if list_choices:
         record["list_choices"] = list_choices
+
+
+def _family_list_reason(reason: str, training_rows: int, *, without_rote: bool) -> str:
+    """A Family's `reason` for its list as one of its models' cards says it: that this model
+    reads the list, and what sets the fits compared apart from it, a sample of many
+    `training_rows` or, `without_rote`, the rote features."""
+    if training_rows > search.STAGE_TRAINING_ROWS:
+        reason = f"{reason} {search.FAMILY_SAMPLE_NOTE}"
+    reason = f"{reason} This model reads its Family's list."
+    if without_rote:
+        reason = (f"{reason} {ROTE_FEATURES_OFF} so it reads none of them. The comparison can "
+                  "have used a plain fit, which has the rote features on, so it is weaker "
+                  "evidence for this model.")
+    return reason
 
 
 def _kept_full_reason(family: str, stages: list[SearchStageResult]) -> str:

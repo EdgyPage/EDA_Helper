@@ -46,7 +46,7 @@ from .intervals import unit_codes_of
 from .records import ArtifactData
 from .suite_models import KNN_NEIGHBOURS, KNN_WORKING_MEGABYTES, NUMBER_TYPES
 from .text import number_text, p_value_text
-from .wording import level_words
+from .wording import count_of, joined_as_list, level_words, sentence_start
 
 # A Target's gate as a run records it, a `TargetGate`'s fields, by the Target's name.
 TARGET_GATE = "profile:target-gate"
@@ -86,8 +86,12 @@ class TargetGate:
     no shuffle could run, the scores are None too.
 
     The check read `training_rows` and `validation_rows`. Where the search has more, these are
-    a sample of its `training_offered` and `validation_offered` rows. `unit` is what a number
-    Target is measured in, where the Run file says.
+    a sample of its `training_offered` and `validation_offered` rows, and `large_unit_count`
+    counts the Units left out because each has more rows than the sample holds. `unit` is what
+    a number Target is measured in, where the Run file says. `column_count` counts what the
+    design holds: the Predictors as columns or, with `reads_components`, their principal
+    components. `predictor_list` names the search's list it was made from, empty where that is
+    every Predictor offered.
 
     `plain_fits` counts the plain fits compared with the baseline, 0 where this check didn't
     fail, each by an interval at `plain_fit_level`. `overruled_by` names the one that beat the
@@ -104,6 +108,10 @@ class TargetGate:
     validation_rows: int
     training_offered: int
     validation_offered: int
+    column_count: int = 0
+    reads_components: bool = False
+    predictor_list: str = ""
+    large_unit_count: int = 0
     by_unit: bool = False
     baseline: float | None = None
     linear: float | None = None
@@ -149,13 +157,10 @@ class TargetGate:
             threshold += " for either kind of shuffle"
         return threshold
 
-    def _evidence(self, models: str, whose: str) -> str:
-        """The rows, scores and shuffles behind the decision. `models` gives each model's
-        score after the baseline's, and `whose` says which score the gain is worked out
-        from."""
+    @property
+    def _evidence(self) -> str:
+        """The rows, scores and shuffles behind the gate's decision."""
         in_unit = f" in {self.unit}" if self.unit else ""
-        measure = (f"{self.measure} (the median miss)" if self.measure == NUMBER_MEASURE else
-                   self.measure)
         worse = (" A gain below 0 means a worse score than the baseline's."
                  if self.gain < 0 else "")
         brier_gloss = ("" if self.measure == NUMBER_MEASURE else
@@ -163,11 +168,20 @@ class TargetGate:
                        "summed over the classes.")
         return " ".join(filter(None, [
             self._sample_sentences,
-            f"The {measure}{in_unit} on Validation (lower is better, 0 is perfect) was "
-            f"{number_text(self.baseline)} for the baseline (which uses no Predictor){models} "
-            f"(which reads the {KNN_NEIGHBOURS} most similar Training rows).{brier_gloss} The "
-            f"gain is the baseline's score less {whose}, here {number_text(self.gain)}.{worse}",
+            f"The {self._measure_named}{in_unit} on Validation (lower is better, 0 is perfect) "
+            f"was {number_text(self.baseline)} for the baseline (which uses no Predictor), "
+            f"{number_text(self.linear)} for the linear fit and {number_text(self.neighbours)} "
+            f"for the nearest-neighbour fit (which reads the {KNN_NEIGHBOURS} most similar "
+            f"Training rows).{brier_gloss} The gain is the baseline's score less the better "
+            f"fit's, here {number_text(self.gain)}.{worse}",
             self._shuffle_sentences]))
+
+    @property
+    def _measure_named(self) -> str:
+        """The measure's name, with the leaderboard's words for it where they differ."""
+        if self.measure == NUMBER_MEASURE:
+            return f"{self.measure} (the median miss)"
+        return self.measure
 
     @property
     def _sample_sentences(self) -> str:
@@ -175,9 +189,13 @@ class TargetGate:
         if (self.training_rows, self.validation_rows) == (self.training_offered,
                                                           self.validation_offered):
             return ""
-        units_kept_whole = (
-            " The sample keeps each Unit's rows together, so a Unit too large for it is left "
-            "out." if self.by_unit else "")
+        units_kept_whole = ""
+        if self.by_unit:
+            units_kept_whole = " The sample keeps each Unit's rows together."
+        if self.large_unit_count:
+            units_kept_whole = (
+                " The sample keeps each Unit's rows together, so it leaves out "
+                f"{count_of(self.large_unit_count, 'Unit')} with more rows than it can hold.")
         return (f"The check read a sample, {number_text(self.training_rows)} of the "
                 f"{number_text(self.training_offered)} Training rows and "
                 f"{number_text(self.validation_rows)} of the "
@@ -219,19 +237,22 @@ class TargetGate:
         return " ".join(shuffle_sentences)
 
     @property
-    def _chance_pass_sentence(self) -> str:
-        """How often a Target with no relation passes: alpha, or with a Unit key up to twice
-        that where both kinds of shuffle could run, and more often on rows that follow each
-        other in time."""
+    def _chance_pass_text(self) -> str:
+        """How often a Target with no relation passes, and that it is more often on rows that
+        follow each other in time, as a sentence without its full stop."""
+        whose_rows = "a Unit's rows" if self.by_unit else "the rows"
+        return (f"{sentence_start(self._chance_rate)} with no relation to its Predictors "
+                f"passes this check by chance, and more often where {whose_rows} follow each "
+                "other in time")
+
+    @property
+    def _chance_rate(self) -> str:
+        """The share of Targets with no relation that pass: alpha, or with a Unit key up to
+        twice that where both kinds of shuffle could run."""
         both_can_run = self.by_unit and not self.why_not and not self.why_not_within
         tries = 2 if both_can_run else 1
-        one_in = f"1 Target in {round(1 / (tries * shuffle_test.ALPHA))}"
-        if not self.by_unit:
-            return (f"About {one_in} with no relation to its Predictors passes this check by "
-                    "chance.")
-        return (f"Up to about {one_in} with no relation to its Predictors passes this check "
-                "by chance, and more often where a Unit's rows follow each other in time.")
-
+        about = "up to about" if self.by_unit else "about"
+        return f"{about} 1 Target in {round(1 / (tries * shuffle_test.ALPHA))}"
 
     @property
     def _overruled_sentences(self) -> str:
@@ -247,13 +268,20 @@ class TargetGate:
         return (f"The search goes ahead for {self.target}. Two simple models did not show "
                 f"clear predictive evidence on these rows, but a plain fit "
                 f"({_PLAIN_FIT_MEANING}), {self.overruled_by}, was shown to beat the "
-                "baseline, and that overrules them. Its gain over the baseline on Validation "
-                f"was {number_text(self.overruled_gain)} "
-                f"({level_words(self.plain_fit_level, 'interval')} "
-                f"{number_text(self.overruled_low)} to {number_text(self.overruled_high)}), "
+                "baseline, and that overrules them. A plain fit can also beat the baseline by "
+                "chance, so this doesn't prove a relation. Its gain over the baseline on "
+                f"Validation was {self.overruled_gain_text}, "
                 f"all of the interval above 0.{self._level_sentence} The gain is in "
                 f"{measure}, which the search ranks models by. A gain above 0 means a better "
                 f"score than the baseline's.{not_compared}")
+
+    @property
+    def overruled_gain_text(self) -> str:
+        """The gain over the baseline of the plain fit that overruled the check, with its
+        interval."""
+        return (f"{number_text(self.overruled_gain)} "
+                f"({level_words(self.plain_fit_level, 'interval')} "
+                f"{number_text(self.overruled_low)} to {number_text(self.overruled_high)})")
 
     @property
     def _level_sentence(self) -> str:
@@ -281,16 +309,11 @@ class TargetGate:
                 f"The Target gate could not check {self.target}.", self._sample_sentences,
                 self.why_not, self.why_not_within,
                 "The search goes ahead without this check."]))
-        evidence = self._evidence(
-            f", {number_text(self.linear)} for the linear fit and "
-            f"{number_text(self.neighbours)} for the nearest-neighbour fit",
-            "the better fit's")
         if self.overruled_by:
             return (f"{self._overruled_sentences} The two simple models' own evidence follows. "
-                    f"{evidence}{self._plain_fit_rows_sentence} The two simple models let the "
-                    "search go ahead by themselves only where p is at most "
-                    f"{self._threshold}. A plain fit can also beat the baseline by "
-                    "chance, so this doesn't prove a relation.")
+                    f"{self._evidence}{self._plain_fit_rows_sentence} The two simple models "
+                    "let the search go ahead by themselves only where p is at most "
+                    f"{self._threshold}.")
         if self.refused:
             plain_fits = ("" if not self.plain_fits else
                           " No plain fit was shown to beat the baseline either "
@@ -300,9 +323,9 @@ class TargetGate:
                           f"{level_words(self.plain_fit_level, 'interval')} of its gain wholly "
                           f"above 0.{self._level_sentence}{self._plain_fit_rows_sentence}")
             return (f"The search stopped for {self.target}. Two simple models did not show "
-                    f"clear predictive evidence on these rows. {evidence}{plain_fits} The "
-                    f"search goes ahead only where p is at most {self._threshold}, or where a "
-                    "plain fit is shown to beat the baseline. The Target still gets "
+                    f"clear predictive evidence on these rows. {self._evidence}{plain_fits} "
+                    f"The search goes ahead only where p is at most {self._threshold}, or "
+                    "where a plain fit is shown to beat the baseline. The Target still gets "
                     "its plain fits and any model `suite.pin` names. This check can miss a "
                     "weak relation, or one that neither simple model can use, above all where "
                     "only a pair of Predictors together moves the Target and the rows are few. "
@@ -310,10 +333,9 @@ class TargetGate:
                     "skips this check for every Target in the run.")
         return (f"The search goes ahead for {self.target}. The better of two simple models "
                 f"showed predictive evidence on these rows, a gain of "
-                f"{number_text(self.gain)} over the baseline's score. {evidence} The search "
-                f"goes ahead where p is at most {self._threshold}. "
-                f"{self._chance_pass_sentence}")
-
+                f"{number_text(self.gain)} over the baseline's score. {self._evidence} The "
+                f"search goes ahead where p is at most {self._threshold}. "
+                f"{self._chance_pass_text}.")
 
     @property
     def neighbour_refusal(self) -> str:
@@ -321,26 +343,60 @@ class TargetGate:
         card and the leaderboard say it; empty where the model is kept."""
         if not self.refused:
             return ""
-        evidence = self._evidence(
-            f" and {number_text(self.neighbours)} for k-nearest neighbours",
-            "that model's")
-        return (f"The search refused k-nearest neighbours for {self.target}: a row's nearest "
-                "Training rows did not show clear predictive evidence on these rows. "
-                f"{evidence} The model is kept only where p is at most {self._threshold}. "
-                f"{self._chance_pass_sentence} This check can miss a weak relation. To rank "
-                "the model anyway, add `\"knn\": {}` to `pin` in the Run file's `suite`.")
+        how_well = "no better than chance often does"
+        if self.gain < 0:
+            how_well = "worse than the baseline"
+        columns_read = count_of(
+            self.column_count, "principal component" if self.reads_components else "column")
+        if self.predictor_list:
+            columns_read = f"{columns_read} of its {self.predictor_list} list"
+        in_unit = f" in {self.unit}" if self.unit else ""
+        not_auc = ""
+        if self.measure != NUMBER_MEASURE:
+            not_auc = (" That score judges the predicted chances themselves. AUC, which the "
+                       "leaderboard uses, judges only the order they put the rows in.")
+        return " ".join(filter(None, [
+            f"The search refused k-nearest neighbours for {self.target}. It predicted the "
+            f"Validation rows {how_well}. It read the {KNN_NEIGHBOURS} nearest Training rows "
+            f"by the {columns_read}. Its {self._measure_named}{in_unit} was "
+            f"{number_text(self.neighbours)}, against the baseline's "
+            f"{number_text(self.baseline)} (lower is better).{not_auc}",
+            self._sample_sentences, self._neighbour_shuffle_sentences,
+            f"It is kept only where p is at most {self._threshold}. "
+            f"{self._chance_pass_text}; "
+            "that isn't the chance that this refusal misses a weak relation. To rank it, add "
+            "`\"knn\": {}` to `suite.pin`. That skips its search and keeps its plain fit's "
+            "choices."]))
+
+    @property
+    def _neighbour_shuffle_sentences(self) -> str:
+        """How many shuffles did at least as well as k-nearest neighbours, by each kind that
+        ran, and why the other couldn't."""
+        counts = []
+        for p, did_as_well, whose in (
+                (self.p, self.at_least_as_good, " that swap whole Units" if self.by_unit
+                 else ""),
+                (self.p_within, self.at_least_as_good_within, " inside each Unit")):
+            if p is not None:
+                counts.append(f"of {number_text(self.copies)} shuffles of the Training "
+                              f"Target{whose}, {number_text(did_as_well)} did at least "
+                              f"as well ({p_value_text(p)})")
+        return " ".join(filter(None, [
+            f"{sentence_start(joined_as_list(counts))}, from seed {self.seed}.",
+            self.why_not, self.why_not_within]))
 
 
 def stopped_searches_text(artifacts: Sequence[ArtifactData]) -> str:
-    """The decision and evidence of each gate among `artifacts` that stopped its Target's
-    search, then where the check is explained, empty where none did."""
+    """The Targets whose search a gate among `artifacts` stopped, and where its evidence is,
+    empty where none did."""
     gates = [TargetGate(**artifact.data) for artifact in artifacts
              if artifact.id.startswith(f"{TARGET_GATE}-")]
-    stopped = [gate.sentences for gate in gates if gate.refused]
+    stopped = [gate.target for gate in gates if gate.refused]
     if not stopped:
         return ""
-    return " ".join([*stopped,
-                     "The Statistics guide's Target gate entry explains this check."])
+    return (f"The search stopped for {joined_as_list(stopped)}. The Target gate found no clear "
+            "predictive evidence on these rows. Model selection in the Report gives that "
+            "evidence, and the Statistics guide's Target gate entry explains the check.")
 
 
 def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray,
@@ -348,8 +404,9 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
                    validation_values: np.ndarray, seed: int,
                    units: np.ndarray | None = None, unit: str = "",
                    training_offered: int | None = None,
-                   validation_offered: int | None = None,
-                   neighbours_alone: bool = False) -> TargetGate:
+                   validation_offered: int | None = None, large_unit_count: int = 0,
+                   neighbours_alone: bool = False,
+                   reads_components: bool = False) -> TargetGate:
     """The Target gate's result for `target`. With `neighbours_alone` it is k-nearest
     neighbours' own check: no linear fit, and the nearest rows by the distances between the
     designs as they are, which are then the space that model reads. `target_type` is "numeric"
@@ -361,7 +418,8 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
     gives each Training row's Unit they swap whole Units, then, where that shows nothing,
     shuffle the rows inside each. `unit` is what a number Target is measured in. Where these
     rows are a sample, `training_offered` and `validation_offered` count the rows it was taken
-    from, for the sentences."""
+    from, and `large_unit_count` the Units that hold more rows than it can, for the sentences.
+    `reads_components` says the designs hold principal components, not columns."""
     is_number = target_type in NUMBER_TYPES
     measure = NUMBER_MEASURE if is_number else "Brier score"
     unit = unit if is_number else ""
@@ -373,7 +431,8 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
         training_offered=training_rows if training_offered is None else training_offered,
         validation_offered=(validation_rows if validation_offered is None
                             else validation_offered),
-        by_unit=by_unit, unit=unit)
+        column_count=training_design.shape[1], reads_components=reads_components,
+        large_unit_count=large_unit_count, by_unit=by_unit, unit=unit)
     why_not = _why_not(training_design, training_values, validation_design)
     if why_not:
         return replace(gate, why_not=why_not)

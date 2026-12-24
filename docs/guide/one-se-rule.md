@@ -1,6 +1,6 @@
 # The one-standard-error rule: a model's smallest list
 
-Level: Black Belt
+Level: Green Belt
 Kind: Method
 Runs as: `steps_explore_model_sizes._smallest_lists_of`
 Source checked: no
@@ -19,11 +19,11 @@ explore works it out for each Target the guided search ran on, for each model it
 compares the Predictor lists the model was already scored on, and it makes no fit to do so.
 A model scored on one list only has that list as both its best and its smallest.
 
-The smallest list is never the pick. The leaderboard, the models Checked on Confirmation and
-every other choice stay as they are without it. In the Toolbox's own trials, a smallest list
-scored more than one standard error worse than the best list on the Confirmation part too
-often to choose by it: about 1 time in 4 for gradient boosting, and 1 in 3 for k-nearest
-neighbours.
+The smallest list is never the pick. The leaderboard, the models Checked on Confirmation and every
+other choice stay as they are without it. In the Toolbox's own trials, on 160 made-up samples,
+whether a smallest list held up on the Confirmation part depended on the model. Where it was shorter
+than the best list, it scored more than one standard error worse about 1 time in 4 for gradient
+boosting and 1 in 3 for k-nearest neighbours. The logistic model's (Logit's) held each time.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -36,13 +36,14 @@ neighbours.
 
 ## Its effect size, and how to read it
 
-The table gives each list's count of Predictors and its Validation loss, where smaller is
-better, and the smallest list's loss minus the best list's with a paired interval. Paired means both
-lists are scored on the same resamples, so the interval is for the difference itself. For
-example, OLS misses by a median of 10.0 minutes on its best list of 21 Predictors, and one
-standard error is 0.4 minutes. Its list of 5 misses by 10.3 minutes, inside 10.4, so it is the
-smallest list. The difference is 0.3 minutes (95% interval -0.1 to 0.7, n = 4,100 Validation
-rows): 16 fewer Predictors to collect, for a miss that may be up to 0.7 minutes longer.
+The table gives each list's count of Predictors and its Validation loss, where smaller is better,
+the best loss plus one standard error, which the smallest list's loss must not pass, and the
+smallest list's loss minus the best list's with a paired interval. Paired means both lists are
+scored on the same resamples, so the interval is for the difference itself. For example, OLS misses
+by a median of 10.0 minutes on its best list of 21 Predictors, and one standard error is 0.4
+minutes. Its list of 5 misses by 10.3 minutes, inside 10.4, so it is the smallest list. The
+difference is 0.3 minutes (95% interval -0.1 to 0.7, n = 4,100 Validation rows): 16 fewer Predictors
+to collect, for a miss that may be up to 0.7 minutes longer.
 
 The leaderboard groups models by size too: 1-2, 3-4, 5-8, 9-16 and 17 or more Predictors. The
 best model of each group has its own paired interval against the best model overall. That one
@@ -50,15 +51,15 @@ compares different models. The smallest list compares one model with itself.
 
 ## What it can't tell you
 
-That the shorter list is as good. Within one standard error means these rows don't separate
-the two lists clearly, and the shorter one can still be worse on new rows. Nor does it say the
-Predictors it leaves out have no relation with the Target: one may repeat another that stayed.
-To use a smallest list, pin the model to it with `suite.pin` in a new run and read that run's
-Confirmation score. The best and smallest lists can share a name and differ in count, such as
-`full` with 35 Predictors and `full` with 8. The search's other choices make that difference: a
-fit can leave out the columns the Toolbox made from the Predictors, and one with interactions can
-add the Predictors they are made from. Pin those choices too, since a pin that leaves one out
-takes the plain fit's choice.
+That the shorter list is as good. Within one standard error means these rows don't separate the two
+lists clearly, and the shorter one can still be worse on new rows. Nor does it say the Predictors it
+leaves out have no relation with the Target: one may repeat another that stayed. To use a smallest
+list, copy the table's last column into `suite.pin` in a new run and read that run's Confirmation
+score. The best and smallest lists can share a name and differ in count, such as `full` with 35
+Predictors and `full` with 8. The search's other choices make that difference: a fit can leave out
+the columns the Toolbox made from the Predictors, and one with interactions can add the Predictors
+they are made from. The last column names those choices too, since a pin that leaves one out takes
+the plain fit's choice.
 
 ## Going further
 

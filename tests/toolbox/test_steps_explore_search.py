@@ -26,7 +26,7 @@ from sklearn.tree import DecisionTreeClassifier
 import eda_helper as eh
 from eda_helper import (costs, halving, missing_data, model_cards, predictor_record,
                         reduction, report, report_explore, report_explore_leaderboards,
-                        run_file, run_plan,
+                        report_explore_models, run_file, run_plan,
                         run_summary, screens, search, shuffle_test, target_gate,
                         understanding, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
@@ -46,6 +46,7 @@ from eda_helper.records import (
     ModelToWrite,
     SearchCandidate,
     SearchStageResult,
+    StageComparison,
     StageTrial,
     StepInputs,
     StepResult,
@@ -599,7 +600,7 @@ def test_the_kernel_draw_keeps_a_full_fit_within_the_memory_limit_and_its_path_s
     assert model in said and "memory" in said
     if most is not None:
         assert "rows" in said and "components" in said
-        assert f"{cells:,}" in said, "the most rows times components the draw offered"
+        assert f"1,500 rows can have up to {most} kernel columns" in said
     assert said in path.finding
 
 
@@ -771,7 +772,7 @@ def test_the_path_says_how_its_fits_spent_differ_from_the_fits_the_budget_pays_f
     inputs.earlier["models"] = result
     _, path, _ = report_explore.model_selection(inputs, report.links_of(inputs, ["amount"]))
     said = " ".join(path.finding.split())
-    assert "Fits spent counts every Validation score the search asked for" in said
+    assert "The graph counts every Validation score the search asked for" in said
     sentences = re.split(r"(?<=[.])\s+", said)
     assert any("budget" in sentence and "fit" in sentence and
                re.search(r"\b(again|repeat\w*|already)\b", sentence)
@@ -1666,7 +1667,7 @@ def test_the_report_says_which_plain_fit_overruled_the_gate(
         assert told in evidence, told
     assert "The search stopped" not in "".join(said.values())
     # The section of what was ruled out gives the gate's p, which didn't let the search go on.
-    ruled_out = said["What explore ruled out"]
+    ruled_out = said["What explore left out"]
     gate_text = ruled_out[ruled_out.index("the Target gate gave"):]
     assert BOOSTING in gate_text.partition("The search's path gives its scores.")[0]
 
@@ -1900,8 +1901,8 @@ def test_the_run_summary_says_how_the_search_chose_its_predictor_list(
     with fewer_resamples():
         run.go()
     caption = artifact_of(records[-1], run_summary.ARTIFACT_ID).caption
-    assert "every Predictor unless" in caption
-    assert "paired Validation interval" in caption
+    # The rule itself is Model selection's to give.
+    assert "compared Predictor lists" in caption and "Model selection" in caption
 
 
 @pytest.mark.usefixtures("screens_keep_nothing")
@@ -2382,13 +2383,13 @@ def test_each_stand_in_fits_once_the_lists_its_rote_features_choice_makes_alike(
     assert dict(zip(rote["stand_in"], rote["option"])) == {
         "ols": "on", search.TREE_STAND_IN: "off"}
     # Without the rote feature, relief's list is stability's. The list of the rote feature
-    # alone becomes every other Predictor, as the full list does. Elastic net keeps them all.
+    # alone has nothing left to try, so no row names it. Elastic net keeps them all.
     shown_lists = predictors_table(result)
     named = {(row.stand_in, row.option): row.same_list_as for row in shown_lists.itertuples()}
     assert named == {
         ("ols", "full"): "elastic_net", ("ols", "mutual_information"): "",
         ("ols", "relief"): "", ("ols", "stability"): "",
-        (search.TREE_STAND_IN, "full"): "elastic_net, mutual_information",
+        (search.TREE_STAND_IN, "full"): "elastic_net",
         (search.TREE_STAND_IN, "relief"): "stability"}
     assert set(lists) == set(named), "a list is asked for only where it has a row"
     for stand_in in ("ols", search.TREE_STAND_IN):
@@ -2885,7 +2886,8 @@ def knn_check_job(training_rows: int, columns: int, *, predictors: str
     rows."""
     rows = few_directions_rows(training_rows, columns, validation_rows=10_000)
     inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "target"}]}})
-    found = SimpleNamespace(rows=rows, listed=lambda choices: rows.predictor_sets["full"])
+    found = SimpleNamespace(rows=rows, plain={},
+                            listed=lambda choices: rows.predictor_sets["full"])
 
     def check() -> None:
         result = steps_explore_search_neighbours._neighbour_check_of(
@@ -3734,6 +3736,10 @@ def test_a_model_dropped_after_an_earlier_cycle_measured_it_shows_no_interval(
     assert importances["table"] == []
     assert importances["not_measured"].startswith("OLS no longer beats the baseline.")
     assert "An earlier cycle measured its importance" in importances["not_measured"]
+    # 62's reader, stop 1: "was measured", then "was not measured", on one card.
+    assert importances["not_measured"].endswith("so this card shows no importance table.")
+    _, words = shown_card(artifact_of(result, card_id_of("value", "ols (full)")), tmp_path)
+    assert "was not measured" not in words
 
 
 # --- Models read beside their size ----------------------------------------------------------
@@ -3985,7 +3991,8 @@ def test_the_report_shows_each_size_group_s_best_and_each_model_s_smallest_list(
     html = " ".join(part.finding for part in report_explore.model_selection(inputs, links))
     board = html[html.index("The leaderboard of"):]
     top = board[board.index("<table"):board.index("</table>")]
-    for header in ("Predictors", "size group", "best with fewer", "median_error with fewer"):
+    for header in ("Predictors", "size group", "best model with fewer Predictors",
+                   "median error of that model with fewer Predictors"):
         assert re.search(rf"<th[^>]*>\s*{header}\s*</th>", top), header
     # Every OLS fit here reads all nine Predictors.
     assert "none used fewer" in shown(top)
@@ -4089,3 +4096,74 @@ def test_the_statistics_guide_explains_the_one_se_rule() -> None:
     text = " ".join(shown(entry).split())
     assert "standard error" in text and "Validation" in text
     assert re.search(r"(?:never|not|isn't) (?:the pick|picked)", text)
+
+
+# --- The beginner readers' stops (0.5 build ticket 66) ---------------------------------------
+
+
+def memory_limit_said(folder: Path, monkeypatch: pytest.MonkeyPatch, cells: int) -> str:
+    """What the search's path says of the kernel SVM's memory limit on 1,500 Training rows,
+    where a fit of `cells` rows times columns is the most it allows."""
+    limits = (700, 2_000, 3_000)
+    monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_search_halving, "RUNG_TRAINING_ROWS", limits)
+    kernel_memory_limited_to(monkeypatch, cells, classes=1)
+    inputs = _rote_feature_inputs(folder, _rote_feature_rows(1_500, 0), ["amount"],
+                                  split_date=None)
+    inputs.run_file["suite"].update(only=["approximate_kernel_svm", "shallow_tree"],
+                                    rounds="off")
+    return path_item(searched(inputs), SEARCH_PROFILE)["memory_limit"]
+
+
+def test_the_memory_limit_is_said_as_kernel_columns_at_a_row_count(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 36's reader, stops 1, 2 and 5: "at most 26,843,545 rows times components".
+    said = memory_limit_said(tmp_path, monkeypatch, 1_500 * 103)
+    assert "rows times" not in said and f"{1_500 * 103:,}" not in said, said
+    assert re.search(r"1,500 (?:Training )?rows[^.]*\b103 kernel columns", said), said
+    assert re.search(r"\bclasses\b", said), "the limit falls with more classes"
+    assert "plain fit" in said and "estimated" in said, said
+
+
+def test_a_model_left_out_for_memory_is_not_said_to_need_it_for_certain(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 36's reader, stop 4: the figure is a formula's estimate.
+    said = memory_limit_said(tmp_path, monkeypatch, 1_500 * 100 - 1)
+    assert "would need" not in said and "estimated" in said, said
+    assert re.search(r"plain fit[^.]*\bno such limit\b|no such limit[^.]*plain fit", said), said
+
+
+def test_a_card_says_a_comparison_was_made_with_the_rote_features_its_model_lacks() -> None:
+    # 56's reader, stop 5: the card called the shorter list "every Predictor".
+    family_choice = SearchStageResult(
+        stage=search.FAMILY_STAGE, options=["full", "pruned"], choices={"linear": "full"},
+        trials=[], comparisons=[StageComparison(
+            stand_in="linear", current="full", alternative="pruned", gain=0.4,
+            interval=(-0.1, 0.9), reason="The linear Family kept the full list.")])
+    record = {"candidates": [{"model": "ols", "name": "ols (searched 1)"}],
+              "choices": {"ols (searched 1)": {"rote_features": "off"}}}
+    found = SimpleNamespace(lists={}, features=["vendor_frequency"], training=np.arange(100))
+    steps_explore_search_families._add_list_choices(record, found, [family_choice], {})
+    said = record["list_choices"]["ols (searched 1)"]
+    assert "here every Predictor means" not in said
+    assert re.search(r"\bcompar\w+[^.]*\brote features\b[^.]*\bon\b"
+                     r"|\brote features\b[^.]*\bon\b[^.]*\bcompar\w+", said), said
+
+
+def test_the_smallest_lists_show_the_cutoff_and_what_to_pin(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 55's reader, stops 2 and 5: one name can have two counts, and the rule's own number was
+    # missing.
+    planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
+    inputs = short_relation_study(tmp_path)
+    inputs.earlier["models"] = searched(inputs)
+    links = report.links_of(inputs, inputs.run_file["objective"]["targets"][0]["predictors"])
+    markup = report_explore_models._smallest_lists_html(links, "value")
+    table = markup[markup.index("<table"):]
+    headers = [shown(cell) for cell in re.findall(r"<th[^>]*>(.*?)</th>", table, re.DOTALL)]
+    assert [header for header in headers if "standard error" in header], headers
+    assert [header for header in headers if "suite.pin" in header], headers
+    pin = json.dumps({"ols": {"predictors": "mutual_information"}})[1:-2]
+    assert pin in shown(table), "the pin to copy, with the search's other choices after it"
+    # Its over-claims: no verdict from one interval, and no rate without its trials.
+    assert "too often worse" not in " ".join(shown(markup).split())
