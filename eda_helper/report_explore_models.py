@@ -45,7 +45,8 @@ from .segments import BEST_MODELS_PREFIX
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_models import (
-    COST_DECISION, FILL_WARNING, HORIZON_CALIBRATION, SCORE_DETAIL_IDS, _pooled_levels_id,
+    COST_DECISION, FILL_WARNING, HORIZON_CALIBRATION, SCORE_DETAIL_IDS, SIZE_GROUPS,
+    SMALLEST_LISTS, _pooled_levels_id,
 )
 from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text, percent_text
@@ -96,11 +97,66 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         linked = _with_setting_links(scores.data, marks)
         shown.append(table_or_collapsed_html(replace(scores, data=linked)))
         shown += _leaderboards_html(inputs, links, target, views, marks)
+        shown += [_size_groups_html(links, target, view) for view in views]
+        shown.append(_smallest_lists_html(links, target))
     _add_winner_graphs(profile, links)
     warnings = _winner_warnings_of(target, links, inputs.run_file.get("suite", {}))
     shown += _winner_warnings_html(warnings, links)
     shown += _fit_details_html(inputs, target)
     return "\n".join(shown)
+
+
+def _size_groups_html(links: report.ReportLinks, target: str, view: _View) -> str:
+    """The best model of each size group on one view's leaderboard; empty where the run saved
+    none."""
+    groups = links.artifacts.get(artifact_id_of(SIZE_GROUPS, target, view.label))
+    if groups is None:
+        return ""
+    table = groups.data
+    shown = pd.DataFrame({
+        "size group": table["size_group"], "best model": table["model"],
+        "Predictors": table["predictor_count"], **_differences_shown(table, "model"),
+        "against the best": np.where(table["within_best"], "not shown worse", "worse")})
+    # The first row is the best model itself.
+    shown.loc[0, "against the best"] = "the best"
+    # One Unit gives no interval, so nothing to judge by.
+    shown.loc[table["loss_less_best_low"].isna(), "against the best"] = "no interval"
+    return table_or_collapsed_html(replace(groups, data=shown))
+
+
+def _differences_shown(table: pd.DataFrame, compared: str) -> dict[str, pd.Series]:
+    """A table's loss less that of the best model or list (`compared`), with its interval,
+    under the headers the page shows."""
+    return {f"loss minus the best {compared}'s": table["loss_less_best"],
+            "interval low": table["loss_less_best_low"],
+            "interval high": table["loss_less_best_high"]}
+
+
+def _smallest_lists_html(links: report.ReportLinks, target: str) -> str:
+    """Each searched model's smallest list that scores about as well as its best, with the rule;
+    empty where the search scored none."""
+    lists = links.artifacts.get(artifact_id_of(SMALLEST_LISTS, target))
+    if lists is None:
+        return ""
+    table = lists.data
+    shown = pd.DataFrame({
+        "model": table["model"], "best list": table["best_list"],
+        "Predictors in best": table["best_count"], "best loss": table["best_loss"],
+        "smallest list": table["smallest_list"],
+        "Predictors in smallest": table["smallest_count"],
+        "smallest list's loss": table["smallest_loss"],
+        **_differences_shown(table, "list")})
+    rule = page.escaped_text(
+        "A model's smallest list is the one with the fewest Predictors whose Validation loss "
+        "is within one standard error (how far a score tends to move by chance alone) of its "
+        "best list's. It shows how few Predictors could do "
+        "about as well, and it is never the pick: on rows the search hasn't seen, it is too "
+        "often worse. The table includes fits the search tried and the leaderboard doesn't "
+        "rank, so a list here can score better than every ranked model. One list's name can "
+        "have two counts, since the search's other choices can add columns to a list or leave "
+        "some out, such as the columns the Toolbox made from its Predictors.")
+    return (f"<p>{rule} {report.guide_links(('one-se-rule',), links)}</p>"
+            f"{table_or_collapsed_html(replace(lists, data=shown))}")
 
 
 def _design_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:

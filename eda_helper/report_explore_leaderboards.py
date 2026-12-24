@@ -22,13 +22,12 @@ from .collinearity import PRUNE_VIF
 from .halving import RUNG_TRAINING_ROWS
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, SearchPath, StepInputs
-from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
 from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
 from .run_summary import SEARCH_PROFILE
 from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
-from .steps_explore_models import MISSING_LISTS, NEIGHBOUR_REASON, family_lists_sentence
+from .steps_explore_models import MISSING_LISTS, NEIGHBOUR_REASON, SIZE_GROUPS_TEXT
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
@@ -61,6 +60,15 @@ NEIGHBOUR_ENTRIES = ("k-nearest-neighbours", "principal-component-analysis",
 # The sentence on choosing the best of many candidates on the Validation part.
 WINNERS_CURSE = ("Choosing the best of {count} candidates on the Validation part flatters its "
                  "score there; the Confirmation part's score, checked once, is the fair one.")
+
+# What the leaderboard's columns on a model's size say.
+SIZES_SENTENCE = (
+    "The Predictors column counts the Predictors each model reads: an interaction counts as "
+    "the ones it is made from, and a Predictor the model gave no weight still counts. The "
+    f"size group is the group that count falls in: {SIZE_GROUPS_TEXT}. The rows stay in order "
+    "of score. Best with fewer names the best ranked model of any kind that reads strictly "
+    "fewer Predictors than the row's model, with its score beside it. The baseline reads no "
+    "Predictor, so it has no size group and no model with fewer.")
 
 
 def _search_path_html(links: report.ReportLinks, target: str) -> str:
@@ -355,38 +363,6 @@ def _search_path_figure(links: report.ReportLinks, target: str) -> str:
     return figure_drawn_from(chart, source, links)
 
 
-# A ranking measure's words, where a sentence doesn't write it as its column's name.
-MEASURE_WORDS = {"auc": "AUC"}
-
-
-def _measure_words(measure: str) -> str:
-    """A ranking measure as a sentence names it: "median error", "AUC"."""
-    return MEASURE_WORDS.get(measure, measure.replace("_", " "))
-
-
-def _firsts_on_validation_html(links: report.ReportLinks, target: str,
-                               views: list[_View]) -> str:
-    """A paragraph for each view, saying which model its leaderboard puts first on the
-    Validation part, with its score and the next one's (`report_claims.ranked_text`); none for
-    a view whose run wrote no leaderboard, or none scored by the view's leading measure. A
-    number Target's scores are in its units."""
-    firsts = []
-    for view in views:
-        board = links.artifacts.get(artifact_id_of("table:leaderboard", target, view.label))
-        measure = view.leading_measure
-        if board is None or board.data.empty or measure not in board.data:
-            continue
-        ranked = ranked_rows_of(board.data)
-        ranking = list(zip(ranked["model"].astype(str), ranked[measure].astype(float),
-                           strict=True))
-        unit = "" if view.yes_no else links.units.get(target, "")
-        words = _measure_words(measure) + (f" in {unit}" if unit else "")
-        first = (f"For {view.whose}, on the Validation part, "
-                 f"{ranked_text(ranking[0][0], ranking, words)}")
-        firsts.append(f"<p>{page.escaped_text(first)}</p>")
-    return "".join(firsts)
-
-
 def _winner_charts(profile: dict[str, object], links: report.ReportLinks,
                    prefixes: tuple[str, ...] = WINNER_PREFIXES) -> list[Chart]:
     """The winner's graphs `prefixes` names, drawn from the tables the Confirmation step
@@ -481,7 +457,7 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         f"best of each other family in the top {number_text(len(top))} are scored on the "
         'Confirmation part, on one set of resamples, and marked "Checked on Confirmation"; '
         "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
-        _lone_winner_sentence(top), _search_sentence(table)]
+        _lone_winner_sentence(top), _search_sentence(table), SIZES_SENTENCE]
     if "refusal" in board.data:
         refused = board.data.loc[board.data["slot"].isna(), ["model", "refusal"]]
         after_citation.extend(
@@ -503,25 +479,62 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
             f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
 
 
+def family_lists_sentence(board: pd.DataFrame, searched: bool) -> str:
+    """Which Predictor list each Family's searched models share and the fits that decided it;
+    empty where the search chose none. Only a board that ranks a search's candidate
+    (`searched`) has the column the sentence names."""
+    if "family_list" not in board:
+        return ""
+    chosen = board[board["family_list"] != ""].drop_duplicates("family")
+    if chosen.empty:
+        return ""
+    # One row a Family, of which the Model library has a few.
+    each = [f"{row['family']}, the {row['family_list']} list (decided by "
+            f"{row['family_list_decided_by']})" if row["family_list_decided_by"] else
+            f"{row['family']}, the {row['family_list']} list (no fit had a score)"
+            for row in chosen.to_dict("records")]
+    where = ("The column \"family's list\" shows it, blank for a Family the search chose no "
+             "list for." if searched else
+             "This leaderboard ranks none of the models the search tried.")
+    return (f"The search gave each Family one Predictor list. {where} "
+            "Every model the search tried reads its Family's list, unless the Run file pins "
+            "the model to another. A plain fit keeps the list it was fitted on. To choose, the "
+            "search compared the Family's best fit on the full list (every Predictor) with its "
+            "best fit on any other list. It kept the full list unless the other was shown "
+            "better, or had the smaller loss where the two couldn't be compared. Where only "
+            "one of the two had a score, it took that fit's list, and only that fit is named. "
+            "Where another list had the smaller loss, \"The search's path\" gives the "
+            f"comparison. {search.FAMILY_SAMPLE_NOTE} The lists: {'; '.join(each)}.")
+
+
 def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.DataFrame:
     """Rows of a leaderboard as the page shows them: each slot, model and family, its leading
-    `measure` with its interval, and its marks; where the board holds a search's candidates
+    `measure` with its interval, how many Predictors it reads, its size group and the best model
+    that reads fewer with its score, and its marks; where the board holds a search's candidates
     (`searched`), whether each is the plain fit or the search's, and its choice at each
     stage of the search."""
     marks = np.where(rows["slot"] == 1, "winner",
                      np.where(rows["tied_with_winner"], "tied with the winner", ""))
     shown = pd.DataFrame({
         "slot": rows["slot"].to_numpy(), "model": rows["model"].to_numpy(),
-        "family": rows["family"].to_numpy(), measure: rows[measure].to_numpy(),
+        "family": rows["family"].to_numpy(), "Predictors": rows["predictor_count"].to_numpy(),
+        "size group": rows["size_group"].to_numpy(), measure: rows[measure].to_numpy(),
         "interval low": rows[f"{measure}_low"].to_numpy(),
         "interval high": rows[f"{measure}_high"].to_numpy(), "against the winner": marks,
         "Confirmation": np.where(rows["checked_on_confirmation"], "Checked on Confirmation",
-                                 "")})
+                                 ""),
+        "best with fewer": np.where(
+            (rows["predictor_count"] > 0) & (rows["best_with_fewer"] == ""),
+            "none used fewer", rows["best_with_fewer"]),
+        f"{measure} with fewer": rows["score_with_fewer"].to_numpy()})
     if searched:
         shown["fit"] = np.where(rows["plain_fit"].astype(bool), "plain fit", "search")
         for stage in search.STAGES:
             if stage in rows:
-                shown[stage.replace("_", " ")] = rows[stage].astype(str).to_numpy()
+                # "Predictors" is the count's header.
+                header = ("Predictor list" if stage == search.PREDICTORS_STAGE else
+                          stage.replace("_", " "))
+                shown[header] = rows[stage].astype(str).to_numpy()
         if "family_list" in rows:
             shown["family's list"] = rows["family_list"].to_numpy()
     return shown

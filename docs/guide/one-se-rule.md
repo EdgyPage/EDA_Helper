@@ -1,0 +1,75 @@
+# The one-standard-error rule: a model's smallest list
+
+Level: Black Belt
+Kind: Method
+Runs as: `steps_explore_models._smallest_lists_of`
+Source checked: no
+
+## What it is
+
+A way to ask how few Predictors would do. A model's Validation score comes from a limited
+number of rows, so a small difference between two scores can be chance. The standard error
+says how far a score tends to move by chance alone. The rule takes the best score, allows one
+standard error of slack, and finds the shortest Predictor list whose score is still inside it.
+The Report calls that list the model's smallest list and shows it beside the model's best.
+
+## When the Toolbox runs or proposes it
+
+explore works it out for each Target the guided search ran on, for each model it searched. It
+compares the Predictor lists the model was already scored on, and it makes no fit to do so.
+A model scored on one list only has that list as both its best and its smallest.
+
+The smallest list is never the pick. The leaderboard, the models Checked on Confirmation and
+every other choice stay as they are without it. In the Toolbox's own trials, a smallest list
+scored more than one standard error worse than the best list on the Confirmation part too
+often to choose by it: about 1 time in 4 for gradient boosting, and 1 in 3 for k-nearest
+neighbours.
+
+## What it assumes, and how the Toolbox checks
+
+- **Lists scored on the same rows.** Every list is scored on all the Validation rows. The
+  Toolbox reads one standard error from the best list's interval, which resamples whole Units:
+  a 95% interval is about 3.92 standard errors wide, so its width divided by 3.92 is one.
+- **Fits made in like ways.** Two lists' fits can differ in more than the list, such as a model
+  setting the search chose. With more than 50,000 Training rows, some lists were fitted on a
+  sample and others on every row, which can favour the full list. The table's caption says so.
+
+## Its effect size, and how to read it
+
+The table gives each list's count of Predictors and its Validation loss, where smaller is
+better, and the smallest list's loss minus the best list's with a paired interval. Paired means both
+lists are scored on the same resamples, so the interval is for the difference itself. For
+example, OLS misses by a median of 10.0 minutes on its best list of 21 Predictors, and one
+standard error is 0.4 minutes. Its list of 5 misses by 10.3 minutes, inside 10.4, so it is the
+smallest list. The difference is 0.3 minutes (95% interval -0.1 to 0.7, n = 4,100 Validation
+rows): 16 fewer Predictors to collect, for a miss that may be up to 0.7 minutes longer.
+
+The leaderboard groups models by size too: 1-2, 3-4, 5-8, 9-16 and 17 or more Predictors. The
+best model of each group has its own paired interval against the best model overall. That one
+compares different models. The smallest list compares one model with itself.
+
+## What it can't tell you
+
+That the shorter list is as good. Within one standard error means these rows don't separate
+the two lists clearly, and the shorter one can still be worse on new rows. Nor does it say the
+Predictors it leaves out have no relation with the Target: one may repeat another that stayed.
+To use a smallest list, pin the model to it with `suite.pin` in a new run and read that run's
+Confirmation score. The best and smallest lists can share a name and differ in count, such as
+`full` with 35 Predictors and `full` with 8. The search's other choices make that difference: a
+fit can leave out the columns the Toolbox made from the Predictors, and one with interactions can
+add the Predictors they are made from. Pin those choices too, since a pin that leaves one out
+takes the plain fit's choice.
+
+## Going further
+
+Breiman and others proposed the rule for choosing how far to prune a tree: take the simplest
+tree within one standard error of the best. It favours a simple model where scores are close.
+The Toolbox reports the list and leaves the choice of model to the Validation score.
+
+## Sources
+
+- Hastie, Tibshirani and Friedman, "The Elements of Statistical Learning", 2nd edition, section
+  7.10: the one-standard-error rule, which takes the most parsimonious model whose error is no
+  more than one standard error above the best model's.
+- Breiman, Friedman, Olshen and Stone (1984), "Classification and Regression Trees": the rule's
+  origin, for choosing the size of a tree.

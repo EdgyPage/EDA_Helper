@@ -32,8 +32,8 @@ Validation part; each candidate is a Variant of its model's plain fit. Each cand
 gives its choice at each stage of the search, one column each: the rote column, the columns
 the plain fit made from its Predictors, such as a category's counts (on or off);
 `interactions` (0, or the top 10 or the top 25 the interaction screen kept and you didn't
-reject); `predictors`, the Predictor list (`full` for every one offered, `pruned` for the
-pruned list, or `elastic_net` for the ones elastic net keeps); and, for a Target with a class
+reject); `Predictor list`, the list it reads (`full` for every one offered, `pruned` for the
+pruned list, or another list's name, see "Guided search"); and, for a Target with a class
 under 20% of the rows, `class balance` (none, or the oversampling `suite.add` names; "smote"
 runs as SMOTE-NC when the list holds a category). Its `missing values` are filled as the plain
 fit's are. The search then tries each model's settings by successive halving within the Run
@@ -44,6 +44,25 @@ share, as "(full)" or "(pruned)" names a list. A model pinned with `suite.pin` s
 stages and is fitted at its pinned choices. A pinned choice the search can't fit, such as a
 reduction, an encoding or a class balance the stage doesn't offer, keeps the plain fit's
 choice there, with a warning.
+
+The column "family's list" names the one Predictor list the search gave each Family, and a
+sentence below the board names the fits that decided it. Every candidate of the Family reads
+that list unless the Run file pins it to another. A plain fit keeps its own list. The column is
+blank for a Family the search chose no list for.
+
+Four columns read each model beside its size. `Predictors` counts the Predictors the fit reads:
+an interaction counts as the ones it is made from, a missing indicator as the Predictor it
+marks, and a Predictor the fit gave no weight still counts. `size group` puts that count in one of
+five groups: 1-2, 3-4, 5-8, 9-16 or 17+. `best with fewer` names the best ranked model of any
+kind that reads strictly fewer Predictors, or says none used fewer, and the column after it
+gives that model's score. The baseline reads none, so it has no group and is never that model.
+Below the board, one table gives the best model of each size group, with its Validation loss
+minus the best model's and the paired interval. The tie mark below compares two models' separate
+intervals. A paired interval is for the difference itself, on the same resamples, so the two can
+disagree, and the paired one answers whether the models differ more directly. Another table gives
+each searched model's smallest list that scores about as well as its best (see "The
+one-standard-error rule: a model's smallest list"). None of these changes the ranking or the
+pick.
 
 The order is the one the best model is chosen by. For a number Target, the smallest median
 miss comes first, and a tie goes to the smaller 90th-percentile miss. For a yes/no Target, the

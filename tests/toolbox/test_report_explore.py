@@ -971,13 +971,21 @@ def with_leaderboard(inputs: StepInputs, artifact_id: str, board: pd.DataFrame) 
     raise AssertionError(f"no step made {artifact_id}")
 
 
+def sized(board: pd.DataFrame) -> pd.DataFrame:
+    """The planted leaderboard `board` with the models step's columns on each model's size,
+    every model reading three Predictors."""
+    return board.assign(predictor_count=3, size_group="3-4", best_with_fewer="",
+                        score_with_fewer=np.nan)
+
+
 def planted_models_part(example: Written,
                         candidates: list[tuple[str, str, float, float, float]], name: str,
                         size: int = 10) -> tuple[Written, str]:
     """The example's Report written again with order_value's leaderboard ranked from the
     planted `candidates` and the Run file's leaderboard at `size` slots, and the text of
     order_value's models part."""
-    board = segments.leaderboard_of(number_candidates(candidates), size=size, yes_no=False)
+    board = sized(segments.leaderboard_of(number_candidates(candidates), size=size,
+                                          yes_no=False))
     planted = with_leaderboard(example.inputs, artifact_id_of("table:leaderboard",
                                                                "order_value"), board)
     planted.run_file["suite"]["leaderboard"] = size
@@ -1181,7 +1189,7 @@ def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
     for stage in search.stage_options_of("numeric"):
         candidates[stage] = "plain fit's"
     candidates["interactions"] = ["0" if plain else "10" for plain in candidates["plain_fit"]]
-    board = segments.leaderboard_of(candidates, size=10, yes_no=False)
+    board = sized(segments.leaderboard_of(candidates, size=10, yes_no=False))
     planted = with_leaderboard(example.inputs, artifact_id_of("table:leaderboard",
                                                                "order_value"), board)
     written = written_again(example, planted, "stage-choices.html")
