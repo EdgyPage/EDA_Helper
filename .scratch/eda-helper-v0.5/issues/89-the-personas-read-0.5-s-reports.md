@@ -27,3 +27,7 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
 - Each fault mended is listed, before and after, and joins 66's table for the user's review.
 
 ## Comments
+
+- 2026-12-23, maintainer. The earlier rounds' replies, 0 to 4, are in the main checkout's
+  `.eval-local/report-readability-rounds/`, untracked, one folder for each worktree they were run in
+  (`rr04`, `rr05`, `rr12`), copied there before those worktrees were removed.
