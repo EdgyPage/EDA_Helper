@@ -175,6 +175,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   follow-up days, whichever comes first. Before, it could take one from later that day. A Unit with
   no such row has no value, so an estimate can rest on fewer Units. This needs an outcome time named
   in the Run file and data with times: from dates alone, the Report warns that it can't tell.
+- **Effects leaves out what it can't place in time.** Where you name an outcome time, an event with no time,
+  and a Unit whose outcome has no time, are left out, and the Report says how many. Before, they were used
+  without a word.
 - **Explore.** A multinomial Logit now gives its chances on a row with very large values,
   so a model 0.4 left out for a missing chance there can now be scored and ranked.
 - **Explore.** A model pinned with `suite.pin` now uses the settings `suite.settings` gives

@@ -443,6 +443,164 @@ def test_a_keyless_node_with_one_row_a_day_gives_no_such_warning() -> None:
     assert not any("more than one row" in warning for warning in _unit_table().warnings)
 
 
+# --- Events and outcomes with no time ---------------------------------------------------------
+
+
+NO_TIME_COLUMN = "events left out for having no time"
+
+
+def _events_with_no_time(result: units.UnitTable) -> dict[str, int]:
+    """The Nodes' Artifact's count of events left out for having no time, by Node; 0 for each
+    where the table has no such column, as it has none where no event was left out for that."""
+    nodes = _artifact_table(result, units.NODES_ARTIFACT_ID)
+    if NO_TIME_COLUMN not in nodes:
+        return dict.fromkeys(nodes["Node"], 0)
+    return dict(zip(nodes["Node"], nodes[NO_TIME_COLUMN], strict=True))
+
+
+def _no_outcome_time_warnings(result: units.UnitTable, count: int) -> list[str]:
+    """The warnings that count `count` Units and name the outcome time's column."""
+    return [warning for warning in result.warnings
+            if _says_units(warning, count) and "shipped_at" in warning]
+
+
+@pytest.mark.parametrize("has_end", [True, False])
+def test_an_event_with_no_time_is_left_out_and_counted_apart_from_a_late_one(
+        has_end: bool) -> None:
+    nodes = _nodes()
+    # u1's later pick, of weight 1.5, has no time; u2's later pick came after it shipped.
+    nodes[1].events.loc[2, "pick_end" if has_end else "picked_at"] = pd.NaT
+    if not has_end:
+        nodes[1] = dataclasses.replace(nodes[1], start_column=None, end_column=None)
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes))
+    assert _column(result, "pick: count") == [1, 1, 1, 0]
+    assert _column(result, "weight") == [1.0, 2.0, 3.0, None]
+    assert _events_with_no_time(result) == {"order": 0, "pick": 1, "ship": 0}
+    assert _node_events_left_out(result) == {"order": 0, "pick": 1, "ship": 0}
+    warned = [warning for warning in result.warnings
+              if "1 pick event" in warning and "no time" in warning]
+    assert len(warned) == 1, result.warnings
+
+
+def test_a_duration_leaves_out_the_start_of_an_event_with_no_end() -> None:
+    nodes = _nodes()
+    # u1's first pick (from 10:00) and u3's only one have no end.
+    nodes[1].events.loc[[0, 3], "pick_end"] = pd.NaT
+    result = _unit_table(_pick_naming("pick: duration in hours", nodes=nodes))
+    # u1's second pick alone is 12:00 to 12:30.
+    assert _column(result, "pick: duration in hours") == [0.5, 2.0, None, None]
+    assert _events_with_no_time(result)["pick"] == 2
+
+
+def test_a_unit_whose_outcome_has_no_time_is_left_out_counted_and_warned_of() -> None:
+    nodes = _nodes()
+    nodes[2].events.loc[0, "shipped_at"] = pd.NaT
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes))
+    assert _column(result, "amount") == [20.0, 30.0, 40.0]
+    assert _column(result, "pick: count") == [1, 1, 0]
+    assert _column(result, "reached the end") == [True, True, False]
+    assert result.table.index.tolist() == [0, 1, 2]
+    assert len(result.part_codes) == 3
+    assert result.dropped_out_share == pytest.approx(1 / 3)
+    # Its own count, apart from the Units that started too late to be followed.
+    assert result.units_without_outcome_time == 1
+    assert result.units_left_out == 0
+    assert len(_no_outcome_time_warnings(result, 1)) == 1, result.warnings
+    # Its events have times, so they aren't counted among those with none.
+    assert _events_with_no_time(result)["pick"] == 0
+
+
+def test_a_unit_with_a_second_target_row_that_has_a_time_is_kept() -> None:
+    nodes = _nodes()
+    untimed = pd.DataFrame({"order_id": ["u1"], "shipped_at": _times(None), "on_time": [0.0]})
+    nodes[2] = dataclasses.replace(
+        nodes[2], events=pd.concat([nodes[2].events, untimed], ignore_index=True))
+    result = _unit_table(nodes)
+    assert _column(result, "on_time") == [1.0, 0.0, 1.0, None]
+    assert result.units_without_outcome_time == 0
+    assert _no_outcome_time_warnings(result, 1) == []
+
+
+def test_a_unit_that_never_reached_the_end_keeps_its_events_with_no_time() -> None:
+    nodes = _nodes()
+    picks = pd.DataFrame({
+        "order_id": ["u4", "u4"], "picked_at": _times("2025-01-02 11:00", None),
+        "pick_end": _times("2025-01-02 12:00", None), "weight": [4.0, 5.0]})
+    nodes[1] = dataclasses.replace(
+        nodes[1], events=pd.concat([nodes[1].events, picks], ignore_index=True))
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes))
+    # u4 has no outcome for an event to come after.
+    assert _column(result, "pick: count") == [2, 1, 1, 2]
+    assert _events_with_no_time(result)["pick"] == 0
+    assert result.units_without_outcome_time == 0
+
+
+def test_follow_up_days_still_work_beside_a_missing_time() -> None:
+    nodes = _nodes()
+    late = pd.DataFrame({
+        "order_id": ["u5"], "placed_at": _times("2025-01-09 12:00"), "amount": [50.0]})
+    nodes[0] = dataclasses.replace(
+        nodes[0], events=pd.concat([nodes[0].events, late], ignore_index=True))
+    nodes[1].events.loc[2, "pick_end"] = pd.NaT
+    nodes[2].events.loc[2, "shipped_at"] = pd.NaT
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes), follow_up_days=2)
+    # u3's outcome has no time, and u5 started too late to follow for 2 days.
+    assert _column(result, "amount") == [10.0, 20.0, 40.0]
+    assert _column(result, "pick: count") == [1, 1, 0]
+    assert _column(result, "reached the end") == [True, True, False]
+    assert result.dropped_out_share == pytest.approx(1 / 3)
+    assert (result.units_left_out, result.units_without_outcome_time) == (1, 1)
+    assert any("1 Unit started less than 2 days" in warning for warning in result.warnings)
+    assert len(_no_outcome_time_warnings(result, 1)) == 1, result.warnings
+
+
+def test_follow_up_days_leave_out_an_untimed_event_of_a_unit_with_no_outcome() -> None:
+    nodes = _nodes()
+    picks = pd.DataFrame({
+        "order_id": ["u4", "u4"], "picked_at": _times("2025-01-02 11:00", None),
+        "pick_end": _times("2025-01-02 12:00", None), "weight": [4.0, 5.0]})
+    nodes[1] = dataclasses.replace(
+        nodes[1], events=pd.concat([nodes[1].events, picks], ignore_index=True))
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes), follow_up_days=2)
+    # u4 has no outcome, but its events count only up to the end of its follow-up days.
+    assert _column(result, "pick: count")[-1] == 1
+    assert _events_with_no_time(result)["pick"] == 1
+    assert result.units_without_outcome_time == 0
+
+
+def test_a_keyed_node_with_no_time_column_keeps_its_events_with_one_warning() -> None:
+    nodes = _nodes()
+    nodes[1] = dataclasses.replace(nodes[1], time_column=None, start_column=None,
+                                   end_column=None)
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes))
+    assert _column(result, "pick: count") == [2, 2, 1, 0]
+    assert _events_with_no_time(result)["pick"] == 0
+    assert len([warning for warning in result.warnings
+                if "pick has no time column" in warning]) == 1
+
+
+def test_data_with_no_missing_time_gets_no_new_column_or_warning() -> None:
+    result = _unit_table()
+    assert NO_TIME_COLUMN not in _artifact_table(result, units.NODES_ARTIFACT_ID)
+    assert result.units_without_outcome_time == 0
+    assert [warning for warning in result.warnings if "no time" in warning] == []
+
+
+def test_with_no_outcome_time_missing_times_change_nothing() -> None:
+    nodes = _nodes()
+    nodes[1].events.loc[2, "pick_end"] = pd.NaT
+    nodes[2].events.loc[0, "shipped_at"] = pd.NaT
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes), outcome_time_column=None)
+    pd.testing.assert_frame_equal(result.table, pd.DataFrame({
+        "amount": [10.0, 20.0, 30.0, 40.0], "weight": [1.5, 9.0, 3.0, np.nan],
+        "pick: count": [2, 2, 1, 0], "on_time": [1.0, 0.0, 1.0, np.nan],
+        "reached the end": [True, True, True, False], "staff": [7.0, 7.0, 9.0, np.nan],
+        "staffing: day read for pick": _times("2025-01-01", "2025-01-01", "2025-01-02",
+                                              None)}))
+    assert result.units_without_outcome_time == 0
+    assert [warning for warning in result.warnings if "no time" in warning] == []
+
+
 # --- A keyless Node is read no later than the outcome -----------------------------------------
 
 
