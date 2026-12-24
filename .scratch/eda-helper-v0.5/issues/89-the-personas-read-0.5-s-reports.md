@@ -229,6 +229,10 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
   (such as 5.85 seconds) round either way by the order they are added in. About 1 random sum of 3 in 360 does. The
   test now reads both.
 
+- After the beginner reader's fixes, 35c38d57: `standard` passes whole (11,437 passed, 5 skipped), and the
+  [byte check](../../byte-check/49bab3cc-35c38d57.md) against 49bab3cc finds 20 of 2,962 files that differ, the
+  difference shown for each one of those fixes' wording. This run is the whole suite's second.
+
 ### Rows for the one-function table
 
 | Task | The one function |
