@@ -82,3 +82,16 @@ The user, 2026-12-23: "any computer. need to fix seeds."
 The user, 2026-12-23: "sure", to changing them once, all in 0.6, each named in `CHANGES.md`: exact
 quantile fits, no TF-IDF component that is only rounding noise, a tighter linear SVM solver, made
 features rounded, and interval draws that a new numpy can't change.
+
+## D11 - A run saves the versions it ran on, and a replay uses them
+
+The user, 2026-12-23: "save the runtime versions somehow to preserve and replicate the numbers".
+
+- Every run saves, for every model, the versions it ran on: Python, each library, the matrix library and
+  the processor code it chose, the threads, and the system. Today only some Model cards name versions.
+- The packet holds them twice: in the trace, for the script to check, and as a `requirements` file of
+  exact pins, for a person to build the same environment where packages can be had.
+- A Replay script compares its versions with the run's before it fits, and names each difference.
+- Saved versions don't replace D09's recorded choices. The work computer is offline and managed, so an
+  old version may not be there to go back to. The saved weights and recorded choices are what hold then.
+- How much a refit must match under other versions is [13](issues/13-tracing-every-number.md)'s.
