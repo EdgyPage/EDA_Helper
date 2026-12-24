@@ -51,6 +51,8 @@ built from this map.
   weights as plain arrays, and a run that records what its libraries chose, since a seed isn't enough.
 - [Can every model be replayed](issues/07-can-every-model-replay.md): all 25 on the same computer; on another
   processor four things break, and mending them moves published numbers once.
+- [What explore misses across Nodes](issues/06-planted-interactions-across-nodes.md): joining matters most; drop the main-effect
+  rule but keep the proof on Validation; the Target gate and the median miss throw out real models.
 
 ## Not yet specified
 

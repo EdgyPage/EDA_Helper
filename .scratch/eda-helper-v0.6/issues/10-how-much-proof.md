@@ -26,3 +26,10 @@ list.
   - 81 didn't try choosing by the mean miss (01's proposal 3), kNN, forests or SVMs.
   - The maintainer's leaning now: keep today's rule for lists, and settle the rule for interactions on
     06's result.
+
+- 2026-12-24, maintainer, from [06](06-planted-interactions-across-nodes.md). Leaning: a pair keeps its proof on
+  Validation. A list keeps today's rule: the lower loss passed barely in 06, not in 0.5's 81, and not on new
+  seeds. A model beats the baseline by its mean miss or log loss, not the median.
+  - The Target gate no longer stops the search by itself: 0.5's 82 rescued 12 of 32 wrongly refused Studies, and
+    0 of 184 in 06. Searching anyway found a proven model in all 40 small planted Studies and in none of 40
+    noise ones. The cost is a search on Targets that hold nothing.
