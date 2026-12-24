@@ -167,6 +167,17 @@ What 27 measured (round 1's fits of the rounds, 175 samples past the gate):
   from them. The version item for 0.5.0 needs no opening: `eda_helper/version.txt` already reads
   0.5.0. The wording phase's open item is closed: `tests/repo/test_standard.py` passes. The byte
   check compares commits, so its result follows this ticket's commit.
+- Finish phase, the byte check:
+  [8b59d26 against 2c3ffa5](../../byte-check/8b59d26-2c3ffa5.md), 44 of 2,962 files differ, all in
+  the two explore runs; the other six Workflows are byte-equal. The check shows each file's first
+  difference only, so both commits were built again and every leaderboard compared in full: each
+  column it had before is equal, cell for cell. The differences:
+  - Each leaderboard gains `predictor_count`, `size_group`, `best_with_fewer` and
+    `score_with_fewer`, and its caption and paragraph say what they are.
+  - New tables: `size-groups-*` (both runs) and `smallest-lists-*` (the searched run).
+  - `model_selection.html` shows both tables and their sentences, and heads the list's column
+    "Predictor list", no longer "predictors". `library.html` and `publication.json` first differ
+    where they count or list the new files; the rest of those two was not read.
 
 Rows for the one-function table:
 
