@@ -17,6 +17,12 @@ beside `practice/`. The separate local archive
 index and revised opening instructions. All 71 linked HTML pages and
 the data files are unchanged. Keep these presentation files local.
 
+## Sharing dev with 0.6, 24 December 2026
+
+The user, 2026-12-24: 0.6 holds off until 0.5 is done. The 0.6 session merges nothing to dev until
+0.5 is exported to `main` and the maintainer of 0.5 says so. It may build on `build/v0.6`. Message it before the Runtime profile starts and
+when it ends: it runs no builds or tests in between.
+
 ## After the hand-back, 22 December 2026
 
 Claude Code took the build back and read every commit from `91da10e` to `019785c`. The work was

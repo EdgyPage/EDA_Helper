@@ -106,8 +106,14 @@ def how_this_run_ran_problems(run_folder: Path, workflow: str) -> list[str]:
     if not any(form in text for form in _time_forms(total)):
         problems.append(f"The run's whole time, {duration_text(total)}, isn't on the page")
     problems += [f"The page names the computer: {name}" for name in _computer_names()
-                 if name.lower() in html.lower()]
+                 if _is_named_in(name, html)]
     return problems
+
+
+def _is_named_in(name: str, html: str) -> bool:
+    """Whether `html` holds `name` as a word of its own: a user called "runner", as GitHub's is,
+    isn't named by the style of a "runner-up"."""
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", html, re.IGNORECASE) is not None
 
 
 # --- A Run summary made here ----------------------------------------------------------------
@@ -308,7 +314,7 @@ def test_the_page_cites_the_full_run_summary_in_the_evidence_library() -> None:
 
 def test_the_page_names_nothing_of_the_computer() -> None:
     html = _html(_rendered()[0]).lower()
-    assert [name for name in _computer_names() if name.lower() in html] == []
+    assert [name for name in _computer_names() if _is_named_in(name, html)] == []
 
 
 # --- The beginner readers' stops (0.5 build ticket 66) ---------------------------------------

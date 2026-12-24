@@ -420,3 +420,86 @@ My Report spans several pages. Where do I put an Analyst note on a section of th
 """
 routes_to = ["09"]
 good_answer = "09-graphs-and-notes.md"
+
+# Ticket 87 of the 0.5 build wrote the tasks below, the held-out ones before the file was
+# edited.
+
+[[task]]
+id = "T0033"
+split = "held_out"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+My explore Report says the search stopped for returned. Why, and does it mean nothing predicts it?
+"""
+routes_to = ["26"]
+good_answer = """
+26-what-explore-left-out.md
+"""
+
+[[task]]
+id = "T0034"
+split = "dev"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+The Report classes three of my Predictors as noise and one as redundant. What does that mean?
+"""
+routes_to = ["26"]
+good_answer = """
+26-what-explore-left-out.md
+"""
+
+[[task]]
+id = "T0035"
+split = "held_out"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+My effects Report says that Unit keys may be written two ways at two Nodes. What do I do?
+"""
+routes_to = ["06", "27"]
+good_answer = """
+06-the-causal-graph.md
+27-an-effects-report-s-events-and-units.md
+"""
+
+[[task]]
+id = "T0036"
+split = "dev"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+What does my effects run's Report mean by each further visit to Inspection?
+"""
+routes_to = ["06", "27"]
+good_answer = """
+06-the-causal-graph.md
+27-an-effects-report-s-events-and-units.md
+"""
+
+[[task]]
+id = "T0037"
+split = "held_out"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+Make explore search every Target, even one its first check would stop. Which file writes that?
+"""
+routes_to = ["20"]
+good_answer = """
+20-the-guided-search.md
+"""
+
+[[task]]
+id = "T0038"
+split = "dev"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+Does my explore Report show a model with fewer Predictors that does about as well as the winner?
+"""
+routes_to = ["26"]
+good_answer = """
+26-what-explore-left-out.md
+"""

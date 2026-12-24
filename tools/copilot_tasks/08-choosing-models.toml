@@ -18,7 +18,8 @@ start_sections = """{"objective": {"question": "What goes with slow deliveries?"
   "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
 `suite.only` lists the models the run fits; each one's settings go in `suite.settings`, by
-model. Changing either reruns explore from its models step.
+model. A change to `suite.only` makes the Run plan again, then
+explore goes on from its models step.
 
 ```json
 {
@@ -101,18 +102,27 @@ What did the search do for late orders, and should I trust the best score it fou
 three sentences.
 """
 report = """
-The search tried each stage's options with two stand-in models; at the predictors stage both
-kept "pruned" (frozen) [table:search-stages-late]. The best Validation log loss so far fell
-from 0.412 to 0.371 over 48 fits spent [table:search-path-late]. Choosing the best of 12
-candidates on the Validation part flatters its score there; the Confirmation part's score,
-checked once, is the fair one.
+The search goes ahead for late. The better of two simple models showed predictive evidence on these
+rows, a gain of 0.02173 over the baseline's score. [profile:target-gate-late]
+The predictors stage. Each predictors option's Validation score and interval for each stand-in model;
+the option each chose is marked (frozen) and kept for the stages after it.
+[table:search-stages-late]
+stand-in model | option | Validation score | interval low | interval high | Predictors
+logit | full (frozen) | −0.6567 | −0.6928 | −0.6018 | 24
+logit | grid | −0.6203 | −0.6618 | −0.5735 | 2
+gradient_boosting | full | −0.5848 | −0.6209 | −0.5485 | 24
+gradient_boosting | grid (frozen) | −0.6267 | −0.6667 | −0.5857 | 2
+Best Validation score so far by scores asked for. [table:search-path-late]
+Choosing the best of 3 candidates on the Validation part flatters its score there; the Confirmation
+part's score, checked once, is the fair one.
 """
-must_cite = ["table:search-path-late"]
+must_cite = ["table:search-stages-late"]
 good_answer = """
-The search tried each stage's options with two stand-in models, and both kept the pruned list
-of Predictors (table:search-stages-late). Its best Validation log loss fell from 0.412 to 0.371
-over 48 fits (table:search-path-late). That best was chosen from 12 candidates, which flatters
-its Validation score; the Confirmation part's score is the fair one.
+The search first saw evidence that late can be predicted, a gain of 0.02173 over the baseline
+(profile:target-gate-late), then tried each stage's options with two stand-in models. logit kept every
+Predictor, 24 of them, and gradient_boosting took the grid list of 2 (table:search-stages-late). Its
+best score was chosen from 3 candidates, which flatters it; the Confirmation part's score is the fair
+one.
 """
 
 # Ticket 32 wrote the tasks below, on cox and Harrell's C, before the file was tuned.
@@ -229,7 +239,9 @@ start_sections = """{"objective": {"question": "What goes with slow deliveries?"
   "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
 `suite.interactions` is how many interactions are kept, and `suite.interaction_models` how
-many of the best models fit them. A change to `suite` reruns explore from its models step.
+many of the best models fit them. A change to
+`suite.interaction_models` makes the Run plan again, then
+explore goes on from its models step.
 
 ```json
 {
@@ -271,3 +283,57 @@ good_answer = """
 
 [task.expect]
 "suite.fit_weights" = "stratum"
+
+# Ticket 87 of the 0.5 build wrote the tasks below, the held-out ones before the file was
+# edited. Each Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences.
+
+[[task]]
+id = "T0816"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+The Run plan says 95 model fits. Will the run make all 95 for every Target?
+"""
+report = """
+In all, the plan makes at most 95 model fits. The run makes fewer fits where a list turns out empty or
+the same as another. suite.rounds is "one". It sets how much the search rules out, and is apart from
+successive halving's halving rounds. Before each Target's search, the Target gate checks whether two
+simple models show evidence of predicting it. Where they don't, and no plain fit is shown to beat the
+baseline either, the search stops for that Target and the fits planned here for its search aren't made.
+[table:run-plan-search]
+"""
+must_cite = ["table:run-plan-search"]
+good_answer = """
+No: 95 is the most the plan makes, for all the Targets together (table:run-plan-search). The run makes fewer where a
+Predictor list turns out empty or the same as another. At `suite.rounds` "one", it also makes none of a
+Target's search fits where two simple models show no evidence of predicting it and no plain fit is
+shown to beat the baseline.
+"""
+
+[[task]]
+id = "T0817"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My explore run finished. I only want OLS, kNN and gradient boosting now, without losing the parts that
+don't depend on the models. What do I change, and what runs again?
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.only` names the models to fit. The Run plan is made again, then the run goes on from its models step and keeps the
+steps between:
+the distributions, the unusual rows and drift, the tests and the pruning. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": ["ols", "knn", "gradient_boosting"], "settings": {}, "leaderboard": 10,
+           "search": "default", "rounds": "one", "pin": {},
+           "budget": null, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.only" = ["ols", "knn", "gradient_boosting"]

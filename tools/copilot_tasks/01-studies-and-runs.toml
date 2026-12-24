@@ -271,3 +271,53 @@ run.apply_edit("late-orders/run-explore-first-look-1/run.edit.json")
 run.go()
 ```
 """
+
+# Ticket 87 of the 0.5 build wrote the tasks below, the held-out ones before the file was
+# edited.
+
+[[task]]
+id = "T0115"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+My explore run by-depot in the Study studies/q3-review finished yesterday. I have just changed
+suite.only in its run.json. In a new notebook, carry it on from the step it needs, without starting a
+new run.
+"""
+expect_calls = ["open_study", "open_run", "go"]
+expect_strings = ["studies/q3-review", "by-depot"]
+good_answer = """
+`open_run` prints which steps are done, which key changed and where the run goes on from; `run.go()`
+makes the Run plan again, then goes on from the models step and keeps the steps between.
+
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/q3-review")
+run = study.open_run("by-depot")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0116"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I raised suite.budget in the Run file of my finished explore run returns, in the Study shop. Which cell
+picks it up from there in a fresh notebook?
+"""
+expect_calls = ["open_study", "open_run", "go"]
+expect_strings = ["shop", "returns"]
+good_answer = """
+`run.go()` makes the Run plan again, then goes on from the models step and keeps the steps between. If
+the new Run plan changes a Proposal you decided on, the run waits for your Decision again.
+
+```python
+import eda_helper as eh
+
+study = eh.open_study("shop")
+run = study.open_run("returns")
+run.go()
+```
+"""

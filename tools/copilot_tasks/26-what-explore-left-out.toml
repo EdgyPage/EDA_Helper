@@ -1,0 +1,191 @@
+# The Copilot evaluation's tasks for copilot/26-what-explore-left-out.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 87 of the 0.5 build wrote these, the held-out ones before the file was written. Each
+# Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences.
+
+[[task]]
+id = "T2601"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Why did explore stop the search for priority? Does that mean our Predictors have nothing to do
+with it?
+"""
+report = """
+The search stopped for priority. Two simple models did not show clear predictive evidence on these
+rows. The Brier score on Validation (lower is better, 0 is perfect) was 0.5926 for the baseline
+(which uses no Predictor), 0.5949 for the linear fit and 0.6167 for the nearest-neighbour fit.
+To see what gains chance alone can give, it was measured again on 99 shuffles of the Training
+Target, from seed 41. Of these, 23 did at least as well as the real rows (p = 0.240, which counts
+the real rows as one more shuffle). No plain fit was shown to beat the baseline either (3
+compared). The search goes ahead only where p is at most 0.05, or where a plain fit is shown to
+beat the baseline. The Target still gets its plain fits and any model suite.pin names. This check
+can miss a weak relation, or one that neither simple model can use. To search anyway, set rounds
+to off in the Run file's suite. That skips this check for every Target in the run.
+[profile:target-gate-priority]
+"""
+must_cite = ["profile:target-gate-priority"]
+good_answer = """
+Two simple models didn't show clear evidence of predicting priority: the baseline's Brier score was
+0.5926, the linear fit's 0.5949 and the nearest-neighbour fit's 0.6167, where lower is better. 23 of
+99 shuffles did at least as well as the real rows (p = 0.240), and the search goes ahead only at
+0.05 or less, or where a plain fit is shown to beat the baseline (profile:target-gate-priority).
+It doesn't mean there is no relation: this check can miss a weak one. The plain fits are still
+there to read. To search anyway, set `suite.rounds` to "off", which skips the check for every
+Target.
+"""
+
+[[task]]
+id = "T2602"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Why do ordered_logit and knn have a score but no rank for priority? Did they break?
+"""
+report = """
+What explore left out. priority
+The search works in rounds that only remove. The Run file's suite.rounds was "one": the Target
+gate, one search, then dropping each model not shown to beat the baseline.
+[profile:ruled-out-priority]
+Before the search, the Target gate gave p = 0.240, so the search stopped before any list was tried.
+The plain fits are still made and scored.
+The search's rounds dropped ordered_logit, gradient_boosting and knn. The leaderboard still shows
+each one's score, without a rank.
+Each model against the baseline. n = 993 Validation rows. The gain is the baseline's Validation
+loss less the model's best fit's, paired on the same rows. A model stays only where the whole
+interval is above 0.
+model | its best fit | gain over the baseline | interval low | interval high | outcome
+ordered_logit | ordered_logit (full) | above −0.001 | −0.003958 | 0.004293 | dropped
+gradient_boosting | gradient_boosting (full) | −0.2472 | −0.2703 | −0.1869 | dropped
+knn | knn (full) | −0.0644 | −0.1074 | −0.02157 | dropped
+"""
+must_cite = ["profile:ruled-out-priority"]
+good_answer = """
+They ran and were scored. The search ranks a model only where its gain over the baseline has its
+whole interval above 0, on 993 Validation rows. ordered_logit's interval runs from −0.003958 to
+0.004293, and knn's gain is −0.0644, from −0.1074 to −0.02157, a worse score than the baseline's
+(profile:ruled-out-priority). So both were dropped: each keeps its score and has no rank. To rank
+every model, set `suite.rounds` to "off".
+"""
+
+[[task]]
+id = "T2603"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+The chosen model leaves out oven_temp, belt_speed and humidity. Can I tell the line they don't
+matter?
+"""
+report = """
+The record of every Predictor of scrap. The classes: noise, no relation was found, which doesn't
+mean there is none; redundant, related to the Target on its own but a near-copy of a Predictor the
+chosen model reads, named beside it; interaction-only, a relation to the Target was shown together
+with the partner named beside it and none was found alone, which doesn't mean there is none; and
+uncertain, anything else, such as where evidence is missing. [table:predictor-record-scrap]
+Predictor | chosen model | class | with | why
+belt_speed | leaves it out | redundant | line_speed | It showed a relation to the Target on its own
+(the test grid at adjusted p = 0.001 and mutual information at adjusted p = 0.001), and the chosen
+list holds a near-copy of it, line_speed: Pearson r = 0.968, where 0.8 or more, either way, counts as
+a near-copy.
+oven_temp | leaves it out | interaction-only | sheet_mm | It didn't show a relation to the Target on
+its own. Together with the Predictor sheet_mm, it showed more about the Target than the sum of what
+each shows alone, at an adjusted p-value of 0.05 or less: p = 0.010 and adjusted p = 0.025 for
+interaction information 0.3417, where the largest possible for this Target is 1.386.
+humidity | leaves it out | noise | | No relation was found, which doesn't mean there is none. It
+didn't show a relation to the Target on its own, or together with another Predictor (its best
+partner was oven_temp: p = 0.430 and adjusted p = 0.537 for interaction information 0.02509, where
+the largest possible for this Target is 1.386), and no fitted model was shown to rely on it.
+"""
+must_cite = ["table:predictor-record-scrap"]
+good_answer = """
+No: the Report classes each one apart (table:predictor-record-scrap). belt_speed is redundant: it
+showed a relation to scrap, and the model reads its near-copy, line_speed (Pearson r = 0.968).
+oven_temp is interaction-only: it showed more about scrap together with sheet_mm, with interaction
+information 0.3417 of a largest possible 1.386 (adjusted p = 0.025). humidity is noise: no relation
+was found, which doesn't mean there is none.
+"""
+
+[[task]]
+id = "T2604"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What happened to the Predictors the order_value model doesn't read? Which should I look at?
+"""
+report = """
+Of the 35 Predictors offered, the chosen model for order_value reads 25. Those it leaves out are
+classed: 2 redundant and 8 uncertain.
+The record of every Predictor of order_value. [table:predictor-record-order_value]
+Predictor | chosen model | class | with | why
+distance_km_by_site_mean | leaves it out | redundant | fuel_cost_by_site_mean | It showed a relation
+to the Target on its own (mutual information at adjusted p = 0.037), and the chosen list holds a
+near-copy of it, fuel_cost_by_site_mean: Pearson r = 0.9997, where 0.8 or more, either way, counts as
+a near-copy.
+travel_minutes_by_site_mean | leaves it out | redundant | fuel_cost_by_site_mean | It showed a
+relation to the Target on its own (mutual information at adjusted p = 0.037), and the chosen list
+holds a near-copy of it, fuel_cost_by_site_mean: Pearson r = 0.9999, where 0.8 or more, either way,
+counts as a near-copy.
+"""
+must_cite = ["table:predictor-record-order_value"]
+good_answer = """
+The model reads 25 of the 35 Predictors. Of those it leaves out, 2 are redundant and 8 uncertain
+(table:predictor-record-order_value). The 2 redundant ones, distance_km_by_site_mean and
+travel_minutes_by_site_mean, each showed a relation to order_value, and the model reads a near-copy
+of both, fuel_cost_by_site_mean (Pearson r = 0.9997 and 0.9999). Uncertain means some evidence was
+missing or open, so read the "why" of those 8 rows first: the text pasted here doesn't give it.
+"""
+
+[[task]]
+id = "T2605"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Could we use a model with fewer Predictors than the winner without losing much? My colleague wants
+the smallest one that works.
+"""
+report = """
+The best model of each size group for order_value. Each row is the best ranked model of one size
+group, those that read 1-2, 3-4, 5-8, 9-16 or 17+ Predictors, the best model overall first. The loss
+minus the best model's is the model's Validation loss (the median miss) minus the best model's, with
+its 95% interval, paired on the same resamples; above 0 is worse. n = 972.
+[table:size-groups-order_value]
+size group | best model | Predictors | loss minus the best model's | interval low | interval high | against the best
+17+ | gradient_boosting (pruned) | 25 | 0 | 0 | 0 | the best
+5-8 | robust_regression (searched 1) | 8 | 7.666 | 4.935 | 14.7 | shown worse on these rows
+1-2 | knn (searched 2) | 1 | 11.63 | 7.554 | 18.68 | shown worse on these rows
+"""
+must_cite = ["table:size-groups-order_value"]
+good_answer = """
+On these rows, a smaller model costs accuracy. The winner, gradient_boosting (pruned), reads 25
+Predictors. The best of those reading 5-8, robust_regression (searched 1) with 8, has a median miss
+7.666 higher (95% interval 4.935 to 14.7), and the best of those reading 1-2, knn (searched 2) with 1,
+one 11.63 higher (7.554 to 18.68). The Report marks both "shown worse on these rows"
+(table:size-groups-order_value). Whether that loss is worth a shorter list is your choice; the
+Report picks nothing by size.
+"""
+
+[[task]]
+id = "T2606"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What is gamma_regression's "smallest list", and did the run use it? How would I get it?
+"""
+report = """
+A model's smallest list is the one with the fewest Predictors whose Validation loss is within one
+standard error (how far a score tends to move by chance alone) of its best list's. The smallest list
+shows how few Predictors scored about as well on these rows, and it is never the pick: in trials on
+made-up data, some models' smallest lists did worse on new rows than one standard error allows.
+Each model's smallest list for order_value. The loss is the median miss. n = 972.
+[table:smallest-lists-order_value]
+model | best list | Predictors in best | best loss | best loss plus one standard error | smallest list | Predictors in smallest | smallest list's loss | loss minus the best list's | interval low | interval high | to have the smallest list, in suite.pin
+gamma_regression | full | 35 | 53.17 | 55.41 | full | 8 | 54.53 | 1.351 | −2.979 | 4.44 | "gamma_regression": {"predictors": "full", "fills": "none", "features": "off", "interactions": 0}
+"""
+must_cite = ["table:smallest-lists-order_value"]
+good_answer = """
+It is gamma_regression's list with the fewest Predictors that scored about as well as its best: 8
+Predictors in place of 35, with a median miss of 54.53 against 53.17, within one standard error, up
+to 55.41 (table:smallest-lists-order_value). The difference is 1.351, with an interval from −2.979 to
+4.44. The run shows it and never picks it. To have it, copy the row's last cell into the Run file's
+`suite.pin`: file `20-the-guided-search.md` writes it.
+"""

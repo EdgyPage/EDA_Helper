@@ -37,7 +37,8 @@ alone, in a new chat.
 - **Detectable difference**: the difference a Report's rows would have detected 80% of the
   time; a smaller one may be there unseen.
 - **Causal graph**: a drawing of which business quantities you believe affect which, each a
-  **Node**; an effects run reads it. A **Bayesian network** models a Node's values given its
+  **Node**; an effects run reads it. A **visit** is one of a Unit's events at a Node, such as
+  one inspection of an order. A **Bayesian network** models a Node's values given its
   parent Nodes. A **Markov blanket**: columns that, once known, leave the rest nothing to add
   on the Target.
 - **Refusal**: the Toolbox's message, `Refused: ...` on the last line of a stopped cell. A
@@ -48,6 +49,17 @@ alone, in a new chat.
 - **Guided search**: an explore run comparing ways to prepare and fit, one **Stage** (one
   choice) at a time, its options scored by a **Stand-in model**. Its **Search plan** lists each
   Stage's fits; its **Budget** is the minutes it plans for.
+- **Target gate**: the check made on a Target before its Guided search. Where two simple models
+  show no clear evidence of predicting it, and no plain fit is shown to beat the baseline (the
+  model that reads no Predictor), its search stops.
+- **Predictor screen**: a quick reading of the rows models are fitted on, which keeps the
+  Predictors with enough evidence before any model is fitted. Each screen gives the search one
+  list of Predictors to try.
+- **Predictor record**: what a run found of every Predictor offered for a Target, whether or not
+  the chosen model reads it. One left out is classed as noise, redundant, interaction-only or
+  uncertain.
+- **Family**: a kind of model, such as linear models, forests or boosted trees. Its models share
+  one list of Predictors in the search.
 - **Plain fit**: a fit with the run's own settings; a **Variant** changes one choice. The
   **Leaderboard** ranks a Target's fits.
 - **Rote feature**: a Predictor made from a column by its type, such as a date's month. An
