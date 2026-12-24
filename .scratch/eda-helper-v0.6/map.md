@@ -77,6 +77,24 @@ Written 2026-12-24, tickets 14 to 30. None starts before 0.5's tickets are close
 | Effects | [28](issues/28-effects-that-depend-on-another-node.md), [29](issues/29-when-data-and-graph-disagree.md) |
 | Close | [30](issues/30-the-guides-and-copilot-files-for-0.6.md) |
 
+### The order they are built in
+
+The user, 2026-12-24: build every ticket once 0.5 is done. At most three at once, each in its own worktree, so no
+two that share a file run together and no more than two or three touch explore. A wave starts when the one before it
+is merged and its nearby tests pass. `CHANGES.md` and `CONTEXT.md` are shared by all, so the maintainer settles them
+at each merge.
+
+| Wave | Tickets | Why they wait |
+|---|---|---|
+| 1 | 14, 15, 28 | |
+| 2 | 16, 20, 22 | 16 shares `run_file.py` with 15; 20 shares `model_cards.py` with 14 |
+| 3 | 17, 21, 23 | 17 needs 16; 21 needs 20; 23 shares the registry with 16 and 20 |
+| 4 | 18, 24, 29 | 18 needs 15 and 17; 24 needs 20, 21 and 23; 29 needs 28 |
+| 5 | 19, 25 | 19 shares the Report's explore pages with 18; 25 needs 17, 22 and 24 |
+| 6 | 26 | shares its module with 25 |
+| 7 | 27 | needs 25 and 26 |
+| 8 | 30 | needs all of them |
+
 ## Not yet specified
 
 - **More than one row per Unit.** Whether explore should also read events, or sequences of them.
