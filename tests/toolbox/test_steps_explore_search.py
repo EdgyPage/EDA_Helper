@@ -3009,6 +3009,7 @@ def test_knn_is_refused_on_a_noise_target_after_its_lists_are_compared(
     # The card keeps what kNN's distances measured, beside the refusal.
     saved, words = shown_card(artifact_of(result, card_id_of("value", PLAIN_KNN)), tmp_path)
     assert saved["importances"]["not_measured"] == refusal
+    assert saved["refused_by_neighbour_check"]
     assert saved["neighbour_space"]["contrast"] > 0
     assert refusal in words and "relative contrast" in words
     assert "class balancing" not in words, "none ran"
@@ -3310,6 +3311,9 @@ def test_a_dropped_model_s_card_says_why_its_importance_was_not_measured(
     card = card_json_of(result, "value", "ols (full)")
     assert card["importances"]["table"] == []
     assert "baseline" in card["importances"]["not_measured"]
+    # A Target whose search stopped has dropped models too, so the search isn't named.
+    assert card["importances"]["not_measured"].startswith("This run dropped ols:")
+    assert "refused_by_neighbour_check" not in card
     assert card["predictors"], "the rest of the card, as before"
 
 

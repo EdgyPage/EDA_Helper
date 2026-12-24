@@ -17,7 +17,9 @@ from .clean_dataset import TRAINING, VALIDATION
 from .predictor_record import ListComparison, ModelReliance, PredictorRow, predictor_record_of
 from .records import ArtifactData, SearchStageResult, StepInputs
 from .run_plan import BASELINE_ROW
-from .steps_explore import NOT_COMPARED_ROWS, PREDICTOR_RECORD, RULED_OUT, _whose_of
+from .steps_explore import (
+    NOT_COMPARED_ROWS, PREDICTOR_RECORD, RULED_OUT, _profile_of, _whose_of,
+)
 from .steps_explore_model_cards import _measure_importance
 from .steps_explore_model_rows import FitCheckpoints, _columns_read_by, _part_positions_of
 from .steps_explore_model_sizes import _smallest_lists_of
@@ -233,14 +235,14 @@ def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
         measured = _loss_of(rows, positions, [baseline, fit])
         if not isinstance(measured, tuple):
             judged.append(_JudgedModel(model=model, best=fit, reason=(
-                f"The search dropped {model}: its best fit, {fit.name}, couldn't be "
+                f"This run dropped {model}: its best fit, {fit.name}, couldn't be "
                 "compared with the baseline on Validation.")))
             continue
         gain, (low, high) = measured
         reason = ""
         if not low > 0:
             reason = (
-                f"The search dropped {model}: its best fit, {fit.name}, wasn't "
+                f"This run dropped {model}: its best fit, {fit.name}, wasn't "
                 "shown to beat the baseline, which reads no Predictor. Its gain on Validation "
                 f"was {number_text(gain)} ({level_words(rows.level, 'interval')} "
                 f"{number_text(low)} to {number_text(high)}), and a model stays only where the "
@@ -393,7 +395,10 @@ def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
         rows, offered=rows.predictor_sets["full"],
         pick=sorted({*chosen.predictors,
                      *_columns_read_by(chosen.predictors, rounds.interaction_sources)}),
-        grid=grid, mutual_information=mutual_information, comparisons=rounds.comparisons,
+        grid=grid, mutual_information=mutual_information,
+        made_after_grid=(set(rows.predictor_sets["full"])
+                         - set(_profile_of(inputs.earlier, target)["predictors"])),
+        comparisons=rounds.comparisons,
         reliance=[ModelReliance(model=fit.name, predictors=tuple(fit.predictors),
                                 importances=rounds.importances[fit.name].table)
                   for fit in rounds.best_fits])

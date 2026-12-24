@@ -260,6 +260,11 @@ def test_the_glossary_says_what_held_up_needs_that_measured_doesn_t() -> None:
     ("stability-selection", "matter little"),
     ("leaderboard", "are within each other's intervals"),
     ("leaderboard", "the plain fit does about as well on the Confirmation part"),
+    # 66's own reader (ticket 89).
+    ("robust-regression", "A gap means that some rows"),
+    ("robust-regression", "where they differ, some rows pull"),
+    ("relieff", "More noise helped because"),
+    ("one-se-rule", "held each time"),
 ])
 def test_an_entry_no_longer_claims_more_than_its_evidence(name: str, claimed: str) -> None:
     assert claimed not in entry_text(name)

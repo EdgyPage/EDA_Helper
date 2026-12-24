@@ -267,10 +267,9 @@ def _shared_comparisons_text(ruled_out: ArtifactData, level: float) -> str:
         f"lists differ in {number_text(made['differing_predictor_count'])} Predictors."
         for made in shared]
     return (f"{' '.join(compared)} A gain above 0 means the first list scored better. It "
-            "belongs to the whole change of list, so the table says \"not isolated\" for each "
-            "of those Predictors. Where a row repeats one of these comparisons, it puts the "
-            "list that holds the row's Predictor first, so the gain's sign there can be the "
-            "opposite.")
+            "belongs to the whole change of list, not to any one Predictor, so a row that "
+            "rests on these comparisons names them and says \"not isolated\", "
+            "without a number.")
 
 
 def _evidence_links_html(links: report.ReportLinks, target: str, view: _View,

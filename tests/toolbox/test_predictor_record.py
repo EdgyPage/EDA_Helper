@@ -118,7 +118,7 @@ def _compared(before: list[str], after: list[str], gain: float = 0.4,
               ) -> predictor_record.ListComparison:
     return predictor_record.ListComparison(model="ols", before=tuple(before),
                                            after=tuple(after), gain=gain, interval=interval,
-                                           covers=covers)
+                                           covers=covers, names=("full", "relief"))
 
 
 def _record(rows: suite_models.ModelRows, pick: list[str], *,
@@ -663,7 +663,9 @@ def test_a_list_that_changed_whole_gives_no_member_the_gain() -> None:
     for name in ("lead", "noise_0"):
         assert "not isolated" in found[name].contribution
         assert "list" in found[name].contribution
-        assert "0.4" in found[name].contribution
+        # The Report gives the comparison's numbers once, above the table (0.5 ticket 89).
+        assert "cycle 1, ols: relief over full" in found[name].contribution
+        assert "0.4" not in found[name].contribution
     # With no comparison there is nothing to read, and the row says so.
     nothing = _by_name(_record(rows, ["lead"], associated={"lead"}))
     assert "unavailable" in nothing["lead"].contribution
@@ -899,3 +901,44 @@ def test_a_shared_comparison_says_not_isolated_before_any_number() -> None:
     before = row.contribution.partition("not isolated")
     assert before[1], row.contribution
     assert not re.search(r"\d|\bworse\b", before[0]), row.contribution
+
+
+# 66's own reader's stops (0.5 build ticket 89)
+
+
+def test_a_missing_grid_result_says_why() -> None:
+    rows = _lead_and_noise()
+    offered = rows.predictor_sets["full"]
+    untested = dataclasses.replace(
+        _screen("grid", offered, {"lead"}),
+        evidence=_screen("grid", offered, {"lead"}).evidence.query("predictor != 'noise_0'"))
+    reasons = {
+        "made after the test grid ran": {"grid": untested, "made_after_grid": {"noise_0"}},
+        "gave no p-value": {"grid": untested},
+        "has none for this Target": {"grid": None},
+    }
+    for reason, asked in reasons.items():
+        row = _by_name(_record(rows, ["lead"], associated={"lead"}, **asked))["noise_0"]
+        assert row.kind == "uncertain"
+        for said in (row.evidence, row.association):
+            assert [other for other in reasons if other in said] == [reason], said
+
+
+def test_a_row_whose_screens_ran_is_not_said_to_be_too_little_measured() -> None:
+    row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                           reliance=[]))["noise_0"]
+    assert row.kind == "uncertain"
+    assert "Too little was measured" not in row.evidence
+    assert "No check that ran showed a relation" in row.evidence
+    assert "no model was kept to measure" in row.evidence
+
+
+def test_a_shared_fall_is_not_said_to_show_which_predictor_a_model_leaned_on() -> None:
+    joint = pd.DataFrame({"predictors": [["noise_0", "noise_1"]], "importance": [0.6],
+                          "interval_low": [0.4], "interval_high": [0.8]})
+    alone = _importances({"noise_0": (0.0, -0.1, 0.1), "noise_1": (0.0, -0.1, 0.1)})
+    fit = predictor_record.ModelReliance(model="forest", predictors=("noise_0", "noise_1"),
+                                         importances=pd.concat([alone, joint]))
+    row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                           reliance=[fit]))["noise_0"]
+    assert "suggests" in row.evidence

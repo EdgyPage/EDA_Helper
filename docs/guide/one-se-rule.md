@@ -23,7 +23,8 @@ The smallest list is never the pick. The leaderboard, the models Checked on Conf
 other choice stay as they are without it. In the Toolbox's own trials, on 160 made-up samples,
 whether a smallest list held up on the Confirmation part depended on the model. Where it was shorter
 than the best list, it scored more than one standard error worse about 1 time in 4 for gradient
-boosting and 1 in 3 for k-nearest neighbours. The logistic model's (Logit's) held each time.
+boosting (14 of 55) and 1 in 3 for k-nearest neighbours (11 of 31). The logistic model's (Logit's)
+was shorter only 10 times. It held in all 10, too few to show that it always would.
 
 ## What it assumes, and how the Toolbox checks
 

@@ -34,16 +34,18 @@ both. It is fitted on the stated, seeded sample of at most 200,000 Training rows
   where the line passes exactly through over half the rows. Their misses are then 0, so the usual
   miss is 0 too, which leaves the solver nothing to measure the large misses against, and the
   standard errors are missing. The Model card says when a fit stopped without converging. Its scores
-  still measure the model as it was fitted. Compare its coefficients with OLS's before you use them:
-  where they differ, some rows pull the straight line, so look at those rows first.
+  still measure the model as it was fitted. Compare its coefficients with OLS's before you use them.
+  Where one lies outside OLS's interval, it is a sign that some rows pull the straight line, so look
+  at the rows with large misses first.
 
 ## Its effect size, and how to read it
 
 Each coefficient in business units with its interval at the run's confidence level, as OLS's: "each
 extra staff member goes with $2.05 more revenue a day (95% interval $1.70 to $2.40)". Set beside
 OLS's: where they part, the check's row names the term and how far apart they are in OLS's standard
-errors. A gap means that some rows, those with large misses, pull OLS's straight line. It doesn't
-say which of the two is right. Look at those rows before you rest a conclusion on either.
+errors. A coefficient outside OLS's interval is a sign that a few rows with large misses, or misses
+spread more on one side, pull OLS's straight line. A smaller gap can be chance. Neither says which of
+the two is right. Look at the rows with large misses before you rest a conclusion on either.
 
 ## What it can't tell you
 

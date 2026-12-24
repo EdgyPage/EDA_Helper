@@ -222,6 +222,8 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     too."""
     target = rows.target
     plain, fits = plain_and_every
+    # Before the scores, only k-nearest neighbours' own check has refused a fit.
+    refused_by_neighbour_check = set(setup.get("refusals", {}))
     to_score = _without_refusals(fits, setup.get("refusals", {})).fits
     scores = validation_scores_of(to_score, rows, SEED, keep_ranking_draws=True)
     refusals = setup.get("refusals", {}) | scores.refusals
@@ -261,7 +263,8 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
         searched={item["name"]: item["settings"] for item in setup["search"]["candidates"]},
         network=network,
-        measured_then_dropped=set() if rounds is None else rounds.measured_then_dropped))
+        measured_then_dropped=set() if rounds is None else rounds.measured_then_dropped,
+        refused_by_neighbour_check=refused_by_neighbour_check))
     result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, scored_plain, network))
     result.study_items.extend(ModelToWrite(target=target, fit=fit)
                               for fit in _without_refusals(scored, ruled_out).fits)

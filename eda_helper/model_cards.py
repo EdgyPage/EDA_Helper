@@ -30,7 +30,8 @@ Every other card gives permutation importances on a stated Validation sample
 (`importances["not_measured"]`, which a measured card lacks). There,
 `importances["measured_earlier"]` says an earlier cycle of the search measured them all the
 same. A fit the run refused or ruled out also has `not_saved`, since the run doesn't keep it for
-prediction. Where its importances stand, `not_saved_reason` says why.
+prediction. Where its importances stand, `not_saved_reason` says why, and
+`refused_by_neighbour_check` marks one k-nearest neighbours' own check refused.
 
 A card made with what its model was fitted with (`FittedWith`) also holds the Clean dataset
 (`dataset`), the weights (`weights`), the rows left out (`left_out`), the components'
@@ -196,7 +197,8 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                   network: NetworkFit | None = None,
                   refusal: str | None = None,
                   not_measured: str | None = None,
-                  measured_earlier: bool = False) -> ArtifactData:
+                  measured_earlier: bool = False,
+                  refused_by_neighbour_check: bool = False) -> ArtifactData:
     """The Model card of `fit`, fitted on `rows`, as an Artifact whose data is its JSON copy.
 
     `chosen_by_only` says the Run file's `suite.only` chose the model. `lineage` gives each
@@ -208,7 +210,8 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
     `network` for its Node formulas. A `refusal` says why this fit was refused or ruled out,
     so the run doesn't save it. `not_measured` says why a saved fit's permutation importance
     was left out; where both are given, the card gives the `refusal`. `measured_earlier` says
-    an earlier cycle of the search measured it all the same. A fit that reads no Predictor has
+    an earlier cycle of the search measured it all the same, and `refused_by_neighbour_check`
+    that the `refusal` is k-nearest neighbours' own check's. A fit that reads no Predictor has
     its own reason. With no reason and no `importances`, the card measures
     them."""
     if lineage is None:
@@ -239,6 +242,7 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         card["nodes"] = [_node_json(column, node) for column, node in network.fits.items()]
     if refusal is not None:
         card["not_saved"] = True
+        card |= {"refused_by_neighbour_check": True} if refused_by_neighbour_check else {}
         card |= {} if importances is None else {"not_saved_reason": refusal}
     not_measured = _reason_not_measured(fit, refusal, not_measured)
     if importances is None and not_measured is not None:

@@ -2710,7 +2710,9 @@ def test_a_comparison_many_predictors_share_is_said_once_above_the_record(
     shared = record.loc[record["contribution"].str.contains("not isolated"), "contribution"]
     assert len(shared) > 40, "the planted study's lists differ by many Predictors"
     for name, said in shared.items():
-        assert not re.search(r"\d+\.\d", said.partition("not isolated")[0]), (name, said)
+        # 66's reader, stop 1: a row names the comparison and doesn't repeat its numbers.
+        assert not re.search(r"\d+\.\d", said), (name, said)
+        assert "cycle 1, " in said, (name, said)
     predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
     (section,) = [section for section in report_explore.model_selection(
         inputs, report.links_of(inputs, predictors)) if "noise_39" in section.finding

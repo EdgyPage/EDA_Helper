@@ -18,7 +18,6 @@ from .reduction import CONTRAST_ROWS
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
-from .search import NEIGHBOUR_MODEL
 from .steps_explore import WITH_INTERACTIONS
 from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
                            NUMBER_TYPES, TUNING_FOLDS, model_row)
@@ -138,11 +137,12 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
 
 def _not_saved_html(data: dict[str, object], links: report.ReportLinks) -> str:
     """Why the search refused a card's fit or ruled it out, and that the run didn't save it.
-    For kNN, the guide's entries on the check that can refuse it follow."""
+    Where k-nearest neighbours' own check refused it, the guide's entries on that check
+    follow."""
     # A fit whose importances weren't measured has the one reason for both.
     reason = data.get("not_saved_reason", data["importances"].get("not_measured", ""))
     entries = ""
-    if data["model"] == NEIGHBOUR_MODEL:
+    if "refused_by_neighbour_check" in data:
         entries = f" {report.guide_links(NEIGHBOUR_CHECK_ENTRIES, links)}"
     return (f"<p>{page.escaped_text(reason)} The run did not save this fit for "
             f"prediction.{entries}</p>")

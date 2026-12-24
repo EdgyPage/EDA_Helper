@@ -51,7 +51,7 @@ out.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 
@@ -75,7 +75,7 @@ from .shuffle_test import (
 )
 from .suite_models import CHANCE_TYPES, ModelRows
 from .text import number_text, p_value_text
-from .wording import count_of, joined_as_list, level_words, sentence_start
+from .wording import joined_as_list, level_words, sentence_start
 
 NOISE = "noise"
 REDUNDANT = "redundant"
@@ -110,10 +110,10 @@ class ListComparison:
     model: str
     before: tuple[str, ...]
     after: tuple[str, ...]
+    names: tuple[str, str]
     gain: float
     interval: tuple[float, float]
     covers: str | None = None
-    names: tuple[str, str] = ("", "")
     cycle: int = 1
 
 
@@ -226,12 +226,23 @@ class _ScoreFall:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _ScreenAnswer:
+    """What one `screen`, named in words, gave a Predictor on its own: its `adjusted_p_value`,
+    or None and `why_none`."""
+
+    screen: str
+    adjusted_p_value: float | None
+    why_none: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class _ListChange:
     """What having a Predictor did to one `model`'s Validation score: the `gain` of the list
     with it over the list without it, with its interval, and how many `other_changes` the two
-    lists had."""
+    lists had. `compared` names the comparison as the Report does above the record."""
 
     model: str
+    compared: str
     covers: str | None
     gain: float
     interval: tuple[float, float]
@@ -251,13 +262,15 @@ class _Classification:
 
 def predictor_record_of(rows: ModelRows, *, offered: Sequence[str], pick: Sequence[str],
                         grid: Screen | None, mutual_information: Screen | None,
+                        made_after_grid: Collection[str] = (),
                         comparisons: Sequence[ListComparison] = (),
                         reliance: Sequence[ModelReliance] = ()) -> PredictorRecord:
     """The record of every Predictor `offered` for the Target of `rows`, `pick` being the
     chosen model's list, which the sentences call the chosen list. `rows` is what
     `suite_models.model_rows_of` returns; `grid` and `mutual_information` are what
-    `screens.grid` and `screens.mutual_information` return, None where not run; `comparisons`
-    the models fitted on two lists; and `reliance` what each fitted model's importance showed.
+    `screens.grid` and `screens.mutual_information` return, None where not run;
+    `made_after_grid` names the Predictors the grid never saw; `comparisons` the models fitted
+    on two lists; and `reliance` what each fitted model's importance showed.
     The module's docstring sets out the classes and the test."""
     column_of = {fill.indicator: fill.column for fill in rows.fills}
     names = _whole_predictors_of(offered, column_of)
@@ -265,6 +278,9 @@ def predictor_record_of(rows: ModelRows, *, offered: Sequence[str], pick: Sequen
     left_out = [name for name in names if name not in picked]
     by_screen = {"the test grid": _adjusted_p_values_of(grid),
                  "mutual information": _adjusted_p_values_of(mutual_information)}
+    why_none = {screen: "this run has none for this Target" if found is None
+                else "it gave no p-value for this Predictor"
+                for screen, found in zip(by_screen, (grid, mutual_information), strict=True)}
     tests = _interaction_tests_of(rows, left_out, names)
     training = training_positions_of(rows)
     # Held once for every Predictor left out, None for one the models' rows don't hold.
@@ -273,15 +289,20 @@ def predictor_record_of(rows: ModelRows, *, offered: Sequence[str], pick: Sequen
         picked_columns = {name: _column_or_none(rows, name, training) for name in picked}
     record = []
     for name in names:
-        adjusted_p_values = {screen: by_predictor.get(name)
-                             for screen, by_predictor in by_screen.items()}
+        why_none_here = why_none
+        if name in made_after_grid:
+            why_none_here = why_none | {
+                "the test grid": "this column was made after the test grid ran"}
+        answers = [_ScreenAnswer(screen=screen, adjusted_p_value=by_predictor.get(name),
+                                 why_none=why_none_here[screen])
+                   for screen, by_predictor in by_screen.items()]
         readings = tuple(_reliance_reading_of(name, model, column_of, rows.level)
                          for model in reliance)
         changes = _list_changes_of(name, comparisons, column_of)
         classification = _Classification()
         if name not in picked:
-            classification = _class_of(rows, name, picked_columns, adjusted_p_values, changes,
-                                       readings, tests)
+            classification = _class_of(rows, name, picked_columns, answers, changes, readings,
+                                       tests)
         test = tests.by_predictor.get(name)
         record.append(PredictorRow(
             predictor=name, in_pick=name in picked, kind=classification.kind,
@@ -291,7 +312,7 @@ def predictor_record_of(rows: ModelRows, *, offered: Sequence[str], pick: Sequen
             interaction_information=None if test is None else test.information,
             p_value=None if test is None else test.p_value,
             adjusted_p_value=None if test is None else test.adjusted_p_value,
-            association=_association_sentence(adjusted_p_values),
+            association=_association_sentence(answers),
             contribution=_contribution_sentences(changes, rows.level),
             reliance=readings))
     return PredictorRecord(target=rows.target, rows=tuple(record), copies=tests.copies,
@@ -330,16 +351,17 @@ def _adjusted_p_values_of(screen: Screen | None) -> dict[str, float]:
     return screen.evidence.set_index("predictor")["adjusted p-value"].dropna().to_dict()
 
 
-def _association_sentence(adjusted_p_values: dict[str, float | None]) -> str:
-    """Whether each screen related the Predictor to the Target, from its adjusted p-value, None
-    where the screen has none."""
+def _association_sentence(answers: list[_ScreenAnswer]) -> str:
+    """Whether each screen related the Predictor to the Target, or why it has no result."""
     findings = []
-    for screen, adjusted in adjusted_p_values.items():
+    for answer in answers:
+        adjusted = answer.adjusted_p_value
         if adjusted is None:
-            findings.append(f"the result of {screen} was unavailable")
+            findings.append(f"the result of {answer.screen} was unavailable "
+                            f"({answer.why_none})")
             continue
         verdict = "showed a relation" if adjusted <= ALPHA else "didn't show a relation"
-        findings.append(f"{screen} {verdict} (adjusted {p_value_text(adjusted)})")
+        findings.append(f"{answer.screen} {verdict} (adjusted {p_value_text(adjusted)})")
     return f"This Predictor on its own, for the whole Target: {joined_as_list(findings)}."
 
 
@@ -359,32 +381,27 @@ def _list_changes_of(name: str, comparisons: Sequence[ListComparison],
         gain, interval = comparison.gain, comparison.interval
         if name in before:
             gain, interval = -gain, (-interval[1], -interval[0])
-        changes.append(_ListChange(model=comparison.model, covers=comparison.covers, gain=gain,
-                                   interval=interval, other_changes=len(changed) - 1))
+        current, alternative = comparison.names
+        changes.append(_ListChange(
+            model=comparison.model, covers=comparison.covers, gain=gain, interval=interval,
+            other_changes=len(changed) - 1,
+            compared=f"cycle {comparison.cycle}, {comparison.model}: {alternative} over "
+                     f"{current}"))
     return changes
 
 
 def _contribution_sentences(changes: list[_ListChange], level: float) -> str:
-    """What `changes` showed of a Predictor: those where it alone changed, or, with none, those
-    of whole lists."""
-    alone = []
-    with_others = []
-    for change in changes:
-        outcome = _outcome_text(change.gain, change.interval, level)
-        covered = _covered_text(change.covers)
-        if change.other_changes == 0:
-            alone.append(f"In {change.model}, for {covered}, adding it to the same other "
-                         f"Predictors {outcome}.")
-        else:
-            with_others.append(
-                f"Its own part was not isolated in {change.model}, for {covered}: the list "
-                "with this Predictor and the list without it also differed in "
-                f"{count_of(change.other_changes, 'other Predictor')}. Using the first "
-                f"{outcome}.")
+    """What `changes` showed of a Predictor: those where it alone changed, or, with none, the
+    name of each comparison of whole lists, whose gain isn't this Predictor's own."""
+    alone = [f"In {change.model}, for {_covered_text(change.covers)}, adding it to the same "
+             f"other Predictors {_outcome_text(change.gain, change.interval, level)}."
+             for change in changes if change.other_changes == 0]
     if alone:
         return " ".join(alone)
-    if with_others:
-        return " ".join(with_others)
+    if changes:
+        return ("Its own part was not isolated: each comparison of two lists that added or "
+                "removed it changed other Predictors too "
+                f"({'; '.join(change.compared for change in changes)}).")
     return ("Its contribution beyond the other Predictors was unavailable: no comparison added "
             "or removed it.")
 
@@ -472,17 +489,17 @@ def _falls_of(name: str, importances: pd.DataFrame | None, column_of: dict[str, 
 
 
 def _class_of(rows: ModelRows, name: str, picked_columns: dict[str, pd.Series | None],
-              adjusted_p_values: dict[str, float | None], changes: list[_ListChange],
+              answers: list[_ScreenAnswer], changes: list[_ListChange],
               readings: tuple[RelianceReading, ...], tests: _InteractionTests
               ) -> _Classification:
     """The class of `name`, which the chosen list, `picked_columns`, leaves out."""
-    relations = [f"{screen} at adjusted {p_value_text(adjusted)}"
-                 for screen, adjusted in adjusted_p_values.items()
-                 if adjusted is not None and adjusted <= ALPHA]
+    relations = [f"{answer.screen} at adjusted {p_value_text(answer.adjusted_p_value)}"
+                 for answer in answers if answer.adjusted_p_value is not None
+                 and answer.adjusted_p_value <= ALPHA]
     if relations:
         return _class_beside_the_picked(rows, name, picked_columns, joined_as_list(relations))
-    unavailable = [f"the result of {screen}" for screen, adjusted in adjusted_p_values.items()
-                   if adjusted is None]
+    unavailable = [f"the result of {answer.screen} ({answer.why_none})" for answer in answers
+                   if answer.adjusted_p_value is None]
     test = tests.by_predictor.get(name)
     interaction = _interaction_found(test, tests)
     if interaction and not unavailable:
@@ -532,7 +549,8 @@ def _uncertain_evidence(interaction: str, against_noise: list[str], unavailable:
         opening = ("It wasn't shown to relate to the Target on its own. It isn't classed as "
                    "noise either, since a model's result speaks against that.")
     else:
-        opening = "Too little was measured to class it as noise."
+        opening = ("No check that ran showed a relation. It isn't classed as noise, since that "
+                   "needs every check.")
     if unavailable:
         reasons.append(f"Some evidence was unavailable: {joined_as_list(unavailable)}.")
     return " ".join([opening, *reasons])
@@ -555,8 +573,8 @@ def _evidence_against_noise(changes: list[_ListChange], readings: tuple[Reliance
     evidence += [reading.sentence for reading in readings if reading.state == RELIED_ON]
     shared = [reading.sentence for reading in readings if not reading.isolated]
     if shared:
-        evidence += [*shared, "That model leaned on at least one of the Predictors shuffled "
-                              "together, and it may be this one."]
+        evidence += [*shared, "That suggests the model leaned on at least one of the "
+                              "Predictors shuffled together, which may be this one."]
     return evidence
 
 

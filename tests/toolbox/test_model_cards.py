@@ -706,13 +706,16 @@ def test_a_card_says_the_fit_was_not_saved_before_its_importance() -> None:
 def test_a_refused_knn_s_card_opens_with_the_refusal_and_links_what_explains_it() -> None:
     # 54's reader, stops 3 and 6.
     fit, rows = fitted("numeric", "knn")
-    card = model_cards.model_card_of(fit, rows, refusal="The search refused this model.")
     links = replace(report_checks.links(rows.level), guide_titles={
         "target-gate": "Target gate", "shuffle-test": "Shuffle test"})
-    body = report_explore_cards.card_html(card, links, "numeric")
-    assert body.index("The search refused this model.") < body.index("Its Predictors")
-    for entry in ("target-gate", "shuffle-test"):
-        assert f'href="#guide-{entry}"' in body, entry
+    for by_check in (True, False):
+        card = model_cards.model_card_of(fit, rows, refusal="The search refused this model.",
+                                         refused_by_neighbour_check=by_check)
+        body = report_explore_cards.card_html(card, links, "numeric")
+        assert body.index("The search refused this model.") < body.index("Its Predictors")
+        for entry in ("target-gate", "shuffle-test"):
+            # A model another comparison dropped links neither (66's reader, stop 2).
+            assert (f'href="#guide-{entry}"' in body) == by_check, entry
 
 
 def test_the_baseline_card_s_json_gives_the_report_s_reason() -> None:
