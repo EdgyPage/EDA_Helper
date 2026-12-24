@@ -16,8 +16,9 @@ Node's events are collapsed to one row per Unit, and the rows joined on the Unit
 
 Only what precedes the outcome counts: an event that ends after its Unit's outcome is left out
 of that Unit's Predictors, and counted in their Lineage. So is an event with no time, which
-can't be shown to come before the outcome, and a Unit whose outcome has no time is left out
-altogether. From a Node with no Unit key, a Unit
+can't be shown to come before the outcome: the Unit may have been there by then, so what that
+event leaves unknown (how many it had, whether it had any) is missing, not 0 or no. A Unit whose
+outcome has no time is left out altogether. From a Node with no Unit key, a Unit
 takes the last row of its day stamped no later than its outcome. Given the Run file's
 follow-up days, an outcome counts only within that many days of the Unit's first event, and a
 Unit that started too late to be followed for all of them is left out. Each edge is
@@ -42,7 +43,7 @@ import pandas as pd
 
 from .cache import code_dtype_of, holds_only_dates
 from .clean_dataset import read_unit_key_levels, unit_numbers_in_code_order_of
-from .graph import DURATION, HAPPENED, event_columns_among, event_columns_of
+from .graph import COUNT, DURATION, HAPPENED, event_columns_among, event_columns_of
 from .records import ArtifactData, LineageEntry
 from .wording import count_of, joined_as_list
 from .refusals import refuse
@@ -66,6 +67,8 @@ UNITS_SHARED = "Units shared with the Target's Node"
 UNITS_WRITTEN_ANOTHER_WAY = "Units written another way at the Target's Node"
 # The Nodes' Artifact's column there only where some event was left out for having no time.
 EVENTS_WITHOUT_TIME = "events left out for having no time"
+# The Nodes' Artifact's column there only where some Unit was left out of the table.
+EVENTS_OF_UNITS_LEFT_OUT = "events of Units left out"
 # What to do about keys written two ways, as the warning and the Report say it.
 MAKE_KEYS_ALIKE = ("make the keys alike in a Cleaning script, prepare the dataset it changes "
                    "again, and run effects with the new version")
@@ -169,12 +172,15 @@ class _NodeSpelling:
     - `node`: its name;
     - `example`: a key the pair writes two ways, as the warning quotes this Node's spelling;
     - `keys_merged`: how many of its own different keys would become one with another of its
-      keys, a sign that the spellings are different Units.
+      keys, a sign that the spellings are different Units;
+    - `merged_example`: two of those keys that would become one, as the warning quotes them,
+      "" for none.
     """
 
     node: str
     example: str
     keys_merged: int
+    merged_example: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -244,12 +250,13 @@ class _CountedEvents:
 
     - `mask`: whether each event counts;
     - `too_late`: how many were left out for ending after their Unit's last counted time;
-    - `events_without_time`: how many were left out for having no time to check against it.
+    - `untimed_codes`: the Unit code of each event left out for having no time to check
+      against it.
     """
 
     mask: np.ndarray
+    untimed_codes: np.ndarray
     too_late: int = 0
-    events_without_time: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -344,7 +351,7 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
                    for source, into in edges]
     _add_time_warnings(parts, nodes, edge_orders, outcomes, follow_up_days, tolerance)
     artifacts = _artifacts_of(parts.node_rows, edge_orders, int(outcomes.in_table.sum()),
-                              tolerance)
+                              units_count, tolerance)
     if not outcomes.in_table.all():
         part_codes = part_codes[outcomes.in_table]
         _keep_units(parts, outcomes.in_table)
@@ -534,24 +541,33 @@ def _keys_written_two_ways_of(present: dict[str, np.ndarray], keys: np.ndarray
         second_key = keys[(only_second & has_example_spelling).argmax()]
         say_type = isinstance(first_key, str) != isinstance(second_key, str)
         found.append(_KeysWrittenTwoWays(
-            first=_NodeSpelling(node=first, example=_example_text(first_key, say_type),
-                                keys_merged=_repeated_count_of(codes[present[first]])),
-            second=_NodeSpelling(node=second, example=_example_text(second_key, say_type),
-                                 keys_merged=_repeated_count_of(codes[present[second]])),
+            first=_node_spelling_of(first, _example_text(first_key, say_type),
+                                    codes[present[first]], keys[present[first]]),
+            second=_node_spelling_of(second, _example_text(second_key, say_type),
+                                     codes[present[second]], keys[present[second]]),
             more_units=len(shared)))
     return found
+
+
+def _node_spelling_of(node: str, example: str, codes: np.ndarray,
+                      keys: np.ndarray) -> _NodeSpelling:
+    """How `node` writes its `keys`, whose spellings are `codes`, with how many of them another
+    of its keys spells too, and the first two such."""
+    is_repeated = np.bincount(codes)[codes] > 1
+    merged_example = ""
+    if is_repeated.any():
+        one, other = keys[codes == codes[is_repeated.argmax()]][:2]
+        say_type = isinstance(one, str) != isinstance(other, str)
+        merged_example = (f"{_example_text(one, say_type)} and "
+                          f"{_example_text(other, say_type)}")
+    return _NodeSpelling(node=node, example=example, keys_merged=int(is_repeated.sum()),
+                         merged_example=merged_example)
 
 
 def _shared_codes_of(first: np.ndarray, second: np.ndarray) -> np.ndarray:
     """The codes in both `first` and `second`, neither of them empty."""
     count = int(max(first.max(), second.max())) + 1
     return np.flatnonzero(_codes_present(first, count) & _codes_present(second, count))
-
-
-def _repeated_count_of(codes: np.ndarray) -> int:
-    """How many places in `codes` hold a code that another place holds too."""
-    places = np.bincount(codes)
-    return int(places[places > 1].sum())
 
 
 def _spelling_codes_of(keys: np.ndarray) -> list[np.ndarray]:
@@ -687,15 +703,14 @@ def _counted_events(node: _KeyedNode, outcomes: _Outcomes, *, is_target_node: bo
     codes = np.where(named, node.codes, 0)
     counted = named & outcomes.in_table[codes]
     if node.end_times is None:
-        return _CountedEvents(mask=counted)
+        return _CountedEvents(mask=counted, untimed_codes=codes[:0])
     limits = outcomes.last_counted_times[codes]
     too_late = counted & (node.end_times > limits)
     has_no_time = np.zeros(len(codes), dtype=bool)
     if not is_target_node:
         has_no_time = counted & np.isnat(node.end_times) & ~np.isnat(limits)
     return _CountedEvents(mask=counted & ~too_late & ~has_no_time,
-                          too_late=int(too_late.sum()),
-                          events_without_time=int(has_no_time.sum()))
+                          too_late=int(too_late.sum()), untimed_codes=codes[has_no_time])
 
 
 def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarray
@@ -731,9 +746,10 @@ def _values_by_unit(values: pd.Series, rows: np.ndarray, codes: np.ndarray,
 
 def _add_node_summary(parts: _UnitTableParts, node: _KeyedNode, counted: _CountedEvents,
                       outcomes: _Outcomes) -> None:
-    """Add `node`'s row of the Nodes' Artifact, and warn of events that name no Unit and of
-    those left out for having no time. The events that ended late are None, a blank, where no
-    outcome time was named, so nothing was checked."""
+    """Add `node`'s row of the Nodes' Artifact, and warn of events that name no Unit, and of
+    those left out for having no time with the Units they leave without a value. The
+    events that ended late are None, a blank, where no outcome time was named, so nothing was
+    checked."""
     events = node.node_events
     too_late = None if outcomes.outcome_time_column is None else counted.too_late
     unnamed = int((node.codes < 0).sum())
@@ -741,20 +757,23 @@ def _add_node_summary(parts: _UnitTableParts, node: _KeyedNode, counted: _Counte
         "Node": events.node, "Unit key": events.unit_key, "events": len(node.codes),
         "events naming no Unit": unnamed,
         "events left out for ending after the outcome": too_late,
-        EVENTS_WITHOUT_TIME: counted.events_without_time,
+        EVENTS_WITHOUT_TIME: len(counted.untimed_codes),
+        EVENTS_OF_UNITS_LEFT_OUT: int(
+            np.count_nonzero(~outcomes.in_table[node.codes[node.codes >= 0]])),
         "Units with an event counted": int(
             np.count_nonzero(np.bincount(node.codes[counted.mask])))})
     if unnamed:
         parts.warnings.append(f"{count_of(unnamed, f'{events.node} event')} name no Unit in "
                               f"{events.unit_key}, so they are left out.")
-    if counted.events_without_time:
+    if len(counted.untimed_codes):
         checked_column, shown = events.end_column, "end shows it ended"
         if checked_column is None:
             checked_column, shown = events.time_column, "time shows it came"
-        left_out = _events_without_time_text(events.node, counted.events_without_time,
+        left_out = _events_without_time_text(events.node, len(counted.untimed_codes),
                                              f"no time in {checked_column}")
         parts.warnings.append(f"{left_out}: an event counts only where its {shown} no later "
-                              f"than its Unit's {_limit_text(outcomes)}.")
+                              f"than its Unit's {_limit_text(outcomes)}."
+                              f"{_units_without_value_text(node, counted)}")
 
 
 def _add_key_matches(parts: _UnitTableParts, present: dict[str, np.ndarray],
@@ -793,7 +812,7 @@ def _add_node_columns(parts: _UnitTableParts, node: _KeyedNode, counted: _Counte
     for column in events.columns:
         if column in from_events:
             holds = from_events[column]
-            values, how = _made_from_events(node, counted.mask, holds, before)
+            values, how = _made_from_events(node, counted, holds, before)
             starts = [events.start_column] if holds == DURATION else []
             _add_graph_column(parts, column, values, reason=f"{how} {left_out_text}",
                               raw_columns=list(dict.fromkeys([*raw, *starts])))
@@ -804,23 +823,52 @@ def _add_node_columns(parts: _UnitTableParts, node: _KeyedNode, counted: _Counte
             raw_columns=[*raw, column])
 
 
-def _made_from_events(node: _KeyedNode, counted: np.ndarray, holds: str,
+def _made_from_events(node: _KeyedNode, counted: _CountedEvents, holds: str,
                       before: str) -> tuple[np.ndarray, str]:
     """The column made from `node`'s events `counted` that `holds` names, one value per Unit
     code, and its Lineage's sentence on how; `before` says which events count."""
     events = node.node_events
     if holds == DURATION:
-        return _hours_at_node(node, counted), (
+        return _hours_at_node(node, counted.mask), (
             f"The hours from each Unit's first start ({events.start_column}) to its last end "
             f"({events.end_column}) over all its {events.node} events{before}, the time "
             "between events included. A Unit with no event there has no duration: it is "
             "missing, not 0.")
-    counts = np.bincount(node.codes[counted], minlength=len(node.first_times))
+    counts = _event_counts_of(node, counted)
+    is_unknown = _has_no_value(counts, counted, holds)
     if holds == HAPPENED:
-        return counts > 0, (f"Whether each Unit had any {events.node} event{before}: no for a "
-                            "Unit with none.")
-    return counts, (f"How many {events.node} events each Unit had{before}: 0 for a Unit with "
-                    "none.")
+        values = counts > 0
+        how = (f"Whether each Unit had any {events.node} event{before}: no for a Unit with no "
+               "event there that could count")
+        why_missing = ("for a Unit that had an event there with no time and none that counts, "
+                       "since it may have been there")
+    else:
+        values = counts
+        how = (f"How many {events.node} events each Unit had{before}: 0 for a Unit with no "
+               "event there that could count")
+        why_missing = ("for a Unit that had an event there with no time, since its number "
+                       "isn't known")
+    if not is_unknown.any():
+        return values, f"{how}."
+    return np.where(is_unknown, np.nan, values), f"{how}, and missing {why_missing}."
+
+
+def _event_counts_of(node: _KeyedNode, counted: _CountedEvents) -> np.ndarray:
+    """How many of `node`'s events count for each Unit, by Unit code."""
+    return np.bincount(node.codes[counted.mask], minlength=len(node.first_times))
+
+
+def _has_no_value(counts: np.ndarray, counted: _CountedEvents,
+                  holds: str | None) -> np.ndarray:
+    """By Unit code, whether events left out for having no time leave a Unit without the value
+    `holds` names (None for a measured column), given its `counts` of events that count. Any
+    such event leaves its count unknown. Every other value is there where some event
+    counts."""
+    is_unknown = np.zeros(len(counts), dtype=bool)
+    is_unknown[counted.untimed_codes] = True
+    if holds == COUNT:
+        return is_unknown
+    return is_unknown & (counts == 0)
 
 
 def _hours_at_node(node: _KeyedNode, counted: np.ndarray) -> np.ndarray:
@@ -881,14 +929,18 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
     with_a_day = ~np.isnat(unit_days)
     name = keyless.node
     crowded_days = int((rows_a_day > 1).sum())
+    taken = _keyless_rows_of(keyless, times, unit_days, outcomes)
     if crowded_days:
+        up_to_outcome = ""
+        if outcomes.outcome_time_column is not None and not taken.date_columns:
+            up_to_outcome = f", or the last one up to its {_limit_text(outcomes)}"
         parts.warnings.append(
             f"{name} has more than one row on {number_text(crowded_days)} of its "
             f"{number_text(len(days))} days, such as "
             f"one per site. A Node with no Unit key is read as one row a day, so each Unit "
-            f"takes its day's last row (by time, then by its place in the file), whatever "
+            f"takes its day's last row (by time, then by its place in the file)"
+            f"{up_to_outcome}, whatever "
             f"else that row holds: a Unit may take another site's value.")
-    taken = _keyless_rows_of(keyless, times, unit_days, outcomes)
     outcome_text = _keyless_outcome_text(name, taken, outcomes)
     if outcome_text:
         parts.warnings.append(outcome_text)
@@ -1011,10 +1063,13 @@ def _add_time_warnings(parts: _UnitTableParts, nodes: list[NodeEvents],
             f"The Run file names no outcome_time_column, so events couldn't be checked "
             f"against each Unit's outcome{unused}: events after a Unit's outcome may count "
             f"among its Predictors.")
+    all_count = "they all count"
+    if outcomes.outcome_time_column is not None:
+        all_count += ", and some may have come after their Unit's outcome"
     for node in nodes:
         if node.unit_key is not None and node.time_column is None:
             parts.warnings.append(f"{node.node} has no time column, so its events couldn't be "
-                                  f"checked against the outcome or the edges.")
+                                  f"checked against the outcome or the edges: {all_count}.")
     for edge in edge_orders:
         _add_edge_warnings(parts, edge, tolerance)
     units_left_out = int((~outcomes.followed).sum())
@@ -1023,7 +1078,7 @@ def _add_time_warnings(parts: _UnitTableParts, nodes: list[NodeEvents],
         parts.warnings.append(
             f"{count_of(units_left_out, 'Unit')} started less than {days} before the data's "
             f"last time, too late to be followed for all the {days} the Run file's "
-            f"follow_up_days asks for, so {_they_are(units_left_out)} left out.")
+            f"follow_up_days asks for, so {they_are(units_left_out)} left out.")
     units_without_outcome_time = int(outcomes.has_untimed_outcome.sum())
     if units_without_outcome_time:
         parts.warnings.append(
@@ -1031,7 +1086,10 @@ def _add_time_warnings(parts: _UnitTableParts, nodes: list[NodeEvents],
             f"{_has_or_have(units_without_outcome_time)} an outcome, a row at the Target's "
             f"Node, with no time in {outcomes.outcome_time_column}, so nothing shows which "
             f"events came before it: "
-            f"{_they_are(units_without_outcome_time)} left out of every estimate.")
+            f"{they_are(units_without_outcome_time)} left out of every estimate. If a blank "
+            f"{outcomes.outcome_time_column} means that the Unit hadn't got there yet, take "
+            f"its row out of that dataset: the run then follows the Unit as one that hadn't "
+            f"reached the end.")
 
 
 def _add_edge_warnings(parts: _UnitTableParts, edge: _EdgeOrder,
@@ -1059,11 +1117,15 @@ def _add_edge_warnings(parts: _UnitTableParts, edge: _EdgeOrder,
 
 
 def _artifacts_of(node_rows: list[dict[str, object]], edge_orders: list[_EdgeOrder],
-                  units_count: int, tolerance: pd.Timedelta) -> list[ArtifactData]:
-    """The Nodes' Artifact, one row per Node, and the edges' Artifact, one row per edge."""
+                  units_count: int, units_seen: int,
+                  tolerance: pd.Timedelta) -> list[ArtifactData]:
+    """The Nodes' Artifact, one row per Node, and the edges' Artifact, one row per edge.
+    `units_count` of the data's `units_seen` Units are in the table."""
     node_table = pd.DataFrame(node_rows)
     if not node_table[EVENTS_WITHOUT_TIME].any():
         node_table = node_table.drop(columns=EVENTS_WITHOUT_TIME)
+    if units_count == units_seen:
+        node_table = node_table.drop(columns=EVENTS_OF_UNITS_LEFT_OUT)
     caption = ("For each Node whose dataset names Units: its events, those naming no Unit, "
                "those left out for coming or ending after their Unit's outcome time (blank "
                "where no outcome time is named), and the Units with an event counted. Then "
@@ -1071,7 +1133,15 @@ def _artifacts_of(node_rows: list[dict[str, object]], edge_orders: list[_EdgeOrd
                "with no event counted; the Target's Node's own row has all its Units.")
     if EVENTS_WITHOUT_TIME in node_table.columns:
         caption += (" An event left out for having no time can't be shown to come before its "
-                    "Unit's outcome.")
+                    "Unit's outcome. For a Node whose hours the graph names, that is an event "
+                    "with no end time.")
+    if EVENTS_OF_UNITS_LEFT_OUT in node_table.columns:
+        caption += (" The events of Units left out are those of the Units in no estimate, "
+                    "whose outcome has no time or who couldn't be followed for all the "
+                    "follow-up days. No other column counts them, except that the Units "
+                    "shared with the Target's Node include theirs.")
+    caption += (" The events that count are the rest: a Node's events, less those naming no "
+                "Unit and those left out.")
     if UNITS_WRITTEN_ANOTHER_WAY in node_table.columns:
         caption += (" The last column counts the Units that seem to be at the Target's Node "
                     "under another spelling, which weren't matched; it is 0 for the Target's "
@@ -1122,11 +1192,12 @@ def _written_two_ways_text(pair: _KeysWrittenTwoWays) -> str:
     """The warning that two Nodes seem to write the same Units' keys two ways, with whether
     either has different keys of its own that would become one."""
     first, second = pair.first, pair.second
-    merged = [f"{count_of(side.keys_merged, 'different key')} at {side.node}"
+    merged = [f"{count_of(side.keys_merged, 'different key')} at {side.node}, such as "
+              f"{side.merged_example},"
               for side in (first, second) if side.keys_merged]
     if merged:
-        advice = (f"But {joined_as_list(merged)} would then be the same as another key at the "
-                  f"same Node, a sign that these spellings can be different Units. Check them. "
+        advice = (f"But {' and '.join(merged)} would then no longer be told apart, "
+                  f"a sign that these spellings can be different Units. Check them. "
                   f"Only where they name the same Unit, {MAKE_KEYS_ALIKE}.")
     else:
         advice = (f"Neither dataset has two keys of its own that differ only in these ways. "
@@ -1135,8 +1206,8 @@ def _written_two_ways_text(pair: _KeysWrittenTwoWays) -> str:
             f"case, spaces, separators, leading zeros and whether a key is a number or text, "
             f"they would have {count_of(pair.more_units, 'more Unit')} in common than as "
             f"written, such as {first.example} at {first.node} and {second.example} at "
-            f"{second.node}. Keys written differently are never joined, so each such Unit "
-            f"counts as two. {advice}")
+            f"{second.node}. Keys written differently are never joined, so if they are the "
+            f"same Unit, it would count as two. {advice}")
 
 
 def without_end_text(has_unmatched_units: bool) -> str:
@@ -1148,7 +1219,7 @@ def without_end_text(has_unmatched_units: bool) -> str:
     return "hadn't reached the end"
 
 
-def _they_are(count: int) -> str:
+def they_are(count: int) -> str:
     """"it is" for one, "they are" for any other count."""
     if count == 1:
         return "it is"
@@ -1182,9 +1253,9 @@ def _left_out_text(name: str, counted: _CountedEvents, has_times: bool, outcomes
         return f"{not_checked}: {name} has no time column."
     limit = _limit_text(outcomes)
     without_time_text = ""
-    if counted.events_without_time:
+    if len(counted.untimed_codes):
         no_time = "no end time" if came_or_ended == "ended" else "no time"
-        left_out = _events_without_time_text(name, counted.events_without_time, no_time)
+        left_out = _events_without_time_text(name, len(counted.untimed_codes), no_time)
         without_time_text = f" {left_out}."
     if counted.too_late == 0:
         return f"No {name} event {came_or_ended} after its Unit's {limit}.{without_time_text}"
@@ -1200,7 +1271,25 @@ def _events_without_time_text(name: str, count: int, no_time: str) -> str:
     stop. `no_time` is "no time", "no end time", or "no time" and the column it is missing
     from."""
     return (f"{count_of(count, f'{name} event')} {_has_or_have(count)} {no_time}, so "
-            f"{_they_are(count)} left out")
+            f"{they_are(count)} left out")
+
+
+def _units_without_value_text(node: _KeyedNode, counted: _CountedEvents) -> str:
+    """The sentence, after a space, on how many Units `node`'s events left out for having no
+    time leave without a value in its columns; "" for none."""
+    events = node.node_events
+    from_events = event_columns_among(events.node, events.columns)
+    counts = _event_counts_of(node, counted)
+    columns_by_units: dict[int, list[str]] = {}
+    for column in events.columns:
+        without_value = _has_no_value(counts, counted, from_events.get(column))
+        columns_by_units.setdefault(int(without_value.sum()), []).append(column)
+    without = [f"{count_of(units, 'Unit')} with no value for {joined_as_list(columns)}"
+               for units, columns in columns_by_units.items() if units]
+    if not without:
+        return ""
+    return (f" That leaves {joined_as_list(without)}. An estimate that uses such a column "
+            "leaves those Units out.")
 
 
 def _limit_text(outcomes: _Outcomes) -> str:
@@ -1218,7 +1307,9 @@ def _keyless_outcome_text(name: str, taken: _KeylessRows, outcomes: _Outcomes) -
         return (f"There are only dates in {joined_as_list(taken.date_columns)}, with no time "
                 f"of day, so the order within the day isn't known: "
                 f"{count_of(taken.units_of_unknown_order, 'Unit')} took a {name} row from the "
-                f"day of the outcome, and that row may have come after it.")
+                f"day of the outcome, and that row may have come after it. Attach times of "
+                f"day. Or set the Run file's effects.keyless_lag_days to 1, which reads "
+                f"the day before instead.")
     of_the_units = f"of the {number_text(int(outcomes.in_table.sum()))} Units"
     counts = []
     if taken.units_with_earlier_row:
@@ -1227,15 +1318,16 @@ def _keyless_outcome_text(name: str, taken: _KeylessRows, outcomes: _Outcomes) -
     units_without_row = int(taken.has_only_later_rows.sum())
     if units_without_row:
         counts.append(f"{number_text(units_without_row)} {of_the_units} had no earlier row "
-                      f"that day, so no value from {name}")
+                      f"that day, so no value from {name}: an estimate that uses it leaves "
+                      f"them out")
     if not counts:
         return ""
-    follow_up = ""
     if outcomes.follow_up_days is not None:
-        follow_up = (f", or after the end of the Unit's "
-                     f"{count_of(outcomes.follow_up_days, 'follow-up day')},")
-    return (f"A {name} row stamped after a Unit's outcome{follow_up} isn't read for that Unit, "
-            f"since the outcome was already settled by then: {joined_as_list(counts)}.")
+        days = count_of(outcomes.follow_up_days, "follow-up day")
+        return (f"A {name} row stamped after a Unit's outcome, or after the end of its {days}, "
+                f"whichever comes first, isn't read for that Unit: {joined_as_list(counts)}.")
+    return (f"A {name} row stamped after a Unit's outcome isn't read for that Unit, since the "
+            f"outcome was already settled by then: {joined_as_list(counts)}.")
 
 
 def _on_the_day_text(lag_days: int, into: str) -> str:

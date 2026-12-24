@@ -20,9 +20,9 @@ from .report_figures import add_figure, drawn_from, effect_ledger_id_of
 from .report_statements import claim_html
 from .report_claims import NumberClaim
 from .report_effects_read import _Read, _event_contrasts_text, _graph_version_id_of
+from .run_plan import is_searched
 from .steps_effects import (
     BLANKETS_ID, GRAPH_CHECK_ID, CONSISTENT, NETWORK_CARD_ID, NETWORK_SCORE_ID,
-    _is_searched,
 )
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
@@ -81,7 +81,7 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
     if not segment_parts:
         segment_parts = ["<p>The Run plan names no Grouping or Period column a Node holds, so "
                          "there is no named Segment here.</p>"]
-        if all(_is_searched(graph) for graph in read.graphs):
+        if all(is_searched(graph) for graph in read.graphs):
             segment_parts = ["<p>The graph search found every graph here, so each estimate is "
                              "made for every Unit on the Confirmation part, and none within a "
                              "named Segment.</p>"]

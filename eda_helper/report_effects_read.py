@@ -16,7 +16,8 @@ from .records import ArtifactData, Claim, StepInputs
 from .report import ReportLinks
 from .report_results import claims_of
 from .steps_effects import CONFIRMATION_ID, GRAPHS_READ_ID, NODE_EFFECTS_ID, GRAPH_VERSION_STEM
-from .units import REACHED_THE_END
+from .units import NODES_ARTIFACT_ID, REACHED_THE_END, UNITS_WRITTEN_ANOTHER_WAY
+from .wording import count_of
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,3 +85,26 @@ def _graph_version_id_of(prefix: str, version: str) -> str:
     """The id of an Artifact named for the Causal graph `version`: `prefix`, `DRAWN_GRAPH_ID`
     or `GRAPH_CHECK_ID`, then the version's number, such as "check:causal-graph-1"."""
     return artifact_id_of(prefix, version.removeprefix(f"{GRAPH_VERSION_STEM}-"))
+
+
+def _keys_are_written_two_ways(read: _Read) -> bool:
+    """Whether any two Nodes seem to write the same Units' keys two ways."""
+    return UNITS_WRITTEN_ANOTHER_WAY in read.artifacts[NODES_ARTIFACT_ID].data.columns
+
+
+def _some_units_are_unmatched(read: _Read) -> bool:
+    """Whether some Units seem to be at the last Node under another spelling of their key, so
+    having no event there doesn't mean that they never reached it."""
+    return (_keys_are_written_two_ways(read)
+            and bool(read.artifacts[NODES_ARTIFACT_ID].data[UNITS_WRITTEN_ANOTHER_WAY].any()))
+
+
+def _unmatched_units_seem(read: _Read) -> str:
+    """The words that open "2,851 Units seem to be there": how many Units seem to be at the
+    last Node under another spelling, with their verb, or "at least" that many where several
+    Nodes have some, which may be the same Units."""
+    counts = read.artifacts[NODES_ARTIFACT_ID].data[UNITS_WRITTEN_ANOTHER_WAY]
+    most = int(counts.max())
+    seem = "seems" if most == 1 else "seem"
+    at_least = "at least " if (counts > 0).sum() > 1 else ""
+    return f"{at_least}{count_of(most, 'Unit')} {seem}"

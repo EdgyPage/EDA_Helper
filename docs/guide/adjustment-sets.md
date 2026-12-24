@@ -41,8 +41,8 @@ exposure, since the graph doesn't say which came first within a Node. Where the 
 Node no dataset measures, such as market conditions, the Toolbox uses measured Nodes that close
 the same routes; where none can, it says the Node's estimate can't be made, and why.
 
-Looking within one level of a Grouping or Period column, such as only the reworked orders, holds
-that column fixed too. So before it estimates an exposure within a column's levels, the Toolbox
+Looking within one Segment, such as only the reworked orders, holds the Segment's column fixed
+too. So before it estimates an exposure within the Segments of a column, the Toolbox
 adds the column's Node to the set and checks again. If the exposure leads to the column along the
 arrows, the column is at the Target's own Node, or adding that Node opens a route, it makes no
 estimate there and says why.

@@ -633,6 +633,61 @@ def test_the_units_section_gives_the_drop_out_share_and_edges_against_time(
     assert "weren't matched" not in section
 
 
+def units_read_from(finished: Finished, tables: dict[str, pd.DataFrame], base: Path,
+                    follow_up_days: int | None = None) -> tuple[dict[str, object], str]:
+    """The record `graphs_and_units` keeps of the Study's `tables`, read in `base` with the
+    finished run's Run file, and the text of the Report published from it, whose later steps'
+    results are the finished run's."""
+    folder = base / "study"
+    effects_study.write_study(folder, tables)
+    shutil.copy(finished.inputs.study_folder / f"{EXTRA_GRAPH}.json", folder)
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    content["effects"]["follow_up_days"] = follow_up_days
+    result = steps_effects.graphs_and_units(effects_study.piece_inputs(
+        content, ("objective", "inputs", "effects"), finished.inputs.earlier, folder))
+    inputs = results_with(finished, "graphs_and_units", result)
+    run_folder = base / "run"
+    run_folder.mkdir()
+    publish(run_folder, inputs, report_effects.effects_report(inputs),
+            workflows.workflow_of(content).topics, content, rebuilt=False)
+    record = next(artifact.data for artifact in result.artifacts
+                  if artifact.id == steps_effects.GRAPHS_READ_ID)
+    return record, report_checks.published_text(run_folder)
+
+
+def units_paragraphs(text: str, words: str) -> list[str]:
+    """The Units section's paragraphs that hold `words`, as shown; its list of warnings isn't
+    among them."""
+    section = section_of(text, report_effects.UNITS[0])
+    return [paragraph for paragraph in map(shown_text, re.findall(r"<p>.*?</p>", section,
+                                                                  re.DOTALL))
+            if words in paragraph]
+
+
+def test_the_units_section_accounts_for_every_unit_of_the_run(
+        finished: Finished, tmp_path: Path) -> None:
+    tables = effects_study.raw_tables()
+    # The first deliveries, early enough to follow, have no time.
+    tables["deliveries"].loc[:6, "dispatched_at"] = None
+    record, text = units_read_from(finished, tables, tmp_path, follow_up_days=3)
+
+    left_out, without_time = record["units_left_out"], record["units_without_outcome_time"]
+    assert without_time == 7
+    assert left_out > 0
+    assert record["units"] + left_out + without_time == len(tables["orders"])
+    assert units_paragraphs(text, f"The run followed {number_text(record['units'])} Units")
+    [too_late] = units_paragraphs(text, "started too late")
+    assert f"{number_text(left_out)} Units" in too_late
+    [untimed] = units_paragraphs(text, "no time in dispatched_at")
+    assert "7 Units" in untimed
+    assert "left out" in untimed
+
+
+def test_a_run_whose_outcomes_all_have_times_has_no_sentence_on_them(
+        finished: Finished) -> None:
+    assert units_paragraphs(finished.text, "no time in") == []
+
+
 def test_units_whose_keys_are_written_two_ways_are_said_to_be_unmatched(
         finished: Finished, tmp_path: Path) -> None:
     # Every second delivery names its order O00012 as o-12.
@@ -641,26 +696,17 @@ def test_units_whose_keys_are_written_two_ways_are_said_to_be_unmatched(
     respelled = ids.index % 2 == 1
     tables["deliveries"]["order_id"] = ids.mask(
         respelled, "o-" + ids.str.slice(1).astype(int).astype(str))
-    folder = tmp_path / "study"
-    effects_study.write_study(folder, tables)
-    shutil.copy(finished.inputs.study_folder / f"{EXTRA_GRAPH}.json", folder)
-    content = run_file.read_run_file(finished.run_folder / "run.json")
-    result = steps_effects.graphs_and_units(effects_study.piece_inputs(
-        content, ("objective", "inputs", "effects"), finished.inputs.earlier, folder))
-    inputs = results_with(finished, "graphs_and_units", result)
-    run_folder = tmp_path / "run"
-    run_folder.mkdir()
-    publish(run_folder, inputs, report_effects.effects_report(inputs),
-            workflows.workflow_of(content).topics, content, rebuilt=False)
-    text = report_checks.published_text(run_folder)
+    record, text = units_read_from(finished, tables, tmp_path)
 
     section = shown_text(section_of(text, report_effects.UNITS[0]))
     assert "weren't matched" in section
+    # The opening paragraph gives their count, and what they do to the total.
+    [opening] = units_paragraphs(text, "The run followed")
+    assert number_text(int(respelled.sum())) in opening
+    assert "twice" in opening
     assert "cleaning script" in section.lower()
     assert number_text(int(respelled.sum())) in section
     # The unmatched Units aren't in a share of Units that hadn't reached the last Node.
-    record = next(artifact.data for artifact in result.artifacts
-                  if artifact.id == steps_effects.GRAPHS_READ_ID)
     share = re.escape(percent_text(record["dropped_out_share"]))
     assert not re.search(rf"{share} of the [\d,]+ Units hadn't reached", section)
     # Nor does the table of rows dropped give that as the only reason.

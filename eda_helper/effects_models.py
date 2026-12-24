@@ -567,7 +567,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
                               + _warning_sentences(effect, level, graph=claim_wording.drawn)
                               + _nearly_alike_sentences(effect, model,
                                                         claim_wording.event_column)
-                              + _never_there_sentences(table, effect, claim_wording.drawn)
+                              + _no_event_value_sentences(table, effect, claim_wording.drawn)
                               + _dropped_out_sentences(target, dropped_out_share,
                                                        claim_wording.has_unmatched_units)
                               + adjustment.notes))
@@ -794,7 +794,7 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.
     return replace(effect, claim=claim,
                    sentences=(level_sentences
                               + _comparison_sentences(effect, comparison, target_words)
-                              + _never_there_sentences(table, effect, claim_wording.drawn)
+                              + _no_event_value_sentences(table, effect, claim_wording.drawn)
                               + _dropped_out_sentences(target, dropped_out_share,
                                                        claim_wording.has_unmatched_units)
                               + adjustment.notes))
@@ -1057,7 +1057,8 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
     """The one sentence inside "If the drawn graph is right and complete, …": how the exposure
     moves, what is held fixed, and the Target's change with its interval and n. Where the graph
     draws no path from the exposure's Node to the Target, it says the Target would stay as it
-    is, and gives the change as a check of the graph."""
+    is, and gives the change as a check of the graph. Where the interval holds 0, it says that
+    no change is clear."""
     held_fixed = _held_fixed_text(effect.adjustment, claim_wording.drawn)
     segment = ""
     if effect.segment != EVERY_UNIT:
@@ -1069,19 +1070,31 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
              f"{_moved_text(model, claim_wording.is_earlier_contrast)}")
     if claim_wording.event_column is not None:
         moved = _event_step_of(model, claim_wording.event_column)
+    is_unclear = holds_zero(effect.interval)
+    target_changes = f"{target} changes by {change}"
+    if is_unclear:
+        target_changes = f"{target} shows no clear change: the estimate is {change}"
     if not claim_wording.reaches_target:
         claim = (f"{segment}{moved} leaves {target} as it is, since "
                  f'{effect.graph} draws no path from "{effect.node}" to the Target; as a check '
-                 f"of that graph, with {held_fixed} held fixed, {target} changes by {change}, "
+                 f"of that graph, with {held_fixed} held fixed, {target_changes}, "
                  "where it should stay near 0")
     elif claim_wording.is_keyless_exposure:
         claim = (f"{segment}for Units passing on days with {effect.exposure} "
                  f"{_keyless_moved_text(model, claim_wording.is_earlier_contrast)}, with "
-                 f"{held_fixed} held fixed, {target} changes by {change}")
+                 f"{held_fixed} held fixed, {target_changes}")
+    elif is_unclear:
+        claim = (f"{segment}{moved}, with {held_fixed} held fixed, "
+                 f"shows no clear change in {target}: the estimate is {change}")
     else:
         claim = (f"{segment}{moved}, with {held_fixed} held fixed, "
                  f"changes {target} by {change}")
     return graph_conditional_sentence(claim)
+
+
+def holds_zero(interval: tuple[float, float]) -> bool:
+    """Whether an interval holds 0."""
+    return interval[0] <= 0.0 <= interval[1]
 
 
 def _held_fixed_text(columns: list[str], graph: CausalGraph) -> str:
@@ -1288,17 +1301,22 @@ def nearly_alike_warning_in(sentences: str, node: str) -> str:
     return f"{opening}{after.partition(closing)[0]}{closing}"
 
 
-def _never_there_sentences(table: pd.DataFrame, effect: NodeEffect,
-                           graph: CausalGraph) -> list[str]:
-    """For each duration the estimate moves or holds fixed, how many Units of `table` it
-    leaves out for having none; nothing where every Unit has one."""
+def _no_event_value_sentences(table: pd.DataFrame, effect: NodeEffect,
+                              graph: CausalGraph) -> list[str]:
+    """For each column made from a Node's events the estimate moves or holds fixed, how many
+    Units of `table` it leaves out for having no value there, and why; nothing where every Unit
+    has one. A Unit never at the Node has no duration, but a count and whether it happened are
+    missing only for an event with no time."""
     sentences = []
     for column in dict.fromkeys([effect.exposure, *effect.adjustment]):
         event_column = event_column_named(graph, column)
-        if event_column is None or event_column.holds != DURATION:
+        if event_column is None:
             continue
         missing = int(table[column].isna().sum())
         if missing == 0:
+            continue
+        if event_column.holds != DURATION:
+            sentences.append(_unknown_events_text(event_column, missing))
             continue
         were, they, are = "were", "they have", "aren't"
         if missing == 1:
@@ -1308,6 +1326,19 @@ def _never_there_sentences(table: pd.DataFrame, effect: NodeEffect,
             f"there the run could use, so {they} no hours there and {are} in this estimate, "
             "which uses those hours.")
     return sentences
+
+
+def _unknown_events_text(event_column: EventColumn, missing: int) -> str:
+    """Why the `missing` Units with no value in `event_column`, a count or whether any event
+    happened, aren't in an estimate that uses it."""
+    their, them = "their", "them"
+    if missing == 1:
+        their, them = "its", "it"
+    unknown, used = f"{their} number of visits before the outcome", "that number"
+    if event_column.holds == HAPPENED:
+        unknown, used = "whether that was before the outcome", "that"
+    return (f"{count_of(missing, 'Unit')} had a visit to {event_column.node} with no time, so "
+            f"{unknown} isn't known. This estimate uses {used}, so it leaves {them} out.")
 
 
 def _dropped_out_sentences(target: str, dropped_out_share: float,

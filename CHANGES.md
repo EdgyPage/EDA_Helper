@@ -172,17 +172,23 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Effects warns when Unit keys don't match between datasets.** If the same Unit seems to be
   written two ways, such as A-01 and a-1, the Report says so. Before, it said that the Unit hadn't
   reached the last Node.
-- **Effects no longer estimates an effect within groups the cause can change.** Doing so can show
-  an effect that isn't there. The Report now says why there is no estimate, such as for temperature
+- **Effects no longer estimates within groups that the drawn graph says the exposure may change.**
+  Doing so can show an effect that isn't there. The Report now says why there is no estimate, such as for temperature
   within reworked orders when temperature can lead to rework.
 - **Effects stops reading shared data stamped after the outcome.** For data with no Unit key, such
   as staffing by day, a Unit now takes the last row of its day up to its outcome or the end of its
   follow-up days, whichever comes first. Before, it could take one from later that day. A Unit with
   no such row has no value, so an estimate can rest on fewer Units. This needs an outcome time named
   in the Run file and data with times: from dates alone, the Report warns that it can't tell.
-- **Effects leaves out what it can't place in time.** Where you name an outcome time, an event with no time,
-  and a Unit whose outcome has no time, are left out, and the Report says how many. Before, they were used
-  without a word.
+- **Effects leaves out events and outcomes with no time.** Where you name an outcome time, an event with
+  no time, and a Unit whose outcome has no time, are left out, and the Report says how many. A Unit left
+  with an unknown count, or an unknown "happened", has no value there, not 0 or no. So an estimate can rest
+  on fewer Units. Before, these events and Units were used without a word. A Node whose dataset has no time
+  column at all keeps its events, and the Report warns of it.
+- **Effects claims a change only where one is clear.** Where an estimate's interval holds 0, its claim
+  now says that it "shows no clear change" in the Target. Before, it said "changes".
+- **The effects Run plan** says once which exposures won't be estimated within which Segments, and that
+  under a graph the search found, no estimate is made within any Segment.
 - **Explore.** A multinomial Logit now gives its chances on a row with very large values,
   so a model 0.4 left out for a missing chance there can now be scored and ranked.
 - **Explore.** A model pinned with `suite.pin` now uses the settings `suite.settings` gives

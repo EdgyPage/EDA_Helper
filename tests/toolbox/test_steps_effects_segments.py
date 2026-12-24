@@ -250,6 +250,9 @@ def test_a_column_that_opens_a_route_is_refused_without_saying_the_exposure_come
         estimated: Estimated) -> None:
     reason = refused_reason(estimated.effects, COLLIDER, "temperature", "reworked")
     assert COMES_BEFORE not in reason
+    # It names what lies behind each of the two.
+    assert "supplier" in reason
+    assert "humidity" in reason
     assert_estimated(estimated.effects, COLLIDER, "wrap", "reworked")
 
 
@@ -266,6 +269,19 @@ def test_a_column_at_the_exposure_s_own_node_is_estimated_and_says_the_order_isn
     # The graph does say which came first of these.
     assert said("wrap", "mode") == [0, 0]
     assert said("temperature", "site") == [0, 0]
+    # An estimate said to be one that could mislead isn't also said to be fair.
+    for text in within(estimated.effects, AFTER, "temperature", "mode")["sentences"]:
+        assert "still fair" not in text
+
+
+def test_an_exposure_whose_interval_holds_0_is_not_said_to_change_the_target(
+        estimated: Estimated) -> None:
+    rows = within(estimated.effects, AFTER, "temperature", "mode")
+    unclear = rows[(rows["low"] < 0) & (rows["high"] > 0)]
+    # Temperature changes nothing about scrap.
+    assert len(unclear)
+    for claim in unclear["claim"]:
+        assert "changes scrap by" not in claim
 
 
 def test_no_effect_is_estimated_within_a_column_of_the_target_s_node(
@@ -322,6 +338,15 @@ def plan_sentences(folder: Path, versions: list[str], grouping: list[str]) -> li
             for sentence in wording.SENTENCE_END.split(text)]
 
 
+def planned_model_fits(folder: Path, versions: list[str], column: str) -> float:
+    """The model fits the Run plan counts for scrap within `column`'s Segments."""
+    result = steps_effects.run_plan_proposal(StepInputs(
+        run_file=run_content(versions, [column]), earlier={}, study_folder=folder))
+    (sections,) = [artifact.data.set_index("section") for artifact in result.artifacts
+                   if "model_fits" in getattr(artifact.data, "columns", [])]
+    return sections.loc[f"scrap by {column}", "model_fits"]
+
+
 def naming(sentences: list[str], *names: str) -> list[str]:
     """The sentences that hold every one of `names`, each as a whole word."""
     return [sentence for sentence in sentences
@@ -334,17 +359,28 @@ def test_the_run_plan_says_which_segments_won_t_be_estimated(estimated: Estimate
     assert not naming(said, "temperature", "site", AFTER)
     allowed = plan_sentences(estimated.folder, [BEFORE], ["site", "reworked"])
     assert not naming(allowed, "temperature", "reworked", BEFORE)
+    assert not any("the groups of" in sentence for sentence in said)
+
+
+def test_the_run_plan_says_once_what_two_graphs_both_rule_out(estimated: Estimated) -> None:
+    said = plan_sentences(estimated.folder, [AFTER, TEMPERATURE_ONLY], ["reworked"])
+    [sentence] = naming(said, "temperature", "reworked")
+    assert naming([sentence], AFTER, TEMPERATURE_ONLY)
+
+
+def test_the_run_plan_promises_no_segment_under_a_graph_the_search_found(
+        estimated: Estimated) -> None:
+    said = plan_sentences(estimated.folder, [SEARCHED], ["site", "reworked"])
+    assert any("Segment" in sentence for sentence in naming(said, SEARCHED)), said
+    # None is estimated, so no column is singled out as one that won't be.
+    assert not naming(said, "temperature", "reworked", SEARCHED)
+    assert planned_model_fits(estimated.folder, [SEARCHED], "site") == 0
 
 
 def test_the_run_plan_counts_no_model_for_a_column_every_exposure_is_refused(
         estimated: Estimated) -> None:
-    result = steps_effects.run_plan_proposal(StepInputs(
-        run_file=run_content([AFTER], ["site", "grade"]), earlier={},
-        study_folder=estimated.folder))
-    (sections,) = [artifact.data.set_index("section") for artifact in result.artifacts
-                   if "model_fits" in getattr(artifact.data, "columns", [])]
-    assert sections.loc["scrap by site", "model_fits"] == 2
-    assert sections.loc["scrap by grade", "model_fits"] == 0
+    assert planned_model_fits(estimated.folder, [AFTER], "site") == 2
+    assert planned_model_fits(estimated.folder, [AFTER], "grade") == 0
 
 
 # --- Columns made from a Node's events -------------------------------------------------------

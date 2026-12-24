@@ -30,8 +30,10 @@ from .report_statements import proposal_html
 from .report_effects_checks import (
     GRAPH_CHECK_ENTRY, SEARCH_ENTRY, _check_sentence_html, _checks_html, _search_html,
 )
-from .report_effects_read import (_Read, _event_contrasts_text, _graph_version_id_of,
-                                  _read_of)
+from .report_effects_read import (
+    _Read, _event_contrasts_text, _graph_version_id_of, _keys_are_written_two_ways, _read_of,
+    _some_units_are_unmatched, _unmatched_units_seem,
+)
 from .report_claims import MOST_FINDINGS, NumberClaim, Pointer
 from .report_effects_targets import (
     EFFECT_ENTRY, _confirmation_figure_html, _confirmation_html, _contradicted_html,
@@ -43,17 +45,18 @@ from .report_pages import Section, nothing_to_draw_note
 from .report_shared_topics import Part
 from .report_topics import setting_reason
 from .rules import sentence_of
+from .run_plan import is_searched
 from .steps_effects import (
     ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, CONSISTENT, DRAWN_GRAPH_ID,
-    GRAPH_CHECK_ID, GRAPHS_READ_ID, ROBUSTNESS_ID, SEARCH_METHOD, WHAT_IF_ID, _is_searched,
+    GRAPH_CHECK_ID, GRAPHS_READ_ID, ROBUSTNESS_ID, SEARCH_METHOD, WHAT_IF_ID,
 )
 from .suite_models import model_row
 from .text import number_text, percent_text
 from .units import (
     EDGES_ARTIFACT_ID, MAKE_KEYS_ALIKE, NODES_ARTIFACT_ID, REACHED_THE_END,
-    UNITS_WRITTEN_ANOTHER_WAY,
+    they_are,
 )
-from .wording import count_of, graph_conditional_sentence
+from .wording import count_of, graph_conditional_sentence, sentence_start
 
 
 # The Workflow's own sections, by anchor and heading, in the page's order.
@@ -177,7 +180,7 @@ def robustness_and_sensitivity(inputs: StepInputs, links: ReportLinks) -> list[S
 
 def what_if_analysis(inputs: StepInputs, links: ReportLinks) -> list[Section]:
     read = _read_of(inputs, links)
-    drawn = [graph for graph in read.graphs if not _is_searched(graph)]
+    drawn = [graph for graph in read.graphs if not is_searched(graph)]
     bodies = []
     for target in read.record["targets"]:
         shown = []
@@ -247,7 +250,7 @@ def _estimates_found(read: _Read, links: ReportLinks) -> list[_Estimated]:
     first, then the rest, each in the order of the Targets read, then of node_effects. A
     check of a graph, an estimate under a graph the search found, and one within a Segment
     are left out."""
-    drawn = [graph.version for graph in read.graphs if not _is_searched(graph)]
+    drawn = [graph.version for graph in read.graphs if not is_searched(graph)]
     rows = read.effects[(read.effects["segment"] == EVERY_UNIT)
                         & read.effects["graph"].isin(drawn)
                         & read.effects["reaches_target"].astype(bool)
@@ -360,18 +363,6 @@ def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, in
              f"{why}; {REACHED_THE_END} is estimated for every Unit")]
 
 
-def _keys_are_written_two_ways(read: _Read) -> bool:
-    """Whether any two Nodes seem to write the same Units' keys two ways."""
-    return UNITS_WRITTEN_ANOTHER_WAY in read.artifacts[NODES_ARTIFACT_ID].data.columns
-
-
-def _some_units_are_unmatched(read: _Read) -> bool:
-    """Whether some Units seem to be at the last Node under another spelling of their key, so
-    having no event there doesn't mean that they never reached it."""
-    return (_keys_are_written_two_ways(read)
-            and bool(read.artifacts[NODES_ARTIFACT_ID].data[UNITS_WRITTEN_ANOTHER_WAY].any()))
-
-
 def _data_names_of(read: _Read) -> list[str]:
     """The names from the person's data and graphs the page shows: each graph's version, its
     Nodes and their columns, and each named Segment."""
@@ -455,8 +446,9 @@ def _run_plan_html(inputs: StepInputs, links: ReportLinks) -> str:
 
 def _units_html(read: _Read, links: ReportLinks) -> str:
     """The Units followed from Node to Node: how many, the share that never reached the last
-    Node (or may not have been matched to it), those started too late to follow, each warning
-    about the data's times, and each edge's Units whose times run against it."""
+    Node (or may not have been matched to it), those left out for starting too late to follow
+    or for an outcome with no time, each warning about the data's times,
+    and each edge's Units whose times run against it."""
     record = read.record
     units = int(record["units"])
     last = read.graphs[0].nodes[-1].name
@@ -469,9 +461,10 @@ def _units_html(read: _Read, links: ReportLinks) -> str:
     if _some_units_are_unmatched(read):
         without_target = (
             f"{share} have no Target value. Not all of them are known to have stopped before "
-            f"{last_node}: some weren't matched, because their keys seem to be written another "
-            f"way there, as the warnings below say. If they are the same Units, "
-            f"{MAKE_KEYS_ALIKE}. Until then each estimate on a Target leaves them out, and "
+            f"{last_node}: {_unmatched_units_seem(read)} to be there under another spelling of "
+            f"the Unit key, as the warnings below say. If those are the same Units, the "
+            f"{number_text(units)} counts each of them twice: {MAKE_KEYS_ALIKE}. "
+            f"Until then each estimate on a Target leaves them out, and "
             f'"{REACHED_THE_END}", estimated as a Target of its own, counts them as Units that '
             f"didn't.")
     else:
@@ -483,7 +476,16 @@ def _units_html(read: _Read, links: ReportLinks) -> str:
              f"{without_target} {citation_chips([GRAPHS_READ_ID], links)}</p>"]
     if record["units_left_out"]:
         shown.append(f"<p>{count_of(int(record['units_left_out']), 'Unit')} started too late "
-                     "to be followed for the whole follow-up, and are left out.</p>")
+                     "to be followed for the whole follow-up. They are left out, so the count "
+                     "above doesn't include them.</p>")
+    units_without_outcome_time = int(record["units_without_outcome_time"])
+    if units_without_outcome_time:
+        column = page.escaped_text(record["effects"]["outcome_time_column"])
+        shown.append(f"<p>{count_of(units_without_outcome_time, 'Unit')} reached "
+                     f"{last_node}, with no time in {column}, so no event can be shown to "
+                     "come before the outcome. "
+                     f"{sentence_start(they_are(units_without_outcome_time))} left out, so "
+                     "the count above doesn't include them.</p>")
     warnings = "".join(f"<li>{page.escaped_text(warning)}</li>"
                        for warning in record["warnings"])
     if warnings:

@@ -1138,6 +1138,32 @@ def test_an_estimate_holding_a_duration_fixed_says_how_many_units_were_never_the
         assert "400" in said[0], node
 
 
+def test_an_estimate_says_how_many_units_an_untimed_event_leaves_out() -> None:
+    table = _events_table().astype({"Inspection: count": "float64",
+                                    "Rework: happened": "object"})
+    # 400 Units have a visit to Inspection with no time, and 60 others one to Rework.
+    table.loc[:399, "Inspection: count"] = np.nan
+    table.loc[400:459, "Rework: happened"] = None
+    table["Rework: happened"] = table["Rework: happened"].astype("boolean")
+    made = {"Inspection": "Inspection: count", "Rework": "Rework: happened"}
+    drawn = CausalGraph(version="causal-graph-1",
+                        nodes=[*[_node(name, [column], [column])
+                                 for name, column in made.items()], _delivery()],
+                        edges=[(name, "delivery") for name in made])
+
+    effects = _effects_of(table, [drawn], ["delivery days"])
+
+    for node in made:
+        effect = _one(effects, node=node)
+        assert effect.rows_left_out == 460
+        for visited, missing in [("Inspection", "400"), ("Rework", "60")]:
+            said = [text for text in effect.sentences
+                    if f"{missing} Units" in text and visited in text]
+            assert len(said) == 1, (node, effect.sentences)
+            # They were there, or may have been.
+            assert "never at" not in said[0]
+
+
 def test_a_duration_every_unit_has_leaves_no_unit_to_mention() -> None:
     for effect in _events_effects():
         assert "never at" not in " ".join(effect.sentences)
