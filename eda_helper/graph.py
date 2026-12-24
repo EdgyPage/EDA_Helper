@@ -822,7 +822,7 @@ def _stand_in_note(graph: CausalGraph, exposure_column: str, unmeasured: set[str
             f"estimate, but {_agreeing_word(names, 'it', 'they')} can't be measured, so "
             f"{instead}. If the graph is right, that still closes every other route between "
             f"{exposure_column} and the Target (each way the graph links the two, other than "
-            f"{exposure_column}'s own effect), and the estimate is only less precise.")
+            f"{exposure_column}'s own effect), and what is lost is precision.")
 
 
 def _why_not_estimable(graph: CausalGraph, exposure_node: str, exposure_column: str,

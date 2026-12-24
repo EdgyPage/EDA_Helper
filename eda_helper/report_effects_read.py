@@ -141,7 +141,8 @@ def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, in
     if untimed:
         whys.append(f"{count_of(untimed, 'Unit')} whose outcome has no time, as the Units "
                     "section says")
-    drops = [(step, units, reached, f"{why}; {REACHED_THE_END} is estimated for every Unit")]
+    drops = [(step, units, reached,
+              f"{why}; {REACHED_THE_END} is estimated for every Unit left")]
     if whys:
         drops.insert(0, (step, units + too_late + untimed, units,
                          f"left out of every estimate: {'; '.join(whys)}"))

@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .best_level import comparison_with_best
+from .intervals import holds_zero
 from .text import number_text
 from .wording import joined_as_list
 
@@ -147,9 +148,8 @@ def _lines_with_no_best(column: str, reference: str, group: pd.DataFrame) -> lis
              f"{column} is compared with {reference}, which has as many rows as any, and none "
              "is called best."]
     for row in group.to_dict("records"):
-        interval_holds_zero = (row["difference_from_best_low"] <= 0
-                               <= row["difference_from_best_high"])
-        if row["segment"] != reference and not interval_holds_zero:
+        interval = (row["difference_from_best_low"], row["difference_from_best_high"])
+        if row["segment"] != reference and not holds_zero(interval):
             lines.append(_difference_line(row, f"{reference}'s"))
     return lines
 

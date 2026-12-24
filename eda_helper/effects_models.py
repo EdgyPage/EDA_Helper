@@ -1313,13 +1313,16 @@ def _no_event_value_sentences(table: pd.DataFrame, effect: NodeEffect,
     units = count_of(len(table), "Unit")
     among = f"Of the {units} {of_segment}in the Split parts this estimate reads"
     sentences = []
+    left_out = np.zeros(len(table), dtype=bool)
     for column in dict.fromkeys([effect.exposure, *effect.adjustment]):
         event_column = event_column_named(graph, column)
         if event_column is None:
             continue
-        missing = int(table[column].isna().sum())
+        has_none = table[column].isna().to_numpy()
+        missing = int(has_none.sum())
         if missing == 0:
             continue
+        left_out |= has_none
         if sentences:
             among = f"Of those {units}"
         if event_column.holds != DURATION:
@@ -1332,6 +1335,9 @@ def _no_event_value_sentences(table: pd.DataFrame, effect: NodeEffect,
             f"{among}, {count_of(missing, 'Unit')} {were} never at {event_column.node}, "
             f"or had no visit there the run could use, so {they} no hours there and {are} in "
             "this estimate, which uses those hours.")
+    if len(sentences) > 1:
+        sentences.append(f"Some Units can be in more than one of these groups: together they "
+                         f"leave out {count_of(int(left_out.sum()), 'Unit')}.")
     return sentences
 
 
@@ -1345,7 +1351,10 @@ def _unknown_events_text(event_column: EventColumn, missing: int) -> str:
     if event_column.holds == HAPPENED:
         unknown = f"whether {they} had been there before the outcome"
         used = f"whether {they} had"
-    return (f"{count_of(missing, 'Unit')} had a visit to {event_column.node} with no time, so "
+    visits = "a visit"
+    if event_column.holds == HAPPENED:
+        visits = "only visits that don't count, at least one of them"
+    return (f"{count_of(missing, 'Unit')} had {visits} to {event_column.node} with no time, so "
             f"{unknown} isn't known. This estimate uses {used}, so it leaves {them} out "
             "of its model.")
 

@@ -185,11 +185,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   with an unknown count, or an unknown "happened", has no value there, not 0 or no. So an estimate can rest
   on fewer Units. Before, these events and Units were used without a word. A Node whose dataset has no time
   column at all keeps its events, and the Report warns of it.
-- **Effects claims a change only where one is clear.** Where an estimate's interval holds 0, its claim
+- **Effects no longer says "changes" where the interval holds 0.** Where an estimate's interval holds 0, its claim
   now says that it "shows no clear change" in the Target. Before, it said "changes". A level of a category
   is "higher" or "lower" than the best only where its interval leaves out 0. One estimate's interval isn't
   widened for how many estimates the run makes, so among many a few can look clear by chance: the adjusted
-  p-value beside it allows for that.
+  p-value beside it allows for that. A category's levels, compared together, do have wider intervals.
 - **The effects Run plan** says which exposures won't be estimated within which Segments, and why, and that
   under a graph the search found, no estimate is made within any Segment.
 - **Explore.** A multinomial Logit now gives its chances on a row with very large values,
