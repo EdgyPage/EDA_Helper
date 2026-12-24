@@ -78,8 +78,8 @@ that reopens the fit, predicts with it or shows the card's fields is file
 - **R8** An `approximate_kernel_svm` card for classes gives the rows the fit used, its kernel
   columns (each compares a row with one sampled row) and the solver's iterations in each
   calibration fold (a fit on two thirds of the rows; the rest turn its scores into probabilities).
-  Where it says that a limit on the columns applied, quote its reason: fewer columns help the
-  solver converge.
+  Where it says that a limit on the columns applied, quote its reason: fewer columns can help
+  the solver converge.
 
 ## Worked patterns
 
@@ -103,7 +103,7 @@ Validation sample of 2,000 rows).
 Reply: The full shallow_tree fit for delivery_days
 (model-card:delivery_days-shallow_tree-full) follows the rule "if weight_kg > 12.5 then
 delivery_days 5.1". Shuffling weight_kg on the 2,000-row Validation sample raises the
-median miss by 0.84: the model relies on weight_kg. It says what the fit did, not why
+median miss by 0.84, so this fit used weight_kg. It says what the fit did, not why
 delivery takes longer.
 
 ### W3: importance not measured

@@ -76,7 +76,7 @@ graph; this one reads the parts below.
 
 - **R8** "No estimate for" an Exposure within a Segment: the drawn graph says that the Exposure
   may change which Units are in the Segment, so comparing inside it could mislead. Say that any
-  other table split the same way has the same fault, comparing inside groups that the Exposure
+  other table split the same way can have the same fault, comparing inside groups that the Exposure
   may change, and point to the estimate for every Unit. Under a graph the search found, no
   Segment has an estimate.
 - **R9** "shows no clear change" means that the interval holds 0: the data fit a rise, a fall
@@ -97,7 +97,7 @@ out. [record:graphs-read]"
 
 Reply: If the drawn graph is right and complete, each further visit to Repair, with age held
 fixed, changes days_open by 1.4 (95% interval 1.1 to 1.7), from 804 Units
-(table:node-effects-days_open). The step is the same for the first visit and later ones. 12
+(table:node-effects-days_open). The model gives every visit the same step. 12
 Repair events have no time, so the run left them out (record:graphs-read).
 
 ### W2: no estimate within a Segment
@@ -107,7 +107,7 @@ drawn graph, causal-graph-2, and may change it. [table:node-effects-scratches]"
 
 Reply: In the drawn graph, causal-graph-2, speed comes before recoated and may change which
 parts are recoated, so the run makes no estimate there (table:node-effects-scratches). Any
-other table split by recoated has the same fault. Read the estimate for every Unit instead.
+other table split by recoated can have the same fault. Read the estimate for every Unit instead.
 
 ## Steps
 

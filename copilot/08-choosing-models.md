@@ -97,8 +97,8 @@ settings, each with its default and range.
   kept marked "(frozen)"), the halving rounds (refits on larger samples, not `suite.rounds`), and
   `table:search-path-<Target>`, the best Validation score so far by scores asked for. A family's
   searched models share one Predictor list. A stopped search, a model with no rank and models by
-  size: file 26. The best of many candidates flatters its Validation score; the Confirmation
-  part's is the fair one. A time-to-event Target's models rank by Harrell's C, the share of Unit
+  size: file 26. The best of many candidates can flatter its Validation score; the Confirmation
+  part's is fairer. A time-to-event Target's models rank by Harrell's C, the share of Unit
   pairs whose event order a model gets right: 0.5 is chance, the Kaplan-Meier baseline's by
   design; an interval reaching 0.5 doesn't show the Predictors order Units. Any other model score:
   file `18-a-report-s-model-and-data-parts.md`.
