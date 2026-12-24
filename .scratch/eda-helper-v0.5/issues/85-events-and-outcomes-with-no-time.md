@@ -45,3 +45,9 @@ is in `03-joining-nodes.md` under `.scratch/eda-helper-v0.6/research/`, on branc
 
 - **Effects leaves out what it can't place in time.** Where you name an outcome time, an event with no time,
   and a Unit whose outcome has none, are left out and counted. Before, they were used without a word.
+
+## Comments
+
+- 2026-12-24, maintainer. 84 has landed: a keyless Node's row is cut at the Unit's outcome or the end
+  of its follow-up days. A Unit whose outcome has no time takes no keyless value either. Built beside
+  82, which owns the Target gate and the search.

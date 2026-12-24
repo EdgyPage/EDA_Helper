@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .cache import code_dtype_of
+from .cache import code_dtype_of, holds_only_dates
 from .clean_dataset import read_unit_key_levels, unit_numbers_in_code_order_of
 from .graph import DURATION, HAPPENED, event_columns_among, event_columns_of
 from .records import ArtifactData, LineageEntry
@@ -877,9 +877,9 @@ def _keyless_rows_of(keyless: NodeEvents, times: np.ndarray, unit_days: np.ndarr
         return _KeylessRows(places=last_places, has_only_later_rows=no_units)
     limits = outcomes.last_counted_times
     date_columns = []
-    if _holds_only_dates(times):
+    if holds_only_dates(times):
         date_columns.append(f"{keyless.node}'s {keyless.time_column}")
-    if _holds_only_dates(limits[outcomes.reached]):
+    if holds_only_dates(limits[outcomes.reached]):
         date_columns.append(f"the outcome's {outcomes.outcome_time_column}")
     if date_columns:
         on_outcome_day = (outcomes.reached & (last_places >= 0)
@@ -903,12 +903,6 @@ def _last_places_on(times: np.ndarray, days: np.ndarray,
     ends = np.where(limits < day_ends, limits, day_ends)
     places = np.searchsorted(times, ends, side="right") - 1
     return np.where(places >= np.searchsorted(times, days, side="left"), places, -1)
-
-
-def _holds_only_dates(times: np.ndarray) -> bool:
-    """Whether every time there is falls at midnight, as a column of dates is read."""
-    timed = times[~np.isnat(times)]
-    return bool((timed == timed.astype("datetime64[D]")).all())
 
 
 # --- Time order -------------------------------------------------------------------------------

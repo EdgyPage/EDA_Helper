@@ -170,9 +170,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Effects no longer estimates an effect within groups the cause can change.** Doing so can show
   an effect that isn't there. The Report now says why there is no estimate, such as for temperature
   within reworked orders when temperature can lead to rework.
-- **Effects no longer reads shared data from after the outcome.** For data with no Unit key, such
-  as staffing by day, a Unit now takes the last row of its day up to its outcome or
-  the end of its follow-up days, whichever comes first. Before, it could take one from later that day.
+- **Effects stops reading shared data stamped after the outcome.** For data with no Unit key, such
+  as staffing by day, a Unit now takes the last row of its day up to its outcome or the end of its
+  follow-up days, whichever comes first. Before, it could take one from later that day. A Unit with
+  no such row has no value, so an estimate can rest on fewer Units. This needs an outcome time named
+  in the Run file and data with times: from dates alone, the Report warns that it can't tell.
 - **Explore.** A multinomial Logit now gives its chances on a row with very large values,
   so a model 0.4 left out for a missing chance there can now be scored and ranked.
 - **Explore.** A model pinned with `suite.pin` now uses the settings `suite.settings` gives

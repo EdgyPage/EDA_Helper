@@ -225,3 +225,10 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   shared-cause reason names the Nodes (2). The Run plan says each reason once, and promises no
   Segment estimates for a graph the search found (3 to 5). One word, Segment, for one thing (7, 11).
   Soften its over-claims: an exposure whose interval holds 0 isn't said to change the Target.
+
+- 2026-12-24, maintainer, from 84's reader ([its report](../reports/84-beginner-reader.md)). The older
+  warning on several rows a day says "or the last one up to its outcome" (stop 1). The dates-only
+  warning says what to do: attach times, or set a lag of one day (2). The later-row warning says that
+  the first limit applies, and the guide what a missing value does (3, 4). The guide's sentence on
+  Units of one day sharing a value allows for the cut (7). Narrow "already settled by then" where the
+  follow-up days made the cut. `CHANGES.md` is done (10).

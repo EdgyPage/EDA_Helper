@@ -341,6 +341,12 @@ def file_names_of(columns: list[str]) -> dict[str, str]:
     return names
 
 
+def holds_only_dates(times: np.ndarray) -> bool:
+    """Whether every time there is in `times` falls at midnight, as a date is read."""
+    timed = times[~np.isnat(times)]
+    return bool((timed == timed.astype("datetime64[D]")).all())
+
+
 def code_dtype_of(level_count: int) -> np.dtype:
     """The smallest integer type that holds codes for `level_count` levels and -1 for a
     missing value, the type pandas gives a Categorical's codes, so a column opens as one

@@ -23,9 +23,9 @@ import numpy as np
 import pandas as pd
 
 from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE_ROWS,
-                    cached_column, code_dtype_of, file_names_of, is_column_folder,
-                    read_column_entry, read_column_index, read_levels, write_column_index,
-                    write_levels)
+                    cached_column, code_dtype_of, file_names_of, holds_only_dates,
+                    is_column_folder, read_column_entry, read_column_index, read_levels,
+                    write_column_index, write_levels)
 from .paths import LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
 from .refusals import refuse
 
@@ -427,10 +427,8 @@ def _date_values_of(series: pd.Series) -> tuple[np.ndarray, str]:
     stamps = pd.DatetimeIndex(series)
     if stamps.tz is not None:
         stamps = stamps.tz_convert(None)
-    present = stamps[stamps.notna()]
-    kind = "timestamp"
-    if np.all(present == present.normalize()):
-        kind = "date"
+    # Read before the seconds' rounding, so a fraction past midnight is still a time.
+    kind = "date" if holds_only_dates(stamps.to_numpy()) else "timestamp"
     return stamps.to_numpy(dtype="datetime64[s]"), kind
 
 

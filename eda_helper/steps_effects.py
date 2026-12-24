@@ -1151,8 +1151,7 @@ def _nominal_columns_of(frame: pd.DataFrame) -> list[str]:
 
 
 def _days_of(node_events: NodeEvents) -> pd.DataFrame:
-    """A keyless Node's columns, one row per day, its last row that day by time, as each Unit
-    takes it."""
+    """A keyless Node's columns, one row per day, its last row that day by time."""
     events = node_events.events
     days = events[node_events.time_column].to_numpy().astype("datetime64[D]")
     ordered = events.assign(**{DAY: days}).sort_values(node_events.time_column, kind="stable")
