@@ -129,6 +129,7 @@ profile and 05's profiling run explore with every model named.
   [83 keys written two ways](issues/83-keys-written-two-ways.md), [84 a keyless Node read past the outcome](issues/84-a-keyless-node-read-past-the-outcome.md)
   and [85 events and outcomes with no time](issues/85-events-and-outcomes-with-no-time.md), in that order;
   [86 Segments the exposure affects](issues/86-segments-the-exposure-affects.md).
+  Split from 66 and 85: [90 what effects can't count](issues/90-what-effects-cannot-count.md), beside 66.
   Asked for by the user on 2026-12-23, after 66: [87 the Copilot files for 0.5](issues/87-the-copilot-files-for-0.5.md),
   [88 the Copilot testing session](issues/88-the-copilot-testing-session.md) and
   [89 the personas read 0.5's Reports](issues/89-the-personas-read-0.5-s-reports.md).

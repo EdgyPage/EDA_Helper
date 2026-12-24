@@ -238,3 +238,13 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   its worked example mention the plain fits, "already predicts it" becomes "is shown to beat the
   baseline on these rows", and that phrase has its size and its chance caveat beside it in the Report.
   A stopped Target's near misses, the plain fits' gains that didn't pass, are left to 0.6.
+
+- 2026-12-24, maintainer: [90](90-what-effects-cannot-count.md) takes the stops of 83 to 86's readers.
+  Leave effects to it. With 82 merged, nothing else that changes the search is open: this ticket now
+  builds. Sort the Comments by the file they change before starting, and make one commit an area. The
+  modules named in older Comments have moved with 80 (`steps_explore_model_*`,
+  `steps_explore_search_*`).
+- The review table joins 77's, 90's and this ticket's changed sentences in one file for the user,
+  `../reports/changed-sentences.md`: the sentence before, after, where it shows, and the stop. Group it
+  by page, and leave out changes of a word that alter no meaning, with their count. 90's rows can be
+  added when it lands.

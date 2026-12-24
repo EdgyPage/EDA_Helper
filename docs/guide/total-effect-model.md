@@ -60,6 +60,15 @@ the Run file names.
   judged by its start alone unless the Node names its duration. Naming it leaves out, for every
   column of that Node, an event that started before the outcome and ended after it, so adding a
   duration can change the Node's other estimates.
+- With an outcome time, what can't be placed in time is left out, and the Report warns of it with a
+  count. An event with no time is left out, or, where its Node names its duration, one with no end.
+- With an outcome time, a Unit that has an outcome (a row at the last Node) with no time is left out of
+  every estimate.
+- A Unit that never reached the last Node (it has no row there) has no outcome for an event to come
+  after, so its events count with or without a time. Where the Run file names follow-up days, its
+  events count only up to the end of those days, so an event with no time is left out.
+- Where a Node's dataset has no time column at all, its events can't be checked: they all count, and
+  the Report warns of it.
 - A Node with no Unit key, such as staffing, gives each Unit a row from one day: the day the Unit was
   first at the Node that staffing points into, or as many days before it as the Run file's
   `effects.keyless_lag_days` says. Where the Run file names an outcome time, the Unit takes the last
