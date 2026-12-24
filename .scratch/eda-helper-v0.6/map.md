@@ -84,6 +84,10 @@ two that share a file run together and no more than two or three touch explore. 
 is merged and its nearby tests pass. `CHANGES.md` and `CONTEXT.md` are shared by all, so the maintainer settles them
 at each merge.
 
+**0.6 merges on `build/v0.6`, not on dev,** until 0.5 is exported or the user says otherwise: the export takes dev as it
+stands. The branch starts from dev once 0.5's 87, 88 and 89 are closed, and takes dev's later 0.5 fixes by merging dev
+in between waves. Builds pause while 0.5's Runtime profile is measured, since that needs an idle machine.
+
 | Wave | Tickets | Why they wait |
 |---|---|---|
 | 1 | 14, 15, 28 | |
