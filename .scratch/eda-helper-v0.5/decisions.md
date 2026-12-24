@@ -329,3 +329,14 @@ The user, 2026-12-23, agreed to the maintainer's recommendation. With three or m
 history, Confirmation scores the models chosen on Validation and those with Segment tables, which
 the Leads' persistence reads, in place of every compared model. The Confirmation table gets
 shorter. [75](issues/75-long-histories-score-fewer-models.md) makes the change.
+
+## D39 - Five faults found while planning 0.6 are mended in 0.5
+
+The user, 2026-12-23: "write up the five fixes as 0.5 tickets". 0.6's research found them, and the maintainer
+ran each again at `8b59d26`: the Target gate stops a search a plain fit would justify
+([82](issues/82-a-plain-fit-can-overrule-the-target-gate.md)), and effects misreads keys written two ways
+([83](issues/83-keys-written-two-ways.md)), a Node with no Unit key
+([84](issues/84-a-keyless-node-read-past-the-outcome.md)), missing times
+([85](issues/85-events-and-outcomes-with-no-time.md)) and Segments the exposure affects
+([86](issues/86-segments-the-exposure-affects.md)). How each is mended is the maintainer's choice, in its
+ticket. [66](issues/66-the-beginner-readers-stops.md) still goes last, after these.
