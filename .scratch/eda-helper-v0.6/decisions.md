@@ -184,3 +184,12 @@ number outside the tolerance are each a warning. The script runs to the end and 
 - It ends early only where it can't go on, such as a column that isn't there, and says which.
 - **The Toolbox's own check stays strict** (D20): the run reads the script's result, and a mismatch there keeps that
   model's numbers out of the Report. That holds the Toolbox to its numbers, not the analyst.
+
+## D22 - A lost Raw data file
+
+The user, 2026-12-24: "I may lose a csv file, after all". By the maintainer, under D21:
+
+- The script starts from the Study's Clean dataset instead, whose `.npy` columns numpy opens without the Toolbox. It
+  still makes the features, fits and scores, and says that the file is gone and that the cleaning wasn't checked.
+- With the Clean dataset gone too, it can't rebuild the model. It names what is missing and what it couldn't check,
+  shows the published numbers as published and not reproduced, and gives no verdict of a match.

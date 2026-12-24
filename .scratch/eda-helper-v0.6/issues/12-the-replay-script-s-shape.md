@@ -29,5 +29,6 @@ Resolved 2026-12-24. The user accepted the draft's shape and left its layout to 
 
 - One self-contained file a model, in the draft's eight steps, and one that predicts new rows.
 - New rows that need earlier ones, for lags and group aggregates, take them from the Study's Raw data, with a
-  warning if its hash differs. Without the file they are missing, and the script says so.
+  warning if its hash differs. If the file is gone it reads the Clean dataset (D22). Without either
+  they are missing, and the script says so.
 - Different data, versions or numbers are warnings: the script reports and never refuses (D21). Built in 24 to 26.

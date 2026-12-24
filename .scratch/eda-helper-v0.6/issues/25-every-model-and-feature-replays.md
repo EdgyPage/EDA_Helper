@@ -14,6 +14,7 @@ examples, on its research branch.
 - Models with the Toolbox's own fitting carry a short copy of that code. A test holds the copy to the original.
 - Features, fills, interactions, class balance and columns joined from another Node are written only where the model
   reads them.
+- Each one starts from the Clean dataset where a Raw data file is gone (D22), columns joined from another Node included.
 - Cox has no Confirmation score: its script says so and checks Validation.
 - Expect 400 to 600 lines a script.
 

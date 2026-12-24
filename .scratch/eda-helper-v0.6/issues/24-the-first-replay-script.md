@@ -15,6 +15,8 @@ Start from the draft the user liked: `study_tree.py` on `research/v06-07-can-eve
   data, other versions and a number outside the tolerance are warnings, and it runs to the end.
 - It opens with what differs from the run, and closes with a short table: each published number, the reproduced one, the
   largest difference, and one verdict. It writes the same result to a small file, for 27 to read.
+- **A lost Raw data file** ([D22](../decisions.md#d22---a-lost-raw-data-file)): it starts from the Study's Clean dataset
+  and says that the cleaning wasn't checked. With that gone too, it shows the published numbers as not reproduced.
 - Where it can't go on, such as a missing column, it says why in one plain sentence.
 - Comments say why each step is there, for an analyst who hasn't read the Toolbox. The packet's README says how to run it.
 - The script is built from parts, one a step, that 25 adds to. Replay script enters `CONTEXT.md`.
@@ -29,7 +31,9 @@ A new module that writes scripts, its templates, `tools/toolbox_registry.py`, `r
 
 - Tests run the script in a process that can't import `eda_helper`: its verdict is that it matches. With
   one changed cell of Raw data, a changed version in its record, or a tampered published score, it finishes each time,
-  names that difference, and never gives a bare "matches". A missing column ends it with one plain sentence.
+  names that difference, and never gives a bare "matches". A missing column ends it with one plain sentence. With the Raw data file
+  deleted it still refits and scores, and says that the cleaning wasn't checked; with the Clean dataset deleted too, it
+  names both and claims no match.
 - The user has the script to read, and the beginner reader has read it.
 
 ## Comments
