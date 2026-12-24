@@ -75,7 +75,6 @@ from .effects_models import (
     difference_text,
     effects_table_of,
     estimate_text,
-    holds_zero,
     node_effects_of,
 )
 from .graph import (
@@ -94,8 +93,11 @@ from .graph import (
     event_columns_of,
     has_event_exposure,
     implied_independences,
+    is_searched,
     read_causal_graph,
 )
+# The Dashboard reads SEARCHED_GRAPH_NOTES from here, so its import is a re-export.
+from .graph import SEARCHED_GRAPH_NOTES as SEARCHED_GRAPH_NOTES
 from .graphical_models import blanket_comparison_of, markov_blanket_of
 from .paths import next_version_name
 from .records import (
@@ -108,9 +110,7 @@ from .records import (
 )
 from .refusals import Refused, refuse
 from .run_file import target_units_of
-# The Dashboard reads SEARCHED_GRAPH_NOTES from here, so its import is a re-export.
-from .run_plan import SEARCHED_GRAPH_NOTES as SEARCHED_GRAPH_NOTES
-from .run_plan import is_searched, run_plan_result
+from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text
@@ -257,6 +257,7 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
               "dropped_out_share": round(built.unit_table.dropped_out_share, 4),
               "units_left_out": built.unit_table.units_left_out,
               "units_without_outcome_time": built.unit_table.units_without_outcome_time,
+              "untimed_outcomes_warning": built.unit_table.untimed_outcomes_warning,
               "warnings": list(built.unit_table.warnings)}
     caption = (f"What this run read: a copy of each Causal graph as it was read "
                f"({', '.join(versions)}), the Clean datasets attached to its Nodes, the Run "
@@ -1690,7 +1691,8 @@ def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, flo
     if not effect.reaches_target:
         return _check_consistency_sentence(effect, consistent, f"{differs}, {within}")
     sentence = f"It is {verdict} on the Confirmation part: {differs}, {within}."
-    if consistent and holds_zero(effect.interval) and not holds_zero(earlier_interval):
+    if (consistent and intervals.holds_zero(effect.interval)
+            and not intervals.holds_zero(earlier_interval)):
         sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "
                      "can't tell it from 0.")
     return sentence
@@ -1705,7 +1707,7 @@ def _check_consistency_sentence(effect: NodeEffect, consistent: bool, differs: s
     if consistent:
         change = "no measurable change"
     zero = "leaves out 0, where the graph says it should hold 0"
-    if holds_zero(effect.interval):
+    if intervals.holds_zero(effect.interval):
         zero = "holds 0, as the graph says it should"
     return (f"As a check of the graph, its estimate here shows {change} from its estimate on "
             f"the Training and Validation parts: {differs}. Its own interval here {zero}.")
@@ -1741,6 +1743,6 @@ def _verdict_of(difference_interval: tuple[float, float]) -> str:
     low, high = difference_interval
     if math.isnan(low):
         return ""
-    if holds_zero(difference_interval):
+    if intervals.holds_zero(difference_interval):
         return CONSISTENT
     return NOT_CONSISTENT

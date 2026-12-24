@@ -538,6 +538,26 @@ def test_units_an_event_with_no_time_leaves_without_a_value_are_said(
     assert "with none" not in reason
 
 
+def test_the_warning_names_a_shared_node_s_value_lost_with_the_day() -> None:
+    result = _unit_table(_pick_naming("pick: count", nodes=_nodes_with_untimed_picks()))
+    # u2 and u3 have no pick that counts, so no day to read staffing on; u4 was never there.
+    assert _column(result, "staff")[1:4] == [None, None, None]
+    [warning] = [warning for warning in result.warnings if "no time in pick_end" in warning]
+    assert "2 Units with no value for weight and staffing's staff" in warning
+    assert "3 Units with no value for pick: count" in warning
+    assert "all the run's Units" in warning
+
+
+def test_the_lineage_says_that_a_unit_there_only_after_its_outcome_counts_0() -> None:
+    nodes = _nodes()
+    nodes[1].events["pick_end"] += pd.Timedelta(days=60)
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes))
+    assert _column(result, "pick: count") == [0, 0, 0, 0]
+    [reason] = [entry.reason for entry in result.lineage_entries
+                if entry.column == "pick: count"]
+    assert "0 for a Unit never there, or there only after its outcome" in reason
+
+
 def test_a_duration_leaves_out_the_start_of_an_event_with_no_end() -> None:
     nodes = _nodes()
     # u1's first pick (from 10:00) and u3's only one have no end.
@@ -578,6 +598,30 @@ def test_the_nodes_table_accounts_for_the_events_of_the_units_left_out() -> None
     parts = table[["events naming no Unit", "events left out for ending after the outcome",
                    LEFT_OUT_UNITS_COLUMN, "Units with an event counted"]].sum(axis=1)
     assert parts.to_dict() == table["events"].to_dict() == {"order": 4, "pick": 5, "ship": 3}
+
+
+def test_the_nodes_table_gives_the_events_that_count_where_any_do_not() -> None:
+    nodes = _nodes_with_untimed_picks()
+    nodes[2].events.loc[0, "shipped_at"] = pd.NaT
+    table = _artifact_table(_unit_table(nodes), units.NODES_ARTIFACT_ID)
+    parts = table[["events naming no Unit", "events left out for ending after the outcome",
+                   NO_TIME_COLUMN, LEFT_OUT_UNITS_COLUMN, "events that count"]].sum(axis=1)
+    assert parts.tolist() == table["events"].tolist()
+    every_event = _artifact_table(_unit_table(_nodes_that_all_count()), units.NODES_ARTIFACT_ID)
+    assert "events that count" not in every_event
+
+
+def _nodes_that_all_count() -> list[units.NodeEvents]:
+    """The small data without its events that name no Unit or came too late."""
+    nodes = _nodes()
+    for place, node in enumerate(nodes):
+        events = node.events
+        if node.unit_key is not None:
+            events = events[events[node.unit_key].notna()]
+        if node.end_column is not None:
+            events = events[events[node.end_column] < pd.Timestamp("2025-01-04")]
+        nodes[place] = dataclasses.replace(node, events=events.reset_index(drop=True))
+    return nodes
 
 
 def test_the_nodes_table_accounts_for_units_that_started_too_late() -> None:

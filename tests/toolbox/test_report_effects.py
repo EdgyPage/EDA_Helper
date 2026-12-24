@@ -683,6 +683,22 @@ def test_the_units_section_accounts_for_every_unit_of_the_run(
     assert "left out" in untimed
 
 
+def test_units_with_no_outcome_time_are_described_once_and_in_the_rows_dropped(
+        finished: Finished, tmp_path: Path) -> None:
+    tables = effects_study.raw_tables()
+    tables["deliveries"].loc[:6, "dispatched_at"] = None
+    record, text = units_read_from(finished, tables, tmp_path)
+
+    section = shown_text(section_of(text, report_effects.UNITS[0]))
+    assert section.count("with no time in dispatched_at") == 1
+    assert "take its row out of that dataset" in section
+    dropped = re.search(r"<h3>Rows dropped</h3>.*?</table>", text, re.DOTALL)
+    assert dropped is not None
+    shown = shown_text(dropped.group())
+    assert "7 Units whose outcome has no time" in shown
+    assert number_text(record["units"] + 7) in shown
+
+
 def test_a_run_whose_outcomes_all_have_times_has_no_sentence_on_them(
         finished: Finished) -> None:
     assert units_paragraphs(finished.text, "no time in") == []

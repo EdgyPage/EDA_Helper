@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from .effect_sizes import bound_text, direction_of
-from .intervals import level_text
+from .intervals import holds_zero, level_text
 from .text import number_text, texts_at_one_precision
 from .wording import sentence_start
 
@@ -369,16 +369,10 @@ def how_sure_words(how_sure: HowSure, claimed: tuple[float, float] | None = None
     """The words a how-sure line opens with: its kind's `HOW_SURE_WORDS`, or None where the
     claim's own interval, `claimed`, and the check's both hold zero, so neither shows a
     direction to hold up."""
-    if (how_sure.interval is not None and claimed is not None and _holds_zero(claimed)
-            and _holds_zero(how_sure.interval)):
+    if (how_sure.interval is not None and claimed is not None and holds_zero(claimed)
+            and holds_zero(how_sure.interval)):
         return None
     return HOW_SURE_WORDS[how_sure.kind]
-
-
-def _holds_zero(interval: tuple[float, float]) -> bool:
-    """Whether `interval` holds zero, so it shows no direction."""
-    low, high = interval
-    return low <= 0 <= high
 
 
 def _stated_text(claim: NumberClaim) -> str:

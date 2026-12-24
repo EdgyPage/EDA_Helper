@@ -1,7 +1,7 @@
 # 90: What effects can't count is missing, and its readers' stops
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 83, 84, 85, 86
 
 ## What to build
@@ -73,25 +73,26 @@ over-claims those four readers list, "what can't be placed in time is left out" 
 
   | Where | Before | After | Stop |
   |---|---|---|---|
-  | Units: untimed events warning | "... no later than its Unit's outcome." | adds "That leaves 2 Units with no value for pick: happened. An estimate that uses such a column leaves those Units out." | 85: 1 |
-  | Lineage of a count, and of "happened" | "0 for a Unit with none"; "no for a Unit with none" | "0 [no] for a Unit with no event there that could count, and missing for a Unit that had an event there with no time ..." | 85: 1, claims |
-  | Units: outcome with no time warning | ends "left out of every estimate." | adds "If a blank shipped_at means that the Unit hadn't got there yet, take its row out of that dataset ..." | 85: 4 |
+  | Units: untimed events warning | "... no later than its Unit's outcome." | adds "Among all the run's Units, that leaves 2 Units with no value for weight and staffing's staff; 3 Units with no value for pick: count. A Unit's values from staffing are those of the day of its first pick event that counts. An estimate that uses such a column leaves those Units out of its model." | 85: 1; 90: 1, 2, claims |
+  | Lineage of a count, and of "happened" | "0 for a Unit with none"; "no for a Unit with none" | "0 [no] for a Unit never there, or there only after its outcome, and missing for a Unit that had an event there with no time ..." | 85: 1, claims; 90: 8 |
+  | Lineage of a duration | "A Unit with no event there has no duration" | "A Unit with no event there that counts has no duration" | 85: 1 |
+  | Units: outcome with no time warning | "7 Units have an outcome with no time ... left out of every estimate." | "7 Units have a row at deliveries, the last Node, with no time in dispatched_at, so nothing shows which events came before the outcome: they are left out of every estimate. If a blank dispatched_at means that the Unit hadn't got there yet, take its row out of that dataset ..." | 85: 4; 90: 6 |
   | Units: no time column warning | "couldn't be checked against the outcome or the edges." | adds ": they all count, and some may have come after their Unit's outcome." | 85: 5 |
-  | Nodes' table caption | events of Units left out in no column | a column "events of Units left out" where there are any, and what it, a missing end time and the events that count are | 85: 2, 6 |
-  | Units section | Units with no outcome time only among the warnings | "7 Units reached deliveries, the last Node, with no time in dispatched_at ... so the count above doesn't include them." The late starters' sentence says the same of the count | 85: 7 |
+  | Nodes' table and caption | events of Units left out in no column | the columns "events of Units left out", where there are any, and "events that count", where any event doesn't, so that a row adds up, with the sum written out; and what these and a missing end time are | 85: 2, 6; 90: 4 |
+  | Units section | Units with no outcome time only among the warnings | the warning above moves out of the list into a paragraph of its own, then "The count above doesn't include them." The late starters' sentence says the same of the count | 85: 7; 90: 6 |
   | Units section, keys written two ways | "some weren't matched" | "2,851 Units seem to be there under another spelling ... If those are the same Units, the 8,851 counts each of them twice" | 83: 1, claims |
   | Keys warning | "so each such Unit counts as two" | "so if they are the same Unit, it would count as two" | 83: claims |
   | Keys warning, keys of one dataset | "But 3 different keys at order would then be the same as another key at the same Node" | "But 3 different keys at order, such as "A-01" and "A01", would then no longer be told apart" | 83: 5 |
   | Caption of what the run read | "with the share that hadn't reached the last Node and each warning about the data's times" | "with the share that has no outcome at the last Node, the Units left out, and each warning about the data's Unit keys and times" | 83: claims |
   | Several rows a day warning | "takes its day's last row (...)" | adds ", or the last one up to its outcome" where an outcome time is checked | 84: 1 |
-  | Dates-only warning | ends "may have come after it." | adds "Attach times of day. Or set the Run file's effects.keyless_lag_days to 1, which reads the day before instead." | 84: 2 |
+  | Dates-only warning | ends "may have come after it." | adds "Attach times of day. Or set the Run file's effects.keyless_lag_days to 1: each estimate then asks about staffing the day before, not the same day." | 84: 2; 90: 10 |
   | Later row warning, with follow-up days | "or after the end of the Unit's 30 follow-up days, isn't read ..., since the outcome was already settled by then" | "or after the end of its 30 follow-up days, whichever comes first, isn't read for that Unit" | 84: 3, claims |
-  | Later row warning | "so no value from staffing" | adds ": an estimate that uses it leaves them out" | 84: 4 |
+  | Later row warning | "so no value from staffing" | adds ": an estimate that uses it leaves them out of its model" | 84: 4; 90: claims |
   | Every claim whose interval holds 0 | "changes scrap by 0.01" | "shows no clear change in scrap: the estimate is 0.01" | 86: claims |
-  | After an estimate | nothing on a missing count | "400 Units had a visit to Inspection with no time, so their number of visits before the outcome isn't known. This estimate uses that number, so it leaves them out." | 85: 1 |
-  | Run plan evidence | a sentence a graph on "the groups of reworked", then "often because the exposure may change the column. For a graph you drew, the Report gives each reason." | each exposure and column once, with every graph that rules it out, "within the Segments of reworked", then the three reasons, at least one of which rules each out | 86: 3, 11 |
+  | After an estimate | nothing on a missing count | "Of the 2,368 Units in the Split parts this estimate reads, 31 Units had a visit to Inspection with no time, so their number of visits before the outcome isn't known. This estimate uses that number, so it leaves them out of its model." For "happened": "so whether they had been there before the outcome isn't known. This estimate uses whether they had". A duration's sentence opens the same way; a second reason opens "Of those 2,368 Units" | 85: 1; 90: 2, 3, claims |
+  | Run plan evidence | a sentence a graph on "the groups of reworked", then "often because the exposure may change the column. For a graph you drew, the Report gives each reason." | a sentence for each reason, said once: "Where an exposure may change a column, the run won't estimate within that column's Segments: temperature within reworked or grade, under causal-graph-1 and causal-graph-5." | 86: 3, 11; 90: 5 |
   | Run plan evidence, a searched graph | listed only some columns | "Under causal-graph-4, which the graph search found, the run estimates over every Unit only, and within no Segment." | 86: 4 |
-  | Run plan table caption | "estimates within every group, however small, of a column the graphs allow ... It is 0 for a column they allow for none" | "once for each Segment, however small, of a column that a graph you drew allows ... It is 0 for a column no such graph allows" | 86: 5 |
+  | Run plan table caption | "estimates within every group, however small, of a column the graphs allow ... It is 0 for a column they allow for none" | "once for each Segment, however small, of a column that a graph you drew allows ... It is 0 for a column that no graph you drew allows" | 86: 5 |
   | Run plan groups table caption | "An effects run estimates within every group, however small" | "An effects run estimates within a group however small it is", since a graph may rule a group's column out | 86: 5 |
   | Guide, total-effect model: a count, "happened" | a Unit never there only | adds what a visit with no time does to each | 85: 1 |
   | Guide: events with no time | "what can't be placed in time is left out" | "an event with no time is left out, since nothing shows that it came before the outcome", with the Units it leaves with no value | 85: 3, claims |
@@ -101,6 +102,11 @@ over-claims those four readers list, "what can't be placed in time is left out" 
   | Guide: how to read it | nothing on an interval that holds 0 | what "shows no clear change in" means | 86: claims |
   | Guide, adjustment sets | "Looking within one level of a Grouping or Period column"; "within a column's levels" | "Looking within one Segment"; "within the Segments of a column" | 86: 11 |
   | CHANGES.md | "within groups the cause can change"; "leaves out what it can't place in time" | "within groups that the drawn graph says the exposure may change"; "leaves out events and outcomes with no time", with fewer Units | 86: claims; 85: 9 |
+  | Report, rows dropped | the Units that hadn't reached the last Node only | a row before it for those left out: "left out of every estimate: 7 Units whose outcome has no time, as the Units section says" | 90: 7 |
+  | A level against the best whose interval holds 0 | "delivery days at site north would be 0.03 higher (...) than at site east" | "delivery days at site north isn't clearly higher or lower than at site east, ...: the estimated difference is 0.03 (...)" | 90: claims |
+  | Why no estimate within a column, a shared cause | "are each linked to something that leads to reworked" | "temperature is linked to "supplier" and the Target to "humidity", and each of these leads to reworked, so looking within reworked ties the two together, temperature and the Target" | 86 |
+  | A Node standing in for one not measured | "the comparison is still fair, only less precise" | "that still closes every other route between temperature and the Target (each way the graph links the two, other than temperature's own effect), and the estimate is only less precise" | 86: claims |
+  | Guide and CHANGES.md: intervals | nothing | a level is higher or lower only where its interval leaves out 0; a category's levels, compared together, have wider intervals (the guide), and no other interval is widened for how many estimates the run makes | 90: claims |
 
 - 2026-12-24, review fixes. `is_searched` (now in `run_plan.py`) and `holds_zero` (now in `effects_models.py`) are
   each one function for effects; a measured column passes None, not `DURATION`; names and the adjustment-sets
@@ -143,3 +149,57 @@ over-claims those four readers list, "what can't be placed in time is left out" 
   - Over-claims: a level compared with the best says "higher" or "lower" only where its interval leaves
     out 0. `CHANGES.md` says that a single estimate's interval isn't widened for how many were made,
     if that is so. "Leaves those Units out" says out of what.
+- 2026-12-24, implement phase, the maintainer's answers. Built: `graph.py`'s two sentences and all the stops listed
+  above; the table has the new words. The two red Segment tests pass. **Why the counts differed** (stop 2): the warning
+  counts every Unit in the run's table, and the sentence after an estimate only those in the parts (and Segment) that
+  estimate reads, so by the code the other 4 of the 35 are in parts it doesn't read. Each now says which. An interval isn't widened for how
+  many estimates are made: only the p-value is adjusted, though a category's levels, compared together, do have wider
+  intervals. Choices: `graph.ruled_out_by` names the rule, which the Run plan and the Report's reason both read; a
+  graph-ruled column that breaks two rules gives the first, as the Report does; the untimed-outcome warning stays in the
+  record's `warnings`, and the Report shows it as the paragraph, not twice. `holds_zero` is in `intervals.py`,
+  `they_are` in `wording.py`, and `_rows_dropped_of` in `report_effects_read.py`, for the size bar. Six tests added for
+  these. `guide.html` rebuilt; `dashboard.html` rebuilt with no change. `segments_best_level.py` still tests for 0
+  inline: it isn't in Files. `test_finding_keys_written_two_ways_scales_with_the_keys` went over its memory bound once
+  more in a parallel run of many files (88 MB for 80), and held in four runs alone (18 MB). Cause still not found.
+- 2026-12-24, review fixes, second round. Standards: `_segment_exposures_of` writes its default as an `if`;
+  `_has_no_value` is `_units_without_value`; `is_searched` and `SEARCHED_GRAPH_NOTES` moved to `graph.py`;
+  `_ruled_out_texts` groups through one helper, `_values_by_key`. The Unit table and the record keep the
+  untimed-outcome warning by name (`untimed_outcomes_warning`), and the Report shows that saved sentence instead of
+  writing it again. "Rows dropped" counts those Units and points to the Units section for the rest, and the
+  late-starter words are one function there and in the Units section. Spec: the guide says that an estimate counts its
+  missing Units only for a count, "happened" or a duration; the duration's Lineage is in the table above.
+  `guide.html` rebuilt. Declined or left:
+  - The re-export in `steps_effects.py` stays: `dashboard.py` reads it there, and the Dashboard is 66's.
+  - The late starters' warning keeps its own words: it says how "too late" is counted, which the Report's two don't.
+  - No sentence after an estimate for a measured or keyless column with missing values: the Units warning counts them,
+    and the estimate leaves such Units out as it does for any missing value.
+  - The byte check compares commits, so it runs once this phase's work is committed, by the finish phase. Expect the
+    new record fields and the Nodes' table's new columns beside the wording.
+- Memory of finding keys written two ways: `_node_spelling_of` no longer copies the keys or looks up a 64-bit count for each.
+  Its own traced peak, on 100,000 and 400,000 keys, went from 14.7 and 14.2 bytes a key to 10.0 and 10.0.
+  `test_units.py::test_finding_keys_written_two_ways_scales_with_the_keys`, run alone (`--full -n 0 -rP`), at 250,000 and
+  500,000 keys: time 2.34 times (bound 2.5), traced peak 72.4 and 90.2 MB, so 17.8 MB more (bound 80). The same test by
+  Nodes, 4 and 8: time 1.08 times, 30.8 and 41.6 MB. The growth alone was 18 MB before too, so the copy isn't shown to
+  be the cause of the two 88 MB readings, which came only in parallel runs. Cause still not found.
+- 2026-12-24, wording phase, second reading. The beginner reader's second report is
+  [reports/90-beginner-reader.md](../reports/90-beginner-reader.md), verbatim. It replaces the first reading at the
+  same path, which commit 11691d82 holds; stop numbers above are the first reading's. Fixed, with the table above
+  updated: 1 (the 14-word opening comes once), 2 ("that"), 4 (the guide says that a category's levels have wider
+  intervals), 5 (a semicolon between the lists), 6 (the sum written out), 8 ("route" explained), 9 ("the two" named),
+  10 and 11. `guide.html` rebuilt. Left for the user, as they change what a sentence claims: a total of the
+  Units left out and that the groups overlap (1), "and none that counts" (2), "for every Unit left" (3), the exception in
+  `CHANGES.md` (4), the names of the Split parts (7), and "claims a change only where one is clear" and "only less
+  precise".
+- 2026-12-24, fix phase. `dashboard.html` rebuilt again, for the wording phase's last words.
+- 2026-12-24, fix phase. `test_interactions.py::test_rulefit_time_and_indicator_memory_when_rules_double` failed once in the
+  workflow's run (3.50 times, bound 2.5). Run alone five times (`--full -n0`) it passed each time: 2.07, 2.01, 2.35, 1.82
+  and 2.04 times. This ticket changes neither `interactions.py`, the test nor `scaling.py`, so nothing was changed for it.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| Whether an interval holds 0 | `intervals.holds_zero` (0.5's 90) |
+| Which rule keeps an exposure from being estimated within a column's Segments | `graph.ruled_out_by` (0.5's 90) |
+| Whether the graph search found a Causal graph | `graph.is_searched` (0.5's 90) |
+| "it is" or "they are" for a count | `wording.they_are` (0.5's 90) |

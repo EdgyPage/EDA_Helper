@@ -20,6 +20,10 @@ from .units import NODES_ARTIFACT_ID, REACHED_THE_END, UNITS_WRITTEN_ANOTHER_WAY
 from .wording import count_of
 
 
+# The Nodes' Artifact's column of the Units each Node had, from units.py.
+UNITS_COUNTED = "Units with an event counted"
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Read:
     """What the Report reads from the steps' results, gathered once.
@@ -108,3 +112,37 @@ def _unmatched_units_seem(read: _Read) -> str:
     seem = "seems" if most == 1 else "seem"
     at_least = "at least " if (counts > 0).sum() > 1 else ""
     return f"{at_least}{count_of(most, 'Unit')} {seem}"
+
+
+def _late_starters_text(count: int) -> str:
+    """That `count` Units started too late to be followed, with no full stop."""
+    return f"{count_of(count, 'Unit')} started too late to be followed for the whole follow-up"
+
+
+def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, int, str]]:
+    """The Units left out of the run, for starting too late to follow or for an outcome with no
+    time, where there are any; then those with no event counted at the last Node, which no
+    estimate on a Target holds: they never reached it or, where keys are written two ways, may
+    not have been matched."""
+    last = read.graphs[0].nodes[-1].name
+    nodes = read.artifacts[NODES_ARTIFACT_ID].data
+    reached = int(nodes.loc[nodes["Node"] == last, UNITS_COUNTED].iloc[0])
+    step = links.step_titles.get("graphs_and_units", "graphs and units")
+    why = f"Units that hadn't reached {last}, the last Node, have no Target value"
+    if _some_units_are_unmatched(read):
+        why = (f"Units that hadn't reached {last}, the last Node, or weren't matched to it "
+               f"because their keys seem to be written another way there, have no Target value")
+    units = int(read.record["units"])
+    too_late = int(read.record["units_left_out"])
+    untimed = int(read.record["units_without_outcome_time"])
+    whys = []
+    if too_late:
+        whys.append(_late_starters_text(too_late))
+    if untimed:
+        whys.append(f"{count_of(untimed, 'Unit')} whose outcome has no time, as the Units "
+                    "section says")
+    drops = [(step, units, reached, f"{why}; {REACHED_THE_END} is estimated for every Unit")]
+    if whys:
+        drops.insert(0, (step, units + too_late + untimed, units,
+                         f"left out of every estimate: {'; '.join(whys)}"))
+    return drops

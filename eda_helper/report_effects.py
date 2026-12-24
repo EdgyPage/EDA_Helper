@@ -15,7 +15,7 @@ from .artifacts import artifact_id_of, packet_path_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart
 from .effects_models import EVERY_UNIT, YES_NO_UNITS
-from .graph import CausalGraph, column_text, columns_of, event_column_named
+from .graph import CausalGraph, column_text, columns_of, event_column_named, is_searched
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, LineageEntry, StepInputs
 from .refusals import refuse
@@ -31,8 +31,9 @@ from .report_effects_checks import (
     GRAPH_CHECK_ENTRY, SEARCH_ENTRY, _check_sentence_html, _checks_html, _search_html,
 )
 from .report_effects_read import (
-    _Read, _event_contrasts_text, _graph_version_id_of, _keys_are_written_two_ways, _read_of,
-    _some_units_are_unmatched, _unmatched_units_seem,
+    _Read, _event_contrasts_text, _graph_version_id_of, _keys_are_written_two_ways,
+    _late_starters_text, _read_of, _rows_dropped_of, _some_units_are_unmatched,
+    _unmatched_units_seem,
 )
 from .report_claims import MOST_FINDINGS, NumberClaim, Pointer
 from .report_effects_targets import (
@@ -45,18 +46,14 @@ from .report_pages import Section, nothing_to_draw_note
 from .report_shared_topics import Part
 from .report_topics import setting_reason
 from .rules import sentence_of
-from .run_plan import is_searched
 from .steps_effects import (
     ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, CONSISTENT, DRAWN_GRAPH_ID,
     GRAPH_CHECK_ID, GRAPHS_READ_ID, ROBUSTNESS_ID, SEARCH_METHOD, WHAT_IF_ID,
 )
 from .suite_models import model_row
 from .text import number_text, percent_text
-from .units import (
-    EDGES_ARTIFACT_ID, MAKE_KEYS_ALIKE, NODES_ARTIFACT_ID, REACHED_THE_END,
-    they_are,
-)
-from .wording import count_of, graph_conditional_sentence, sentence_start
+from .units import EDGES_ARTIFACT_ID, MAKE_KEYS_ALIKE, NODES_ARTIFACT_ID, REACHED_THE_END
+from .wording import count_of, graph_conditional_sentence
 
 
 # The Workflow's own sections, by anchor and heading, in the page's order.
@@ -72,8 +69,6 @@ CONDITIONAL_ENTRY = "if-the-drawn-graph-is-right"
 SENSITIVITY_ENTRIES = ("e-value", "robustness-value")
 # How the effects step's Test ledger methods open ("total-effect model (OLS)" and the rest).
 EFFECT_METHOD = "total-effect model"
-# The column of the Units table counting each Node's Units with an event.
-UNITS_COUNTED = "Units with an event counted"
 # units.py's table of each edge against the times: its columns of the Units first at the
 # edge's second Node, and their share.
 EDGE_AGAINST = "Units at 'to' first, beyond the leeway"
@@ -348,21 +343,6 @@ def _method_entries_of(inputs: StepInputs) -> dict[str, str]:
     return entries
 
 
-def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, int, str]]:
-    """The Units with no event counted at the last Node, which no estimate on a Target holds:
-    they never reached it or, where keys are written two ways, may not have been matched."""
-    last = read.graphs[0].nodes[-1].name
-    nodes = read.artifacts[NODES_ARTIFACT_ID].data
-    reached = int(nodes.loc[nodes["Node"] == last, UNITS_COUNTED].iloc[0])
-    step = links.step_titles.get("graphs_and_units", "graphs and units")
-    why = f"Units that hadn't reached {last}, the last Node, have no Target value"
-    if _some_units_are_unmatched(read):
-        why = (f"Units that hadn't reached {last}, the last Node, or weren't matched to it "
-               f"because their keys seem to be written another way there, have no Target value")
-    return [(step, int(read.record["units"]), reached,
-             f"{why}; {REACHED_THE_END} is estimated for every Unit")]
-
-
 def _data_names_of(read: _Read) -> list[str]:
     """The names from the person's data and graphs the page shows: each graph's version, its
     Nodes and their columns, and each named Segment."""
@@ -475,23 +455,21 @@ def _units_html(read: _Read, links: ReportLinks) -> str:
     shown = [f"<p>The run followed {count_of(units, 'Unit')} across the Nodes. "
              f"{without_target} {citation_chips([GRAPHS_READ_ID], links)}</p>"]
     if record["units_left_out"]:
-        shown.append(f"<p>{count_of(int(record['units_left_out']), 'Unit')} started too late "
-                     "to be followed for the whole follow-up. They are left out, so the count "
-                     "above doesn't include them.</p>")
-    units_without_outcome_time = int(record["units_without_outcome_time"])
-    if units_without_outcome_time:
-        column = page.escaped_text(record["effects"]["outcome_time_column"])
-        shown.append(f"<p>{count_of(units_without_outcome_time, 'Unit')} reached "
-                     f"{last_node}, with no time in {column}, so no event can be shown to "
-                     "come before the outcome. "
-                     f"{sentence_start(they_are(units_without_outcome_time))} left out, so "
-                     "the count above doesn't include them.</p>")
+        shown.append(f"<p>{_late_starters_text(int(record['units_left_out']))}. They are left "
+                     "out, so the count above doesn't include them.</p>")
+    any_other = "No"
+    untimed = record["untimed_outcomes_warning"]
+    if untimed:
+        # Also among the warnings, so left out of their list below.
+        any_other = "No other"
+        shown.append(f"<p>{page.escaped_text(untimed)} The count above doesn't include them."
+                     "</p>")
     warnings = "".join(f"<li>{page.escaped_text(warning)}</li>"
-                       for warning in record["warnings"])
+                       for warning in record["warnings"] if warning != untimed)
     if warnings:
         shown.append(f"<p>Warnings about {warned_of}:</p><ul>{warnings}</ul>")
     else:
-        shown.append("<p>No warning about the data's times.</p>")
+        shown.append(f"<p>{any_other} warning about the data's times.</p>")
     shown.append(_edges_against_html(read.artifacts[EDGES_ARTIFACT_ID].data))
     shown.append(artifact_table_html(read.artifacts[EDGES_ARTIFACT_ID]))
     shown.append(artifact_table_html(read.artifacts[NODES_ARTIFACT_ID]))

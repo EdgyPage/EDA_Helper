@@ -13,6 +13,7 @@ from . import page, report_claims
 from .artifacts import artifact_id_of
 from .charts_findings import effects_chart
 from .effects_models import EVERY_UNIT, effects_table_of, nearly_alike_warning_in
+from .graph import is_searched
 from .intervals import level_text
 from .records import ArtifactData, Claim
 from .report import ReportLinks, citation_chips, guide_link, predictor_link, target_anchor_of
@@ -20,7 +21,6 @@ from .report_figures import add_figure, drawn_from, effect_ledger_id_of
 from .report_statements import claim_html
 from .report_claims import NumberClaim
 from .report_effects_read import _Read, _event_contrasts_text, _graph_version_id_of
-from .run_plan import is_searched
 from .steps_effects import (
     BLANKETS_ID, GRAPH_CHECK_ID, CONSISTENT, NETWORK_CARD_ID, NETWORK_SCORE_ID,
 )

@@ -592,6 +592,21 @@ def test_where_levels_tie_for_best_the_claim_says_tied_for_best(
     assert "the best site" not in text, text
 
 
+def test_a_level_is_higher_or_lower_only_where_its_interval_leaves_out_0(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(SITE_SHIFT, "north", SITE_SHIFT["east"])
+    effect = _site_effect("delivery days", {"delivery days": "lower"})
+    text = " ".join([effect.claim, *effect.sentences])
+    levels = effect.comparison.table.set_index("level")
+    others = [level for level in levels.index if level != effect.comparison.reference]
+    assert {bool(levels.at[level, "low"] <= 0 <= levels.at[level, "high"])
+            for level in others} == {True, False}
+    for level in others:
+        is_unclear = levels.at[level, "low"] <= 0 <= levels.at[level, "high"]
+        assert (f"site {level} isn't clearly higher or lower" in text) == is_unclear
+        assert (f"site {level} would be" in text) != is_unclear
+
+
 def test_with_no_direction_named_the_most_rows_level_is_the_reference_none_the_best() -> None:
     effect = _site_effect("delivery days")
     most_rows = _sites_table()["site"].value_counts().idxmax()

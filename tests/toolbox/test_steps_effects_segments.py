@@ -368,6 +368,18 @@ def test_the_run_plan_says_once_what_two_graphs_both_rule_out(estimated: Estimat
     assert naming([sentence], AFTER, TEMPERATURE_ONLY)
 
 
+def test_the_run_plan_gives_each_refused_column_its_own_reason_once(
+        estimated: Estimated) -> None:
+    said = plan_sentences(estimated.folder, [AFTER, COLLIDER], ["reworked"])
+    [changed] = naming(said, "temperature", "reworked", AFTER)
+    assert "may change" in changed
+    [opened] = naming(said, "temperature", "reworked", COLLIDER)
+    assert "through other Nodes" in opened
+    assert "may change" not in opened
+    for reason in ("may change a column", "through other Nodes"):
+        assert sum(reason in sentence for sentence in said) == 1
+
+
 def test_the_run_plan_promises_no_segment_under_a_graph_the_search_found(
         estimated: Estimated) -> None:
     said = plan_sentences(estimated.folder, [SEARCHED], ["site", "reworked"])

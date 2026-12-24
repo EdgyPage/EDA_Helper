@@ -77,6 +77,8 @@ from .wording import joined_as_list
 # call each part of the file, and the sentences of its check and its file's reader.
 GRAPH_RULES = RULES["graph"]
 GRAPH_VERSION_STEM = "causal-graph"
+# How a Causal graph the search found opens its notes (graph_data's Proposal writes them so).
+SEARCHED_GRAPH_NOTES = "Found by the tiered PC-stable search"
 # A Causal graph's version name, such as "causal-graph-2", whose file is causal-graph-2.json.
 VERSION_PATTERN = re.compile(GRAPH_RULES["version_pattern"])
 # The keys of the graph's file, of each Node, each attached dataset and each edge, in order.
@@ -103,6 +105,12 @@ EVENT_STEPS = {COUNT: "each further visit to {node}", HAPPENED: "having been to 
 EVENT_WORDS = {COUNT: "the number of visits to {node}",
                HAPPENED: "whether the Unit had been to {node}",
                DURATION: "the hours at {node}"}
+
+
+# The rules that keep an exposure from being estimated within a column's levels.
+MAY_BE_CHANGED = "the exposure may change the column"
+AT_THE_TARGET = "the column is at the Target's own Node"
+OPENS_A_ROUTE = "looking within the column opens a route"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -257,6 +265,12 @@ def column_text(graph: CausalGraph, column: str) -> str:
     if event_column is None:
         return column
     return EVENT_WORDS[event_column.holds].format(node=event_column.node)
+
+
+def is_searched(graph: CausalGraph) -> bool:
+    """Whether the graph search found `graph`: its notes open as the search's Proposal writes
+    them."""
+    return graph.notes.startswith(SEARCHED_GRAPH_NOTES)
 
 
 def nodes_matched_by_name(graphs: list[CausalGraph]) -> dict[str, list[str]]:
@@ -806,8 +820,9 @@ def _stand_in_note(graph: CausalGraph, exposure_column: str, unmeasured: set[str
     return (f"Holding {_quoted(names)} fixed (putting {_agreeing_word(names, 'it', 'them')} "
             f"in the effect model beside {exposure_column}) would give the most precise "
             f"estimate, but {_agreeing_word(names, 'it', 'they')} can't be measured, so "
-            f"{instead}. If the graph is right, the comparison is still fair, only less "
-            "precise.")
+            f"{instead}. If the graph is right, that still closes every other route between "
+            f"{exposure_column} and the Target (each way the graph links the two, other than "
+            f"{exposure_column}'s own effect), and the estimate is only less precise.")
 
 
 def _why_not_estimable(graph: CausalGraph, exposure_node: str, exposure_column: str,
@@ -831,41 +846,79 @@ def _why_not_estimable(graph: CausalGraph, exposure_node: str, exposure_column: 
 
 # --- An effect within a Segment ------------------------------------------------------------
 
-def why_no_estimate_within(graph: CausalGraph, adjustment: AdjustmentSet, column: str) -> str:
-    """Why the exposure of `adjustment` can't be estimated within one level of `column`, in
-    plain sentences, or "" where it can. Looking within a level holds the column's Node fixed
-    beside the adjustment set, so it can't where the exposure's Node leads to that Node, where
-    that Node is the Target's, or where the set passes the backdoor check without that Node
-    and no longer does with it.
+def ruled_out_by(graph: CausalGraph, adjustment: AdjustmentSet,
+                 column: str) -> tuple[str, str] | None:
+    """Which rule keeps the exposure of `adjustment` from being estimated within one level of
+    `column`, and the Node of that column it applies to; None where it can be. Looking within
+    a level holds the column's Node fixed beside the adjustment set, so it can't be where the
+    exposure's Node leads to that Node (MAY_BE_CHANGED), where that Node is the Target's
+    (AT_THE_TARGET), or where the set passes the backdoor check without that Node and no
+    longer does with it (OPENS_A_ROUTE).
 
     A column at the exposure's own Node can (`order_not_drawn_note` says what to watch for),
     and so can one no Node of `graph` holds, since the graph says nothing of it."""
     exposure_node = adjustment.exposure_node
     after = _descendants_of(parents_of(graph), {exposure_node})
+    held = adjustment.nodes
+    for name in _nodes_holding(graph, column):
+        if name == exposure_node:
+            continue
+        if name in after:
+            return MAY_BE_CHANGED, name
+        if name == adjustment.target_node:
+            return AT_THE_TARGET, name
+        if (is_valid_adjustment(graph, exposure_node, held)
+                and not is_valid_adjustment(graph, exposure_node, [*held, name])):
+            return OPENS_A_ROUTE, name
+    return None
+
+
+def why_no_estimate_within(graph: CausalGraph, adjustment: AdjustmentSet, column: str) -> str:
+    """Why the exposure of `adjustment` can't be estimated within one level of `column`, in
+    plain sentences, or "" where it can (`ruled_out_by`)."""
+    ruled_out = ruled_out_by(graph, adjustment, column)
+    if ruled_out is None:
+        return ""
+    rule, name = ruled_out
     exposure = column_text(graph, adjustment.exposure_column)
     drawn = f"the drawn graph, {graph.version}"
     could_mislead = (f"Comparing only Units with the same {column} could show a difference "
                      f"that {exposure} doesn't make, or hide one it does.")
-    for name in _nodes_holding(graph, column):
-        if name == exposure_node:
-            continue
-        is_target_node = name == adjustment.target_node
-        if name in after:
-            where = ""
-            if is_target_node:
-                where = f' {column} is at "{name}", the Target\'s own Node.'
-            return (f"{exposure} comes before {column} in {drawn}, and may change it."
-                    f"{where} {could_mislead}")
-        if is_target_node:
-            return (f'{column} is at "{name}", the Target\'s own Node in {drawn}, so it may '
-                    f"move with the Target. {could_mislead}")
-        held = adjustment.nodes
-        if (is_valid_adjustment(graph, exposure_node, held)
-                and not is_valid_adjustment(graph, exposure_node, [*held, name])):
-            return (f"In {drawn}, {exposure} and the Target are each linked to something "
-                    f"that leads to {column}, so looking within {column} ties the two "
-                    f"together. {could_mislead}")
-    return ""
+    if rule == MAY_BE_CHANGED:
+        where = ""
+        if name == adjustment.target_node:
+            where = f' {column} is at "{name}", the Target\'s own Node.'
+        return (f"{exposure} comes before {column} in {drawn}, and may change it."
+                f"{where} {could_mislead}")
+    if rule == AT_THE_TARGET:
+        return (f'{column} is at "{name}", the Target\'s own Node in {drawn}, so it may '
+                f"move with the Target. {could_mislead}")
+    behind_exposure, behind_target = _nodes_behind(graph, adjustment, name)
+    return (f"In {drawn}, {exposure} is linked to {_quoted(behind_exposure)} and the Target "
+            f"to {_quoted(behind_target)}, and each of these leads to {column}, so looking "
+            f"within {column} ties the two together, {exposure} and the Target. "
+            f"{could_mislead}")
+
+
+def _nodes_behind(graph: CausalGraph, adjustment: AdjustmentSet,
+                  name: str) -> tuple[list[str], list[str]]:
+    """The Nodes leading to the Node `name` that are linked to the exposure alone, and those
+    linked to the Target alone, whose routes holding `name` fixed joins: of each, the last
+    before the two meet, in the graph's order."""
+    exposure_node, target = adjustment.exposure_node, adjustment.target_node
+    held = set(adjustment.nodes)
+    cut = _without_edges_out_of(parents_of(graph), exposure_node)
+    leading = _ancestors_of(cut, {name}) - held
+    by_exposure = {each for each in leading
+                   if not _is_separated(cut, {each}, {exposure_node}, held)}
+    by_target = {each for each in leading if not _is_separated(cut, {each}, {target}, held)}
+    meeting = (by_exposure & by_target) | {name}
+    before_meeting: set[str] = set()
+    for each in meeting:
+        before_meeting |= cut[each]
+    order = node_names_of(graph)
+    return (_in_order(order, (by_exposure - meeting) & before_meeting),
+            _in_order(order, (by_target - meeting) & before_meeting))
 
 
 def columns_ruled_out(graph: CausalGraph, adjustment: AdjustmentSet,
