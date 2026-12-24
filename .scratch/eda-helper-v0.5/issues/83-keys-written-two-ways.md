@@ -49,3 +49,9 @@ with no warning. The edge table notes that no Unit has a time at both Nodes only
 
 - **Effects warns when ids don't match between datasets.** If the same Unit seems to be written two ways,
   such as A-01 and a-1, the Report says so. Before, it said that the Unit never reached the Node.
+
+## Comments
+
+- 2026-12-23, maintainer. The user said to build 82 to 86 in 0.5. Built beside 86: this ticket owns
+  `units.py` and, in `report_effects.py`, the Nodes' table and the sentence on Units that hadn't
+  reached the last Node. 86 owns the Segments' part of that file.

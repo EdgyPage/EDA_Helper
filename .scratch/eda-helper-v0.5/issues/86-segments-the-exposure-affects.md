@@ -60,3 +60,12 @@ and only tests call it today. It is in `04-effects-that-depend-on-another-node.m
 - **Effects no longer splits an effect by something the cause changes.** Doing so can show an effect that
   isn't there. The Report now says why there is no estimate, such as for temperature within reworked orders
   when temperature can lead to rework.
+
+## Comments
+
+- 2026-12-23, maintainer. The user said to build 82 to 86 in 0.5. Built beside 83: leave `units.py`, the
+  Nodes' table and the sentence on Units that hadn't reached the last Node alone.
+- A graph the search found gives its effects on Confirmation only: the rule applies there too. Where a
+  refused Segment leaves none, the Report says so once and shows no empty table.
+- 74's made columns (count, happened, duration) can't be Segments' columns unless a Node names them as
+  one: hold that with a test.

@@ -63,3 +63,9 @@ is another chance to pass on noise.
 
 - **A model that already predicts keeps the search going.** Explore no longer skips the search for a Target
   when one of its plain models is shown to beat the baseline, even if the first check finds no signal.
+
+## Comments
+
+- 2026-12-23, maintainer. The user said to build 82 to 86 in 0.5. 72 made the gate test twice with a Unit
+  key, on a bounded sample: this rule comes after both tests fail. The plain fits it compares read
+  every Training row their own caps allow, not the gate's sample; say so in the evidence.
