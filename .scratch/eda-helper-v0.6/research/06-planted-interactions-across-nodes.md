@@ -347,3 +347,34 @@ Run 2026-12-24, after the report, so exploratory.
 - **01's overrule by a plain fit isn't enough.** It fired in 12 of those 32, and in 0 of the 184 judged Studies. In
   the other 20 no plain fit is shown to beat the baseline, but the search finds a model that is. 0.5's ticket 82
   builds this rule.
+
+## The user's relay: a Node's prediction as the next Node's Predictor
+
+Asked by the user on 2026-12-24. The plan is in `06/chain.py`, committed at `3e6ccf50` before the run; the records are
+in `06/out_chain.jsonl`. 56 Studies on new seeds, 8 of each kind, one event a Unit, the pair between Receiving and
+Baking. Every score is made on folds that left the row out. Mean excess loss, percent, and the share of the planted
+pair that the pick's predictions carry:
+
+| Kind | Own dataset | Relay | Raw columns | Raw and scores | Pair carried: relay | raw | both |
+|---|---|---|---|---|---|---|---|
+| nn0 | 10.55 | 7.27 | 4.71 | 5.04 | 0.00 | 0.39 | 0.32 |
+| nn0 strong | 16.82 | 12.09 | 3.21 | 3.27 | 0.00 | 0.95 | 0.92 |
+| nn1 | 15.21 | 6.76 | 4.82 | 4.66 | 0.19 | 0.44 | 0.37 |
+| nn2 | 14.41 | 6.59 | 3.53 | 3.55 | 0.08 | 0.68 | 0.58 |
+| ny0 | 11.42 | 6.64 | 2.93 | 3.21 | 0.00 | 0.84 | 0.73 |
+| nn0 yes/no | 46.91 | 29.58 | 7.36 | 8.49 | 0.00 | 0.99 | 0.96 |
+| none, strong mains | 26.31 | 8.82 | 7.99 | 7.61 | | | |
+
+| Change | Number Target, planted (40) | Yes/no Target (8) | No interaction (8) |
+|---|---|---|---|
+| Relay over own dataset | -5.81 (-6.39 to -5.22) | -17.33 (-18.23 to -16.40) | -17.49 (-18.19 to -16.56) |
+| Raw columns over relay | -4.03 (-4.61 to -3.45) | -22.21 (-23.45 to -21.17) | -0.82 (-2.58 to +1.34) |
+| Scores added to raw columns | +0.11 (-0.29 to +0.51) | +1.12 (+0.42 to +2.13) | -0.38 (-1.63 to +0.77) |
+
+- The relay carries main effects well, and nothing of a pair whose Predictors don't matter by themselves: the first
+  Node's score can't hold what only a later Node gives meaning to.
+- Raw columns beat it in 46 of 48 planted Studies and lost in none. The scores beside them add nothing shown, and
+  cost a yes/no Target a little.
+- Time: 40 seconds a table for raw columns against 23 for the relay, on a busy machine and without the relay's scores.
+- Not tested: many more columns than 24, or datasets with different rows for one Unit, where a score's
+  smallness could be worth more.
