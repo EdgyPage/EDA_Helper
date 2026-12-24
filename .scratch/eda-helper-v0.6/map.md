@@ -55,15 +55,33 @@ built from this map.
   rule but keep the proof on Validation; the Target gate and the median miss throw out real models.
 - [How much proof an option needs](issues/10-how-much-proof.md): lists as today, pairs proven on Validation, models
   against the Target's own shares by the average miss, and the Target gate only warns.
+- [How explore reads several Nodes](issues/08-how-nodes-are-joined.md): raw columns joined onto the Target's rows, as known before the outcome;
+  suspicious data is marked, never repaired.
+- [How interactions enter the search](issues/09-how-interactions-enter-the-search.md): no main effect asked, proof on Validation, 10 places, no scan.
+- [What effects says when Nodes interact or the graph is wrong](issues/11-effects-and-the-graph-s-questions.md): every pair the timing allows, counted; the
+  graph's estimate first.
+- [What a Replay script looks like](issues/12-the-replay-script-s-shape.md): the user's draft, one file a model, and one that predicts.
+- [How a published number is traced](issues/13-tracing-every-number.md): one trace a run, and a run proves its scripts before it publishes;
+  in another environment a script warns and carries on.
+
+## The build
+
+Written 2026-12-24, tickets 14 to 30. None starts before 0.5's tickets are closed, and each checks its Files against
+`dev` first, since 0.5 still moves them.
+
+| Line | Tickets, in order |
+|---|---|
+| The search | [14](issues/14-pairs-need-no-main-effect.md), [15](issues/15-a-model-beats-the-baseline-by-its-average-miss.md) |
+| Nodes in explore | [16](issues/16-links-between-datasets-and-their-evidence.md), [17](issues/17-explore-reads-every-nodes-columns.md), then [18](issues/18-summaries-compete-with-the-last-value.md) and [19](issues/19-what-each-node-adds.md) |
+| Replay | [20](issues/20-a-run-saves-its-versions.md), [21](issues/21-raw-data-is-hashed-and-every-file-traced.md), [22](issues/22-two-fits-that-stop-short.md), [23](issues/23-weights-anyone-can-open.md), [24](issues/24-the-first-replay-script.md), [25](issues/25-every-model-and-feature-replays.md), [26](issues/26-a-script-that-predicts-new-rows.md), [27](issues/27-a-run-proves-its-scripts.md) |
+| Effects | [28](issues/28-effects-that-depend-on-another-node.md), [29](issues/29-when-data-and-graph-disagree.md) |
+| Close | [30](issues/30-the-guides-and-copilot-files-for-0.6.md) |
 
 ## Not yet specified
 
-- **The build tickets**, and which go first. They wait on every design ticket below.
-- **More than one row per Unit.** Whether explore should also read events, or sequences of them,
-  rather than one row per Unit. It hangs on how Nodes are joined.
+- **More than one row per Unit.** Whether explore should also read events, or sequences of them.
 - **Replay beyond explore.** Whether effects, forecast and the other Workflows get Replay scripts.
-- **What the Report shows** for a finding that crosses Nodes, and where it links a Replay script.
-- **Run cost.** What the wider search costs, and what 0.5's Runtime profile says it may spend.
+- **Effects on 16's reader**, in place of its own Unit table.
 - **Studies made before 0.6**, whose runs hold no Raw data hash.
 
 ## Out of scope

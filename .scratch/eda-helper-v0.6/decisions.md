@@ -130,3 +130,43 @@ The user, 2026-12-24: "All else as you said", to these three.
   always reaches the models.
 - **The Target gate** is a warning, and the search runs anyway.
 - **Predictor lists** keep today's rule: a switch only where the new list is shown to be better.
+
+## D16 - Models read every Node's raw columns
+
+The user, 2026-12-24, "all else as you said" to: join each Node's raw columns onto the Target's rows, and show in the
+Report how much each Node adds in turn. The relay the user pictured, a Node's prediction as the next Node's
+Predictor, is what the Report's view keeps; as a model input it lost the pairs raw columns kept (06).
+
+## D17 - A table with no dates stays out until its values are said to be fixed
+
+As recommended, 2026-12-24. Its values could have changed after the outcome.
+
+## D18 - Effects tests every pair the timing allows, and leads with the user's graph
+
+As recommended, 2026-12-24. Every pair tried is counted in the correction. Where data and graph disagree, the graph's
+estimate comes first, the data's beside it, with a question. The Toolbox never edits the graph.
+
+## D19 - Another environment is a warning, and close enough is good enough there
+
+The user, 2026-12-24: "provide a warning and move on. I don't want to break a verification script because a version is
+inaccessibe because of safety issues. If the code is correct, it should be close enough. don't plan for everything, the
+code is to et an anayst verify and communicate findings in a confirmed environment without reading the entire toolbox
+code. Close enough in that case is good enough."
+
+This supersedes parts of D08, D09 and D10:
+
+- **In the run's own environment** a Replay script must match within the tolerance, and a mismatch stops it (D08).
+- **In any other**, it names the versions that differ, carries on to the end, and prints published and reproduced
+  numbers side by side with the largest difference. A difference is a warning, never an error. The same goes for the
+  script that predicts from saved weights.
+- A changed Raw data file isn't a version difference: the script still stops on its hash.
+- D09's "any computer" is met by close enough. A run records seeds and versions, not what a library chose inside
+  itself: no bin numbers, no SMOTE draws. No tests on other processors.
+- D10 shrinks to the two that are faults on any computer: quantile fits that stop short of the answer, and a
+  TF-IDF component that is only rounding noise. The solver's tighter stop, rounding of made features and new
+  interval draws are dropped, so intervals keep their published numbers.
+
+## D20 - Every run proves its scripts before it publishes
+
+As recommended, 2026-12-24. The run executes each Replay script in its own environment. Where one doesn't match,
+that model's numbers aren't published. The cost is measured by its build ticket.

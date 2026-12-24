@@ -2,7 +2,7 @@
 
 Type: grilling
 Label: wayfinder:grilling
-Status: open
+Status: resolved
 Blocked by: 03, 06
 
 ## Question
@@ -25,3 +25,17 @@ and to a dataset that doesn't fit its Node.
   [06's findings](../research/06-planted-interactions-across-nodes.md)). It beats the Target's own dataset by 5.8 points
   but carries none of a pair with no main effect; raw columns beat it by 4.0 more, and in 46 of 48 planted Studies.
   Leaning: join the raw columns, and use the user's order only to show, Node by Node, how much each one adds.
+
+## Answer
+
+Resolved with the user, 2026-12-24 (D13, D16, D17 in [the decision log](../decisions.md)).
+
+- **The join:** the Target's own rows, plus each other dataset's columns, read from rows with the same key as
+  written and known before the row's cutoff, its outcome time by default. The last value first; summaries later, as a
+  competing list.
+- **Time:** a tie doesn't count. A date with no hour is known at the end of its day. A table with no dates stays out
+  until its values are said to be fixed.
+- **No match:** the row stays, with a missing value, and the Report says why.
+- **Tracing:** the Report shows each link's evidence and marks what looks wrong. Nothing is repaired, split or asked for
+  as a Proposal.
+- Built in 16 to 19.
