@@ -271,3 +271,8 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
 - Fix phase, scaling tests, two older fixtures brought up to the ticket's new signature and field, no assertion changed: `test_steps_explore_features.py` passes `_measure_model_evidence` its `measured_then_dropped`, and `test_steps_explore_search.py`'s `knn_check_job` gives its stand-in search rows `plain`. The evidence test then grows 2.01x and kNN's check 1.40x and 1.44x (bound 2.5x).
 - Fix phase, three timing failures, no code or test changed: the PCA fit, winner checks and threshold tests. Each was called alone, serially, outside pytest. PCA grew 1.65x to 2.06x and threshold 2.23x to 2.29x, three times each. Winner checks passed 24 of 25 with its fixture's 20 resamples: one early run gave 2.68x, then 20 in a row 1.91x to 2.02x. The base commit gives 1.66x to 2.27x over 20, so the failure is timing noise, and the test can still fail now and then on a busy machine.
 - Finish phase: resolved as the workflow's last step, for the built work. The user has not yet reviewed [changed-sentences.md](../reports/changed-sentences.md), so that part of "Done when" is still owed, with the stops the wording phase left for them (1's repeats, 2, 6, 9, 11, 15's second half and the seven over-claims).
+
+- 2026-12-24, maintainer, the byte check, `689c9e47` against `dc898e0d`
+  ([result](../../byte-check/689c9e47-dc898e0d.md)): 114 of 2,962 files differ, each one's first
+  difference in wording, a column heading, or a new field (the Target's Training rows, the gate's column
+  count, the smallest lists' cutoff and pin). No leaderboard, Confirmation, Segment or Lead file differs.
