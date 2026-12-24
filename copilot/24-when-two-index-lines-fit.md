@@ -17,9 +17,10 @@ choose the file to load.
 
 - **R1** A refusal or a Python error pasted from a cell: 07 alone, even one naming a run or
   `open_run`, and every "`run.json` isn't a valid Run file" refusal, whatever key it lists;
-  except one about a graph the person asked for, even one naming only a column (09); one naming a
-  describe run or `compare_with` (11); any other refusal or warning about `suite` or
-  `columns.fills` (16); or one of an experiment or forecast run (R17).
+  except one about a graph the person asked for, such as a scatter, even one naming only a column
+  (09 alone); a warning in an effects run's Report (R25); one naming a describe run or
+  `compare_with` (11); any other refusal or warning about `suite` or `columns.fills` (16); or one
+  of an experiment or forecast run (R17).
 - **R2** A change to Raw data before its types are read, or one no Proposal offers (rows to leave
   out): 03. Answering a Proposal the run printed: 04. Setting a column's kind in the Run file,
   such as "tag X as a category" (`columns.kinds`): 02, not 04.
@@ -38,8 +39,8 @@ choose the file to load.
     crew member: 06, never 05, even to summarise that Report (its events: R25);
   - a treatment given to some units, such as a coupon, a layout or an oven, which an experiment
     sets at random: 12 alone (R17);
-  - a Report's Lead for qualitative research: 15 alone for possible explanations or blame. Add 05
-    when the person also asks what the Report says;
+  - a Report's Lead: 15 alone for "why is X worse", possible explanations or blame. 05 with 15
+    only when the person also asks what the Report says, such as "does X make it happen?";
   - the Predictor a model relies on most ("is it why"): 05 with 18 (R18).
   Use 05 alone for the strength of a reported difference, a detectable change, an unusual week,
   however sure the person wants to be of it, or a summary of supplied numbers. A group name alone
@@ -52,16 +53,18 @@ choose the file to load.
   an experiment or forecast run: R17 alone. Answering what `run.go()` stopped to ask, and
   carrying on with `run.go()` after it: 04 alone. Reopening a run only to use its model or show
   its Model card: 10 alone (R12), not 01.
-- **R10** Choosing or narrowing models, or a model's settings: 08 alone, even when the request
-  says what the Target is or asks what runs again after the change; a warning on them: 16 alone,
-  even when the request also names the models to fit; a warning on a Model card: 19 (R12).
-  Writing any other Run file section: 02.
-- **R11** Asking for a graph, or writing an Analyst note: 09. Explaining a Report's graph: 05.
+- **R10** Choosing or narrowing models, or a model's settings: 08 alone, never with 01 or 02,
+  even when the request says what the Target is, that the run finished, or asks what runs again
+  after the change; a warning on them: 16 alone, even when the request also names the models to
+  fit; a warning on a Model card: 19 (R12). Writing any other Run file section: 02.
+- **R11** Asking for a graph, or writing an Analyst note: 09 alone, even a note that cites a
+  Report's table. Explaining a Report's graph: 05.
 - **R12** Using a model after the run, a prediction file's columns, or a cell showing a Model
   card or any of its fields: 10 alone, even when the cell reopens the run first or the request
   sets a prediction's interval beside a card's. Explaining a pasted Model card's values: 19
   alone, such as its `chosen_by_only`, what a blank gets, a comparison level, an importance "not
-  measured", its warning that a fit didn't converge, or where to see how the fit ranked.
+  measured", its warning that a fit didn't converge, where to see how the fit ranked, or whether
+  its numbers are a reason to drop the model.
 - **R13** A run with no Target, or comparing two runs: 11.
 - **R14** Writing `effects.what_if`: 02. Reading a what if in an effects run's Report: 06.
 - **R15** A Report's interval coverage: 05. A prediction file's interval or set: 10 alone.
@@ -72,16 +75,17 @@ choose the file to load.
   leaderboard's ranking, the search's path, whether the search paid off (even when the request
   also asks which model's score to report), or a time-to-event (Cox) model's score, Harrell's C:
   08 alone.
-- **R19** What a word means: 17. What a label or note in a Report or on a Model card means: the
-  file that reads that part, never 17, such as 05 with 18 for the labels beside each level. Doing
-  the task the word belongs to: that task's file.
-- **R20** Choosing models: 08. The search, its budget, its rounds (`suite.rounds`, such as
-  searching a Target its first check would stop), no search (each model's plain fit) or a pin
-  keeping one model's fill or Predictors (`suite.pin`): 20 alone, even when the request names
-  models or fills, or says to rank every model or to end with fewer Predictors. Which list a
-  model took and why, such as `"reduced"` for kNN: 20 alone. Which cell carries on a finished run
-  after its edit: 01 alone. 08 beside it only when the list of models fitted (`suite.only` or
-  `suite.add`) changes too.
+- **R19** What a word means ("what is a Stand-in model?"): 17 alone, even a word a Report
+  mentions. What the labels beside a Report's results tell the person: the file that reads that
+  part, such as 05 with 18 for the labels beside each level. Doing the task the word belongs to:
+  that task's file.
+- **R20** Choosing models: 08. The search, its budget (minutes, or more versions of each model),
+  its rounds (`suite.rounds`, such as searching a Target its first check would stop), no search
+  (each model's plain fit) or a pin keeping one model's fill or Predictors (`suite.pin`): 20
+  alone, even when the request names models or fills, or says to rank every model or to end with
+  fewer Predictors. Which list a model took and why, such as `"reduced"` for kNN: 20 alone. Only
+  asking which cell carries on a finished run after its edit: 01 alone. 08 beside it only when
+  the list of models fitted (`suite.only` or `suite.add`) changes too.
 - **R21** A Clean dataset as a CSV file: 21. A periods run's Run file: 22 alone, its `objective`
   (question, Target and Predictors), `inputs`, `columns` and `periods`, its search by group too;
   02 beside it only for a section 22 doesn't write.
@@ -95,8 +99,8 @@ choose the file to load.
   interaction-only or uncertain; also whether fewer Predictors do about as well, a size group or
   a smallest list. Changing the Run file so that it searches anyway: 20 (R20).
 - **R25** An effects run's Report on a Node's events ("each further visit", "having been to",
-  hours), keys written two ways, events or Units with no time, or "No estimate" within a Segment:
-  06 with 27. Its other claims, and drawing the graph: 06 alone.
+  hours), keys written two ways, events or Units with no time, "No estimate" within a Segment, or
+  a warning in it: 06 with 27. Its other claims, and drawing the graph: 06 alone.
 
 ## Steps
 

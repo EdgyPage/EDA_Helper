@@ -93,7 +93,8 @@ the same as another.
   the rest nothing to add. The run finds it for the Report; no model reads it unless a pin
   names it.
 - `"reduced"`: kNN's alone: every Predictor, read through a few principal components (combined
-  scores worked out from the columns), tried where kNN would read over 15 columns.
+  scores worked out from the columns), tried where kNN would read over 15 columns
+  (a limit of the search, not a number of the Report: leave it out of an explanation).
 
 ## Worked patterns
 
@@ -145,7 +146,7 @@ Person: "the search stopped for returned; search it anyway."
 
 For P3 or P5 alone, reply in plain sentences, with no block. Put the Artifact id the Report
 gives, such as `table:search-stages-late`, in brackets after each number, and give no number
-from this file, such as its 15 columns.
+from this file.
 
 ## Self-check
 
