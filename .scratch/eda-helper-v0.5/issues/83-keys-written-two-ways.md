@@ -1,7 +1,7 @@
 # 83: Effects says where a Unit key is written two ways
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -55,3 +55,51 @@ with no warning. The edge table notes that no Unit has a time at both Nodes only
 - 2026-12-23, maintainer. The user said to build 82 to 86 in 0.5. Built beside 86: this ticket owns
   `units.py` and, in `report_effects.py`, the Nodes' table and the sentence on Units that hadn't
   reached the last Node. 86 owns the Segments' part of that file.
+- 2026-12-23, tests phase. `test_units.py` pins, through `units.unit_table_of`, the warning (each way of
+  spelling, number against text, keys that differ or match, the keys in one dataset that would become one,
+  each pair of Nodes) and the Nodes' table's column "Units shared with the Target's Node";
+  `test_report_effects.py::test_units_whose_keys_are_written_two_ways_are_said_to_be_unmatched` pins the Units
+  section and the table of rows dropped, through `graphs_and_units` and `publish`. The keys that would become
+  one are counted as every key that shares its loose spelling with another (A-01, A01 and A_1 are 3). Scaling:
+  `test_finding_keys_written_two_ways_scales_with_the_keys`, at 20,000 and 40,000 keys a Node, beside the
+  file's two others.
+- 2026-12-23, implement phase. `units.py` compares spellings on the distinct keys, only for two Nodes that
+  each have a key the other lacks, so runs whose keys match read no key text. Choices: separators go before
+  leading zeros, so `2024-001` matches `2024001` but not `2024-1`; the count is of Units matched, not of
+  spellings; the Target's Node's own row counts all its Units as shared. The Nodes' table gets a second
+  column, "Units written another way at the Target's Node", only where there are some: the Report's sentence
+  reads it, since the step's record is made in `steps_effects.py`, outside Files. The guide doesn't say how
+  Units match, so it is unchanged.
+- 2026-12-23, review fixes. This replaces the implement note on separators and zeros: keys are read both
+  ways, so `2024-001` matches `2024-1` and `2024001`, and each pair of Nodes takes the way that matches
+  more. The text `"71.0"` now reads as 71, never 710. Keys are respelled in blocks and kept as hashes, and
+  the Nodes' second column is there wherever any two Nodes' keys are written two ways (0 where the Target's
+  Node isn't one of them), so the Report's heading names Unit keys then. `CHANGES.md` says "Unit keys", not
+  the ticket's "ids" (`CONTEXT.md` avoids ID). Scaling, run by hand: 250,000 to 500,000 keys, 2.26 times as
+  long, 287 bytes more a key at peak; 4 to 8 Nodes, 1.06 times as long.
+  Declined, each with why:
+  - `.str` on distinct keys: spelling can only be read from text, it is already on the distinct keys, and it
+    runs only where two Nodes each lack a key the other has (about 5.5 s for 500,000 different keys).
+  - `present` held for every Node: a byte a Unit, beside each Node's event codes already held; the test over
+    Nodes bounds it.
+  - `1.5` matching `15`: a point is a separator too (`2024.001` and `2024-001`), and this only warns.
+  - Reusing `split._value_text`: it is private and takes one value at a time.
+  - The column as the Report's flag, and as a second column: the step's record is made in
+    `steps_effects.py`, outside Files. It appears only where keys are written two ways.
+  - `steps_effects._with_reached_note` can still say "only for Units that reached the end" of Units that
+    were unmatched: outside Files, left for the maintainer.
+  - The byte check and the beginner reader are a later phase's.
+- 2026-12-23, wording phase. The beginner reader's report is
+  [reports/83-beginner-reader.md](../reports/83-beginner-reader.md). Fixed: the warning and the Units section
+  say to prepare the changed dataset again and run effects on its new version, from one constant,
+  `units.MAKE_KEYS_ALIKE` (stop 2); the warning's two sentences on keys within one dataset (4, and 5's
+  wording); the Nodes' caption is split and explains the Target's Node's own row (6, 7); "more Units in
+  common than as written" (8); "reached the end" in quotes in the new sentence (9); `CHANGES.md` says "the
+  last Node" (10). Left for the user, as they change what a sentence claims or are outside Files: the
+  estimate's own sentence in `effects_models.py` (3), the count in place of "some" and the doubled total
+  (1), an example of keys that would become one (5), "counts as two" without an "if", the guide's "share
+  that didn't", and the caption in `steps_effects.py`.
+- 2026-12-24, finish phase. The [byte check](../../byte-check/d81eb66-77bdc78.md) finds 4 of 2,962 files
+  that differ, all in effects: the Nodes' table's new column, "Units shared with the Target's Node", in its
+  two CSV copies, and that table's caption in the Report and its library. No estimate moved. Under the map's
+  gate this is a result change, so whether it changes the version is the user's.

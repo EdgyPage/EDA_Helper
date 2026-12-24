@@ -11,6 +11,7 @@ staffing Node has no Unit key: one row per day.
 from __future__ import annotations
 
 import dataclasses
+import re
 import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
@@ -461,6 +462,140 @@ def test_reached_the_end_is_a_second_target_with_the_share_that_dropped_out() ->
     assert result.dropped_out_share == pytest.approx(0.25)
 
 
+# --- Unit keys written two ways ---------------------------------------------------------------
+
+
+def _order_and_ship(order_keys: pd.Series, ship_keys: pd.Series) -> units.UnitTable:
+    """The Unit table of an order Node and a ship Node with these Unit keys and no times. Each
+    order key has three events, so its keys and its events differ in number."""
+    order = pd.DataFrame({"id": pd.concat([order_keys] * 3, ignore_index=True)})
+    ship = pd.DataFrame({"id": ship_keys, "days": np.arange(len(ship_keys), dtype=float)})
+    nodes = [
+        units.NodeEvents(node="order", events=order, unit_key="id", time_column=None),
+        units.NodeEvents(node="ship", events=ship, unit_key="id", time_column=None,
+                         columns=["days"]),
+    ]
+    return units.unit_table_of(nodes, [("order", "ship")], target_node="ship",
+                               targets=["days"], outcome_time_column=None)
+
+
+def _says(text: str, value: object) -> bool:
+    """Whether `text` holds `value` standing alone, not as part of a longer number or key."""
+    return re.search(rf"(?<![\w-]){re.escape(str(value))}(?![\w-])", text) is not None
+
+
+def _warnings_naming(result: units.UnitTable, first: str, second: str) -> list[str]:
+    """The warnings that name both Nodes. In data with no time at both, only one on their keys
+    does."""
+    return [warning for warning in result.warnings
+            if _says(warning, first) and _says(warning, second)]
+
+
+@pytest.mark.parametrize(("order_keys", "ship_keys"), [
+    pytest.param(["AB71", "CD85", "same"], ["ab71", "cd85", "same"], id="case"),
+    pytest.param(["AB 71", "CD 85", "same"], ["AB71", "CD85", "same"], id="space"),
+    pytest.param(["AB-71", "CD-85", "same"], ["AB_71", "CD/85", "same"], id="separator"),
+    pytest.param(["0071", "0085", "same"], ["71", "85", "same"], id="leading zero"),
+    pytest.param(["A-01", "B-05", "same"], ["a-1", "b-5", "same"], id="case and zero"),
+    pytest.param(["2024-001", "2024-002", "same"], ["2024-1", "2024-2", "same"],
+                 id="zero after a separator"),
+    pytest.param(["2024-001", "2024-002", "same"], ["2024001", "2024002", "same"],
+                 id="separator before a zero"),
+])
+def test_keys_written_two_ways_are_warned_of_and_never_joined(order_keys: list[str],
+                                                              ship_keys: list[str]) -> None:
+    result = _order_and_ship(pd.Series(order_keys), pd.Series(ship_keys))
+    [warning] = _warnings_naming(result, "order", "ship")
+    # Two keys match only once their spelling is set aside; "same" matches as written.
+    assert _says(warning, 2)
+    assert any(_says(warning, first) and _says(warning, second)
+               for first, second in zip(order_keys[:2], ship_keys[:2], strict=True))
+    # The two spellings stay two Units.
+    assert len(result.table) == 5
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("numbers", [
+    pytest.param(pd.Series([71, 85]), id="whole numbers"),
+    # A missing key turns a column of whole numbers into decimals: 71.0 is still 71.
+    pytest.param(pd.Series([71.0, 85.0, np.nan]), id="with a missing key"),
+])
+def test_a_number_against_the_same_text_is_warned_of_as_number_and_text(
+        numbers: pd.Series, reverse: bool) -> None:
+    keys = [numbers, pd.Series(pd.Categorical(["71", "85"]))]
+    if reverse:
+        keys.reverse()
+    result = _order_and_ship(*keys)
+    [warning] = _warnings_naming(result, "order", "ship")
+    assert _says(warning, 2)
+    assert _says(warning, 71) or _says(warning, 85)
+    # The two spellings look alike on the page, so the warning says how they differ.
+    assert "number" in warning
+    assert "text" in warning
+    assert len(result.table) == 4
+
+
+def test_a_number_is_matched_with_its_text_with_decimals_and_not_with_ten_times_it() -> None:
+    numbers = pd.Series([71, 85])
+    [warning] = _warnings_naming(_order_and_ship(numbers, pd.Series(["71.0", "85.0"])),
+                                 "order", "ship")
+    assert _says(warning, 2)
+    assert _warnings_naming(_order_and_ship(numbers * 10, pd.Series(["71.0", "85.0"])),
+                            "order", "ship") == []
+
+
+@pytest.mark.parametrize(("order_keys", "ship_keys"), [
+    pytest.param(["A-1", "B-7"], ["A-11", "B-70"], id="keys that differ"),
+    pytest.param(["A-01", "B-07"], ["A-01", "B-07"], id="keys that match"),
+    pytest.param(["A-01", "B-07", "C-09"], ["A-01"], id="Units that never shipped"),
+    # Both datasets hold both spellings, so each key is matched as it is written.
+    pytest.param(["A-01", "a-1"], ["A-01", "a-1"], id="two spellings, each matched"),
+])
+def test_keys_that_differ_or_match_as_written_give_no_warning(order_keys: list[str],
+                                                              ship_keys: list[str]) -> None:
+    result = _order_and_ship(pd.Series(order_keys), pd.Series(ship_keys))
+    assert _warnings_naming(result, "order", "ship") == []
+
+
+def test_the_warning_counts_the_different_keys_in_one_dataset_that_would_become_one() -> None:
+    ship = pd.Series(["a-1", "b7"])
+    [apart] = _warnings_naming(_order_and_ship(pd.Series(["A-01", "B-7"]), ship),
+                               "order", "ship")
+    # The order Node's own A-01, A01 and A_1 would become one: they may be different Units.
+    [together] = _warnings_naming(
+        _order_and_ship(pd.Series(["A-01", "A01", "A_1", "B-7"]), ship), "order", "ship")
+    assert not _says(apart, 3)
+    assert _says(together, 3)
+
+
+def test_each_pair_of_nodes_whose_keys_are_written_two_ways_is_named() -> None:
+    nodes = _nodes()
+    nodes[1].events["order_id"] = ["U-1", "U-2", "U-1", "U-3", "U-2"]
+    result = _unit_table(nodes)
+    [order_and_pick] = _warnings_naming(result, "order", "pick")
+    [pick_and_ship] = _warnings_naming(result, "pick", "ship")
+    assert _says(order_and_pick, 3)
+    assert _says(pick_and_ship, 3)
+    # order and ship write their keys alike.
+    assert _warnings_naming(result, "order", "ship") == []
+
+
+@pytest.mark.parametrize(("pick_keys", "pick_shares"), [
+    (["u1", "u2", "u1", "u3", "u2"], 3),
+    (["u1", "u4", "u1", "u4", "u4"], 1),
+    (["x1", "x2", "x1", "x3", "x2"], 0),
+])
+def test_the_nodes_table_says_how_many_units_each_shares_with_the_target_s_node(
+        pick_keys: list[str], pick_shares: int) -> None:
+    nodes = _nodes()
+    nodes[1].events["order_id"] = pick_keys
+    table = _artifact_table(_unit_table(nodes), units.NODES_ARTIFACT_ID).set_index("Node")
+    shared = table["Units shared with the Target's Node"]
+    # Four orders were placed, and three of them shipped.
+    assert shared["order"] == 3
+    assert shared["pick"] == pick_shares
+
+
 # --- Refusals ---------------------------------------------------------------------------------
 
 
@@ -570,6 +705,54 @@ def test_joining_disjoint_datasets_scales_with_their_count(tmp_path: Path) -> No
 
     scaling.check_time_scales(job_at, (8, 16))
     scaling.check_peak_flat(job_at, (8, 16))
+
+
+@pytest.mark.scaling
+def test_finding_keys_written_two_ways_scales_with_the_keys() -> None:
+    def job_at(count: int) -> Callable[[], units.UnitTable]:
+        # Half the different keys at each Node.
+        order_keys = pd.Series([f"A-{number:07d}" for number in range(count // 2)])
+        ship_keys = pd.Series([f"a{number}" for number in range(count // 2)])
+
+        def build() -> units.UnitTable:
+            return _order_and_ship(order_keys, ship_keys)
+
+        [warning] = _warnings_naming(build(), "order", "ship")
+        assert f"{count // 2:,}" in warning
+        return build
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    # Forty numbers a key: about 130 bytes for its Unit's row of the table, and the rest for its
+    # spelling's hashes and codes, with the tables that number them.
+    scaling.check_peak_grows_at_most(job_at, scaling.ROWS, 40 * 8)
+
+
+@pytest.mark.scaling
+def test_finding_keys_written_two_ways_scales_with_the_nodes() -> None:
+    # Every second Node writes the same Units' keys another way.
+    count = 50_000
+    spellings = [pd.DataFrame({"id": [f"A-{number:07d}" for number in range(count)]}),
+                 pd.DataFrame({"id": [f"a{number}" for number in range(count)]})]
+
+    def job_at(node_count: int) -> Callable[[], units.UnitTable]:
+        nodes = [units.NodeEvents(node=f"step {index}", events=spellings[index % 2],
+                                  unit_key="id", time_column=None)
+                 for index in range(node_count)]
+        nodes[-1] = dataclasses.replace(
+            nodes[-1], events=nodes[-1].events.assign(days=1.0), columns=["days"])
+
+        def build() -> units.UnitTable:
+            return units.unit_table_of(nodes, [], target_node=nodes[-1].node,
+                                       targets=["days"], outcome_time_column=None)
+
+        pairs_warned_of = [warning for warning in build().warnings
+                           if "written two ways" in warning]
+        assert len(pairs_warned_of) == (node_count // 2) ** 2
+        return build
+
+    scaling.check_time_scales(job_at, (4, 8))
+    # Each Node more keeps its own events' codes and columns, and nothing for each pair.
+    scaling.check_peak_grows_at_most(job_at, (4, 8), count * scaling.COLUMN_COPIES_BYTES)
 
 
 @pytest.mark.scaling

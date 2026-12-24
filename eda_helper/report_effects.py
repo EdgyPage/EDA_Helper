@@ -49,7 +49,10 @@ from .steps_effects import (
 )
 from .suite_models import model_row
 from .text import number_text, percent_text
-from .units import EDGES_ARTIFACT_ID, NODES_ARTIFACT_ID, REACHED_THE_END
+from .units import (
+    EDGES_ARTIFACT_ID, MAKE_KEYS_ALIKE, NODES_ARTIFACT_ID, REACHED_THE_END,
+    UNITS_WRITTEN_ANOTHER_WAY,
+)
 from .wording import count_of, graph_conditional_sentence
 
 
@@ -343,14 +346,30 @@ def _method_entries_of(inputs: StepInputs) -> dict[str, str]:
 
 
 def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, int, str]]:
-    """The Units that never reached the last Node, which no estimate on a Target holds."""
+    """The Units with no event counted at the last Node, which no estimate on a Target holds:
+    they never reached it or, where keys are written two ways, may not have been matched."""
     last = read.graphs[0].nodes[-1].name
     nodes = read.artifacts[NODES_ARTIFACT_ID].data
     reached = int(nodes.loc[nodes["Node"] == last, UNITS_COUNTED].iloc[0])
     step = links.step_titles.get("graphs_and_units", "graphs and units")
+    why = f"Units that hadn't reached {last}, the last Node, have no Target value"
+    if _some_units_are_unmatched(read):
+        why = (f"Units that hadn't reached {last}, the last Node, or weren't matched to it "
+               f"because their keys seem to be written another way there, have no Target value")
     return [(step, int(read.record["units"]), reached,
-             f"Units that hadn't reached {last}, the last Node, have no Target value; "
-             f"{REACHED_THE_END} is estimated for every Unit")]
+             f"{why}; {REACHED_THE_END} is estimated for every Unit")]
+
+
+def _keys_are_written_two_ways(read: _Read) -> bool:
+    """Whether any two Nodes seem to write the same Units' keys two ways."""
+    return UNITS_WRITTEN_ANOTHER_WAY in read.artifacts[NODES_ARTIFACT_ID].data.columns
+
+
+def _some_units_are_unmatched(read: _Read) -> bool:
+    """Whether some Units seem to be at the last Node under another spelling of their key, so
+    having no event there doesn't mean that they never reached it."""
+    return (_keys_are_written_two_ways(read)
+            and bool(read.artifacts[NODES_ARTIFACT_ID].data[UNITS_WRITTEN_ANOTHER_WAY].any()))
 
 
 def _data_names_of(read: _Read) -> list[str]:
@@ -436,25 +455,39 @@ def _run_plan_html(inputs: StepInputs, links: ReportLinks) -> str:
 
 def _units_html(read: _Read, links: ReportLinks) -> str:
     """The Units followed from Node to Node: how many, the share that never reached the last
-    Node, those started too late to follow, each warning about the data's times, and each
-    edge's Units whose times run against it."""
+    Node (or may not have been matched to it), those started too late to follow, each warning
+    about the data's times, and each edge's Units whose times run against it."""
     record = read.record
     units = int(record["units"])
     last = read.graphs[0].nodes[-1].name
+    share = (f"{percent_text(record['dropped_out_share'])} of the "
+             f"{number_text(units)} Units")
+    last_node = f"{page.escaped_text(last)}, the last Node"
+    warned_of = "the data's times"
+    if _keys_are_written_two_ways(read):
+        warned_of = "the data's Unit keys and times"
+    if _some_units_are_unmatched(read):
+        without_target = (
+            f"{share} have no Target value. Not all of them are known to have stopped before "
+            f"{last_node}: some weren't matched, because their keys seem to be written another "
+            f"way there, as the warnings below say. If they are the same Units, "
+            f"{MAKE_KEYS_ALIKE}. Until then each estimate on a Target leaves them out, and "
+            f'"{REACHED_THE_END}", estimated as a Target of its own, counts them as Units that '
+            f"didn't.")
+    else:
+        without_target = (
+            f"{share} hadn't reached {last_node}, by the data's last time, so they have "
+            f"no Target value: each estimate on a Target holds for the Units that reached it, "
+            f"and {REACHED_THE_END} is estimated as a Target of its own.")
     shown = [f"<p>The run followed {count_of(units, 'Unit')} across the Nodes. "
-             f"{percent_text(record['dropped_out_share'])} of the "
-             f"{number_text(units)} Units hadn't reached "
-             f"{page.escaped_text(last)}, the last Node, by the data's last time, so they have "
-             f"no Target value: each estimate on a Target holds for the Units that reached it, "
-             f"and {REACHED_THE_END} is estimated as a Target of its own. "
-             f"{citation_chips([GRAPHS_READ_ID], links)}</p>"]
+             f"{without_target} {citation_chips([GRAPHS_READ_ID], links)}</p>"]
     if record["units_left_out"]:
         shown.append(f"<p>{count_of(int(record['units_left_out']), 'Unit')} started too late "
                      "to be followed for the whole follow-up, and are left out.</p>")
     warnings = "".join(f"<li>{page.escaped_text(warning)}</li>"
                        for warning in record["warnings"])
     if warnings:
-        shown.append(f"<p>Warnings about the data's times:</p><ul>{warnings}</ul>")
+        shown.append(f"<p>Warnings about {warned_of}:</p><ul>{warnings}</ul>")
     else:
         shown.append("<p>No warning about the data's times.</p>")
     shown.append(_edges_against_html(read.artifacts[EDGES_ARTIFACT_ID].data))
