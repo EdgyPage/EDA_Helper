@@ -95,5 +95,8 @@ is in `03-joining-nodes.md` under `.scratch/eda-helper-v0.6/research/`, on branc
   function in `units.py`, the only Toolbox module this ticket changes. Their own checks, called directly five
   times each (not through pytest, which needs `--full`), all passed: 1.91 to 2.40 and 1.36 to 2.05 here, 1.94 to
   2.12 and 1.58 to 1.86 at the base. Both peak checks passed too. The likely cause is a busy machine.
-- 2026-12-24, finish phase. Every review finding above is fixed or answered, but the byte check has not been run:
-  it compares two commits, so it runs from this ticket's commit, against `7772ea9`, before the merge.
+- 2026-12-24, finish phase. This ticket's commit is 8fa1004. The
+  [byte check](../../byte-check/7772ea9-8fa1004.md) finds 1 of 2,962 files that differs: the effects run's
+  library, whose total-effect entry has the guide's new bullets. No number moved. The example Study's run showed
+  none of the three cases, so the tests in `test_units.py` are what show the result change.
+- For the user: whether this result change moves the Toolbox version, and the beginner reader's stops left above.
