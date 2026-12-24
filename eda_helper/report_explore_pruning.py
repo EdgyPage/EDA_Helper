@@ -129,10 +129,15 @@ def _gate_p_text(links: report.ReportLinks, target: str) -> str:
         (gate.p_within, "for rows shuffled inside each Unit")) if p is not None]
     if not measured:
         return "Before the search, the Target gate couldn't check this Target."
-    outcome = ("so the search stopped before any list was tried" if gate.refused
-               else "so the search went ahead")
+    outcome = ", so the search went ahead"
+    if gate.refused:
+        outcome = ", so the search stopped before any list was tried"
+    elif gate.overruled_by:
+        outcome = (". That alone would have stopped the search, but a plain fit, "
+                   f"{gate.overruled_by}, was shown to beat the baseline, so the search went "
+                   "ahead")
     plain = " The plain fits are still made and scored." if gate.refused else ""
-    return (f"Before the search, the Target gate gave {joined_as_list(measured)}, "
+    return (f"Before the search, the Target gate gave {joined_as_list(measured)}"
             f"{outcome}.{plain} The search's path gives its scores.")
 
 

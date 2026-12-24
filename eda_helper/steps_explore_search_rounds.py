@@ -32,7 +32,10 @@ from .steps_explore_search_fits import (
     _with_duplicates_grouped,
 )
 from .steps_explore_search_lists import _screen_lists_of, _shortened
-from .suite_models import FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal
+from .suite_models import (
+    CLASS_TYPES, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
+)
+from .target_gate import TargetGate
 from .text import number_text
 from .wording import level_words
 
@@ -242,6 +245,33 @@ def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
         judged.append(_JudgedModel(model=model, best=fit, gain=gain, interval=(low, high),
                                    reason=reason))
     return judged
+
+
+def _gate_after_plain_fits(gate: TargetGate, rows: ModelRows, plain_fits: list[FittedModel]
+                           ) -> TargetGate:
+    """The Target `gate` as it was where it passed or couldn't run. Where it failed, its record
+    says how many of `plain_fits` were compared with the baseline, and the one with the largest
+    gain among those shown to beat it overrules the gate. The comparison is round 3's, made
+    whatever the Run file's rounds. Each fit compared is one more chance to pass on noise,
+    so the intervals share the run's 1 minus level among them (Bonferroni's correction)."""
+    if not gate.refused:
+        return gate
+    compared = sum(fit.row not in (BASELINE_ROW, *NOT_COMPARED_ROWS) for fit in plain_fits)
+    if not compared:
+        return gate
+    level = 1 - (1 - rows.level) / compared
+    gate = replace(gate, plain_fits=compared, plain_fit_level=level)
+    beat_baseline = [
+        judged for judged in _judged_models_of(replace(rows, level=level), plain_fits, "one")
+        if not judged.reason]
+    if not beat_baseline:
+        return gate
+    best = max(beat_baseline, key=lambda judged: judged.gain)
+    low, high = best.interval
+    measures = {"boolean": "AUC"} | dict.fromkeys(CLASS_TYPES, "log loss")
+    return replace(gate, overruled_by=best.best.name, overruled_gain=best.gain,
+                   overruled_low=low, overruled_high=high,
+                   overruled_measure=measures.get(rows.target_type, ""))
 
 
 def _unneeded_predictors_of(found: _SearchRows, fits: list[FittedModel],

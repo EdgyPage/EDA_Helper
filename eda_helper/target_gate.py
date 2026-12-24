@@ -14,6 +14,10 @@ which shows a relation between Units, then the rows shuffled inside each Unit, w
 within them. The first to pass settles it, so the second is drawn only where the first fails
 or can't run. A Target is refused only where every test that could run failed.
 
+Two simple models can miss what a richer one finds, so the models step lets a plain fit shown to
+beat the baseline overrule a failed check. That compares fits already made. The check's own
+scores and p-values stay as they were.
+
 Each model is fitted once. A copy changes only the Training Target, so it reads the linear
 fit's solved design and the table of nearest rows again and refits nothing. The copies are
 scored a block at a time and the classes one at a time, so neither count grows the memory.
@@ -42,11 +46,20 @@ from .intervals import unit_codes_of
 from .records import ArtifactData
 from .suite_models import KNN_NEIGHBOURS, KNN_WORKING_MEGABYTES, NUMBER_TYPES
 from .text import number_text, p_value_text
+from .wording import level_words
 
 # A Target's gate as a run records it, a `TargetGate`'s fields, by the Target's name.
 TARGET_GATE = "profile:target-gate"
 # The measure a Target of numbers is scored in. Classes are scored by the Brier score.
 NUMBER_MEASURE = "median absolute error"
+# The measure the search ranks a class Target's models by, with what it means in plain words.
+RANKING_MEASURE_MEANINGS = {
+    "AUC": ("how often a yes gets a higher predicted chance than a no, where 0.5 is no better "
+            "than guessing"),
+    "log loss": "a penalty for giving the class that happened a low chance",
+}
+# What a plain fit is, as the Report's sentences say it.
+_PLAIN_FIT_MEANING = "a model fitted before any search, at its usual settings"
 # The most bytes one block of copies' shuffled Targets or predictions holds.
 _BLOCK_BYTES = 16 * 2**20
 # The share of the design's largest variance below which a direction is a repeat of others.
@@ -74,7 +87,14 @@ class TargetGate:
 
     The check read `training_rows` and `validation_rows`. Where the search has more, these are
     a sample of its `training_offered` and `validation_offered` rows. `unit` is what a number
-    Target is measured in, where the Run file says."""
+    Target is measured in, where the Run file says.
+
+    `plain_fits` counts the plain fits compared with the baseline, 0 where this check didn't
+    fail, each by an interval at `plain_fit_level`. `overruled_by` names the one that beat the
+    baseline by most, empty where none was shown to. `overruled_gain` is its gain on every
+    Validation row, with its paired interval from `overruled_low` to `overruled_high`. All three
+    are in the measure the search ranks models by. `overruled_measure` names it, as a key of
+    `RANKING_MEASURE_MEANINGS`, or is empty where it is the gate's own `measure`."""
 
     target: str
     measure: str
@@ -95,6 +115,13 @@ class TargetGate:
     p_within: float | None = None
     why_not_within: str = ""
     unit: str = ""
+    plain_fits: int = 0
+    plain_fit_level: float = 0.95
+    overruled_by: str = ""
+    overruled_gain: float | None = None
+    overruled_low: float | None = None
+    overruled_high: float | None = None
+    overruled_measure: str = ""
 
     @property
     def ran(self) -> bool:
@@ -103,9 +130,10 @@ class TargetGate:
 
     @property
     def refused(self) -> bool:
-        """Whether the check ran and every p it gave is above alpha."""
-        return self.ran and all(p is None or p > shuffle_test.ALPHA
-                                for p in (self.p, self.p_within))
+        """Whether the check ran, every p it gave is above alpha and no plain fit overruled
+        it."""
+        return self.ran and not self.overruled_by and all(
+            p is None or p > shuffle_test.ALPHA for p in (self.p, self.p_within))
 
     @property
     def gain(self) -> float:
@@ -206,6 +234,45 @@ class TargetGate:
 
 
     @property
+    def _overruled_sentences(self) -> str:
+        """Which plain fit overruled the two simple models, and by how much."""
+        measure = f"{self.measure} in {self.unit}" if self.unit else self.measure
+        if self.overruled_measure:
+            measure = (f"{self.overruled_measure} "
+                       f"({RANKING_MEASURE_MEANINGS[self.overruled_measure]})")
+        not_compared = (
+            "" if not self.overruled_measure else
+            f" The two simple models' gain, given next, is in the {self.measure} instead, so "
+            "don't compare the two.")
+        return (f"The search goes ahead for {self.target}. Two simple models did not show "
+                f"clear predictive evidence on these rows, but a plain fit "
+                f"({_PLAIN_FIT_MEANING}), {self.overruled_by}, was shown to beat the "
+                "baseline, and that overrules them. Its gain over the baseline on Validation "
+                f"was {number_text(self.overruled_gain)} "
+                f"({level_words(self.plain_fit_level, 'interval')} "
+                f"{number_text(self.overruled_low)} to {number_text(self.overruled_high)}), "
+                f"all of the interval above 0.{self._level_sentence} The gain is in "
+                f"{measure}, which the search ranks models by. A gain above 0 means a better "
+                f"score than the baseline's.{not_compared}")
+
+    @property
+    def _level_sentence(self) -> str:
+        """Why the plain fits' intervals have a higher level than the run's, empty where one
+        fit was compared."""
+        if self.plain_fits < 2:
+            return ""
+        return (f" That level allows for the {number_text(self.plain_fits)} plain fits "
+                "compared, since each is another chance to pass by luck.")
+
+    @property
+    def _plain_fit_rows_sentence(self) -> str:
+        """Which rows the plain fits read, empty where the check read no sample."""
+        if not self._sample_sentences:
+            return ""
+        return (" Plain fits do not read the Target gate's sample: each is fitted on as many "
+                "Training rows as its own settings allow, and scored on every Validation row.")
+
+    @property
     def sentences(self) -> str:
         """The Target gate's decision and its evidence, as the Report and the Run summary say
         them. Where it is `refused`, the search stops for the Target."""
@@ -218,14 +285,29 @@ class TargetGate:
             f", {number_text(self.linear)} for the linear fit and "
             f"{number_text(self.neighbours)} for the nearest-neighbour fit",
             "the better fit's")
+        if self.overruled_by:
+            return (f"{self._overruled_sentences} The two simple models' own evidence follows. "
+                    f"{evidence}{self._plain_fit_rows_sentence} The two simple models let the "
+                    "search go ahead by themselves only where p is at most "
+                    f"{self._threshold}. A plain fit can also beat the baseline by "
+                    "chance, so this doesn't prove a relation.")
         if self.refused:
+            plain_fits = ("" if not self.plain_fits else
+                          " No plain fit was shown to beat the baseline either "
+                          f"({number_text(self.plain_fits)} compared; a plain fit is "
+                          f"{_PLAIN_FIT_MEANING}). Where a model has more than one, its best "
+                          "was read, and none had a "
+                          f"{level_words(self.plain_fit_level, 'interval')} of its gain wholly "
+                          f"above 0.{self._level_sentence}{self._plain_fit_rows_sentence}")
             return (f"The search stopped for {self.target}. Two simple models did not show "
-                    f"clear predictive evidence on these rows. {evidence} The search goes "
-                    f"ahead only where p is at most {self._threshold}. The Target still gets "
+                    f"clear predictive evidence on these rows. {evidence}{plain_fits} The "
+                    f"search goes ahead only where p is at most {self._threshold}, or where a "
+                    "plain fit is shown to beat the baseline. The Target still gets "
                     "its plain fits and any model `suite.pin` names. This check can miss a "
-                    "weak relation, or one that neither model can use. To search anyway, set "
-                    "`rounds` to `off` in the Run file's `suite`. That skips this check for "
-                    "every Target in the run.")
+                    "weak relation, or one that neither simple model can use, above all where "
+                    "only a pair of Predictors together moves the Target and the rows are few. "
+                    "To search anyway, set `rounds` to `off` in the Run file's `suite`. That "
+                    "skips this check for every Target in the run.")
         return (f"The search goes ahead for {self.target}. The better of two simple models "
                 f"showed predictive evidence on these rows, a gain of "
                 f"{number_text(self.gain)} over the baseline's score. {evidence} The search "

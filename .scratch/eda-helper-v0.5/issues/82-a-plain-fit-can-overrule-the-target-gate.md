@@ -73,3 +73,66 @@ is another chance to pass on noise.
 - 2026-12-24, maintainer. 80 has landed: `_with_search` is in `steps_explore_search.py`,
   `_target_gate_of` in `steps_explore_search_gate.py`, `_judged_models_of` in
   `steps_explore_search_rounds.py`. Built beside 84, which owns `units.py` and effects.
+
+- 2026-12-24, tests phase. Tests in `test_target_gate.py` ("A plain fit that overrules the gate") and
+  `test_steps_explore_search.py` ("A plain fit that beats the baseline overrules the Target gate") test
+  through `TargetGate`, `stopped_searches_text`, the models step (`searched`) and
+  `report_explore.model_selection`. They name the record's new fields: `overruled_by` (the fit's name, ""
+  where none), `overruled_gain`, `overruled_low`, `overruled_high`. At `gate` round 3 still drops no model.
+  The gain is in the leaderboard's ranking score (AUC for a yes/no Target), not the gate's Brier score, so
+  the sentence must say which. Passing already, as guards: no added fit for refused noise, and no check
+  where every model is pinned. Left to the build: the false-pass measurement on 100 noise Targets.
+
+- 2026-12-24, implement phase. `_gate_after_plain_fits` (`steps_explore_search_rounds.py`) reuses
+  `_judged_models_of` on the plain fits already made, only where the gate fails, at every level but `off`.
+  The fit with the largest gain is named. False passes, explore's default plain fits, 8 noise Predictors,
+  400 Training and 400 Validation rows, one row a Unit, full resamples. At the run's own 95% intervals the
+  gate or a plain fit passed 35 of 420 (8.3%, Wilson 95% interval 6.1% to 11.4%; number 16/210, yes/no
+  19/210), its low end above 0.05, so the ticket's correction applies: each interval is now at
+  1 - (1 - level) / plain fits compared (Bonferroni; every plain fit counted). Measured again on fresh seeds
+  through the built code: 32 of 630 (5.1%, 3.6% to 7.1%; number 6/210, yes/no 16/210, three classes
+  10/210), against 29 of 630 (4.6%) for the gate alone. Not measured with shared Units, where the gate
+  alone can pass up to about 1 in 10. The pair's power was not measured again at the corrected level.
+  Three more record fields than the tests name: `plain_fits` and `plain_fit_level` (a failed gate says how
+  many fits it compared, at what level) and `overruled_measure` ("AUC", "log loss", or "" where it is the
+  gate's own measure). A refused Target can still show a plain model as kept by round 3, at the run's level.
+  Outside Files, left undone: `run_plan.py`'s `_search_rounds_note` and `docs/guide/guided-search.md`'s
+  `"gate"` line still say the search stops where the two simple models show nothing.
+
+- 2026-12-24, maintainer, from the 0.6 planning session's runs with explore's own plain fits, which I
+  haven't rerun (branch `plan/v0.6`, `06-planted-interactions-across-nodes.md`). Of 40 small planted
+  Studies (1,200 Training rows, a pair among 24 Predictors, heavy or skewed noise) the gate wrongly
+  refused 32, and this rule let 12 of them go on. Of 40 pure-noise Studies it let through none that the
+  gate refused. So the rule rescues some of what the gate wrongly stops, not all. `CHANGES.md`, the guide, the glossary
+  and the Report may not suggest that a Target which can be predicted is no longer stopped: say that
+  a stop can still be wrong, above all for a pair of Predictors on few rows, and how to search anyway.
+  The false-pass measurement in Done when is still this ticket's to make.
+
+- 2026-12-24, review fixes. Fixed: the names (`_overruled_gate_of` is now `_gate_after_plain_fits`), one
+  lookup from ranking measure to its meaning, the guide's split paragraph, the ruled-out section's sentence,
+  and a refused, sampled Target now says that the plain fits read other rows (one new test). As the
+  maintainer's last comment asks, the Report, guide, `CHANGES.md` and glossary say a stop can still be wrong,
+  above all for a pair on few rows. The `CHANGES.md` line keeps its two sentences and gains that one.
+  - Cost of the comparison: no fit, one paired bootstrap for each plain fit compared, only after a failed
+    gate. On nine noise Targets (400 Training and 400 Validation rows, default plain fits, a loaded machine)
+    it took 1.4 to 1.6 s for a number Target (4 fits) and 0.6 to 0.7 s for a class Target (3 fits), of 2 to
+    6 s for the models step up to there. Larger rows weren't timed.
+  - Declined, the comparison made again at round 3 (`one`, `shrink`): round 3 needs the run's own level and,
+    after an overruled gate, judges the searched fits too. Sharing the draws would tie the two together to
+    save the time above.
+  - Declined, grouping the `overruled_*` fields: the record is flat JSON, and the tests name them.
+  - Not fixed, outside Files, for the maintainer: `run_plan.py` (`_search_rounds_note`), `dashboard.py` and
+    `notebooks.py` (`rounds`), `run_file.py` (`rounds`) and `docs/guide/guided-search.md` (`"gate"`) still say
+    the search stops wherever the two simple models show nothing.
+  - Still open for the finish phase: the byte check and its version item, and the beginner reader's report.
+
+- 2026-12-24, wording phase. The beginner reader's report is
+  [reports/82-beginner-reader.md](../reports/82-beginner-reader.md), verbatim but for its worktree path,
+  written with `<user folder>` since git holds no local path. Fixed: the stopped paragraph explains the
+  interval's level and "best one" (stop 1); the overruled one says which way a gain runs and that the two
+  gains aren't to be compared (4), names the two simple models (5) and gives the sample before the plain
+  fits' rows (9); both say what a plain fit is (6); the guide explains "paired" and the level (7); "neither
+  simple model" and the pair (8); `CHANGES.md` names the Target gate (10); the docstring (11).
+  Left for the user, as they change a claim, a record or a file outside Files: the gains of the plain fits
+  that didn't pass (1), the `rounds` texts (2), what a stop means in the guide (3), the glossary's Plain fit
+  (6) and the sentences the report says claim too much.

@@ -359,7 +359,9 @@ _Avoid_: randomization test
 The check made on a Target before the guided search: a shuffle test of whether a linear fit or the
 nearest-neighbour fit beats the baseline on the Validation part. With a Unit key it is made twice,
 with whole Units swapped and with the rows shuffled inside each Unit. Where neither shows clear
-evidence the search stops for that Target, which stays in the record with its scores and p.
+evidence, a plain fit shown to beat the baseline overrules the gate and the search goes ahead.
+Without one the search stops for that Target, which stays in the record with its scores and p. A
+stop can still be wrong, above all for a relation held by a pair of Predictors on few rows.
 _Avoid_: noise filter, screening test
 
 **Predictor screen**:
