@@ -2,7 +2,7 @@
 
 Type: research
 Label: wayfinder:research
-Status: open
+Status: claimed
 Blocked by: -
 Findings: branch `research/v06-02-finding-interactions`, file `research/02-finding-interactions.md` beside this map.
 

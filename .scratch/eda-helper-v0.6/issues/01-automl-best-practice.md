@@ -2,7 +2,7 @@
 
 Type: research
 Label: wayfinder:research
-Status: open
+Status: claimed
 Blocked by: -
 Findings: branch `research/v06-01-automl-best-practice`, file `research/01-automl-best-practice.md` beside this map.
 

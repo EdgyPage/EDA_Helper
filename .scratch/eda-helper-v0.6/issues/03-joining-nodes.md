@@ -2,7 +2,7 @@
 
 Type: research
 Label: wayfinder:research
-Status: open
+Status: claimed
 Blocked by: -
 Findings: branch `research/v06-03-joining-nodes`, file `research/03-joining-nodes.md` beside this map.
 
