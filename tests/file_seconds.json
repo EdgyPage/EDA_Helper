@@ -152,6 +152,7 @@
   "tests/toolbox/test_split.py": 24.0,
   "tests/toolbox/test_steps_describe.py": 11.1,
   "tests/toolbox/test_steps_effects.py": 21.3,
+  "tests/toolbox/test_steps_effects_segments.py": 4.9,
   "tests/toolbox/test_steps_experiment.py": 4.7,
   "tests/toolbox/test_steps_explore.py": 301.8,
   "tests/toolbox/test_steps_explore_best_run.py": 329.2,

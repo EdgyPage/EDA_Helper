@@ -25,6 +25,10 @@ Segment:
   `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
   difference and its interval, which says whether it is consistent with the earlier
   estimate: where that interval holds 0.
+- **Which Segments.** The graph is asked before an exposure is estimated within a column's
+  levels (`graph.why_no_estimate_within`). Where the exposure may change the column, or
+  looking within it would open another route to the Target, one entry for the column says why
+  in place of its Segments' estimates.
 - **An exposure made from a Node's events** (`graph.event_columns_of`) moves by one visit or
   one hour, a count most Units share included, and its claim says so in plain words: "each
   further visit to Inspection", "having been to Rework", "each further hour from first
@@ -84,9 +88,11 @@ from .graph import (
     adjustment_set,
     check_causal_graph,
     column_text,
+    columns_ruled_out,
     event_column_named,
     event_step_text,
     node_named,
+    order_not_drawn_note,
 )
 from .intervals import (benjamini_hochberg_adjusted, interval_ends_of, level_text,
                         normal_reach_of)
@@ -140,8 +146,8 @@ class NodeEffect:
     """One exposure's effect on one Target under one Causal graph, for every Unit or one named
     Segment.
 
-    - `graph` (its version), `node`, `exposure`, `target`, and `segment` (EVERY_UNIT or the
-      Segment's name);
+    - `graph` (its version), `node`, `exposure`, `target`, and `segment` (EVERY_UNIT, the
+      Segment's name, or the column's name where the graph rules out all its Segments);
     - `model`: OLS or LOGIT, "" where not estimated;
     - `contrast` in words ("from 8 to 14, its 25th to 75th percentile", "yes rather than
       no", or "each further visit to Inspection") and `contrast_values`, its low and high ends;
@@ -169,6 +175,8 @@ class NodeEffect:
     - `is_from_events`: whether the exposure is made from its Node's events, so that `contrast`
       names it in plain words;
     - `why_not_estimated`: "" or the plain sentences saying why;
+    - `is_ruled_out_by_graph`: whether it stands for every Segment of a column the graph
+      rules out for this exposure;
     - `comparison`: for a category exposure, each level against the best level
       (`best_level.comparison_with_best`, on the Target with what the adjustment set explains
       taken out), else None. Its `estimate` and `interval` are then those of the level
@@ -207,6 +215,7 @@ class NodeEffect:
     reaches_target: bool = True
     is_from_events: bool = False
     why_not_estimated: str = ""
+    is_ruled_out_by_graph: bool = False
     comparison: BestLevelComparison | None = None
 
 
@@ -270,6 +279,7 @@ class _Wording:
 def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: list[str],
                     day_columns: dict[str, str], dropped_out_share: float,
                     segments: dict[str, np.ndarray], level: float,
+                    column_of_segment: dict[str, str] | None = None,
                     earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
                     | None = None, units_of: dict[str, str] | None = None,
                     better_of: dict[str, str] | None = None) -> list[NodeEffect]:
@@ -285,6 +295,10 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
       (`UnitTable.dropped_out_share`), which every estimate on another Target leaves out.
     - `segments` maps each named Segment to its rows, a yes/no mask over the table's rows; {}
       for none.
+    - `column_of_segment`, where given, maps each Segment made of one column's level to that
+      column, so that each graph is asked whether an exposure may be estimated within it. A
+      column a graph rules out for an exposure has one entry after the exposure's others, its
+      `segment` the column's name, saying why.
     - `level` is the run's confidence level (`intervals.confidence_of`), which every interval
       and every sentence about one is at.
     - `earlier_contrasts`, where given, maps (graph version, Node, exposure, Target) to the
@@ -308,6 +322,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
     rows) is kept, its estimate NaN and its `why_not_estimated` saying why.
     Each Target's estimated effects are one family, adjusted by Benjamini-Hochberg."""
     _check_segments(table, segments)
+    if column_of_segment is None:
+        column_of_segment = {}
     if earlier_contrasts is None:
         earlier_contrasts = {}
     if units_of is None:
@@ -327,6 +343,7 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                         is_yes_no_target=is_yes_no_target, units=units_of.get(target, ""),
                         better=better_of.get(target), day_columns=day_columns,
                         dropped_out_share=dropped_out_share, segments=segments,
+                        column_of_segment=column_of_segment,
                         earlier_contrast=earlier_contrasts.get(
                             (graph.version, node.name, exposure, target)), level=level)
         effects += _with_adjusted_p_values(family)
@@ -346,23 +363,26 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
                          target: str, is_yes_no_target: bool, units: str,
                          better: str | None, day_columns: dict[str, str],
                          dropped_out_share: float, segments: dict[str, np.ndarray],
+                         column_of_segment: dict[str, str],
                          earlier_contrast: tuple[float, float] | None,
                          level: float) -> list[NodeEffect]:
     """One exposure's effects on `target` under `graph`: for every Unit, then each Segment
     over the every-Unit contrast, which is `earlier_contrast` where given, each in the
     Target's `units` where the Run file names them ("" where not), at confidence `level`. A
     category exposure's levels are compared with the best in the direction `better`, or with
-    the level with the most rows where it is None."""
-    parts = [(EVERY_UNIT, table)] + [(name, table[np.asarray(rows, dtype=bool)])
-                                     for name, rows in segments.items()]
+    the level with the most rows where it is None. A column of `column_of_segment` the graph
+    rules out has one entry, last, in place of its Segments."""
+    names = [EVERY_UNIT, *segments]
     try:
         adjustment = adjustment_set(graph, node.name, exposure)
     except Refused as refusal:
         return [_not_estimated(graph, node, exposure, target, name, str(refusal))
-                for name, _ in parts]
+                for name in names]
     if adjustment.why_not_estimable is not None:
         return [_not_estimated(graph, node, exposure, target, name,
-                               adjustment.why_not_estimable) for name, _ in parts]
+                               adjustment.why_not_estimable) for name in names]
+    segment_columns = list(dict.fromkeys(column_of_segment.values()))
+    ruled_out = columns_ruled_out(graph, adjustment, segment_columns)
     day_column = _day_column_of(graph, adjustment, day_columns)
     claim_wording = _Wording(drawn=graph, event_column=event_column_named(graph, exposure),
                              is_keyless_exposure=_is_keyless(node),
@@ -370,7 +390,13 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
                              reaches_target=adjustment.reaches_target)
     effects = []
     contrast = earlier_contrast
-    for name, rows in parts:
+    for name in names:
+        column = column_of_segment.get(name)
+        if column in ruled_out:
+            continue
+        rows = table
+        if name != EVERY_UNIT:
+            rows = table[np.asarray(segments[name], dtype=bool)]
         try:
             effect = _node_effect_of(rows, _held_within(adjustment, rows, name),
                                      graph=graph.version, target=target,
@@ -383,8 +409,20 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
             effect = _not_estimated(graph, node, exposure, target, name, str(refusal))
         if name == EVERY_UNIT and effect.why_not_estimated == "":
             contrast = effect.contrast_values
+        if column is not None and effect.why_not_estimated == "":
+            effect = _with_order_note(effect, order_not_drawn_note(graph, adjustment, column))
         effects.append(effect)
+    for column, why in ruled_out.items():
+        reason = _not_estimated(graph, node, exposure, target, column, why)
+        effects.append(replace(reason, is_ruled_out_by_graph=True))
     return effects
+
+
+def _with_order_note(effect: NodeEffect, note: str) -> NodeEffect:
+    """`effect` with `note` last among its sentences, or as it is where `note` is ""."""
+    if not note:
+        return effect
+    return replace(effect, sentences=[*effect.sentences, note])
 
 
 def _held_within(adjustment: AdjustmentSet, rows: pd.DataFrame,

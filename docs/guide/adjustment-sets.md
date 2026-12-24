@@ -41,6 +41,17 @@ exposure, since the graph doesn't say which came first within a Node. Where the 
 Node no dataset measures, such as market conditions, the Toolbox uses measured Nodes that close
 the same routes; where none can, it says the Node's estimate can't be made, and why.
 
+Looking within one level of a Grouping or Period column, such as only the reworked orders, holds
+that column fixed too. So before it estimates an exposure within a column's levels, the Toolbox
+adds the column's Node to the set and checks again. If the exposure leads to the column along the
+arrows, the column is at the Target's own Node, or adding that Node opens a route, it makes no
+estimate there and says why.
+
+For example, say a hot oven and humid air each make rework more likely, and only humidity raises
+scrap. Among reworked orders, a cool oven suggests that the air was humid, since something led to
+the rework. Scrap then looks higher where the oven was cool, though temperature does nothing to
+it. Over every order, that pattern isn't there.
+
 ## Its effect size, and how to read it
 
 None of its own: it decides what the Node's model holds fixed. Read the set beside the estimate:

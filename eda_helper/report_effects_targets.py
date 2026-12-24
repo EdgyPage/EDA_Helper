@@ -22,6 +22,7 @@ from .report_claims import NumberClaim
 from .report_effects_read import _Read, _event_contrasts_text, _graph_version_id_of
 from .steps_effects import (
     BLANKETS_ID, GRAPH_CHECK_ID, CONSISTENT, NETWORK_CARD_ID, NETWORK_SCORE_ID,
+    _is_searched,
 )
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
@@ -80,6 +81,10 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
     if not segment_parts:
         segment_parts = ["<p>The Run plan names no Grouping or Period column a Node holds, so "
                          "there is no named Segment here.</p>"]
+        if all(_is_searched(graph) for graph in read.graphs):
+            segment_parts = ["<p>The graph search found every graph here, so each estimate is "
+                             "made for every Unit on the Confirmation part, and none within a "
+                             "named Segment.</p>"]
     shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
     return "\n".join(shown)
 
@@ -358,8 +363,11 @@ def _estimates_under(read: _Read, rows: pd.DataFrame, links: ReportLinks) -> lis
 def _no_estimate_text(row: dict[str, object]) -> str:
     """The sentence, escaped, for an estimate of a node_effects or confirmation row that
     wasn't made, with its reason."""
+    segment = row["segment"]
+    if segment != EVERY_UNIT:
+        segment = f"within {segment}"
     return (f"No estimate for {page.escaped_text(row['exposure'])} at "
-            f"{page.escaped_text(row['node'])} ({page.escaped_text(row['segment'])}): "
+            f"{page.escaped_text(row['node'])} ({page.escaped_text(segment)}): "
             f"{page.escaped_text(_reason_text(row['note'], row['artifact_id']))}")
 
 

@@ -164,6 +164,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.
+- **Effects no longer estimates an effect within groups the cause can change.** Doing so can show
+  an effect that isn't there. The Report now says why there is no estimate, such as for temperature
+  within reworked orders when temperature can lead to rework.
 - **Explore.** A multinomial Logit now gives its chances on a row with very large values,
   so a model 0.4 left out for a missing chance there can now be scored and ranked.
 - **Explore.** A model pinned with `suite.pin` now uses the settings `suite.settings` gives

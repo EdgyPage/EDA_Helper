@@ -23,7 +23,8 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
 5. `adjustment_sets`: each exposure's adjustment set under each graph (`graph.adjustment_set`),
    or why its effect can't be estimated.
 6. `node_effects`: one total-effect model per Node and exposure, per graph and per named
-   Segment (`effects_models.node_effects_of`), on the Training and Validation parts.
+   Segment (`effects_models.node_effects_of`), on the Training and Validation parts. Where the
+   graph says an exposure may change a Segment's column, the reason takes the estimate's place.
 7. `robustness`: each estimate's E-value or robustness value, in one table.
 8. `confirmation`: every estimate made again on the Confirmation part, over its earlier
    contrast, with a verdict on whether it is consistent with the earlier estimate: whether the
@@ -473,6 +474,9 @@ def node_effects(inputs: StepInputs) -> StepResult:
     if has_event_exposure(drawn):
         caption += f" {EVENT_CONTRASTS_TEXT}"
     caption += _segments_caption(built.table, named)
+    if any(effect.is_ruled_out_by_graph for effect in effects):
+        caption += (" Where the drawn graph rules out estimating an exposure within a column's "
+                    "levels, one row named for the column gives the reason in its note.")
     if searched:
         caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
                     "are made on the Confirmation part only, in the confirmation step.")
@@ -1433,17 +1437,21 @@ def _segment_columns_of(earlier: dict[str, StepResult]) -> list[str]:
     return [*change["grouping_columns"], *change["period_columns"]]
 
 
-def _segments_of(table: pd.DataFrame, columns: list[str]) -> dict[str, np.ndarray]:
-    """Each level of each of `columns` the Unit table holds, as a named Segment: its name,
-    such as "site = north", and its rows."""
+def _segments_of(table: pd.DataFrame, columns: list[str]
+                 ) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+    """Each level of each of `columns` the Unit table holds, as a named Segment: each name,
+    such as "site = north", with its rows, and each name with its column."""
     segments = {}
+    column_of_segment = {}
     for column in columns:
         if column not in table.columns:
             continue
         values = table[column]
         for level in sorted(values.dropna().unique().tolist(), key=str):
-            segments[f"{column} = {level}"] = (values == level).to_numpy()
-    return segments
+            name = f"{column} = {level}"
+            segments[name] = (values == level).to_numpy()
+            column_of_segment[name] = column
+    return segments, column_of_segment
 
 
 def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
@@ -1462,7 +1470,7 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
                 earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
                 | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
-    `rows` marks, for every Unit and each named Segment of `segment_columns`, in the units
+    `rows` marks, for every Unit and each level of `segment_columns`, in the units
     and with the direction that is better the Run file's `objective` names for each Target,
     at confidence `level`, over `earlier_contrasts` where given (as
     `effects_models.node_effects_of` reads them)."""
@@ -1473,9 +1481,10 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
     columns = {name: series.array[rows] for name, series in built.table.items()
                if name in needed}
     table = pd.DataFrame(columns, copy=False)
+    segments, column_of_segment = _segments_of(table, segment_columns)
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
-                              segments=_segments_of(table, segment_columns),
+                              segments=segments, column_of_segment=column_of_segment,
                               level=level, earlier_contrasts=earlier_contrasts,
                               units_of=target_units_of(objective),
                               better_of=_better_of(objective))
@@ -1495,8 +1504,9 @@ def _with_reached_note(effect: NodeEffect, unreached: pd.DataFrame,
                        graphs: list[CausalGraph]) -> NodeEffect:
     """`effect`, where it is on "reached the end" and couldn't be estimated because a column
     its model needs has a value only for Units that reached the end, saying so in place of
-    the model's own refusal."""
-    if effect.target != REACHED_THE_END or not effect.why_not_estimated:
+    the model's own refusal. A Segment the graph rules out keeps the graph's reason."""
+    if (effect.target != REACHED_THE_END or not effect.why_not_estimated
+            or effect.is_ruled_out_by_graph):
         return effect
     graph = {graph.version: graph for graph in graphs}[effect.graph]
     try:
