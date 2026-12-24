@@ -1,7 +1,6 @@
 # Copilot file 01: Studies and runs (EDA Helper 0.5.0)
 
-**Follow the steps in order, as written, and add nothing to them.** Find the request in
-Patterns, copy the worked pattern it names, change only the names, then check the Self-check.
+**Follow the steps in order, as written, and add nothing to them.**
 
 Write notebook cells. Load this file alone in a new chat.
 
@@ -25,7 +24,7 @@ Write notebook cells. Load this file alone in a new chat.
 - `eh.open_study(folder)`: opens an existing Study.
 - `eh.example_study(folder)`: makes a practice Study with made-up data.
 - `study.new_run(workflow, name)`: creates a run, Run file and Workflow notebook.
-- `study.open_run(name)`: reopens a run and prints its progress.
+- `study.open_run(name)`: reopens a run; prints its progress and where it goes on from.
 - `run.apply_edit(path)`: applies the Dashboard edit `run.edit.json`.
 - `run.go()`: runs until a Decision is needed or the run ends.
 - `run.snapshot_report(name)`: saves the published Report, notes and evidence.
@@ -57,11 +56,11 @@ Write notebook cells. Load this file alone in a new chat.
 |---|---|---|---|
 | P1 | "make a Study", "start working on my data" | `eh.new_study`, then a prepare run | W1 |
 | P2 | "open my Study", "start an explore run" | `eh.open_study`, `study.new_run` | W2 |
-| P3 | "carry on", "come back to my run" | `study.open_run`, `run.go()` | W3 |
+| P3 | "carry on", "come back to my run", "I changed `suite`" | `study.open_run`, `run.go()` | W3 |
 | P4 | "apply my edit", "run.edit.json" | `run.apply_edit`, `run.go()` | W3 |
 | P5 | "practise", "the example Study" | `eh.example_study` | W4 |
 | P6 | "as a CSV file", "for a colleague" | `eh.to_csv` | R9 |
-| P7 | "where is the Statistics guide" | `eh.guide()` | W5 |
+| P7 | "where is the Statistics guide" | `eh.guide()` | W4 |
 | P8 | "what next?", "which Workflow?" | the order in R5 | R5 |
 | P9 | "on another computer" | the take-away Dashboard | R11 |
 | P10 | "keep this Report" | snapshot the published Report | W3 |
@@ -97,6 +96,9 @@ Write notebook cells. Load this file alone in a new chat.
 - **R10** Ask for the names of folders, runs and Raw data files; never for rows of data.
 - **R11** Copy the take-away Dashboard (Run file, no data) to a computer whose browser
   runs scripts. Edit there, save `run.edit.json`, bring it back and apply it (W3).
+- **R12** After a change to a finished explore run's models or search, `run.go()` makes the
+  Run plan again, then goes on from the models step, keeping finished steps before it. If that
+  plan changes a Proposal you decided on, it waits for a Decision again.
 
 ## Always
 
@@ -156,21 +158,13 @@ study = eh.example_study("practice")
 run = study.new_run("prepare", "practice-orders")
 ```
 
-### W5: the Statistics guide
-
-```python
-import eda_helper as eh
-
-eh.guide()
-```
-
 ## Steps
 
-1. **Find the patterns.** Match each request to a row. Once all match, go to step 2.
+1. **Find the patterns.** Match each request to a row. Once all match, go to 2.
 2. **Write the cells.** Copy each pattern in order using the person's names. When each
-   request has a cell, go to step 3.
-3. **Check the cells.** Fix any failed Self-check. When all pass, go to step 4.
-4. **Reply.** Follow Output. Stop after sending.
+   request has a cell, go to 3.
+3. **Check the cells.** Fix any failed Self-check. When all pass, go to 4.
+4. **Reply.** Follow Output.
 
 ## Output
 
@@ -184,5 +178,5 @@ eh.guide()
 - **C2** The first cell starts `import eda_helper as eh`.
 - **C3** Each `workflow` and run name follows R3.
 - **C4** Each folder is a path from the notebook's folder, with forward slashes.
-- **C5** No number appears that the person didn't give.
+- **C5** No number the person didn't give.
 - **C6** Every fenced block is a ```python block, and none holds a `sys.path` line.

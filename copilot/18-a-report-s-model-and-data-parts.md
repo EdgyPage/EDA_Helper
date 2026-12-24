@@ -5,49 +5,48 @@ pasted Report, in its words and numbers.
 
 Objective: explain an explore, describe or periods run's model and data parts: a model's
 scores, importance and curves, coverage and cost decisions, unusual rows and drift, the
-Markov blanket, capability, the best level and a time-to-event Target's shares, quoting
-their numbers and Artifact ids. Load this file in a new chat;
-for the rest of the Report, load `05-reading-a-report.md` beside it.
+Markov blanket, capability, the best level and a time-to-event Target's shares. Load
+this file in a new chat; for the rest of the Report, load `05-reading-a-report.md` beside it.
 
 ## Terms
 
-- **Artifact**: a file in `packet/`, with an id such as `table:leaderboard`; most add a
-  Target or dataset name, left off below. The Report cites it in brackets, as `graph:` for
-  a graph.
-- **Target**: a column a run explains. **Predictor**: a column offered to explain it.
-  **Unit**: one thing followed, such as an order.
+- **Artifact**: a file in `packet/`, with an id such as `table:leaderboard`; most add a Target or
+  dataset name, left off below. The Report cites it in brackets, as `graph:` for a graph.
+- **Target**: a column a run explains. **Predictor**: a column offered to explain it. **Unit**:
+  one thing followed, such as an order.
 - **Split**: the Training part (models fitted), the Validation part (models judged) and the
   Confirmation part (for final assessment).
-- **Plain fit**: a model fitted with the run's own settings, its settings unsearched.
+- **Plain fit**: a model fitted with the run's own settings, no search.
 - **Spec limits**: the lower (LSL) and upper (USL) limits a value should sit between; a
   **one-sided spec** gives only one of them.
-- **Capability**: how a Target's values sit inside its spec limits. **Pp** is the limits'
-  width over 6 SD; **Ppk** the nearer limit's distance from the mean over 3 SD; **Cp** and
-  **Cpk** the same, with the SD within weeks.
+- **Capability**: how a Target's values sit inside its spec limits. **Pp** is the limits' width
+  over 6 SD; **Ppk** the nearer limit's distance from the mean over 3 SD; **Cp** and **Cpk** the
+  same, with the SD within weeks.
 - **Q-Q correlation**: how closely the values follow a normal curve; 1 is exactly.
 - **Best level**: the level of a column whose Target ran best, such as a site.
-- **Time-to-event** Target: how long each Unit waits for an event. A **Kaplan-Meier curve**:
-  the share of Units still without the event at each day. A **censored** Unit, still waiting
-  when last seen, counts until then.
+- **Time-to-event** Target: how long each Unit waits for an event. A **Kaplan-Meier curve**: the
+  share of Units still without the event at each day. A **censored** Unit, still waiting when last
+  seen, counts until then.
 
 ## The parts
 
-- The settings search's path (`table:search-path`), the leaderboard (`table:leaderboard`),
-  models by Validation score, and a time-to-event model's Harrell's C: file
-  `08-choosing-models.md` reads them.
-- Interactions kept (`table:accepted-interactions`), and each Segment's misses with and
-  without them (`table:interaction-segments`).
-- Permutation importance, on a model card: how far a shuffled Predictor worsens the score. A
-  model curve: the prediction as one Predictor moves. A learning curve: the score as rows
-  grow.
+- The settings search's path (`table:search-path`), the leaderboard (`table:leaderboard`), models
+  by Validation score, and a time-to-event model's Harrell's C: file `08-choosing-models.md` reads
+  them.
+- Interactions kept (`table:accepted-interactions`); each Segment's misses with and without them
+  (`table:interaction-segments`).
+- Permutation importance (model card): how far a shuffled Predictor worsens the score. A model
+  curve: the prediction as one Predictor moves. A learning curve: the score as rows grow.
+- Confirmation scores (`table:confirmation-scores`): `why_scored`, if shown, says why each model
+  is scored.
 - Coverage (`table:confirmation-coverage`): how often prediction intervals held the outcome.
 - Cost decisions (`table:cost-decision`): the yes/no threshold of lowest expected cost.
-- Unusual rows (`table:unusual-rows`); drift, as PSI (`table:psi-between-parts`) and
-  adversarial validation (`table:adversarial-validation`).
+- Unusual rows (`table:unusual-rows`); drift, as PSI (`table:psi-between-parts`) and adversarial
+  validation (`table:adversarial-validation`).
 - The Markov blanket (`table:markov-blanket`); describe's Gaussian graphical model
   (`table:gaussian-graphical-model`).
-- Capability (`table:capability`), the best level (`table:segments`) and a time-to-event
-  Target's Kaplan-Meier curves (`graph:kaplan-meier`) and shares at set days.
+- Capability (`table:capability`), the best level (`table:segments`) and a time-to-event Target's
+  Kaplan-Meier curves (`graph:kaplan-meier`) and shares at set days.
 
 ## Words
 
@@ -66,31 +65,28 @@ not shown to differ), signif-icant, pro-ves, cau-se, dri-ves, imp-act, eff-ect o
 
 ## Rules
 
-- **R1** Follow the run's `overview.html` links to model results. Keep the Split part,
-  warnings and limits. Earlier findings may have influenced choices. Unknown exposure
-  cannot establish independence or who saw them. For scores, quote first its median and 90th-percentile miss, AUC (of pairs
-  of a yes row and a no row, the share where the yes row gets the higher chance), then any
-  measure asked for, such as R² or recall, with its interval; a confusion matrix by its
-  counts and row shares. Say if it is the plain fit or the search's. Give only the numbers
-  the Report writes: a guess at random gets half the pairs right, said in words, never as a
-  number the Report leaves out.
-- **R2** Importance and curves say what a model leans on, the blanket what data do ("the
-  model relies on", "is linked to"). Give coverage with its aimed-for share, a threshold with
-  its costs.
-- **R3** Capability: quote the share outside spec first, then each index (Pp, Ppk, Cp, Cpk)
-  with its interval, against 1.33.
+- **R1** Follow the run's `overview.html` links to model results. Keep the Split part, warnings
+  and limits. Earlier findings may have influenced choices. Unknown exposure cannot establish
+  independence or who saw them. For scores, quote first its median and 90th-percentile miss, AUC
+  (of pairs of a yes row and a no row, the share where the yes row gets the higher chance), then
+  any measure asked for, such as R² or recall, with its interval; a confusion matrix by its counts
+  and row shares. Say if it is the plain fit or the search's. A guess at random gets half the
+  pairs right: say so in words, never as a number the Report leaves out.
+- **R2** Importance and curves say what a model leans on, the blanket what data do ("the model
+  relies on", "is linked to"). Give coverage with its aimed-for share, a threshold with its costs.
+- **R3** Capability: quote the share outside spec first, then each index (Pp, Ppk, Cp, Cpk) with
+  its interval, against 1.33.
 - **R4** A shape not normal (Q-Q correlation under 0.99): Pp and Ppk only, by the percentile
   method; say the Report used it.
 - **R5** A one-sided spec: only Ppk and Cpk, from that limit.
-- **R6** The best level: quote the level that ran best and those "not shown to run worse"
-  than it (never "the same"), with each gap's interval, and each level's reading word for
-  word: "Benchmark" (tied for best and most consistent), "Erratic best" (tied for best, not
-  consistent), "Steady but off target" (tied for most consistent, not best), "Improvement
-  candidate" (neither).
+- **R6** The best level: quote the level that ran best and those "not shown to run worse" than it
+  (never "the same"), with each gap's interval, and each level's reading word for word:
+  "Benchmark" (tied for best and most consistent), "Erratic best" (tied for best, not consistent),
+  "Steady but off target" (tied for most consistent, not best), "Improvement candidate" (neither).
 - **R7** Time to event: quote each share without the event at 30, 90 and 365 days, with its
   interval, and how many Units were censored.
-- **R8** Quote only the Report's numbers, each with its Artifact id; never compute one. Ask
-  for the Report's sentences and Artifact ids; never rows of data.
+- **R8** Quote only the Report's numbers, each with its Artifact id; never compute one. Ask for
+  the Report's sentences and Artifact ids; never rows of data.
 
 ## Worked patterns
 
