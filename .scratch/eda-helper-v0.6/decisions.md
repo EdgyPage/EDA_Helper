@@ -170,3 +170,17 @@ This supersedes parts of D08, D09 and D10:
 
 As recommended, 2026-12-24. The run executes each Replay script in its own environment. Where one doesn't match,
 that model's numbers aren't published. The cost is measured by its build ticket.
+
+## D21 - A Replay script reports and never refuses
+
+The user, 2026-12-24: "warn on different data too. be honest but don't demand compliance in the replication script".
+
+This supersedes what D05, D08 and D19 say about a script stopping. A changed Raw data file, other versions and a
+number outside the tolerance are each a warning. The script runs to the end and says plainly what differed.
+
+- **Honest:** it opens with what differs from the run (data, versions) and closes with every published number beside the
+  reproduced one, the largest difference, and one verdict: matches, or doesn't match, with what differed. It never says
+  "matches" of other data without saying that the data differ, and never guesses which difference caused a gap.
+- It ends early only where it can't go on, such as a column that isn't there, and says which.
+- **The Toolbox's own check stays strict** (D20): the run reads the script's result, and a mismatch there keeps that
+  model's numbers out of the Report. That holds the Toolbox to its numbers, not the analyst.

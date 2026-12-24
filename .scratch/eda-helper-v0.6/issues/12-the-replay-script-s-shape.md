@@ -28,6 +28,6 @@ reference rows get predicted?
 Resolved 2026-12-24. The user accepted the draft's shape and left its layout to a later round.
 
 - One self-contained file a model, in the draft's eight steps, and one that predicts new rows.
-- New rows that need earlier ones, for lags and group aggregates, take them from the Study's Raw data, whose hash
-  the script checks. Without it they are missing, and the script says so.
-- A different environment is a warning (D19). Built in 24 to 26.
+- New rows that need earlier ones, for lags and group aggregates, take them from the Study's Raw data, with a
+  warning if its hash differs. Without the file they are missing, and the script says so.
+- Different data, versions or numbers are warnings: the script reports and never refuses (D21). Built in 24 to 26.

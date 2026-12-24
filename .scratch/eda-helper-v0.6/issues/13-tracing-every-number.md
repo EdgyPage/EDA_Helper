@@ -26,7 +26,7 @@ Resolved with the user, 2026-12-24 (D19, D20).
 - **The trace:** one `trace.json` a run, an entry for each packet file: its hash, the step that made it and what that
   step read, back to the Raw data's hash.
 - **The proof:** every run executes its own scripts before it publishes. A mismatch keeps that model's numbers out.
-- **Elsewhere:** a warning, and the script finishes.
+- **For the analyst:** the script always finishes, and says what differed (D21).
 - **The tolerance:** 1 part in 1,000,000, exact for counts, classes, rows and Split parts.
 - **Weights** stay in the Study, their hash in the packet.
 - **Which rows the models read** is a mark beside each row's Split part, chosen by the maintainer: it holds no

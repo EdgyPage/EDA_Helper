@@ -62,7 +62,7 @@ built from this map.
   graph's estimate first.
 - [What a Replay script looks like](issues/12-the-replay-script-s-shape.md): the user's draft, one file a model, and one that predicts.
 - [How a published number is traced](issues/13-tracing-every-number.md): one trace a run, and a run proves its scripts before it publishes;
-  in another environment a script warns and carries on.
+  a script itself only reports what differs.
 
 ## The build
 

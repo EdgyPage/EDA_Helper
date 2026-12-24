@@ -10,10 +10,10 @@ Blocked by: 23, 24
 
 - One self-contained script a model: it reads new Raw data, cleans it, makes the features from what was learned on
   Training, loads the weights and writes the predictions with their intervals. It never fits.
-- Lags and group aggregates take earlier rows from the Study's Raw data, after checking its hash. Without it those
-  values are missing, and the script says which rows that touches.
+- Lags and group aggregates take earlier rows from the Study's Raw data, with a warning if its hash differs. Without the
+  file those values are missing, and the script says which rows that touches.
 - A level or a missing value Training never held is treated as the Toolbox treats it, and counted in the output.
-- Other versions are a warning (D19).
+- Other data and other versions are warnings (D21).
 
 ## Files
 

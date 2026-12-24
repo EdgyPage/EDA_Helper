@@ -11,10 +11,11 @@ Start from the draft the user liked: `study_tree.py` on `research/v06-07-can-eve
 
 - explore writes one self-contained script for the shallow tree. From the Raw data it cleans, makes that model's
   features, fits, predicts, and scores Validation and Confirmation. It imports no Toolbox code.
-- It stops if the Raw data's hash differs.
-- **In the run's own versions,** a number outside the tolerance stops it, naming the number.
-- **In any others,** it names what differs, warns, and runs to the end.
-- Either way it ends with a short table: each published number, the reproduced one, and the largest difference.
+- **It reports and never refuses** ([D21](../decisions.md#d21---a-replay-script-reports-and-never-refuses)). Changed Raw
+  data, other versions and a number outside the tolerance are warnings, and it runs to the end.
+- It opens with what differs from the run, and closes with a short table: each published number, the reproduced one, the
+  largest difference, and one verdict. It writes the same result to a small file, for 27 to read.
+- Where it can't go on, such as a missing column, it says why in one plain sentence.
 - Comments say why each step is there, for an analyst who hasn't read the Toolbox. The packet's README says how to run it.
 - The script is built from parts, one a step, that 25 adds to. Replay script enters `CONTEXT.md`.
 - If the script's template needs an entry in the offline policy's `ALLOWED`, ask the user first.
@@ -26,9 +27,9 @@ A new module that writes scripts, its templates, `tools/toolbox_registry.py`, `r
 
 ## Done when
 
-- Tests run the script in a process that can't import `eda_helper`: it passes; a changed Raw data byte stops it; a
-  tampered published score stops it in the same versions; with a version changed in its record, the same tampering
-  only warns, and it finishes.
+- Tests run the script in a process that can't import `eda_helper`: its verdict is that it matches. With
+  one changed cell of Raw data, a changed version in its record, or a tampered published score, it finishes each time,
+  names that difference, and never gives a bare "matches". A missing column ends it with one plain sentence.
 - The user has the script to read, and the beginner reader has read it.
 
 ## Comments

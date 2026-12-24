@@ -9,6 +9,7 @@ Blocked by: 25, 26
 [D20](../decisions.md#d20---every-run-proves-its-scripts-before-it-publishes).
 
 - Before publishing, the run executes each script in its own environment, one at a time, in a process of its own.
+- The run reads each script's result file. The script only reports (D21); the run is what refuses.
 - A script that doesn't match keeps that model's numbers out of the Report, which says so and names the number.
 - The Report links each model's scripts and states the largest difference found.
 - The Run plan counts the time.
