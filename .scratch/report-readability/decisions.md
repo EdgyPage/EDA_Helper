@@ -476,10 +476,10 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 
 | Saved page | Round | View | Status | Why | Decision |
 |---|---|---|---|---|---|
-| `baseline/practice/run-describe-orders-1/` | 0 | evidence | baseline | The frozen describe Report every round from 8 grades, made by `study` at commit cb7edef5 (`made.json`); rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
-| `baseline/practice/run-explore-order-value-1/` | 0 | evidence | baseline | The frozen explore Report every round from 8 grades, made by `study` at commit cb7edef5 (`made.json`); rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
-| `baseline/practice/run-effects-staffing-1/` | 0 | evidence | baseline | The frozen effects Report every round from 8 grades, made by `study` at commit cb7edef5 (`made.json`); rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
-| `baseline/practice/run-experiment-channel-and-priority-1/` | 8 | evidence | baseline | The frozen experiment Report, first graded in round 8, made by `study --every-workflow` at commit cb7edef5 (`made.json`) | D47 |
+| `baseline/practice/run-describe-orders-1/` | 0 | evidence | baseline | The frozen describe Report every round from 9 grades, made by `study` at commit 010e1674 (`made.json`); round 8 graded the one made at cb7edef5, and rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
+| `baseline/practice/run-explore-order-value-1/` | 0 | evidence | baseline | The frozen explore Report every round from 9 grades, made by `study` at commit 010e1674 (`made.json`); round 8 graded the one made at cb7edef5, and rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
+| `baseline/practice/run-effects-staffing-1/` | 0 | evidence | baseline | The frozen effects Report every round from 9 grades, made by `study` at commit 010e1674 (`made.json`); round 8 graded the one made at cb7edef5, and rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
+| `baseline/practice/run-experiment-channel-and-priority-1/` | 8 | evidence | baseline | The frozen experiment Report, made by `study --every-workflow` at commit 010e1674 (`made.json`); round 8, the first to grade one, read the one made at cb7edef5 | D47 |
 | `r0/` | 0 | evidence | baseline | The baseline with round 0's 94 persona comments marked on its pages (`mark --comments`), to read beside the user's own | D21, D28 |
 | `views/r1/practice/` (Brief) | 1 | brief | honed | Principal findings in floor words, tables and intervals folded; the ops manager read 1 to 2 pages; 4 questions against a bar of 2 | D17, D29 |
 | `views/r1/practice/` (Decide) | 1 | decide | honed | Each finding with its interval, rows and Confirmation result, the failed one first; meets D22 (3 questions, bar 3); changed in r2 only by shared fixes | D17, D22 |

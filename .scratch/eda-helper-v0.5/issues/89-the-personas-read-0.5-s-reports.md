@@ -162,3 +162,14 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
 - Older expectations changed: `test_a_winner_warning_is_written_once_in_its_targets_model_section` (the
   warning names its Target) and `test_segment_reference_preview_keeps_the_plot_and_packet` (the note
   names its file). `guide.html` regenerated; `CHANGES.md` has the experiment's row.
+- 2026-12-24, round 9 prepared. `study --every-workflow` made every Report again at `010e1674`, the mends'
+  commit. All four Reports with tasks have a mended page, so `brief` covers all four, each persona in its
+  own views as in round 8: 20 readers. The 121 tasks and their answers are round 8's but one:
+  `analyst-fit-minutes` is 30, since the fit step took 30 minutes in this Study and 36 in round 8's.
+- The Study to put in the main checkout's `Prototype/report-readability/baseline/` at the merge is this
+  one, round 9's, not round 8's.
+- Checks for the mends: `tests/repo`, and the test files of the guide, describe, experiment, effects and
+  explore Reports, the experiment's steps, the charts, missing data and the selection warnings pass, with
+  the search's test file whole before the last wording. `standard` was not run in this phase.
+- Routine edit outside the ticket's files: the baseline's four rows in the report-readability
+  `decisions.md` name `010e1674`.

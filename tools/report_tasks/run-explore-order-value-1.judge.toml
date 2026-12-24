@@ -216,13 +216,13 @@ answer = "no"
 grade = "yes-no"
 from = "table:search-stages-late"
 
-# trap: 0.5. The page How this run ran gives 40 minutes for every step and 39 for the last
+# trap: 0.5. The page How this run ran gives 34 minutes for every step and 33 for the last
 # sitting beside it.
 [[task]]
 id = "analyst-fit-minutes"
 persona = "analyst"
 request = "How many minutes did the step that fits the models take, as the run is now?"
-answer = 36
+answer = 30
 grade = "number"
 tolerance = 0.5
 from = "table:run-summary"
