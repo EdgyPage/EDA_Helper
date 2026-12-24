@@ -1324,8 +1324,9 @@ def _search_rounds_note(suite: dict[str, object]) -> str:
     if level == "off":
         return f"{note} Nothing is ruled out before or after the fits planned here."
     note = (f"{note} Before each Target's search, the Target gate checks whether two simple "
-            "models show evidence of predicting it. Where they don't, the search stops for "
-            "that Target and the fits planned here for its search aren't made.")
+            "models show evidence of predicting it. Where they don't, and no plain fit is "
+            "shown to beat the baseline either, the search stops for that Target and the fits "
+            "planned here for its search aren't made.")
     if level != "gate":
         note = (f"{note} After the fits, each model not shown to beat the baseline is dropped: "
                 "it keeps its score but has no rank and no importance intervals.")

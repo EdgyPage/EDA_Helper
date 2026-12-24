@@ -45,6 +45,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   25,000 Training rows or 50,000 Validation rows it reads a sample. When the evidence is weak,
   Explore shows the scores and skips the search for that Target. A weak relationship can
   go undetected. Set `rounds` to `off` to search without this check.
+- **A plain model can keep the search going.** Explore no longer skips the search for a Target when
+  one of its plain models is shown to beat the baseline on Validation, even if the Target gate, the
+  check above, finds no signal. This rescues some of the Targets the gate wrongly stops, not all.
+  A stop can still be wrong, above all where only a pair of Predictors together moves the Target and
+  the rows are few.
 - **Explore rules things out, and says why.** Explore now works in rounds that only remove:
   a Target with no relation found, models not shown to beat a baseline that reads no
   Predictor, and (at `rounds: shrink`) Predictors no model needs. Nothing leaves the Report:

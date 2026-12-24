@@ -232,3 +232,9 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   the first limit applies, and the guide what a missing value does (3, 4). The guide's sentence on
   Units of one day sharing a value allows for the cut (7). Narrow "already settled by then" where the
   follow-up days made the cut. `CHANGES.md` is done (10).
+
+- 2026-12-24, maintainer, from 82's reader ([its report](../reports/82-beginner-reader.md)). The
+  `rounds` texts, the Plain fit entry and `CHANGES.md` are done. Left: the guide's account of a stop and
+  its worked example mention the plain fits, "already predicts it" becomes "is shown to beat the
+  baseline on these rows", and that phrase has its size and its chance caveat beside it in the Report.
+  A stopped Target's near misses, the plain fits' gains that didn't pass, are left to 0.6.

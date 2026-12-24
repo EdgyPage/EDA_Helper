@@ -33,7 +33,9 @@ from eda_helper import (halving, shuffle_test, steps_explore, steps_explore_sear
                         suite_models)
 from eda_helper.guide import entries_of
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
-from eda_helper.target_gate import TargetGate, target_gate_of
+from eda_helper.records import ArtifactData
+from eda_helper.target_gate import (TARGET_GATE, TargetGate, stopped_searches_text,
+                                    target_gate_of)
 from eda_helper.text import number_text, p_value_text
 
 SEED = 41
@@ -580,6 +582,84 @@ def test_the_guide_entry_opens_with_the_workflow_that_runs_the_check() -> None:
 
     when = entry.partition("When the Toolbox runs or proposes it")[2].strip()
     assert "explore" in when.partition(".")[0].lower()
+
+
+# A plain fit that overrules the gate
+
+
+def _overruled(gate: TargetGate) -> TargetGate:
+    """`gate`, which failed, as the models step records it where boosting beat the baseline."""
+    assert gate.refused
+    return dataclasses.replace(gate, overruled_by="gradient_boosting (full)",
+                               overruled_gain=0.183, overruled_low=0.041,
+                               overruled_high=0.262)
+
+
+def test_a_gate_records_no_overruling_fit_of_its_own() -> None:
+    for signal in (_nothing, _planted):
+        assert target_gate_of("Yield", "numeric", **_parts(signal), seed=SEED
+                              ).overruled_by == ""
+
+
+def test_a_plain_fit_overrules_a_failed_gate_and_leaves_its_tests_as_they_were() -> None:
+    failed = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
+    result = _overruled(failed)
+
+    assert not result.refused
+    assert _evidence_of(result) == _evidence_of(failed)
+
+
+def test_an_overruled_gate_says_which_fit_kept_the_search_going_and_by_how_much() -> None:
+    failed = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
+    said = _overruled(failed).sentences
+
+    assert "The search goes ahead for Yield" in said
+    assert "stopped" not in said
+    for told in ("gradient_boosting (full)", "0.183", "0.041", "0.262", "interval",
+                 p_value_text(failed.p), p_value_text(failed.p_within)):
+        assert told in said, told
+    assert "showed predictive evidence" not in said, "the two simple models showed none"
+
+
+def test_an_overruled_sampled_gate_says_the_plain_fit_did_not_read_its_sample() -> None:
+    failed = dataclasses.replace(
+        target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED),
+        training_offered=30_000)
+
+    # Beside the sentence on the rows the check read, one on the rows the plain fit read.
+    assert _overruled(failed).sentences.count("sample") > failed.sentences.count("sample")
+
+
+def test_a_refused_sampled_gate_says_the_plain_fits_did_not_read_its_sample() -> None:
+    every_row = dataclasses.replace(
+        target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED), plain_fits=3)
+    sampled = dataclasses.replace(every_row, training_offered=30_000)
+
+    told = "Plain fits do not read the Target gate's sample"
+    assert sampled.refused and told in sampled.sentences
+    assert told not in every_row.sentences
+
+
+def test_the_run_summary_s_stopped_searches_leave_out_an_overruled_gate() -> None:
+    failed = target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED)
+
+    def stopped(gate: TargetGate) -> str:
+        return stopped_searches_text([ArtifactData(
+            id=f"{TARGET_GATE}-Yield", kind="test result", title="", caption="",
+            n=gate.validation_rows, data=dataclasses.asdict(gate))])
+
+    assert "The search stopped for Yield" in stopped(failed)
+    assert stopped(_overruled(failed)) == ""
+
+
+def test_the_guide_entry_says_a_plain_fit_can_overrule_the_check() -> None:
+    [entry] = entries_of(["target-gate"])
+
+    assert "overrule" in entry
+    [paragraph, *_] = [" ".join(text.split()) for text in entry.split("</p>")
+                       if "overrule" in text]
+    for told in ("plain fit", "baseline", "interval"):
+        assert told in paragraph, told
 
 
 # The rows the models step's check reads

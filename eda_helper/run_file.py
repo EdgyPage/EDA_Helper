@@ -80,8 +80,9 @@ newline, so the Dashboard computes the same hash from the same content.
   choices on the Validation part. "off" asks for only the plain fit, using the Run file
   and accepted Proposals. `rounds` is how much the search rules out, in rounds that only
   remove; successive halving's own rounds are the halving rounds. "gate" checks each Target
-  first, and stops the search where two simple models show no clear evidence of predicting
-  it. "one", the default, also drops each model not shown to beat the baseline. "shrink"
+  first, and stops the search where neither two simple models nor a plain fit show evidence
+  of predicting it. "one", the default, also drops each model not shown to beat the
+  baseline. "shrink"
   also takes the Predictors no model needs out of the lists and searches again, up to
   3 cycles. "off" does none of these. `pin` fixes choices by model, such as
   `{"logit": {"predictors": "pruned"}}`. A pinned model skips the search and uses the

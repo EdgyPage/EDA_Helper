@@ -24,7 +24,8 @@ out:
 
 - `"off"`: none. Every Target is searched, and every model is ranked.
 - `"gate"`: the Target gate alone. It checks whether two simple models show evidence of
-  predicting a Target, and stops that Target's search where they don't (see "Target gate").
+  predicting a Target. Where they don't, and no plain fit is shown to beat the baseline, it stops
+  that Target's search (see "Target gate").
 - `"one"`, the default: the gate, then one search. A model is then dropped unless its best
   fit is shown to beat the baseline: the whole paired interval of its gain on Validation
   must be above 0. A dropped model keeps its score but has no rank, no importance intervals

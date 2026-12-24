@@ -422,7 +422,8 @@ SUITE_MODEL_FIELDS = [
     field("rounds", "Rounds of the search", "one_of",
           'How much the guided search rules out, in rounds that only remove. "gate" compares '
           'two simple models with a baseline before each Target\'s search, and skips the '
-          'search where they show no clear evidence. It can miss a weak relation. "one" also '
+          'search where neither they nor a plain fit shows clear evidence. It can miss a weak '
+          'relation. "one" also '
           'drops each model not shown to beat the baseline. "shrink" also takes the Predictors '
           'no model needs out of the lists and searches again, up to '
           f'{run_file.SHRINK_CYCLES} cycles, for a shorter list. "off" does none of these. '

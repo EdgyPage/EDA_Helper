@@ -10,6 +10,7 @@ import gc
 import itertools
 import json
 import re
+import sys
 import weakref
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -1503,6 +1504,171 @@ def test_the_run_summary_says_which_target_s_search_stopped(
         run.go()
     summary = artifact_of(given[-1].earlier[RUN_RECORD], run_summary.ARTIFACT_ID)
     assert "The search stopped for value." in summary.caption
+
+
+# --- A plain fit that beats the baseline overrules the Target gate -------------------------
+
+
+# The gate's record says which plain fit overruled it in `overruled_by`, the fit's name on the
+# leaderboard ("" where none did), with that fit's `overruled_gain` over the baseline and the
+# paired interval of it, `overruled_low` to `overruled_high`: the comparison round 3 makes.
+BOOSTING = "gradient_boosting (full)"
+# Each kind of Target with the pair's strength, the noise columns beside the pair and the seed
+# of a sample on which both the gate's tests fail and boosting beats the baseline.
+PAIR_SAMPLES = {"numeric": (1.5, 20, 2), "boolean": (1.2, 38, 3)}
+
+
+def pair_study(folder: Path, kind: str, *, only: list[str], related: bool = True,
+               rounds: str = "gate") -> StepInputs:
+    """A Target moved only by the product of `reading_0` and `reading_1`, among columns that
+    say nothing, or by no column where not `related`, with the plain fits `only` names."""
+    strength, noise, seed = PAIR_SAMPLES[kind]
+    table = _rote_feature_rows(600, 0)
+    rng = np.random.default_rng(seed)
+    drawn = rng.normal(size=(len(table), 2 + noise))
+    number = rng.normal(size=len(table))
+    if related:
+        number += strength * drawn[:, 0] * drawn[:, 1]
+    columns = {f"reading_{place}": drawn[:, place] for place in range(drawn.shape[1])}
+    table = table.assign(**columns, value=(
+        number if kind == "numeric" else np.where(number > 0, "true", "false")))
+    inputs = _rote_feature_inputs(folder, table, list(columns), split_date=None,
+                                  kinds={"value": kind})
+    inputs.run_file["suite"].update(only=only, interactions=0, rounds=rounds)
+    return inputs
+
+
+@contextlib.contextmanager
+def model_fits_counted() -> Iterator[list[str]]:
+    """The name of each model fitted while the block runs, one for each fit."""
+    fitted = []
+    fit_with_warnings = suite_models.fit_with_warnings
+
+    def counted(row: suite_models.ModelRow, *args: object) -> object:
+        fitted.append(row.name)
+        return fit_with_warnings(row, *args)
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name, module in list(sys.modules.items()):
+            if (name.startswith("eda_helper.")
+                    and getattr(module, "fit_with_warnings", None) is fit_with_warnings):
+                patch.setattr(module, "fit_with_warnings", counted)
+        yield fitted
+
+
+def assert_both_tests_failed(record: dict[str, object]) -> None:
+    """The gate's own two tests keep their p-values, neither of which lets the search go on."""
+    assert record["p"] > shuffle_test.ALPHA
+    assert record["p_within"] > shuffle_test.ALPHA
+
+
+@pytest.fixture(scope="module")
+def overruled(tmp_path_factory: pytest.TempPathFactory) -> tuple[StepInputs, StepResult]:
+    """The models step of a yes/no `pair_study` at `rounds: gate`, whose logit finds nothing
+    and whose boosting does, with its inputs."""
+    inputs = pair_study(tmp_path_factory.mktemp("overruled"), "boolean",
+                        only=["logit", "gradient_boosting"])
+    result = searched(inputs)
+    inputs.earlier["models"] = result
+    return inputs, result
+
+
+def test_a_plain_fit_that_beats_the_baseline_keeps_the_search_going_at_rounds_gate(
+        overruled: tuple[StepInputs, StepResult]) -> None:
+    _, result = overruled
+    record = gate_record(result)
+    assert_both_tests_failed(record)
+    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
+    assert record["overruled_by"] == BOOSTING, "logit's gain isn't shown"
+    auc = board_in(result).set_index("model")["auc"]
+    assert record["overruled_gain"] == pytest.approx(auc[BOOSTING] - auc["baseline (full)"])
+    assert 0 < record["overruled_low"] < record["overruled_gain"] < record["overruled_high"]
+    # `gate` makes the check alone: it still drops no model.
+    assert path_item(result, "profile:ruled-out")["models"] == []
+
+
+def test_a_number_target_s_plain_fit_overrules_the_gate_at_rounds_one(tmp_path: Path) -> None:
+    result = searched(pair_study(tmp_path, "numeric", only=["gradient_boosting"],
+                                 rounds="one"))
+    record = gate_record(result)
+    assert_both_tests_failed(record)
+    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
+    assert record["overruled_by"] == BOOSTING
+    missed = board_in(result).set_index("model")["median_error"]
+    assert record["overruled_gain"] == pytest.approx(
+        missed["baseline (full)"] - missed[BOOSTING])
+    assert 0 < record["overruled_low"] < record["overruled_gain"] < record["overruled_high"]
+
+
+@pytest.mark.parametrize("kind", ["numeric", "boolean"])
+def test_noise_no_plain_fit_predicts_is_still_refused(tmp_path: Path, kind: str) -> None:
+    result = searched(pair_study(tmp_path, kind, only=["gradient_boosting"], related=False))
+    record = gate_record(result)
+    assert_both_tests_failed(record)
+    assert not was_searched(result)
+    assert record["overruled_by"] == ""
+
+
+def test_a_gate_that_passes_is_overruled_by_no_fit(tmp_path: Path) -> None:
+    record = gate_record(searched(gate_study(tmp_path, signal=2.0)))
+    assert record["p"] <= shuffle_test.ALPHA
+    assert record["overruled_by"] == ""
+
+
+@pytest.mark.parametrize("related", [True, False])
+def test_judging_the_plain_fits_at_the_gate_adds_no_fit(tmp_path: Path, related: bool) -> None:
+    # The same search without the check, or no search where the check refuses the Target.
+    for name in ("gated", "ungated"):
+        (tmp_path / name).mkdir()
+    only = ["gradient_boosting"]
+    with model_fits_counted() as gated:
+        result = searched(pair_study(tmp_path / "gated", "numeric", only=only,
+                                     related=related))
+    with model_fits_counted() as ungated:
+        unchecked = searched(pair_study(tmp_path / "ungated", "numeric", only=only,
+                                        related=related, rounds="off"),
+                             "default" if related else "off")
+    assert gate_record(result) is not None and gate_record(unchecked) is None
+    assert gated.count("gradient_boosting") > 0, "the plain fit is counted"
+    assert gated == ungated
+
+
+def test_an_overruled_gate_searches_beside_a_pinned_model(tmp_path: Path) -> None:
+    inputs = pair_study(tmp_path, "numeric", only=["gradient_boosting"])
+    inputs.run_file["suite"]["pin"] = {"shallow_tree": {"interactions": 0}}
+    result = searched(inputs)
+    assert gate_record(result)["overruled_by"] == BOOSTING
+    # A refused Target's pinned models are fitted with no search path.
+    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
+    models = board_in(result)["model"]
+    assert models.str.startswith("shallow_tree").sum() == 1
+
+
+def test_where_every_model_is_pinned_the_gate_still_does_not_look(tmp_path: Path) -> None:
+    inputs = pair_study(tmp_path, "numeric", only=["gradient_boosting"])
+    inputs.run_file["suite"]["pin"] = {"gradient_boosting": {"interactions": 0}}
+    assert gate_record(searched(inputs)) is None
+
+
+def test_the_report_says_which_plain_fit_overruled_the_gate(
+        overruled: tuple[StepInputs, StepResult]) -> None:
+    inputs, result = overruled
+    record = gate_record(result)
+    predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
+    sections = report_explore.model_selection(inputs, report.links_of(inputs, predictors))
+    said = {section.label: shown("".join([section.finding, section.graph,
+                                         section.how_we_know, section.detail]))
+            for section in sections}
+    (path,) = [text for text in said.values() if "The search goes ahead for value." in text]
+    evidence = path[path.index("The search goes ahead for value."):]
+    for told in (BOOSTING, number_text(record["overruled_gain"]),
+                 number_text(record["overruled_low"]), number_text(record["overruled_high"])):
+        assert told in evidence, told
+    assert "The search stopped" not in "".join(said.values())
+    # The section of what was ruled out gives the gate's p, which didn't let the search go on.
+    ruled_out = said["What explore ruled out"]
+    gate_text = ruled_out[ruled_out.index("the Target gate gave"):]
+    assert BOOSTING in gate_text.partition("The search's path gives its scores.")[0]
 
 
 # --- The predictors stage: every Predictor unless another list is shown better -----
