@@ -1,8 +1,9 @@
 # 81: Is the Family's paired rule the right one for its Predictor list?
 
 Type: research
-Status: open
+Status: resolved
 Blocked by: 56
+Findings: `research/81-family-list-rule`, [81-family-list-rule.md](../research/81-family-list-rule.md)
 
 ## Question
 
@@ -47,4 +48,35 @@ On the same samples, the same fits and the same budget:
 - A second agent has checked the findings against the trials and tried to break the conclusion.
 - If the decision changes the rule, a task ticket says how.
 
+## Answer
+
+**Keep `paired`, 56's rule as merged, because no other rule's mean is shown better.** Each rule's
+pick loss less `paired`'s over 240 samples, in standard errors (below 0 is better than `paired`):
+
+| Rule | Mean difference (95%) | Better / same / worse | Planted Leads lost, of 1,240 |
+|---|---|---|---|
+| stand-in | -0.002 (-0.006 to +0.000) | 1 / 238 / 1 | 451 |
+| paired | - | - | 451 |
+| lowest | -0.001 (-0.039 to +0.036) | 38 / 162 / 40 | 445 |
+| both | +0.005 (-0.035 to +0.046) | 38 / 159 / 43 | 445 |
+
+No interval is wholly below 0. `paired` isn't shown worse than `stand-in`, so the fallback to `both`
+doesn't apply.
+
+**The Toolbox changes nothing,** so no task ticket follows.
+
+**Chance, or a cost?** The byte check's pick did get worse on that Study. Such a change is rare:
+`stand-in` and `paired` differed in 2 of 240 samples, one each way, and in none of the example
+Study's 80 picks. No average cost was found, but two changes are too few to say what one costs when
+it happens.
+
+This doesn't show the rules are equal. `lowest` was better on `p_num` (-0.079, -0.174 to -0.0004, 40
+samples), an interval that only just clears 0. It holds for the five default models at 2,000 and
+5,000 rows: no kNN, forest or SVM was searched, and tuning on two lists wasn't measured. The
+[findings](../research/81-family-list-rule.md) give every number and limit.
+
 ## Comments
+
+- Two agents checked the findings against the trials and tried to break the conclusion. Both upheld
+  the decision. Two wrong statements and four missing limits are corrected in the findings. No
+  judging sample was run again, since the harness wasn't at fault.

@@ -340,3 +340,11 @@ ran each again at `8b59d26`: the Target gate stops a search a plain fit would ju
 ([85](issues/85-events-and-outcomes-with-no-time.md)) and Segments the exposure affects
 ([86](issues/86-segments-the-exposure-affects.md)). How each is mended is the maintainer's choice, in its
 ticket. [66](issues/66-the-beginner-readers-stops.md) still goes last, after these.
+
+## D40 - The Family's paired rule stays
+
+[81](issues/81-measuring-the-family-list-rule.md) measured it on 240 samples against the rule before
+56, the lowest Validation loss, and both lists competing. None was shown better on held-out rows
+([findings](research/81-family-list-rule.md)). The change of pick in 56's byte check is rare: 2 of 240
+samples, one each way. The paired rule's lists are steadier and a little longer. Only five of the
+Model library's models were searched there, so it says nothing of kNN, forests or SVMs.
