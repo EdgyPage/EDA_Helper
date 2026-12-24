@@ -251,6 +251,15 @@ def _default_terms(factors: list[str]) -> list[tuple[str, ...]]:
     return [(factor,) for factor in factors] + list(itertools.combinations(factors, 2))
 
 
+def read_at_text(factor: str, levels: Mapping[str, Sequence[object]]) -> str:
+    """Where `factor`'s own effect is read, as `_contrasts` sets the other Factors of `levels`:
+    "with channel at phone" for each of more than two levels, held at its first level; empty
+    where every other Factor has two, whose average the effect is."""
+    held = [f"{other} at {found[0]}" for other, found in levels.items()
+            if other != factor and len(found) > 2]
+    return f"with {joined_as_list(held)}" if held else ""
+
+
 def term_name(term: tuple[str, ...]) -> str:
     """A term's name, its Factors joined by " x ", as every table and line of `designs`
     names it: ("temperature", "pressure") is "temperature x pressure"."""

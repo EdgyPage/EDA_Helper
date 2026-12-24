@@ -172,6 +172,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Report says how many. The Dashboard says when the hours lack their start or end date, or when
   the Node holds a third date, once it has read the dataset's `columns.json`. Until then, it
   says that it can't check.
+- **An experiment's effect says where it was read.** Where another Factor has more than two levels,
+  an effect is the one at that Factor's first level, not a mean over its levels. The Report now
+  says so, as in "with channel at phone". The numbers are 0.4's.
 - **The Report's index.** Every Report now lists Experimental design and Design integrity
   before the effects, so an Experiment Report shows its checks first.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.

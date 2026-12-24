@@ -44,7 +44,9 @@ that stop early, and choosing the runs of a new design.
 
 Each 2-level Factor is coded -1 for its first level and +1 for its second, so its effect is the
 second level's mean less the first's, in the Target's units, with its 95% interval. A Factor
-of more levels is read level by level against its first. "Yield is 4.1 higher at 180 degrees
+of more levels is read level by level against its first. Where another Factor has more than two
+levels, the effect is the one at that Factor's first level, not a mean over its levels: the
+result names it, as in "with channel at phone". "Yield is 4.1 higher at 180 degrees
 than at 150 (95% interval 3.6 to 4.6, n = 64)." An interaction's effect is half of how much one
 Factor's effect changes between the other's two levels: a Factor whose effect is 4 at one
 level of the other and 6 at the other has an interaction of 1. For a yes/no Target the

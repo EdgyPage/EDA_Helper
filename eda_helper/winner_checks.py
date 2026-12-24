@@ -18,8 +18,8 @@ from .intervals import (
 from .rules import RULES
 from .segments import ranking_rule_of
 from .suite_models import NUMBER_TYPES, prediction_ranking_of, ranking_keys_of, row_losses_of
-from .text import number_text, percent_text
-from .wording import joined_as_list
+from .text import percent_text
+from .wording import count_of, joined_as_list
 
 
 LEAD_COLUMNS = ("group", "bin", "rows", "lead", "low", "high", "share")
@@ -270,7 +270,7 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
                         f"{winner}'s lead over {facts.runner_up} by mean row loss "
                         "on the Confirmation part.")
     if facts.target_type in NUMBER_TYPES:
-        warnings.extend(f"{name} gives only {number_text(count)} distinct predictions on the "
+        warnings.extend(f"{name} gives only {count_of(count, 'distinct prediction')} on the "
                         "Confirmation part."
                         for name, count in facts.distinct_predictions.items()
                         if count < limits["winner_min_distinct"])

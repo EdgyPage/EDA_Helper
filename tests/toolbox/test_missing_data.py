@@ -247,6 +247,17 @@ def test_a_yes_no_finding_the_other_way_says_less_often() -> None:
     assert sentence.startswith("Rows missing price are late 4.1 points less often (2.8 to 5.3)")
 
 
+def test_an_interval_that_reaches_both_ways_says_which_way_each_end_goes() -> None:
+    # 89's reader: "1.744 lower (-15.21 to 17.69)" beside the effect's "-17.69 to 15.21" read
+    # as two intervals that disagree.
+    lower = missing_data.missing_difference_sentence(
+        difference(predictor="distance_km", target="order_value", measure="mean difference",
+                   estimate=-1.744, interval=(-17.69, 15.21)))
+    assert "1.744 lower (from 17.69 lower to 15.21 higher) than rows" in lower
+    more = missing_data.missing_difference_sentence(difference(estimate=0.4, interval=(-1, 2)))
+    assert "0.4 points more often (from 1 less to 2 more) than rows" in more
+
+
 def test_a_number_finding_says_how_much_higher_or_lower_in_the_target_s_units() -> None:
     higher = missing_data.missing_difference_sentence(
         difference(predictor="distance_km", target="order_value", measure="mean difference",

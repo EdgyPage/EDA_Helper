@@ -51,9 +51,10 @@ PAIRS_GRAPH_ID = "graph:strongest-pairs"
 # --- The strongest pairs ----------------------------------------------------------------------
 
 
-def _pairs_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+def _pairs_html(inputs: StepInputs, links: report.ReportLinks, leading: pd.DataFrame) -> str:
     """The strongest pairs, ranked by effect size, each an exploratory claim with its interval
-    at the run's level."""
+    at the run's level, and which of them the Headline and graph (the `leading` pairs) leave
+    out."""
     training_claims = inputs.earlier["associations"].claims
     level = level_text(links.level)
     pairs = links.artifacts[ASSOCIATIONS_ID].data.drop_duplicates(["first", "second"])
@@ -61,13 +62,32 @@ def _pairs_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              f"{count_of(len(pairs), 'pair')}, was measured on the selected "
              "rows, each by the measure its two types call for, and the pairs ranked by "
              "effect size: the size of that measure, whichever way it points. The "
-             f"{count_of(len(training_claims), 'strongest pair')} are shown in rank order, "
-             f"strongest first, each with its {level} interval. Each is exploratory: found by "
-             "looking at every pair, it says two columns are associated, not that one sets "
-             "the other.</p>",
+             f"{count_of(len(training_claims), 'strongest pair')} are listed below in rank "
+             f"order, strongest first, each with its {level} interval. Each is exploratory: "
+             "found by looking at every pair, it says two columns are associated, not that "
+             "one sets the other.</p>",
+             _left_out_html(inputs, links, leading),
              report.evidence_html([ASSOCIATIONS_ID], links),
              claims_html(training_claims, links)]
     return "\n".join(shown)
+
+
+def _left_out_html(inputs: StepInputs, links: report.ReportLinks, leading: pd.DataFrame
+                   ) -> str:
+    """Which pairs stronger than the weakest of the `leading` ones go together by
+    construction, so the Headline and graph leave them out; empty where none does."""
+    if leading.empty:
+        return ""
+    tied = _tied_of(inputs, links)
+    stronger = _measured_pairs(links).loc[:leading.index[-1]]
+    left_out = [_columns_text([str(first), str(second)])
+                for first, second in zip(stronger["first"], stronger["second"], strict=True)
+                if tied(str(first), str(second))]
+    if not left_out:
+        return ""
+    return ("<p>The Headline and the graph leave out each pair whose columns go together by "
+            "how they were made, such as two dates of one row or two columns made from one, "
+            f"since its strength says little new. Here that is {'; '.join(left_out)}.</p>")
 
 
 def pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:
@@ -76,7 +96,7 @@ def pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:
     leading = leading_pairs(inputs, links)
     findings = pair_findings(inputs, links, leading)
     headline = findings[0] if findings else None
-    return part_of(PAIRS, _pairs_html(inputs, links), headline=headline,
+    return part_of(PAIRS, _pairs_html(inputs, links, leading), headline=headline,
                    graph=_pairs_figure(links, leading, headline))
 
 
@@ -87,10 +107,8 @@ def leading_pairs(inputs: StepInputs, links: report.ReportLinks) -> pd.DataFrame
     by construction (`_tied_by_construction`), as a column and the column made from it do:
     such a pair would lead with a strength the Study put there, so the next strongest pair
     takes its place. The pairs are read strongest first only until that many are found."""
-    rows = _strongest_rows(links.artifacts[ASSOCIATIONS_ID].data)
-    held = rows[(rows["low"] <= rows["estimate"]) & (rows["estimate"] <= rows["high"])]
-    tied = _tied_by_construction(
-        folder_lineage([inputs.study_folder / clean_dataset_of(links)]))
+    held = _measured_pairs(links)
+    tied = _tied_of(inputs, links)
     leading: list[int] = []
     pairs = zip(held["first"].to_numpy(), held["second"].to_numpy(), strict=True)
     for position, (first, second) in enumerate(pairs):
@@ -99,6 +117,18 @@ def leading_pairs(inputs: StepInputs, links: report.ReportLinks) -> pd.DataFrame
         if not tied(str(first), str(second)):
             leading.append(position)
     return held.iloc[leading]
+
+
+def _measured_pairs(links: report.ReportLinks) -> pd.DataFrame:
+    """The strongest pairs whose interval was measured and holds the pair's estimate."""
+    rows = _strongest_rows(links.artifacts[ASSOCIATIONS_ID].data)
+    return rows[(rows["low"] <= rows["estimate"]) & (rows["estimate"] <= rows["high"])]
+
+
+def _tied_of(inputs: StepInputs, links: report.ReportLinks) -> Callable[[str, str], bool]:
+    """Whether two columns of the run's Clean dataset go together by construction."""
+    return _tied_by_construction(
+        folder_lineage([inputs.study_folder / clean_dataset_of(links)]))
 
 
 def _tied_by_construction(lineage: list[LineageEntry]) -> Callable[[str, str], bool]:

@@ -125,6 +125,13 @@ def test_an_overturn_says_what_first_ranks_by_and_over_which_models(
         "models marks those that are. The winner stays the one chosen on the Validation part."]
 
 
+def test_a_model_that_gives_one_value_is_said_to_give_one_prediction() -> None:
+    actual = np.arange(40, dtype=float)
+    result = looked_at(*[predicted_part(actual, actual, np.full(40, 3.0))] * 2, [])
+    warnings = winner_checks.warnings_of(result.facts, result.lead, {})
+    assert any("gives only 1 distinct prediction on" in warning for warning in warnings)
+
+
 def test_fewer_than_five_distinct_predictions_warns_at_the_default_threshold() -> None:
     actual = np.tile(np.arange(4, dtype=float), 10)
     scored = predicted_part(actual, actual, np.arange(40) + 100)

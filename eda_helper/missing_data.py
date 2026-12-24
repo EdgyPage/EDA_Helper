@@ -196,28 +196,32 @@ def missing_differences(columns: Mapping[str, pd.Series], target: str, predictor
 
 def missing_difference_sentence(difference: MissingDifference, units: str = "") -> str:
     """One finding as a sentence about the data, its size as a positive number in the
-    direction it goes and its interval turned with it: "Rows missing price are late 4.1 points
-    more often (2.8 to 5.3) than rows that hold a value." for a difference in rate; "Rows
+    direction it goes and its interval turned with it, each end of one that reaches both ways
+    saying its own way ("from 17.7 lower to 15.2 higher"): "Rows missing price are late 4.1
+    points more often (2.8 to 5.3) than rows that hold a value." for a difference in rate; "Rows
     missing distance_km have a mean order_value 12.3 dollars higher (8.1 to 16.4) than rows
     that hold a value." for a mean difference, `units` the Target's units, if any. Each is
     followed by "It describes the data, not why price is missing.", with the Predictor's
     name."""
     size = difference.estimate
     low, high = difference.interval
-    more, higher = "more", "higher"
-    if size < 0:
-        size, low, high = -size, -high, -low
-        more, higher = "less", "lower"
+    rate = difference.measure == RATE_DIFFERENCE
+    up, down = ("more", "less") if rate else ("higher", "lower")
     between = f"({number_text(low)} to {number_text(high)})"
+    if low < 0 < high:
+        between = f"(from {number_text(-low)} {down} to {number_text(high)} {up})"
+    elif size < 0:
+        between = f"({number_text(-high)} to {number_text(-low)})"
     if not (math.isfinite(low) and math.isfinite(high)):
         between = "(no interval could be made)"
+    direction = down if size < 0 else up
     opening = f"Rows missing {difference.predictor}"
-    if difference.measure == RATE_DIFFERENCE:
-        finding = (f"{opening} are {difference.target} {number_text(size)} points {more} "
-                   f"often {between}")
+    if rate:
+        finding = (f"{opening} are {difference.target} {number_text(abs(size))} points "
+                   f"{direction} often {between}")
     else:
-        amount = f"{number_text(size)} {units}".strip()
-        finding = f"{opening} have a mean {difference.target} {amount} {higher} {between}"
+        amount = f"{number_text(abs(size))} {units}".strip()
+        finding = f"{opening} have a mean {difference.target} {amount} {direction} {between}"
     return (f"{finding} than rows that hold a value. It describes the data, not why "
             f"{difference.predictor} is missing.")
 

@@ -33,8 +33,10 @@ import offline_policy
 import report_checks
 from test_report_overview import index_rows, published_index_problems, row_of
 from test_report_run import how_this_run_ran_problems
-from eda_helper import (page, report, report_claims, report_experiment, report_history,
-                        report_overview, report_topics, steps_experiment, wording, workflows)
+from eda_helper import (designs, page, report, report_claims, report_experiment,
+                        report_history, report_overview, report_topics, steps_experiment,
+                        wording, workflows)
+from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import claims_of, ledger_entries_of
 from test_report_describe import (headlines_not_drawn_in, sections_of,
@@ -295,6 +297,42 @@ def test_a_column_that_was_not_assigned_never_opens_the_clause(factorial: Experi
     opened = set(re.findall(r"Since (.+?) was assigned at random", shown))
     assert opened <= set(FACTORS), opened
     assert factor_clause(BALANCE_COLUMN) not in shown
+
+
+@pytest.fixture(scope="module")
+def three_pressures(tmp_path_factory: pytest.TempPathFactory) -> Experimented:
+    """The factorial with a third level of pressure, where temperature does nothing."""
+    rows = factorial_runs()
+    third = np.arange(len(rows)) % 3 == 0
+    rows.loc[third, "pressure"] = "medium"
+    rows.loc[third & (rows["temperature"] == "high"), "cycle_time"] += 4
+    folder = prepared_study(tmp_path_factory.mktemp("three") / "study",
+                            {"runs.csv": rows}, date_column="run_date")
+    return experiment_run(folder, "two-by-three", FACTORIAL_OBJECTIVE, FACTORIAL_SECTION,
+                          report_experiment.experiment_report)
+
+
+def test_an_effect_read_at_one_level_of_another_factor_says_which(
+        three_pressures: Experimented) -> None:
+    """89: with interactions fitted, a Factor's effect is read at the first level of each other
+    Factor of more than two levels, not averaged over them, and the Report didn't say so."""
+    columns = open_clean_dataset(three_pressures.clean_folder)
+    rows = pd.DataFrame({name: columns[name] for name in ["cycle_time", *FACTORS]})
+    first = designs.design_of(columns, FACTORS).levels["pressure"][0]
+    means = rows[rows["pressure"] == first].groupby("temperature", observed=True)[
+        "cycle_time"].mean()
+    [claim] = [claim for claim in three_pressures.inputs.earlier["experiment_effects"].claims
+               if claim.text.startswith(factor_clause("temperature"))]
+    assert abs(claim.estimate) == pytest.approx(abs(means["high"] - means["low"]))
+    said = f"with pressure at {first}"
+    assert said in claim.text
+    plan = report_experiment.experiment_report(three_pressures.inputs)
+    named = {finding.measure: finding.what for finding in plan.findings}
+    assert said in named["temperature"]
+    assert "with temperature at" not in named["pressure"], "a 2-level Factor is averaged over"
+    effects = topic(three_pressures, "effect_estimation")
+    assert "read at that Factor's first level" in effects
+    assert "plain means" in effects, "why the two tables' differences are not the same"
 
 
 def test_each_factor_s_best_level_is_named_inside_its_clause(factorial: Experimented) -> None:

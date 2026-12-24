@@ -57,6 +57,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from .artifacts import packet_path_of
 from .cache import exact_quantiles
 from .charts_distributions import (
     CHARACTER_WIDTH,
@@ -97,6 +98,7 @@ from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from . import page
 from .page import CAUSAL_GRAPH_CSS, escaped_text
 from .period_search import MISSING_DAY, TimelinePeriods, TimeTable, days_of, mondays_of
+from .paths import PACKET_FOLDER
 from .records import ArtifactData, UndirectedEdge
 from .segments import FLOOR_ROWS, FLOOR_UNITS
 from .text import number_text
@@ -358,8 +360,7 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     preview, note, inline_svg = data, "", None
     if reference_preview:
         preview = data.iloc[:1].drop(columns=["kind", "ranked", "note"])
-        note = ("The graph's linked CSV gives the scores, intervals and full notes "
-                "for every Segment.")
+        note = _every_segment_note(artifact)
         short = _rows_and_units_texts(shown, part, include_note=False)
         preview_block = replace(block, panels=[replace(panel, notes=short) for panel in panels])
         inline_svg = dots_svg("segment-gaps", artifact_id, (title, source),
@@ -370,6 +371,14 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                  css=[FRAME_CSS, DOTS_CSS], x_title=_axis_titles_text(panels),
                  y_title="Segment", series=[target], legend=[], source_line=source,
                  inline_svg=inline_svg)
+
+
+def _every_segment_note(artifact: ArtifactData) -> str:
+    """Where the Segments a page's table leaves out are, by the graph's file, which a table of
+    the same name could be taken for."""
+    return ("This table shows the overall row alone. Every Segment's scores, intervals and "
+            "full notes, such as those of one level of a Grouping column over the whole time, "
+            f"are in {packet_path_of(artifact, PACKET_FOLDER)[-1]}, one row for each Segment.")
 
 
 def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: str,

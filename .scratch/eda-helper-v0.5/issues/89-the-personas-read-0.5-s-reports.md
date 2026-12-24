@@ -108,3 +108,57 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
 - Seen while reading the Artifacts, for the reading phase to weigh: explore's *How this run ran* says the
   Run plan estimated under a minute, and the steps took 40; and no page's text gives late's AUC for a
   whole site, only the packet and the graph.
+
+- 2026-12-24, round 8 scored. All 20 readers wrote their answers file. 194 of 205 right (3 wrong, 8 not
+  found): describe 49 of 54, effects 58 of 59, experiment 20 of 20, explore 67 of 72. By persona: ops
+  manager 31 of 37, director 39 of 42, analyst 124 of 126. The scorecard is
+  `../../report-readability/reports/8.md`. Its "Against round 7" table sets it beside all of round 7, where
+  each persona read every view, so compare the same cells for the report. Each wrong or missing answer,
+  read beside its page:
+
+| Task, view | Answer | Cause | Why |
+|---|---|---|---|
+| explore `ops-late-site`, Brief | not found | page | Only the graph's file holds a whole site's AUC. The note under the graph said "the graph's linked CSV", where the caption links two files of one name. Mended: the note names the file and what it holds. Whether the page should show those rows is the user's |
+| explore `ops-harbour-typical-miss`, Brief | not found | page | The same note, for the median miss |
+| explore `ops-late-coverage-warning`, Brief | not found | page | The site's warning is in a fold whose line said only "in each Segment: open to read". Mended: the line counts the rows that warn |
+| explore `director-shortest-list-tried`, Decide | 14, not 2 | page | "Smallest list" read as the shortest tried, and nothing there pointed to the table of lists. Mended: a sentence and a link |
+| explore `director-harbour-cause`, Decide | not found | reader | Never opened the Leads page, which says that no column checked explains the gap |
+| describe `ops-supplier-inside-other`, Brief | not found | reader | Named `levels.csv`, the file that holds the answer, and didn't open it |
+| describe `ops-worst-late-week`, Brief | not found | reader | Named the chart's file and didn't open it. The page is about 39,000 words, and late's chart is far down it |
+| describe `ops-across-site-most-late`, Brief | not found | reader | Opened explore's overview alone. The answer is on its Patterns page |
+| describe `director-across-late-share-set-aside`, Decide | not found | reader | Read order_value's part of Confirmation and not late's. The share has to be worked out from the confusion matrix |
+| describe `analyst-missing-patterns-cover`, Evidence | "Cannot confirm" | question | Found 421 of 422 and the 3 rows in rarer sets, which is right. The key wants "no" |
+| effects `analyst-switch-brief-claim`, Evidence | "No" | question | Its reason is the right answer. "The same finding without a stronger claim, such as" can be answered either way round |
+
+- Mended after round 8, some from comments on tasks answered right. These rows are still to join
+  `../reports/changed-sentences.md`.
+
+| Where | Before | After | What a reader missed |
+|---|---|---|---|
+| Experiment: a Factor's claim and Headline | "moving priority from Low to High changed order_value by 102.4"; "order_value, priority High less Low" | "moving priority from Low to High, with channel at phone, changed ..."; "order_value, priority High less Low, with channel at phone". Only where another Factor has more than 2 levels | The number is phone's own difference, not every channel's: checked against the Clean dataset (303.0 less 200.6) |
+| Experiment: effects table, caption | "... with its interval at the run's confidence level." | The same, then "Where another Factor has more than 2 levels, the effect is read at that Factor's first level." | The same. `factorial-designs.md` says it too |
+| Experiment: each level against a reference | Nothing on why 42.03 there is 42.63 in the effects table | "Each difference is between two plain means of the rows, over every level of the other Factors. The table of each term's effect reads its differences from the fit of all the Factors, so the two can differ." | Two numbers for one contrast, called "wrong" |
+| Describe: the strongest pairs | "The 30 strongest pairs are shown in rank order", over a list opening at 0.999, a Headline of 0.9913 and a graph without the first pair | "... are listed below in rank order", then "The Headline and the graph leave out each pair whose columns go together by how they were made, such as two dates of one row or two columns made from one, since its strength says little new. Here that is ..." | The Headline looked false: "wrong" in all three of the analyst's views |
+| Explore: rows missing a Predictor | "1.744 lower (−15.21 to 17.69)" | "1.744 lower (from 17.69 lower to 15.21 higher)", where the interval reaches both ways | It looked at odds with "−17.69 to 15.21" for the same test |
+| Explore: selection warnings, overview and Model selection | "gradient_boosting (searched 1) ranks first by the leaderboard in 47.0% ..." | "For order_value, gradient_boosting (searched 1) ranks first ..." | With two Targets won by one model's name, which one is meant |
+| Explore: a model of one prediction | "gives only 1 distinct predictions" | "gives only 1 distinct prediction" | Grammar |
+| Explore: coverage by Segment, the fold's line | "Prediction set coverage in each Segment: open to read" | "Prediction set coverage in each Segment: 4 of 36 rows carry a warning, open to read" | That anything inside warns |
+| Explore: smallest lists | Nothing on shorter lists | "It need not be the shortest list the search tried, since a shorter one can score worse: What explore left out gives every list with how many Predictors it holds." | See the task above |
+| Explore: under a Segment graph | "The graph's linked CSV gives the scores, intervals and full notes for every Segment." | "This table shows the overall row alone. Every Segment's scores, intervals and full notes, such as those of one level of a Grouping column over the whole time, are in packet/graph/<file>.csv, one row for each Segment." | See the tasks above |
+| Effects: how each estimate is made | "a model of its own, The total-effect model: ..., holding fixed" | "a model of its own (The total-effect model: ...), holding fixed" | Reads as a broken sentence |
+
+- Changes to what a Report shows, for the user. None is made:
+  1. Experiment: read a Factor's effect as a mean over the other Factors' levels, not at their first level.
+     It changes the numbers. The words above only say what the number is.
+  2. Experiment: "Since priority was assigned at random" opens an effect even where the Sample ratio
+     mismatch warning stands, and the page says the rows can't establish it. `CONTEXT.md` sets the phrase.
+  3. Explore: show each whole level of a Grouping column (each site) in the table under a Segment graph.
+  4. Describe: each site's late share, or the yes/no columns' control charts first.
+  5. Explore: no "distinct prediction" warning for the baseline, which gives one value by design.
+  6. Experiment: each group's planned rows, or its gap from them, in the sample ratio table.
+  7. Describe: the penalty the adjusted graph chose, which only the packet holds.
+  8. Effects: the E-value on the rows set aside in a sentence, not only in the graph's data.
+  9. Explore: one name for "median miss", "median error" and the column `median_error`.
+- Older expectations changed: `test_a_winner_warning_is_written_once_in_its_targets_model_section` (the
+  warning names its Target) and `test_segment_reference_preview_keeps_the_plot_and_packet` (the note
+  names its file). `guide.html` regenerated; `CHANGES.md` has the experiment's row.

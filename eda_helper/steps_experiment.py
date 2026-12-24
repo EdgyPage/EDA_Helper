@@ -43,7 +43,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .best_level import BestLevelComparison, comparison_with_best
 from .clean_dataset import open_clean_dataset
 from .designs import (Design, DesignEffects, balance_of, design_of, effects_of, factors_of,
-                      sample_ratio_of, term_name)
+                      read_at_text, sample_ratio_of, term_name)
 from .effects_models import YES_NO_UNITS
 from .intervals import (
     benjamini_hochberg_adjusted,
@@ -412,7 +412,8 @@ def _effects_artifacts(result: DesignEffects, units: str) -> list[ArtifactData]:
         title=f"Each term's effect, for {target}",
         caption=f"Each term's effect, {in_units}: a 2-level Factor's second level "
                 "less its first, a Factor of more levels each level less its first, with its "
-                "interval at the run's confidence level.",
+                "interval at the run's confidence level. Where another Factor has more than 2 "
+                "levels, the effect is read at that Factor's first level.",
         n=n, data=result.effects.reset_index())]
     if result.anova is not None:
         anova = result.anova.rename(columns={"sum_sq": "sum_of_squares", "PR(>F)": "p_value"})
@@ -557,7 +558,9 @@ def _effect_claim(effect: _FactorEffect, entry: LedgerEntry, design: Design,
                     f"{number_text(high)})")
     # A randomised Factor's effect is a change it made (D46): the Factor clause the claim
     # opens with says what warrants the word.
-    text = (f"moving {factor} from {levels[0]} to {compared} changed {result.target} by "
+    read_at = read_at_text(factor, design.levels)
+    where = f", {read_at}," if read_at else ""
+    text = (f"moving {factor} from {levels[0]} to {compared}{where} changed {result.target} by "
             f"{number_text(size)}{in_units}{interval}")
     entries = [TEST_ENTRIES[effect.test.method], "factorial-designs",
                "holm" if effect.primary else "benjamini-hochberg"]

@@ -42,7 +42,8 @@ import report_checks
 from test_report_overview import published_index_problems
 from test_report_run import how_this_run_ran_problems
 from eda_helper import (intervals, model_cards, page, report, report_claims, report_explore,
-                        report_explore_cards, report_explore_grid, report_explore_leaderboards,
+                        report_explore_cards, report_explore_confirmation,
+                        report_explore_grid, report_explore_leaderboards,
                         report_explore_pruning, report_explore_segments, report_explore_shared,
                         report_pages, run_file, screens, search, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
@@ -245,13 +246,14 @@ def ledger_of(text: str) -> str:
 
 def test_a_winner_warning_is_written_once_in_its_targets_model_section(
         example: Written) -> None:
-    sentence = ("Winner <priority> comes first on the Validation part and runner on the "
-                "Confirmation part, by the smallest median error, then the smallest "
-                "90th-percentile error, among Winner <priority> and runner. A model scored on "
-                "the Confirmation part for another reason, such as a Segment's best, is not "
-                "ranked here; the compared_for_first column of the Confirmation Topic's table "
-                "of chosen models marks those that are. The winner stays the one chosen on "
-                "the Validation part.")
+    # A run can have several Targets, so the overview's warnings each name theirs.
+    sentence = ("For order_value, Winner <priority> comes first on the Validation part and "
+                "runner on the Confirmation part, by the smallest median error, then the "
+                "smallest 90th-percentile error, among Winner <priority> and runner. A model "
+                "scored on the Confirmation part for another reason, such as a Segment's "
+                "best, is not ranked here; the compared_for_first column of the Confirmation "
+                "Topic's table of chosen models marks those that are. The winner stays the "
+                "one chosen on the Validation part.")
     warning = ArtifactData(
         id="test:winner-check-facts-order_value", kind="test result", title="Winner checks",
         caption="", n=100, data={"winner": "Winner <priority>", "runner_up": "runner",
@@ -699,6 +701,27 @@ def test_each_confirmation_part_states_prediction_interval_coverage_per_segment(
     assert re.search(r"not (a|the) [a-z' ]*confidence interval", read)
     assert "coverage target" in read
     assert "Validation" in read and "new rows" in read
+
+
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("warned", [0, 1])
+def test_a_folded_coverage_table_says_how_many_of_its_rows_warn(
+        example: Written, target: str, warned: int) -> None:
+    # 89's reader never opened the fold that held the one site whose coverage fell short.
+    coverage = artifact_of(example.inputs,
+                           artifact_id_of("table:confirmation-coverage", target))
+    rows = coverage.data[coverage.data["segment"] != "All rows"]
+    many = pd.concat([rows] * (30 // len(rows) + 1), ignore_index=True).assign(warning="")
+    many.loc[many.index[:warned], "warning"] = "Coverage fell below the promised share."
+    everywhere = coverage.data[coverage.data["segment"] == "All rows"]
+    data = pd.concat([everywhere, many], ignore_index=True)
+    profile = {"target": target, "unit_key": None,
+               "target_type": "boolean" if target == "late" else "numeric"}
+    links = report.links_of(example.inputs, [])
+    read = report_explore_confirmation._coverage_html(
+        dataclasses.replace(coverage, data=data), profile, links)
+    [summary] = re.findall(r"<summary>(.*?)</summary>", read)
+    assert f"{warned} of {len(many)} rows" in summary
 
 
 @pytest.mark.parametrize("target", TARGETS)

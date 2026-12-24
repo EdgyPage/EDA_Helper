@@ -836,6 +836,29 @@ def test_the_example_leads_with_no_pair_made_from_its_partner(example: Written) 
             first, second)
 
 
+def test_the_page_names_each_stronger_pair_its_headline_and_graph_leave_out(
+        example: Written) -> None:
+    # 89's readers: a list opening with a pair at 0.999 under a Headline of 0.9913, and a graph
+    # without that pair, read as the wrong pair named strongest.
+    plan = report_describe.describe_report(example.inputs)
+    [pairs_part] = [section for section in sections_of(workflows.DESCRIBE, example.inputs,
+                                                       plan.links)
+                    if section.key == PARTS["eda"][1]]
+    pairs = artifact_of(example.inputs, "table:associations").data
+    measured = pairs[pairs["low"].notna()].drop_duplicates(["first", "second"])
+    led = led_pairs(plan.findings, pairs)
+    stronger = [(first, second) for first, second
+                in zip(measured["first"], measured["second"], strict=True)][:len(led)]
+    left_out = [pair for pair in stronger if pair not in led]
+    assert left_out, "the example's two dates go together by how they were made"
+    paragraphs = re.findall(r"<p>(.*?)</p>", pairs_part.finding, re.DOTALL)
+    [said] = [paragraph for paragraph in paragraphs if "leave out" in paragraph]
+    for first, second in left_out:
+        assert first in said and second in said
+    for first, second in led:
+        assert not (first in said and second in said)
+
+
 def test_a_planted_pair_made_from_its_partner_gives_its_place_to_the_next_pair(
         example: Written) -> None:
     pairs = artifact_of(example.inputs, "table:associations").data

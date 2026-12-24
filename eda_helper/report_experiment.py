@@ -19,7 +19,7 @@ from .charts_experiment import (
     CSS, effects_pareto_chart, interaction_chart, main_effects_chart, residuals_fitted_chart,
     residuals_qq_chart, term_effects_saved,
 )
-from .designs import Design, aliased_terms, factors_of, is_interaction
+from .designs import Design, aliased_terms, factors_of, is_interaction, read_at_text
 from .intervals import confidence_of
 from .paths import PACKET_FOLDER
 from .records import Claim, LedgerEntry, StepInputs
@@ -388,7 +388,8 @@ def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLink
         _, separator, compared = term.partition(": ")
         if not separator:
             compared = f"{levels[1]} less {levels[0]}"
-        what = f"{target}, {factor} {compared}"
+        read_at = read_at_text(factor, read["levels"])
+        what = f"{target}, {factor} {compared}{f', {read_at}' if read_at else ''}"
     limitations = [line for line in read["alias_lines"]
                    if term in aliased_terms(str(line))]
     if fit_table["intent_to_treat"]:
@@ -430,7 +431,11 @@ def _best_html(targets: list[str], design: Design, claims: list[Claim],
             "interval of a level's difference from the reference reaches zero, so the rows "
             "can't tell the two apart. Each level's spread is read raw and with the other "
             "Factors held fixed (each row less its combination's mean, plus its level's), so "
-            f"another Factor's pull doesn't widen it.</p>{found}{shown}"
+            "another Factor's pull doesn't widen it. Each difference is between two plain "
+            "means of the rows, over every level of the other Factors. The table of each "
+            "term's effect reads its differences from the fit of all the Factors, so the two "
+            "can differ."
+            f"</p>{found}{shown}"
             f'<p class="method">Method: {report.guide_link("comparison-with-the-best", links)}'
             ".</p>")
 

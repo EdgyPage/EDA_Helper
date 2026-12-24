@@ -4004,6 +4004,7 @@ def test_the_report_shows_each_size_group_s_best_and_each_model_s_smallest_list(
     assert "9-16" in text, "the one group with a model"
     assert re.search(r"smallest list[^.]*one standard error", text), "the rule"
     assert re.search(r"(?:never|not|isn't) (?:the pick|picked)", text)
+    assert "need not be the shortest list the search tried" in text
     lists = html[html.index(artifact_id_of(SMALLEST_LISTS, "value")):]
     assert {"mutual_information", "full"} <= set(re.findall(r"\w+", shown(lists)))
     assert "#guide-one-se-rule" in html

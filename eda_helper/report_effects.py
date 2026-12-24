@@ -504,8 +504,8 @@ def _estimates_html(read: _Read, links: ReportLinks) -> str:
     adjustment set."""
     columns = ", ".join(predictor_link(column) for column in links.predictors)
     adjustment_sets = _adjustment_sets_for_page(read.artifacts[ADJUSTMENT_SETS_ID])
-    return (f"<p>Each exposure's estimate comes from a model of its own, "
-            f"{guide_link(EFFECT_ENTRY, links)}, holding fixed its adjustment set "
+    return (f"<p>Each exposure's estimate comes from a model of its own "
+            f"({guide_link(EFFECT_ENTRY, links)}), holding fixed its adjustment set "
             f"({guide_link(ADJUSTMENT_ENTRY, links)}): the columns the graph says take out "
             f"every other route linking the exposure and the Target. A numeric Target gets "
             f"OLS, least squares regression ({guide_link(model_row('ols').guide_entry, links)}"

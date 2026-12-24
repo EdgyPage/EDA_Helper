@@ -42,7 +42,7 @@ from .report_explore_shared import (
 )
 from .run_plan import BASELINE_ROW
 from .segments import BEST_MODELS_PREFIX
-from .steps_explore import MODELS_PROFILE
+from .steps_explore import MODELS_PROFILE, RULED_OUT
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_model_costs import COST_DECISION
 from .steps_explore_model_details import SCORE_DETAIL_IDS, _pooled_levels_id
@@ -167,7 +167,12 @@ def _smallest_lists_html(links: report.ReportLinks, target: str) -> str:
         " features and \"fills\" the one on missing values. A cell that names only "
         "\"predictors\" is complete: a pin takes the plain fit's choice for anything it leaves"
         " out.")
-    return (f"<p>{rule} {report.guide_links(('one-se-rule',), links)}</p>"
+    shortest = ("It need not be the shortest list the search tried, since a shorter one can "
+                "score worse")
+    if artifact_id_of(RULED_OUT, target) in links.artifacts:
+        shortest += (': <a href="#ruled-out">What explore left out</a> gives every list with '
+                     "how many Predictors it holds")
+    return (f"<p>{rule} {shortest}. {report.guide_links(('one-se-rule',), links)}</p>"
             f"{table_or_collapsed_html(replace(lists, data=shown))}")
 
 

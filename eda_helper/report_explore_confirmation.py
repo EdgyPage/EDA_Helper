@@ -26,7 +26,7 @@ from .report_explore_segments import (
 )
 from .steps_explore_confirmation import SEARCH_GAIN
 from .text import number_text
-from .wording import level_words
+from .wording import count_of, level_words
 from .report_explore_shared import (
     CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _measure_words,
     _openings_count_of, _openings_sentence, _packet_pointer, _row_estimate_of, how_computed,
@@ -228,7 +228,10 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
                     f"{page.data_table(by_segment)}</div>")
         summary = f"Prediction {kind} coverage in each Segment"
         if len(by_segment) > LONG_TABLE_ROWS:
-            segments = page.collapsed(f"{summary}: open to read", segments)
+            warned = int(by_segment["Warning"].ne("").sum())
+            segments = page.collapsed(
+                f"{summary}: {number_text(warned)} of {count_of(len(by_segment), 'row')} "
+                f"{'carries' if warned == 1 else 'carry'} a warning, open to read", segments)
         shown.append(segments)
     return "\n".join(shown)
 

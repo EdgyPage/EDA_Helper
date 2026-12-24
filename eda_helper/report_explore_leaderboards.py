@@ -439,13 +439,14 @@ def _winner_predictions_figure(profile: dict[str, object], links: report.ReportL
 
 def _winner_warnings_of(target: str, links: report.ReportLinks,
                         suite: dict[str, object]) -> list[str]:
-    """Keep selection warnings visible even if the comparison page is omitted."""
+    """`target`'s selection warnings, each naming it, since the overview shows every Target's
+    together; kept visible even if the comparison page is omitted."""
     observed = links.artifacts.get(artifact_id_of("test:winner-check-facts", target))
     if observed is None:
         return []
     lead = links.artifacts[artifact_id_of("table:winner-lead", target)]
     facts = WarningFacts(**observed.data)
-    return warnings_of(facts, lead.data, suite)
+    return [f"For {target}, {warning}" for warning in warnings_of(facts, lead.data, suite)]
 
 
 def _winner_warnings_html(warnings: list[str], links: report.ReportLinks) -> list[str]:
