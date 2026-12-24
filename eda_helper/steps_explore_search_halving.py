@@ -24,6 +24,7 @@ from .steps_explore_search_fits import CLASS_BALANCE, _SearchRows, _score_on_val
 from .steps_explore_search_neighbours import _without_refused_neighbours
 from .suite_models import CHANCE_TYPES, KERNEL_SVM, ScoreRefusal, kernel_column_cap, model_row
 from .text import number_text
+from .wording import count_of, joined_as_list
 
 
 def _halve(inputs: StepInputs, found: _SearchRows,
@@ -43,8 +44,8 @@ def _halve(inputs: StepInputs, found: _SearchRows,
     fit_memory = None
     if KERNEL_SVM in models:
         balance = (found.plain | choices[KERNEL_SVM]).get(CLASS_BALANCE, "none")
-        fit_memory = partial(_kernel_memory, found,
-                             found.balanced_rows(found.training, balance))
+        kernel_rows = found.balanced_rows(found.training, balance)
+        fit_memory = partial(_kernel_memory, found, kernel_rows)
     if KERNEL_SVM in models and found.rows.target_type in CHANCE_TYPES:
         columns, rows = (SETTINGS[KERNEL_SVM][name] for name in ("components", "rows"))
         sample_rows, samples = _kernel_rounds(found, balance)
@@ -70,7 +71,7 @@ def _halve(inputs: StepInputs, found: _SearchRows,
                             seed=SEED, setting_ranges=ranges, fit_memory=fit_memory,
                             memory_limited=memory_limited)
     if KERNEL_SVM in memory_limited:
-        found.memory_notes.append(_memory_limit_sentence(fit_memory, planned))
+        found.memory_notes.append(_memory_limit_sentence(fit_memory, planned, kernel_rows))
     if search.NEIGHBOUR_MODEL in choices:
         # Dropped after the draw, so every other model's candidates are as they were.
         planned = _without_refused_neighbours(inputs, found, choices, planned)
@@ -122,19 +123,30 @@ def _kernel_memory(found: _SearchRows, training_rows: int, model: str,
 
 
 def _memory_limit_sentence(fit_memory: Callable[[str, dict[str, int | float | str]], float],
-                           planned: list[HalvingCandidate]) -> str:
-    """What the memory limit left out of the kernel SVM's draw, where it left any out."""
+                           planned: list[HalvingCandidate], training_rows: int) -> str:
+    """What the memory limit left out of the kernel SVM's draw, where it left any out and the
+    last round offers `training_rows`, counting those class balancing adds."""
     limit = f"{number_text(FIT_MEMORY_LIMIT / 2**30)} GB of memory"
     if not any(candidate.model == KERNEL_SVM for candidate in planned):
         return (f"The search tried no settings of {KERNEL_SVM}, because even its smallest fit "
-                f"would need more than {limit}. The limit does not apply to its plain fit.")
+                f"is estimated to need more than {limit}. Its plain fit has no such limit, "
+                "so it is still made.")
     # The stated memory grows with the rows read times the components alone.
     most_cells = int(FIT_MEMORY_LIMIT // fit_memory(KERNEL_SVM, {"rows": 1, "components": 1}))
+    columns = SETTINGS[KERNEL_SVM]["components"]
+    # The rows setting's default and its highest, or every row where there are fewer.
+    row_setting = SETTINGS[KERNEL_SVM]["rows"]
+    row_counts = dict.fromkeys(min(training_rows, most)
+                               for most in (row_setting.default, row_setting.high))
+    allowed = joined_as_list([
+        f"a fit that reads {number_text(rows)} rows can have up to "
+        f"{count_of(min(most_cells // rows, columns.high), 'kernel column')}"
+        for rows in row_counts])
     return (f"The search tried only settings of {KERNEL_SVM} whose fit is estimated to need at "
-            f"most {limit}. That is at most {number_text(most_cells)} rows times components "
-            "(the kernel columns the fit makes). The rows here are the rows setting or all the "
-            "Training rows, counting any that class balancing adds, whichever is fewer. The "
-            "search left out larger pairs of the rows and components settings.")
+            f"most {limit}. For this Target {allowed} (the components setting). A fit reads "
+            "the count the rows setting gives or all its Training rows, whichever is fewer, "
+            "counting any that class balancing adds. The number of kernel columns "
+            "allowed falls as the Target has more classes. The plain fit has no such limit.")
 
 
 def _fit_cost(found: _SearchRows, model: str, settings: dict[str, int | float | str],

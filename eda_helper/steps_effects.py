@@ -165,6 +165,11 @@ DURATION_DATES = ('"{name}" names "{duration}", the hours from the first start t
                   "end, so it needs exactly two date columns attached, the start and the end "
                   "(it has {held}). Attach those two dates and no other, or untick or remove "
                   "that name, then save the graph as its next version.")
+# What the Dashboard's Causal graph panel says where it can't check that, as it hasn't read the
+# dataset's columns.json.
+DURATION_UNREAD = ("This page hasn't read the columns.json of {dataset}, so it can't check "
+                   'that "{name}", which names a duration, has exactly two date columns. An '
+                   "effects run refuses it otherwise. Open that file here to check.")
 # The type of each column made from a Node's events, as a Clean dataset names types.
 EVENT_TYPES = {COUNT: "integer", HAPPENED: "boolean", DURATION: "numeric"}
 # A keyless Node's per-day table's day column, named so no Clean dataset column can share it.

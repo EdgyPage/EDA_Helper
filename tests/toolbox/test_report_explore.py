@@ -43,10 +43,11 @@ from test_report_overview import published_index_problems
 from test_report_run import how_this_run_ran_problems
 from eda_helper import (intervals, model_cards, page, report, report_claims, report_explore,
                         report_explore_cards, report_explore_grid, report_explore_leaderboards,
-                        report_explore_segments, report_explore_shared, report_pages, run_file,
-                        screens, search, segments, steps_explore,
+                        report_explore_pruning, report_explore_segments, report_explore_shared,
+                        report_pages, run_file, screens, search, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
-                        suite_tests, text, wording)
+                        suite_tests, target_gate, text, wording)
+from eda_helper.target_gate import TARGET_GATE
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import OPENINGS_ID, RUN_RECORD, claims_of
 from eda_helper import report_publish, workflows
@@ -75,7 +76,8 @@ from test_steps_explore_search import (PATH_TABLE, RULED_OUT, RUNGS_TABLE, SEARC
                                        PREDICTOR_RECORD, STAGES_TABLE, board_in, class_study,
                                        gate_study, mixed_study, near_copies_study, path_item,
                                        planted_screens, product_study, record_of,
-                                       recorded_search, searched, with_test_grid,
+                                       recorded_search, rote_list_study, searched,
+                                       with_test_grid,
                                        yes_no_list_study)
 from test_steps_explore import (
     LEADERBOARD_VIEWS,
@@ -1078,8 +1080,8 @@ def test_a_planted_lone_winner_shows_its_ties_family_bests_and_its_sentence(
         example: Written) -> None:
     written, models = planted_models_part(example, LONE_WINNER, "lone-winner.html")
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
-    assert re.search(r"the top 6 are within each other's intervals; the Validation part "
-                     r"can't rank them", models, re.IGNORECASE)
+    assert re.search(r"in the top 6, each model's interval overlaps the winner's; the "
+                     r"Validation part can't rank them", models, re.IGNORECASE)
     assert models.count("tied with the winner") >= 5, "slots 2 to 6 each marked"
     assert re.search(LONE_WINNER_SENTENCE, models, re.IGNORECASE)
     assert "boosted 9" in models
@@ -1264,7 +1266,8 @@ def path_artifacts(target: str, past_budget: str | None) -> list[ArtifactData]:
                      title="The best score so far", caption="By fits spent.", n=100, data=path),
         ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
                      title="The search", caption="Its candidates and budget.", n=100,
-                     data={"candidates": PLANTED_CANDIDATES, "past_budget": past_budget})]
+                     data={"candidates": PLANTED_CANDIDATES, "past_budget": past_budget,
+                           "training_rows": 9_000, "emptied_lists": []})]
 
 
 def written_with_path(example: Written, folder: Path, past_budget: str | None = None, *,
@@ -1313,7 +1316,7 @@ def assert_rung_rows(part: str, rungs: list[tuple[str, int, int, int]]) -> None:
 def assert_path_graph(part: str) -> None:
     """`part` draws the best Validation score so far against the fits spent."""
     assert re.search(r'<svg[^>]*class="chart[^"]*"', part), "the graph, drawn"
-    assert "Best Validation score so far by fits spent" in shown(part)
+    assert "Best Validation score so far by scores asked for" in shown(part)
 
 
 def test_the_search_s_path_shows_each_stage_the_rungs_the_graph_and_the_count(
@@ -1483,17 +1486,17 @@ def test_a_search_that_goes_ahead_says_what_the_gate_found_beside_its_path(
         tmp_path: Path, study: dict[str, object], said: str) -> None:
     findings, text = gated_search_sections(tmp_path, **study)
     assert said in text
-    assert "Best Validation score so far by fits spent" in text
+    assert "Best Validation score so far by scores asked for" in text
     assert 'href="#guide-target-gate"' in "".join(findings)
 
 
 def ruled_out_section(inputs: StepInputs) -> tuple[str, str]:
-    """The section "What explore ruled out" of Model selection after the models step of
+    """The section "What explore left out" of Model selection after the models step of
     `inputs`, as HTML and as the text it shows."""
     inputs.earlier["models"] = searched(inputs)
     predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
     sections = report_explore.model_selection(inputs, report.links_of(inputs, predictors))
-    (found,) = [section for section in sections if section.label == "What explore ruled out"]
+    (found,) = [section for section in sections if section.label == "What explore left out"]
     markup = "".join([found.finding, found.graph, found.how_we_know, found.detail])
     return markup, flat_text_of(markup)
 
@@ -1587,7 +1590,7 @@ def test_a_report_with_what_the_rounds_ruled_out_publishes(example: Written,
     planted.earlier["models"] = dataclasses.replace(models,
                                                     artifacts=[*models.artifacts, *added])
     written = publish_example(example, planted, tmp_path / "published")
-    assert "What explore ruled out" in written.text
+    assert "What explore left out" in written.text
     assert "packet/profile/ruled-out-order_value.json" in written.text
 
 
@@ -1606,7 +1609,7 @@ def test_the_report_has_nothing_ruled_out_where_the_rounds_are_off(tmp_path: Pat
     inputs.earlier["models"] = searched(inputs)
     sections = report_explore.model_selection(inputs, report.links_of(inputs,
                                                                       ["staff", "load"]))
-    assert "What explore ruled out" not in [section.label for section in sections]
+    assert "What explore left out" not in [section.label for section in sections]
 
 
 def test_a_refused_fit_is_explained_in_the_comparison_search_and_card(tmp_path: Path) -> None:
@@ -2515,3 +2518,237 @@ def test_the_report_shows_how_this_run_ran(example: Written) -> None:
     """D12: explore's small walk publishes "How this run ran", its numbers the Run
     summary's."""
     assert how_this_run_ran_problems(example.report_file.parent, "explore") == []
+
+
+# --- The beginner readers' stops on the search and its rounds (0.5 build ticket 66) ----------
+
+
+def planted_path_links(*, compared: bool = False, passed_gate: dict[str, object] | None = None
+                       ) -> report.ReportLinks:
+    """The links of a page with order_value's planted search path, `compared` where its search
+    compared two Predictor lists, and the Target gate's record `passed_gate`."""
+    made = path_artifacts("order_value", None)
+    if compared:
+        made[-1].data["comparisons"] = ["For ols, the search kept the full list."]
+    if passed_gate is not None:
+        made.append(ArtifactData(id=artifact_id_of(TARGET_GATE, "order_value"),
+                                 kind="test result", title="The Target gate", caption="",
+                                 n=120, data=passed_gate))
+    return dataclasses.replace(report_checks.links(0.95),
+                               artifacts={item.id: item for item in made},
+                               made_by=dict.fromkeys([item.id for item in made], "models"))
+
+
+def test_the_search_s_list_rule_gives_its_level_and_its_exception_on_the_page() -> None:
+    # 60's reader, stops 2 and 3.
+    text = flat_text_of(report_explore_leaderboards._search_path_html(
+        planted_path_links(compared=True), "order_value"))
+    rule = text[text.index("Choosing between Predictor lists"):]
+    assert re.search(r"\b95%", rule[:600]), rule[:600]
+    assert "smallest loss" in rule[:900], rule[:900]
+
+
+def test_the_page_never_calls_a_score_read_again_a_fit_spent() -> None:
+    # 64's reader, stop 7: the count holds scores that needed no fit.
+    text = flat_text_of(report_explore_leaderboards._search_path_html(planted_path_links(),
+                                                                      "order_value"))
+    assert "fits spent" not in text.lower()
+
+
+def test_lists_that_score_alike_are_said_to_differ_in_nothing_that_helped() -> None:
+    # 73's reader, stop 9: the note said only that they hold different Predictors.
+    notes = " ".join(report_explore_leaderboards._list_choice_notes(list_trials([
+        ("ols", "full", 1.0, True), ("ols", "relief", 2.0, False),
+        ("ols", "stability", 2.0, False)])))
+    assert re.search(r"\b(?:made no difference|changed nothing|didn't change)\b", notes), notes
+
+
+def test_a_shorter_list_names_the_predictors_it_leaves_out() -> None:
+    # 73's reader, stop 8: three long lists all stopped at the same 20 names.
+    stages = path_artifacts("order_value", None)[0]
+    names = [f"measure_{place:02}" for place in range(25)]
+    full = stages.data.iloc[:1].assign(option="full", predictors=", ".join(names))
+    pruned = full.assign(option="pruned", predictors=", ".join(names[:23]))
+    listed = flat_text_of(report_explore_leaderboards._listed_predictors_html(
+        stages, pd.concat([full, pruned], ignore_index=True)))
+    of_pruned = listed[listed.index("pruned"):]
+    assert re.search(r"leaves out[^.]*\bmeasure_23\b[^.]*\bmeasure_24\b", of_pruned), of_pruned
+
+
+def test_the_leaderboard_s_smaller_model_columns_say_what_they_hold() -> None:
+    # 55's reader, stop 4: "median_error with fewer" is a raw name with words added.
+    board = sized(segments.leaderboard_of(number_candidates(LONE_WINNER), size=10,
+                                          yes_no=False))
+    headers = list(report_explore_leaderboards._board_as_shown(board, "median_error", False))
+    assert "median_error with fewer" not in headers and "best with fewer" not in headers
+    fewer = [header for header in headers if "fewer Predictors" in header]
+    assert len(fewer) == 2, headers
+    assert all("model" in header for header in fewer), fewer
+
+
+def test_the_sizes_sentence_says_why_a_zero_coefficient_counts() -> None:
+    # 55's comment: the fit reads the Predictor's column.
+    sentence = report_explore_leaderboards.SIZES_SENTENCE
+    assert re.search(r"\bcoefficient\b[^.]*\breads\b", sentence), sentence
+
+
+def test_a_plain_fit_is_said_to_rank_on_its_own_score_whichever_list_the_search_kept() -> None:
+    # 60's reader, stop 1: the search kept "full" and the board ranked "pruned" first.
+    board = pd.DataFrame({"plain_fit": [True, False]})
+    sentence = report_explore_leaderboards._search_sentence(board)
+    assert "own score" in sentence and "list" in sentence, sentence
+
+
+def test_a_tie_is_said_to_be_an_overlap_of_intervals() -> None:
+    # 26's and 77's readers: a tied model's score can lie outside the winner's interval.
+    for tied in ([False, True, True], [False, False, True]):
+        board = pd.DataFrame({"slot": [1, 2, 3], "tied_with_winner": tied})
+        sentence = report_explore_leaderboards._ties_sentence(board)
+        assert "overlap" in sentence, sentence
+        assert "within" not in sentence, sentence
+
+
+def test_an_interaction_only_predictor_gets_the_caution_noise_has() -> None:
+    # 53's reader: no relation was found alone, which doesn't mean there is none.
+    meanings = report_explore_pruning.CLASS_MEANINGS
+    described = meanings[meanings.index("interaction-only"):meanings.index("and uncertain")]
+    assert re.search(r"doesn't mean|found alone|was shown alone", described), described
+    assert "only together with" not in described
+
+
+def test_an_overruled_gate_s_plain_fit_has_its_size_and_chance_caveat_beside_it() -> None:
+    # 82's reader: "was shown to beat the baseline" stood alone in this section.
+    gate = target_gate.target_gate_of(
+        "order_value", "numeric", training_design=np.zeros((60, 1)),
+        training_values=np.arange(60.0), validation_design=np.zeros((30, 1)),
+        validation_values=np.arange(30.0), seed=41)
+    gate = dataclasses.replace(gate, p=0.8, at_least_as_good=79, overruled_by="ols (full)",
+                               overruled_gain=0.183, overruled_low=0.041, overruled_high=0.262)
+    links = planted_path_links(passed_gate=dataclasses.asdict(gate))
+    said = report_explore_pruning._gate_p_text(links, "order_value")
+    assert "ols (full)" in said
+    for told in ("0.183", "0.041", "0.262", "chance"):
+        assert told in said, (told, said)
+
+
+@pytest.fixture(scope="module")
+def stopped_run(tmp_path_factory: pytest.TempPathFactory) -> StepInputs:
+    """`gate_study` after its models step, whose Target gate stopped the search."""
+    inputs = gate_study(tmp_path_factory.mktemp("stopped"))
+    inputs.run_file["suite"]["rounds"] = "one"
+    inputs.earlier["models"] = searched(inputs)
+    return inputs
+
+
+@pytest.fixture(scope="module")
+def dropped_run(tmp_path_factory: pytest.TempPathFactory) -> StepInputs:
+    """`product_study` after its models step, whose rounds dropped OLS and kept kNN."""
+    inputs = product_study(tmp_path_factory.mktemp("dropped"))
+    inputs.run_file["suite"]["rounds"] = "one"
+    inputs.earlier["models"] = searched(inputs)
+    return inputs
+
+
+def model_selection_parts(inputs: StepInputs) -> dict[str, str]:
+    """Each section of Model selection after the models step of `inputs`, by its label, as the
+    text it shows."""
+    predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
+    return {section.label: flat_text_of("".join([section.finding, section.graph,
+                                                 section.how_we_know, section.detail]))
+            for section in report_explore.model_selection(
+                inputs, report.links_of(inputs, predictors))}
+
+
+def test_a_stopped_target_s_section_is_not_called_the_search_s_path(
+        stopped_run: StepInputs) -> None:
+    # 51's reader, stop 8: the heading sat over a paragraph saying there was no search.
+    (label,) = [label for label, text in model_selection_parts(stopped_run).items()
+                if "The search stopped for value." in text]
+    assert "path" not in label, label
+
+
+def test_a_stopped_target_s_predictors_say_why_they_are_uncertain(stopped_run: StepInputs
+                                                                  ) -> None:
+    # 53's reader, stop 7: the reason was two paragraphs up, not in the row.
+    record = record_of(stopped_run.earlier["models"])
+    for name in ("staff", "load"):
+        assert "no model was kept" in record.loc[name, "evidence"], record.loc[name, "evidence"]
+
+
+def test_the_section_on_what_was_left_out_claims_no_more_in_its_heading(
+        dropped_run: StepInputs) -> None:
+    # 53's reader: "ruled out" sounds like proof of absence.
+    labels = list(model_selection_parts(dropped_run))
+    assert not [label for label in labels if "ruled out" in label], labels
+    assert [label for label in labels if "left out" in label], labels
+
+
+def test_a_dropped_model_s_gain_names_its_measure(dropped_run: StepInputs) -> None:
+    # 53's reader, stop 4: "loss" wasn't tied to the leaderboard's median miss.
+    (text,) = [text for text in model_selection_parts(dropped_run).values()
+               if "Each model against the baseline" in text]
+    caption = text[text.index("Each model against the baseline"):]
+    assert "median miss" in caption[:700], caption[:700]
+
+
+def test_the_model_cards_opening_says_that_only_some_have_an_importance_table(
+        dropped_run: StepInputs) -> None:
+    # 62's reader, stop 12.
+    (text,) = [text for text in model_selection_parts(dropped_run).values()
+               if "Each fitted model's Model card" in text]
+    assert re.search(r"\b(?:[Oo]nly some|[Nn]ot every|[Ss]ome)\b[^.]*\bimportance table\b",
+                     text[text.index("Each fitted model's Model card"):]), text
+
+
+def test_a_comparison_many_predictors_share_is_said_once_above_the_record(
+        tmp_path: Path) -> None:
+    # 53's reader, stop 1, the costliest: each noise row repeated the same two comparisons, and
+    # a useful Predictor's row opened by saying that it made the score worse.
+    inputs = near_copies_study(tmp_path)
+    inputs.earlier["models"] = searched(inputs)
+    record = record_of(inputs.earlier["models"])
+    shared = record.loc[record["contribution"].str.contains("not isolated"), "contribution"]
+    assert len(shared) > 40, "the planted study's lists differ by many Predictors"
+    for name, said in shared.items():
+        assert not re.search(r"\d+\.\d", said.partition("not isolated")[0]), (name, said)
+    predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
+    (section,) = [section for section in report_explore.model_selection(
+        inputs, report.links_of(inputs, predictors)) if "noise_39" in section.finding
+        and "contribution beyond the others" in section.finding]
+    (table,) = [table for table in tables_in(section.finding)
+                if "contribution beyond the others" in table]
+    above = flat_text_of(section.finding[:section.finding.index(table)])
+    (told,) = re.findall(r"[^.]*\bcycle 1\b(?:[^.]|\.\d)*interval(?:[^.]|\.\d)*\.", above)[:1]
+    assert "full" in told and "list" in told, told
+
+
+@pytest.fixture(scope="module")
+def rote_run(tmp_path_factory: pytest.TempPathFactory) -> StepInputs:
+    """`rote_list_study` after its models step, where mutual information kept only the rote
+    feature, which the tree stand-in's lists leave out."""
+    with pytest.MonkeyPatch.context() as patch:
+        planted_screens(patch, {"mutual_information": ["vendor_frequency"],
+                                "relief": ["signal_0", "vendor_frequency"],
+                                "stability": ["signal_0"]})
+        inputs = rote_list_study(tmp_path_factory.mktemp("rote"))
+        inputs.earlier["models"] = searched(inputs)
+    return inputs
+
+
+def test_a_list_emptied_of_its_rote_features_is_no_other_name_for_full(rote_run: StepInputs
+                                                                       ) -> None:
+    # 73's reader, stop 1, the costliest: `mutual_information` looked as if it kept everything.
+    table = path_item(rote_run.earlier["models"], STAGES_TABLE)
+    trees = table[(table["stage"] == "predictors")
+                  & (table["stand_in"] == search.TREE_STAND_IN)]
+    full = trees.set_index("option").loc["full"]
+    assert "mutual_information" not in full["same_list_as"], full["same_list_as"]
+    path = " ".join(model_selection_parts(rote_run).values())
+    assert re.search(r"\bmutual_information\b[^.]*\bonly\b[^.]*\brote features?\b", path), path
+
+
+def test_the_path_says_which_case_of_the_budget_this_target_is_in_and_why(
+        rote_run: StepInputs) -> None:
+    # 64's reader, stop 1: a general rule, where the page knows this Target's Training rows.
+    path = " ".join(model_selection_parts(rote_run).values())
+    assert re.search(r"[Tt]his Target has [\d,]+ (?:complete )?Training rows", path), path

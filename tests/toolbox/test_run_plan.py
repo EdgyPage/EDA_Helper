@@ -1718,3 +1718,38 @@ def detectable_job(rows: int, groupings: int) -> Callable[[], None]:
 def test_the_detectable_difference_s_runtime_tracks_rows_and_its_peak_the_groupings() -> None:
     scaling.check_time_scales(lambda rows: detectable_job(rows, 4), scaling.ROWS)
     scaling.check_peak_flat(lambda groupings: detectable_job(250_000, groupings), (4, 8))
+
+
+# --- The beginner readers' stops (0.5 build ticket 66) ---------------------------------------
+
+
+def test_a_first_explore_estimate_says_how_many_steps_it_counts_and_that_the_models_wait(
+        tmp_path: Path) -> None:
+    # 08's reader, stop 1, as the user decided (D30): "this counts 3 of 9 steps; the model
+    # steps aren't estimated yet".
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    result = estimate_plan(tmp_path)
+    table = estimate_table(result)
+    counted = int(np.isfinite(table["operations"]).sum())
+    assert not math.isfinite(table.loc["models", "operations"])
+    said = " ".join(result.proposals[0].evidence.split())
+    assert f"this counts {counted} of {len(table)} steps" in said.replace("This", "this")
+    assert "the model steps aren't estimated yet" in said
+    assert "the work counted in the Run plan" not in said
+
+
+@pytest.mark.parametrize(("charges", "free"), [((1.0, 0.0, 0.0), "rounds 2 and 3"),
+                                               ((1.0, 0.0, 1.0), "round 2")])
+def test_the_search_plan_names_the_rounds_it_counts_no_fit_for(
+        charges: tuple[float, ...], free: str) -> None:
+    # 64's reader, stop 4.
+    said = run_plan._rounds_text(charges)
+    assert free in said, said
+    assert "same rows" in said
+
+
+def test_the_search_plan_says_shrink_removes_what_no_kept_model_was_shown_to_need() -> None:
+    # 53's reader: "needs" claims more than an interval not above 0.
+    said = run_plan._search_rounds_note({"rounds": "shrink"})
+    assert "no surviving model needs" not in said
+    assert re.search(r"no kept model was shown to need", said), said

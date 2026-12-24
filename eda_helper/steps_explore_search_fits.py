@@ -214,6 +214,13 @@ class _SearchRows:
         (`names_by_list`), for `search.run_search`."""
         return list(self.names_by_list(choices))
 
+    def emptied_lists(self, choices: dict[str, str]) -> list[str]:
+        """The lists that stage `choices` leave with nothing: they hold only rote features,
+        which the choices turn off."""
+        if choices.get("rote_features") != "off":
+            return []
+        return [name for name, listed in self.lists.items() if self.features.issuperset(listed)]
+
     def names_by_list(self, choices: dict[str, str]) -> dict[str, list[str]]:
         """The different Predictor lists a model with stage `choices` can read, each by its
         first name, with its other names: two lists are one where those choices make them the

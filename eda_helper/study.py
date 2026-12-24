@@ -32,7 +32,8 @@ from .notebooks import notebook_text
 from .paths import (CLEANING_FOLDER, CLEANING_TEMPLATE, DASHBOARD, RAW_FOLDER, RUN_FILE,
                     RUN_PREFIX, TOOLBOX_FOLDER, next_version_name)
 from .refusals import refuse
-from .run import Run, step_fingerprints_of, take_away_name, write_overview, write_take_away
+from .run import (Run, step_fingerprints_of, step_sections_of, take_away_name, write_overview,
+                  write_take_away)
 from .run_file import RunFolder, read_run_file, runs_of, starting_run_file, write_run_file
 from .wording import joined_as_list
 from .workflows import WORKFLOWS
@@ -132,9 +133,11 @@ class Study:
         else:
             folder_name, opened = _run_to_open(self._folder, runs, name)
         run_folder = self._folder / folder_name
-        fingerprints = step_fingerprints_of(self._folder, read_run_file(run_folder / RUN_FILE))
+        run_file = read_run_file(run_folder / RUN_FILE)
+        fingerprints = step_fingerprints_of(self._folder, run_file)
         print(opened)
-        print(progress_text(run_folder, list(fingerprints), fingerprints))
+        print(progress_text(run_folder, list(fingerprints), fingerprints,
+                            step_sections_of(run_file)))
         write_overview(self._folder)
         return _run_in(run_folder)
 

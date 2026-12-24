@@ -156,7 +156,9 @@ def _sittings_section(all_piece_lines: pd.DataFrame, now_piece_lines: pd.DataFra
     repeated = ""
     if earlier > 0:
         repeated = (f" Earlier sittings spent {time_text(earlier)} on pieces a later sitting "
-                    "ran again. The totals above count only the latest time for each piece.")
+                    "ran again. A later sitting runs a piece again where something it reads "
+                    "has changed, such as a Decision or a Run file key. The totals above count "
+                    "only the latest time for each piece.")
     finding = (f"<p>A sitting is one call of run.go(). The Run summary has {count} with "
                f"completed pieces. {recorded} The step times leave out work between steps "
                f"and time spent writing the Report.{repeated} {cite}</p>"
@@ -182,8 +184,10 @@ def _inside_steps_section(now_lines: pd.DataFrame, cite: str) -> Section:
                f"fit or one stage of a search, with its time.{count} {cite}</p>"
                f"{page.data_table(shown)}")
     how = ("<p>A part inside a piece is named \"&lt;Target&gt; · &lt;what&gt; &lt;k&gt;/"
-           "&lt;n&gt;\": the kth of n parts of the step's work for that Target. Its piece's "
-           "time already counts its time, so the parts' times don't add to the step's.</p>")
+           "&lt;n&gt;\": the kth of n parts of the step's work for that Target. In a "
+           "forecast, k and n count across its measures, so one measure can have a single "
+           "part. The piece's time already counts its parts' times, so adding them to it "
+           "counts them twice.</p>")
     return Section(key="inside_steps", label="Inside the steps", finding=finding,
                    how_we_know=how)
 

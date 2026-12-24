@@ -48,3 +48,7 @@ correct a task that asks for something 0.5 no longer does, and say why.
 - The beginner reader has read the changed files, and its report is linked here.
 
 ## Comments
+
+- 2026-12-24, maintainer. Built beside 89, which may still reword a Report page: teach what a section
+  is for and how to read it, and quote its words only where a task's answer needs them. From 66: 73's
+  stop 15 and 51's stop 14 are about Copilot files, and are this ticket's.

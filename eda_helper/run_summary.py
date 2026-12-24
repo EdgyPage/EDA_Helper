@@ -71,7 +71,7 @@ from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .reduction import NEIGHBOUR_LISTS_CHANGE
 from .run_file import RUN_PLAN_ID, runs_of, whole_population
-from .search import PREDICTOR_LIST_CHANGE, PREDICTOR_LIST_RULE, SECONDS_IN_A_MINUTE
+from .search import SECONDS_IN_A_MINUTE
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
 from .target_gate import stopped_searches_text
@@ -92,7 +92,9 @@ NEIGHBOUR_LISTS = "neighbour_lists"
 CONFIRMATION_PREDICTORS_NOTE = (
     " Adversarial validation read Confirmation Predictor values. This Predictor-only read "
     "does not count as an opening of the Confirmation part.")
-PREDICTOR_LIST_NOTE = f" {PREDICTOR_LIST_RULE} {PREDICTOR_LIST_CHANGE}"
+PREDICTOR_LIST_NOTE = (
+    " The search compared Predictor lists: Model selection in the Report gives its rule, new "
+    "in version 0.5, and each choice.")
 NO_CALLS_RECORDED = "no method calls recorded"
 # A time as a line holds it: UTC, to the second.
 UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -530,7 +532,7 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     title from `titles`, by the step's name. Its caption says how long the steps took in all,
     beside the Run plan's estimate, `estimate`, its table (`run_plan.ESTIMATE_ARTIFACT_ID`),
     for a Workflow with a Run plan. `model_artifacts`, explore's models step's, say whether
-    the guided search compared Predictor lists, whose rule the caption then gives, whether
+    the guided search compared Predictor lists, whose rule the caption then points to, whether
     k-nearest neighbours compared its own, which is new and the caption then says, and which
     Targets' searches the Target gate stopped, which it names."""
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}

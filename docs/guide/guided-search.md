@@ -30,17 +30,17 @@ out:
   fit is shown to beat the baseline: the whole paired interval of its gain on Validation
   must be above 0. A dropped model keeps its score but has no rank, no importance intervals
   and no Segment tables.
-- `"shrink"`: all of that, then shorter lists. A Predictor leaves every list where no screen
-  kept it and no remaining model's importance interval lies above 0 for it. The search then
-  runs again on what is left, up to 3 cycles in all. A fit that read a removed Predictor
-  has no rank. It can make up to 3 times the fits. Choose this when a shorter list matters
-  more to you than the time.
+- `"shrink"`: all of that, then shorter lists. A Predictor leaves every list where no screen kept it
+  and no kept model was shown to need it: no importance interval of theirs lies above 0 for it. The
+  search then runs again on what is left, up to 3 cycles in all. A fit that read a removed Predictor
+  has no rank. It can make up to 3 times the fits. Choose this when a shorter list matters more to
+  you than the time.
 
 These aren't the halving rounds, in which successive halving fits promising candidates again
 on larger samples.
 
-No Predictor leaves the Report. Its part "What explore ruled out" gives each one the chosen
-model leaves out a class, with the evidence: noise, redundant (see "Redundant Predictor"),
+No Predictor leaves the Report. Its part "What explore left out" gives each one the chosen model
+leaves out a class, with the evidence: noise, redundant (see "Redundant Predictor"),
 interaction-only (see "Interaction information") or uncertain.
 
 The search saves each fit of a stage, a runner-up check or a pinned model in a
@@ -90,39 +90,39 @@ tries these lists, each under the name the Report uses:
 `suite.pin` can also name `blanket`, the Markov blanket the Run plan found for the Target
 (see "Markov blanket"). No stage tries it: only a pinned model reads it.
 
-The `grid`, `mutual_information`, `relief` and `stability` lists come from screens. VIF
-pruning, with its cutoff of 10, then drops the Predictors of each that repeat others. A list that keeps nothing isn't tried. Where two lists give a
-stand-in the same Predictors, it is fitted on them once, and the Report names both.
-A stand-in that turned off the Predictors made by standard transformations, such as a
-category's frequency, reads every list without them, `full` too, and the Report's table
-says so. A list of those alone would then be empty, so the stand-in reads every other
-Predictor in its place. Below the table, a line opens to each list's Predictors.
+The `grid`, `mutual_information`, `relief` and `stability` lists come from screens. VIF pruning,
+with its cutoff of 10, then drops the Predictors of each that repeat others. A list that keeps
+nothing isn't tried. Where two lists give a stand-in the same Predictors, it is fitted on them once,
+and the Report names both. A stand-in that turned off the Predictors made by standard
+transformations, such as a category's frequency, reads every list without them, `full` too, and the
+Report's table says so. A list of Predictors made that way alone then has nothing left to try, and
+the Report says that too. Below the table, a line opens to each list's Predictors.
 
-The search scores every list, then compares the one with the smallest loss with the full
-list. The two are scored on the same Validation rows, and the paired interval is for the
-difference between their losses, not for either loss. The search keeps every
-Predictor unless the whole paired interval for the reduction in loss is above 0. For
-example, a pruned list that lowers the loss by 0.03 with an interval from -0.01 to 0.07
-was not shown better, so the search keeps every Predictor.
-With an interval from 0.01 to 0.05 it takes the pruned list. If the two cannot be
-compared, the search takes the smallest loss and warns. The Report says which list
-each stand-in kept and why. That list serves only the stand-in's later stages. The best of
-several lists looks better than it is on the Validation rows that chose it, so read the
-Confirmation score as the check.
+The search scores every list, then compares the one with the smallest loss with the full list. The
+two are scored on the same Validation rows, and the paired interval is for the difference between
+their losses, not for either loss. The search keeps every Predictor unless the whole paired interval
+for the reduction in loss is above 0. For example, a pruned list that lowers the loss by 0.03 with
+an interval from -0.01 to 0.07 was not shown better, so the search keeps every Predictor. With an
+interval from 0.01 to 0.05 it takes the pruned list. If the two cannot be compared, the search takes
+the smallest loss and warns. The Report says which list each stand-in kept and why. A plain fit
+still competes on the leaderboard with its own score, so a list the search didn't keep can rank
+first there. The list the search kept serves only the stand-in's later stages. The best of several
+lists looks better than it is on the Validation rows that chose it, so read the Confirmation score
+as the check.
 
-Then each Family takes one list for all its models, by the same rule. The search compares two
-fits: the Family's best on every Predictor and its best on any other list. The two can be of
-different models in the Family. These are fits it already has: its models' plain fits and, where one of its
-models is a stand-in, that stand-in's fits on each list. A Family with no fit on another list
-keeps every Predictor. With more than 50,000 Training rows, a stand-in's fits read a sample and
-the plain fits read every row, which favours the full list. A model pinned to a list in
-`suite.pin` keeps it. The leaderboard's column "family's list" shows each Family's list.
+Then each Family takes one list for all its models, by the same rule. The search compares two fits:
+the Family's best on every Predictor and its best on any other list. The two can be of different
+models in the Family. These are fits it already has: its models' plain fits and, where one of its
+models is a stand-in, that stand-in's fits on each list. A Family with no fit on another list keeps
+every Predictor. With more than 50,000 Training rows, a stand-in's fits read a sample and the plain
+fits read every row, which favours the full list. A model pinned to a list in `suite.pin` keeps it.
+The leaderboard's column "family's list" shows each Family's list.
 
-The neighbours Family's one model makes that comparison itself. k-nearest neighbours compares
-the lists by its own Validation scores, with the same rule, `reduced` among them where its design has more
-than 15 columns. The `reduced` list is every Predictor, read through a few principal
-components in place of the columns (see "Principal component analysis (PCA)" and "kNN: k
-nearest neighbours"). The Report shows how many components. The Report shows this comparison in a table of its own.
+The neighbours Family's one model makes that comparison itself. k-nearest neighbours compares the
+lists by its own Validation scores, with the same rule, `reduced` among them where its design has
+more than 15 columns. The `reduced` list is every Predictor, read through a few principal components
+in place of the columns (see "Principal component analysis (PCA)" and "kNN: k nearest neighbours").
+The Report shows how many components, and shows this comparison in a table of its own.
 
 After successive halving, the search takes one candidate per model that still
 has an eligible score. A refusal for missing chances rules out that candidate

@@ -147,11 +147,12 @@ PROFILE = "profile:explore"
 # writes for 7 and 8.
 MODELS_PROFILE = "profile:models"
 # A Target's search path, which models writes for its Report: each stage's trials, the
-# halving's rounds, the best Validation score by fits spent, and the candidates and budget.
+# halving's rounds, the best Validation score by scores asked for, and the candidates and
+# budget.
 SEARCH_STAGES = "table:search-stages"
 SEARCH_RUNGS = "table:search-rungs"
 SEARCH_PATH = "table:search-path"
-# What a Target's search rounds ruled out, and the record of every Predictor offered, which
+# What a Target's search rounds left out, and the record of every Predictor offered, which
 # models writes for the Report.
 RULED_OUT = "profile:ruled-out"
 PREDICTOR_RECORD = "table:predictor-record"

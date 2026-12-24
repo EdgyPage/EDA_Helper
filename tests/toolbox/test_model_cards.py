@@ -673,3 +673,51 @@ def test_a_bayesian_network_card_writes_each_node_s_formula_on_its_parents() -> 
             assert term["coefficient"] == pytest.approx(coefficient(node_fit, parent)), parent
     assert nodes["delay"]["parents"] == ["distance", "traffic"]
     assert nodes["cost"]["parents"] == ["delay"]
+
+
+# --- The beginner readers' stops (0.5 build ticket 66) ---------------------------------------
+
+
+def test_a_card_says_what_to_do_with_a_fit_that_did_not_converge_and_what_its_scores_are(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 65's reader, stops 1 and 2: "with care" gave no action, and nothing said why a solver
+    # gives up. The guide entries' words: the scores measure the model as it was fitted.
+    stopped_by_its_solver(monkeypatch, "ordered_logit")
+    _, words = shown_card(iterating_card("ordered_logit", "ordinal"), tmp_path)
+
+    assert "with care" not in words
+    assert "as it was fitted" in words, words
+    assert re.search(r"\bsolver\b[^.]*\b(?:because|since|when|where)\b"
+                     r"|\b[Aa] solver (?:can|may)\b", words), words
+    assert re.search(r"\b(?:compare|choose|prefer|rest)\b", words), "what to do"
+
+
+def test_a_card_says_the_fit_was_not_saved_before_its_importance() -> None:
+    # 62's reader, stop 10: a ruled-out fit's two reasons stand together.
+    fit, rows = fitted("numeric", "ols")
+    card = model_cards.model_card_of(fit, rows)
+    body = report_explore_cards.card_html(
+        replace(card, data={**card.data, "not_saved": True}), report_checks.links(rows.level),
+        "numeric")
+    words = report_checks.text_of(report_checks.tree_of(body))
+    assert words.index("did not save this fit") < words.index("Permutation importance on")
+
+
+def test_a_refused_knn_s_card_opens_with_the_refusal_and_links_what_explains_it() -> None:
+    # 54's reader, stops 3 and 6.
+    fit, rows = fitted("numeric", "knn")
+    card = model_cards.model_card_of(fit, rows, refusal="The search refused this model.")
+    links = replace(report_checks.links(rows.level), guide_titles={
+        "target-gate": "Target gate", "shuffle-test": "Shuffle test"})
+    body = report_explore_cards.card_html(card, links, "numeric")
+    assert body.index("The search refused this model.") < body.index("Its Predictors")
+    for entry in ("target-gate", "shuffle-test"):
+        assert f'href="#guide-{entry}"' in body, entry
+
+
+def test_the_baseline_card_s_json_gives_the_report_s_reason() -> None:
+    # 62's reader, stop 14: the JSON blamed the leaderboard's slots.
+    fit, rows = fitted("numeric", "baseline")
+    card = model_cards.model_card_of(fit, rows,
+                                     not_measured="This fit ranks below the top 10 slots.")
+    assert "no Predictor" in card.data["importances"]["not_measured"]

@@ -425,7 +425,7 @@ SUITE_MODEL_FIELDS = [
           'search where neither they nor a plain fit shows clear evidence. It can miss a weak '
           'relation. "one" also '
           'drops each model not shown to beat the baseline. "shrink" also takes the Predictors '
-          'no model needs out of the lists and searches again, up to '
+          'no kept model was shown to need out of the lists and searches again, up to '
           f'{run_file.SHRINK_CYCLES} cycles, for a shorter list. "off" does none of these. '
           'These aren\'t the halving rounds, in which successive halving fits models again on '
           'larger samples.',
@@ -464,11 +464,16 @@ SUITE_MODEL_FIELDS = [
 ]
 
 
+# The model options whose help says where a run goes on from after a change: those the Run plan
+# counts the fits from, and those a person changes most to try another model.
+RERUN_HELP_KEYS = (*workflows.FIT_COUNT_READS, "suite.pin", "suite.settings",
+                   "suite.leaderboard")
+
+
 def _help_with_rerun(option: dict[str, object]) -> str:
-    """A model option's help, saying where a run goes on from after a change to it where the
-    Run plan counts the fits from it."""
+    """A model option's help, saying where a run goes on from after a change to it."""
     key = f"suite.{option['key']}"
-    if key not in workflows.FIT_COUNT_READS:
+    if key not in RERUN_HELP_KEYS:
         return option["help"]
     return f"{option['help']} {workflows.rerun_text('explore', key)}"
 
@@ -5119,6 +5124,20 @@ function durationRefusal(graph) {
   return '';
 }
 
+// What the page couldn't check of `graph`: the first Node naming its duration on a dataset
+// whose columns.json isn't read; '' where there is none.
+function durationUnread(graph) {
+  for (const node of graph.nodes) {
+    const dataset = node.datasets[0]?.dataset;
+    if (cleanDatasets.get(dataset) === undefined
+        && columnsOf(node).includes(eventColumnsOf(node.name).duration)) {
+      return filledSentence(DATA.graph, 'duration_unread', {name: node.name, dataset},
+        'Causal graph');
+    }
+  }
+  return '';
+}
+
 // Why graph.py would refuse `graph` for a loop, naming the loop as graph.py walks it; '' where
 // it has none.
 function loopRefusal(graph, version) {
@@ -5946,6 +5965,8 @@ function refreshGraph() {
     refusal = durationRefusal(drawing.graph);
     if (refusal !== '') {
       message = 'An effects run would refuse this graph: ' + refusal;
+    } else {
+      message = [message, durationUnread(drawing.graph)].join(' ').trim();
     }
   }
   document.getElementById('graph-check').textContent = message;
@@ -6775,11 +6796,12 @@ def dashboard_data() -> dict[str, object]:
 def graph_data() -> dict[str, object]:
     """What the Causal graph's panel embeds from `steps_effects.py`, beyond the graph rules
     `rules.json` holds: the graph search's step, whose Proposal the panel draws to save, how a
-    searched graph's notes open, which a later effects run knows it by, and why a run refuses
-    a duration without its two dates."""
+    searched graph's notes open, which a later effects run knows it by, why a run refuses a
+    duration without its two dates, and what to say where the page can't check that."""
     return {"search_step": steps_effects.graph_search.__name__,
             "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES,
-            "duration_dates": steps_effects.DURATION_DATES}
+            "duration_dates": steps_effects.DURATION_DATES,
+            "duration_unread": steps_effects.DURATION_UNREAD}
 
 
 def clean_dataset_data() -> dict[str, object]:

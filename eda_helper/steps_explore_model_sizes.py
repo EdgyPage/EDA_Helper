@@ -5,6 +5,7 @@ best.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -19,7 +20,7 @@ from .artifacts import artifact_id_of
 from .missing_data import Fill
 from .records import ArtifactData, SearchStageResult
 from .run_plan import BASELINE_ROW
-from .search import _loss_name_of
+from .search import loss_name_of
 from .segments import ranked_rows_of, ranking_measures_of, resampled_auc_of
 from .steps_explore import SEED, _whose_of
 from .steps_explore_model_rows import _columns_read_by, _units_at, _weights_at
@@ -118,7 +119,7 @@ def _size_group_tables_of(rows: ModelRows, scores: ModelScores,
     labels = rows.classes if rows.target_type in CLASS_TYPES else [""]
     measure = _leading_measure_of(rows)
     # Each class of several is ranked against the rest, as a yes/no Target is.
-    loss = _loss_name_of("boolean" if yes_no else rows.target_type)
+    loss = loss_name_of("boolean" if yes_no else rows.target_type)
     tables = []
     for label, board in zip(labels, boards, strict=True):
         ranked = _ranked_with_predictors(board.data)
@@ -179,8 +180,9 @@ def _loss_less_best_intervals(rows: ModelRows, scores: ModelScores, label: str,
 @dataclass(frozen=True, kw_only=True)
 class _ScoredList:
     """One Predictor list a model was scored on: the list's `option` name, how many Predictors
-    the fit reads, its Validation `loss` with its `interval`, and the `fit`, or for a stage's
-    fit, None and the stage `choices` that find it (`_loss_draws_of`)."""
+    the fit reads, its Validation `loss` with its `interval`, and the `fit`, or None for a
+    stage's fit, which the stage `choices` find (`_loss_draws_of`). A plain fit has no
+    `choices`: a pin that names none takes its."""
 
     option: str
     predictor_count: int
@@ -211,7 +213,7 @@ def _scored_lists_of(found: _SearchRows, stages: list[SearchStageResult], model:
         if isinstance(loss, tuple):
             scored.append(_ScoredList(
                 option=choices[search.PREDICTORS_STAGE], loss=loss[0], interval=loss[1],
-                fit=fit, predictor_count=count(fit.predictors)))
+                fit=fit, choices=choices, predictor_count=count(fit.predictors)))
     for stage, choices_so_far in _stages_with_choices(found, stages):
         if stage.stage != search.list_stage_of(model):
             continue
@@ -275,9 +277,22 @@ def _smallest_lists_of(found: _SearchRows, stages: list[SearchStageResult],
             "model": model, "best_list": best.option, "best_count": best.predictor_count,
             "best_loss": best.loss, "smallest_list": smallest.option,
             "smallest_count": smallest.predictor_count, "smallest_loss": smallest.loss,
+            "cutoff_loss": best.loss + standard_error, "pin": _pin_text(model, smallest),
             "loss_less_best": difference, "loss_less_best_low": ends[0],
             "loss_less_best_high": ends[1]})
     return table
+
+
+def _pin_text(model: str, scored: _ScoredList) -> str:
+    """What to write in the Run file's `suite.pin` to have `model` read the list `scored`: the
+    list, then the search's other choices behind that fit."""
+    choices = {search.PREDICTORS_STAGE: scored.option} | scored.choices
+    pin = {}
+    for stage, option in choices.items():
+        if stage in search.STAGE_PINS:
+            # The Run file names a count of interactions as a number.
+            pin[search.STAGE_PINS[stage]] = int(option) if str(option).isdigit() else option
+    return json.dumps({model: pin})[1:-1]
 
 
 def _smallest_lists_tables(found: _SearchRows, by_cycle: list[list[dict[str, object]]]
@@ -291,15 +306,17 @@ def _smallest_lists_tables(found: _SearchRows, by_cycle: list[list[dict[str, obj
     if not by_model:
         return []
     caption = (
-        f"The loss is the {_loss_name_of(found.rows.target_type)}. Each row gives a searched "
+        f"The loss is the {loss_name_of(found.rows.target_type)}. Each row gives a searched "
         "model's best Predictor list, the one its fit with the smallest Validation loss reads, "
         "and its smallest list: the one with the fewest Predictors whose loss is within one "
         "standard error of the best list's. Each count is how many Predictors the fit reads, "
         "after the search's other choices. The loss minus the best list's is the smallest "
         "list's loss minus the best list's, above 0 where it is worse, with its "
         f"{intervals.level_text(found.rows.level)} interval, paired on the same "
-        "resamples; all are 0 where the best list is the smallest too. The smallest list is "
-        "shown beside the best and is never picked.")
+        "resamples; all are 0 where the best list is the smallest too. The table also gives "
+        "the best loss plus one standard error (cutoff_loss in the Data packet) and what to "
+        "write in suite.pin to have the smallest list (pin there). The smallest list is shown "
+        "beside the best and is never picked.")
     if len(found.training) > search.STAGE_TRAINING_ROWS:
         caption = (f"{caption} The search's fits on each list read a sample of "
                    f"{number_text(search.STAGE_TRAINING_ROWS)} Training rows and the plain "

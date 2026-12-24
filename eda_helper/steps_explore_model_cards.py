@@ -50,11 +50,12 @@ def _measure_model_evidence(
         refusals: dict[str, str], chosen: list[str] | None, entries: list[LineageEntry],
         leaderboard: ArtifactData, shown: set[str], clusters: list[list[str]],
         fitted_with: dict[str, FittedWith], searched: dict[str, dict[str, object]],
-        network: _ExploreNetwork, importances: dict[str, understanding.Importances]
-        ) -> list[ArtifactData]:
+        network: _ExploreNetwork, importances: dict[str, understanding.Importances],
+        measured_then_dropped: set[str]) -> list[ArtifactData]:
     """Build the cards and best model's curves. The importance of each of the `shown` models is
     put in `importances`, by the fit's name, where the search's rounds didn't measure it;
-    every other card says why it has none.
+    every other card says why it has none, and where an earlier cycle measured one all the
+    same (`measured_then_dropped`).
     Each card records what `fitted_with` holds for its fit, and a searched candidate's card
     its own settings, `searched` by its name."""
     lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0], *entries]
@@ -91,7 +92,8 @@ def _measure_model_evidence(
             fit, card_rows, chosen_by_only=chosen is not None and fit.row in chosen,
             lineage=steps, transforms=profile["transform_changes"], importances=importance,
             fitted_with=fitted_with[fit.name], network=nodes, refusal=refusal,
-            not_measured=not_measured))
+            not_measured=not_measured,
+            measured_earlier=fit.name in measured_then_dropped))
         if fit.name == best and importance is not None:
             artifacts.extend(_model_curves_of(fit, fitted_rows, importance))
     return artifacts

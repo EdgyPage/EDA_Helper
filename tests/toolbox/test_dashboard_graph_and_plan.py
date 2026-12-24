@@ -90,7 +90,8 @@ def test_the_page_writes_a_graph_s_keys_in_graph_py_s_order() -> None:
     assert data["sentences"]["again"] == graph.AGAIN
     assert page_data()["graph"] == {"search_step": steps_effects.graph_search.__name__,
                                     "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES,
-                                    "duration_dates": steps_effects.DURATION_DATES}
+                                    "duration_dates": steps_effects.DURATION_DATES,
+                                    "duration_unread": steps_effects.DURATION_UNREAD}
 
 
 def test_the_page_offers_the_columns_made_from_a_node_s_events_by_the_toolbox_s_names(
@@ -1129,3 +1130,13 @@ def test_the_found_graph_drawn_to_save_keeps_its_notes_so_effects_knows_it_was_s
     assert PAGE_FOUND_GRAPH["nodes"][0]["datasets"][0]["dataset"] == "clean-orders-1"
     assert PAGE_FOUND_VERSION == "3"
     assert "Delivery" in PAGE_FOUND_MESSAGE
+
+
+def test_the_page_says_when_it_could_not_check_a_duration_s_dates() -> None:
+    """77's beginner reader, stop 2 (0.5 build ticket 66): with the dataset's columns.json
+    unread the page said nothing, which reads as nothing to fix."""
+    said = page_data()["graph"]["duration_unread"]
+    filled = said.format(name="Picking", dataset="clean-picks-1")
+    assert "Picking" in filled and "clean-picks-1" in filled
+    assert "columns.json" in filled and "date" in filled
+    assert "'duration_unread'" in page_script()

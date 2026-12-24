@@ -1454,3 +1454,20 @@ def test_the_median_time_is_said_as_an_estimate_not_a_counted_fact() -> None:
     assert "half of its 200 Units had churned" not in median, median
     assert "estimat" in median, median
     assert "on average" in restricted, restricted
+
+
+@pytest.mark.parametrize(("actual", "predicted", "missing"), [
+    ([1.0, 2.0, 3.0], [1.0, np.nan, np.nan], "predicted"),
+    ([1.0, np.nan, 3.0], [1.0, 2.0, 3.0], "actual")])
+def test_a_refusal_for_missing_values_says_which_side_and_how_many(
+        actual: list[float], predicted: list[float], missing: str) -> None:
+    # 28's beginner reader, stops 1 to 3: a search's fit meets this refusal too, with no
+    # Segment and no row a person could leave out.
+    with pytest.raises(Refused) as refused:
+        segments.error_measures_of(np.array(actual), np.array(predicted), np.arange(3), seed=1,
+                                   level=0.95)
+    said = str(refused.value)
+    assert "Segment" not in said
+    assert missing in said and "actual or predicted" not in said
+    count = sum(np.isnan(actual if missing == "actual" else predicted))
+    assert re.search(rf"\b{count} of (?:the )?3\b", said), said

@@ -488,10 +488,12 @@ def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
     if len(actual) == 0:
         refuse("A Segment's error measures need at least one Validation row, and this "
                "Segment has none.")
-    if not (np.isfinite(actual).all() and np.isfinite(predicted).all()):
-        refuse("A Segment's error measures are measured on complete rows, and some actual or "
-               "predicted values here are missing. Leave out the rows with a missing value, "
-               "and count them.")
+    for side, values in (("an actual", actual), ("a predicted", predicted)):
+        missing = int(np.count_nonzero(~np.isfinite(values)))
+        if missing:
+            refuse(f"Error measures need an actual and a predicted value on every row. Here "
+                   f"{side} value is missing on {number_text(missing)} of "
+                   f"{count_of(len(values), 'row')}.")
     if yes_no and not np.isin(actual, [0, 1]).all():
         refuse("A yes/no Target's actual values must be 0 (no) or 1 (yes), and some here "
                "aren't.")

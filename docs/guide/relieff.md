@@ -42,13 +42,14 @@ category counts 0 or 1. A number counts its difference divided by the distance f
 - **Rows can be exchanged.** Where the rows have a Unit key, whole Units are shuffled. If a Unit
   has many rows that resemble each other, most nearest rows come from that same Unit, and the
   screen can miss a Predictor that differs only between Units.
-- **Nearest rows must differ in the Predictor.** With few Predictors and many rows, the nearest
-  rows of an order can all come from its own site. Site then never differs between them, scores 0
-  and isn't kept, however strongly it relates to the Target. In made-up data with a site of four
-  levels that strongly moved the Target, ReliefF missed site beside 4 noise Predictors at 1,000
-  rows, and beside 8 at 10,000 rows. Beside 20 noise Predictors it found site at both sizes: here
-  the trouble is too few Predictors, not too many. Other data will differ, and the Toolbox doesn't
-  check for this.
+- **Nearest rows must differ in the Predictor.** With few Predictors and many rows, the nearest rows
+  of an order can all come from its own site. Site then never differs between them, scores 0 and
+  isn't kept, however strongly it relates to the Target. In made-up data with a site of four levels
+  that strongly moved the Target, drawn three times at each size (3 datasets), ReliefF missed site
+  beside 4 noise Predictors at 1,000 rows, and beside 8 at 10,000 rows. Beside 20 noise Predictors
+  it found site at both sizes. More noise helped because it changed which rows were nearest: they no
+  longer all came from the order's own site, so site could differ between them. The trouble here is
+  too few Predictors, not too many. Other data will differ, and the Toolbox doesn't check for this.
 
 ## Its effect size, and how to read it
 

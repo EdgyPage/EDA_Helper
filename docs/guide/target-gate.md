@@ -14,7 +14,7 @@ second, the nearest-neighbour fit, reads the 25 Training rows most similar in th
 predicts their mean Target, or for a Target of classes the share of each class among them. A shuffle
 test then asks whether the better of the two beats the baseline by more than it does when the
 Training Target is shuffled. If it doesn't, the search stops for that Target, unless a plain fit
-(below) already predicts it.
+(below) is shown to beat the baseline on these rows.
 
 Where the rows have a Unit key (each customer is a Unit, say), the Target is shuffled in two ways:
 whole Units are swapped, then the rows are shuffled inside each Unit. The check fails only if
@@ -35,9 +35,10 @@ fits and any model `suite.pin` names.
 
 It reads at most 25,000 Training rows and 50,000 Validation rows, the rows the search's own first
 round reads. Beyond that it takes a random sample, keeping each Unit's rows together, and says how
-many rows it read. A Unit too large for the sample is left out. The test is as valid on the sample
-as on every row, but a very weak relation is easier to miss. The plain fits don't use this sample:
-each reads as many Training rows as its own settings allow, and is scored on every Validation row.
+many rows it read. A Unit too large for the sample is left out, and the Report says how many were.
+The check on a sample makes the same assumptions as on every row (see the next part), but a very
+weak relation is easier to miss. The plain fits don't use this sample: each reads as many Training
+rows as its own settings allow, and is scored on every Validation row.
 
 To search without the check, set `rounds` to `off` in the Run file's `suite`. That skips it for
 every Target in the run. The check isn't made where `suite.search` is `off` or every model is
@@ -59,7 +60,9 @@ With one row in each Unit there is nothing inside to shuffle, so only the first 
 Rows that follow each other in time break this assumption, and the check doesn't test for that. A
 slow drift can make a Target look related to any Predictor that also drifts, so a Target with no
 relation passes more often. If your rows are in time order, read a pass with care: it can be the
-drift alone. To leave the check out, set `rounds` to `off`.
+drift alone. Look at the Target and the Predictors over time. Where both drift, check whether the
+relation also shows within one Period, such as a month. Setting `rounds` to `off` only leaves out the
+check. It doesn't answer the drift.
 
 One of the two shuffles may not be able to run. Whole Units can't be swapped where the Units that
 match in size allow fewer than 20 different shuffles. The rows inside Units can't be shuffled where
@@ -84,16 +87,17 @@ ahead where p is at most 0.05. With a Unit key each kind of shuffle has its own 
 own p, and the search goes ahead where either p is at most 0.05.
 
 For example, say the median absolute error is 4.1 for the baseline, 4.0 for the linear fit and 4.2
-for the nearest-neighbour fit, so the gain is 0.1. If 30 of 99 shuffles did at least as well, then
-p = 0.31. Shuffles of these rows often gain 0.1 or more by chance, so the search stops. If instead
-no shuffle had done as well, p would be 0.01 and the search would go ahead.
+for the nearest-neighbour fit, so the gain is 0.1. If 30 of 99 shuffles did at least as well, then p
+= 0.31. Shuffles of these rows often gain 0.1 or more by chance, so these two models show no clear
+evidence. If no plain fit is shown to beat the baseline either, the search stops. If instead no
+shuffle had done as well, p would be 0.01 and the search would go ahead.
 
-Now say the rows come from 12 machines, each run at the same 20 settings, so each machine is a
-Unit. The baseline scores 4.1 and the nearest-neighbour fit 1.2, a gain of 2.9. Swapping whole
-Units gives each value to a row with the same settings, so the relation is still there after the
-swap: 40 of 99 swaps did at least as well, and p = 0.41. Shuffling the rows inside each Unit gives
-the values to rows with other settings, which breaks the relation: no shuffle did as well, and
-p = 0.01. The settings matter within each machine, so the search goes ahead.
+Now say the rows come from 12 machines, each run at the same 20 settings, so each machine is a Unit.
+The baseline scores 4.1 and the nearest-neighbour fit 1.2, a gain of 2.9. Swapping whole Units gives
+each value to a row with the same settings, so the relation is still there after the swap: 40 of 99
+swaps did at least as well, and p = 0.41. Shuffling the rows inside each Unit gives the values to
+rows with other settings, which breaks the relation: no shuffle did as well, and p = 0.01. Within a
+machine, the settings help predict the Target, so the search goes ahead.
 
 Where a plain fit overrules the check, read its gain over the baseline and the interval beside it.
 The gain is in the score the search ranks models by: the median absolute error for a number, the AUC
@@ -109,16 +113,18 @@ rows, and it can miss one that neither simple model can use. A plain fit that ov
 makes up for some of these misses, but not all. A stop can still be wrong, above all where only a
 pair of Predictors together moves the Target and the rows are few.
 
-A stop means these two models did not show clear evidence on these rows. It doesn't rule out every
-model. When you have a reason to expect a relation, collect more rows or search without the check.
+A stop means that these two models did not show clear evidence on these rows, and that no plain fit
+was shown to beat the baseline. It doesn't rule out every model. When you have a reason to expect a
+relation, collect more rows or search without the check.
 
 A Target that passes may still have no useful model. With no relation at all, about 1 Target in 20
 passes by chance. With a Unit key two shuffles can each have a try, so up to about 1 Target in 10
-passes, and more often where a Unit's rows follow each other in time. The plain fits add a little to
+passes, and more often where a Unit's rows follow each other in time. The plain fits can add to
 this. On 630 made-up Targets with no relation, no shared Units and 400 Training rows, the two simple
 models let 29 through (4.6%), and the plain fits 3 more (32 in all, 5.1%, 95% interval 3.6% to
-7.1%). The check leans this way on purpose: a wrong pass costs computing time, but a wrong stop
-hides a real relation.
+7.1%). How much they add where rows share Units wasn't measured. The check leans this way on
+purpose: a wrong pass spends time on a search and shows you models of a Target with no relation, but
+a wrong stop hides a real relation.
 
 ## Going further
 

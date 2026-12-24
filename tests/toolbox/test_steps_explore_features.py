@@ -424,7 +424,7 @@ def test_the_models_step_evidence_scales_as_the_model_list_doubles(
                 inputs, profile, rows, fits, refusals={}, chosen=None, entries=[],
                 leaderboard=leaderboard, shown=set(fitted_with), clusters=[],
                 fitted_with=fitted_with, searched={}, importances={},
-                network=steps_explore_model_rows._ExploreNetwork())
+                network=steps_explore_model_rows._ExploreNetwork(), measured_then_dropped=set())
             cards = [item for item in found if item.id.startswith("model-card:")]
             assert len(found) == count + 1 and len(cards) == count
             assert all(card.data["importances"]["sample"]["size"] == 20_000 for card in cards)

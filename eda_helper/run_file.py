@@ -83,8 +83,8 @@ newline, so the Dashboard computes the same hash from the same content.
   first, and stops the search where neither two simple models nor a plain fit show evidence
   of predicting it. "one", the default, also drops each model not shown to beat the
   baseline. "shrink"
-  also takes the Predictors no model needs out of the lists and searches again, up to
-  3 cycles. "off" does none of these. `pin` fixes choices by model, such as
+  also takes the Predictors no kept model was shown to need out of the lists and searches
+  again, up to 3 cycles. "off" does none of these. `pin` fixes choices by model, such as
   `{"logit": {"predictors": "pruned"}}`. A pinned model skips the search and uses the
   plain fit's choices for anything omitted. The allowed stages and their choices are
   in `rules.json`, under `run_file.allowed_values.pin`, and those of one model alone, such

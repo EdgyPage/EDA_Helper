@@ -3,6 +3,7 @@ Topic is rendered once, by the renderer every Workflow that publishes it calls."
 
 import ast
 import inspect
+import re
 import types
 from collections.abc import Callable
 from dataclasses import fields, replace
@@ -403,3 +404,30 @@ def test_the_standard_s_one_function_table_names_the_shared_renderers() -> None:
     named = [name for name in (*SHARED, *SHARED_WORDING)
              if f"`report_shared_topics.{name}`" not in rows]
     assert named == [], f"the one-function table doesn't name {named}"
+
+
+# --- 09's beginner reader (0.5 build ticket 66) ----------------------------------------------
+
+
+def test_the_preparation_comparison_names_each_population_one_way() -> None:
+    saved = {"sources": [{"rows": 12}], "quality": {"rows": 12}, "clean_rows": 11,
+             "split_left_out": 2, "training": {
+                 "raw": {"rows": 10, "columns": {}, "incomplete": {
+                     "region": {"covered_rows": 7, "reason": "One source has no region."}}},
+                 "clean": {"rows": 9, "columns": {"region": {"missing": 2, "present": 7}}}}}
+    key = "profile:preparation"
+    links = replace(LINKS, artifacts={key: replace(LINKS.artifacts["table:missing"], id=key,
+                                                   data=saved)})
+    text = " ".join(re.sub(r"<[^>]+>", " ", report_shared_topics.impact_html(links, key)
+                           ).split())
+    # Stop 1: the 11 rows kept, never called something else a sentence later.
+    assert "retained" not in text
+    assert "11" in text and re.search(r"\b(?:in none|in no part)\b", text), text
+    # Stops 4 and 5: what the 7 of 10 rows are, and whose summary a dash speaks of.
+    assert "covered" not in text and "7 of 10" in text
+    assert "the profile has no summary" not in text
+
+
+def test_a_missing_preparation_history_says_what_to_do() -> None:
+    # Stop 3.
+    assert "prepare" in report_shared_topics.impact_html(LINKS, None)

@@ -14,23 +14,27 @@ search stages and one set of model settings.
 
 ## When the Toolbox runs or proposes it
 
-The guided search compares model settings after choosing how to prepare the
-Predictors and fit each group of models. Every eligible model starts with its
-default settings. The search plan uses measured work to turn the time Budget
-into an estimated allowance of operations. The search draws additional
-settings from each model's recommended ranges as the first round's allowance
-covers them. With the same seed and unchanged planning choices and data, it
-repeats the draws. A positive range that spans tenfold or more gives equal
-attention to equal factors, such as 0.1 to 1 and 1 to 10. Other ranges give equal
-attention to equal steps. Pinned models skip this comparison.
+The guided search compares model settings after choosing how to prepare the Predictors and fit each
+group of models. Every eligible model starts with its default settings, but the approximate kernel
+SVM can start with fewer kernel columns (see the memory limit below). The search plan uses measured
+work to turn the time Budget into an estimated allowance of operations. The search draws additional
+settings from each model's recommended ranges as the first round's allowance covers them. With the
+same seed and unchanged planning choices and data, it repeats the draws. A positive range that spans
+tenfold or more gives equal attention to equal factors, such as 0.1 to 1 and 1 to 10. Other ranges
+give equal attention to equal steps. Pinned models skip this comparison.
 
-Three rounds offer up to 25,000, 75,000 and 200,000 Training rows. Each round
-keeps the preceding Training sample and may repeat it if more rows cannot
-fit. Where a round repeats both its Training and Validation rows, it reads the
-earlier score again and makes no fit. The first two rounds use the same sample of up to 50,000 Validation rows.
-The last uses all Validation rows. These fits are not saved, so a run stopped
-during the rounds starts them again. If a planned fit exceeds the remaining
+Three rounds offer up to 25,000, 75,000 and 200,000 Training rows. Each round keeps the preceding
+Training sample and may repeat it if more rows cannot fit. Where a round repeats both its Training
+and Validation rows, it reads the earlier score again and makes no fit. The first two rounds use the
+same sample of up to 50,000 Validation rows. The last uses all Validation rows. These fits are not
+saved, so a run stopped during the rounds starts them again. If a planned fit exceeds the remaining
 allowance, the Toolbox names it in a warning and continues.
+
+The approximate kernel SVM has a memory limit here. The search tries only settings whose fit is
+estimated to need at most 1 GB of memory, and the Report says how many kernel columns that allows.
+Its plain fit has no such limit. Where your computer is short of memory, lower the model's `rows` or
+`components` in `suite.settings`, which the plain fit reads too. To keep the model out of the
+search, pin it with no choices in `suite.pin`: `"pin": {"approximate_kernel_svm": {}}`.
 
 ## What it assumes, and how the Toolbox checks
 

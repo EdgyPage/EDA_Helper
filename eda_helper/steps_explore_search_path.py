@@ -1,5 +1,5 @@
 """The search's path for the Report: each option its stages tried, the halving's rounds, the
-best Validation score by fits spent, and what to know of how the search ran.
+best Validation score by scores asked for, and what to know of how the search ran.
 """
 
 from __future__ import annotations
@@ -19,26 +19,29 @@ from .steps_explore_search_fits import _SearchRows
 from .steps_explore_search_lists import SCREENS_CHANGE, SCREEN_LISTS
 from .steps_explore_search_neighbours import _component_count_of
 from .steps_explore_search_rounds import _SearchCycle
+from .wording import joined_as_list
 
 
 # kNN's own comparison's reason, in the search's profile, beside every comparison's.
 NEIGHBOUR_REASON = "neighbour_reason"
 # The Predictor lists the search had none of, each with why, in the search's profile.
 MISSING_LISTS = "missing_lists"
+# The lists a model's choices left with nothing, a sentence for each model, in the profile.
+EMPTIED_LISTS = "emptied_lists"
 
 
 def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
                            ) -> list[ArtifactData]:
     """The search's path for its Report: its stages (`_search_stages_table`), the halving's
-    rounds (`_search_rungs_table`), the best Validation score so far by fits spent
+    rounds (`_search_rungs_table`), the best Validation score so far by scores asked for
     (`_search_path_table`), and how many candidates the halving tried, with the past-budget
     warning or None, any fits the search skipped, `memory_limit`'s sentence where the limit
     left settings out, what to know of how the screens ran, the reason for each comparison of
     Predictor lists the search made, the lists kNN compared by its own scores and the reason
     for its choice, and, where a stand-in `tried_lists`, why the search lacked the others
     (SEARCH_PROFILE). The stages and the halving's rounds are the last of the search's
-    `cycles`; the scores by fits spent, the candidates and the skipped fits are all of them,
-    their count under "cycles" where there are several."""
+    `cycles`; the best score by scores asked for, the candidates and the skipped fits are all of
+    them, their count under "cycles" where there are several."""
     found, stages = cycles[-1].found, cycles[-1].stages
     target = found.rows.target
     # Only the first round a model enters can introduce candidates.
@@ -48,7 +51,9 @@ def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
                    f"Cycle {number}: {cycle.past_budget}"
                    for number, cycle in enumerate(cycles, start=1)
                    if cycle.past_budget is not None]
-    profile = {"candidates": tried, "past_budget": " ".join(past_budget) or None}
+    profile = {"candidates": tried, "past_budget": " ".join(past_budget) or None,
+               "training_rows": len(found.training),
+               EMPTIED_LISTS: _emptied_lists_notes(found, stages)}
     skipped = found.skipped
     if len(cycles) > 1:
         profile["cycles"] = len(cycles)
@@ -82,6 +87,23 @@ def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
                      n=len(found.validation), data=profile)]
 
 
+def _emptied_lists_notes(found: _SearchRows, stages: list[SearchStageResult]) -> list[str]:
+    """A sentence for each model that compared Predictor lists, on those its choices left with
+    nothing."""
+    notes = {}
+    for stage, choices_so_far in _stages_with_choices(found, stages):
+        if stage.stage not in (search.PREDICTORS_STAGE, search.NEIGHBOUR_STAGE):
+            continue
+        for model in dict.fromkeys(trial.stand_in for trial in stage.trials):
+            emptied = found.emptied_lists(choices_so_far.get(model, {}))
+            if emptied:
+                lists = "list" if len(emptied) == 1 else "lists"
+                notes[model] = (f"For {model}, the {joined_as_list(emptied)} {lists} held only "
+                                "rote features, which its earlier choice turned off, so "
+                                "nothing was left there to try.")
+    return list(notes.values())
+
+
 def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) -> ArtifactData:
     """Each option of the `stages`, kNN's own last, with each stand-in's Validation score and
     interval, whether the stand-in chose it, and, for a Predictor list, the Predictors it has
@@ -101,7 +123,9 @@ def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) ->
                 names_by_list = found.names_by_list(choices)
                 if trial.option not in [*names_by_list, search.REDUCED_LIST]:
                     continue
-                other_names = names_by_list.get(trial.option, [])
+                emptied = found.emptied_lists(choices)
+                other_names = [name for name in names_by_list.get(trial.option, [])
+                               if name not in emptied]
                 choices = choices | {search.PREDICTORS_STAGE: trial.option}
                 listed = found.listed(choices)
                 count = len(listed)
@@ -178,8 +202,8 @@ def _search_rungs_table(target: str, entered: dict[str, Counter[int]]) -> Artifa
 
 
 def _search_path_table(target: str, losses: list[float | None]) -> ArtifactData:
-    """The best of `losses` so far at each count of fits spent where it improved, and at the
-    last (SEARCH_PATH)."""
+    """The best of `losses` so far at each count of scores asked for where it improved, and at
+    the last (SEARCH_PATH)."""
     path = []
     for spent, loss in enumerate(losses, start=1):
         if loss is not None and (not path or loss < path[-1]["best_validation_score"]):
@@ -192,4 +216,5 @@ def _search_path_table(target: str, losses: list[float | None]) -> ArtifactData:
         f"The search's best Validation score so far for {target}",
         pd.DataFrame(path, columns=["fits_spent", "best_validation_score"]),
         "The best Validation score the stages and the halving had found after each count of "
-        "fits, where it improved and at the last fit.")
+        "scores asked for (fits_spent, which counts a score read again too), where it improved "
+        "and at the last score.")

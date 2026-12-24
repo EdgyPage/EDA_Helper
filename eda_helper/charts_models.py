@@ -231,22 +231,24 @@ def method_scores_chart(methods: pd.DataFrame, kept: str, measure: str, artifact
 
 def search_path_chart(path: SearchPath, artifact_id: str, *, drawn_for: DrawnFor,
                       score_title: str = _VALIDATION_SCORE, score_units: str = "") -> Chart:
-    """Draw the best Validation score so far by fit count, labelled with its units."""
-    x_title = "Fits spent"
+    """Draw the best Validation score so far by how many scores the search asked for, labelled
+    with its units."""
+    x_title = "Scores asked for"
     y_title = _title_with_units(f"Best {score_title} so far", score_units)
     fits = path.fits_spent
     scores = path.best_validation_scores
     data = pd.DataFrame({x_title: fits, y_title: scores})
     source = _summary_source(drawn_for, data, artifact_id)
-    caption = ("Each point shows the best Validation score the search found after that many "
-               "completed fits. Confirmation is reserved for a separate check. The figure's n "
+    caption = ("Each point shows the best Validation score the search found after asking "
+               "for that many. Confirmation is reserved for a separate check. The figure's n "
                "counts recorded checkpoints.")
     def marks(frame: Frame) -> list[str]:
         return _curve_marks(frame, fits, scores, x_title, y_title)
 
-    return _chart(artifact_id, "Best Validation score so far by fits spent",
-                  x_title, y_title, source, caption, "Best score at each recorded fit count",
-                  len(data), data, [0, *fits], scores, marks, series=[y_title])
+    return _chart(artifact_id, "Best Validation score so far by scores asked for",
+                  x_title, y_title, source, caption,
+                  "Best score at each recorded count of scores", len(data), data, [0, *fits],
+                  scores, marks, series=[y_title])
 
 
 def _title_with_units(title: str, units: str) -> str:

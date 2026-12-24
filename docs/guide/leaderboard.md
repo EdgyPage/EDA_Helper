@@ -50,19 +50,18 @@ sentence below the board names the fits that decided it. Every candidate of the 
 that list unless the Run file pins it to another. A plain fit keeps its own list. The column is
 blank for a Family the search chose no list for.
 
-Four columns read each model beside its size. `Predictors` counts the Predictors the fit reads:
-an interaction counts as the ones it is made from, a missing indicator as the Predictor it
-marks, and a Predictor the fit gave no weight still counts. `size group` puts that count in one of
-five groups: 1-2, 3-4, 5-8, 9-16 or 17+. `best with fewer` names the best ranked model of any
-kind that reads strictly fewer Predictors, or says none used fewer, and the column after it
-gives that model's score. The baseline reads none, so it has no group and is never that model.
-Below the board, one table gives the best model of each size group, with its Validation loss
-minus the best model's and the paired interval. The tie mark below compares two models' separate
-intervals. A paired interval is for the difference itself, on the same resamples, so the two can
-disagree, and the paired one answers whether the models differ more directly. Another table gives
-each searched model's smallest list that scores about as well as its best (see "The
-one-standard-error rule: a model's smallest list"). None of these changes the ranking or the
-pick.
+Four columns read each model beside its size. `Predictors` counts the Predictors the fit reads: an
+interaction counts as the ones it is made from, a missing indicator as the Predictor it marks, and a
+Predictor the fit gave no weight still counts. `size group` puts that count in one of five groups:
+1-2, 3-4, 5-8, 9-16 or 17+. `best model with fewer Predictors` names the best ranked model of any
+kind that reads strictly fewer Predictors, or says none used fewer, and the column after it gives
+that model's score. The baseline reads none, so it has no group and is never that model. Below the
+board, one table gives the best model of each size group, with its Validation loss minus the best
+model's and the paired interval. The tie mark below compares two models' separate intervals. A
+paired interval is for the difference itself, on the same resamples, so the two can disagree, and
+the paired one answers whether the models differ more directly. Another table gives each searched
+model's smallest list that scores about as well as its best (see "The one-standard-error rule: a
+model's smallest list"). None of these changes the ranking or the pick.
 
 The order is the one the best model is chosen by. For a number Target, the smallest median
 miss comes first, and a tie goes to the smaller 90th-percentile miss. For a yes/no Target, the
@@ -78,10 +77,10 @@ side by side.
 
 Two marks say what the ranking can't:
 
-- **Tied with the winner.** A model whose interval overlaps the winner's is marked so. When the
-  top 6 are tied, the Report says "the top 6 are within each other's intervals; the Validation
-  part can't rank them". That means only that the intervals overlap: a tied model's score can still
-  lie outside the winner's interval, and overlap doesn't show the models are equally good.
+- **Tied with the winner.** A model whose interval overlaps the winner's is marked so. When the top
+  6 are tied, the Report says "In the top 6, each model's interval overlaps the winner's; the
+  Validation part can't rank them". That means only that the intervals overlap: a tied model's score
+  can still lie outside the winner's interval, and overlap doesn't show the models are equally good.
 - **A lone winner.** When the winner is the only one of its family in the top slots and another
   family holds most of them, the Report says so plainly, for example "the boosted trees family
   holds slots 2 to 9; the winner, a kNN, is the only one of its family in the top 10, and may
@@ -93,15 +92,14 @@ other family in the top slots, once, all on the same resamples, each marked "Che
 Confirmation". The winner stays the one chosen on the Validation part: the Confirmation part
 shows how each holds up, never picks again.
 
-The best plain fit is checked on the Confirmation part too, wherever it ranks. The winner and
-the plain fit are scored there on the same resamples, so their difference has a paired
-interval. When a search candidate wins and that interval includes 0, the Report says "the
-search's gain wasn't confirmed: the plain fit does about as well on the Confirmation part".
-These rows then don't show which is better: the search could still have made a gain or a loss, as
-large as either end of the interval. With an interval from −0.3 to 0.8 minutes, that is a loss of
-up to 0.3 minutes or a gain of up to 0.8. The plain fit is the simpler one to explain. The
-coefficients the Report shows always come from the plain fit. For a Target of several
-classes the Report gives no gain.
+The best plain fit is checked on the Confirmation part too, wherever it ranks. The winner and the
+plain fit are scored there on the same resamples, so their difference has a paired interval. When a
+search candidate wins and that interval includes 0, the Report says "the search's gain wasn't
+confirmed: no difference was shown between the two on the Confirmation part". These rows then don't
+show which is better: the search could still have made a gain or a loss, as large as either end of
+the interval. With an interval from −0.3 to 0.8 minutes, that is a loss of up to 0.3 minutes or a
+gain of up to 0.8. The plain fit is the simpler one to explain. The coefficients the Report shows
+always come from the plain fit. For a Target of several classes the Report gives no gain.
 
 ## Its effect size, and how to read it
 

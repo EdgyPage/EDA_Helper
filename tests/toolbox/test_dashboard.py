@@ -1940,3 +1940,18 @@ def test_the_dashboard_says_where_explore_goes_on_from_after_a_run_plan_key(key:
     text = workflows.rerun_text("explore", f"suite.{key}")
     embedded = json.dumps(text, ensure_ascii=False)[1:-1]
     assert embedded in BUILT
+
+
+@pytest.mark.parametrize("key", ["pin", "settings", "leaderboard"])
+def test_a_key_only_the_models_step_reads_says_where_explore_goes_on_from(key: str) -> None:
+    # 78's beginner reader (0.5 build ticket 66).
+    (option,) = [option for option in dashboard.SUITE_FIELD["fields"] if option["key"] == key]
+    assert workflows.rerun_text("explore", f"suite.{key}") in option["help"]
+
+
+def test_the_rounds_help_claims_no_predictor_is_needed_by_no_model() -> None:
+    # 53's beginner reader: "needs" claims more than an interval that isn't above 0.
+    (option,) = [option for option in dashboard.SUITE_FIELD["fields"]
+                 if option["key"] == "rounds"]
+    assert "no model needs" not in option["help"]
+    assert "shown to need" in option["help"]

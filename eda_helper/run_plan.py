@@ -1342,8 +1342,9 @@ def _search_rounds_note(suite: dict[str, object]) -> str:
         note = (f"{note} After the fits, each model not shown to beat the baseline is dropped: "
                 "it keeps its score but has no rank and no importance intervals.")
     if level == "shrink":
-        note = (f"{note} The Predictors no screen kept and no surviving model needs then leave "
-                f"the lists, and the search runs again, up to {SHRINK_CYCLES} cycles in all, "
+        note = (f"{note} The Predictors that no Predictor screen kept, and that no kept model "
+                "was shown to need, then leave the "
+                f"lists, and the search runs again, up to {SHRINK_CYCLES} cycles in all, "
                 f"so it can make up to {SHRINK_CYCLES} times the fits planned here. Each cycle "
                 "has the whole suite.budget as its allowance, so 90 minutes can become up to "
                 f"{SHRINK_CYCLES} allowances of 90 minutes.")
@@ -1505,8 +1506,11 @@ def _rounds_text(charges: tuple[float, ...]) -> str:
     `charges`: a round charged nothing reads an earlier round's rows again."""
     if all(charges):
         return "It fits a candidate again at each round it reaches."
-    return ("The plan counts no fit for a round of halving that uses the same rows as an "
-            "earlier round.")
+    free = [number_text(number) for number, charge in enumerate(charges, start=1) if not charge]
+    rounds = f"round {free[0]}" if len(free) == 1 else f"rounds {joined_as_list(free)}"
+    return (f"Halving goes in rounds, each keeping the best candidates of the one before. Here "
+            f"{rounds} {'uses' if len(free) == 1 else 'use'} the same rows as round 1, so the "
+            "plan counts no fit there.")
 
 
 def _candidate_cost(model: str, sizes: dict[str, float], settings: dict[str, object]) -> float:
@@ -1529,17 +1533,21 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
     if counted["share"].isna().all():
         return ("The Run plan counted zero operations in total, so it gives no shares or "
                 "time estimate. ")
-    projected = "projected_work" in estimate
     left_out = ""
     whose = "this run"
     if len(counted) < len(estimate):
-        uncounted = len(estimate) - len(counted)
-        left_out = (f" The other {count_of(uncounted, 'step')} "
-                    f"{'needs' if uncounted == 1 else 'need'} sizes known only during the run.")
+        uncounted = estimate.loc[estimate["operations"].isna(), "step"].tolist()
+        needs = "needs" if len(uncounted) == 1 else "need"
+        why = (f"the other {count_of(len(uncounted), 'step')} {needs} sizes known only during "
+               "the run.")
+        if "models" in uncounted:
+            why = ("the model steps aren't estimated yet, since they need sizes known only "
+                   "during the run.")
+        left_out = (f" In all, this counts {number_text(len(counted))} of "
+                    f"{count_of(len(estimate), 'step')}; {why}")
         whose = (f"the {number_text(len(counted))} of this run's "
                  f"{count_of(len(estimate), 'step')} it can count")
-    if projected:
-        whose = "the work counted in the Run plan"
+    if "projected_work" in estimate:
         left_out += " Extra work is shown in the projected_work column."
     estimated = estimate_text(estimate)
     shares = ", ".join(f"{step}: {percent_text(share)} of the work counted"

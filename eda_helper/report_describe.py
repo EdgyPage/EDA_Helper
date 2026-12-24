@@ -67,7 +67,8 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
             reason = unmade_reason("Describe did not compare Split parts for drift.")
         else:
             reason = setting_reason(
-                "Describe compares Split parts for drift only over the whole population.",
+                "This run read the Training part alone, so it has no other part of the Split "
+                "to compare for drift.",
                 "analysis.describe", 'Choose "whole_population"')
         unavailable["data_stability"] = reason
     return report.ReportPlan(

@@ -4,7 +4,7 @@ its reduced list and why it may have none, and the check that can refuse it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -84,7 +84,9 @@ def _neighbour_check_of(inputs: StepInputs, found: _SearchRows, choices: dict[st
                                     reduce=search.reads_reduced(choices))
         return (space.transform(columns, in_training).to_numpy(),
                 space.transform(columns, in_validation).to_numpy())
-    return _shuffle_check_of(inputs, found.rows, designs, neighbours_alone=True)
+    check = _shuffle_check_of(inputs, found.rows, designs, neighbours_alone=True,
+                              reads_components=search.reads_reduced(choices))
+    return replace(check, predictor_list=(found.plain | choices)[search.PREDICTORS_STAGE])
 
 
 def _without_refused_neighbours(inputs: StepInputs, found: _SearchRows,

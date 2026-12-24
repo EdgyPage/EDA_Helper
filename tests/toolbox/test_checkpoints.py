@@ -284,6 +284,11 @@ RUN_FILE: dict[str, object] = {
 TOOLBOX_VERSION = "EDA Helper 0.1.0"
 
 
+# What each step reads of the Run file now, for `progress_text`: these Checkpoints were saved
+# without theirs, so there is no key to name.
+READS_BY_STEP = dict.fromkeys(STEPS, {})
+
+
 def fingerprints_of(run_file: dict[str, object],
                     toolbox_version: str = TOOLBOX_VERSION) -> dict[str, str]:
     """Each step's fingerprint, worked out as the runner does: from the sections it reads,
@@ -432,7 +437,8 @@ def test_a_checkpoint_that_can_t_be_read_is_refused_saying_what_to_do(tmp_path: 
 
 
 def test_how_far_a_run_got_before_its_first_step() -> None:
-    text = checkpoints.progress_text(Path("no-run-folder"), STEPS, fingerprints_of(RUN_FILE))
+    text = checkpoints.progress_text(Path("no-run-folder"), STEPS, fingerprints_of(RUN_FILE),
+                                     READS_BY_STEP)
 
     assert text == (
         "None of this run's 4 steps is done yet. Call run.go() to start at "
@@ -453,7 +459,7 @@ def test_how_far_a_run_got_when_it_stopped_inside_a_step(tmp_path: Path) -> None
         checkpoints.write_piece_checkpoint(tmp_path, "models", fingerprints["models"], piece,
                                           a_result(" ".join(piece)), line=a_line())
 
-    text = checkpoints.progress_text(tmp_path, STEPS, fingerprints)
+    text = checkpoints.progress_text(tmp_path, STEPS, fingerprints, READS_BY_STEP)
 
     assert text == (
         "2 of this run's 4 steps are done, each saved as a Checkpoint. Call run.go() to "
@@ -469,7 +475,7 @@ def test_how_far_a_run_got_when_a_step_s_inputs_have_changed(tmp_path: Path) -> 
     finish_every_step(tmp_path, fingerprints_of(RUN_FILE))
     edited = {**RUN_FILE, "models": ["ols"]}
 
-    text = checkpoints.progress_text(tmp_path, STEPS, fingerprints_of(edited))
+    text = checkpoints.progress_text(tmp_path, STEPS, fingerprints_of(edited), READS_BY_STEP)
 
     assert text == (
         "2 of this run's 4 steps are done, each saved as a Checkpoint. Call run.go() to "
@@ -485,7 +491,7 @@ def test_how_far_a_run_got_when_a_step_s_inputs_have_changed(tmp_path: Path) -> 
 def test_how_far_a_run_got_when_every_step_is_done(tmp_path: Path) -> None:
     finish_every_step(tmp_path, fingerprints_of(RUN_FILE))
 
-    text = checkpoints.progress_text(tmp_path, STEPS, fingerprints_of(RUN_FILE))
+    text = checkpoints.progress_text(tmp_path, STEPS, fingerprints_of(RUN_FILE), READS_BY_STEP)
 
     assert text == (
         "All 4 of this run's steps are done, each saved as a Checkpoint. run.go() has no "
@@ -505,7 +511,8 @@ def test_a_step_kept_between_two_that_run_again_is_done(tmp_path: Path) -> None:
 
     assert checkpoints.steps_to_run(tmp_path, STEPS, now) == [
         "run_plan_proposal", "models", "segments_and_leads"]
-    heading, *lines = checkpoints.progress_text(tmp_path, STEPS, now).splitlines()
+    heading, *lines = checkpoints.progress_text(tmp_path, STEPS, now,
+                                               READS_BY_STEP).splitlines()
     assert heading.startswith("1 of this run's 4 steps is done")
     assert "run_plan_proposal" in heading and "models" in heading, "where the run goes on from"
     kept = [line for line in lines if "distributions" in line]
@@ -755,7 +762,7 @@ def test_loading_a_checkpoint_without_its_arrays_keeps_the_peak_flat(tmp_path: P
 
         def load() -> None:
             checkpoints.steps_to_run(run_folder, steps, fingerprints)
-            checkpoints.progress_text(run_folder, steps, fingerprints)
+            checkpoints.progress_text(run_folder, steps, fingerprints, dict.fromkeys(steps, {}))
             checkpoints.piece_lines(run_folder, "models", fingerprints["models"])
         return load
 

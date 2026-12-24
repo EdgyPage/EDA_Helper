@@ -31,3 +31,14 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
 - 2026-12-23, maintainer. The earlier rounds' replies, 0 to 4, are in the main checkout's
   `.eval-local/report-readability-rounds/`, untracked, one folder for each worktree they were run in
   (`rr04`, `rr05`, `rr12`), copied there before those worktrees were removed.
+
+- 2026-12-24, maintainer. Start from what 66's own reader left
+  ([its report](../reports/66-beginner-reader.md)): the Predictor record's rows repeat comparisons
+  given above the table (stop 1); a dropped kNN card links the Target gate and shuffle test entries
+  even when another check dropped it, and says "the search dropped" where the search had stopped (2);
+  why a grid result is missing (6); and the seven over-claiming sentences it lists. Mend these before
+  the first reading, so the personas read the mended pages.
+- The table for the user, `../reports/changed-sentences.md`, still wants 90's rows, from 90's ticket,
+  and this ticket's. When it is whole, put a short list at its top: the changes that alter what a
+  reader would conclude, at most 25, the rest below by page.
+- Built beside 87, which owns `copilot/` and `tools/copilot_tasks/`. Leave those alone.

@@ -117,7 +117,8 @@ def _size_groups_html(links: report.ReportLinks, target: str, view: _View) -> st
     shown = pd.DataFrame({
         "size group": table["size_group"], "best model": table["model"],
         "Predictors": table["predictor_count"], **_differences_shown(table, "model"),
-        "against the best": np.where(table["within_best"], "not shown worse", "worse")})
+        "against the best": np.where(table["within_best"], "not shown worse",
+                                     "shown worse on these rows")})
     # The first row is the best model itself.
     shown.loc[0, "against the best"] = "the best"
     # One Unit gives no interval, so nothing to judge by.
@@ -143,19 +144,27 @@ def _smallest_lists_html(links: report.ReportLinks, target: str) -> str:
     shown = pd.DataFrame({
         "model": table["model"], "best list": table["best_list"],
         "Predictors in best": table["best_count"], "best loss": table["best_loss"],
+        "best loss plus one standard error": table["cutoff_loss"],
         "smallest list": table["smallest_list"],
         "Predictors in smallest": table["smallest_count"],
         "smallest list's loss": table["smallest_loss"],
-        **_differences_shown(table, "list")})
+        **_differences_shown(table, "list"),
+        "to have the smallest list, in suite.pin": table["pin"]})
     rule = page.escaped_text(
         "A model's smallest list is the one with the fewest Predictors whose Validation loss "
         "is within one standard error (how far a score tends to move by chance alone) of its "
-        "best list's. It shows how few Predictors could do "
-        "about as well, and it is never the pick: on rows the search hasn't seen, it is too "
-        "often worse. The table includes fits the search tried and the leaderboard doesn't "
-        "rank, so a list here can score better than every ranked model. One list's name can "
-        "have two counts, since the search's other choices can add columns to a list or leave "
-        "some out, such as the columns the Toolbox made from its Predictors.")
+        "best list's. The best list is the one with the smallest loss here, which need not be "
+        "the list the search kept. The smallest list shows how few Predictors scored about as "
+        "well on these rows, and it is never the pick: in trials on made-up data, some models'"
+        " smallest lists did worse on new rows than one standard error allows. The table "
+        "includes fits the search tried and the leaderboard doesn't rank, so a list here can "
+        "score better than every ranked model. One list's name can have two counts, since the "
+        "search's other choices can add columns to a list or leave some out, such as the "
+        "columns the Toolbox made from its Predictors. The last column names those choices "
+        "too, to copy into the Run file's suite.pin. There, \"features\" is the choice on rote"
+        " features and \"fills\" the one on missing values. A cell that names only "
+        "\"predictors\" is complete: a pin takes the plain fit's choice for anything it leaves"
+        " out.")
     return (f"<p>{rule} {report.guide_links(('one-se-rule',), links)}</p>"
             f"{table_or_collapsed_html(replace(lists, data=shown))}")
 

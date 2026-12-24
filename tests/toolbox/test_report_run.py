@@ -309,3 +309,32 @@ def test_the_page_cites_the_full_run_summary_in_the_evidence_library() -> None:
 def test_the_page_names_nothing_of_the_computer() -> None:
     html = _html(_rendered()[0]).lower()
     assert [name for name in _computer_names() if name.lower() in html] == []
+
+
+# --- The beginner readers' stops (0.5 build ticket 66) ---------------------------------------
+
+
+def _section_text(key: str, **asked: object) -> str:
+    sections, _ = _rendered(**asked)
+    return _text([section for section in sections if section.key == key])
+
+
+def test_the_parts_inside_a_step_are_not_said_never_to_add_up() -> None:
+    # 11's reader, stop 4: on a forecast's page they did add to the step's time.
+    text = _section_text("inside_steps")
+    assert "don't add to the step's" not in text
+    assert "already counts" in text
+
+
+def test_a_forecast_s_parts_are_said_to_be_counted_across_its_measures() -> None:
+    # 11's reader, stop 4: "order_value · forecast 1/2", with no 2/2 for order_value.
+    lines = [_line("models", "yield · forecast 1/2", 1, 4.5),
+             _line("models", "scrap · forecast 2/2", 1, 16.0), _line("models", "all", 1, 20.5)]
+    assert "measure" in _section_text("inside_steps", workflow="forecast", lines=lines)
+
+
+def test_the_page_says_why_a_later_sitting_ran_a_piece_again() -> None:
+    # 11's reader, stop 3.
+    text = _section_text("sittings")
+    assert re.search(r"\b(?:because|since|such as|where|when)\b[^.]*\b(?:Decision|changed)",
+                     text), text

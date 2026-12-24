@@ -260,7 +260,8 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
         shown=_models_shown_of(inputs, leaderboards), importances=importances,
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
         searched={item["name"]: item["settings"] for item in setup["search"]["candidates"]},
-        network=network))
+        network=network,
+        measured_then_dropped=set() if rounds is None else rounds.measured_then_dropped))
     result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, scored_plain, network))
     result.study_items.extend(ModelToWrite(target=target, fit=fit)
                               for fit in _without_refusals(scored, ruled_out).fits)

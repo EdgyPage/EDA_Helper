@@ -18,6 +18,7 @@ from .reduction import CONTRAST_ROWS
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
+from .search import NEIGHBOUR_MODEL
 from .steps_explore import WITH_INTERACTIONS
 from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
                            NUMBER_TYPES, TUNING_FOLDS, model_row)
@@ -32,6 +33,8 @@ from .wording import count_of, joined_as_list, sample_size_text
 IMPORTANCE_ENTRY = "permutation-importance"
 NEIGHBOUR_ENTRIES = ("k-nearest-neighbours", "principal-component-analysis",
                      "intrinsic-dimension", "relative-contrast")
+# The entries on the check that can refuse k-nearest neighbours.
+NEIGHBOUR_CHECK_ENTRIES = ("target-gate", "shuffle-test")
 # What each closed-form model's formula gives, by its link function, and how its prediction
 # comes from it.
 LINK_SENTENCES = {
@@ -57,7 +60,8 @@ def cards_html(inputs: StepInputs, links: report.ReportLinks,
     parts = ["<p>Each fitted model's Model card: what it read and how it was fitted, so it can "
              "be checked and rebuilt. Each card's JSON copy in the Data packet holds the same, "
              "and no data row. After each model's name, (full) says it was fitted on every "
-             "Predictor, and (pruned) on those the collinearity Decision keeps.</p>"]
+             "Predictor, and (pruned) on those the collinearity Decision keeps. Only some "
+             "cards have an importance table; the others say why they have none.</p>"]
     if any(card.data.get("importances", {}).get("table") for card in cards):
         parts.append("<p>A negative permutation importance means shuffling gave a better "
                      "score. When the interval includes zero, the evidence leaves it unclear "
@@ -80,8 +84,9 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
-    """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
-    the baseline, what it predicts), its Predictors, how the search chose their list where it
+    """One Model card: its model, its JSON copy's link, why the search refused it or ruled it
+    out where it did, whether `suite.only` chose it (or, for the baseline, what it predicts),
+    its Predictors, how the search chose their list where it
     compared lists, what kNN reads of them, its settings, seed and sample, any fit that
     stopped without converging, the decision from your stated costs where it uses this model,
     then its formula or rules and its permutation importances."""
@@ -90,6 +95,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
     parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: "
              f"{page.packet_link(data_file)}</p>"]
+    if "not_saved" in data:
+        parts.append(_not_saved_html(data, links))
     if data["chosen_by_only"]:
         parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
                      "the models fitted.</p>")
@@ -127,6 +134,18 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
     return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _not_saved_html(data: dict[str, object], links: report.ReportLinks) -> str:
+    """Why the search refused a card's fit or ruled it out, and that the run didn't save it.
+    For kNN, the guide's entries on the check that can refuse it follow."""
+    # A fit whose importances weren't measured has the one reason for both.
+    reason = data.get("not_saved_reason", data["importances"].get("not_measured", ""))
+    entries = ""
+    if data["model"] == NEIGHBOUR_MODEL:
+        entries = f" {report.guide_links(NEIGHBOUR_CHECK_ENTRIES, links)}"
+    return (f"<p>{page.escaped_text(reason)} The run did not save this fit for "
+            f"prediction.{entries}</p>")
 
 
 def _neighbour_space_html(space: dict[str, object], links: report.ReportLinks, *,
@@ -214,9 +233,17 @@ def _unconverged_html(stops: list[dict[str, object]]) -> str:
         sentences.append("The final fit, which its predictions come from, converged, but "
                          "another strength might have been chosen.")
     else:
-        sentences.append("A fit converges when more iterations would barely change it. One "
-                         "that stops before then could still have changed, so read this "
-                         "model's scores and any coefficients with care.")
+        if any(stop["stop"] == BY_SOLVER for stop in unconverged):
+            sentences.append("A solver, the routine that works out the fit, can stop early "
+                             "where its steps stop improving the fit or start to repeat, or "
+                             "where a number it needs can't be worked out. The model's "
+                             "Statistics guide entry says when.")
+        sentences.append("A fit converges when more iterations would barely change it, so "
+                         "this one could still have changed. Its scores measure the model as "
+                         "it was fitted, so you can compare them with the other models'. Its "
+                         "coefficients, if it has any, are less settled: compare them with "
+                         "those of a model that converged before you rest a conclusion on "
+                         "them.")
     return f"<p>{' '.join(sentences)}</p>"
 
 
@@ -478,20 +505,21 @@ def _cox_coefficients_shown(table: pd.DataFrame, level: str) -> pd.DataFrame:
 
 def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -> str:
     """Read the Validation score drops, their paired intervals and the saved findings, or why
-    they weren't measured, and whether the run saved the fit."""
+    they weren't measured. A fit the run didn't save has its reason first on the card."""
     importances = data["importances"]
-    not_saved = ""
-    if "not_saved" in data:
-        not_saved = "<p>The run did not save this fit for prediction.</p>"
-    elif not data["predictors"]:
+    not_saved = "not_saved" in data
+    if not data["predictors"] and not not_saved:
         return "<p>Permutation importance has no Predictors to shuffle in this model.</p>"
     if "not_measured" in importances:
-        return (f"<p>{page.escaped_text(importances['not_measured'])} Permutation importance "
-                f"was not measured for this card.</p>{not_saved}")
+        if importances["measured_earlier"]:
+            return ""
+        opening = ("" if not_saved else
+                   f"{page.escaped_text(importances['not_measured'])} ")
+        return (f"<p>{opening}Permutation importance was not measured for this card.</p>")
     sentences = "".join(f"<p>{page.escaped_text(sentence)}</p>"
                         for sentence in importances["sentences"])
     if not importances["table"]:
-        return f"<p>Permutation importance on Validation.</p>{sentences}{not_saved}"
+        return f"<p>Permutation importance on Validation.</p>{sentences}"
     sample = sample_size_text(_sample_of(importances["sample"]))
     measure = importances["measure"]
     measure_name = {"median_error": "median miss", "auc": "AUC",
@@ -506,7 +534,7 @@ def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -
               f"{_importance_interval_text(importances, level)}"
               "A positive value means shuffling made the score worse.</p>")
     table = _importance_table(importances["table"], links, f"Importance ({measure_name})")
-    return f"{header}{sentences}{page.data_table(table)}{not_saved}"
+    return f"{header}{sentences}{page.data_table(table)}"
 
 
 def _importance_interval_text(importances: dict[str, object], level: str) -> str:

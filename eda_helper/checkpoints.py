@@ -69,6 +69,7 @@ from .records import (
 )
 from .refusals import refuse
 from .run_file import hash_of_file
+from .wording import joined_as_list
 
 # The folder inside a run's folder that holds its Checkpoints, one file per step.
 CHECKPOINTS_FOLDER = "checkpoints"
@@ -170,15 +171,17 @@ def rows_fingerprint(rows: np.ndarray) -> str:
 
 
 def write_checkpoint(run_folder: Path, step: str, fingerprint: str, result: StepResult, *,
-                     lines: list[RunSummaryRow] | None = None) -> None:
+                     lines: list[RunSummaryRow] | None = None,
+                     sections: dict[str, object] | None = None) -> None:
     """Save `step`'s whole result in the run's folder, as the step finished under
-    `fingerprint`, with the Run summary's `lines`, one for each piece it ran in; none for a
-    result saved without being run, as a test saves one."""
+    `fingerprint`, with the Run summary's `lines`, one for each piece it ran in, and the Run
+    file `sections` it read, for `progress_text` to name what changed; neither for a result
+    saved without being run, as a test saves one."""
     if lines is None:
         lines = []
     arrays: dict[str, np.ndarray] = {}
     step_file = {"step": step, "fingerprint": fingerprint, "finished": True,
-                 "result": _result_json(result, arrays), "pieces": [],
+                 "result": _result_json(result, arrays), "pieces": [], "sections": sections,
                  "run_summary": [dataclasses.asdict(line) for line in lines]}
     _write_checkpoint_files(run_folder / CHECKPOINTS_FOLDER, step, step_file, arrays)
 
@@ -341,12 +344,14 @@ def steps_to_run(run_folder: Path, steps: list[str], fingerprints: dict[str, str
     return [step for step in steps if not _is_finished(run_folder, step, fingerprints[step])]
 
 
-def progress_text(run_folder: Path, steps: list[str], fingerprints: dict[str, str]) -> str:
+def progress_text(run_folder: Path, steps: list[str], fingerprints: dict[str, str],
+                  sections_by_step: dict[str, dict[str, object]]) -> str:
     """How far a run got, for `open_run` and a Workflow notebook's first cell to print: how
     many of the Workflow's `steps` are done, where `run.go()` carries on, and a line for each
     step. The next step says which Targets or models it has done already, or why it runs
     again, and so does the first to run after a step that is kept, where the heading says the
-    run goes on."""
+    run goes on. `sections_by_step` is what each step reads of the Run file now, whose changed
+    keys those lines name."""
     to_run = steps_to_run(run_folder, steps, fingerprints)
     done = len(steps) - len(to_run)
     goes_on_at = [step for before, step in itertools.pairwise(steps)
@@ -372,17 +377,21 @@ def progress_text(run_folder: Path, steps: list[str], fingerprints: dict[str, st
         if step not in to_run:
             lines.append(f"  done   {step}")
         elif step == to_run[0]:
-            lines.append(_starting_step_line("next ", run_folder, step, fingerprints[step]))
+            lines.append(_starting_step_line("next ", run_folder, step, fingerprints[step],
+                                             sections_by_step[step]))
         elif step in goes_on_at:
-            lines.append(_starting_step_line("to do", run_folder, step, fingerprints[step]))
+            lines.append(_starting_step_line("to do", run_folder, step, fingerprints[step],
+                                             sections_by_step[step]))
         else:
             lines.append(_later_step_line(run_folder, step))
     return "\n".join(lines)
 
 
-def _starting_step_line(state: str, run_folder: Path, step: str, fingerprint: str) -> str:
+def _starting_step_line(state: str, run_folder: Path, step: str, fingerprint: str,
+                        sections: dict[str, object]) -> str:
     """The line, its `state` first, for a step a run carries on at, or goes on at after the
-    steps it keeps: the pieces it has done already, or why it runs again."""
+    steps it keeps: the pieces it has done already, or why it runs again, by the keys of its
+    Run file `sections` that changed where any did."""
     step_file = _read_step_file(run_folder, step)
     if step_file is None:
         return f"  {state}  {step}"
@@ -392,9 +401,31 @@ def _starting_step_line(state: str, run_folder: Path, step: str, fingerprint: st
         names = "; ".join(" with ".join(saved_piece["piece"])
                           for saved_piece in step_file["pieces"])
         return f"  {state}  {step}: already done for {names}. It keeps those and does the rest."
+    changed = _changed_keys(step_file.get("sections"), sections)
+    if changed:
+        return (f"  {state}  {step}: runs again from its start, because the Run file's "
+                f"{joined_as_list(changed)} changed since it ran.")
     return (f"  {state}  {step}: runs again from its start, because something it reads (a "
             "dataset, a Run file section, an earlier step's result) or the Toolbox's version "
             "has changed since it ran.")
+
+
+def _changed_keys(saved: dict[str, object] | None, now: dict[str, object]) -> list[str]:
+    """The Run file keys whose values differ between the sections a step read when it was
+    `saved` and those it reads `now`, such as "suite.only"; none where none were saved."""
+    if saved is None:
+        return []
+    changed = []
+    for section, value in now.items():
+        before = saved.get(section)
+        if value == before:
+            continue
+        if isinstance(value, dict) and isinstance(before, dict):
+            changed += [f"{section}.{key}" for key in {**before, **value}
+                        if key not in before or key not in value or before[key] != value[key]]
+        else:
+            changed.append(section)
+    return changed
 
 
 def _later_step_line(run_folder: Path, step: str) -> str:

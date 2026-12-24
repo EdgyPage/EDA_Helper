@@ -224,10 +224,7 @@ def test_an_import_cycle_is_found(tmp_path: Path) -> None:
 
 # The Report modules let past the size their `report_explore_*` siblings keep, each with why.
 # A module grows past that size only with its reason written here.
-REPORT_MODULES_PAST_THE_BAR = {
-    "report_history.py": ("the publication record's one writer, reader and checker; split,"
-                          " its format would be known in two modules"),
-}
+REPORT_MODULES_PAST_THE_BAR: dict[str, str] = {}
 
 # The modules split along their section dividers to the size their siblings keep.
 SPLIT_REPORT_MODULES = ("report_prepare.py", "report_effects.py", "report_periods.py",
