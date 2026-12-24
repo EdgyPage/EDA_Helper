@@ -41,6 +41,9 @@ built from this map.
 - [Tracing a Unit between datasets, and joining Nodes for prediction](issues/03-joining-nodes.md): join
   summaries known before each row's cutoff onto the Target's rows; test and show every key; three
   faults found in effects.
+- [Testing whether one Node's effect depends on another](issues/04-effects-that-depend-on-another-node.md): one
+  model with curved main effects, every pair tried counted, the modifier settled before the exposure; a
+  fourth fault found in effects.
 
 ## Not yet specified
 
