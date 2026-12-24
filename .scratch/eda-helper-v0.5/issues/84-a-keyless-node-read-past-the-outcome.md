@@ -103,3 +103,9 @@ branch `plan/v0.6`.
   guide's bullet says which day, when it applies and what is counted (8, 9); `CHANGES.md` says "whichever comes
   first" (part of 10). Regenerated: `eda_helper/guide.html`. Left for the user, as they change what a sentence
   claims: 1, 7, 11, the rest of 2, 3, 4 and 10, and both over-claiming sentences.
+- 2026-12-24, finish phase. 83's wording is its own commit, 267742f; this ticket's is 181b308. The
+  [byte check](../../byte-check/2d6a147-181b308.md) finds 1 of 2,962 files that differs: the effects run's
+  library, whose total-effect entry has the guide's new bullet. No number moved, but the check can't show this
+  ticket's result change: in its staffing walk every Node is keyed by `order_id`, so no Node is keyless. The
+  tests in `test_units.py` are what show it.
+- For the user: whether this result change moves the Toolbox version, and the beginner reader's stops left above.
