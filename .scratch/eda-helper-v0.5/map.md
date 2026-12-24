@@ -125,6 +125,10 @@ profile and 05's profiling run explore with every model named.
   From 73: [78 the Run plan made again alone](issues/78-the-run-plan-remade-alone.md).
   From 53: [79 a resampled quantile sorts once](issues/79-resampled-quantiles-sort-once.md);
   then [80 the models step's module, split](issues/80-the-models-step-split.md), before 66.
+  From 0.6's research (D39), before 66: [82 a plain fit can overrule the Target gate](issues/82-a-plain-fit-can-overrule-the-target-gate.md), after 80;
+  [83 keys written two ways](issues/83-keys-written-two-ways.md), [84 a keyless Node read past the outcome](issues/84-a-keyless-node-read-past-the-outcome.md)
+  and [85 events and outcomes with no time](issues/85-events-and-outcomes-with-no-time.md), in that order;
+  [86 Segments the exposure affects](issues/86-segments-the-exposure-affects.md).
   From the user's answers of 2026-12-23 (D37, D38): [74 a Node's events in an effects run](issues/74-a-nodes-events-as-exposures.md),
   [75 long histories score fewer models](issues/75-long-histories-score-fewer-models.md).
   Split from 53: [76 the Predictor record module](issues/76-the-predictor-record-module.md).
