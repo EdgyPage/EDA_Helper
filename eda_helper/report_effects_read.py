@@ -16,7 +16,12 @@ from .records import ArtifactData, Claim, StepInputs
 from .report import ReportLinks
 from .report_results import claims_of
 from .steps_effects import CONFIRMATION_ID, GRAPHS_READ_ID, NODE_EFFECTS_ID, GRAPH_VERSION_STEM
-from .units import REACHED_THE_END
+from .units import NODES_ARTIFACT_ID, REACHED_THE_END, UNITS_WRITTEN_ANOTHER_WAY
+from .wording import count_of
+
+
+# The Nodes' Artifact's column of the Units each Node had, from units.py.
+UNITS_COUNTED = "Units with an event counted"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,3 +89,60 @@ def _graph_version_id_of(prefix: str, version: str) -> str:
     """The id of an Artifact named for the Causal graph `version`: `prefix`, `DRAWN_GRAPH_ID`
     or `GRAPH_CHECK_ID`, then the version's number, such as "check:causal-graph-1"."""
     return artifact_id_of(prefix, version.removeprefix(f"{GRAPH_VERSION_STEM}-"))
+
+
+def _keys_are_written_two_ways(read: _Read) -> bool:
+    """Whether any two Nodes seem to write the same Units' keys two ways."""
+    return UNITS_WRITTEN_ANOTHER_WAY in read.artifacts[NODES_ARTIFACT_ID].data.columns
+
+
+def _some_units_are_unmatched(read: _Read) -> bool:
+    """Whether some Units seem to be at the last Node under another spelling of their key, so
+    having no event there doesn't mean that they never reached it."""
+    return (_keys_are_written_two_ways(read)
+            and bool(read.artifacts[NODES_ARTIFACT_ID].data[UNITS_WRITTEN_ANOTHER_WAY].any()))
+
+
+def _unmatched_units_seem(read: _Read) -> str:
+    """The words that open "2,851 Units seem to be there": how many Units seem to be at the
+    last Node under another spelling, with their verb, or "at least" that many where several
+    Nodes have some, which may be the same Units."""
+    counts = read.artifacts[NODES_ARTIFACT_ID].data[UNITS_WRITTEN_ANOTHER_WAY]
+    most = int(counts.max())
+    seem = "seems" if most == 1 else "seem"
+    at_least = "at least " if (counts > 0).sum() > 1 else ""
+    return f"{at_least}{count_of(most, 'Unit')} {seem}"
+
+
+def _late_starters_text(count: int) -> str:
+    """That `count` Units started too late to be followed, with no full stop."""
+    return f"{count_of(count, 'Unit')} started too late to be followed for the whole follow-up"
+
+
+def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, int, str]]:
+    """The Units left out of the run, for starting too late to follow or for an outcome with no
+    time, where there are any; then those with no event counted at the last Node, which no
+    estimate on a Target holds: they never reached it or, where keys are written two ways, may
+    not have been matched."""
+    last = read.graphs[0].nodes[-1].name
+    nodes = read.artifacts[NODES_ARTIFACT_ID].data
+    reached = int(nodes.loc[nodes["Node"] == last, UNITS_COUNTED].iloc[0])
+    step = links.step_titles.get("graphs_and_units", "graphs and units")
+    why = f"Units that hadn't reached {last}, the last Node, have no Target value"
+    if _some_units_are_unmatched(read):
+        why = (f"Units that hadn't reached {last}, the last Node, or weren't matched to it "
+               f"because their keys seem to be written another way there, have no Target value")
+    units = int(read.record["units"])
+    too_late = int(read.record["units_left_out"])
+    untimed = int(read.record["units_without_outcome_time"])
+    whys = []
+    if too_late:
+        whys.append(_late_starters_text(too_late))
+    if untimed:
+        whys.append(f"{count_of(untimed, 'Unit')} whose outcome has no time, as the Units "
+                    "section says")
+    drops = [(step, units, reached, f"{why}; {REACHED_THE_END} is estimated for every Unit")]
+    if whys:
+        drops.insert(0, (step, units + too_late + untimed, units,
+                         f"left out of every estimate: {'; '.join(whys)}"))
+    return drops

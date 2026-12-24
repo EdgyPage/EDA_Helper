@@ -1259,10 +1259,16 @@ def events_graph(version: str = TRUE_GRAPH,
                        edges=[(name, "Delivery") for name in columns if name != "Delivery"])
 
 
-def make_events_study(folder: Path) -> Path:
-    """The Study of orders inspected, reworked, picked and audited, with its Causal graph."""
+def make_events_study(folder: Path, untimed: dict[str, tuple[str, int]] | None = None
+                      ) -> Path:
+    """The Study of orders inspected, reworked, picked and audited, with its Causal graph.
+    `untimed`, where given, names by Node a time column and how many of its first rows have no
+    time in it."""
     eh.new_study(folder)
     for name, (raw, types) in events_tables().items():
+        if untimed is not None and name in untimed:
+            column, count = untimed[name]
+            raw.loc[:count - 1, column] = None
         write_clean_dataset(folder, EVENT_DATASETS[name], raw, types, "order_id")
     write_causal_graph(events_graph(), folder)
     return folder
@@ -1280,7 +1286,12 @@ def name_the_events_run(content: dict[str, object]) -> None:
 
 @pytest.fixture(scope="module")
 def finished_with_events(tmp_path_factory: pytest.TempPathFactory) -> Finished:
-    folder = make_events_study(tmp_path_factory.mktemp("effects-events") / "study")
+    return finished_events_run(
+        make_events_study(tmp_path_factory.mktemp("effects-events") / "study"))
+
+
+def finished_events_run(folder: Path) -> Finished:
+    """The effects run over the Study `make_events_study` wrote in `folder`."""
     run = eh.open_study(folder).new_run("effects", "delivery")
     run_folder = folder / "run-effects-delivery-1"
     edit_run_file(run_folder, name_the_events_run)
@@ -1301,6 +1312,20 @@ def test_a_graph_naming_a_node_s_events_recovers_their_planted_effect(
                   exposure=EVENT_EXPOSURES[node], segment=EVERY_UNIT)
     assert row["low"] < planted < row["high"]
     assert row["low"] > 0
+
+
+def test_a_run_with_untimed_events_still_recovers_the_planted_effects(tmp_path: Path) -> None:
+    # The first reworks are of orders reworked before dispatch, one each.
+    finished = finished_events_run(make_events_study(
+        tmp_path / "study", {"Inspection": ("inspected_at", 100), "Rework": ("reworked_at", 50),
+                             "Delivery": ("dispatched_at", 40)}))
+    record = artifact_of(finished.results["graphs_and_units"], steps_effects.GRAPHS_READ_ID)
+    assert record["units_without_outcome_time"] == 40
+    assert record["units"] == EVENT_ORDERS - 40
+    for node, planted in [("Inspection", PER_INSPECTION), ("Rework", REWORKED)]:
+        row = one_row(effects_table(finished, "delivery_days"), node=node,
+                      exposure=EVENT_EXPOSURES[node], segment=EVERY_UNIT)
+        assert 0 < row["low"] < planted < row["high"]
 
 
 def test_each_column_made_from_events_has_its_lineage_in_the_run(

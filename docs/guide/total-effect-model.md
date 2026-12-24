@@ -46,9 +46,12 @@ the Run file names.
   happened, or a duration. Tick them in the Dashboard's Causal graph panel, or write them among
   the Node's columns.
 - "Inspection: count" is how many visits the Unit made to Inspection, a visit being one of its
-  events there. It moves by one visit. A Unit never there has a count of 0.
+  events there. It moves by one visit. A Unit never there has a count of 0, and so
+  does one whose visits all came after its outcome. A Unit with a visit left out for having no time
+  has no count, since the number isn't known.
 - "Rework: happened" is whether the Unit had any event at Rework. It moves from no to yes. A
-  Unit never there has the value "no". This and the count tell one thing two ways, so a Node
+  Unit never there has the value "no", and so does one whose visits all came after its outcome. A Unit with a visit left out for having no time, and
+  no visit that counts, has no value, since it may have been there. This and the count tell one thing two ways, so a Node
   names one of them, never both.
 - "Picking: duration in hours" is the hours from the first start to the last end, the time
   between events included. It moves by one hour. It needs the Node's start and end times
@@ -60,25 +63,39 @@ the Run file names.
   judged by its start alone unless the Node names its duration. Naming it leaves out, for every
   column of that Node, an event that started before the outcome and ended after it, so adding a
   duration can change the Node's other estimates.
-- With an outcome time, what can't be placed in time is left out, and the Report warns of it with a
-  count. An event with no time is left out, or, where its Node names its duration, one with no end.
+- With an outcome time, an event with no time is left out, since nothing shows that it came before the
+  outcome. Where its Node names its duration, so is an event with no end. The Report says how many
+  events that is, and how many of all the run's Units it leaves with no value. An estimate that uses a
+  missing value leaves its Unit out of its model. Where the value is a count, whether any event
+  happened, or a duration, the estimate says how many of the Units it reads are missing it. It reads
+  only some parts of the Split, so that number can be smaller than the one in the Units section.
 - With an outcome time, a Unit that has an outcome (a row at the last Node) with no time is left out of
-  every estimate.
+  every estimate, and the Report says how many. If a blank there means that the Unit hadn't got there
+  yet, such as an unshipped order, take its row out of that dataset: the Unit then counts as one that
+  never reached the last Node.
 - A Unit that never reached the last Node (it has no row there) has no outcome for an event to come
   after, so its events count with or without a time. Where the Run file names follow-up days, its
   events count only up to the end of those days, so an event with no time is left out.
 - Where a Node's dataset has no time column at all, its events can't be checked: they all count, and
-  the Report warns of it.
+  the Report warns of it. Leaving them out would leave nothing of that Node to estimate, while leaving
+  out the few events that lack a time keeps the rest. Some may have come after the outcome, so attach a
+  time column where you have one.
 - A Node with no Unit key, such as staffing, gives each Unit a row from one day: the day the Unit was
   first at the Node that staffing points into, or as many days before it as the Run file's
-  `effects.keyless_lag_days` says. Where the Run file names an outcome time, the Unit takes the last
-  row of that day stamped at or before its outcome. Where the Run file also names follow-up days, the row must also come
-  before they end. If every row that day came later, the Unit has no value from that Node. The Report
-  counts the Units that took an earlier row than the day's last, and those left with no value. If the outcome times or the Node's times are only dates, the order within the day
-  isn't known, so each Unit takes its day's last row, and the Report warns of it.
+  `effects.keyless_lag_days` says. Only visits that count give that day, so a Unit whose visits there were
+  all left out has no value from staffing either.
+- For a Node with no Unit key, where the Run file names an outcome time, the Unit takes the last row of
+  that day stamped at or before its outcome. Where the Run file also names follow-up days, the row must
+  also come before they end. If every row that day came later, the Unit has no value from that Node, so
+  every estimate that uses it leaves the Unit out. The Report counts the Units that took an earlier row
+  than the day's last, and those left with no value.
+- If the outcome times, or the times of a Node with no Unit key, are only dates, the order within the
+  day isn't known. Each Unit then takes its day's last row, and the Report warns of it. To avoid that,
+  set `effects.keyless_lag_days` to 1, which changes the question: each estimate is then about staffing
+  the day before, not the same day.
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
   HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
-  staffing per day, every Unit passing on one day shares its value, so the standard errors are
+  staffing per day, Units passing on one day share its values, or most do, so the standard errors are
   clustered by day:
   each day's Units count together, and the interval reads the t distribution on the days less
   one.
@@ -102,7 +119,8 @@ the Run file names.
   fits the model again, on the same Units, with the smallest set the graph allows, and says so
   where the two estimates lie further apart than the interval is wide.
 - The estimate on the Target uses only the Units that reached the end, where the Target is
-  recorded; the Report states the share that didn't, and "reached the end" is a Target of its
+  recorded; the Report states the share with no outcome there, and says where some of them may only
+  have their key written another way, and "reached the end" is a Target of its
   own.
 
 Where a Node that can't be measured, such as market conditions, leaves no valid set, the
@@ -115,7 +133,13 @@ The Target's change across the contrast, in the Target's own units, with its int
 confidence level and n, inside the clause every effects claim sits in: "If the drawn graph is right
 and complete, moving pick hours from 4.331 to 6.222 (its 25th to 75th percentile), with distance and
 site held fixed, changes delivery days by 0.96 (95% interval 0.90 to 1.02; n = 4,000 Units)."
-The figures are rounded so the interval's width shows two figures.
+The figures are rounded so the interval's width shows two figures. Where the interval holds 0, the claim
+says "shows no clear change in" the Target, with the same number and interval: the data fit a rise, a
+fall or no change. In the same way, a level of a category exposure is "higher" or "lower" than the level it
+is compared with only where its interval leaves out 0, and otherwise "isn't clearly higher or lower".
+Those comparisons of a category's levels are made together, and their intervals are widened for that. No
+other interval is widened for how many estimates the run makes, so among many estimates a few can look
+clear by chance. The adjusted p-value allows for how many there are.
 
 For a yes/no Target the change is in the share of Units with the Target yes, in percentage points:
 "changes the share of Units where on time is yes by −21.5 percentage points (95% interval −24.9

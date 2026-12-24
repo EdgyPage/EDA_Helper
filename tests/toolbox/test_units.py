@@ -433,10 +433,11 @@ def test_a_keyless_node_with_several_rows_a_day_is_warned_about_and_its_last_row
         ignore_index=True))
     result = _unit_table(nodes)
     assert _column(result, "staff") == [8.0, 8.0, 10.0, None]
-    assert ("staffing has more than one row on 2 of its 4 days, such as one per site. A Node "
-            "with no Unit key is read as one row a day, so each Unit takes its day's last row "
-            "(by time, then by its place in the file), whatever else that row holds: a Unit "
-            "may take another site's value." in result.warnings)
+    [warning] = [warning for warning in result.warnings
+                 if "staffing has more than one row on 2 of its 4 days" in warning]
+    assert "a Unit may take another site's value" in warning
+    # With an outcome time, a Unit's row may be earlier than its day's last.
+    assert "the last one up to its outcome" in warning
 
 
 def test_a_keyless_node_with_one_row_a_day_gives_no_such_warning() -> None:
@@ -447,6 +448,7 @@ def test_a_keyless_node_with_one_row_a_day_gives_no_such_warning() -> None:
 
 
 NO_TIME_COLUMN = "events left out for having no time"
+LEFT_OUT_UNITS_COLUMN = "events of Units left out"
 
 
 def _events_with_no_time(result: units.UnitTable) -> dict[str, int]:
@@ -473,13 +475,87 @@ def test_an_event_with_no_time_is_left_out_and_counted_apart_from_a_late_one(
     if not has_end:
         nodes[1] = dataclasses.replace(nodes[1], start_column=None, end_column=None)
     result = _unit_table(_pick_naming("pick: count", nodes=nodes))
-    assert _column(result, "pick: count") == [1, 1, 1, 0]
+    assert _column(result, "pick: count") == [None, 1, 1, 0]
     assert _column(result, "weight") == [1.0, 2.0, 3.0, None]
     assert _events_with_no_time(result) == {"order": 0, "pick": 1, "ship": 0}
     assert _node_events_left_out(result) == {"order": 0, "pick": 1, "ship": 0}
     warned = [warning for warning in result.warnings
               if "1 pick event" in warning and "no time" in warning]
     assert len(warned) == 1, result.warnings
+
+
+def _nodes_with_untimed_picks() -> list[units.NodeEvents]:
+    """The small data with five orders and other picks. u1 has a pick with a time and one with
+    no end, u2 a pick after it shipped and one with no end, u3 only one with no end, u4 none,
+    and u5 two with times."""
+    nodes = _nodes()
+    more_orders = pd.DataFrame({
+        "order_id": ["u5"], "placed_at": _times("2025-01-02 08:00"), "amount": [50.0]})
+    picks = pd.DataFrame({
+        "order_id": ["u1", "u1", "u2", "u2", "u3", "u5", "u5"],
+        "picked_at": _times("2025-01-01 10:00", "2025-01-01 12:00", "2025-01-05 09:00",
+                            "2025-01-01 11:00", "2025-01-02 09:00", "2025-01-02 09:00",
+                            "2025-01-02 11:00"),
+        "pick_end": _times("2025-01-01 11:00", None, "2025-01-05 10:00", None, None,
+                           "2025-01-02 10:00", "2025-01-02 12:00"),
+        "weight": [1.0, 1.5, 9.0, 2.0, 3.0, 5.0, 5.5]})
+    more_ships = pd.DataFrame({
+        "order_id": ["u5"], "shipped_at": _times("2025-01-03 09:00"), "on_time": [1.0]})
+    for place, events in [(0, pd.concat([nodes[0].events, more_orders], ignore_index=True)),
+                          (1, picks),
+                          (2, pd.concat([nodes[2].events, more_ships], ignore_index=True))]:
+        nodes[place] = dataclasses.replace(nodes[place], events=events)
+    return nodes
+
+
+@pytest.mark.parametrize(("column", "expected"), [
+    # Any event left out for having no time leaves the count unknown, but one that counts is
+    # enough to say that the Unit was there. u4, with no event at all, was never there.
+    ("pick: count", [None, None, None, 0, 2]),
+    ("pick: happened", [True, None, None, False, True]),
+    ("pick: duration in hours", [1.0, None, None, None, 3.0]),
+    ("weight", [1.0, None, None, None, 5.5]),
+])
+def test_what_an_event_with_no_time_leaves_unknown_is_missing(
+        column: str, expected: list[object]) -> None:
+    made = [] if column == "weight" else [column]
+    result = _unit_table(_pick_naming(*made, nodes=_nodes_with_untimed_picks()))
+    assert _column(result, column) == expected
+
+
+@pytest.mark.parametrize(("column", "units_without_value"), [
+    ("pick: count", 3), ("pick: happened", 2)])
+def test_units_an_event_with_no_time_leaves_without_a_value_are_said(
+        column: str, units_without_value: int) -> None:
+    result = _unit_table(_pick_naming(column, nodes=_nodes_with_untimed_picks()))
+    said = [warning for warning in result.warnings
+            if "no time" in warning and _says_units(warning, units_without_value)]
+    assert len(said) == 1, result.warnings
+    assert "pick" in said[0]
+    # The Lineage says that the value is missing, beside what a Unit never there has.
+    [reason] = [entry.reason for entry in result.lineage_entries if entry.column == column]
+    assert "missing" in reason
+    assert "with none" not in reason
+
+
+def test_the_warning_names_a_shared_node_s_value_lost_with_the_day() -> None:
+    result = _unit_table(_pick_naming("pick: count", nodes=_nodes_with_untimed_picks()))
+    # u2 and u3 have no pick that counts, so no day to read staffing on; u4 was never there.
+    assert _column(result, "staff")[1:4] == [None, None, None]
+    [warning] = [warning for warning in result.warnings if "no time in pick_end" in warning]
+    assert "2 Units with no value for weight and staffing's staff" in warning
+    assert "3 Units with no value for pick: count" in warning
+    assert "all the run's Units" in warning
+
+
+def test_the_lineage_says_that_a_unit_there_only_after_its_outcome_counts_0() -> None:
+    nodes = _nodes()
+    nodes[1].events["pick_end"] += pd.Timedelta(days=60)
+    result = _unit_table(_pick_naming("pick: count", nodes=nodes))
+    assert _column(result, "pick: count") == [0, 0, 0, 0]
+    [reason] = [entry.reason for entry in result.lineage_entries
+                if entry.column == "pick: count"]
+    assert "0 for a Unit never there, or there only after its outcome" in reason
 
 
 def test_a_duration_leaves_out_the_start_of_an_event_with_no_end() -> None:
@@ -508,6 +584,56 @@ def test_a_unit_whose_outcome_has_no_time_is_left_out_counted_and_warned_of() ->
     assert len(_no_outcome_time_warnings(result, 1)) == 1, result.warnings
     # Its events have times, so they aren't counted among those with none.
     assert _events_with_no_time(result)["pick"] == 0
+
+
+def test_the_nodes_table_accounts_for_the_events_of_the_units_left_out() -> None:
+    nodes = _nodes()
+    # u1's outcome has no time, and neither has one of its two picks. u2 has a late pick.
+    nodes[1].events.loc[2, "pick_end"] = pd.NaT
+    nodes[2].events.loc[0, "shipped_at"] = pd.NaT
+    result = _unit_table(nodes)
+    table = _artifact_table(result, units.NODES_ARTIFACT_ID).set_index("Node")
+    assert table[LEFT_OUT_UNITS_COLUMN].to_dict() == {"order": 1, "pick": 2, "ship": 1}
+    # Each Unit has one event counted here, so each Node's row adds up to its events.
+    parts = table[["events naming no Unit", "events left out for ending after the outcome",
+                   LEFT_OUT_UNITS_COLUMN, "Units with an event counted"]].sum(axis=1)
+    assert parts.to_dict() == table["events"].to_dict() == {"order": 4, "pick": 5, "ship": 3}
+
+
+def test_the_nodes_table_gives_the_events_that_count_where_any_do_not() -> None:
+    nodes = _nodes_with_untimed_picks()
+    nodes[2].events.loc[0, "shipped_at"] = pd.NaT
+    table = _artifact_table(_unit_table(nodes), units.NODES_ARTIFACT_ID)
+    parts = table[["events naming no Unit", "events left out for ending after the outcome",
+                   NO_TIME_COLUMN, LEFT_OUT_UNITS_COLUMN, "events that count"]].sum(axis=1)
+    assert parts.tolist() == table["events"].tolist()
+    every_event = _artifact_table(_unit_table(_nodes_that_all_count()), units.NODES_ARTIFACT_ID)
+    assert "events that count" not in every_event
+
+
+def _nodes_that_all_count() -> list[units.NodeEvents]:
+    """The small data without its events that name no Unit or came too late."""
+    nodes = _nodes()
+    for place, node in enumerate(nodes):
+        events = node.events
+        if node.unit_key is not None:
+            events = events[events[node.unit_key].notna()]
+        if node.end_column is not None:
+            events = events[events[node.end_column] < pd.Timestamp("2025-01-04")]
+        nodes[place] = dataclasses.replace(node, events=events.reset_index(drop=True))
+    return nodes
+
+
+def test_the_nodes_table_accounts_for_units_that_started_too_late() -> None:
+    nodes = _nodes()
+    late = pd.DataFrame({
+        "order_id": ["u5"], "placed_at": _times("2025-01-09 12:00"), "amount": [50.0]})
+    nodes[0] = dataclasses.replace(
+        nodes[0], events=pd.concat([nodes[0].events, late], ignore_index=True))
+    result = _unit_table(nodes, follow_up_days=2)
+    table = _artifact_table(result, units.NODES_ARTIFACT_ID).set_index("Node")
+    assert result.units_left_out == 1
+    assert table[LEFT_OUT_UNITS_COLUMN].to_dict() == {"order": 1, "pick": 0, "ship": 0}
 
 
 def test_a_unit_with_a_second_target_row_that_has_a_time_is_kept() -> None:
@@ -546,7 +672,7 @@ def test_follow_up_days_still_work_beside_a_missing_time() -> None:
     result = _unit_table(_pick_naming("pick: count", nodes=nodes), follow_up_days=2)
     # u3's outcome has no time, and u5 started too late to follow for 2 days.
     assert _column(result, "amount") == [10.0, 20.0, 40.0]
-    assert _column(result, "pick: count") == [1, 1, 0]
+    assert _column(result, "pick: count") == [None, 1, 0]
     assert _column(result, "reached the end") == [True, True, False]
     assert result.dropped_out_share == pytest.approx(1 / 3)
     assert (result.units_left_out, result.units_without_outcome_time) == (1, 1)
@@ -562,8 +688,9 @@ def test_follow_up_days_leave_out_an_untimed_event_of_a_unit_with_no_outcome() -
     nodes[1] = dataclasses.replace(
         nodes[1], events=pd.concat([nodes[1].events, picks], ignore_index=True))
     result = _unit_table(_pick_naming("pick: count", nodes=nodes), follow_up_days=2)
-    # u4 has no outcome, but its events count only up to the end of its follow-up days.
-    assert _column(result, "pick: count")[-1] == 1
+    # u4 has no outcome, but its events count only up to the end of its follow-up days, and
+    # nothing shows when the second one came.
+    assert _column(result, "pick: count")[-1] is None
     assert _events_with_no_time(result)["pick"] == 1
     assert result.units_without_outcome_time == 0
 
@@ -580,8 +707,12 @@ def test_a_keyed_node_with_no_time_column_keeps_its_events_with_one_warning() ->
 
 
 def test_data_with_no_missing_time_gets_no_new_column_or_warning() -> None:
-    result = _unit_table()
-    assert NO_TIME_COLUMN not in _artifact_table(result, units.NODES_ARTIFACT_ID)
+    result = _unit_table(_pick_naming("pick: count", "pick: happened"))
+    assert result.table["pick: count"].dtype == np.dtype("int64")
+    assert result.table["pick: happened"].dtype == np.dtype("bool")
+    nodes = _artifact_table(result, units.NODES_ARTIFACT_ID)
+    assert NO_TIME_COLUMN not in nodes
+    assert LEFT_OUT_UNITS_COLUMN not in nodes
     assert result.units_without_outcome_time == 0
     assert [warning for warning in result.warnings if "no time" in warning] == []
 
@@ -590,10 +721,12 @@ def test_with_no_outcome_time_missing_times_change_nothing() -> None:
     nodes = _nodes()
     nodes[1].events.loc[2, "pick_end"] = pd.NaT
     nodes[2].events.loc[0, "shipped_at"] = pd.NaT
-    result = _unit_table(_pick_naming("pick: count", nodes=nodes), outcome_time_column=None)
+    result = _unit_table(_pick_naming("pick: count", "pick: happened", nodes=nodes),
+                         outcome_time_column=None)
     pd.testing.assert_frame_equal(result.table, pd.DataFrame({
         "amount": [10.0, 20.0, 30.0, 40.0], "weight": [1.5, 9.0, 3.0, np.nan],
-        "pick: count": [2, 2, 1, 0], "on_time": [1.0, 0.0, 1.0, np.nan],
+        "pick: count": [2, 2, 1, 0], "pick: happened": [True, True, True, False],
+        "on_time": [1.0, 0.0, 1.0, np.nan],
         "reached the end": [True, True, True, False], "staff": [7.0, 7.0, 9.0, np.nan],
         "staffing: day read for pick": _times("2025-01-01", "2025-01-01", "2025-01-02",
                                               None)}))
@@ -605,8 +738,8 @@ def test_with_no_outcome_time_missing_times_change_nothing() -> None:
 
 
 def _crew_table(crew: dict[str, float], passed: list[tuple[str, str | None]], *,
-                outcome_time_column: str | None = "shipped_at", keyless_lag_days: int = 0
-                ) -> units.UnitTable:
+                outcome_time_column: str | None = "shipped_at", keyless_lag_days: int = 0,
+                follow_up_days: int | None = None) -> units.UnitTable:
     """The Unit table of one Unit for each (picked, shipped) time in `passed`, None for one
     that never shipped, with a keyless staffing Node whose rows `crew` gives in the file's
     order, as the staff by the time each row is stamped."""
@@ -625,7 +758,8 @@ def _crew_table(crew: dict[str, float], passed: list[tuple[str, str | None]], *,
     return units.unit_table_of(nodes, [("pick", "ship"), ("staffing", "pick")],
                                target_node="ship", targets=["on_time"],
                                outcome_time_column=outcome_time_column,
-                               keyless_lag_days=keyless_lag_days)
+                               keyless_lag_days=keyless_lag_days,
+                               follow_up_days=follow_up_days)
 
 
 def _staff_reason(result: units.UnitTable) -> str:
@@ -634,9 +768,12 @@ def _staff_reason(result: units.UnitTable) -> str:
 
 
 def _staffing_outcome_warnings(result: units.UnitTable) -> str:
-    """The warnings that name both the staffing Node and the outcome, as one text."""
+    """The warnings of staffing rows an outcome came before, or may have, as one text. The
+    one on several rows a day, which names the outcome only to say which row is read, isn't
+    among them."""
     return " ".join(warning for warning in result.warnings
-                    if "staffing" in warning and "outcome" in warning)
+                    if "staffing" in warning and "outcome" in warning
+                    and "more than one row on" not in warning)
 
 
 def _says_units(text: str, count: int) -> bool:
@@ -715,6 +852,22 @@ def test_a_keyless_node_dated_by_day_alone_is_read_as_before_with_a_warning() ->
     warning = _staffing_outcome_warnings(result)
     assert "only dates" in warning
     assert "within the day" in warning
+    # It says what to do: attach times, or read the day before.
+    assert "attach" in warning.lower()
+    assert "keyless_lag_days" in warning
+
+
+def test_a_later_keyless_row_s_warning_with_follow_up_days_says_which_limit_applies() -> None:
+    # Followed for 1 day, u1 has no outcome by 05:00 on the 2nd, when its limit falls.
+    result = _crew_table({"2025-03-02 04:00": 5.0, "2025-03-02 09:00": 9.0},
+                         [("2025-03-02 03:00", "2025-03-02 06:00"),
+                          ("2025-03-04 05:00", "2025-03-04 12:00"),
+                          ("2025-03-01 05:00", "2025-03-05 12:00")], follow_up_days=1)
+    assert _column(result, "staff")[0] == 5.0
+    warning = _staffing_outcome_warnings(result)
+    assert "whichever comes first" in warning
+    # The end of the follow-up days settles no outcome.
+    assert "settled" not in warning
 
 
 def test_with_no_outcome_time_a_keyless_node_is_read_exactly_as_before() -> None:
@@ -838,6 +991,8 @@ def test_keys_written_two_ways_are_warned_of_and_never_joined(order_keys: list[s
     assert _says(warning, 2)
     assert any(_says(warning, first) and _says(warning, second)
                for first, second in zip(order_keys[:2], ship_keys[:2], strict=True))
+    # They may be different Units, so nothing says for certain that one is counted twice.
+    assert "would count as two" in warning
     # The two spellings stay two Units.
     assert len(result.table) == 5
     assert result.has_unmatched_units
@@ -901,6 +1056,8 @@ def test_the_warning_counts_the_different_keys_in_one_dataset_that_would_become_
         _order_and_ship(pd.Series(["A-01", "A01", "A_1", "B-7"]), ship), "order", "ship")
     assert not _says(apart, 3)
     assert _says(together, 3)
+    # Two of the three are shown, so a person can check them.
+    assert sum(_says(together, key) for key in ["A-01", "A01", "A_1"]) >= 2
 
 
 def test_each_pair_of_nodes_whose_keys_are_written_two_ways_is_named() -> None:

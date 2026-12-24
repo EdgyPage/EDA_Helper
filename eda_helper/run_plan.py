@@ -112,7 +112,8 @@ from .clean_dataset import (
     read_split_units,
 )
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
-from .graph import adjustment_set, columns_ruled_out, read_causal_graph
+from .graph import (AT_THE_TARGET, MAY_BE_CHANGED, OPENS_A_ROUTE, adjustment_set, is_searched,
+                    read_causal_graph, ruled_out_by)
 from .graphical_models import BLANKET_RESAMPLE_SEED, MarkovBlanket, markov_blanket_of
 from .group_features import ROLLING_WINDOW_DAYS
 from .intervals import confidence_of, detectable_difference_of, level_text, normal_reach_of
@@ -205,6 +206,14 @@ DETECTABLE_COLUMNS = ("detectable_difference", "smallest_segment_detectable_diff
 SPREAD_TYPES = (*MEASURE_TYPES, "boolean")
 # What each kind of section makes, by Workflow; a Workflow plans no other kind of section.
 MAKES: dict[str, dict[str, str]] = RUN_PLAN_RULES["makes"]
+# When each of `graph.ruled_out_by`'s rules keeps an effects run from estimating an exposure
+# within a column's Segments, in the words that open the Run plan's sentence on it.
+RULED_OUT_WHEN = {
+    MAY_BE_CHANGED: "Where an exposure may change a column",
+    AT_THE_TARGET: "Where a column is at the Target's own Node, and so may move with the "
+                   "Target",
+    OPENS_A_ROUTE: "Where comparing only Units with the same value of a column could link an "
+                   "exposure and the Target through other Nodes"}
 PERIOD_FITS_CAPTION = (" The per-group fit counts apply to Grouping columns. A Period row "
                        "scores the existing fits and counts zero new fits.")
 # The Workflows whose test grid tests each Predictor against each Target, and those that fit
@@ -264,13 +273,15 @@ class _Section:
 @dataclass(frozen=True, kw_only=True)
 class _SegmentExposure:
     """One exposure an effects run can estimate under the Causal graph `graph` (its version),
-    and whether that graph rules out estimating it within the levels of `column`, a Grouping
-    or Period column."""
+    and the rule by which that graph rules out estimating it within the Segments of `column`, a
+    Grouping or Period column ("" for none), or that the search found the graph
+    (`is_searched`), so nothing is estimated within any Segment."""
 
     graph: str
     exposure: str
     column: str
-    is_ruled_out: bool
+    ruled_out_by: str
+    is_searched: bool
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1618,17 +1629,18 @@ def counted_caption(workflow: str) -> str:
 
 def _effects_caption() -> str:
     """An effects run's counted plan caption: it tests no grid and sets no floors, and
-    estimates within every group of a column the Causal graphs allow."""
+    estimates within every Segment of a column the drawn Causal graphs allow."""
     return ("Each section the Report will have, in each Clean dataset holding its columns: "
             "the rows and Units it reads where its Target is present, and its groups. "
             "model_fits counts the times each Node's model is fitted, under each Causal graph: "
             "once on every row for a Target's own section, with no Grouping column, and once "
-            "for each group, since an effects run estimates within every group, however "
-            "small, of a column the graphs allow for any exposure. It is 0 for a column they "
-            "allow for none. test_grid_cells and groups_meeting_floors are empty: an effects "
-            "run tests no grid of Predictor and Target pairs, and sets no floors. Its "
-            f'section for "{REACHED_THE_END}" isn\'t listed, as only the run knows whether it '
-            "is estimated. A count is empty where the run finds the groups itself (a date "
+            "for each Segment, however small, of a column that a graph you drew allows for any "
+            "exposure. It is 0 for a column that no graph you drew allows, and a graph the "
+            "search found has no Segments estimated. test_grid_cells and "
+            "groups_meeting_floors are empty: an effects run tests no grid of Predictor and "
+            "Target pairs, and sets no floors. "
+            f'Its section for "{REACHED_THE_END}" isn\'t listed, as only the run knows whether '
+            "it is estimated. A count is empty where the run finds the groups itself (a date "
             "Period column, whose Periods the run finds) or, for Units, where there is no Unit "
             "key. A section whose column the checks refuse doesn't run until the Run file "
             "changes.")
@@ -1760,7 +1772,7 @@ def _model_fits(workflow: str, is_target_section: bool,
 
 def _effects_model_fits(is_target_section: bool, groups: int | None) -> int | None:
     """How many times an effects run fits each Node's model for a section: once on every row
-    for a Target alone, and once for each group, as it estimates within every group; unknown
+    for a Target alone, and once for each Segment, however small; unknown
     where the run finds the groups itself."""
     if is_target_section:
         return 1
@@ -1895,7 +1907,7 @@ def _groups_artifact(roles: _Roles, datasets: list[_Dataset], total_rows: int,
     floors = (f"A group meets the floors with {_floors_words()}; one below them uses the "
               "overall model.")
     if workflow == "effects":
-        floors = ("An effects run estimates within every group, however small, so it sets no "
+        floors = ("An effects run estimates within a group however small it is, so it sets no "
                   "floors: meets_floors says only whether a group would meet an explore "
                   f"run's, {_floors_words()}.")
     caption = (f"Each group of each Grouping column: its rows and Units, in all and in the "
@@ -2159,7 +2171,7 @@ def _floors_warning(column: str, dataset: _Dataset, groups: _Groups,
 def _segment_exposures_of(run_file: dict[str, object], study_folder: Path,
                           roles: _Roles) -> list[_SegmentExposure]:
     """Each exposure the run can estimate under each Causal graph the Run file names, with each
-    Grouping and Period column, and whether the graph rules out the estimate within it."""
+    Grouping and Period column, and whether the estimate is made within it."""
     found = []
     for version in run_file["inputs"]["causal_graphs"]:
         graph = read_causal_graph(study_folder, version)
@@ -2175,37 +2187,68 @@ def _segment_exposures_of(run_file: dict[str, object], study_folder: Path,
             if adjustment.why_not_estimable is not None:
                 continue
             columns = [*roles.grouping_columns, *roles.period_columns]
-            ruled_out = columns_ruled_out(graph, adjustment, columns)
             for column in columns:
+                rule = ""
+                ruled_out = ruled_out_by(graph, adjustment, column)
+                if ruled_out is not None:
+                    rule, _ = ruled_out
                 found.append(_SegmentExposure(graph=version, exposure=exposure, column=column,
-                                              is_ruled_out=column in ruled_out))
+                                              ruled_out_by=rule,
+                                              is_searched=is_searched(graph)))
     return found
 
 
 def _columns_never_estimated_within(segment_exposures: list[_SegmentExposure]) -> set[str]:
-    """The columns ruled out for every exposure under every graph."""
+    """The columns within which no exposure is estimated under any graph."""
     columns = {pair.column for pair in segment_exposures}
-    return columns - {pair.column for pair in segment_exposures if not pair.is_ruled_out}
+    return columns - {pair.column for pair in segment_exposures
+                      if not (pair.ruled_out_by or pair.is_searched)}
 
 
 def _not_estimated_within_sentences(segment_exposures: list[_SegmentExposure]) -> str:
-    """Which exposures won't be estimated within which columns, a sentence for each
-    graph, then why, after a space; "" where every one will be."""
-    exposures: dict[str, dict[str, list[str]]] = {}
-    for pair in segment_exposures:
-        if pair.is_ruled_out:
-            by_column = exposures.setdefault(pair.graph, {})
-            by_column.setdefault(pair.column, []).append(pair.exposure)
-    if not exposures:
-        return ""
+    """Which exposures won't be estimated within which columns' Segments, a sentence for each
+    rule, which gives that reason once, with every graph it holds under; and which graphs the
+    search found, which have no Segment estimated. After a space; "" where every one will be."""
     sentences = []
-    for graph, by_column in exposures.items():
-        parts = [f"{joined_as_list(list(dict.fromkeys(names)))} within the groups of {column}"
-                 for column, names in by_column.items()]
-        sentences.append(f"Under {graph}, the run won't estimate {', or '.join(parts)}.")
-    return (f" {' '.join(sentences)} As drawn, an estimate within those groups could show "
-            "a difference the exposure doesn't make, often because the exposure may change the "
-            "column. For a graph you drew, the Report gives each reason.")
+    for rule, when in RULED_OUT_WHEN.items():
+        ruled_out = [pair for pair in segment_exposures
+                     if pair.ruled_out_by == rule and not pair.is_searched]
+        if ruled_out:
+            sentences.append(f"{when}, the run won't estimate within that column's Segments: "
+                             f"{'; '.join(_ruled_out_texts(ruled_out))}.")
+    if sentences:
+        sentences.append("Such an estimate could show a difference the exposure doesn't make, "
+                         "or hide one it does.")
+    searched = list(dict.fromkeys(pair.graph for pair in segment_exposures
+                                  if pair.is_searched))
+    if searched:
+        sentences.append(f"Under {joined_as_list(searched)}, which the graph search found, the "
+                         "run estimates over every Unit only, and within no Segment.")
+    if not sentences:
+        return ""
+    return f" {' '.join(sentences)}"
+
+
+def _ruled_out_texts(ruled_out: list[_SegmentExposure]) -> list[str]:
+    """Each exposure and column of `ruled_out` once, those alike joined, such as "temperature
+    within reworked or grade, under causal-graph-1 and causal-graph-5"."""
+    graphs = _values_by_key([((pair.column, pair.exposure), pair.graph) for pair in ruled_out])
+    # Then the exposures that share a column and its graphs, and the columns that share both.
+    exposures = _values_by_key([((column, joined_as_list(named)), exposure)
+                                for (column, exposure), named in graphs.items()])
+    columns = _values_by_key([((joined_as_list(named), under), column)
+                              for (column, under), named in exposures.items()])
+    return [f"{exposed} within {joined_as_list(named, 'or')}, under {under}"
+            for (exposed, under), named in columns.items()]
+
+
+def _values_by_key(pairs: list[tuple[tuple[str, str], str]]
+                   ) -> dict[tuple[str, str], list[str]]:
+    """The different values `pairs` gives each key, both in the order first given."""
+    values: dict[tuple[str, str], list[str]] = {}
+    for key, value in dict.fromkeys(pairs):
+        values.setdefault(key, []).append(value)
+    return values
 
 
 # The leakage audit

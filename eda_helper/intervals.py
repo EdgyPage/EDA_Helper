@@ -604,6 +604,12 @@ def _two_sided_reach_of(level: float, judged_at: float | None) -> float:
     return float(stats.norm.isf(bar / 2))
 
 
+def holds_zero(interval: tuple[float, float]) -> bool:
+    """Whether `interval` holds zero, so it shows no direction."""
+    low, high = interval
+    return low <= 0 <= high
+
+
 def is_alike(interval: tuple[float, float], smallest_difference: float) -> bool:
     """Whether a difference's 90% `interval` sits wholly inside plus or minus the stated
     `smallest_difference`, the two one-sided tests (TOST) at 5% read from the interval: the

@@ -94,7 +94,7 @@ from .graph import (
     node_named,
     order_not_drawn_note,
 )
-from .intervals import (benjamini_hochberg_adjusted, interval_ends_of, level_text,
+from .intervals import (benjamini_hochberg_adjusted, holds_zero, interval_ends_of, level_text,
                         normal_reach_of)
 from .refusals import Refused, refuse
 
@@ -567,7 +567,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
                               + _warning_sentences(effect, level, graph=claim_wording.drawn)
                               + _nearly_alike_sentences(effect, model,
                                                         claim_wording.event_column)
-                              + _never_there_sentences(table, effect, claim_wording.drawn)
+                              + _no_event_value_sentences(table, effect, claim_wording.drawn)
                               + _dropped_out_sentences(target, dropped_out_share,
                                                        claim_wording.has_unmatched_units)
                               + adjustment.notes))
@@ -794,7 +794,7 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.
     return replace(effect, claim=claim,
                    sentences=(level_sentences
                               + _comparison_sentences(effect, comparison, target_words)
-                              + _never_there_sentences(table, effect, claim_wording.drawn)
+                              + _no_event_value_sentences(table, effect, claim_wording.drawn)
                               + _dropped_out_sentences(target, dropped_out_share,
                                                        claim_wording.has_unmatched_units)
                               + adjustment.notes))
@@ -828,12 +828,15 @@ def _rate_comparison_of(comparison: BestLevelComparison) -> BestLevelComparison:
 def _level_clause_of(row: dict[str, object], comparison: BestLevelComparison, *,
                      exposure: str, target: str, units: str, confidence: float) -> str:
     """The clause for one level of the comparison's `table` against its reference, its
-    difference and interval, already in the Target's `units`, written without their sign at
-    the confidence level `confidence`."""
+    difference and interval, already in the Target's `units`, at the confidence level
+    `confidence`: written without their sign as higher or lower, or, where the interval holds
+    0, with it as neither, clearly."""
     difference = float(row["difference"])
     interval = (float(row["low"]), float(row["high"]))
     direction = "higher"
-    if difference < 0:
+    if holds_zero(interval):
+        direction = ""
+    elif difference < 0:
         direction = "lower"
         difference, interval = -difference, (-interval[1], -interval[0])
     decimals = _decimals_for(interval)
@@ -1057,7 +1060,8 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
     """The one sentence inside "If the drawn graph is right and complete, …": how the exposure
     moves, what is held fixed, and the Target's change with its interval and n. Where the graph
     draws no path from the exposure's Node to the Target, it says the Target would stay as it
-    is, and gives the change as a check of the graph."""
+    is, and gives the change as a check of the graph. Where the interval holds 0, it says that
+    no change is clear."""
     held_fixed = _held_fixed_text(effect.adjustment, claim_wording.drawn)
     segment = ""
     if effect.segment != EVERY_UNIT:
@@ -1069,15 +1073,22 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
              f"{_moved_text(model, claim_wording.is_earlier_contrast)}")
     if claim_wording.event_column is not None:
         moved = _event_step_of(model, claim_wording.event_column)
+    is_unclear = holds_zero(effect.interval)
+    target_changes = f"{target} changes by {change}"
+    if is_unclear:
+        target_changes = f"{target} shows no clear change: the estimate is {change}"
     if not claim_wording.reaches_target:
         claim = (f"{segment}{moved} leaves {target} as it is, since "
                  f'{effect.graph} draws no path from "{effect.node}" to the Target; as a check '
-                 f"of that graph, with {held_fixed} held fixed, {target} changes by {change}, "
+                 f"of that graph, with {held_fixed} held fixed, {target_changes}, "
                  "where it should stay near 0")
     elif claim_wording.is_keyless_exposure:
         claim = (f"{segment}for Units passing on days with {effect.exposure} "
                  f"{_keyless_moved_text(model, claim_wording.is_earlier_contrast)}, with "
-                 f"{held_fixed} held fixed, {target} changes by {change}")
+                 f"{held_fixed} held fixed, {target_changes}")
+    elif is_unclear:
+        claim = (f"{segment}{moved}, with {held_fixed} held fixed, "
+                 f"shows no clear change in {target}: the estimate is {change}")
     else:
         claim = (f"{segment}{moved}, with {held_fixed} held fixed, "
                  f"changes {target} by {change}")
@@ -1288,26 +1299,55 @@ def nearly_alike_warning_in(sentences: str, node: str) -> str:
     return f"{opening}{after.partition(closing)[0]}{closing}"
 
 
-def _never_there_sentences(table: pd.DataFrame, effect: NodeEffect,
-                           graph: CausalGraph) -> list[str]:
-    """For each duration the estimate moves or holds fixed, how many Units of `table` it
-    leaves out for having none; nothing where every Unit has one."""
+def _no_event_value_sentences(table: pd.DataFrame, effect: NodeEffect,
+                              graph: CausalGraph) -> list[str]:
+    """For each column made from a Node's events the estimate moves or holds fixed, how many
+    Units of `table` it leaves out for having no value there, and why; nothing where every Unit
+    has one. A Unit never at the Node has no duration, but a count and whether it happened are
+    missing only for an event with no time. `table` holds only the parts of the Split, and the
+    Segment, the estimate reads, so each sentence says so: the Report's Units section counts
+    the same gap over all the run's Units."""
+    of_segment = ""
+    if effect.segment != EVERY_UNIT:
+        of_segment = f"of the Segment {effect.segment} "
+    units = count_of(len(table), "Unit")
+    among = f"Of the {units} {of_segment}in the Split parts this estimate reads"
     sentences = []
     for column in dict.fromkeys([effect.exposure, *effect.adjustment]):
         event_column = event_column_named(graph, column)
-        if event_column is None or event_column.holds != DURATION:
+        if event_column is None:
             continue
         missing = int(table[column].isna().sum())
         if missing == 0:
+            continue
+        if sentences:
+            among = f"Of those {units}"
+        if event_column.holds != DURATION:
+            sentences.append(f"{among}, {_unknown_events_text(event_column, missing)}")
             continue
         were, they, are = "were", "they have", "aren't"
         if missing == 1:
             were, they, are = "was", "it has", "isn't"
         sentences.append(
-            f"{count_of(missing, 'Unit')} {were} never at {event_column.node}, or had no visit "
-            f"there the run could use, so {they} no hours there and {are} in this estimate, "
-            "which uses those hours.")
+            f"{among}, {count_of(missing, 'Unit')} {were} never at {event_column.node}, "
+            f"or had no visit there the run could use, so {they} no hours there and {are} in "
+            "this estimate, which uses those hours.")
     return sentences
+
+
+def _unknown_events_text(event_column: EventColumn, missing: int) -> str:
+    """Why the `missing` Units with no value in `event_column`, a count or whether any event
+    happened, aren't in an estimate that uses it."""
+    their, them, they = "their", "them", "they"
+    if missing == 1:
+        their, them, they = "its", "it", "it"
+    unknown, used = f"{their} number of visits before the outcome", "that number"
+    if event_column.holds == HAPPENED:
+        unknown = f"whether {they} had been there before the outcome"
+        used = f"whether {they} had"
+    return (f"{count_of(missing, 'Unit')} had a visit to {event_column.node} with no time, so "
+            f"{unknown} isn't known. This estimate uses {used}, so it leaves {them} out "
+            "of its model.")
 
 
 def _dropped_out_sentences(target: str, dropped_out_share: float,

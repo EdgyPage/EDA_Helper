@@ -592,6 +592,21 @@ def test_where_levels_tie_for_best_the_claim_says_tied_for_best(
     assert "the best site" not in text, text
 
 
+def test_a_level_is_higher_or_lower_only_where_its_interval_leaves_out_0(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(SITE_SHIFT, "north", SITE_SHIFT["east"])
+    effect = _site_effect("delivery days", {"delivery days": "lower"})
+    text = " ".join([effect.claim, *effect.sentences])
+    levels = effect.comparison.table.set_index("level")
+    others = [level for level in levels.index if level != effect.comparison.reference]
+    assert {bool(levels.at[level, "low"] <= 0 <= levels.at[level, "high"])
+            for level in others} == {True, False}
+    for level in others:
+        is_unclear = levels.at[level, "low"] <= 0 <= levels.at[level, "high"]
+        assert (f"site {level} isn't clearly higher or lower" in text) == is_unclear
+        assert (f"site {level} would be" in text) != is_unclear
+
+
 def test_with_no_direction_named_the_most_rows_level_is_the_reference_none_the_best() -> None:
     effect = _site_effect("delivery days")
     most_rows = _sites_table()["site"].value_counts().idxmax()
@@ -1136,6 +1151,32 @@ def test_an_estimate_holding_a_duration_fixed_says_how_many_units_were_never_the
         said = [text for text in effect.sentences if "never at Picking" in text]
         assert len(said) == 1, (node, effect.sentences)
         assert "400" in said[0], node
+
+
+def test_an_estimate_says_how_many_units_an_untimed_event_leaves_out() -> None:
+    table = _events_table().astype({"Inspection: count": "float64",
+                                    "Rework: happened": "object"})
+    # 400 Units have a visit to Inspection with no time, and 60 others one to Rework.
+    table.loc[:399, "Inspection: count"] = np.nan
+    table.loc[400:459, "Rework: happened"] = None
+    table["Rework: happened"] = table["Rework: happened"].astype("boolean")
+    made = {"Inspection": "Inspection: count", "Rework": "Rework: happened"}
+    drawn = CausalGraph(version="causal-graph-1",
+                        nodes=[*[_node(name, [column], [column])
+                                 for name, column in made.items()], _delivery()],
+                        edges=[(name, "delivery") for name in made])
+
+    effects = _effects_of(table, [drawn], ["delivery days"])
+
+    for node in made:
+        effect = _one(effects, node=node)
+        assert effect.rows_left_out == 460
+        for visited, missing in [("Inspection", "400"), ("Rework", "60")]:
+            said = [text for text in effect.sentences
+                    if f"{missing} Units" in text and visited in text]
+            assert len(said) == 1, (node, effect.sentences)
+            # They were there, or may have been.
+            assert "never at" not in said[0]
 
 
 def test_a_duration_every_unit_has_leaves_no_unit_to_mention() -> None:

@@ -675,7 +675,7 @@ def test_an_effects_plan_has_its_own_caption_and_counts(tmp_path: Path) -> None:
     for words in ("where models are ranked", "test grid tests", "overall model"):
         assert words not in caption
     assert "test_grid_cells and groups_meeting_floors are empty" in caption
-    assert "estimates within every group" in caption
+    assert "once for each Segment, however small" in caption
     sections = plan.data.set_index("section")
     assert sections["test_grid_cells"].isna().all()
     assert sections["groups_meeting_floors"].isna().all()
@@ -687,7 +687,7 @@ def test_an_effects_plan_has_its_own_caption_and_counts(tmp_path: Path) -> None:
     groups = next(artifact for artifact in result.artifacts
                   if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
     assert "overall model" not in groups.caption
-    assert "estimates within every group" in groups.caption
+    assert "estimates within a group however small it is" in groups.caption
 
 
 # --- A step's result, read by the later steps -------------------------------------------------

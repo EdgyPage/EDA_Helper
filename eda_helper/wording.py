@@ -329,11 +329,13 @@ def level_against_best_text(compared: str, reference: str, *, exposure: str, tar
     "the best <exposure>"; "one of the levels of <exposure> tied for best" where
     `tied_for_best` (other levels tie with it,
     so the data can't separate them); or, with `is_best` False (no direction is better), "the
-    <exposure> with the most rows". For example, "delivery days at site north would be 1.2
+    <exposure> with the most rows". With `direction` "", for an interval that holds 0, it says
+    that neither is clear, `difference` and `interval` then with their signs.
+    For example, "delivery days at site north would be 1.2
     days higher (95% interval 0.9 to 1.5) than at site east, the best site"."""
-    if direction not in ("higher", "lower"):
-        raise ValueError(f'A level is "higher" or "lower" than the level it is compared with; '
-                         f"it was given {direction!r}.")
+    if direction not in ("higher", "lower", ""):
+        raise ValueError(f'A level is "higher" or "lower" than the level it is compared with, '
+                         f'or "" where neither is clear; it was given {direction!r}.')
     low, high = interval
     if not is_best:
         named = f"the {exposure} with the most rows"
@@ -341,6 +343,10 @@ def level_against_best_text(compared: str, reference: str, *, exposure: str, tar
         named = f"one of the levels of {exposure} tied for best"
     else:
         named = f"the best {exposure}"
+    if not direction:
+        return (f"{target} at {exposure} {compared} isn't clearly higher or lower than at "
+                f"{exposure} {reference}, {named}: the estimated difference is {difference} "
+                f"({level_words(level, 'interval')} {low} to {high})")
     return (f"{target} at {exposure} {compared} would be {difference} {direction} "
             f"({level_words(level, 'interval')} {low} to {high}) "
             f"than at {exposure} {reference}, {named}")
@@ -436,6 +442,13 @@ def count_of(count: int, noun: str) -> str:
     if count == 1:
         return f"1 {noun}"
     return f"{number_text(count)} {noun}s"
+
+
+def they_are(count: int) -> str:
+    """"it is" for one, "they are" for any other count."""
+    if count == 1:
+        return "it is"
+    return "they are"
 
 
 def joined_as_list(items: list[str], joining: str = "and") -> str:

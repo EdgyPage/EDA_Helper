@@ -93,8 +93,11 @@ from .graph import (
     event_columns_of,
     has_event_exposure,
     implied_independences,
+    is_searched,
     read_causal_graph,
 )
+# The Dashboard reads SEARCHED_GRAPH_NOTES from here, so its import is a re-export.
+from .graph import SEARCHED_GRAPH_NOTES as SEARCHED_GRAPH_NOTES
 from .graphical_models import blanket_comparison_of, markov_blanket_of
 from .paths import next_version_name
 from .records import (
@@ -156,8 +159,6 @@ NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the e
 # node_effects' every-Unit estimates, as the confirmation step reads them: each row a dict of
 # its columns, by its graph, Node, exposure and Target.
 EarlierEstimates = dict[tuple[str, str, str, str], dict[str, object]]
-# How a graph the search found opens its notes (graph_data's Proposal writes them so).
-SEARCHED_GRAPH_NOTES = "Found by the tiered PC-stable search"
 # Why a run refuses a Node naming its duration without exactly two date columns, `held` the
 # ones it has. The Dashboard's Causal graph panel embeds it, to say so before a graph is saved.
 DURATION_DATES = ('"{name}" names "{duration}", the hours from the first start to the last '
@@ -255,12 +256,15 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
               "effects": effects, "units": len(built.table),
               "dropped_out_share": round(built.unit_table.dropped_out_share, 4),
               "units_left_out": built.unit_table.units_left_out,
+              "units_without_outcome_time": built.unit_table.units_without_outcome_time,
+              "untimed_outcomes_warning": built.unit_table.untimed_outcomes_warning,
               "warnings": list(built.unit_table.warnings)}
     caption = (f"What this run read: a copy of each Causal graph as it was read "
                f"({', '.join(versions)}), the Clean datasets attached to its Nodes, the Run "
                f"file's effects options, and the Unit table built from them: "
-               f"{count_of(len(built.table), 'Unit')}, with the share that hadn't reached "
-               "the last Node and each warning about the data's times.")
+               f"{count_of(len(built.table), 'Unit')}, with the share that has no "
+               "outcome at the last Node, the Units left out, and each warning about the "
+               "data's Unit keys and times.")
     artifact = ArtifactData(id=GRAPHS_READ_ID, kind="test result",
                             title="The Causal graphs and datasets this run read",
                             caption=caption, n=len(built.table), data=record)
@@ -372,7 +376,7 @@ def _blankets_of(inputs: StepInputs, graphs: list[CausalGraph],
     offered = artifact_of(plan, _BLANKET_PREDICTORS_ID, missing_ok=True)
     if offered is None or not offered.data:
         return None
-    drawn = [graph for graph in graphs if not _is_searched(graph)]
+    drawn = [graph for graph in graphs if not is_searched(graph)]
     measured_columns: set[str] = set()
     for names in training.nodes.values():
         measured_columns.update(names)
@@ -453,7 +457,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
     graphs = _graphs_of(inputs.study_folder, read.versions)
     built = _units_of(inputs.study_folder, graphs, read.effects)
     modelled = _modelled_graphs_of(inputs.study_folder, graphs)
-    drawn = [graph for graph in modelled if not _is_searched(graph)]
+    drawn = [graph for graph in modelled if not is_searched(graph)]
     rows = built.parts.isin([TRAINING, VALIDATION])
     named = _segment_columns_of(inputs.earlier)
     targets = _targets_estimated(inputs, target, built, rows)
@@ -462,7 +466,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
         effects = _effects_of(built, drawn, targets, rows, named,
                               inputs.run_file["objective"],
                               intervals.confidence_of(inputs.run_file))
-    searched = [graph.version for graph in graphs if _is_searched(graph)]
+    searched = [graph.version for graph in graphs if is_searched(graph)]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
                "on the Target under it: one model per exposure, holding fixed its adjustment "
                "set, for every Unit and then each named Segment, on the Training and "
@@ -724,7 +728,7 @@ def confirmation(inputs: StepInputs) -> StepResult:
     effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
                           rows, [], inputs.run_file["objective"], level,
                           contrasts)
-    searched = {graph.version for graph in graphs if _is_searched(graph)}
+    searched = {graph.version for graph in graphs if is_searched(graph)}
     compared = [(effect, _confirmation_sentence(effect, earlier, searched, level))
                 for effect in effects]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
@@ -886,12 +890,6 @@ def _date_columns_of(study_folder: Path, graphs: list[CausalGraph]) -> set[str]:
                 dates.update(entry["name"] for entry in index["columns"]
                              if entry["type"] in DATE_TYPES)
     return dates
-
-
-def _is_searched(graph: CausalGraph) -> bool:
-    """Whether the graph search found `graph`: its notes open as the search's Proposal writes
-    them."""
-    return graph.notes.startswith(SEARCHED_GRAPH_NOTES)
 
 
 def _check_datasets_named(graphs: list[CausalGraph], clean_datasets: list[str]) -> None:
@@ -1151,7 +1149,8 @@ def _nominal_columns_of(frame: pd.DataFrame) -> list[str]:
 
 
 def _days_of(node_events: NodeEvents) -> pd.DataFrame:
-    """A keyless Node's columns, one row per day, its last row that day by time."""
+    """A keyless Node's columns, one row per day, its last row that day by time. The Unit
+    table may give a Unit an earlier one, up to its outcome."""
     events = node_events.events
     days = events[node_events.time_column].to_numpy().astype("datetime64[D]")
     ordered = events.assign(**{DAY: days}).sort_values(node_events.time_column, kind="stable")
@@ -1692,7 +1691,8 @@ def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, flo
     if not effect.reaches_target:
         return _check_consistency_sentence(effect, consistent, f"{differs}, {within}")
     sentence = f"It is {verdict} on the Confirmation part: {differs}, {within}."
-    if consistent and _holds_zero(effect.interval) and not _holds_zero(earlier_interval):
+    if (consistent and intervals.holds_zero(effect.interval)
+            and not intervals.holds_zero(earlier_interval)):
         sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "
                      "can't tell it from 0.")
     return sentence
@@ -1707,15 +1707,10 @@ def _check_consistency_sentence(effect: NodeEffect, consistent: bool, differs: s
     if consistent:
         change = "no measurable change"
     zero = "leaves out 0, where the graph says it should hold 0"
-    if _holds_zero(effect.interval):
+    if intervals.holds_zero(effect.interval):
         zero = "holds 0, as the graph says it should"
     return (f"As a check of the graph, its estimate here shows {change} from its estimate on "
             f"the Training and Validation parts: {differs}. Its own interval here {zero}.")
-
-
-def _holds_zero(interval: tuple[float, float]) -> bool:
-    """Whether an interval holds 0."""
-    return interval[0] <= 0.0 <= interval[1]
 
 
 def _difference_of(effect: NodeEffect, earlier: EarlierEstimates,
@@ -1748,6 +1743,6 @@ def _verdict_of(difference_interval: tuple[float, float]) -> str:
     low, high = difference_interval
     if math.isnan(low):
         return ""
-    if _holds_zero(difference_interval):
+    if intervals.holds_zero(difference_interval):
         return CONSISTENT
     return NOT_CONSISTENT
