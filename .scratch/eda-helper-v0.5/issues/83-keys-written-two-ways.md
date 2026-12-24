@@ -1,7 +1,7 @@
 # 83: Effects says where a Unit key is written two ways
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -99,3 +99,7 @@ with no warning. The edge table notes that no Unit has a time at both Nodes only
   estimate's own sentence in `effects_models.py` (3), the count in place of "some" and the doubled total
   (1), an example of keys that would become one (5), "counts as two" without an "if", the guide's "share
   that didn't", and the caption in `steps_effects.py`.
+- 2026-12-24, finish phase. The [byte check](../../byte-check/d81eb66-77bdc78.md) finds 4 of 2,962 files
+  that differ, all in effects: the Nodes' table's new column, "Units shared with the Target's Node", in its
+  two CSV copies, and that table's caption in the Report and its library. No estimate moved. Under the map's
+  gate this is a result change, so whether it changes the version is the user's.
