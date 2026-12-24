@@ -9,6 +9,7 @@ Workflow whole).
 from __future__ import annotations
 
 import datetime
+import math
 import time
 import warnings
 from collections import Counter
@@ -43,7 +44,9 @@ from .halving import (FIT_MEMORY_LIMIT, RUNG_TRAINING_ROWS, HalvingCandidate, ca
                       round_charges, round_samples, run_halving)
 from .interactions import saved_interaction_of
 from .lineage import decision_in, lineage_of, read_lineage, standing_ids_under, stands
-from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of, filled_n_text
+from .missing_data import (
+    FILL_PROPOSAL_PREFIX, Fill, fill_costs_of, fill_proposal_of, filled_n_text,
+)
 from .model_cards import (
     FittedWith, conformal_of, cox_card_of, decisions_of, design_record_of, feature_recipes_of,
     fitted_on_list, model_card_of, replay_rote_feature, with_interaction_columns,
@@ -62,9 +65,10 @@ from .run_plan import (BASELINE_ROW, BEST, BLANKET_SOURCE, SCREEN_METHODS, add_r
                        best_of_latest_run, column_types_of, has_rare_class,
                        interaction_options_of)
 from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE, model_sizes_of
+from .search import _loss_name_of
 from .segments import (
     leaderboard_of, leaderboard_slots_of, ranked_rows_of, ranking_measures_of,
-    ranking_rule_of,
+    ranking_rule_of, resampled_auc_of,
 )
 from .steps_explore import (
     MODELS_PROFILE, NOT_COMPARED_ROWS, PREDICTOR_RECORD, RULED_OUT, SEARCH_PATH,
@@ -90,8 +94,9 @@ from .steps_explore_model_rows import (
     _weight_column_of, _weights_sentence_of,
 )
 from .suite_models import (
-    CHANCE_TYPES, EXPLANATORY_ROWS, KERNEL_SVM, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES,
-    QUANTILE_ROWS, TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
+    CHANCE_TYPES, CLASS_TYPES, EXPLANATORY_ROWS, KERNEL_SVM, MODEL_PROPOSAL_PREFIX, MODELS,
+    NUMBER_TYPES, QUANTILE_ROWS, TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores,
+    ScoreRefusal,
     SkippedFitWarning, TimeToEventScores, _design_of, _neighbour_columns_of, _terms_of,
     chance_refusal_of,
     complete_follow_up_of,
@@ -133,6 +138,16 @@ COST_ENTRIES = {
                   "unit-resampled-interval"),
     "cost-weighted": ("cost-weighted-rule", "unit-resampled-interval"),
 }
+
+
+# Each size group of models and the most Predictors one in it reads; more is MOST_PREDICTORS.
+SIZE_GROUP_ENDS = {"1-2": 2, "3-4": 4, "5-8": 8, "9-16": 16}
+MOST_PREDICTORS = "17+"
+SIZE_GROUPS_TEXT = f"{', '.join(SIZE_GROUP_ENDS)} or {MOST_PREDICTORS}"
+# Each leaderboard's best model of each size group, and each searched model's smallest list
+# that scores about as well as its best.
+SIZE_GROUPS = "table:size-groups"
+SMALLEST_LISTS = "table:smallest-lists"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -286,6 +301,22 @@ def _keep_final_fits(records: TargetFits, result: StepResult, rows: ModelRows,
                           candidate=candidate)
 
 
+def _with_refusals_recorded(fits: ModelFits, refusals: dict[str, str],
+                            setup: dict[str, object], result: StepResult,
+                            target: str) -> ModelFits:
+    """Record the `refusals` in `setup`, and the candidates they drop in the Target's search
+    path. Gives `fits`, with those candidates among its warnings where there is no path."""
+    setup["refusals"] = refusals
+    skipped = _drop_refused_candidates(setup["search"], refusals)
+    path = artifact_of(result, artifact_id_of(SEARCH_PROFILE, target), missing_ok=True)
+    if path is None:
+        # A pinned model of a Target whose search the Target gate stopped has no path.
+        return replace(fits, warnings=[*fits.warnings, *skipped])
+    if skipped:
+        path.data.setdefault("skipped", []).extend(skipped)
+    return fits
+
+
 def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
                       plain_and_every: tuple[ModelFits, ModelFits], setup: dict[str, object],
                       result: StepResult, clusters: list[list[str]],
@@ -305,20 +336,15 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     scores = validation_scores_of(to_score, rows, SEED, keep_ranking_draws=True)
     refusals = setup.get("refusals", {}) | scores.refusals
     if refusals:
-        setup["refusals"] = refusals
-        skipped = _drop_refused_candidates(setup["search"], refusals)
-        path = artifact_of(result, artifact_id_of(SEARCH_PROFILE, target), missing_ok=True)
-        if path is None:
-            # A pinned model of a Target whose search the Target gate stopped has no path.
-            fits = replace(fits, warnings=[*fits.warnings, *skipped])
-        elif skipped:
-            path.data.setdefault("skipped", []).extend(skipped)
+        fits = _with_refusals_recorded(fits, refusals, setup, result, target)
     scored = _without_refusals(fits, refusals)
     scored_plain = _without_refusals(plain, refusals)
     ruled_out = {} if rounds is None else rounds.ruled_out
     if ruled_out:
         setup["ruled_out"] = ruled_out
-    leaderboards = _leaderboards_of(inputs, rows, plain, scores, setup)
+    counts = _predictor_counts_of(fits.fits, rows.fills, setup)
+    leaderboards = [_with_sizes(board, counts, _leading_measure_of(rows))
+                    for board in _leaderboards_of(inputs, rows, plain, scores, setup)]
     setup["ranking_draws"] = _saved_ranking_draws(scores, _mapped_model_names_of(
         scores, [artifact.data for artifact in leaderboards]))
     ends, unfit = _fitted_quantile_ends(rows, float(inputs.run_file["suite"]["coverage"]))
@@ -332,7 +358,7 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     add_result(result, decided)
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
     calibrated = _prediction_intervals_of(inputs, profile, rows, scored, scores, ends, unfit)
-    result.artifacts.append(calibrated)
+    result.artifacts.extend([calibrated, *_size_group_tables_of(rows, scores, leaderboards)])
     importances = {} if rounds is None else rounds.importances
     if rounds is not None:
         pick = str(leaderboards[0].data["model"].iloc[0])
@@ -376,6 +402,141 @@ def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits,
     return leaderboards
 
 
+def _leading_measure_of(rows: ModelRows) -> str:
+    """The measure the leaderboards of the Target of `rows` rank by first."""
+    return ranking_measures_of(rows.target_type not in NUMBER_TYPES)[0]
+
+
+def _size_group_of(count: int) -> str:
+    """The size group of a model that reads `count` Predictors, each group twice as wide as
+    the last; empty for one that reads none."""
+    if count == 0:
+        return ""
+    for group, most in SIZE_GROUP_ENDS.items():
+        if count <= most:
+            return group
+    return MOST_PREDICTORS
+
+
+def _predictor_count_of(names: Iterable[str], sources: dict[str, list[str]],
+                        fills: Iterable[Fill]) -> int:
+    """How many Predictors a fit on `names` reads: each interaction counted by the ones it is
+    made from (`sources`), and a missing indicator of `fills` as the Predictor it marks."""
+    column_of = {fill.indicator: fill.column for fill in fills}
+    return len({column_of.get(name, name) for name in _columns_read_by(names, sources)})
+
+
+def _predictor_counts_of(fits: list[FittedModel], fills: Iterable[Fill],
+                         setup: dict[str, object]) -> dict[str, int]:
+    """How many Predictors each of `fits` reads, by its name: none for the baseline, whatever
+    its list."""
+    # A plain fit reads every accepted interaction or none, so each can stand for them all.
+    accepted = list(chain.from_iterable(item["columns"]
+                                        for item in setup.get("interactions", [])))
+    sources = dict.fromkeys(setup.get("interaction_names", []), accepted)
+    sources |= setup["search"].get("interaction_sources", {})
+    return {fit.name: 0 if fit.row == BASELINE_ROW else
+            _predictor_count_of(fit.predictors, sources, fills) for fit in fits}
+
+
+def _with_sizes(board: ArtifactData, counts: dict[str, int], measure: str) -> ArtifactData:
+    """A leaderboard with each model's count of Predictors (`counts`), its size group, and the
+    best ranked model that reads fewer with its score, the leading `measure`."""
+    data = board.data.copy()
+    data["predictor_count"] = data["model"].map(counts).astype(int)
+    data["size_group"] = [_size_group_of(count) for count in data["predictor_count"]]
+    data["best_with_fewer"] = ""
+    data["score_with_fewer"] = math.nan
+    ranked = _ranked_with_predictors(data)
+    # One row a compared model, of which a run has a few dozen.
+    for place, count in ranked["predictor_count"].items():
+        fewer = ranked[ranked["predictor_count"] < count]
+        if len(fewer):
+            best = fewer.iloc[0]
+            data.loc[place, "best_with_fewer"] = best["model"]
+            data.loc[place, "score_with_fewer"] = best[measure]
+    return replace(board, data=data, caption=(
+        f"{board.caption} predictor_count is how many Predictors the fit reads, an interaction "
+        "counted by those it is made from and a missing indicator as the Predictor it marks; "
+        "one the fit gave no weight still counts, and the baseline reads none. size_group is "
+        f"the count's group: {SIZE_GROUPS_TEXT}. best_with_fewer is the best ranked model that "
+        f"reads strictly fewer Predictors, and score_with_fewer its {measure}, both empty "
+        "where none does; the baseline isn't one."))
+
+
+def _ranked_with_predictors(board: pd.DataFrame) -> pd.DataFrame:
+    """A leaderboard's ranked models that read a Predictor, best first: all but the baseline."""
+    ranked = ranked_rows_of(board)
+    return ranked[ranked["predictor_count"] > 0]
+
+
+def _size_group_tables_of(rows: ModelRows, scores: ModelScores,
+                          boards: list[ArtifactData]) -> list[ArtifactData]:
+    """The best model of each size group on each of the leaderboards `boards`, with its loss
+    less the best model's, paired on the Validation resamples (SIZE_GROUPS): none for a board
+    that ranks only the baseline."""
+    yes_no = rows.target_type not in NUMBER_TYPES
+    labels = rows.classes if rows.target_type in CLASS_TYPES else [""]
+    measure = _leading_measure_of(rows)
+    # Each class of several is ranked against the rest, as a yes/no Target is.
+    loss = _loss_name_of("boolean" if yes_no else rows.target_type)
+    tables = []
+    for label, board in zip(labels, boards, strict=True):
+        ranked = _ranked_with_predictors(board.data)
+        if ranked.empty:
+            continue
+        best = ranked.drop_duplicates("size_group")
+        losses = -best[measure] if yes_no else best[measure]
+        ends = _loss_less_best_intervals(rows, scores, label, best["model"].tolist())
+        table = best[["size_group", "model", "predictor_count"]].reset_index(drop=True)
+        table["loss_less_best"] = (losses - losses.iloc[0]).to_numpy()
+        table[["loss_less_best_low", "loss_less_best_high"]] = ends
+        table["within_best"] = table["loss_less_best_low"] <= 0
+        tables.append(ArtifactData(
+            id=artifact_id_of(SIZE_GROUPS, rows.target, label), kind="table",
+            title=f"The best model of each size group for {_whose_of(rows.target, label)}",
+            n=len(scores.positions), data=table, caption=(
+                "Each row is the best ranked model of one size group, those that read "
+                f"{SIZE_GROUPS_TEXT} Predictors, the best model overall first. The baseline, "
+                "which reads none, and a group with no ranked model are left out. The loss "
+                f"minus the best model's is the model's Validation loss (the {loss}) minus "
+                f"the best model's, with its {intervals.level_text(rows.level)} interval, "
+                "paired on the same resamples; above 0 is worse. Where the interval reaches 0 "
+                "or below (within_best in the Data packet), these rows don't show the model "
+                "to be worse than the best.")))
+    return tables
+
+
+def _loss_less_best_intervals(rows: ModelRows, scores: ModelScores, label: str,
+                              models: list[str]) -> list[tuple[float, float]]:
+    """The interval of each of `models`' leading loss less the first one's, both measured on
+    the same Unit resamples of the Validation part: the class `label`'s AUC for a Target of
+    several classes, whose saved ranking draws are of every class together. No interval where
+    the part holds one Unit."""
+    best, *others = models
+    positions = scores.positions
+    units = positions if rows.units is None else rows.units[positions]
+    if len(np.unique(units)) < 2:
+        return [(0.0, 0.0), *[(math.nan, math.nan)] * len(others)]
+    if rows.target_type not in CLASS_TYPES:
+        draws = {name: scores.ranking_draws[name][:, 0] for name in models}
+        return [(0.0, 0.0), *(intervals.percentile_interval_of(draws[name] - draws[best],
+                                                               rows.level) for name in others)]
+    if not others:
+        return [(0.0, 0.0)]
+    code = rows.classes.index(label)
+    is_class = (rows.values[positions] == code).astype(np.float64)
+    weights = None if rows.weights is None else rows.weights[positions]
+    aucs = {name: resampled_auc_of(is_class, scores.predictions[name][:, code], units, weights)
+            for name in models}
+
+    def losses(counts: np.ndarray) -> dict[str, np.ndarray]:
+        best_auc = aucs[best](counts)
+        return {name: best_auc - aucs[name](counts) for name in others}
+    ends = intervals.unit_resampled_intervals_of(losses, units, SEED, rows.level)
+    return [(0.0, 0.0), *(ends[name] for name in others)]
+
+
 def _models_shown_of(inputs: StepInputs, leaderboards: list[ArtifactData]) -> set[str]:
     """The models in the slots the Report shows on any of a Target's `leaderboards`."""
     size = leaderboard_slots_of(inputs.run_file)
@@ -400,34 +561,6 @@ def _with_family_lists(board: ArtifactData, family_lists: dict[str, dict[str, st
         "plain fit keeps its own. family_list_decided_by names the Family's best fits on the "
         "full list and on another, by Validation loss. The fit whose list was taken is named "
         "first."))
-
-
-def family_lists_sentence(board: pd.DataFrame, searched: bool) -> str:
-    """Which Predictor list each Family's searched models share and the fits that decided it;
-    empty where the search chose none. Only a board that ranks a search's candidate
-    (`searched`) has the column the sentence names."""
-    if "family_list" not in board:
-        return ""
-    chosen = board[board["family_list"] != ""].drop_duplicates("family")
-    if chosen.empty:
-        return ""
-    # One row a Family, of which the Model library has a few.
-    each = [f"{row['family']}, the {row['family_list']} list (decided by "
-            f"{row['family_list_decided_by']})" if row["family_list_decided_by"] else
-            f"{row['family']}, the {row['family_list']} list (no fit had a score)"
-            for row in chosen.to_dict("records")]
-    where = ("The column \"family's list\" shows it, blank for a Family the search chose no "
-             "list for." if searched else
-             "This leaderboard ranks none of the models the search tried.")
-    return (f"The search gave each Family one Predictor list. {where} "
-            "Every model the search tried reads its Family's list, unless the Run file pins "
-            "the model to another. A plain fit keeps the list it was fitted on. To choose, the "
-            "search compared the Family's best fit on the full list (every Predictor) with its "
-            "best fit on any other list. It kept the full list unless the other was shown "
-            "better, or had the smaller loss where the two couldn't be compared. Where only "
-            "one of the two had a score, it took that fit's list, and only that fit is named. "
-            "Where another list had the smaller loss, \"The search's path\" gives the "
-            f"comparison. {search.FAMILY_SAMPLE_NOTE} The lists: {'; '.join(each)}.")
 
 
 def _without_refusals(fits: ModelFits, refusals: dict[str, str]) -> ModelFits:
@@ -1691,6 +1824,20 @@ NEIGHBOUR_REASON = "neighbour_reason"
 MISSING_LISTS = "missing_lists"
 
 
+@dataclass(frozen=True, kw_only=True)
+class _ScoredList:
+    """One Predictor list a model was scored on: the list's `option` name, how many Predictors
+    the fit reads, its Validation `loss` with its `interval`, and the `fit`, or for a stage's
+    fit, None and the stage `choices` that find it (`_loss_draws_of`)."""
+
+    option: str
+    predictor_count: int
+    loss: float
+    interval: tuple[float, float]
+    fit: FittedModel | None = None
+    choices: dict[str, str] = field(default_factory=dict)
+
+
 class _SearchLines:
     """The search's lines inside the models step for `target` (D03): one for each stage the
     search fitted, written as the next stage or the halving begins or the search ends, then
@@ -1760,6 +1907,9 @@ class _SearchRows:
     most two of each stand-in's stage fits with their losses, those its comparison of Predictor
     lists may read (`_keep_to_compare`), until the halving begins; and `component_counts`, how
     many principal components each of kNN's stage fits read, None for one on its columns;
+    `loss_draws`, each stage fit's Validation loss on every Unit resample, by what it was
+    fitted on, for the paired interval of its model's smallest list (`_loss_draws_of`): a few
+    thousand numbers a fit, however many rows;
     `stages`, the stand-ins' stages once chosen, for each Family's choice of a list
     (`_family_fits`);
     `screened`, what each Predictor screen that ran found; `interaction_sources`, the columns
@@ -1794,6 +1944,7 @@ class _SearchRows:
     fits_to_compare: dict[str, dict[tuple[object, ...], tuple[float, FittedModel]]] = field(
         default_factory=dict)
     component_counts: dict[tuple[object, ...], int | None] = field(default_factory=dict)
+    loss_draws: dict[tuple[object, ...], np.ndarray] = field(default_factory=dict)
     stages: list[SearchStageResult] = field(default_factory=list)
     screened: dict[str, screens.Screen] = field(default_factory=dict)
     interaction_sources: dict[str, list[str]] = field(default_factory=dict)
@@ -1949,6 +2100,7 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
         warnings += last.found.skipped
     else:
         search_artifacts += _search_path_artifacts(cycles, tried_lists=tries_lists)
+    search_artifacts += _smallest_lists_tables(cycles)
     fits = ModelFits(fits=[*fits.fits, *kept], warnings=[*fits.warnings, *warnings])
     rounds = None
     if level != "off":
@@ -2421,6 +2573,8 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
     for names, item in zip(interactions, kept, strict=True):
         sources.update(dict.fromkeys(names, list(item["columns"])))
     setup["search"]["interactions"] = kept
+    if sources:
+        setup["search"]["interaction_sources"] = sources
     features = frozenset(_saved_feature_names(setup["features"]))
     lists = _predictor_lists_of(rows)
     screens_to_run = set(SCREEN_LISTS)
@@ -2722,12 +2876,14 @@ def _validation_keys(rows: ModelRows, positions: np.ndarray, fits: list[FittedMo
     return keys
 
 
-def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
+def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel], *,
+             draws: list[np.ndarray] | None = None
              ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """The leading ranking key of `fits[0]` on the rows at `positions`, or, given two fits,
     the first's less the second's (above 0 where the second is better), each with its
     interval resampling whole Units. Missing chances give a ScoreRefusal, a nonfinite
-    score or interval gives None."""
+    score or interval gives None. `draws`, where given, gains the loss on each batch of
+    resamples, the same resamples for every fit scored on the same rows."""
     keys = _validation_keys(rows, positions, fits)
     if isinstance(keys, ScoreRefusal):
         return keys
@@ -2737,9 +2893,15 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
         if len(fits) == 1:
             return {"loss": measured["0"]}
         return {"loss": measured["0"] - measured["1"]}
+
+    def keep_draws(measured: dict[str, np.ndarray]) -> None:
+        draws.append(measured["loss"])
+
     units = positions if rows.units is None else rows.units[positions]
     point = _loss_on_every_unit(rows, positions, loss, "loss")
-    low, high = intervals.unit_resampled_intervals_of(loss, units, SEED, rows.level)["loss"]
+    observe = None if draws is None else keep_draws
+    low, high = intervals.unit_resampled_intervals_of(loss, units, SEED, rows.level,
+                                                      observe=observe)["loss"]
     if not all(np.isfinite([point, low, high])):
         return None
     return point, (low, high)
@@ -3085,14 +3247,18 @@ def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str]
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
     after. `keep` is given what tells the fit apart and the fit, one just made or a plain
-    fit."""
+    fit; a fit it is given has its loss on each resample held in `found.loss_draws` too."""
     key = _fit_key(found, model, choices, settings, training, validation)
     fit = found.plain_fits.get(key)
     if key not in found.losses:
         fit, _ = _fitted_choice(found, model, "search", choices, settings, training)
-        found.losses[key] = None if fit is None else _loss_of(found.rows, validation, [fit])
+        draws = []
+        found.losses[key] = None if fit is None else _loss_of(found.rows, validation, [fit],
+                                                              draws=draws)
         if fit is not None:
             _keep_if_best(found, key, fit)
+        if keep is not None and draws:
+            found.loss_draws[key] = np.concatenate(draws)
     if keep is not None and fit is not None:
         keep(key, fit)
     return found.losses[key]
@@ -3154,6 +3320,125 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
     score, interval = alone
     return replace(candidate, stage_choices=alternative, validation_score=score,
                    validation_interval=interval), gain[1]
+
+
+def _scored_lists_of(found: _SearchRows, stages: list[SearchStageResult], model: str,
+                     fits: list[FittedModel], record: dict[str, object]) -> list[_ScoredList]:
+    """Each Predictor list `model` was scored on over every Validation row: by its plain fits,
+    by its candidates among the search's `fits` (their choices and settings in `record`), and,
+    for a stand-in or kNN, by the fits of the one of `stages` that compares its lists."""
+    count = partial(_predictor_count_of, sources=found.interaction_sources,
+                    fills=found.rows.fills)
+    scored = [_ScoredList(option=trial.option, loss=trial.validation_score,
+                          interval=trial.validation_interval, fit=fit,
+                          predictor_count=count(fit.predictors))
+              for trial, fit in _plain_trials_of(found, [model])]
+    for candidate, fit in zip(record["candidates"], fits, strict=True):
+        if fit.row != model:
+            continue
+        choices = record["choices"][fit.name]
+        key = _fit_key(found, model, choices, candidate["settings"], found.training,
+                       found.validation)
+        loss = found.losses.get(key) or _loss_of(found.rows, found.validation, [fit])
+        if isinstance(loss, tuple):
+            scored.append(_ScoredList(
+                option=choices[search.PREDICTORS_STAGE], loss=loss[0], interval=loss[1],
+                fit=fit, predictor_count=count(fit.predictors)))
+    for stage, choices_so_far in _stages_with_choices(found, stages):
+        if stage.stage != search.list_stage_of(model):
+            continue
+        for trial in stage.trials:
+            if trial.stand_in == model:
+                choices = choices_so_far.get(model, {}) | {
+                    search.PREDICTORS_STAGE: trial.option}
+                scored.append(_ScoredList(
+                    option=trial.option, loss=trial.validation_score,
+                    interval=trial.validation_interval, choices=choices,
+                    predictor_count=count(found.listed(choices))))
+    return scored
+
+
+def _loss_draws_of(found: _SearchRows, model: str, scored: _ScoredList) -> np.ndarray | None:
+    """The Validation loss of `model`'s fit on the list `scored` on each Unit resample, the
+    same resamples for every fit. A stage's fit is made again only where a stopped search no
+    longer holds its losses; None where they can't be measured."""
+    fit = scored.fit
+    if fit is None:
+        training = search.stage_rows_of(found.training, SEED)
+        key = _fit_key(found, model, scored.choices, _stand_in_settings(model), training,
+                       found.validation)
+        if key in found.loss_draws:
+            return found.loss_draws[key]
+        fit = _held_stage_fit(found, model, scored.choices, training, found.validation)
+        if fit is None:
+            return None
+    draws = []
+    _loss_of(found.rows, found.validation, [fit], draws=draws)
+    return np.concatenate(draws) if draws else None
+
+
+def _smallest_lists_of(found: _SearchRows, stages: list[SearchStageResult],
+                       models: Iterable[str], fits: list[FittedModel],
+                       record: dict[str, object]) -> list[dict[str, object]]:
+    """For each of the searched `models` with a score, the row of SMALLEST_LISTS: its best list
+    (`_scored_lists_of`), and the smallest whose loss is within one standard error of it, with
+    the paired interval of the two losses' difference. The standard error is the best loss's
+    interval's width over twice a normal interval's reach. No list is picked by it."""
+    table = []
+    for model in models:
+        scored = _scored_lists_of(found, stages, model, fits, record)
+        if not scored or (model == search.NEIGHBOUR_MODEL and found.neighbour_refusals):
+            continue
+        best = min(scored, key=lambda made: (made.loss, made.predictor_count))
+        low, high = best.interval
+        standard_error = (high - low) / (2 * intervals.normal_reach_of(found.rows.level))
+        within = [made for made in scored if made.loss <= best.loss + standard_error]
+        smallest = min(within, key=lambda made: (made.predictor_count, made.loss))
+        difference, ends = 0.0, (0.0, 0.0)
+        if smallest.predictor_count == best.predictor_count:
+            smallest = best
+        else:
+            difference, ends = smallest.loss - best.loss, (math.nan, math.nan)
+            draws, best_draws = (_loss_draws_of(found, model, made)
+                                 for made in (smallest, best))
+            if draws is not None and best_draws is not None:
+                ends = intervals.percentile_interval_of(draws - best_draws, found.rows.level)
+        table.append({
+            "model": model, "best_list": best.option, "best_count": best.predictor_count,
+            "best_loss": best.loss, "smallest_list": smallest.option,
+            "smallest_count": smallest.predictor_count, "smallest_loss": smallest.loss,
+            "loss_less_best": difference, "loss_less_best_low": ends[0],
+            "loss_less_best_high": ends[1]})
+    return table
+
+
+def _smallest_lists_tables(cycles: list[_SearchCycle]) -> list[ArtifactData]:
+    """Each searched model's row of SMALLEST_LISTS from the last of `cycles` that searched it,
+    as one table; none where no model had a score."""
+    found = cycles[-1].found
+    by_model = {}
+    for cycle in cycles:
+        by_model |= {row["model"]: row for row in cycle.smallest_lists}
+    if not by_model:
+        return []
+    caption = (
+        f"The loss is the {_loss_name_of(found.rows.target_type)}. Each row gives a searched "
+        "model's best Predictor list, the one its fit with the smallest Validation loss reads, "
+        "and its smallest list: the one with the fewest Predictors whose loss is within one "
+        "standard error of the best list's. Each count is how many Predictors the fit reads, "
+        "after the search's other choices. The loss minus the best list's is the smallest "
+        "list's loss minus the best list's, above 0 where it is worse, with its "
+        f"{intervals.level_text(found.rows.level)} interval, paired on the same "
+        "resamples; all are 0 where the best list is the smallest too. The smallest list is "
+        "shown beside the best and is never picked.")
+    if len(found.training) > search.STAGE_TRAINING_ROWS:
+        caption = (f"{caption} The search's fits on each list read a sample of "
+                   f"{number_text(search.STAGE_TRAINING_ROWS)} Training rows and the plain "
+                   "fits read them all, which can favour the full list.")
+    return [ArtifactData(
+        id=artifact_id_of(SMALLEST_LISTS, found.rows.target), kind="table",
+        title=f"Each model's smallest list for {found.rows.target}", caption=caption,
+        n=len(found.validation), data=pd.DataFrame(list(by_model.values())))]
 
 
 def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict[str, str]
@@ -3301,8 +3586,9 @@ class _JudgedModel:
 class _SearchCycle:
     """One time the search fitted its lists: what it `found`, its `stages`, the `models` it
     searched, their `fits` with their saved records in `saved` (`setup["search"]`'s fields),
-    each compared model `judged`, the `warnings` it gave, its past-budget warning or None, and
-    the Predictors round 4 `removed` after it. Once a later cycle runs, only the fits and
+    each model's row of SMALLEST_LISTS in `smallest_lists`, each compared model
+    `judged`, the `warnings` it gave, its past-budget warning or None, and the Predictors
+    round 4 `removed` after it. Once a later cycle runs, only the fits and
     judged models that cycle doesn't replace are left (`_without_replaced_fits`)."""
 
     found: _SearchRows
@@ -3310,6 +3596,7 @@ class _SearchCycle:
     models: dict[str, str]
     fits: list[FittedModel]
     saved: dict[str, object]
+    smallest_lists: list[dict[str, object]]
     judged: list[_JudgedModel]
     warnings: list[str]
     past_budget: str | None
@@ -3379,15 +3666,18 @@ def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedM
     fits, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates), plain,
                                            record)
     _add_list_choices(record, found, stages, pinned)
+    smallest_lists = _smallest_lists_of(found, stages, models, fits, record)
     level = inputs.run_file["suite"]["rounds"]
     judged = []
     if level != "off":
         refused = {search.NEIGHBOUR_MODEL} if found.neighbour_refusals else set()
         eligible = [fit for fit in [*plain, *fits] if fit.row not in refused
-                    and not removed & _columns_read_by(fit, found.interaction_sources)]
+                    and not removed & _columns_read_by(fit.predictors,
+                                                       found.interaction_sources)]
         judged = _judged_models_of(found.rows, eligible, level)
     return _SearchCycle(found=found, stages=stages, models=models, fits=fits, saved=record,
-                        judged=judged, warnings=fit_warnings, past_budget=past_budget)
+                        smallest_lists=smallest_lists, judged=judged,
+                        warnings=fit_warnings, past_budget=past_budget)
 
 
 def _survivors_of(cycle: _SearchCycle, clusters: list[list[str]],
@@ -3496,9 +3786,10 @@ def _measure_importance(fit: FittedModel, rows: ModelRows, clusters: list[list[s
                                                                      clusters=clusters)
 
 
-def _columns_read_by(fit: FittedModel, sources: dict[str, list[str]]) -> set[str]:
-    """The Predictors `fit` reads, those only through an interaction (`sources`) too."""
-    return set(fit.predictors).union(*(sources.get(name, ()) for name in fit.predictors))
+def _columns_read_by(names: Iterable[str], sources: dict[str, list[str]]) -> set[str]:
+    """The columns a fit on the list `names` reads, each interaction read as the ones it is
+    made from (`sources`)."""
+    return set(chain.from_iterable(sources.get(name, [name]) for name in names))
 
 
 def _unneeded_predictors_of(found: _SearchRows, fits: list[FittedModel],
@@ -3575,7 +3866,7 @@ def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_
                        "Predictors to remove, and its Model card leaves that "
                        "measurement out.")
             ruled_out[fit.name] = why
-        elif removed & _columns_read_by(fit, sources):
+        elif removed & _columns_read_by(fit.predictors, sources):
             ruled_out[fit.name] = (
                 "This fit reads Predictors the search removed from every list, so "
                 "fits on the shorter lists are ranked in its place.")
@@ -3637,7 +3928,8 @@ def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
     grid, mutual_information = _association_screens_of(inputs, rows, rounds.screened)
     record = predictor_record_of(
         rows, offered=rows.predictor_sets["full"],
-        pick=sorted(_columns_read_by(chosen, rounds.interaction_sources)),
+        pick=sorted({*chosen.predictors,
+                     *_columns_read_by(chosen.predictors, rounds.interaction_sources)}),
         grid=grid, mutual_information=mutual_information, comparisons=rounds.comparisons,
         reliance=[ModelReliance(model=fit.name, predictors=tuple(fit.predictors),
                                 importances=rounds.importances[fit.name].table)

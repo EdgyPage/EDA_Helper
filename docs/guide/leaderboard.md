@@ -50,6 +50,20 @@ sentence below the board names the fits that decided it. Every candidate of the 
 that list unless the Run file pins it to another. A plain fit keeps its own list. The column is
 blank for a Family the search chose no list for.
 
+Four columns read each model beside its size. `Predictors` counts the Predictors the fit reads:
+an interaction counts as the ones it is made from, a missing indicator as the Predictor it
+marks, and a Predictor the fit gave no weight still counts. `size group` puts that count in one of
+five groups: 1-2, 3-4, 5-8, 9-16 or 17+. `best with fewer` names the best ranked model of any
+kind that reads strictly fewer Predictors, or says none used fewer, and the column after it
+gives that model's score. The baseline reads none, so it has no group and is never that model.
+Below the board, one table gives the best model of each size group, with its Validation loss
+minus the best model's and the paired interval. The tie mark below compares two models' separate
+intervals. A paired interval is for the difference itself, on the same resamples, so the two can
+disagree, and the paired one answers whether the models differ more directly. Another table gives
+each searched model's smallest list that scores about as well as its best (see "The
+one-standard-error rule: a model's smallest list"). None of these changes the ranking or the
+pick.
+
 The order is the one the best model is chosen by. For a number Target, the smallest median
 miss comes first, and a tie goes to the smaller 90th-percentile miss. For a yes/no Target, the
 largest AUC comes first, then the calibration nearest 0 (the share of yes less the mean

@@ -42,6 +42,8 @@ TYPE_WORDS = {"numeric": "a number", "integer": "a whole number", "boolean": "a 
 NOT_COMPARED_ROWS = ("quantile_p90",)
 # The parts of the Split a graph's rows were scored on, as `charts_findings`' graphs name them.
 VALIDATION_PART, CONFIRMATION_PART = "Validation", "Confirmation"
+# A ranking measure's words, where a sentence doesn't write it as its column's name.
+MEASURE_WORDS = {"auc": "AUC"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,6 +60,11 @@ class _View:
     def leading_measure(self) -> str:
         """The measure the view's leaderboard ranks by first."""
         return ranking_measures_of(self.yes_no)[0]
+
+
+def _measure_words(measure: str) -> str:
+    """A ranking measure as a sentence names it: "median error", "AUC"."""
+    return MEASURE_WORDS.get(measure, measure.replace("_", " "))
 
 
 def _openings_count_of(links: report.ReportLinks, target: str) -> int | None:

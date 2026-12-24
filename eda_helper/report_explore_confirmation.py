@@ -20,7 +20,6 @@ from .artifacts import artifact_id_of
 from .records import ArtifactData, Claim, StepInputs
 from .report_claims import NumberClaim, measured
 from .report_explore_curves import _cost_decision_html
-from .report_explore_leaderboards import _measure_words
 from .report_explore_models import _chosen_models_of, _errors_figure, _score_details_html
 from .report_explore_segments import (
     _gaps_chart, _segment_comparisons_html, _time_to_event_segments_html,
@@ -29,8 +28,8 @@ from .steps_explore_confirmation import SEARCH_GAIN
 from .text import number_text
 from .wording import level_words
 from .report_explore_shared import (
-    CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _openings_count_of,
-    _openings_sentence, _packet_pointer, _row_estimate_of, how_computed,
+    CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _measure_words,
+    _openings_count_of, _openings_sentence, _packet_pointer, _row_estimate_of, how_computed,
 )
 from .steps_explore_models import _interval_kind
 from .text import percent_text

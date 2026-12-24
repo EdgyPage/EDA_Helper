@@ -96,7 +96,7 @@ def _typed_column(column: pd.Series) -> pd.Series:
     filled = column[column != ""]
     if len(filled) and filled.isin(["True", "False"]).all():
         return column.eq("True")
-    numbers = pd.to_numeric(column.replace("", np.nan), errors="coerce")
+    numbers = pd.to_numeric(column.where(column != ""), errors="coerce")
     return numbers if numbers.notna().sum() == len(filled) else column
 
 

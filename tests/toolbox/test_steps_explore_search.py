@@ -23,8 +23,9 @@ from sklearn.neighbors._base import KNeighborsMixin
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
-from eda_helper import (costs, halving, model_cards, predictor_record, reduction, report,
-                        report_explore, run_file, run_plan,
+from eda_helper import (costs, halving, missing_data, model_cards, predictor_record,
+                        reduction, report, report_explore, report_explore_leaderboards,
+                        run_file, run_plan,
                         run_summary, screens, search, shuffle_test, target_gate,
                         understanding, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
@@ -1867,7 +1868,7 @@ def test_the_leaderboard_names_the_family_s_list_column_only_where_it_has_one(
         searched_board: bool) -> None:
     board = pd.DataFrame({"family": ["linear"], "family_list": ["full"],
                           "family_list_decided_by": ["ols on the full list"]})
-    text = steps_explore_models.family_lists_sentence(board, searched_board)
+    text = report_explore_leaderboards.family_lists_sentence(board, searched_board)
     assert ('column "family\'s list"' in text) is searched_board
     assert ("ranks none of the models the search tried" in text) is not searched_board
     assert "linear, the full list (decided by ols on the full list)" in text
@@ -1923,11 +1924,12 @@ def test_a_family_with_no_score_on_the_full_list_says_so_and_takes_the_smallest_
     planted = "Its planted score is missing."
 
     def unscored_on_every_predictor(rows: suite_models.ModelRows, positions: np.ndarray,
-                                    fits: list[suite_models.FittedModel]) -> object:
+                                    fits: list[suite_models.FittedModel],
+                                    **options: object) -> object:
         if len(fits) == 1 and fits[0].row != search.TREE_STAND_IN and len(
                 fits[0].predictors) == 43:
             return suite_models.ScoreRefusal(reason=planted)
-        return loss_of(rows, positions, fits)
+        return loss_of(rows, positions, fits, **options)
 
     monkeypatch.setattr(steps_explore_models, "_loss_of", unscored_on_every_predictor)
     recorded = recorded_search(monkeypatch)
@@ -3545,3 +3547,356 @@ def test_a_model_dropped_after_an_earlier_cycle_measured_it_shows_no_interval(
     assert importances["table"] == []
     assert importances["not_measured"].startswith("OLS no longer beats the baseline.")
     assert "An earlier cycle measured its importance" in importances["not_measured"]
+
+
+# --- Models read beside their size ----------------------------------------------------------
+
+
+# The leaderboard's `predictor_count` is how many Predictors each fit reads, an interaction
+# counted by the Predictors it is made from, `size_group` the count's group, and
+# `best_with_fewer` the best ranked model that reads strictly fewer, empty where none does. The
+# baseline reads none: its count is 0, it has no group, and it isn't a model with fewer.
+# SIZE_GROUPS has a row for each group a ranked model is in: its best `model`, that model's
+# `predictor_count`, its loss less the overall best's (`loss_less_best`, `_low` and `_high` too,
+# paired on the same resamples) and `within_best`. There is one table for each leaderboard.
+SIZE_GROUPS = "table:size-groups"
+# One table a Target, a row for each `model` searched: `best_list`, the list its best fit
+# reads, with its `best_count` and `best_loss`, and `smallest_list`, the smallest list within
+# one standard error of it, with `smallest_count`, `smallest_loss` and the paired
+# `loss_less_best`, with `_low` and `_high`.
+SMALLEST_LISTS = "table:smallest-lists"
+
+
+@pytest.mark.parametrize(("count", "group"), [
+    (0, ""), (1, "1-2"), (2, "1-2"), (3, "3-4"), (4, "3-4"), (5, "5-8"), (8, "5-8"),
+    (9, "9-16"), (16, "9-16"), (17, "17+"), (400, "17+")])
+def test_a_model_s_size_group_doubles_from_two_predictors(count: int, group: str) -> None:
+    assert steps_explore_models._size_group_of(count) == group
+
+
+def assert_sizes_read_from(board: pd.DataFrame, groups: pd.DataFrame, measure: str,
+                           sign: int) -> None:
+    """The size columns of `board` and its table of `groups` say what its ranked rows, best
+    first, do. `sign` times `measure` is the loss, the smaller the better."""
+    ranked = board[board["slot"].notna() & ~board["model"].str.startswith("baseline")]
+    seen = ranked.to_dict("records")
+    for row in seen:
+        assert row["size_group"] == steps_explore_models._size_group_of(row["predictor_count"])
+        fewer = [other["model"] for other in seen
+                 if other["predictor_count"] < row["predictor_count"]]
+        assert row["best_with_fewer"] == (fewer[0] if fewer else ""), row["model"]
+        if fewer:
+            score = ranked.set_index("model").at[fewer[0], measure]
+            assert row["score_with_fewer"] == score, row["model"]
+        else:
+            assert pd.isna(row["score_with_fewer"]), row["model"]
+    assert groups["size_group"].is_unique
+    assert set(groups["size_group"]) == set(ranked["size_group"]), "only groups with a model"
+    winner = seen[0]
+    for found in groups.to_dict("records"):
+        best = next(row for row in seen if row["size_group"] == found["size_group"])
+        assert (found["model"], found["predictor_count"]) == (best["model"],
+                                                             best["predictor_count"])
+        less = sign * (best[measure] - winner[measure])
+        assert found["loss_less_best"] == pytest.approx(less, abs=1e-9)
+        assert found["loss_less_best_low"] <= found["loss_less_best_high"]
+        assert bool(found["within_best"]) == (found["loss_less_best_low"] <= 0)
+        if best is winner:
+            assert found["loss_less_best_low"] == found["loss_less_best_high"] == 0
+
+
+SIGNAL_NAMES = [f"signal_{place}" for place in range(3)]
+
+
+def test_the_leaderboard_groups_models_by_the_predictors_each_fit_reads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
+    result = searched(family_study(tmp_path, ["ols", "gradient_boosting"]))
+    board = board_in(result)
+    groups = path_item(result, SIZE_GROUPS)
+    assert_sizes_read_from(board, groups, "median_error", 1)
+    by_group = groups.set_index("size_group")
+    # OLS takes the short list and wins; the longest list's best is clearly worse.
+    assert set(by_group.index) == {"3-4", "17+"}
+    assert by_group.at["3-4", "model"] == board["model"].iloc[0]
+    assert by_group.at["3-4", "predictor_count"] == 3
+    assert not by_group.at["17+", "within_best"]
+    counts = board.set_index("model")["predictor_count"]
+    assert counts["ols (full)"] == 43
+    assert counts["baseline (full)"] == 0, "the baseline reads none of its list"
+    assert board.set_index("model").at["baseline (full)", "size_group"] == ""
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
+def test_the_best_model_with_fewer_predictors_can_be_in_the_same_size_group(
+        tmp_path: Path) -> None:
+    result = searched(family_study(tmp_path, ["ols"]))
+    board = board_in(result)
+    assert_sizes_read_from(board, path_item(result, SIZE_GROUPS), "median_error", 1)
+    models = board.set_index("model")
+    assert models.at["ols (full)", "size_group"] == "17+"
+    shorter = models.at["ols (full)", "best_with_fewer"]
+    assert models.at[shorter, "predictor_count"] == 24
+    assert models.at[shorter, "size_group"] == "17+"
+    assert models.at[shorter, "best_with_fewer"] == "", "no model read fewer"
+
+
+def test_an_interaction_counts_the_predictors_it_is_made_from(tmp_path: Path) -> None:
+    board = board_in(searched(ungated_interaction_study(tmp_path)))
+    assert str(board["interactions"].iloc[0]) != "0", "the winner reads the planted interaction"
+    assert board["predictor_count"].iloc[0] == 2, "staff and site, not a third"
+
+
+def test_a_missing_indicator_counts_as_the_predictor_it_marks() -> None:
+    fills = [missing_data.Fill(column="load", how="mean", value=1.0, indicator="load missing")]
+    fits = [SimpleNamespace(row=row, name=row, predictors=["load", "load missing", "pair"])
+            for row in ("ols", steps_explore_models.BASELINE_ROW)]
+    setup = {"search": {"interaction_sources": {"pair": ["load", "site"]}}}
+    counts = steps_explore_models._predictor_counts_of(fits, fills, setup)
+    assert counts == {"ols": 2, steps_explore_models.BASELINE_ROW: 0}
+
+
+def test_a_yes_no_target_s_groups_lose_auc(tmp_path: Path,
+                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
+    result = searched(yes_no_list_study(tmp_path))
+    groups = path_item(result, SIZE_GROUPS)
+    assert_sizes_read_from(board_in(result), groups, "auc", -1)
+    assert set(groups["size_group"]) == {"3-4", "17+"}
+
+
+def test_each_class_s_leaderboard_has_its_own_size_groups(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": ["load"]})
+    inputs = two_winners_study(tmp_path)
+    inputs.run_file["suite"]["pin"] = {
+        "multinomial_logit": {"predictors": "mutual_information"}}
+    result = searched(inputs)
+    prefix = artifact_id_of("table:leaderboard", "value")
+    boards = [item for item in result.artifacts if item.id.startswith(prefix)]
+    assert len(boards) == 3
+    for board in boards:
+        groups = artifact_of(result, board.id.replace("table:leaderboard", SIZE_GROUPS)).data
+        assert_sizes_read_from(board.data, groups, "auc", -1)
+
+
+def short_relation_study(folder: Path) -> StepInputs:
+    """A Target set by three clear signals, with six more Predictors that each move it a very
+    little: OLS is best on all nine, by less than one standard error."""
+    table = _rote_feature_rows(400, 0)
+    rng = np.random.default_rng(55)
+    signals = rng.normal(size=(len(table), 3))
+    faint = rng.normal(size=(len(table), 6))
+    predictors = {name: signals[:, place] for place, name in enumerate(SIGNAL_NAMES)}
+    predictors |= {f"faint_{place}": faint[:, place] for place in range(6)}
+    table = table.assign(**predictors)
+    table["value"] = (signals @ np.array([3.0, 2.0, 1.0]) + faint @ np.full(6, 0.12)
+                      + rng.normal(size=len(table)))
+    inputs = _rote_feature_inputs(folder, table, list(predictors), split_date=None)
+    inputs.run_file["suite"]["only"] = ["ols"]
+    return inputs
+
+
+def smallest_of(result: StepResult, model: str) -> dict[str, object]:
+    """The one row of `model` in the table of each model's smallest list."""
+    table = path_item(result, SMALLEST_LISTS)
+    (row,) = table[table["model"] == model].to_dict("records")
+    return row
+
+
+def test_a_model_on_a_short_relation_shows_its_short_list_beside_its_best(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
+    recorded = recorded_search(monkeypatch)
+    result = searched(short_relation_study(tmp_path))
+    # The stage's own scores say which lists are within one standard error of the best.
+    trials = {trial.option: trial for trial in predictors_stage_of(recorded).trials
+              if trial.stand_in == "ols"}
+    best, short = trials["full"], trials["mutual_information"]
+    low, high = best.validation_interval
+    standard_error = (high - low) / (2 * 1.959964)
+    behind = short.validation_score - best.validation_score
+    assert 0 < behind <= standard_error, "the study's own check"
+    found = smallest_of(result, "ols")
+    assert (found["best_list"], found["best_count"]) == ("full", 9)
+    assert (found["smallest_list"], found["smallest_count"]) == ("mutual_information", 3)
+    assert found["best_loss"] == pytest.approx(best.validation_score)
+    assert found["smallest_loss"] == pytest.approx(short.validation_score)
+    assert found["loss_less_best"] == pytest.approx(behind)
+    assert found["loss_less_best_low"] <= behind <= found["loss_less_best_high"]
+    assert found["loss_less_best_high"] - found["loss_less_best_low"] < high - low, "paired"
+    # It is shown, never picked: no fit on it is ranked or saved.
+    assert family_stage_of(recorded).choices == {"linear": "full"}
+    assert 3 not in board_in(result)["predictor_count"].tolist()
+    assert all(len(item.fit.predictors) == 9 for item in result.study_items
+               if isinstance(item, ModelToWrite) and item.fit.row == "ols")
+
+
+def test_a_list_worse_by_more_than_one_standard_error_is_not_the_smallest(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The screen's list misses two of the three signals.
+    planted_screens(monkeypatch, {"mutual_information": ["signal_2"]})
+    found = smallest_of(searched(short_relation_study(tmp_path)), "ols")
+    assert found["smallest_list"] == found["best_list"] != "mutual_information"
+    assert found["smallest_count"] == found["best_count"]
+    assert (found["loss_less_best"] == found["loss_less_best_low"]
+            == found["loss_less_best_high"] == 0)
+
+
+def test_the_sizes_and_the_smallest_lists_make_no_fit_of_their_own(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
+    fitted_on_list = steps_explore_models.fitted_on_list
+    made = []
+
+    def counted(rows: suite_models.ModelRows, model: str, set_name: str, listed: list[str],
+                *args: object) -> object:
+        made.append((model, len(listed)))
+        return fitted_on_list(rows, model, set_name, listed, *args)
+
+    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
+    result = searched(short_relation_study(tmp_path))
+    assert smallest_of(result, "ols")["smallest_list"] == "mutual_information"
+    # Each stand-in's stage fits alone: OLS on every Predictor is the plain fit, read again.
+    assert sorted(made) == [
+        (search.TREE_STAND_IN, 3), (search.TREE_STAND_IN, 9), ("ols", 3)]
+
+
+def test_a_stopped_search_resumes_to_the_same_smallest_lists(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
+    tables = []
+
+    def kept_report(inputs: StepInputs) -> report.ReportPlan:
+        tables.append(path_item(inputs.earlier["models"], SMALLEST_LISTS))
+        return stub_report(inputs)
+
+    def run_in(name: str) -> Run:
+        run, _ = searching_run(tmp_path / name, monkeypatch, short_relation_study)
+        monkeypatch.setitem(workflows.WORKFLOWS, "explore", dataclasses.replace(
+            workflows.WORKFLOWS["explore"], report=kept_report))
+        return run
+
+    with fewer_resamples():
+        run_in("unstopped").go()
+        stopped = run_in("stopped")
+        with stage_fits_counted(stop_after=2), pytest.raises(StoppedSearch):
+            stopped.go()
+        stopped.go()
+    whole, resumed = tables
+    assert "mutual_information" in set(whole["smallest_list"])
+    pd.testing.assert_frame_equal(resumed, whole)
+
+
+def test_the_report_shows_each_size_group_s_best_and_each_model_s_smallest_list(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
+    inputs = short_relation_study(tmp_path)
+    inputs.earlier["models"] = searched(inputs)
+    links = report.links_of(inputs, inputs.run_file["objective"]["targets"][0]["predictors"])
+    html = " ".join(part.finding for part in report_explore.model_selection(inputs, links))
+    board = html[html.index("The leaderboard of"):]
+    top = board[board.index("<table"):board.index("</table>")]
+    for header in ("Predictors", "size group", "best with fewer", "median_error with fewer"):
+        assert re.search(rf"<th[^>]*>\s*{header}\s*</th>", top), header
+    # Every OLS fit here reads all nine Predictors.
+    assert "none used fewer" in shown(top)
+    text = " ".join(shown(html).split())
+    assert "9-16" in text, "the one group with a model"
+    assert re.search(r"smallest list[^.]*one standard error", text), "the rule"
+    assert re.search(r"(?:never|not|isn't) (?:the pick|picked)", text)
+    lists = html[html.index(artifact_id_of(SMALLEST_LISTS, "value")):]
+    assert {"mutual_information", "full"} <= set(re.findall(r"\w+", shown(lists)))
+    assert "#guide-one-se-rule" in html
+
+
+def scored_lists_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, lists: int
+                     ) -> Callable[[], object]:
+    """One model scored on `lists` Predictor lists, a fit each, then its smallest list."""
+    rows = few_directions_rows(100, 4, validation_rows=validation_rows)
+    validation = np.arange(100, 100 + validation_rows)
+    options = [f"list {place}" for place in range(lists)]
+
+    def predicted(fit: SimpleNamespace, rows: suite_models.ModelRows, positions: np.ndarray
+                  ) -> np.ndarray:
+        return rows.values[positions] * (1 - 0.001 * fit.count)
+
+    def fitted(_found: object, model: str, _set_name: str, choices: dict[str, str],
+               *_: object) -> tuple[SimpleNamespace, list[str]]:
+        return SimpleNamespace(row=model, count=options.index(choices["predictors"])), []
+
+    monkeypatch.setattr(steps_explore_models, "predictions_of", predicted)
+    monkeypatch.setattr(steps_explore_models, "_fitted_choice", fitted)
+    monkeypatch.setattr(steps_explore_models, "_keep_if_best", lambda *_: None)
+    monkeypatch.setattr(steps_explore_models, "_fit_key",
+                        lambda _found, _model, choices, *_: choices["predictors"])
+
+    def score() -> None:
+        found = SimpleNamespace(rows=rows, training=np.arange(100), validation=validation,
+                                plain_fits={}, losses={}, loss_draws={},
+                                neighbour_refusals=[])
+        scored = []
+        with fewer_resamples():
+            for place, option in enumerate(options):
+                choices = {"predictors": option}
+                loss, interval = steps_explore_models._score_on_validation(
+                    found, "ols", choices, {}, found.training, validation,
+                    keep=lambda *_: None)
+                scored.append(steps_explore_models._ScoredList(
+                    option=option, predictor_count=lists - place, loss=loss,
+                    interval=interval, choices=choices))
+            monkeypatch.setattr(steps_explore_models, "_scored_lists_of", lambda *_: scored)
+            (row,) = steps_explore_models._smallest_lists_of(found, [], ["ols"], [], {})
+        assert len(found.loss_draws) == lists and row["best_list"] == options[0]
+
+    return score
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_a_model_s_lists_scale_with_the_lists_and_keep_the_peak_nearly_flat(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    scaling.check_time_scales(lambda lists: scored_lists_job(monkeypatch, 50_000, lists),
+                              (4, 8))
+    scaling.check_peak_flat(lambda lists: scored_lists_job(monkeypatch, 50_000, lists), (4, 8))
+
+
+def size_groups_job(class_count: int, models: int) -> Callable[[], object]:
+    """The size groups of every class's leaderboard, `models` models ranked on 20,000 rows."""
+    row_count = 20_000
+    rng = np.random.default_rng(55)
+    labels = [f"class {code}" for code in range(class_count)]
+    names = [f"model {place}" for place in range(models)]
+    rows = SimpleNamespace(target="value", target_type="categorical", classes=labels,
+                           values=rng.integers(0, class_count, row_count), units=None,
+                           weights=None, level=0.95)
+    # The chances are the scores' own, made before the job.
+    scores = SimpleNamespace(positions=np.arange(row_count), predictions={
+        name: rng.random((row_count, class_count)) for name in names})
+    board = SimpleNamespace(data=pd.DataFrame({
+        "slot": range(1, models + 1), "model": names, "auc": np.linspace(0.9, 0.6, models),
+        "predictor_count": 2 ** np.arange(1, models + 1)}).assign(
+            size_group=lambda data: data["predictor_count"].map(
+                steps_explore_models._size_group_of)))
+
+    def group() -> None:
+        with fewer_resamples():
+            tables = steps_explore_models._size_group_tables_of(rows, scores,
+                                                                [board] * class_count)
+        assert [len(table.data) for table in tables] == [min(models, 5)] * class_count
+
+    return group
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_size_groups_scale_with_classes_and_keep_the_peak_nearly_flat() -> None:
+    scaling.check_time_scales(lambda classes: size_groups_job(classes, 5), (4, 8))
+    scaling.check_peak_flat(lambda classes: size_groups_job(classes, 5), (4, 8))
+
+
+def test_the_statistics_guide_explains_the_one_se_rule() -> None:
+    (entry,) = entries_of(["one-se-rule"])
+    text = " ".join(shown(entry).split())
+    assert "standard error" in text and "Validation" in text
+    assert re.search(r"(?:never|not|isn't) (?:the pick|picked)", text)

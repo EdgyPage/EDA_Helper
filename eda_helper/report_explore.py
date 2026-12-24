@@ -6,13 +6,13 @@ from dataclasses import dataclass, replace
 
 import pandas as pd
 
-from . import report, report_prepare, report_shared_topics
+from . import page, report, report_prepare, report_shared_topics
 from .report_figures import counts_figure, requested_graphs
 from .report_overview import Finding
 from .report_results import exposure_scopes, folder_lineage, reasons_of, steps_lineage
 from .report_statements import claims_html
 from .report_pages import Section
-from .report_claims import FEWEST_FINDINGS, MOST_FINDINGS, NumberClaim
+from .report_claims import FEWEST_FINDINGS, MOST_FINDINGS, NumberClaim, ranked_text
 from .report_shared_topics import Part
 from .report_explore_control_charts import _control_charts_html
 from .artifacts import artifact_id_of
@@ -31,9 +31,8 @@ from .report_explore_grid import (
     _test_finding, _time_to_event_html,
 )
 from .report_explore_leaderboards import (
-    _firsts_on_validation_html, _search_path_html, _target_gate_html,
-    _winner_predictions_figure,
-    _winner_warnings_html, _winner_warnings_of,
+    _search_path_html, _target_gate_html, _winner_predictions_figure, _winner_warnings_html,
+    _winner_warnings_of,
 )
 from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
 from .report_explore_opening import _opening_html, _run_plan_html
@@ -43,11 +42,11 @@ from .report_explore_segments import _lead_findings, _leads_html, _segments_html
 from .report_explore_settings import _interaction_guide
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION, MODELS, RUN_PLAN_STEP, TESTED, YES_NO_TYPES, _View,
-    _openings_count_of, _openings_sentence, _partners_of,
+    _measure_words, _openings_count_of, _openings_sentence, _partners_of,
 )
 from .report_topics import NO_HYPOTHESIS_REASON, setting_reason
 from .run_plan import BLANKET_SOURCE
-from .segments import SEGMENT_TEST_METHOD
+from .segments import SEGMENT_TEST_METHOD, ranked_rows_of
 from .run_file import fits_models, target_name
 from .steps_explore import MODELS_PROFILE, _target_columns_of
 from .steps_explore_grid import MISSINGNESS, MISSINGNESS_ENTRY
@@ -346,6 +345,29 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
         parts.append(Part(key="ruled-out", heading="What explore ruled out",
                           body="\n".join(filter(None, ruled_out))))
     return report_shared_topics.model_selection(parts)
+
+
+def _firsts_on_validation_html(links: report.ReportLinks, target: str,
+                               views: list[_View]) -> str:
+    """A paragraph for each view, saying which model its leaderboard puts first on the
+    Validation part, with its score and the next one's (`report_claims.ranked_text`); none for
+    a view whose run wrote no leaderboard, or none scored by the view's leading measure. A
+    number Target's scores are in its units."""
+    firsts = []
+    for view in views:
+        board = links.artifacts.get(artifact_id_of("table:leaderboard", target, view.label))
+        measure = view.leading_measure
+        if board is None or board.data.empty or measure not in board.data:
+            continue
+        ranked = ranked_rows_of(board.data)
+        ranking = list(zip(ranked["model"].astype(str), ranked[measure].astype(float),
+                           strict=True))
+        unit = "" if view.yes_no else links.units.get(target, "")
+        words = _measure_words(measure) + (f" in {unit}" if unit else "")
+        first = (f"For {view.whose}, on the Validation part, "
+                 f"{ranked_text(ranking[0][0], ranking, words)}")
+        firsts.append(f"<p>{page.escaped_text(first)}</p>")
+    return "".join(firsts)
 
 
 def model_evaluation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
