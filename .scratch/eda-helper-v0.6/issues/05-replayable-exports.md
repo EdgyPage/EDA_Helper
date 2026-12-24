@@ -2,7 +2,7 @@
 
 Type: research
 Label: wayfinder:research
-Status: open
+Status: claimed
 Blocked by: -
 Findings: branch `research/v06-05-replayable-exports`, file `research/05-replayable-exports.md` beside this map.
 
