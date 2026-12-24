@@ -2,7 +2,7 @@
 
 Type: research
 Label: wayfinder:research
-Status: open
+Status: claimed
 Blocked by: -
 Findings: branch `research/v06-04-effects-that-depend-on-another-node`, file `research/04-effects-that-depend-on-another-node.md` beside this map.
 

@@ -36,6 +36,10 @@ built from this map.
 
 ## Decisions so far
 
+- [Tracing a Unit between datasets, and joining Nodes for prediction](issues/03-joining-nodes.md): join
+  summaries known before each row's cutoff onto the Target's rows; test and show every key; three
+  faults found in effects.
+
 ## Not yet specified
 
 - **The build tickets**, and which go first. They wait on every design ticket below.
