@@ -212,19 +212,19 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 210 tasks, by task file (keep these counts as tasks are added):
+The repo holds 247 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
-| `00-start-here` | 32 |
-| `01-studies-and-runs` | 13 |
+| `00-start-here` | 38 |
+| `01-studies-and-runs` | 15 |
 | `02-writing-a-run-file` | 15 |
 | `03-a-cleaning-script` | 6 |
 | `04-answering-proposals` | 7 |
 | `05-reading-a-report` | 22 |
 | `06-the-causal-graph` | 9 |
 | `07-fixing-a-refusal` | 11 |
-| `08-choosing-models` | 10 |
+| `08-choosing-models` | 12 |
 | `09-graphs-and-notes` | 7 |
 | `10-a-run-s-models-afterwards` | 9 |
 | `11-describe-and-comparing-runs` | 9 |
@@ -235,13 +235,15 @@ The repo holds 210 tasks, by task file (keep these counts as tasks are added):
 | `16-a-model-warning` | 6 |
 | `17-what-a-word-means` | 2 |
 | `18-a-report-s-model-and-data-parts` | 4 |
-| `19-a-model-card` | 6 |
-| `20-the-guided-search` | 5 |
+| `19-a-model-card` | 12 |
+| `20-the-guided-search` | 12 |
 | `21-a-clean-dataset-as-a-csv-file` | 3 |
 | `22-a-periods-run-file` | 3 |
 | `23-questions-worth-asking` | 2 |
 | `24-when-two-index-lines-fit` | 4 |
 | `25-a-report-s-views` | 3 |
+| `26-what-explore-left-out` | 6 |
+| `27-an-effects-report-s-events-and-units` | 8 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).

@@ -8,7 +8,7 @@ choose the file to load.
 
 - **Index line**: a row of 00's Index, such as P5, naming the words a person would type and
   the file to load for them.
-- **Rule**: one line below, R1 to R22, sending one kind of request to its file, or to two
+- **Rule**: one line below, R1 to R25, sending one kind of request to its file, or to two
   files when it says "with" or "beside". R8 (two tasks in one request) and R9 (what to
   paste) are in 00, since every request keeps them.
 - **Alone**: a rule saying "alone" sends the request to its file and to no other.
@@ -74,7 +74,8 @@ choose the file to load.
   The leaderboard's ranking, the search's path, whether the search paid off, or a
   time-to-event (Cox) model's score, Harrell's C: 08 alone.
 - **R19** What a word means: 17. Doing the task the word belongs to: that task's file.
-- **R20** Choosing models: 08. The search, its budget, no search (each model's plain fit)
+- **R20** Choosing models: 08. The search, its budget, its rounds (`suite.rounds`, such as
+  searching a Target its first check would stop), no search (each model's plain fit)
   or a pin keeping one model's fill or Predictors (`suite.pin`): 20 alone, even when the
   request names models or fills. 08 beside it only when the list of models fitted
   (`suite.only` or `suite.add`) changes too.
@@ -84,6 +85,13 @@ choose the file to load.
 - **R22** Carrying a describe run's "Questions worth asking" into an explore run:
   23, not 02 or 11.
 - **R23** A Report view, how sure a finding is, its pointer or a `?view=` link: 05 with 25.
+- **R24** Reading what an explore Report says it left out: 26 alone, such as why a Target's
+  search stopped, a model with a score and no rank, or a Predictor classed noise, redundant,
+  interaction-only or uncertain; also whether fewer Predictors do about as well, a size group
+  or a smallest list. Changing the Run file so that it searches anyway: 20 (R20).
+- **R25** An effects run's Report on a Node's events ("each further visit", "having been to",
+  hours), keys written two ways, events or Units with no time, or "No estimate" within a
+  Segment: 06 with 27. Its other claims, and drawing the graph: 06 alone.
 
 ## Steps
 

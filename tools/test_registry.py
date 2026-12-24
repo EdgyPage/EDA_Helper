@@ -224,7 +224,8 @@ COPILOT_FILES = (
     "17-what-a-word-means.md", "18-a-report-s-model-and-data-parts.md", "19-a-model-card.md",
     "20-the-guided-search.md", "21-a-clean-dataset-as-a-csv-file.md",
     "22-a-periods-run-file.md", "23-questions-worth-asking.md",
-    "24-when-two-index-lines-fit.md", "25-a-report-s-views.md")
+    "24-when-two-index-lines-fit.md", "25-a-report-s-views.md",
+    "26-what-explore-left-out.md", "27-an-effects-report-s-events-and-units.md")
 # Each release's Copilot index: the files it added or changed, which 00-start-here.md points
 # to.
 COPILOT_INDEXES: dict[str, tuple[str, ...]] = {
@@ -233,4 +234,6 @@ COPILOT_INDEXES: dict[str, tuple[str, ...]] = {
             "11-describe-and-comparing-runs.md"),
     "0.4": ("02-writing-a-run-file.md", "05-reading-a-report.md", "08-choosing-models.md",
             "12-an-experiment-run.md", "13-a-forecast-run.md"),
+    "0.5": ("19-a-model-card.md", "20-the-guided-search.md", "26-what-explore-left-out.md",
+            "27-an-effects-report-s-events-and-units.md"),
 }

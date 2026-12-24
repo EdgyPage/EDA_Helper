@@ -1,21 +1,17 @@
 # Copilot files for EDA Helper 0.5.0: start here
 
-**Follow the steps in order, as written, and add nothing to them.** Find your words in the
-Index, load the file it names in a new chat, and send your request. When two Index lines
-fit, the Rules in `24-when-two-index-lines-fit.md` choose. To ask Copilot which files to
-load, load this file and file 24 together; Copilot then follows the Output section below.
+**Follow the steps in order, as written, and add nothing to them.** Find your words in
+the Index, load the file it names in a new chat, and send your request. To ask Copilot which files
+to load, load this file and file 24 together; Copilot then follows Output.
 
 ## Terms
 
-- **Copilot file**: one of the twenty-six files here; each teaches one task. Every word these
-  files use, such as Study, Proposal, Guided search or Model card, is defined in
-  `17-what-a-word-means.md`.
+- **Copilot file**: one of the twenty-eight files here; each teaches one task. Every word they
+  use is defined in `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods,
   describe, experiment or forecast. A **run** is one run of a Workflow, started in a notebook.
-- **Time-to-event** Target: how long each item followed, such as a part or a customer,
-  waits for an event.
-- **Detectable difference**: the difference a Report's rows would have detected 80% of the
-  time.
+- **Time-to-event** Target: how long each item followed, such as a customer, waits for an event.
+- **Detectable difference**: the difference a Report's rows would have detected 80% of the time.
 
 ## The files
 
@@ -27,8 +23,7 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 - `05-reading-a-report.md`: explaining a Report.
 - `06-the-causal-graph.md`: a Causal graph, and an effects run's Report.
 - `07-fixing-a-refusal.md`: a refusal's fix, or a warning.
-- `08-choosing-models.md`: an explore run's models, settings and fills; reading its
-  leaderboard and the search's path.
+- `08-choosing-models.md`: an explore run's models, settings, fills and leaderboard.
 - `09-graphs-and-notes.md`: a graph for a Report, or an Analyst note.
 - `10-a-run-s-models-afterwards.md`: a run's model on new data; a cell showing its Model card.
 - `11-describe-and-comparing-runs.md`: a run with no Target, and comparing runs.
@@ -44,11 +39,11 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 - `20-the-guided-search.md`: the Guided search, its budget and pins.
 - `21-a-clean-dataset-as-a-csv-file.md`: a Clean dataset as a CSV file.
 - `22-a-periods-run-file.md`: a periods run's Run file.
-- `23-questions-worth-asking.md`: a describe run's "Questions worth asking" in an explore
-  run.
-- `24-when-two-index-lines-fit.md`: the Rules choosing between two Index lines, loaded with
-  this file; never a request's own file.
+- `23-questions-worth-asking.md`: "Questions worth asking" in an explore run.
+- `24-when-two-index-lines-fit.md`: the Rules between two Index lines, loaded with this file.
 - `25-a-report-s-views.md`: a Report view, how sure a finding is, or a pointer; with 05.
+- `26-what-explore-left-out.md`: a stopped search, a class, a smaller model.
+- `27-an-effects-report-s-events-and-units.md`: visits, hours, keys; with 06.
 
 ## Index: when you would type X, load Y
 
@@ -73,17 +68,19 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 | P17 | "what does X mean", "what is a Stage", a word in these files | 17 |
 | P18 | AUC, "how accurate", "is the model any good", importance, "Benchmark", Pp, Ppk, "a share without the event" | 18 |
 | P19 | "what does this card say", explaining a pasted card's `predictors`, `formula` or `rules`, `chosen_by_only`, "where did it rank", "what does a blank get", "the comparison level" | 19 |
-| P20 | the search, its budget, "search for longer", "no search", "just the plain fits", `suite.pin`, "keep this choice", "always use this fill (or these Predictors) for one model" | 20 |
+| P20 | the search, its budget or rounds, "search it anyway", "search for longer", "no search", "just the plain fits", `suite.pin`, "keep this choice", "always use this fill (or these Predictors) for one model" | 20 |
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | writing a periods Run file, "Periods along", "day by day", `periods.grain`. To start the run and leave its settings for later, use 01 | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
 | P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=` | 05, 25 |
+| P25 | "what explore left out", "the search stopped", "no rank", noise, redundant, "fewer Predictors" | 26 |
+| P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
 
 ## Rules every request keeps
 
 - **R8** Two tasks in one request: name both files; send each in a new chat with its file.
   A step that one task needs first, such as reopening a run to show its Model card, is part
-  of that task, not a second one.
+  of that task.
 - **R9** Paste column names, Run file sections, Report sentences and refusal messages. For a
   column's type, paste its row of the Types form (`table:types-form` in prepare's Report),
   never rows of data, nor example values that must not leave your computer.
@@ -97,17 +94,16 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 
 ## Steps
 
-1. **Find.** Goal: the file for your request. Action: find your words in the Index. Done when
-   you have read it: if one row fits, go to step 3; if two fit, step 2; if none fits, step 5.
-2. **Break the tie.** Goal: one file. Action: apply the Rules in
-   `24-when-two-index-lines-fit.md`, R1 first. Done when one file is left, or two for two
-   tasks (R8); go to step 3.
-3. **Load.** Goal: the file in a new chat. Action: in a new Copilot chat, attach or paste the
-   file. Done when Copilot has it; go to step 4.
-4. **Ask.** Goal: your request answered. Action: send it, with what R9 says to paste. Done
-   when Copilot replies.
-5. **No row fits.** Goal: a file chosen. Action: pick the file in The files whose task is
-   yours; if none is, these files don't cover it. Done when one is picked; go to step 3.
+1. **Find.** Goal: the file's number. Find your words in the Index. Done when read: if one
+   row fits, go to 3; if two fit, 2; if none, 5.
+2. **Break the tie.** Goal: one file. Apply the Rules in `24-when-two-index-lines-fit.md`, R1
+   first. Done when one is left, or two for two tasks (R8); go to 3.
+3. **Load.** Goal: Copilot has the file. Attach or paste it in a new chat. Done when it is
+   there; go to 4.
+4. **Ask.** Goal: an answer. Send your request, with what R9 says to paste. Done when Copilot
+   replies.
+5. **Pick.** Goal: a file. Choose the one in The files whose task is yours; if none is, these
+   files don't cover it. Done when one is picked; go to 3.
 
 ## Output
 

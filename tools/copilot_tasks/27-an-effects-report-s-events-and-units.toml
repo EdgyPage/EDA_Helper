@@ -1,0 +1,205 @@
+# The Copilot evaluation's tasks for copilot/27-an-effects-report-s-events-and-units.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 87 of the 0.5 build wrote these, the held-out ones before the file was written. Each
+# Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences. File 06,
+# whose rules on a claim's wording hold here too, is loaded beside it.
+
+[[task]]
+id = "T2701"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+What does my effects Report say about going back to Inspection? Is it the first visit or the extra ones?
+"""
+report = """
+If the drawn graph is right and complete, each further visit to Inspection, with items, whether the
+Unit had been to Rework, the hours at Picking and whether the Unit had been to Audit held fixed,
+changes delivery_days by 0.52 (95% interval 0.46 to 0.57; n = 2,115 Units). The drawn graph is
+causal-graph-1. [table:node-effects-delivery_days]
+"""
+must_cite = ["table:node-effects-delivery_days"]
+good_answer = """
+If the drawn graph is right and complete, each further visit to Inspection changes
+delivery_days by 0.52, with a 95% interval from 0.46 to 0.57, from 2,115 Units, with items, Rework,
+the hours at Picking and Audit held fixed (table:node-effects-delivery_days). It is the same step for every visit, the
+first and the extra ones alike: the Report gives no number for the first visit alone.
+"""
+
+[[task]]
+id = "T2702"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+What does an hour at Picking do to delivery days, and why does this estimate leave some orders out?
+"""
+report = """
+If the drawn graph is right and complete, each further hour from first start to last end at Picking,
+with items, the number of visits to Inspection, whether the Unit had been to Rework and whether the
+Unit had been to Audit held fixed, changes delivery_days by 0.303 (95% interval 0.289 to 0.317;
+n = 2,115 Units). The drawn graph is causal-graph-1. [table:node-effects-delivery_days]
+Of the 2,358 Units in the Split parts this estimate reads, 243 Units were never at Picking, or had no
+visit there the run could use, so they have no hours there and aren't in this estimate, which uses
+those hours.
+"""
+must_cite = ["table:node-effects-delivery_days"]
+good_answer = """
+If the drawn graph is right and complete, each further hour at Picking, from its first
+start to its last end, changes delivery_days by 0.303, with a 95% interval from 0.289 to 0.317, from
+2,115 Units (table:node-effects-delivery_days). The time between two visits counts in those hours. Of the 2,358 Units,
+243 were never at Picking or had no visit there the run could use, so they have no hours and are left
+out.
+"""
+
+[[task]]
+id = "T2703"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+Why is there no estimate for temperature within reworked parts? Can I read the two groups off some
+other table instead?
+"""
+report = """
+Within each named Segment, under causal-graph-1. [table:node-effects-scrap]
+No estimate for temperature at oven (within reworked): temperature comes before reworked in the drawn
+graph, causal-graph-1, and may change it. Comparing only Units with the same reworked could show a
+difference that temperature doesn't make, or hide one it does.
+"""
+must_cite = ["table:node-effects-scrap"]
+good_answer = """
+The drawn graph, causal-graph-1, has temperature before reworked, so temperature may change which parts
+are reworked. Comparing only parts with the same reworked could show a difference that temperature
+doesn't make, or hide one it does, so the run makes no estimate there (table:node-effects-scrap). The same holds
+for any other table split by reworked. Read the estimate for every Unit instead.
+"""
+
+[[task]]
+id = "T2704"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+The Report has numbers for wrap within reworked but "No estimate" within grade. What's the difference?
+"""
+report = """
+Within each named Segment, under causal-graph-1. [table:node-effects-scrap]
+No estimate for wrap at packing (within grade): wrap comes before grade in the drawn graph,
+causal-graph-1, and may change it. grade is at "inspection", the Target's own Node. Comparing only
+Units with the same grade could show a difference that wrap doesn't make, or hide one it does.
+If the drawn graph is right and complete, among Units in the Segment reworked = no, moving wrap from
+4.731 to 6.302 (its 25th to 75th percentile), with site, temperature and mode held fixed, shows no
+clear change in scrap: the estimate is −0.04 (95% interval −0.10 to 0.03; n = 1,949 Units).
+"""
+must_cite = ["table:node-effects-scrap"]
+good_answer = """
+In the drawn graph, causal-graph-1, wrap comes before grade and may change it, so comparing only Units
+with the same grade could mislead, and the run makes no estimate there (table:node-effects-scrap). It gives one within
+reworked. If the drawn graph is right and complete, where reworked = no, moving wrap from 4.731 to
+6.302 shows no clear change in scrap: the estimate is −0.04, with a 95% interval from −0.10 to 0.03,
+from 1,949 Units (table:node-effects-scrap).
+"""
+
+[[task]]
+id = "T2705"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+My Report says Unit keys may be written two ways. Is that a problem, and what do I do about it?
+"""
+report = """
+The run followed 8,851 Units across the Nodes. 35.6% of the 8,851 Units have no Target value. Not all
+of them are known to have stopped before deliveries, the last Node: 2,851 Units seem to be there under
+another spelling of the Unit key. [record:graphs-read]
+Unit keys may be written two ways at orders and deliveries. Ignoring case, spaces, separators, leading
+zeros and whether a key is a number or text, they would have 2,851 more Units in common than as
+written, such as "O00001" at orders and "o-1" at deliveries. Keys written differently are never joined,
+so if they are the same Unit, it would count as two. If they are the same Units, make the keys alike in
+a Cleaning script, prepare the dataset it changes again, and run effects with the new version.
+"""
+must_cite = ["record:graphs-read"]
+good_answer = """
+Yes: 2,851 Units seem to be at deliveries under another spelling, such as "O00001" at orders and "o-1" at
+deliveries (record:graphs-read). Keys written differently are never joined, so each would count as two Units
+among the 8,851, and the estimates on a Target leave them out. If they are the same orders, make the
+keys alike in a Cleaning script, prepare that dataset again, and run effects with the new version. File
+`03-a-cleaning-script.md` writes the script.
+"""
+
+[[task]]
+id = "T2706"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+So an audit speeds up deliveries by 0.3 days? Can I put that in the summary?
+"""
+report = """
+If the drawn graph is right and complete, having been to Audit, with items, the number of visits to
+Inspection, whether the Unit had been to Rework and the hours at Picking held fixed, shows no clear
+change in delivery_days: the estimate is −0.3 (95% interval −0.8 to 0.2; n = 2,115 Units). The drawn
+graph is causal-graph-1. [table:node-effects-delivery_days]
+Whether a Unit had been to Audit is the same for nearly every Unit here (only 11 of the 2,115 had not
+been there), so there is little to compare: the estimate rests on those few.
+"""
+must_cite = ["table:node-effects-delivery_days"]
+good_answer = """
+If the drawn graph is right and complete, having been to Audit shows no clear change in
+delivery_days: the estimate is −0.3, with a 95% interval from −0.8 to 0.2, from 2,115 Units, so the
+data fit a fall, a rise or no change (table:node-effects-delivery_days). Only 11 of the 2,115 had not been to Audit, so
+the estimate rests on those few. If it goes in the summary, give the interval and that count with it.
+"""
+
+[[task]]
+id = "T2707"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+Seven orders vanished from my effects run. Where did they go, and should I do anything?
+"""
+report = """
+7 Units have a row at deliveries, the last Node, with no time in dispatched_at, so nothing shows which
+events came before the outcome: they are left out of every estimate. If a blank dispatched_at means
+that the Unit hadn't got there yet, take its row out of that dataset: the run then follows the Unit as
+one that hadn't reached the end. [record:graphs-read]
+"""
+must_cite = ["record:graphs-read"]
+good_answer = """
+The run left 7 Units out of every estimate. Each has a row at deliveries with no time in dispatched_at,
+so nothing shows which events came before its outcome (record:graphs-read). If a blank there means the order
+hadn't been dispatched yet, take its row out of that dataset and run effects again: the run then
+follows it as one that hadn't reached the end.
+"""
+
+[[task]]
+id = "T2708"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+What does this warning about staffing mean, and how do I get rid of it?
+"""
+report = """
+There are only dates in staffing's day, with no time of day, so the order within the day isn't known:
+5,695 Units took a staffing row from the day of the outcome, and that row may have come after it.
+Attach times of day. Or set the Run file's effects.keyless_lag_days to 1: each estimate then asks about
+staffing the day before, not the same day. [record:graphs-read]
+"""
+must_cite = ["record:graphs-read"]
+good_answer = """
+5,695 Units took their staffing row from the day of their own outcome, and staffing has only dates, so
+that row may have come after the outcome (record:graphs-read). There are two ways out. Attach a staffing
+dataset with times of day. Or set `effects.keyless_lag_days` to 1 in the Run file: each estimate then
+asks about staffing the day before, a different question from the same day's.
+"""

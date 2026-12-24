@@ -31,6 +31,7 @@ refusal that `run.json` isn't a valid Run file, even one naming a model, is fixe
 | P4 | memory, `past its budget` | W4, W5, R5, R6 |
 | P5 | `The Run file fills` | W6, R7 |
 | P6 | `"best"` with `no finished explore run`, `no leaderboard` or `other Targets` | W7, R8, R9 |
+| P7 | `The search stopped for` a Target | R11 |
 
 ## Rules
 
@@ -49,16 +50,21 @@ refusal that `run.json` isn't a valid Run file, even one naming a model, is fixe
   of models, or `null`.
 - **R9** `"best"` and `other Targets`: `objective.targets` as that run had them, or a list.
 - **R10** Ask for the whole message and `run.json`'s `suite`; never rows of data.
+- **R11** `The search stopped for` a Target is no fault to fix: the run's first check found no
+  clear sign that it can be predicted, and the plain fits are still made. Reading what it means:
+  file `26-what-explore-left-out.md`. To search it anyway: `suite.rounds` as `"off"`, which
+  skips that check for every Target.
 
 ## Always
 
 - **A1** Copy each section you change whole, every key in `run.json` kept unless asked.
 - **A2** Never write `workflow`, `proposals` or `decisions`.
-- **A3** Say where explore reruns from. After a change to `suite.only`, `suite.add` or
-  `suite.budget`: the Run plan is made again, then the run goes on from its models step (in
+- **A3** Say where explore reruns from. After a change to `suite.only`, `suite.add`,
+  `suite.search`, `suite.rounds`, `suite.budget` or `suite.interaction_models`: the Run plan
+  is made again, then the run goes on from its models step (in
   `suite.add`, a chart: from its distributions step; `"mahalanobis"`: from its unusual rows
   and drift step; a test: from its predictors against targets step). After one to
-  `suite.settings` or `columns.fills`: from its models step. After one to
+  `suite.settings`, `suite.pin` or `columns.fills`: from its models step. After one to
   `objective.targets`: from its first step.
 
 ## Worked patterns
@@ -111,7 +117,8 @@ stage to the end.` The person wants the search to plan for that time.
 
 ```json
 {"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10,
-           "search": "default", "pin": {}, "budget": "45 minutes", "notes": ""}}
+           "search": "default", "rounds": "one", "pin": {}, "budget": "45 minutes",
+           "notes": ""}}
 ```
 
 ### W6: a fill that doesn't suit its column

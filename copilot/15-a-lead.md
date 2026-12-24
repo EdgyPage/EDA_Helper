@@ -21,7 +21,8 @@ Objective: explain a Lead or a Segment in an explore or periods run's Report
   makes Segment tables for the first five models on each Leaderboard, or all if fewer.
   Each class has its own ranking. A Lead from a shared gap needs at least two models.
   Its errors come from the Validation Leaderboard winner. A periods run checks all
-  the models it fits for the Target.
+  the models it fits for the Target. The Report names each Segment's best model from
+  those with Segment tables only.
 - **Interaction Lead**: a separate check in explore, possible without a shared gap.
   Adding interactions reduces one model's median miss in the Segment and closes at
   least half its gap with the overall median miss.

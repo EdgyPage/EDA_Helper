@@ -116,3 +116,153 @@ must_cite = ["model-card:late-logit-full"]
 good_answer = """
 Missing distance gets the Training mean of 17 km (model-card:late-logit-full).
 """
+
+# Ticket 87 of the 0.5 build wrote the tasks below, the held-out ones before the file was
+# edited. Each Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences.
+
+[[task]]
+id = "T1907"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+This card has no importance table. Which Predictors does the model lean on, and how do I find out?
+"""
+report = """
+The Model card of ols (full), for order_value. [model-card:order_value-ols-full]
+It has no settings to choose. Fitted on every complete Training row; the run's seed is 41.
+This fit ranks below the top 10 slots on every leaderboard of order_value, and the search didn't
+need its importance. To measure it, raise suite.leaderboard and run explore again. Permutation
+importance was not measured for this card.
+"""
+must_cite = ["model-card:order_value-ols-full"]
+good_answer = """
+This card can't say which Predictors the model leans on: its importance was not measured, since the
+fit ranks below the top 10 slots on every leaderboard of order_value and the search didn't need it
+(model-card:order_value-ols-full). To measure it, raise `suite.leaderboard` in the Run file and run
+explore again.
+"""
+
+[[task]]
+id = "T1908"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Does "not measured" mean the Predictors of this model had no importance?
+"""
+report = """
+The Model card of elastic_net (full), for order_value. [model-card:order_value-elastic_net-full]
+This fit ranks below the top 10 slots on every leaderboard of order_value, and the search didn't
+need its importance. To measure it, raise suite.leaderboard and run explore again. Permutation
+importance was not measured for this card.
+"""
+must_cite = ["model-card:order_value-elastic_net-full"]
+good_answer = """
+No: it says that the run didn't measure it, not that it was low. The fit ranks below the top 10
+slots on every leaderboard of order_value, and the search didn't need its importance
+(model-card:order_value-elastic_net-full). To measure it, raise `suite.leaderboard` and run explore
+again.
+"""
+
+[[task]]
+id = "T1909"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+It says "without converging". Is this model wrong? Can I still compare its score with the others?
+"""
+report = """
+The Model card of linear_svm (full), for late. [model-card:late-linear_svm-full]
+Its settings: C 1 (default 1). Fitted on every complete Training row, n = 1,168; the run's seed is 7.
+The fits in calibration folds 1, 2 and 3 stopped at the limit of 1,000,000 iterations without
+converging. A fit converges when more iterations would barely change it, so this one could still
+have changed. Its scores measure the model as it was fitted, so you can compare them with the other
+models'. Its coefficients, if it has any, are less settled: compare them with those of a model that
+converged before you rest a conclusion on them.
+"""
+must_cite = ["model-card:late-linear_svm-full"]
+good_answer = """
+You can still compare its scores: they measure the model as it was fitted. The fits in calibration
+folds 1, 2 and 3 stopped at their limit of 1,000,000 iterations without converging, so more iterations
+could still have changed them (model-card:late-linear_svm-full). Its coefficients are less settled:
+compare them with those of a model that converged before you rest a conclusion on them.
+"""
+
+[[task]]
+id = "T1910"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What should I do about this warning on the ordered Logit's card? Would more iterations fix it?
+"""
+report = """
+The Model card of ordered_logit (full), for priority. [model-card:priority-ordered_logit-full]
+The final fit was stopped early by its solver, before its iteration limit, without converging. A
+solver, the routine that works out the fit, can stop early where its steps stop improving the fit or
+start to repeat, or where a number it needs can't be worked out. A fit converges when more
+iterations would barely change it, so this one could still have changed. Its scores measure the
+model as it was fitted, so you can compare them with the other models'. Its coefficients, if it has
+any, are less settled: compare them with those of a model that converged before you rest a conclusion
+on them.
+"""
+must_cite = ["model-card:priority-ordered_logit-full"]
+good_answer = """
+A higher limit wouldn't help here: the solver stopped the final fit before its iteration limit
+(model-card:priority-ordered_logit-full). Its scores measure the model as it was fitted, so compare
+them with the others'. Before you rest a conclusion on its coefficients, compare them with those of a
+model that converged.
+"""
+
+[[task]]
+id = "T1911"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What did this kNN actually read? Is an intrinsic dimension of 4 bad?
+"""
+report = """
+The Model card of knn (searched 1), for scrap. [model-card:scrap-knn-searched-1]
+This model reads 3 principal components (combined scores worked out from its columns) in place of 18
+columns. Each number Predictor is one column, and a category is one 0/1 column
+for each level after the first, all scaled to the same spread. The intrinsic
+dimension is 4.004: an estimate of how many separate directions the rows spread in. The relative
+contrast is 17.39 on the columns, and 18.44 on the components. For one row, it is how much farther
+away the farthest row is than the nearest, as a multiple of the nearest distance: at 1, the farthest
+row is twice as far as the nearest. Near 0, every row is about equally far away. No value is good or
+bad by itself. These measures of distance only describe the rows this model keeps (its Training
+rows), and neither is a reason to leave the model out.
+"""
+must_cite = ["model-card:scrap-knn-searched-1"]
+good_answer = """
+This kNN reads 3 principal components, combined scores worked out from its columns, in place of its 18
+columns (model-card:scrap-knn-searched-1). The intrinsic dimension, 4.004, estimates how many separate
+directions the rows spread in. No value is good or bad by itself: it describes the rows and is no
+reason to leave the model out. Its Validation score says how well it predicts.
+"""
+
+[[task]]
+id = "T1912"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Explain the numbers about distance on this kNN card. Should I drop the model because of them?
+"""
+report = """
+The Model card of knn (searched 2), for order_value. [model-card:order_value-knn-searched-2]
+Its Predictors, in the model's order: items
+This model reads its 1 column as is. Each number Predictor is one column, and a category is one 0/1 column
+for each level after the first, all scaled to the same spread. The
+intrinsic dimension is 1.443: an estimate of how many separate directions the rows spread in. The
+relative contrast is 5 on the columns. For one row, it is how much farther away the farthest row is
+than the nearest, as a multiple of the nearest distance: at 1, the farthest row is twice as far as the
+nearest. Near 0, every row is about equally far away. No value is good or bad by itself. These
+measures of distance only describe the rows this model keeps (its Training rows), and neither is a
+reason to leave the model out.
+"""
+must_cite = ["model-card:order_value-knn-searched-2"]
+good_answer = """
+The card says neither number is a reason to leave the model out. It reads its 1 column, items, as is.
+Its intrinsic dimension, 1.443, estimates how many separate directions the rows spread in, and its
+relative contrast, 5, says how much farther the farthest row is than the nearest, as a multiple of
+the nearest distance (model-card:order_value-knn-searched-2). Both describe the rows; its Validation
+score says how well it predicts.
+"""

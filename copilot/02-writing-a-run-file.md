@@ -2,8 +2,7 @@
 
 **Follow the steps below in order, as written, and add nothing to them.**
 
-Objective: write changed Run file sections as one JSON object.
-Load it alone in a new chat.
+Objective: write changed Run file sections as one JSON object. Load it alone in a new chat.
 
 ## Terms
 
@@ -43,11 +42,10 @@ Load it alone in a new chat.
 
 - **R1** Copy only changed sections from `run.json`, with every key in order.
 - **R2** Never write `workflow`, `proposals` or `decisions` (file `04-answering-proposals.md`).
-- **R3** Target: `{"target", "predictors", "notes"}`, plus, if named,
-  `units`, `better` (`"higher"` or `"lower"`), `smallest_difference` (in its units) and
-  `spread_by` (a column). Hypothesis: `{"target",
-  "predictors", "claim", "direction", "notes"}`. Kind: `{"column", "kind"}` with
-  `"category"`, `"number"` or `"date"`.
+- **R3** Target: `{"target", "predictors", "notes"}`, plus, if named, `units`, `better`
+  (`"higher"` or `"lower"`), `smallest_difference` and `spread_by` (a column).
+  Hypothesis: `{"target", "predictors", "claim", "direction", "notes"}`. Kind: `{"column",
+  "kind"}` with `"category"`, `"number"` or `"date"`.
 - **R4** Inputs are lists, even `["orders.zip"]`. Use `""` for empty `notes`.
 - **R5** List each Target once with a Predictor other than itself.
 - **R6** A hypothesis names one Target and only Predictors offered for it; its `claim` is
@@ -56,20 +54,18 @@ Load it alone in a new chat.
 - **R7** Use exact versions, such as `"clean-orders-3"`, and Raw data file names.
 - **R8** prepare reads `inputs.raw_data_sources`. explore reads `inputs.clean_datasets`
   and `inputs.derived_sets`. effects reads Clean datasets and `inputs.causal_graphs`.
-- **R9** `split`, `combinations`: file `14-a-split-and-combinations.md`,
-  loaded beside this one.
+- **R9** `split`, `combinations`: file `14-a-split-and-combinations.md`, beside this one.
 - **R10** `smallest_difference` uses Target units. For yes/no use the share of
-  yes: `0.05` is 5 percentage points. `spread_by` names a column that groups rows into
-  periods, such as a batch, a shift or a date part. For yes/no read spread only across groups.
+  yes: `0.05` is 5 percentage points. `spread_by`, a column, groups rows into
+  periods, such as a batch or a shift. For yes/no read spread only across groups.
 - **R11** `suite.add` adds to explore's defaults: a model such as `"naive_bayes"`,
   `"control_chart:<column>"`, or `"capability:<column>:<LSL>:<USL>:<target>"` (lower and
   upper spec limits, then an optional target; empty for a one-sided limit:
   `"capability:fill_time::9"`). Models: file `08-choosing-models.md`.
 - **R12** `effects`: `outcome_time_column` (when each Unit's outcome is recorded) and
-  `follow_up_days`, each or `null`;
-  `keyless_lag_days` (0 or more); `search_time_limit_minutes`; `effects.what_if`, each
-  graph `node` with the `value` set for every Unit (W3); `notes`. Graphs: file
-  `06-the-causal-graph.md`.
+  `follow_up_days`, each or `null`; `keyless_lag_days` (0 or more); `search_time_limit_minutes`;
+  `effects.what_if`, each graph `node` with the `value` set for every Unit (W3); `notes`. Graphs:
+  file `06-the-causal-graph.md`.
 - **R13** `cleaning_scripts` (not in `inputs`) lists names in `cleaning/`, as `"orders-1.py"` for
   `orders.csv`, one per Raw data source at most.
 - **R14** periods: file `22-a-periods-run-file.md`, beside this one.
@@ -83,17 +79,14 @@ Load it alone in a new chat.
 - **R18** A time-to-event Target's `"target"`: `{"start", "end"}`, two date columns, an
   empty end censored at `"censor_date"` (`"2026-06-30"`), else the latest date; or
   `{"duration", "event"}`, days and 1/0.
-- **R19** `columns.locations`, explore, lists each location's `"name"`, `"lat"` and `"lon"`
-  columns.
-
+- **R19** `columns.locations`, explore: each location's `"name"`, `"lat"` and `"lon"` columns.
 - **R20** `analysis.explore`: `"full"` by default or `"eda"` (Training only, no models).
-  `analysis.describe`: `"training"` unless explicitly asked for `"whole_population"`.
+  `analysis.describe`: `"training"` unless asked for `"whole_population"`.
   `analysis.compare_preparation`: `true` to compare Raw and Clean data.
 - **R21** Set `report.topics` (generate), `report.export_topics` (export) and analysis
-  independently. Use unique keys in `eda_helper/report_topics.py` like `["eda"]`,
-  `null` for all applicable or `[]` for none.
-  Whole MiB, 1 <= `report.preferred_page_mib` <= `report.warning_page_mib`.
-  0 < `report.memory_share` <= 1.
+  independently. Use unique keys in `eda_helper/report_topics.py` like `["eda"]`, `null` for all
+  applicable or `[]` for none. Whole MiB, 1 <= `report.preferred_page_mib` <=
+  `report.warning_page_mib`. 0 < `report.memory_share` <= 1.
 
 ## Always
 
@@ -105,8 +98,7 @@ Load it alone in a new chat.
 ### W1: explore
 
 ```json
-{
-  "objective": {"question": "What goes with late orders?",
+{"objective": {"question": "What goes with late orders?",
     "targets": [{"target": "late", "predictors": ["site", "distance_km"], "better": "lower",
       "smallest_difference": 0.05, "spread_by": "week", "notes": ""},
       {"target": {"start": "ordered", "end": "delivered", "censor_date": "2026-06-30"},
@@ -121,18 +113,15 @@ Load it alone in a new chat.
     "features": {"terms": 80, "radius_km": 5},
     "locations": [{"name": "store", "lat": "store_lat", "lon": "store_lon"}], "notes": ""},
   "suite": {"add": ["capability:fill_time:2:9:5"], "only": null, "settings": {},
-    "leaderboard": 10, "notes": ""}
-}
+    "leaderboard": 10, "notes": ""}}
 ```
 
 ### W2: prepare
 
 ```json
-{
-  "inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"], "batch_folders": [],
+{"inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"], "batch_folders": [],
     "derived_sets": [], "causal_graphs": [], "notes": ""},
-  "cleaning_scripts": ["orders-1.py"]
-}
+  "cleaning_scripts": ["orders-1.py"]}
 ```
 
 ### W3: effects
@@ -153,9 +142,10 @@ Load it alone in a new chat.
 
 ## Output
 
-1. **Sections**: one ```json block of the changed sections, whole; no other block.
-2. **Notes**: what changed; replace each section in `run.json` or the Dashboard
-   (file `01-studies-and-runs.md`).
+1. **Sections**: one ```json block, the changed sections whole.
+2. **Notes**: what changed; replace each section in `run.json` or the Dashboard (file
+   `01-studies-and-runs.md`). After a new model or search, `run.go()` makes the Run plan again,
+   then goes on from the models step.
 
 ## Self-check
 

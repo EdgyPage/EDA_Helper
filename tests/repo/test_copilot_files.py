@@ -93,9 +93,9 @@ MODEL_AND_DATA_PARTS = COPILOT / "18-a-report-s-model-and-data-parts.md"
 # The glossary 00 split its Terms into (0.4 build ticket 39): every word the files use.
 GLOSSARY = COPILOT / "17-what-a-word-means.md"
 FIXING_A_REFUSAL = COPILOT / "07-fixing-a-refusal.md"
-# The file whose text is an effects run's, where causal words may sit inside "If the drawn
-# graph is right" (ticket 51's file 06).
-EFFECTS_FILE = "06-the-causal-graph.md"
+# The files whose text is an effects run's, where causal words may sit inside "If the drawn
+# graph is right": 06, and 27, which reads its Report's events and Units.
+EFFECTS_FILES = ("06-the-causal-graph.md", "27-an-effects-report-s-events-and-units.md")
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 # An id a file gives, at the start of a bullet or of a table's row: `- **R1**` or `| P1 |`.
 GIVEN_ID = re.compile(r"^(?:- \*\*|\| )([A-Z]\d+)\b", re.MULTILINE)
@@ -204,7 +204,7 @@ def test_each_id_a_file_gives_is_given_once(path: Path) -> None:
 
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.name)
 def test_no_sentence_uses_banned_wording(path: Path) -> None:
-    found = banned_phrases_in(text_of(path), is_effects=path.name == EFFECTS_FILE,
+    found = banned_phrases_in(text_of(path), is_effects=path.name in EFFECTS_FILES,
                               inside_conditional=False)
     assert found == []
 
@@ -517,7 +517,7 @@ REPORT_PARTS_ADDED = {
     "the Markov blanket": (BLANKET_TABLE,),
     "the Gaussian graphical model": (GGM_ID,),
 }
-CAUSAL_GRAPH = COPILOT / EFFECTS_FILE
+CAUSAL_GRAPH = COPILOT / EFFECTS_FILES[0]
 # The tasks each file held before 0.3, and after it: 0.3's tasks are numbered between them.
 TASKS_BEFORE_0_3 = {READING_A_REPORT.stem: 9, CAUSAL_GRAPH.stem: 5}
 TASKS_AFTER_0_3 = {READING_A_REPORT.stem: 12, CAUSAL_GRAPH.stem: 7}

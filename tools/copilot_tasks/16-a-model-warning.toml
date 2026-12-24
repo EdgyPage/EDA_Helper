@@ -17,8 +17,8 @@ one of them. Fix it.
 start_sections = """{"suite": {"add": ["knn"], "only": ["ols", "knn"], "settings": {},
   "leaderboard": 10, "notes": ""}}"""
 good_answer = """
-`knn` was in both lists; `suite.only` keeps it, so it comes out of `suite.add`. A change to
-`suite` reruns explore from its models step. Run `run.go()`.
+`knn` was in both lists; `suite.only` keeps it, so it comes out of `suite.add`. That change makes the Run plan again, then
+explore goes on from its models step. Run `run.go()`.
 
 ```json
 {"suite": {"add": [], "only": ["ols", "knn"], "settings": {}, "leaderboard": 10,

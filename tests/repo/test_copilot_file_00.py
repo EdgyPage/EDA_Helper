@@ -17,7 +17,7 @@ This file pins what 0.3 adds to file 00:
 - Its task set gains 2 to 4 routing tasks to the files 0.3 changed, held-out ones among them.
 - Each release's Index sends each thing it teaches to the file that teaches it: one test over
   the releases `tools/test_registry.py` lists, 0.4's topics read from
-  `test_copilot_file_00_for_0_4.py`.
+  `test_copilot_file_00_for_0_4.py` and 0.5's from `test_copilot_files_for_0_5.py`.
 
 00's Rules, all but R8 and R9, moved to file 24, which a person loads beside 00, so its rules
 are read from the two together.
@@ -33,6 +33,7 @@ import pytest
 import copilot_eval
 import test_registry
 from test_copilot_file_00_for_0_4 import TOPICS as TOPICS_IN_0_4
+from test_copilot_files_for_0_5 import TOPICS as TOPICS_IN_0_5
 
 ROOT = Path(__file__).resolve().parents[2]
 COPILOT = ROOT / "copilot"
@@ -69,7 +70,7 @@ RULES_IN_0_2 = {"R1": ("07",), "R2": ("03", "04"), "R3": ("03", "02"), "R4": ("0
 # The other ids 00 gave, which it keeps.
 OTHER_IDS = ("R9", "A1", "A2", "C1", "C2", "C3", "C4")
 # An Index row of file 00: `| P8 | "words", ... | 08 |`, its id, its words and its file.
-INDEX_ROW = re.compile(r"^\| (P\d+) \|(.*)\| (\d\d) \|[ \t]*$", re.MULTILINE)
+INDEX_ROW = re.compile(r"^\| (P\d+) \|(.*)\| (\d\d(?:, \d\d)*) \|[ \t]*$", re.MULTILINE)
 # A rule of file 00, `- **R14** ...`, its number.
 RULE_ID = re.compile(r"^- \*\*R(\d+)\*\*", re.MULTILINE)
 # The tasks 0.2 left in 00's set, T0001 to T0013, and the last of 0.3's, T0016.
@@ -128,7 +129,7 @@ def test_start_here_s_terms_define_each_0_3_word(word: str) -> None:
 # What each release teaches, by its name in test_registry.COPILOT_INDEXES. A release joins the
 # test below by being registered there and its topics named here; a release registered with
 # no topics here fails the test's collection.
-TOPICS_OF = {"0.3": TOPICS, "0.4": TOPICS_IN_0_4}
+TOPICS_OF = {"0.3": TOPICS, "0.4": TOPICS_IN_0_4, "0.5": TOPICS_IN_0_5}
 
 
 def topics_in(releases: dict[str, tuple[str, ...]]) -> list[object]:
