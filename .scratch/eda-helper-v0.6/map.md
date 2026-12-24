@@ -49,6 +49,8 @@ built from this map.
   fourth fault found in effects.
 - [How others make a model reproducible](issues/05-replayable-exports.md): one generated script per model,
   weights as plain arrays, and a run that records what its libraries chose, since a seed isn't enough.
+- [Can every model be replayed](issues/07-can-every-model-replay.md): all 25 on the same computer; on another
+  processor four things break, and mending them moves published numbers once.
 
 ## Not yet specified
 
