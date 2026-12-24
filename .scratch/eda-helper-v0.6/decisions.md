@@ -65,3 +65,20 @@ numbers are created is essential."
 - A mismatch still stops the script, loudly. It is a fault to fix, never a caveat to print.
 - A published number can be traced to where and how it was made.
 - A script holds only its own model's steps and reads from top to bottom. (As recommended.)
+
+## D09 - A replay matches on any computer
+
+The user, 2026-12-23: "any computer. need to fix seeds."
+
+- Every random draw has a fixed, recorded seed.
+- [05](research/05-replayable-exports.md) and [07](research/07-can-every-model-replay.md) show that a
+  seed alone doesn't reach this: a library can draw or fit another way from the same seed, and a loose
+  solver stops elsewhere on another processor. So a run also records what was drawn, or draws by a rule
+  of the Toolbox's own, and the four fits and features 07 names are mended.
+- What is still to be shown: the newest libraries, Linux and a real other processor.
+
+## D10 - Published numbers may change once for it
+
+The user, 2026-12-23: "sure", to changing them once, all in 0.6, each named in `CHANGES.md`: exact
+quantile fits, no TF-IDF component that is only rounding noise, a tighter linear SVM solver, made
+features rounded, and interval draws that a new numpy can't change.

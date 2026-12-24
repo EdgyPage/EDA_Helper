@@ -60,6 +60,10 @@ built from this map.
 - **Replay beyond explore.** Whether effects, forecast and the other Workflows get Replay scripts.
 - **What the Report shows** for a finding that crosses Nodes, and where it links a Replay script.
 - **Run cost.** What the wider search costs, and what 0.5's Runtime profile says it may spend.
+- **Five faults found on the way**, and when they are mended: the Target gate's refusals
+  ([01](issues/01-automl-best-practice.md)), and in effects keys written two ways, a keyless Node read past
+  the outcome, events with no time ([03](issues/03-joining-nodes.md)) and Segments the exposure affects
+  ([04](issues/04-effects-that-depend-on-another-node.md)). They are 0.6's unless the user puts them in 0.5.
 - **Studies made before 0.6**, whose runs hold no Raw data hash.
 
 ## Out of scope
