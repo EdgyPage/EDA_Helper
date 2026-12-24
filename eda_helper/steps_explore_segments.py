@@ -16,7 +16,7 @@ from . import intervals, segments_survival, survival
 from .artifacts import artifact_id_of, artifact_of
 from .cache import read_column_index
 from .checkpoints import inner_parts
-from .clean_dataset import PART_COLUMN, PARTS, VALIDATION, open_clean_dataset
+from .clean_dataset import PART_COLUMN, VALIDATION, open_clean_dataset
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .records import ArtifactData, Sample, StepInputs, StepResult
 from .run_file import smallest_difference_of
@@ -35,7 +35,7 @@ from .steps_explore import (
     _event_words_of, _for_each_target, _profile_of, _table_artifact, _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile
-from .steps_explore_model_rows import FitCheckpoints
+from .steps_explore_model_rows import FitCheckpoints, _part_positions_of, _units_at
 from .steps_explore_model_replay import _rows_and_fits_again_of
 from .suite_models import CLASS_TYPES, NUMBER_TYPES, ModelFits, ModelRows, predictions_of
 from .text import number_text
@@ -275,7 +275,7 @@ def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRow
         refuse(f"The Run file's grouping columns name {', '.join(absent)}, which the Clean "
                f"dataset {profile['dataset']} doesn't hold. Name its columns in "
                "columns.grouping_columns.")
-    positions = np.flatnonzero(rows.part == PARTS.index(part))
+    positions = _part_positions_of(rows, part)
     date = profile["date_column"]
     names = [*profile["predictors"], *grouping]
     if date is not None:
@@ -283,9 +283,7 @@ def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRow
     table = pd.DataFrame(_opened_columns(study_folder, profile, names, positions))
     readers = {name: partial(_period_values_at, study_folder / derived, name, positions)
                for name, derived in period_columns.items()}
-    units = positions
-    if rows.units is not None:
-        units = rows.units[positions]
+    units = _units_at(rows, positions)
     periods = None
     if date is not None:
         periods = table[date].to_numpy()

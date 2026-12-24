@@ -338,6 +338,10 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The size group of a count of Predictors | `steps_explore_model_sizes._size_group_of` (0.5's 55) |
 | Ranked models' losses less the best's, paired on the same resamples | `steps_explore_model_sizes._loss_less_best_intervals` (0.5's 55) |
 | A search fit's loss on each Unit resample, to pair with another's | `steps_explore_model_sizes._loss_draws_of` (0.5's 55) |
+| The slots of a leaderboard a Report shows | `segments.shown_rows_of` (0.5's 80) |
+| The rows of one part a Target's models read, by position | `steps_explore_model_rows._part_positions_of` (0.5's 80) |
+| Each row's Unit, or its stratum weight, at some positions | `steps_explore_model_rows._units_at`, `steps_explore_model_rows._weights_at` (0.5's 80) |
+| The models step's rows made again for a later step | `steps_explore_model_replay._plain_rows_again_of` (0.5's 80) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
 | Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |

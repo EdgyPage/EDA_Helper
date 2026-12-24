@@ -13,7 +13,7 @@ import pandas as pd
 
 from . import interactions, intervals
 from .artifacts import artifact_id_of
-from .clean_dataset import PARTS, TRAINING, VALIDATION, eligible_part_rows
+from .clean_dataset import TRAINING, VALIDATION, eligible_part_rows
 from .lineage import decision_in, read_lineage
 from .model_cards import interaction_columns_of
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs, StepResult
@@ -27,7 +27,8 @@ from .steps_explore import (
 )
 from .steps_explore_features import _feature_proposal_id
 from .steps_explore_model_rows import (
-    TargetFits, _ExploreNetwork, _fit_model_rows, _model_rows_from, _saved_feature_names,
+    TargetFits, _ExploreNetwork, _fit_model_rows, _model_rows_from, _part_positions_of,
+    _saved_feature_names, _units_at, _weights_at,
 )
 from .suite_models import (
     BAYESIAN_NETWORK_ROW, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_or_rebuild,
@@ -297,14 +298,14 @@ def _validation_ranking_keys(rows: ModelRows, fits: list[FittedModel]
     where the Target is a class of more than two or the Validation part is empty."""
     if rows.target_type not in NUMBER_TYPES and rows.target_type != "boolean":
         return {}
-    positions = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
+    positions = _part_positions_of(rows, VALIDATION)
     if not len(positions):
         return {}
     yes_no = rows.target_type == "boolean"
     leading, breaker = ranking_measures_of(yes_no)
     actual = rows.values[positions]
-    weights = None if rows.weights is None else rows.weights[positions]
-    units = positions if rows.units is None else rows.units[positions]
+    weights = _weights_at(rows, positions)
+    units = _units_at(rows, positions)
     counts = np.ones((1, len(np.unique(units))), dtype=np.int32)
     keys = {}
     for fit in fits:

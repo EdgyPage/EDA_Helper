@@ -68,3 +68,8 @@ some). **No result change**
 | The rows of one part a Target's models read, by position | `steps_explore_model_rows._part_positions_of` (0.5's 80) |
 | Each row's Unit, or its stratum weight, at some positions | `steps_explore_model_rows._units_at`, `steps_explore_model_rows._weights_at` (0.5's 80) |
 | The models step's rows made again for a later step | `steps_explore_model_replay._plain_rows_again_of` (0.5's 80) |
+
+- 2026-12-24, maintainer, the byte check, `33e6155` against `5e9f155`
+  ([result](../../byte-check/33e6155-5e9f155.md)): 1 of 2,962 files differs, the Library page, where the
+  one-SE entry names its function's new module. Each Run summary's stated operations are among the
+  files that are the same.

@@ -21,7 +21,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import exact_quantiles
 from .checkpoints import inner_parts
 from .charts_winner import prediction_points_of
-from .clean_dataset import CONFIRMATION, PARTS, VALIDATION
+from .clean_dataset import CONFIRMATION, VALIDATION
 from .conformal import coverage_by_segment
 from .leads import Lead, leads_of
 from .model_cards import card_id_of
@@ -39,7 +39,9 @@ from .steps_explore import (
     _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile
-from .steps_explore_model_rows import FitCheckpoints, _shared_scoring_rows, _weights_sentence_of
+from .steps_explore_model_rows import (
+    FitCheckpoints, _part_positions_of, _shared_scoring_rows, _weights_at, _weights_sentence_of,
+)
 from .error_costs import CostAssessment, decision_with_confirmation
 from .steps_explore_model_costs import (
     CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION, COST_DECISION, _cost_caption_of,
@@ -277,7 +279,7 @@ def _cost_check_of(inputs: StepInputs, profile: dict[str, object], fits: ModelFi
     if json_number_of(row["cost"]) is None or model not in scores.predictions:
         return result
     (fit,) = [fit for fit in fits.fits if fit.name == model]
-    positions = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
+    positions = _part_positions_of(rows, VALIDATION)
     decision = _cost_decision_of(inputs, profile, rows, matrix, positions,
                                  predictions_of(fit, rows, positions))
     confirmed = decision_with_confirmation(decision, _decision_rows_of(
@@ -414,7 +416,7 @@ def _scored_part_of(rows: ModelRows, part: _PartRows, predictions: dict[str, np.
                     names: set[str], ranking_draws: dict[str, np.ndarray] | None
                     ) -> PartPredictions:
     """The complete rows, predictions and weights used for scores on one part."""
-    weights = None if rows.weights is None else rows.weights[part.positions]
+    weights = _weights_at(rows, part.positions)
     if ranking_draws is not None:
         ranking_draws = {name: draws for name, draws in ranking_draws.items() if name in names}
     return PartPredictions(actual=rows.values[part.positions], units=part.units,
