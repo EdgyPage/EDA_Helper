@@ -43,10 +43,18 @@ def _plain(text: str) -> str:
 
 def _time_forms(seconds: float) -> list[str]:
     """How a page may write a time of `seconds`: in seconds, in minutes from one up, or in
-    hours from one up."""
+    hours from one up. Pieces that sum to half a tenth, such as 5.85, round up or down by the
+    order they are added in, so both sides of `seconds` count."""
+    sides = (seconds - 1e-6, seconds + 1e-6)
     if seconds >= 3600:
-        return [duration_text(seconds / 3600, "hour")]
-    return [duration_text(seconds), duration_text(seconds / 60, "minute")]
+        return [duration_text(side / 3600, "hour") for side in sides]
+    return [duration_text(side / size, unit) for side in sides
+            for size, unit in ((1, "second"), (60, "minute"))]
+
+
+def test_a_time_on_a_rounding_edge_is_read_either_way() -> None:
+    assert {"5.8 seconds", "5.9 seconds"} <= set(_time_forms(5.85))
+    assert set(_time_forms(5.87)) == {"5.9 seconds", "0.1 minutes"}
 
 
 def _user_name() -> str:
