@@ -1,7 +1,7 @@
 # 82: A plain fit that beats the baseline overrules the Target gate
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 80
 
 ## What to build
@@ -136,3 +136,12 @@ is another chance to pass on noise.
   Left for the user, as they change a claim, a record or a file outside Files: the gains of the plain fits
   that didn't pass (1), the `rounds` texts (2), what a stop means in the guide (3), the glossary's Plain fit
   (6) and the sentences the report says claim too much.
+
+- 2026-12-24, finish phase. The build is 8ec6be2. The [byte check](../../byte-check/2d6a147-8ec6be2.md) finds
+  8 of 2,962 files that differ, all in the searched explore run: six copies of the gate's records, which gain
+  only the new fields, and the two pages with the stopped paragraph for `priority`, in the new wording. No
+  p-value or score moved, and no Target changed from stopped to searched (3 plain fits compared for
+  `priority`, none shown to beat the baseline), so the tests, not this check, show the result change. The two
+  commits were built apart with the tool's `build` and then `compare`, since `check` outran a 10-minute limit
+  on a busy machine.
+- For the user: whether this result change moves the Toolbox version, and the beginner reader's stops left above.
