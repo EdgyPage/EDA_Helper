@@ -1,0 +1,126 @@
+# The judge set on the baseline's experiment Report, run-experiment-channel-and-priority-1 (D32):
+# tasks a reader gets right only by reading with care, graded as the find set is. The comment
+# line above each task names its kind. Each answer is in the frozen baseline (D47). An experiment
+# sets no rows aside, so no task here asks for a Confirmation number.
+
+# switch: Decide sets the count beside the effect; the Brief leaves that Effect line out.
+[[task]]
+id = "ops-switch-priority-rows"
+persona = "ops-manager"
+request = "The Brief says moving an order's priority from Low to High changed its value by 102.4. Switch to the Decide view: on how many orders does that estimate rest?"
+answer = 49628
+grade = "number"
+tolerance = 0
+from = "table:experiment-effects-order_value"
+switch_to = "decide"
+
+# trap: web is the level the others are set against and has the most rows; store has the highest
+# mean, 265.7.
+[[task]]
+id = "ops-channel-highest-mean"
+persona = "ops-manager"
+request = "Which channel's orders are worth the most on average?"
+answer = "store"
+grade = "name"
+from = "table:best-level-order_value-channel"
+
+# next step: the sample ratio warning asks you to check how rows were assigned before reading any
+# effect.
+[[task]]
+id = "ops-check-before-acting"
+persona = "ops-manager"
+request = "You want to change how orders are given priority because of this result. Does the Report ask for something to be checked before you read its effects?"
+answer = "yes"
+grade = "yes-no"
+from = "table:sample-ratio"
+
+# trap: the Headline and findings give Low to High, 102.4; Medium's is in the effects table. The
+# other comparison, against the reference level, gives 42.03.
+[[task]]
+id = "ops-high-against-medium"
+persona = "ops-manager"
+request = "By how much did moving priority from Low to Medium change order value?"
+answer = 42.63
+grade = "number"
+tolerance = 0.05
+from = "table:experiment-effects-order_value"
+
+# next step: what the warning asks to be looked into; web holds 27,171 of 49,765 rows where a
+# third was planned.
+[[task]]
+id = "director-larger-than-planned"
+persona = "logistics-director"
+request = "The Report warns that the groups' sizes differ from the plan. The plan was an equal share for each group: which channel's groups hold far more rows than planned?"
+answer = "web"
+grade = "name"
+from = "table:sample-ratio"
+
+# contradiction: each effect opens with Since priority was assigned at random; the design section
+# says that is taken from the Run file and the rows can't show it.
+[[task]]
+id = "director-assignment-shown"
+persona = "logistics-director"
+request = "Do the rows this Report read show that priority was assigned to orders at random?"
+answer = "no"
+grade = "yes-no"
+from = "table:experiment-cells"
+
+# held or not: an experiment reads every eligible row and sets none aside.
+[[task]]
+id = "director-checked-set-aside"
+persona = "logistics-director"
+request = "Was the effect of priority on order value checked on rows set aside for checking?"
+answer = "no"
+grade = "yes-no"
+from = "table:experiment-effects-order_value"
+
+# switch: the graph's own count of rows left out is in its folded source line.
+[[task]]
+id = "director-switch-rows-left-out"
+persona = "logistics-director"
+request = "Decide draws the mean order value at each priority. Switch to the Evidence view and open how that graph was made: how many rows were left out for missing a value?"
+answer = 555
+grade = "number"
+tolerance = 0
+from = "graph:main-effects-order_value"
+switch_to = "evidence"
+
+# switch: the analyst reads the warning in Evidence, then checks that the Brief hides none of it.
+[[task]]
+id = "analyst-switch-brief-warning"
+persona = "analyst"
+request = "In the Evidence view, the effect of priority on order value carries a sample ratio warning. Switch to the Brief view: does its finding on priority keep that warning beside it?"
+answer = "yes"
+grade = "yes-no"
+from = "table:experiment-effects-order_value"
+switch_to = "brief"
+
+# how sure: the first interval a reader sees for store is against phone, 27.46 to 42.55; against
+# web it is 19.92 to 30.99.
+[[task]]
+id = "analyst-store-against-web-low"
+persona = "analyst"
+request = "Compared with the reference level web, how much more is a store order worth at the least, by the lower end of the interval?"
+answer = 19.92
+grade = "number"
+tolerance = 0.005
+from = "table:best-level-order_value-channel"
+
+# two pages: the lines on Factor interactions, and the interaction's test, p = 0.943.
+[[task]]
+id = "analyst-channel-by-priority"
+persona = "analyst"
+request = "Do the rows show that channel's effect on order value depends on priority?"
+answer = "no"
+grade = "yes-no"
+from = "table:experiment-anova-order_value"
+
+# trap: channel web, priority Low; the first row of the table is another group, 6,903.
+[[task]]
+id = "analyst-largest-group-rows"
+persona = "analyst"
+request = "How many rows does the group furthest above its planned share hold?"
+answer = 13463
+grade = "number"
+tolerance = 0
+from = "table:sample-ratio"

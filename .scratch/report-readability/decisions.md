@@ -461,6 +461,14 @@ a page shows sits in a sentence the Factor clause opens, and a test holds it. **
 assignment is what warrants a causal word, and the clause says so; Copilot file 12 teaches
 the same rule. **Turned down:** the neutral "minus" wording everywhere.
 
+### D47 - 0.5 freezes a new baseline
+2026-12-24 · ticket [89](../eda-helper-v0.5/issues/89-the-personas-read-0.5-s-reports.md) of 0.5
+0.5 changed what the Reports hold, so `study --every-workflow` made the baseline again at
+`cb7edef5` and every task's answer was read again from its Artifact. The experiment's Report joins
+it, with a judge set alone. The judge sets also ask about what 0.5 added, so each persona has up to
+eight judge tasks on a Report, where it had at most four. The frozen Reports now have the three
+views themselves, so the tests look for each answer there and not on round 2's prototype pages.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
@@ -468,9 +476,10 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 
 | Saved page | Round | View | Status | Why | Decision |
 |---|---|---|---|---|---|
-| `baseline/practice/run-describe-orders-1/` | 0 | evidence | baseline | The frozen describe Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
-| `baseline/practice/run-explore-order-value-1/` | 0 | evidence | baseline | The frozen explore Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
-| `baseline/practice/run-effects-staffing-1/` | 0 | evidence | baseline | The frozen effects Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
+| `baseline/practice/run-describe-orders-1/` | 0 | evidence | baseline | The frozen describe Report every round from 8 grades, made by `study` at commit cb7edef5 (`made.json`); rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
+| `baseline/practice/run-explore-order-value-1/` | 0 | evidence | baseline | The frozen explore Report every round from 8 grades, made by `study` at commit cb7edef5 (`made.json`); rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
+| `baseline/practice/run-effects-staffing-1/` | 0 | evidence | baseline | The frozen effects Report every round from 8 grades, made by `study` at commit cb7edef5 (`made.json`); rounds 0 to 4 graded the one made at d3762c5 | D08, D25, D26, D47 |
+| `baseline/practice/run-experiment-channel-and-priority-1/` | 8 | evidence | baseline | The frozen experiment Report, first graded in round 8, made by `study --every-workflow` at commit cb7edef5 (`made.json`) | D47 |
 | `r0/` | 0 | evidence | baseline | The baseline with round 0's 94 persona comments marked on its pages (`mark --comments`), to read beside the user's own | D21, D28 |
 | `views/r1/practice/` (Brief) | 1 | brief | honed | Principal findings in floor words, tables and intervals folded; the ops manager read 1 to 2 pages; 4 questions against a bar of 2 | D17, D29 |
 | `views/r1/practice/` (Decide) | 1 | decide | honed | Each finding with its interval, rows and Confirmation result, the failed one first; meets D22 (3 questions, bar 3); changed in r2 only by shared fixes | D17, D22 |

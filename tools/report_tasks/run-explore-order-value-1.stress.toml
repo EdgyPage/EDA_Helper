@@ -3,24 +3,24 @@
 # task names its kind and why it is hard. Each answer is in this Report, its Data packet, or a
 # Report an across task names in also.
 
-# follow-up: the Brief gives harbour's 90th-percentile miss (414.6); its median miss, 84.17
-# against 44.49 overall, is only in the packet's segments CSV.
+# follow-up: the Brief gives the 90th-percentile miss at harbour in August 2024 (1,016);
+# harbour's median miss, 87.14 against 44.26 overall, is only in the packet's segments CSV.
 [[task]]
 id = "ops-harbour-typical-miss"
 persona = "ops-manager"
-request = "The Brief says 1 harbour order in 10 is off by 414.6 or more. What about a typical harbour order: what is harbour's median miss of order value?"
-answer = 84.17
+request = "The Brief says 1 order in 10 at harbour in August 2024 is off by 1,016 or more. What about a typical harbour order over the whole time: what is the chosen model's median miss of order value at harbour?"
+answer = 87.14
 grade = "number"
-tolerance = 0.5
-from = "graph:segments-order_value-gradient_boosting-with-interactions"
+tolerance = 0.05
+from = "graph:segments-order_value-gradient_boosting-searched-1"
 
-# conflict: the overview gives the late model's AUC three ways (0.6963 on Validation, 0.6959
-# overall beside central, 0.6813 on the rows set aside); for new orders, trust the last.
+# conflict: the overview gives the late model's AUC on Validation (0.6972) and on the rows set
+# aside (0.6856); for new orders, trust the last.
 [[task]]
 id = "ops-late-auc-new-orders"
 persona = "ops-manager"
-request = "The overview gives the late model's AUC as 0.6963, then 0.6959 overall beside central, then another figure. Which AUC best says how it will do on orders it has never seen, the one on rows set aside?"
-answer = 0.6813
+request = "The overview gives the late model's AUC twice, 0.6972 and 0.6856. Which one best says how it will do on orders it has never seen, the one on rows set aside?"
+answer = 0.6856
 grade = "number"
 tolerance = 0.0005
 from = "table:confirmation-scores-late"
@@ -46,13 +46,13 @@ grade = "yes-no"
 from = "graph:pareto-site"
 also = ["run-describe-orders-1"]
 
-# follow-up: Decide never says how much of the Report was checked; the overview's Evidence line
-# counts 641 claims, 22 checked on the Confirmation part.
+# deep: only the overview's folded About this run says how much of the Report was checked: it
+# counts 258 claims, 14 checked on the Confirmation part.
 [[task]]
 id = "director-claims-checked"
 persona = "logistics-director"
 request = "How many of this Report's claims were checked on the rows set aside for checking?"
-answer = 22
+answer = 14
 grade = "number"
 tolerance = 0
 from = "publication.json: overview.findings"
@@ -63,7 +63,7 @@ from = "publication.json: overview.findings"
 id = "director-cold-set-aside-miss"
 persona = "logistics-director"
 request = "You land on segments_and_leads.html#target-order_5f_value-leads in run-explore-order-value-1's Report from a link. These misses are on Validation rows. On the rows set aside for checking, what is the median miss of order value for the model chosen on the Validation part?"
-answer = 49.86
+answer = 49.66
 grade = "number"
 tolerance = 0.05
 from = "table:confirmation-scores-order_value"
@@ -78,35 +78,35 @@ answer = "no"
 grade = "yes-no"
 from = "table:leads-order_value"
 
-# follow-up: the two best order-value models score close on the rows set aside; the share of
-# resamples each wins is only in the packet's winner-stability-order_value.csv (0.5525 on
-# Confirmation).
+# deep: the best order-value models score close on the rows set aside; the share of resamples the
+# chosen one wins, 47.0%, is one line far into Model selection and in the overview's fold (0.4705
+# in the packet's winner-stability-order_value.csv).
 [[task]]
 id = "analyst-tie-resample-share"
 persona = "analyst"
-request = "On the rows set aside, gradient_boosting (with interactions) and the next order-value model score close. In what share of the Confirmation part's resamples did gradient_boosting (with interactions) come out ahead? Give it as a share from 0 to 1."
-answer = 0.5525
+request = "On the rows set aside, gradient_boosting (searched 1) and the next order-value model score close. In what share of the Confirmation part's resamples did gradient_boosting (searched 1) come out ahead? Give it as a share from 0 to 1."
+answer = 0.4705
 grade = "number"
-tolerance = 0.0005
-from = "table:confirmation-scores-order_value"
+tolerance = 0.0006
+from = "table:leaderboard-order_value"
 
-# deep: the last table on Confirmation (~22,000 words), folded, per model and site; harbour's
-# 88.4% has no warning since its interval reaches 90.1.
+# deep: the last table on Confirmation (about 14,000 words), folded, per model and site;
+# harbour's 87.7% carries a warning.
 [[task]]
 id = "analyst-harbour-set-coverage"
 persona = "analyst"
 request = "On the rows set aside, what share of harbour's rows did the chosen late model's (gradient_boosting (searched 1)) prediction sets cover, in percent?"
-answer = 88.4
+answer = 87.7
 grade = "number"
 tolerance = 0.05
-from = "table:confirmation-scores-late"
+from = "table:confirmation-coverage-late"
 
-# decide: at its default cut the chosen late model predicts no order late on the rows set aside
-# (2,415 late, 0 predicted yes); its accuracy equals always saying on time.
+# decide: at its default cut the chosen late model predicts 148 of the 2,415 late orders on the
+# rows set aside, 6.1%; its accuracy, 0.7692, is about that of always saying on time, 0.767.
 [[task]]
 id = "analyst-late-model-default-cut"
 persona = "analyst"
-request = "As it stands, at its default cut, is the chosen late model fit to replace always saying on time for flagging late orders?"
+request = "At its default cut, does the chosen late model catch even one in ten of the late orders on the rows set aside?"
 answer = "no"
 grade = "yes-no"
-from = "table:confirmation-scores-late"
+from = "table:confirmation-confusion-late-gradient_boosting-searched-1"

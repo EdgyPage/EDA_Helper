@@ -1,8 +1,9 @@
 # The judge set on the baseline's effects Report, run-effects-staffing-1 (D32): tasks a reader
 # gets right only by reading with care, graded as the find set is. The comment line above each
-# task names its kind. Each answer is on the frozen baseline's pages and on round 2's.
+# task names its kind. Each answer is in the frozen baseline (D47). The tasks whose comment says
+# 0.5 ask about what 0.5 added to the Report.
 
-# switch: the Brief folds the interval; Decide shows it beside the finding.
+# switch: the interval beside the finding, read in Decide.
 [[task]]
 id = "ops-switch-late-interval"
 persona = "ops-manager"
@@ -22,15 +23,6 @@ answer = -1.9
 grade = "number"
 tolerance = 0.05
 from = "table:confirmation-late"
-
-# how sure: only west's interval runs from below 0 to above it.
-[[task]]
-id = "ops-site-unclear"
-persona = "ops-manager"
-request = "At which site can the Report not tell whether more staff on shift changes late orders?"
-answer = "west"
-grade = "name"
-from = "table:node-effects-late"
 
 # switch: Decide gives the late finding; the data behind its graph, in Evidence, counts the rows.
 [[task]]
@@ -83,16 +75,6 @@ grade = "yes-no"
 from = "table:node-effects-late"
 switch_to = "brief"
 
-# two pages: the site from Effect estimation, its E-value from Robustness.
-[[task]]
-id = "analyst-north-evalue"
-persona = "analyst"
-request = "Effect estimation names the site where more staff on shift goes with the largest rise in late orders. What is that site's E-value on the Robustness page?"
-answer = 2.778
-grade = "number"
-tolerance = 0.0005
-from = "table:robustness"
-
 # how sure: the interval of the difference that says order value did not hold.
 [[task]]
 id = "analyst-value-difference-low"
@@ -110,4 +92,73 @@ persona = "analyst"
 request = "What name does the Report give the graph the data suggest, to save and name in a later effects run?"
 answer = "causal-graph-2"
 grade = "name"
+from = "record:graph-search"
+
+# trap: 0.5. The within-site part gives no estimate for staffing: staffing comes before site in
+# the drawn graph and may change it, so the overall fall is the only one.
+[[task]]
+id = "ops-harbour-staffing"
+persona = "ops-manager"
+request = "You run harbour. Can you read from this Report what adding staff on shift does to harbour's own late orders?"
+answer = "no"
+grade = "yes-no"
+from = "table:node-effects-late"
+
+# next step: 0.5. The overview's Prior exposure asks for such a result to be treated as
+# exploratory, and the choice checked on fresh data.
+[[task]]
+id = "ops-earlier-report-warning"
+persona = "ops-manager"
+request = "The overview says an earlier explore run may have shown results for the same rows. If you chose to look at staffing because of that Report, does the overview let you treat this result as settled?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: overview.exposures"
+
+# next step: 0.5. The overview's Prior exposure names it, for both Targets.
+[[task]]
+id = "director-exposure-run"
+persona = "logistics-director"
+request = "Which earlier run does the overview name as one that may already have shown results for this run's held-out rows?"
+answer = "run-explore-order-value-1"
+grade = "name"
+from = "publication.json: overview.exposures"
+
+# trap: 0.5. The E-value of the estimate, 1.27, comes first; the interval's own is beside it.
+[[task]]
+id = "director-interval-sensitivity"
+persona = "logistics-director"
+request = "How strong would something unmeasured have to be for the interval of the staffing estimate on late, not the estimate itself, to reach no change? Give it as the number of times as likely."
+answer = 1.126
+grade = "number"
+tolerance = 0.0005
+from = "table:robustness"
+
+# trap: 0.5. The ratio stands under the change in percentage points, −0.9279, that leads the
+# section.
+[[task]]
+id = "analyst-late-ratio"
+persona = "analyst"
+request = "When staff on shift goes from 4 to 6, what is the share of late orders at 6 as a multiple of the share at 4?"
+answer = 0.9548
+grade = "number"
+tolerance = 0.0005
+from = "table:node-effects-late"
+
+# how sure: 0.5. The refusal says site is at orders, the Target's own Node, after staffing.
+[[task]]
+id = "analyst-site-node"
+persona = "analyst"
+request = "The Report refuses a staffing estimate within each site. At which Node of the drawn graph does it say site sits?"
+answer = "orders"
+grade = "name"
+from = "table:node-effects-late"
+
+# next step: 0.5. The overview counts 1 Proposal still open, graph_search:found-graph, the graph
+# the data suggest.
+[[task]]
+id = "analyst-open-decision"
+persona = "analyst"
+request = "Does a Proposal of this run still wait for your Decision?"
+answer = "yes"
+grade = "yes-no"
 from = "record:graph-search"

@@ -71,3 +71,40 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
   failures of the first run were wording (two of the tied lists, one of `robust-regression.md`), fixed
   in the sentences, and their files run again whole. No byte check: only wording and one card field
   change.
+
+- 2026-12-24, round prepared, before any reading. `study --every-workflow` made every Workflow's Report
+  at `cb7edef5`, the mend phase's commit, explore at the default rounds (`suite.rounds` "one"). It is
+  round 8: the last round is 7, of the [report-readability build](../../report-readability-build/reports/12-sweep.md),
+  whose rounds 5 to 7 are in the main checkout's `.eval-local/report-readability/`, not with 0 to 4.
+  `brief` ran without `--every-view`, so each persona reads its own views, as a reader does; compare
+  with round 7's same cells. It briefs describe too: it has tasks, and explore's
+  `ops-across-harbour-smallest` compares with it. Describe holds nothing new, so its answers are a
+  control.
+- The tasks: 121, each answer worked out again from its Artifact by script and by
+  `test_every_baseline_task_grades_right_against_its_frozen_run`. Describe's 32 answers are unchanged.
+  - Dropped, all on effects: `ops-site-late`, `ops-site-unclear`, `ops-west-p-value`,
+    `analyst-north-evalue` and `analyst-weakest-clear-site`. Each asked for a staffing estimate within a
+    site, which 0.5 no longer makes, since staffing comes before site in the drawn graph and may change
+    it. `ops-site-estimate` takes the first one's place in the find set.
+  - Reworded on effects, the premise gone for the same reason: `ops-cold-north-late` (was 8.4 points,
+    now whether the Report gives north's change: no). `ops-add-staff-harbour` keeps its request and its
+    answer, no, for a new reason.
+  - Explore's chosen order-value model is now gradient_boosting (searched 1), and its worst Segments
+    are a site in a month. Reworded, with a new answer: `ops-late-site` (central, now harbour),
+    `director-winner-held` (no, now yes, among the models compared for first place),
+    `ops-switch-harbour-rows`, `director-switch-large-miss`, `ops-harbour-typical-miss`,
+    `ops-late-auc-new-orders`, `analyst-tie-resample-share`. Reworded, the same answer:
+    `director-first-on-confirmation`, `analyst-late-model-default-cut`, and
+    `analyst-switch-brief-central`, now `analyst-switch-brief-south`. New answer only:
+    `director-late-auc-low`, `analyst-late-calibration`, `director-claims-checked`,
+    `director-cold-set-aside-miss`, `analyst-harbour-set-coverage`.
+  - New, in the judge sets: 11 on explore, 7 on effects and all 12 of the experiment's.
+- Routine edits outside the tasks files: `tests/repo/test_review_output.py` (up to eight judge tasks for a
+  persona, the experiment's Report, and answers looked for in the frozen Reports' own views, not round
+  2's prototype) and the baseline's rows and D47 in the report-readability `decisions.md`.
+- For the maintainer, at the merge: the new Study has to replace the main checkout's
+  `Prototype/report-readability/baseline/` (git-ignored), or `Prototype/BASELINE.txt` there has to name
+  it. Until then the two baseline tests fail there, since the frozen Study is `d3762c5`'s.
+- Seen while reading the Artifacts, for the reading phase to weigh: explore's *How this run ran* says the
+  Run plan estimated under a minute, and the steps took 40; and no page's text gives late's AUC for a
+  whole site, only the packet and the graph.

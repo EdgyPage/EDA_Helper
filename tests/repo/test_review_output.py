@@ -876,6 +876,8 @@ def test_report_tasks_keep_one_format_that_grades_without_a_model(tmp_path: Path
 # made it: a worktree names the main checkout's copy in Prototype/BASELINE.txt).
 BASELINE_REPORTS = ("run-describe-orders-1", "run-explore-order-value-1",
                     "run-effects-staffing-1")
+# The Reports with a judge set: the baseline's, and the experiment's, which has that set alone.
+JUDGED_REPORTS = (*BASELINE_REPORTS, "run-experiment-channel-and-priority-1")
 PAGES_TABLE = ("Saved page", "Round", "View", "Status", "Why", "Decision")
 FROZEN_AT = re.compile(r"\bcommit ([0-9a-f]{7,40})\b")
 PUBLICATION = "publication.json: "
@@ -919,7 +921,7 @@ def test_each_baseline_report_has_its_tasks_for_every_persona() -> None:
 
 def test_the_prototype_pages_table_freezes_each_baseline_report_at_a_commit() -> None:
     rows = _baseline_rows()
-    for report in BASELINE_REPORTS:
+    for report in JUDGED_REPORTS:
         mine = [row for row in rows if report in row["Saved page"]]
         assert len(mine) == 1, f"{report} needs one baseline row in the Prototype pages table"
         assert mine[0]["Saved page"].strip("`").startswith("baseline/"), mine[0]
@@ -1015,9 +1017,10 @@ def _judge_file(report: str, task_set: str = JUDGE) -> Path:
 
 
 def _baseline_tasks(report: str) -> list[review_output.Task]:
-    """Every set of the baseline Report `report`'s tasks, as a message lists them."""
+    """Every set of the frozen Report `report`'s tasks, as a message lists them."""
     tasks = review_output._tasks_of(ROOT, report)
-    assert {task.task_set for task in tasks} == {review_output.FIND, JUDGE, STRESS}, report
+    sets = {review_output.FIND, JUDGE, STRESS} if report in BASELINE_REPORTS else {JUDGE}
+    assert {task.task_set for task in tasks} == sets, report
     return tasks
 
 
@@ -1047,11 +1050,12 @@ def _kinds_named(path: Path, kind_line: re.Pattern = KIND_LINE) -> list[str | No
 
 
 def test_each_baseline_report_has_judge_tasks_of_four_kinds_for_every_persona() -> None:
-    """D32, D33: three or four judge tasks for each persona on each Report, each naming its
-    kind; a persona's together use four of the seven kinds, and each Report gives each persona
-    a switch into a view deeper than its own (the analyst, who reads all three, any view)."""
+    """D32, D33, D47: three to eight judge tasks for each persona on each Report, each naming
+    its kind; a persona's together use four of the seven kinds, and each Report gives each
+    persona a switch into a view deeper than its own (the analyst, who reads all three, any
+    view)."""
     kinds_of: dict[str, set[str]] = {persona: set() for persona in review_output.PERSONAS}
-    for report in BASELINE_REPORTS:
+    for report in JUDGED_REPORTS:
         path = _judge_file(report)
         tasks = review_output.read_tasks(path, JUDGE)
         kinds = _kinds_named(path)
@@ -1068,7 +1072,7 @@ def test_each_baseline_report_has_judge_tasks_of_four_kinds_for_every_persona() 
                 assert (review_output.VIEWS.index(task.switch_to)
                         > review_output.VIEWS.index(own)), f"{where}: switch_to is not deeper"
         for persona in review_output.PERSONAS:
-            assert 3 <= counts[persona] <= 4, (report, persona, counts[persona])
+            assert 3 <= counts[persona] <= 8, (report, persona, counts[persona])
             assert any(task.persona == persona and task.switch_to for task in tasks), (
                 f"{report}: {persona} has no switch task")
     for persona, kinds in kinds_of.items():
@@ -1086,9 +1090,9 @@ def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
     baseline = _baseline_folder()
     made = json.loads((baseline / review_output.MADE).read_text(encoding="utf-8"))
     for row in _baseline_rows():
-        if any(report in row["Saved page"] for report in BASELINE_REPORTS):
+        if any(report in row["Saved page"] for report in JUDGED_REPORTS):
             assert made["commit"].startswith(FROZEN_AT.search(row["Why"])[1]), row
-    for report in BASELINE_REPORTS:
+    for report in JUDGED_REPORTS:
         frozen = _FrozenRun.of(baseline / "practice" / report)
         packet = frozen.packet_text()
         kinds = _stress_kinds(report)
@@ -1112,16 +1116,15 @@ def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
                 seen = f"{seen}\n{packet}"
             assert review_output._verdict_of(task, seen) == "right", (
                 f"{where}: the pages its from sits on do not hold its answer")
-        assert unfigured, f"{report}: no task sits on a page that draws no figure"
-
-
-def _round_two_pages() -> Path:
-    """Round 2's practice pages, beside the frozen baseline (git-ignored, as it is)."""
-    return _baseline_folder().parent / "views" / "r2" / "practice"
+        assert unfigured or report not in BASELINE_REPORTS, (
+            f"{report}: no task sits on a page that draws no figure")
 
 
 def _stress_kinds(report: str) -> dict[str, str]:
-    """The kind of each stress task of the baseline Report `report`, by the task's id."""
+    """The kind of each stress task of the frozen Report `report`, by the task's id; none for a
+    Report with no stress set."""
+    if report not in BASELINE_REPORTS:
+        return {}
     path = _judge_file(report, STRESS)
     return {task.id: kind for task, kind in zip(review_output.read_tasks(path, STRESS),
                                                 _kinds_named(path, STRESS_KIND_LINE))
@@ -1151,27 +1154,25 @@ def _assert_a_follow_up(task: review_output.Task, pages: list[Path], packet: str
         f"{where}: neither the Evidence view nor the packet holds its answer")
 
 
-@pytest.mark.skipif(not _round_two_pages().is_dir(),
-                    reason="round 2's pages are git-ignored: only the computer that made them "
-                           "holds them")
-def test_every_judge_and_stress_answer_stays_reachable_in_the_round_two_views() -> None:
-    """Each judge and stress task's `from` sits on a round-2 page, of its Report or of one it
+@needs_the_baseline
+def test_every_judge_and_stress_answer_is_reachable_in_its_personas_view() -> None:
+    """Each judge and stress task's `from` sits on a frozen page, of its Report or of one it
     compares with, and each number or name answer is in the view the persona finds it in: the
     one its switch_to names, else the persona's own (the analyst's three, with the packet). A
     follow-up's is past its persona's own view (`_assert_a_follow_up`); an answer worked out
     from two places is on no one page, so only its `from` is checked."""
-    for report in BASELINE_REPORTS:
-        run = _FrozenRun.of(_round_two_pages() / report)
+    practice = _baseline_folder() / "practice"
+    for report in JUDGED_REPORTS:
+        run = _FrozenRun.of(practice / report)
         packet = run.packet_text()
         kinds = _stress_kinds(report)
-        for task in [task for task_set in (JUDGE, STRESS)
-                     for task in review_output.read_tasks(_judge_file(report, task_set),
-                                                          task_set)]:
+        for task in [task for task in _baseline_tasks(report)
+                     if task.task_set != review_output.FIND]:
             where = f"{report}, task {task.id}"
             kind = kinds.get(task.id) if task.task_set == STRESS else None
-            runs = [run, *(_FrozenRun.of(_round_two_pages() / name) for name in task.also)]
+            runs = [run, *(_FrozenRun.of(practice / name) for name in task.also)]
             pages = _pages_of_any(runs, task)
-            assert pages, f"{where}: its from is on none of round 2's pages"
+            assert pages, f"{where}: its from is on none of the frozen pages"
             if task.grade == "yes-no" or kind in WORKED_OUT:
                 continue
             if kind == "follow-up":
@@ -1181,7 +1182,7 @@ def test_every_judge_and_stress_answer_stays_reachable_in_the_round_two_views() 
                      else review_output.PERSONA_VIEWS[task.persona])
             seen = _answer_text(task, pages, packet, views)
             assert review_output._verdict_of(task, seen) == "right", (
-                f"{where}: round 2's {'/'.join(views)} view does not hold its answer")
+                f"{where}: the {'/'.join(views)} view does not hold its answer")
 
 
 def test_the_report_reader_brief_names_three_personas_on_haiku() -> None:

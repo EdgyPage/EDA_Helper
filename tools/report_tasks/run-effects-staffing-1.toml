@@ -1,5 +1,5 @@
 # The persona tasks on the baseline's effects Report: the frozen run run-effects-staffing-1,
-# which `study` made at d3762c5 (D25, D26). Each answer is on a page a reader sees.
+# which `study` made at cb7edef5 (D25, D26, D47). Each answer is on a page a reader sees.
 
 [[task]]
 id = "ops-staff-late"
@@ -11,11 +11,11 @@ tolerance = 0.3
 from = "graph:effects-late"
 
 [[task]]
-id = "ops-site-late"
+id = "ops-site-estimate"
 persona = "ops-manager"
-request = "At which site does more staff on shift go with the largest rise in late orders?"
-answer = "north"
-grade = "name"
+request = "Does the Report estimate what more staff on shift does to late orders at each site?"
+answer = "no"
+grade = "yes-no"
 from = "table:node-effects-late"
 
 [[task]]

@@ -1,32 +1,20 @@
 # The stress set on the baseline's effects Report, run-effects-staffing-1 (D35): tasks that look
-# for where each page design breaks, graded as the find set is. The comment line above each
-# task names its kind and why it is hard. Each answer is in this Report, its Data packet, or a
-# Report an across task names in also.
+# for where each page design breaks, graded as the find set is. The comment line above each task
+# names its kind and why it is hard. Each answer is in this Report, its Data packet, or a Report
+# an across task names in also.
 
-# follow-up: the Brief says only that west's interval can't tell; its p-value, 0.086, is on the
-# Effect line the Brief leaves out.
-[[task]]
-id = "ops-west-p-value"
-persona = "ops-manager"
-request = "The Brief says that at west the interval can't tell whether more staff changes late orders. How close did west come to a clear result: what is its p-value?"
-answer = 0.086
-grade = "number"
-tolerance = 0.0005
-from = "table:node-effects-late"
-
-# cold: the link lands on Confirmation, which gives only the overall fall; the sites, and their
-# rise, are on Effect estimation and the overview.
+# cold: the link lands on Confirmation, which gives only the overall fall; Effect estimation says
+# why no site has an estimate of staffing.
 [[task]]
 id = "ops-cold-north-late"
 persona = "ops-manager"
-request = "You open confirmation.html#target-late in run-effects-staffing-1's Report from an email: late orders fell 1.9 points with more staff on the rows set aside. At north, did more staff on shift go with more or fewer late orders, and by how many percentage points (negative for a fall)?"
-answer = 8.4
-grade = "number"
-tolerance = 0.05
+request = "You open confirmation.html#target-late in run-effects-staffing-1's Report from an email: late orders fell 1.9 points with more staff on the rows set aside. Does this Report give the change at north alone?"
+answer = "no"
+grade = "yes-no"
 from = "table:node-effects-late"
 
-# decide: within harbour more staff went with 6.3 points more late (2.0 to 10.6), and the
-# Report says neither the whole nor the sites alone say what adding staff at one site would do.
+# decide: more staff went with fewer late orders over every site together; the Report gives no
+# estimate within a site, so nothing here speaks to harbour alone.
 [[task]]
 id = "ops-add-staff-harbour"
 persona = "ops-manager"
@@ -36,7 +24,8 @@ grade = "yes-no"
 from = "table:node-effects-late"
 
 # follow-up: the order-value estimate on the rows set aside has a robustness value of 15.6%,
-# below the earlier 17.9%; only the packet's confirmation-order_value.csv gives it.
+# below the earlier 17.9%; only the folded data behind its graph (0.156) and the packet's
+# confirmation-order_value.csv give it.
 [[task]]
 id = "director-set-aside-robustness"
 persona = "logistics-director"
@@ -78,8 +67,8 @@ grade = "name"
 from = "test:grid-order_value-items-correlation"
 also = ["run-explore-order-value-1"]
 
-# follow-up: Confirmation's late estimate has an E-value of 1.384, which no page gives; only the
-# packet's confirmation-late.csv holds it.
+# deep: Confirmation's late estimate has an E-value of 1.384, which no sentence gives; it is far
+# along a row of the folded data behind the graph, and in the packet's confirmation-late.csv.
 [[task]]
 id = "analyst-set-aside-late-evalue"
 persona = "analyst"
@@ -99,18 +88,6 @@ answer = 625
 grade = "number"
 tolerance = 0
 from = "graph:effects-late"
-
-# combine: Robustness's smallest E-value among the sites whose interval clears 0 is harbour's
-# (1.774; west's 1.588 spans 0); harbour's late change on Effect estimation is +6.3, worked out
-# by hand.
-[[task]]
-id = "analyst-weakest-clear-site"
-persona = "analyst"
-request = "Among the sites whose late interval on Effect estimation stays clear of zero, take the one whose estimate Robustness finds easiest to explain away (the smallest E-value). What change in late, in percentage points, went with 4 to 6 staff there?"
-answer = 6.325
-grade = "number"
-tolerance = 0.03
-from = "table:robustness"
 
 # across: Effects' late estimate on the rows set aside read 10,577 Units; Explore scored late on
 # 10,330 Confirmation rows: 247 more, worked out by hand.

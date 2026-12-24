@@ -1,6 +1,7 @@
-# The judge set on the baseline's explore Report, run-explore-order-value-1 (D32): tasks a
-# reader gets right only by reading with care, graded as the find set is. The comment line
-# above each task names its kind. Each answer is on the frozen baseline's pages and on round 2's.
+# The judge set on the baseline's explore Report, run-explore-order-value-1 (D32): tasks a reader
+# gets right only by reading with care, graded as the find set is. The comment line above each
+# task names its kind. Each answer is in the frozen baseline (D47). The tasks whose comment says
+# 0.5 ask about what 0.5 added to the Report.
 
 # trap: the first number beside priority is the gap in means, 96.48; the median is apart.
 [[task]]
@@ -12,12 +13,12 @@ grade = "number"
 tolerance = 0.05
 from = "test:grid-order_value-priority-welch_anova"
 
-# switch: the Brief folds the rows harbour's misses rest on; Decide shows them.
+# switch: the overview's finding gives no count of rows; the Lead's own line, in Decide, does.
 [[task]]
 id = "ops-switch-harbour-rows"
 persona = "ops-manager"
-request = "The Brief says models miss order value most at harbour. Switch to the Decide view: on how many Validation rows at harbour does that rest?"
-answer = 1241
+request = "The Brief says models miss order value most at harbour in August 2024. Switch to the Decide view: on how many Validation rows does that Lead rest?"
+answer = 141
 grade = "number"
 tolerance = 0
 from = "table:leads-order_value"
@@ -32,12 +33,12 @@ answer = "north"
 grade = "name"
 from = "table:interaction-segments-order_value"
 
-# contradiction: the overview says gradient_boosting (full) comes first on the Confirmation part;
-# the table there shows gradient_boosting (pruned) missing less at the median, 49.17.
+# contradiction: the overview gives only the chosen model's score on the Confirmation part; the
+# table there shows gradient_boosting (pruned) missing less at the median, 49.17.
 [[task]]
 id = "director-first-on-confirmation"
 persona = "logistics-director"
-request = "The overview says gradient_boosting (full) comes first for order value on the rows set aside. Does the Confirmation part's table agree, with no model there missing less at the median?"
+request = "The overview gives the chosen order-value model, gradient_boosting (searched 1), a median error of 49.66 on the rows set aside. Does the Confirmation part's table show it as the lowest there, with no model missing less at the median?"
 answer = "no"
 grade = "yes-no"
 from = "table:confirmation-scores-order_value"
@@ -56,17 +57,17 @@ from = "table:confirmation-scores-late"
 id = "director-late-auc-low"
 persona = "logistics-director"
 request = "How low could the late model's AUC on the rows set aside be, by the lower end of its 95% interval?"
-answer = 0.6694
+answer = 0.6739
 grade = "number"
-tolerance = 0.00005
+tolerance = 5e-05
 from = "table:confirmation-scores-late"
 
 # switch: Decide gives the typical miss; the table behind it, in Evidence, gives the large one.
 [[task]]
 id = "director-switch-large-miss"
 persona = "logistics-director"
-request = "Decide says the best order-value model misses a typical order by about 50 on the rows set aside. Switch to the Evidence view and open the table behind it: what is gradient_boosting (with interactions)'s 90th-percentile miss there?"
-answer = 186.2
+request = "Decide says the best order-value model misses a typical order by about 50 on the rows set aside. Switch to the Evidence view and open the table behind it: what is gradient_boosting (searched 1)'s 90th-percentile miss there?"
+answer = 189.7
 grade = "number"
 tolerance = 0.05
 from = "table:confirmation-scores-order_value"
@@ -88,12 +89,13 @@ from = "table:collinearity-order_value"
 id = "analyst-late-calibration"
 persona = "analyst"
 request = "Take the model Model selection ranks first for late on the Validation part. What is its calibration on the Confirmation part?"
-answer = 0.01934
+answer = 0.01378
 grade = "number"
-tolerance = 0.000005
+tolerance = 5e-06
 from = "table:confirmation-scores-late"
 
-# trap: the overview leads with the Confirmation miss, 49.86; the Validation one is apart.
+# trap: the overview gives the chosen model's Validation miss, 44.26, and the Confirmation page
+# gives this one's there, 49.86.
 [[task]]
 id = "analyst-validation-miss"
 persona = "analyst"
@@ -103,12 +105,124 @@ grade = "number"
 tolerance = 0.005
 from = "table:leaderboard-order_value"
 
-# switch: the analyst reads the central gap in Evidence, then checks the Brief claims no more.
+# switch: the analyst reads the worst Segment in Evidence, then checks the Brief claims no more.
 [[task]]
-id = "analyst-switch-brief-central"
+id = "analyst-switch-brief-south"
 persona = "analyst"
-request = "In the Evidence view, site = central looks the worst of late's ranked Segments, partly by chance. Switch to the Brief view: does it state the same finding without a stronger claim, such as that central's orders are predicted worse?"
+request = "In the Evidence view, site = south in November 2024 looks the worst of late's ranked Segments, partly by chance. Switch to the Brief view: does it state the same finding without a stronger claim, such as that south's orders are predicted worse?"
 answer = "yes"
 grade = "yes-no"
-from = "graph:segments-late-gradient_boosting-searched-1"
+from = "table:best-models-late"
 switch_to = "brief"
+
+# trap: 0.5. A section is named for what explore left out, but the search dropped no order-value
+# model.
+[[task]]
+id = "ops-models-ruled-out"
+persona = "ops-manager"
+request = "Did the search drop any kind of order-value model for not being shown to beat the baseline?"
+answer = "no"
+grade = "yes-no"
+from = "profile:ruled-out-order_value"
+
+# next step: 0.5. The leaderboard's column on a model with fewer Predictors names it, at 44.87
+# against 44.26.
+[[task]]
+id = "ops-fewer-columns-model"
+persona = "ops-manager"
+request = "The best order-value model reads 36 Predictors, more than my team can keep clean. Which model does the leaderboard name as the best one that reads fewer?"
+answer = "gradient_boosting (pruned)"
+grade = "name"
+from = "table:leaderboard-order_value"
+
+# how sure: 0.5. Of the chosen late model's six sites, only harbour's interval lies below the
+# promised 90%: 87.7% (85.9 to 89.5).
+[[task]]
+id = "ops-late-coverage-warning"
+persona = "ops-manager"
+request = "On the rows set aside, one site carries a warning that the chosen late model's prediction sets covered fewer orders than promised, so the data may have drifted. Which site?"
+answer = "harbour"
+grade = "name"
+from = "table:confirmation-coverage-late"
+
+# how sure: 0.5. The page says such a list did worse on new rows than one standard error allows
+# about 1 time in 4 for gradient boosting.
+[[task]]
+id = "director-shorter-list-sure"
+persona = "logistics-director"
+request = "Gradient boosting's smallest list for order value reads 27 Predictors in place of 36 and scored about as well. Does the page say you can count on it doing as well on new orders?"
+answer = "no"
+grade = "yes-no"
+from = "table:smallest-lists-order_value"
+
+# trap: 0.5. The stability list, with 2; the smallest-list table beside the leaderboard gives 27
+# and 14, a different thing.
+[[task]]
+id = "director-shortest-list-tried"
+persona = "logistics-director"
+request = "The search tried several Predictor lists for order value. How many Predictors were in the shortest one?"
+answer = 2
+grade = "number"
+tolerance = 0
+from = "profile:ruled-out-order_value"
+
+# next step: 0.5. The warning calls a Lead a place to look, whose error can look unusually large
+# by chance.
+[[task]]
+id = "director-lead-warning"
+persona = "logistics-director"
+request = "The overview warns about the harbour Lead's large miss. Does the warning let you take the size of that miss as settled?"
+answer = "no"
+grade = "yes-no"
+from = "table:leads-order_value"
+
+# contradiction: 0.5. The page How this run ran gives an estimate of under a minute beside 40
+# minutes taken.
+[[task]]
+id = "director-time-estimate"
+persona = "logistics-director"
+request = "Did the time the Run plan estimated for this run come close to the time the run's steps took?"
+answer = "no"
+grade = "yes-no"
+from = "table:run-plan-estimate"
+
+# how sure: 0.5. The interval of the loss less the best list's, −0.2067 to 1.182, beside the
+# difference itself, 0.609.
+[[task]]
+id = "analyst-smallest-list-cost"
+persona = "analyst"
+request = "If you fitted gradient boosting on its smallest list for order_value in place of its best list, how much higher could its Validation median miss be, by the upper end of the 95% interval?"
+answer = 1.182
+grade = "number"
+tolerance = 0.0005
+from = "table:smallest-lists-order_value"
+
+# next step: 0.5. The smallest-list table's last column is what to copy into that key.
+[[task]]
+id = "analyst-pin-key"
+persona = "analyst"
+request = "You want the next run to fit gradient boosting on that smallest list. Which Run file key do you set?"
+answer = "suite.pin"
+grade = "name"
+from = "table:smallest-lists-order_value"
+
+# trap: 0.5. The list has the smallest loss, but the paired interval, −0.001654 to 0.001712,
+# holds 0, so the search kept the full list.
+[[task]]
+id = "analyst-late-list-not-kept"
+persona = "analyst"
+request = "For late, logit scored a shade better on the mutual_information list than on the full list. Was the shorter list shown to be better, so that the search kept it?"
+answer = "no"
+grade = "yes-no"
+from = "table:search-stages-late"
+
+# trap: 0.5. The page How this run ran gives 40 minutes for every step and 39 for the last
+# sitting beside it.
+[[task]]
+id = "analyst-fit-minutes"
+persona = "analyst"
+request = "How many minutes did the step that fits the models take, as the run is now?"
+answer = 36
+grade = "number"
+tolerance = 0.5
+from = "table:run-summary"

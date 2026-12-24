@@ -1,7 +1,7 @@
 # The judge set on the baseline's describe Report, run-describe-orders-1 (D32): tasks a reader
 # gets right only by reading with care, graded as the find set is. The comment line above each
-# task names its kind. Each answer is on the frozen baseline's pages and on round 2's. Describe
-# opens no Confirmation part, so no task here asks whether a finding held.
+# task names its kind. Each answer is in the frozen baseline (D47). Describe opens no
+# Confirmation part, so no task here asks whether a finding held.
 
 # trap: the late share is out of the orders that record late, not all 20,787.
 [[task]]

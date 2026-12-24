@@ -1,5 +1,5 @@
 # The persona tasks on the baseline's explore Report: the frozen run run-explore-order-value-1,
-# which `study` made at d3762c5 (D25, D26). Each answer is on a page a reader sees.
+# which `study` made at cb7edef5 (D25, D26, D47). Each answer is on a page a reader sees.
 
 [[task]]
 id = "ops-priority-value"
@@ -9,13 +9,16 @@ answer = "High"
 grade = "name"
 from = "test:grid-order_value-priority-welch_anova"
 
+# The graph draws each site's AUC, but its text gives the overall row only: a reader of the text
+# finds the sites in the packet's segments-late-gradient_boosting-searched-1.csv (harbour 0.6311,
+# the lowest).
 [[task]]
 id = "ops-late-site"
 persona = "ops-manager"
-request = "At which site do the models predict late orders worst?"
-answer = "central"
+request = "Taking each site's orders over the whole time, at which site does the chosen late model do worst, with the lowest AUC?"
+answer = "harbour"
 grade = "name"
-from = "table:best-models-late"
+from = "graph:segments-late-gradient_boosting-searched-1"
 
 [[task]]
 id = "ops-value-site"
@@ -45,10 +48,10 @@ from = "test:grid-order_value-priority-welch_anova"
 [[task]]
 id = "director-winner-held"
 persona = "logistics-director"
-request = "Did the model ranked first for order_value on the Validation part also come first on the rows set aside for checking?"
-answer = "no"
+request = "Among the models compared for first place on the rows set aside for checking, did the model ranked first for order_value on the Validation part come first there too?"
+answer = "yes"
 grade = "yes-no"
-from = "publication.json: overview.qualifications"
+from = "table:confirmation-scores-order_value"
 
 [[task]]
 id = "analyst-eda-rows"
@@ -57,7 +60,7 @@ request = "How many eligible Training rows did EDA use for order_value?"
 answer = 20787
 grade = "number"
 tolerance = 0
-from = "publication.json: overview.findings"
+from = "table:target-by-part-order_value"
 
 [[task]]
 id = "analyst-omega"

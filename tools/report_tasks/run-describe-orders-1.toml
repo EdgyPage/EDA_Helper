@@ -1,5 +1,5 @@
 # The persona tasks on the baseline's describe Report: the frozen run run-describe-orders-1,
-# which `study` made at d3762c5 (D25, D26). Each answer is on a page a reader sees.
+# which `study` made at cb7edef5 (D25, D26, D47). Each answer is on a page a reader sees.
 
 [[task]]
 id = "ops-late-orders"
