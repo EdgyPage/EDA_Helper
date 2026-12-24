@@ -1,7 +1,7 @@
 # 03: Tracing a Unit between datasets, and joining Nodes for prediction
 
 Read against the code at `8b59d26`. How each claim is known: **[code]** read in the code;
-**[measured]** run here on synthetic data, scripts in [`03/`](03/); **[source]** from a source opened
+**[measured]** run here on synthetic data, scripts in `03/`; **[source]** from a source opened
 for this ticket, listed at the end; **[inferred]** my reasoning, not tested.
 
 ## In short
@@ -44,7 +44,7 @@ every Predictor, with its Derived sets, and refuses if none does [code]. Only ef
 
 ### When keys or times disagree
 
-Each row was read in `units.py`, then run in [`03/today.py`](03/today.py).
+Each row was read in `units.py`, then run in `03/today.py`.
 
 | Case | What happens | Is the user told? |
 |---|---|---|
@@ -95,7 +95,7 @@ Keeping the last value isn't overturned by D03. The evidence below is what argue
 - Two unrelated tables numbered 1 to n cover each other fully. So each check needs a **chance
   comparison**: the same measure with the links shuffled.
 
-[`03/keys.py`](03/keys.py), 10,000 orders [measured]. "In order" is the share of links where the ship
+`03/keys.py`, 10,000 orders [measured]. "In order" is the share of links where the ship
 time follows the bake time. "Spread" is the middle half of the lags. "Agreement" is on `site`, held by
 both, where 0 is chance and 1 is perfect.
 
@@ -209,7 +209,7 @@ that gap today, and only the leakage audit looks at it. The Report should say so
 
 **What the last value loses.** The Target was made to follow the hottest of four oven readings. On held
 out orders the last reading explained 0.08 of its variance (R squared). Adding the mean, lowest and
-highest gave 0.74 [measured, [`03/asof.py`](03/asof.py)]. The case is built to show the loss, so it says
+highest gave 0.74 measured, [`03/asof.py`]. The case is built to show the loss, so it says
 the loss can be large, not how often.
 
 | Practice | What it offers | Fit here |

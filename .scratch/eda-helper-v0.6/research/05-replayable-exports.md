@@ -2,7 +2,7 @@
 
 Findings for [ticket 05](../issues/05-replayable-exports.md), 2026-12-23. The code read is dev at
 `8b59d26`. Each claim is marked **read** (in this repo's code), **measured** (here, by the scripts in
-[05/](05/)), **source** (numbered, at the end) or **inferred**. The measurements used Windows, Python
+05/), **source** (numbered, at the end) or **inferred**. The measurements used Windows, Python
 3.13, the oldest supported libraries (numpy 2.1.3, scikit-learn 1.5.2, statsmodels 0.14.6) and 9,000
 or 10,000 synthetic rows.
 
@@ -299,6 +299,6 @@ summarizes, so check exact wording before quoting.
 
 ## The scripts
 
-[repeat.py](05/repeat.py): threads and processors. [stress.py](05/stress.py): moved inputs, BFGS and text
-to numbers. [trees.py](05/trees.py): trees in numpy. [bins.py](05/bins.py): bin edges and weight size.
-[hashes.py](05/hashes.py): bytes and values. Together they take about three minutes.
+repeat.py: threads and processors. stress.py: moved inputs, BFGS and text
+to numbers. trees.py: trees in numpy. bins.py: bin edges and weight size.
+hashes.py: bytes and values. Together they take about three minutes.

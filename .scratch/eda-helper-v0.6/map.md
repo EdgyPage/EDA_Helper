@@ -28,7 +28,8 @@ built from this map.
 - **0.5 is still moving.** Check a claim about the code against current `dev`, and say which commit.
   The tickets that matter here are 0.5's 55, 66, 80 and 81.
 - **Research tickets run 2 or 3 at a time**, on `research/v06-<ticket>` branches that are never
-  merged. Findings come here by `git checkout <commit> -- <paths>`.
+  merged. Only the findings file comes here, by `git checkout <commit> -- <path>`. The scripts stay on
+  their branch, since they break the repo's ruff rules.
 - **Size.** No run reads more rows than the example Study without the user's OK. No threading.
 - **Limits that stand.** Offline; the libraries `tools/toolbox_registry.py` allows; about 1 GB of
   memory. Confirmation chooses nothing. A new offline `ALLOWED` entry is the user's.
@@ -38,6 +39,8 @@ built from this map.
 
 - [Where explore's search departs from AutoML's best practice](issues/01-automl-best-practice.md): sound at
   its core; the Target gate, the main-effect rule and the proof asked of an option are the main gaps.
+- [Finding interactions no main effect points to](issues/02-finding-interactions.md): keep the pair ranking,
+  drop the main-effect rule, and add a scan of every pair; the Validation test is then the narrow place.
 - [Tracing a Unit between datasets, and joining Nodes for prediction](issues/03-joining-nodes.md): join
   summaries known before each row's cutoff onto the Target's rows; test and show every key; three
   faults found in effects.

@@ -1,7 +1,7 @@
 # 04: Testing whether one Node's effect depends on another
 
 Read against the code at `8b59d26`. How each claim is known: **[code]** read in the code;
-**[measured]** run here on synthetic data, scripts in [`04/`](04/); **[source]** from a source opened
+**[measured]** run here on synthetic data, scripts in `04/`; **[source]** from a source opened
 for this ticket, listed at the end; **[inferred]** my reasoning, not tested.
 
 "Exposure" is the column whose effect is estimated. "Modifier" is a column that effect may depend on.
@@ -54,7 +54,7 @@ effect just large enough to find, 91% were found among 10 tried, 73% among 50 an
 
 **The false Segment effect.** Temperature had no effect on scrap. Both it and unmeasured humidity caused
 rework, and humidity caused scrap. Effects, with rework as a Grouping column, said [measured,
-[`04/today.py`](04/today.py)]:
+`04/today.py`]:
 
 | Rows | Temperature's "effect" on scrap | 95% interval |
 |---|---|---|
@@ -69,7 +69,7 @@ Both false effects carry the words "if the drawn graph is right and complete". O
 
 **No.** They measure how two columns move together on average, and a pure interaction averages to zero.
 Share of 100 samples where each saw the link, 5,000 rows a part, using the Toolbox's functions
-[measured, [`04/graph_sees.py`](04/graph_sees.py)]. An interval for 0.00 is 0.00 to 0.04, and for 1.00 is
+measured, [`04/graph_sees.py`]. An interval for 0.00 is 0.00 to 0.04, and for 1.00 is
 0.96 to 1.00.
 
 | Planted | Check: grade | Check: temp | Search: grade | Search: temp | Trial product test |
@@ -137,7 +137,7 @@ Share of 100 samples where each saw the link, 5,000 rows a part, using the Toolb
   fact, as ticket 03 found.
 - **Adding the modifier can break a sound set**, by opening a path between two unmeasured causes [source:
   Cinelli, Model 7]. That was rare: 0 of 2,172 random graphs, then 7 of 13,391 with half the other Nodes
-  unmeasured [measured, [`04/modifier_sets.py`](04/modifier_sets.py)].
+  unmeasured measured, [`04/modifier_sets.py`].
 - **One rule found a valid set every time one existed**, in 15,556 of 15,556 graphs: hold every measured
   Node, not caused by the exposure, that leads to the exposure, the Target or the modifier once the
   exposure's own arrows are cut [measured]. Try the usual set with the modifier first, then this one,
@@ -147,8 +147,8 @@ Share of 100 samples where each saw the link, 5,000 rows a part, using the Toolb
 
 ## The methods compared
 
-2,000 rows, tests at 0.05, share of 500 samples [measured, [`04/candidate_tests.py`](04/candidate_tests.py),
-[`04/second_round.py`](04/second_round.py)]. The rule was fixed first: false finds must stay near 0.05 in
+2,000 rows, tests at 0.05, share of 500 samples measured, [`04/candidate_tests.py`,
+`04/second_round.py`]. The rule was fixed first: false finds must stay near 0.05 in
 every case with nothing to find.
 
 **False finds in the first round.** The first two methods read today's table by eye.
@@ -214,7 +214,7 @@ day clusters effects already has. The same will hold for shared batches [inferre
 
 ## How many modifiers can be tried
 
-8,000 rows to search and 2,000 for Confirmation [measured, [`04/many_modifiers.py`](04/many_modifiers.py)];
+8,000 rows to search and 2,000 for Confirmation measured, [`04/many_modifiers.py`];
 200 samples, or 100 where 200 were tried. The planted size is 0.04, about 3.6 standard errors.
 
 | Tried | Any false claim with nothing there, uncorrected | The same, Benjamini-Hochberg | Real ones found, Benjamini-Hochberg | Holm |
@@ -260,7 +260,7 @@ The graph still says what to adjust for (D03). The Toolbox never edits it.
 ## Worked example
 
 8,000 orders. Temperature raises scrap for grade B only. The drawn graph is Receiving, then Baking, then
-Ship, with no arrow from Receiving to Ship. Figures are from [`04/today.py`](04/today.py) [measured].
+Ship, with no arrow from Receiving to Ship. Figures are from `04/today.py` [measured].
 
 **Today** the Report gives three claims and no comparison: 0.293 for every Unit, 0.001 for grade A
 (-0.038 to 0.039) and 0.665 for grade B (0.619 to 0.711). The check does contradict the graph here, at
