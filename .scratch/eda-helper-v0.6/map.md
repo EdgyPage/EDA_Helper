@@ -36,6 +36,8 @@ built from this map.
 
 ## Decisions so far
 
+- [Where explore's search departs from AutoML's best practice](issues/01-automl-best-practice.md): sound at
+  its core; the Target gate, the main-effect rule and the proof asked of an option are the main gaps.
 - [Tracing a Unit between datasets, and joining Nodes for prediction](issues/03-joining-nodes.md): join
   summaries known before each row's cutoff onto the Target's rows; test and show every key; three
   faults found in effects.
