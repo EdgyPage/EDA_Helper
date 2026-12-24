@@ -1,0 +1,195 @@
+"""The search's path for the Report: each option its stages tried, the halving's rounds, the
+best Validation score by fits spent, and what to know of how the search ran.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from itertools import chain
+
+import pandas as pd
+
+from . import search
+from .artifacts import artifact_id_of
+from .records import ArtifactData, SearchStageResult
+from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE
+from .steps_explore import SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES, _table_artifact
+from .steps_explore_search_families import _comparison_reasons_of, _stages_with_choices
+from .steps_explore_search_fits import _SearchRows
+from .steps_explore_search_lists import SCREENS_CHANGE, SCREEN_LISTS
+from .steps_explore_search_neighbours import _component_count_of
+from .steps_explore_search_rounds import _SearchCycle
+
+
+# kNN's own comparison's reason, in the search's profile, beside every comparison's.
+NEIGHBOUR_REASON = "neighbour_reason"
+# The Predictor lists the search had none of, each with why, in the search's profile.
+MISSING_LISTS = "missing_lists"
+
+
+def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
+                           ) -> list[ArtifactData]:
+    """The search's path for its Report: its stages (`_search_stages_table`), the halving's
+    rounds (`_search_rungs_table`), the best Validation score so far by fits spent
+    (`_search_path_table`), and how many candidates the halving tried, with the past-budget
+    warning or None, any fits the search skipped, `memory_limit`'s sentence where the limit
+    left settings out, what to know of how the screens ran, the reason for each comparison of
+    Predictor lists the search made, the lists kNN compared by its own scores and the reason
+    for its choice, and, where a stand-in `tried_lists`, why the search lacked the others
+    (SEARCH_PROFILE). The stages and the halving's rounds are the last of the search's
+    `cycles`; the scores by fits spent, the candidates and the skipped fits are all of them,
+    their count under "cycles" where there are several."""
+    found, stages = cycles[-1].found, cycles[-1].stages
+    target = found.rows.target
+    # Only the first round a model enters can introduce candidates.
+    entered = chain.from_iterable(cycle.found.entered.values() for cycle in cycles)
+    tried = sum(max(rounds.values()) for rounds in entered)
+    past_budget = [cycle.past_budget if len(cycles) == 1 else
+                   f"Cycle {number}: {cycle.past_budget}"
+                   for number, cycle in enumerate(cycles, start=1)
+                   if cycle.past_budget is not None]
+    profile = {"candidates": tried, "past_budget": " ".join(past_budget) or None}
+    skipped = found.skipped
+    if len(cycles) > 1:
+        profile["cycles"] = len(cycles)
+        skipped = list(dict.fromkeys(chain.from_iterable(cycle.found.skipped
+                                                         for cycle in cycles)))
+    if skipped:
+        profile["skipped"] = skipped
+    if found.memory_notes:
+        profile["memory_limit"] = found.memory_notes[0]
+    if found.screen_notes:
+        profile["screens"] = found.screen_notes
+    reasons = _comparison_reasons_of(stages)
+    if reasons:
+        profile["comparisons"] = list(reasons.values())
+    for stage in stages:
+        if stage.stage == search.NEIGHBOUR_STAGE:
+            profile[NEIGHBOUR_LISTS] = stage.options
+            if search.NEIGHBOUR_MODEL in reasons:
+                profile[NEIGHBOUR_REASON] = reasons[search.NEIGHBOUR_MODEL]
+    if tried_lists and found.missing_lists:
+        profile[MISSING_LISTS] = found.missing_lists
+    return [
+        _search_stages_table(found, stages),
+        _search_rungs_table(target, found.entered),
+        _search_path_table(target, list(chain.from_iterable(cycle.found.path_losses
+                                                            for cycle in cycles))),
+        ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
+                     title=f"The search of {target}",
+                     caption="How many candidates the halving tried, and the warning where the "
+                             "search went past its budget.",
+                     n=len(found.validation), data=profile)]
+
+
+def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) -> ArtifactData:
+    """Each option of the `stages`, kNN's own last, with each stand-in's Validation score and
+    interval, whether the stand-in chose it, and, for a Predictor list, the Predictors it has
+    that stand-in read, their count, whether its choices leave the rote features out of them,
+    how many components kNN's reduced list reads them through, and its other names, a list the
+    same as an earlier one having no row of its own (SEARCH_STAGES). The Families' choices read
+    these fits and the plain ones, so they have no rows; the leaderboard names them."""
+    target = found.rows.target
+    trials = []
+    for stage, choices_so_far in _stages_with_choices(found, stages):
+        if stage.stage == search.FAMILY_STAGE:
+            continue
+        for trial in stage.trials:
+            other_names, listed, count, components, left_out = [], [], None, None, False
+            if stage.stage in (search.PREDICTORS_STAGE, search.NEIGHBOUR_STAGE):
+                choices = choices_so_far.get(trial.stand_in, {})
+                names_by_list = found.names_by_list(choices)
+                if trial.option not in [*names_by_list, search.REDUCED_LIST]:
+                    continue
+                other_names = names_by_list.get(trial.option, [])
+                choices = choices | {search.PREDICTORS_STAGE: trial.option}
+                listed = found.listed(choices)
+                count = len(listed)
+                left_out = bool(found.features) and choices.get("rote_features") == "off"
+                if trial.option == search.REDUCED_LIST:
+                    components = _component_count_of(found, choices)
+            low, high = trial.validation_interval
+            trials.append({"stage": stage.stage, "option": trial.option,
+                           "stand_in": trial.stand_in,
+                           "validation_score": trial.validation_score,
+                           "validation_low": low, "validation_high": high,
+                           "chosen": stage.choices.get(trial.stand_in) == trial.option,
+                           "predictor_count": count,
+                           "predictors": ", ".join(listed),
+                           "rote_features_left_out": left_out, "components": components,
+                           "same_list_as": ", ".join(other_names)})
+    table = pd.DataFrame(trials, columns=["stage", "option", "stand_in", "validation_score",
+                                          "validation_low", "validation_high", "chosen",
+                                          "predictor_count", "predictors",
+                                          "rote_features_left_out", "components",
+                                          "same_list_as"])
+    return _table_artifact(
+        artifact_id_of(SEARCH_STAGES, target), f"The search's stages for {target}", table,
+        _search_stages_caption(found, stages, table))
+
+
+def _search_stages_caption(found: _SearchRows, stages: list[SearchStageResult],
+                           table: pd.DataFrame) -> str:
+    """The caption of the `table` of the search's `stages`, saying only what it holds."""
+    caption = ("Each option of each stage, the Validation score each stand-in model had with "
+               "it and its interval (smaller is better), and the option each stand-in chose, "
+               "frozen for the stages after it.")
+    stand_in_stages = [stage for stage in stages if stage.stage != search.NEIGHBOUR_STAGE]
+    stand_in_losses = search.stage_fit_losses(found.rows.target_type, stand_in_stages,
+                                              found.distinct_lists)
+    if None in stand_in_losses:
+        caption = ("Each option a stand-in model could score, its Validation score and "
+                   "interval (smaller is better), and the option it chose for later stages.")
+    if any(stage.comparisons for stage in stages):
+        caption = f"{caption} {search.PREDICTOR_LIST_RULE}"
+    if table["predictor_count"].notna().any():
+        if not found.lists.keys().isdisjoint(SCREEN_LISTS):
+            caption = f"{caption} {SCREENS_CHANGE}"
+        caption = (f"{caption} predictor_count is how many Predictors the model reads "
+                   "from the list, and predictors names them.")
+    if table["rote_features_left_out"].any():
+        caption = (f"{caption} rote_features_left_out marks each list that leaves out the rote "
+                   "features (Predictors made from a column, such as a category's frequency), "
+                   "since the model's choice at that stage turned them off.")
+    if table["components"].notna().any():
+        caption = (f"{caption} components is how many principal components the reduced list "
+                   "reads its Predictors through.")
+    if table["same_list_as"].ne("").any():
+        caption = (f"{caption} Where several lists give a model the same Predictors, it is "
+                   "fitted on them once: same_list_as gives the list's other names.")
+    if table["stage"].eq(search.NEIGHBOUR_STAGE).any():
+        caption = (f"{caption} The stage {search.NEIGHBOUR_STAGE} is k-nearest neighbours' own "
+                   "comparison of Predictor lists, by its own scores.")
+    return caption
+
+
+def _search_rungs_table(target: str, entered: dict[str, Counter[int]]) -> ArtifactData:
+    """How many of each model's halving candidates entered each round and how many went on
+    (SEARCH_RUNGS)."""
+    rungs = []
+    for model, rounds in entered.items():
+        rungs += [{"model": model, "rung": rung, "entered": count, "went_on": rounds[rung + 1]}
+                  for rung, count in rounds.items()]
+    return _table_artifact(
+        artifact_id_of(SEARCH_RUNGS, target), f"The halving's rounds for {target}",
+        pd.DataFrame(rungs, columns=["model", "rung", "entered", "went_on"]),
+        "How many of each model's candidates entered each round of successive halving, and how "
+        "many went on to the next.")
+
+
+def _search_path_table(target: str, losses: list[float | None]) -> ArtifactData:
+    """The best of `losses` so far at each count of fits spent where it improved, and at the
+    last (SEARCH_PATH)."""
+    path = []
+    for spent, loss in enumerate(losses, start=1):
+        if loss is not None and (not path or loss < path[-1]["best_validation_score"]):
+            path.append({"fits_spent": spent, "best_validation_score": loss})
+    if path and path[-1]["fits_spent"] < len(losses):
+        path.append({"fits_spent": len(losses),
+                     "best_validation_score": path[-1]["best_validation_score"]})
+    return _table_artifact(
+        artifact_id_of(SEARCH_PATH, target),
+        f"The search's best Validation score so far for {target}",
+        pd.DataFrame(path, columns=["fits_spent", "best_validation_score"]),
+        "The best Validation score the stages and the halving had found after each count of "
+        "fits, where it improved and at the last fit.")

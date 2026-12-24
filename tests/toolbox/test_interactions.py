@@ -12,8 +12,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import (clean_dataset, interactions, intervals, steps_explore_model_rows,
-                        steps_explore_models, suite_models, suite_transforms)
+from eda_helper import (clean_dataset, interactions, intervals, steps_explore_model_replay,
+                        steps_explore_model_rows, suite_models, suite_transforms)
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import Proposal
 from scaling import (
@@ -605,7 +605,8 @@ def test_the_unit_key_reaches_the_interaction_tests_with_the_numbers_of_its_text
     # the replayed models hand on must be the one `unit_key_codes_column_of` made.
     folder, profile = _keyed_interaction_study(tmp_path)
     setup = {"predictor_sets": {"full": PREDICTORS}}
-    columns = steps_explore_models._replay_model_columns(tmp_path, profile, setup, level=_LEVEL)
+    columns = steps_explore_model_replay._replay_model_columns(
+        tmp_path, profile, setup, level=_LEVEL)
     assert isinstance(columns["unit"].attrs.get(clean_dataset.UNIT_KEY_ATTRS_ENTRY),
                       clean_dataset.UnitKey)
     np.testing.assert_array_equal(

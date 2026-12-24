@@ -5,9 +5,10 @@ Decisions keep (`_predictor_sets_of`), the unusual rows and drift findings explo
 describe both add (`add_unusual_row_findings`, `add_drift_findings`), and the names and
 constants several steps use. Each step is a module of its own, `steps_explore_<step>`:
 `run_plan`, `dataset`, `distributions` (with `control_charts`), `drift`, `grid`, `pruning`,
-`models`, `segments` and `confirmation`; the models' rows and fits are in
-`steps_explore_model_rows`, the features they make in `steps_explore_features` and the
-interaction features in `steps_explore_interactions`.
+`models`, `segments` and `confirmation`; the parts of `models` are in the
+`steps_explore_model_*` modules, its guided search in `steps_explore_search` and the
+`steps_explore_search_*` modules, the features its models make in `steps_explore_features`
+and the interaction features in `steps_explore_interactions`.
 
 explore's steps, in the order its Workflow (`workflows`) lists them: each a plain
 function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it

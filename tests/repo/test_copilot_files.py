@@ -58,7 +58,7 @@ from eda_helper.steps_experiment import (BALANCE_ID, BEST_PREFIX, EFFECTS_PREFIX
 from eda_helper.steps_explore import (ADVERSARIAL_ID, PSI_PARTS_ID, PSI_YEARS_ID, SEARCH_PATH,
                                       UNUSUAL_ROWS_ID)
 from eda_helper.steps_explore_interactions import ACCEPTED_INTERACTIONS
-from eda_helper.steps_explore_models import COST_DECISION, CONFIRMATION_COST_DECISION
+from eda_helper.steps_explore_model_costs import CONFIRMATION_COST_DECISION, COST_DECISION
 from eda_helper.steps_explore_segments import INTERACTION_SEGMENTS
 from eda_helper.wording import banned_phrases_in
 

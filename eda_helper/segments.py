@@ -1432,6 +1432,12 @@ def ranked_rows_of(board: pd.DataFrame) -> pd.DataFrame:
     return board[board["slot"].notna()]
 
 
+def shown_rows_of(board: pd.DataFrame, *, size: int) -> pd.DataFrame:
+    """The Leaderboard's ranked models in the top `size` slots, those a Report shows."""
+    ranked = ranked_rows_of(board)
+    return ranked[ranked["slot"] <= size]
+
+
 def _best_model_in(segment: str, by_segment: dict[str, pd.DataFrame], yes_no: bool) -> str:
     """The model whose measures in `segment` come first by `best_models_of`'s order."""
     return min(by_segment, key=lambda model: _ranking_key_of(by_segment[model].loc[segment],

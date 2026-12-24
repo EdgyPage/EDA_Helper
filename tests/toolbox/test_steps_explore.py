@@ -43,8 +43,10 @@ import pytest
 import eda_helper as eh
 from eda_helper import augmentation
 from eda_helper import cache as column_cache
-from eda_helper import (clean_dataset, collinearity, graph_data, intervals, leads,
-                        model_cards, predictions, run_file, steps_explore_interactions)
+from eda_helper import (clean_dataset, collinearity, graph_data, intervals, leads, model_cards,
+                        predictions, run_file, steps_explore_interactions,
+                        steps_explore_model_details, steps_explore_model_intervals,
+                        steps_explore_model_leaderboards)
 from eda_helper import (conformal, report, report_explore, report_explore_confirmation,
                         segments)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
@@ -1066,7 +1068,8 @@ def test_checkpoint_keeps_mapped_ranking_draws_and_reads_older_profiles() -> Non
         predictions={}, calibration={}, confusion={}, error_percentiles=pd.DataFrame(),
         error_bins=pd.DataFrame(), ranking_draws={
             "mapped": votes, "single Unit": np.empty((0, 2)), "extra": votes})
-    saved = steps_explore_models._saved_ranking_draws(scores, {"mapped", "single Unit"})
+    saved = steps_explore_model_leaderboards._saved_ranking_draws(
+        scores, {"mapped", "single Unit"})
     assert saved == {"mapped": [[0.6, 0.3], [None, 0.1]], "single Unit": []}
     restored = steps_explore_confirmation._ranking_draws_of({"ranking_draws": saved})
     np.testing.assert_array_equal(restored["mapped"], votes)
@@ -1357,7 +1360,7 @@ def test_a_model_the_suite_names_is_fitted_and_never_proposed() -> None:
         {"target": "order_value", "model": "huber", "proposed": True, "reason": "Pulled."},
         {"target": "order_value", "model": "elastic_net", "proposed": False,
          "reason": "Few terms."}])
-    kept = steps_explore_models._checks_without_named(
+    kept = steps_explore_model_details._checks_without_named(
         checks, ["gamma_regression", "elastic_net"])
     assert kept["proposed"].tolist() == [False, True, False]
     assert kept["reason"].iloc[0].startswith("Named in the Run file's suite.add, so it is "
@@ -2918,8 +2921,8 @@ def class_coverage_case(count: int) -> tuple[conformal.ConformalSets, np.ndarray
 
 def test_a_class_target_s_coverage_hits_match_its_prediction_sets() -> None:
     calibration, actual, chances, classes, grouping = class_coverage_case(3_000)
-    hits = steps_explore_models._coverage_hits_of(calibration, actual, chances, classes,
-                                                  grouping, None)
+    hits = steps_explore_model_intervals._coverage_hits_of(
+        calibration, actual, chances, classes, grouping, None)
     sets = calibration.prediction_sets(pd.DataFrame(chances, columns=classes),
                                        grouping=grouping)["prediction_set"]
     assert hits.tolist() == [classes[code] in kept for code, kept in zip(actual, sets)]
@@ -2928,8 +2931,8 @@ def test_a_class_target_s_coverage_hits_match_its_prediction_sets() -> None:
 def class_coverage_hits_at(count: int) -> Callable[[], np.ndarray]:
     """Whether each of `count` rows' actual class is in its calibrated prediction set."""
     calibration, actual, chances, classes, grouping = class_coverage_case(count)
-    return lambda: steps_explore_models._coverage_hits_of(calibration, actual, chances,
-                                                          classes, grouping, None)
+    return lambda: steps_explore_model_intervals._coverage_hits_of(
+        calibration, actual, chances, classes, grouping, None)
 
 
 @pytest.mark.scaling
@@ -2947,7 +2950,7 @@ def prediction_intervals_table_at(levels: int) -> Callable[[], ArtifactData]:
     calibration = conformal.calibrate_intervals(misses, np.zeros(count), coverage=0.9,
                                                 grouping=grouping)
     rows = many_predictor_rows(1_000, 1)
-    return lambda: steps_explore_models._prediction_intervals_artifact(
+    return lambda: steps_explore_model_intervals._prediction_intervals_artifact(
         rows, {"ols": calibration}, grouping, 0.9, validation_rows=count, uses_ends=False,
         unfit="")
 
@@ -3046,8 +3049,9 @@ def test_a_miss_is_written_in_the_target_s_units_as_every_number_a_person_reads(
 
 
 def test_each_part_s_score_details_are_named_from_one_table() -> None:
-    assert steps_explore_models.SCORE_DETAIL_IDS["validation"].error_bins == "table:error-bins"
-    assert steps_explore_models.SCORE_DETAIL_IDS["confirmation"].confusion == (
+    assert steps_explore_model_details.SCORE_DETAIL_IDS["validation"].error_bins == (
+        "table:error-bins")
+    assert steps_explore_model_details.SCORE_DETAIL_IDS["confirmation"].confusion == (
         "table:confirmation-confusion")
 
 
@@ -3275,12 +3279,12 @@ def test_elastic_net_s_intervals_refused_on_validation_become_a_warning(
     def refused(fit: object, rows: object) -> pd.DataFrame:
         raise Refused("The term 'channel=(missing)' is a combination of the terms before it.")
 
-    monkeypatch.setattr(steps_explore_models, "elastic_net_inference_of", refused)
+    monkeypatch.setattr(steps_explore_model_details, "elastic_net_inference_of", refused)
     fit = SimpleNamespace(name="elastic_net-all", row="elastic_net", coefficients=None,
                           tree=None)
     rows = SimpleNamespace(target="order_value", level=0.95)
 
-    tables, fit_warnings = steps_explore_models._fit_tables_and_warnings_of(
+    tables, fit_warnings = steps_explore_model_details._fit_tables_and_warnings_of(
         rows, SimpleNamespace(fits=[fit]))
 
     assert tables == []

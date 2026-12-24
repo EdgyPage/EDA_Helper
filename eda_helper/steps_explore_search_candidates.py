@@ -1,0 +1,182 @@
+"""The candidates one search gives: the search run within its budget, each model's best
+candidate, and that candidate as a fit on every Training row.
+"""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import replace
+from functools import partial
+
+from . import search
+from .records import SearchCandidate, SearchStageResult, StepInputs
+from .steps_explore import SEED
+from .steps_explore_model_rows import FitCheckpoints
+from .steps_explore_search_families import _family_fits, _family_gain
+from .steps_explore_search_fits import (
+    CLASS_BALANCE, _SearchRows, _choice_key, _fitted_choice, _list_gain, _loss_of,
+    _search_settings, _stage_loss,
+)
+from .steps_explore_search_halving import _halve
+from .steps_explore_search_neighbours import _neighbour_lists_of
+from .suite_models import (
+    QUANTILE_ROWS, FittedModel, ScoreRefusal, SkippedFitWarning, model_name_of, settings_of,
+)
+
+
+# How a searched candidate's list of Predictors is named, numbered from 1: "ols (searched 1)".
+SEARCHED_SET = "searched"
+# The past-budget warning's sentences after its first, which tell it apart: taken from
+# `search.past_budget_warning` itself, so its wording is written in one place.
+_PAST_BUDGET = search.past_budget_warning(0.0, 1.0).partition(". ")[2]
+
+
+def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[str, str],
+                          pinned: dict[str, dict[str, str]], saved: FitCheckpoints
+                          ) -> tuple[list[SearchStageResult], list[SearchCandidate],
+                                     str | None]:
+    """`search.run_search`'s stages and candidates for `models`, with the warning it gave
+    where it went past its budget (`search.past_budget_warning`), or None. The stages'
+    losses and skipped fits go on the search's path and other warnings are given again. Its
+    Checkpoints are under the Target's name and the search's design (`_SearchRows.design`)."""
+    if search.NEIGHBOUR_MODEL in models and search.NEIGHBOUR_MODEL not in pinned:
+        found.lines.add_stage(search.NEIGHBOUR_STAGE)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        stages, candidates = search.run_search(
+            found.rows.target_type, found.options, found.training, found.validation,
+            models=models, fit_stage=partial(_stage_loss, found),
+            compare_lists=partial(_list_gain, found), halve=partial(_halve, inputs, found),
+            check_runner_up=partial(_runner_up, found),
+            pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
+            run_folder=saved.run_folder, input_fingerprint=found.design(),
+            checkpoint_scope=_checkpoint_scope_of(found), model_inputs=found.model_inputs,
+            neighbour_lists=partial(_neighbour_lists_of, found),
+            distinct_lists=found.distinct_lists, keep_stages=found.stages.extend,
+            family_fits=partial(_family_fits, found),
+            compare_family=partial(_family_gain, found),
+            budget_minutes=search.budget_minutes_of(inputs.run_file["suite"]["budget"]))
+    found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages,
+                                                    found.distinct_lists)
+    past_budget = None
+    for given in caught:
+        if isinstance(given.message, SkippedFitWarning):
+            found.skipped.append(str(given.message))
+            continue
+        warnings.warn_explicit(given.message, given.category, given.filename, given.lineno)
+        if _PAST_BUDGET in str(given.message):
+            past_budget = str(given.message)
+    return stages, candidates, past_budget
+
+
+def _checkpoint_scope_of(found: _SearchRows) -> str:
+    """The name of the search's Checkpoints: the Target's, each cycle after the first with its
+    own, so none replaces an earlier cycle's."""
+    if found.cycle == 1:
+        return found.rows.target
+    return f"{found.rows.target} cycle {found.cycle}"
+
+
+def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict[str, str]
+               ) -> tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None:
+    """`candidate` refitted with a stage's runner-up `alternative`, scored on Validation,
+    with the paired interval of how much it lowers the loss (`search.run_search`'s
+    `check_runner_up`)."""
+    key = _choice_key(found, candidate.model, candidate.stage_choices, candidate.settings)
+    kept = found.best_fits.get(candidate.model)
+    if key not in found.current:
+        found.current.clear()
+        found.current[key] = kept[2] if kept is not None and kept[0] == key else (
+            _fitted_choice(found, candidate.model, "current", candidate.stage_choices,
+                           candidate.settings, found.training)[0])
+    fits = [found.current[key], _fitted_choice(found, candidate.model, "runner-up",
+                                               alternative, candidate.settings,
+                                               found.training)[0]]
+    if None in fits:
+        return None
+    alone = _loss_of(found.rows, found.validation, [fits[1]])
+    if not isinstance(alone, tuple):
+        return alone
+    gain = _loss_of(found.rows, found.validation, fits)
+    if not isinstance(gain, tuple):
+        return gain
+    score, interval = alone
+    return replace(candidate, stage_choices=alternative, validation_score=score,
+                   validation_interval=interval), gain[1]
+
+
+def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict[str, str]
+                      ) -> SearchCandidate | ScoreRefusal | None:
+    """A pinned model fitted at its pinned `choices`, the plain fit's at any stage the pin
+    leaves out, with the Run file's settings, as the plain fit reads them, scored on
+    Validation."""
+    settings = settings_of(found.rows, model)
+    fit, _ = _fitted_choice(found, model, "pinned", choices, settings, found.training)
+    scored = None if fit is None else _loss_of(found.rows, found.validation, [fit])
+    if not isinstance(scored, tuple):
+        return scored
+    return SearchCandidate(model=model, family=family, stage_choices=found.plain | choices,
+                           settings=settings, rung=0, validation_score=scored[0],
+                           validation_interval=scored[1])
+
+
+def _best_of_each_model(candidates: list[SearchCandidate]) -> list[SearchCandidate]:
+    """Each model's best candidate: from the last round it reached, the smallest loss."""
+    best: dict[str, SearchCandidate] = {}
+    for candidate in candidates:
+        current = best.get(candidate.model)
+        if current is None or ((-candidate.rung, candidate.validation_score)
+                               < (-current.rung, current.validation_score)):
+            best[candidate.model] = candidate
+    return list(best.values())
+
+
+def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
+                      plain: list[FittedModel], record: dict[str, object]
+                      ) -> tuple[list[FittedModel], list[str]]:
+    """Each model's best candidate fitted on every Training row, its list of Predictors
+    named "searched 1" and on, saved in the search's `record` for the later steps; an unpinned
+    candidate the plain fit already is (its list, read column by column, default settings and
+    no class balance) adds nothing."""
+    lists = record["lists"]
+    warnings = []
+    fitted = []
+    plain_lists = {(fit.row, tuple(fit.predictors)) for fit in plain}
+    for candidate in best:
+        choices = found.plain | candidate.stage_choices
+        listed = found.listed(choices)
+        requested = found.rows.settings.get(candidate.model, {})
+        if (candidate.rung > 0 and (candidate.model, tuple(listed)) in plain_lists
+                and choices.get(CLASS_BALANCE, "none") == "none"
+                and not search.reads_reduced(choices)
+                and _search_settings(found, candidate.model, candidate.settings)
+                == _search_settings(found, candidate.model, requested)):
+            continue
+        named = [name for name, held in lists.items() if held == listed]
+        set_name = named[0] if named else f"{SEARCHED_SET} {len(lists) + 1}"
+        kept = found.best_fits.get(candidate.model)
+        if kept is not None and kept[0] == _choice_key(found, candidate.model, choices,
+                                                       candidate.settings):
+            fit, fit_warnings = replace(kept[2], name=model_name_of(candidate.model, set_name),
+                                        predictor_set=set_name), []
+        else:
+            fit, fit_warnings = _fitted_choice(found, candidate.model, set_name, choices,
+                                               candidate.settings, found.training)
+        warnings += fit_warnings
+        if fit is None:
+            continue
+        lists[set_name] = listed
+        saved = {"name": fit.name, "model": candidate.model, "set": set_name,
+                 "class_balance": choices.get(CLASS_BALANCE, "none"),
+                 "settings": dict(candidate.settings)}
+        if search.reads_reduced(choices):
+            saved["reduced"] = True
+        if candidate.model in QUANTILE_ROWS:
+            # A later step can rebuild a missing quantile model from its terms.
+            saved["coefficients"] = {
+                "term": fit.coefficients["term"].tolist(),
+                "coefficient": [float(value) for value in fit.coefficients["coefficient"]]}
+        record["candidates"].append(saved)
+        record["choices"][fit.name] = {**choices, "plain_fit": False}
+        fitted.append(fit)
+    return fitted, warnings

@@ -289,8 +289,18 @@ def test_search_does_not_import_feature_modules_or_its_workflow_wiring() -> None
         "steps_explore", "steps_explore_confirmation", "steps_explore_control_charts",
         "steps_explore_dataset", "steps_explore_distributions", "steps_explore_drift",
         "steps_explore_features", "steps_explore_grid", "steps_explore_interactions",
-        "steps_explore_model_rows", "steps_explore_models", "steps_explore_pruning",
-        "steps_explore_run_plan", "steps_explore_segments",
+        "steps_explore_model_cards", "steps_explore_model_costs",
+        "steps_explore_model_details", "steps_explore_model_fills",
+        "steps_explore_model_intervals", "steps_explore_model_leaderboards",
+        "steps_explore_model_replay", "steps_explore_model_rows",
+        "steps_explore_model_sizes", "steps_explore_model_time_to_event",
+        "steps_explore_models", "steps_explore_pruning", "steps_explore_run_plan",
+        "steps_explore_search", "steps_explore_search_candidates",
+        "steps_explore_search_families", "steps_explore_search_fits",
+        "steps_explore_search_gate", "steps_explore_search_halving",
+        "steps_explore_search_lists", "steps_explore_search_neighbours",
+        "steps_explore_search_path", "steps_explore_search_rounds",
+        "steps_explore_segments",
     }
     path = Path(search.__file__)
     tree = ast.parse(path.read_text(encoding="utf-8"))

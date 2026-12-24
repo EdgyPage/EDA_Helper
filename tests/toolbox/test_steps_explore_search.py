@@ -29,8 +29,13 @@ from eda_helper import (costs, halving, missing_data, model_cards, predictor_rec
                         run_summary, screens, search, shuffle_test, target_gate,
                         understanding, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
-                        steps_explore_grid, steps_explore_models, steps_explore_pruning,
-                        suite_models)
+                        steps_explore_grid, steps_explore_model_sizes, steps_explore_models,
+                        steps_explore_pruning, steps_explore_search,
+                        steps_explore_search_candidates, steps_explore_search_families,
+                        steps_explore_search_fits, steps_explore_search_gate,
+                        steps_explore_search_halving, steps_explore_search_lists,
+                        steps_explore_search_neighbours, steps_explore_search_path,
+                        steps_explore_search_rounds, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import PARTS, open_clean_dataset
 from eda_helper.guide import entries_of
@@ -63,6 +68,22 @@ from test_suite_models import model_rows
 
 
 # --- The guided search: the plain fit beside the search's candidates --------------------------
+
+
+# The modules that read the search's private functions.
+SEARCH_MODULES = (steps_explore_model_sizes, steps_explore_search,
+                  steps_explore_search_candidates, steps_explore_search_families,
+                  steps_explore_search_fits, steps_explore_search_gate,
+                  steps_explore_search_halving, steps_explore_search_lists,
+                  steps_explore_search_neighbours, steps_explore_search_path,
+                  steps_explore_search_rounds)
+
+
+def patch_where_read(monkeypatch: pytest.MonkeyPatch, name: str, planted: object) -> None:
+    """Put `planted` in place of the search's function `name`, in every module that reads it."""
+    for module in SEARCH_MODULES:
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, planted)
 
 
 # How many fits the search's allowance buys in the scaling tests, and twice that.
@@ -299,7 +320,7 @@ def recorded_search(monkeypatch: pytest.MonkeyPatch) -> Recorded:
     """Record what `search.run_search` and the models step's `run_halving` return."""
     recorded = Recorded()
     run_search = search.run_search
-    run_halving = steps_explore_models.run_halving
+    run_halving = steps_explore_search_halving.run_halving
 
     def searched_and_kept(*args: object, **options: object) -> object:
         stages, candidates = run_search(*args, **options)
@@ -312,7 +333,7 @@ def recorded_search(monkeypatch: pytest.MonkeyPatch) -> Recorded:
         return candidates
 
     monkeypatch.setattr(search, "run_search", searched_and_kept)
-    monkeypatch.setattr(steps_explore_models, "run_halving", halved_and_kept)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", halved_and_kept)
     return recorded
 
 
@@ -416,7 +437,7 @@ def test_the_capped_kernel_search_reuses_a_plain_fit_with_a_different_row_limit(
         fits.append(name)
         return fit(rows, name, *args)
 
-    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
+    monkeypatch.setattr(steps_explore_search_fits, "fitted_on_list", counted)
     result = searched(inputs)
     assert model not in fits, "10,000 and 50,000 both use all 600 rows and 100 columns"
     assert plain_rows(board_in(result)).all()
@@ -434,7 +455,7 @@ def test_kernel_draw_counts_whole_units_in_the_first_round_that_can_fit(
     # other Unit fits, the first usable round reads all 1,500 rows.
     limits = (700, 2_000, 3_000)
     monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
-    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_search_halving, "RUNG_TRAINING_ROWS", limits)
     table = _rote_feature_rows(1_500, 0)
     table.loc[small_rows:1_499, "unit_id"] = "large"
     table["value"] = np.where(table["amount"] % 100 >= 50, "true", "false")
@@ -511,13 +532,13 @@ def kernel_memory_limited_to(monkeypatch: pytest.MonkeyPatch, cells: int, classe
         return dataclasses.replace(cost, memory_bytes=cost.memory_bytes * scale)
 
     monkeypatch.setattr(costs, "model_cost_of", scaled)
-    monkeypatch.setattr(steps_explore_models, "model_cost_of", scaled)
+    monkeypatch.setattr(steps_explore_search_halving, "model_cost_of", scaled)
 
 
 def planned_kernel_columns(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """The `components` of each kernel SVM candidate the models step then plans."""
     columns = []
-    run_halving = steps_explore_models.run_halving
+    run_halving = steps_explore_search_halving.run_halving
 
     def kept(planned: list[halving.HalvingCandidate], *args: object, **options: object
              ) -> list[SearchCandidate]:
@@ -525,7 +546,7 @@ def planned_kernel_columns(monkeypatch: pytest.MonkeyPatch) -> list[int]:
                        if fit.model == "approximate_kernel_svm")
         return run_halving(planned, *args, **options)
 
-    monkeypatch.setattr(steps_explore_models, "run_halving", kept)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", kept)
     return columns
 
 
@@ -542,7 +563,7 @@ def test_the_kernel_draw_keeps_a_full_fit_within_the_memory_limit_and_its_path_s
     # through more than twice the columns. Every rows setting reads all 1,500.
     limits = (700, 2_000, 3_000)
     monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
-    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_search_halving, "RUNG_TRAINING_ROWS", limits)
     if cells is not None:
         kernel_memory_limited_to(monkeypatch, cells, classes=1)
     columns = planned_kernel_columns(monkeypatch)
@@ -683,7 +704,7 @@ def budgeted_search(folder: Path, monkeypatch: pytest.MonkeyPatch, *, fits: int,
     linear_svr alone, whose settings all cost the same, so each fit buys one candidate."""
     limits = (training_limit, 2 * training_limit, 3 * training_limit)
     monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
-    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_search_halving, "RUNG_TRAINING_ROWS", limits)
     monkeypatch.setattr(halving, "RUNG_VALIDATION_ROWS", validation_limit)
     inputs = _rote_feature_inputs(folder, _rote_feature_rows(300, 0), ["amount"],
                                   split_date=None)
@@ -714,8 +735,8 @@ def test_the_budget_buys_candidates_at_the_fits_their_rounds_make(
 
 def test_a_round_the_budget_does_not_pay_for_fits_no_model(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fitted_choice = steps_explore_models._fitted_choice
-    settings_loss = steps_explore_models._settings_loss
+    fitted_choice = steps_explore_search_fits._fitted_choice
+    settings_loss = steps_explore_search_halving._settings_loss
     fits_made = 0
     fits_by_score = []
 
@@ -730,8 +751,8 @@ def test_a_round_the_budget_does_not_pay_for_fits_no_model(
         fits_by_score.append(fits_made - before)
         return loss
 
-    monkeypatch.setattr(steps_explore_models, "_fitted_choice", counted_fit)
-    monkeypatch.setattr(steps_explore_models, "_settings_loss", counted_score)
+    patch_where_read(monkeypatch, "_fitted_choice", counted_fit)
+    monkeypatch.setattr(steps_explore_search_halving, "_settings_loss", counted_score)
     _, result = budgeted_search(tmp_path, monkeypatch, fits=14, training_limit=300,
                                 validation_limit=300)
     entered = path_item(result, RUNGS_TABLE).set_index("rung")["entered"]
@@ -915,7 +936,7 @@ def test_a_halving_refusal_counts_the_candidate_and_its_last_round(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, last_round: int) -> None:
     inputs = class_study(tmp_path)
     inputs.run_file["suite"]["only"] = ["multinomial_logit"]
-    run_halving = steps_explore_models.run_halving
+    run_halving = steps_explore_search_halving.run_halving
     attempts = []
 
     def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
@@ -928,7 +949,7 @@ def test_a_halving_refusal_counts_the_candidate_and_its_last_round(
     def halve(*args: object, **options: object) -> object:
         return run_halving(*args, **{**options, "fit": fit})
 
-    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", halve)
     result = searched(inputs)
     assert attempts == ["multinomial_logit"] * last_round
     profile = path_item(result, SEARCH_PROFILE)
@@ -1116,7 +1137,7 @@ def test_each_card_s_design_and_refit_give_its_saved_model_s_predictions(
         raise AssertionError("a refit fits the card's choices, never a new search")
 
     monkeypatch.setattr(search, "run_search", searched_again)
-    monkeypatch.setattr(steps_explore_models, "run_halving", searched_again)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", searched_again)
     for item in saved:
         card = card_json_of(result, item.target, item.fit.name)
         columns = open_clean_dataset(tmp_path / str(card["dataset"]))
@@ -1621,8 +1642,8 @@ def test_a_search_whose_best_list_is_every_predictor_says_nothing_new(tmp_path: 
 @pytest.mark.usefixtures("screens_keep_nothing")
 def test_the_paired_comparison_makes_no_fit_of_its_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fitted_on_list = steps_explore_models.fitted_on_list
-    run_halving = steps_explore_models.run_halving
+    fitted_on_list = steps_explore_search_fits.fitted_on_list
+    run_halving = steps_explore_search_halving.run_halving
     made = []
     at_halving = []
 
@@ -1635,8 +1656,8 @@ def test_the_paired_comparison_makes_no_fit_of_its_own(
         at_halving.append(len(made))
         return run_halving(*args, **options)
 
-    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
-    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    monkeypatch.setattr(steps_explore_search_fits, "fitted_on_list", counted)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", halve)
     recorded = recorded_search(monkeypatch)
     searched(clear_list_study(tmp_path))
     assert len(predictors_stage_of(recorded).comparisons) == 2
@@ -1649,8 +1670,8 @@ def test_the_paired_comparison_makes_no_fit_of_its_own(
 @pytest.mark.usefixtures("screens_keep_nothing")
 def test_the_search_holds_at_most_two_fits_a_stand_in_to_compare_and_none_in_halving(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    keep_to_compare = steps_explore_models._keep_to_compare
-    run_halving = steps_explore_models.run_halving
+    keep_to_compare = steps_explore_search_fits._keep_to_compare
+    run_halving = steps_explore_search_halving.run_halving
     searches = []
     lists = set()
     counts = []
@@ -1667,8 +1688,8 @@ def test_the_search_holds_at_most_two_fits_a_stand_in_to_compare_and_none_in_hal
         counts_at_halving.append(len(searches[-1].fits_to_compare))
         return run_halving(*args, **options)
 
-    monkeypatch.setattr(steps_explore_models, "_keep_to_compare", counted)
-    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    monkeypatch.setattr(steps_explore_search_fits, "_keep_to_compare", counted)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", halve)
     searched(with_pruning_accepted(
         predictor_list_study(tmp_path, rows_per_part=60, copies=6, noise=40, seed=5)))
     assert len(lists) == 6, "three different lists by two stand-ins"
@@ -1877,8 +1898,8 @@ def test_the_leaderboard_names_the_family_s_list_column_only_where_it_has_one(
 @pytest.mark.usefixtures("screens_keep_nothing")
 def test_a_family_s_choice_makes_no_fit_of_its_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fitted_on_list = steps_explore_models.fitted_on_list
-    run_halving = steps_explore_models.run_halving
+    fitted_on_list = steps_explore_search_fits.fitted_on_list
+    run_halving = steps_explore_search_halving.run_halving
     made = []
     at_halving = []
 
@@ -1891,8 +1912,8 @@ def test_a_family_s_choice_makes_no_fit_of_its_own(
         at_halving.append(len(made))
         return run_halving(*args, **options)
 
-    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
-    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    monkeypatch.setattr(steps_explore_search_fits, "fitted_on_list", counted)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", halve)
     recorded = recorded_search(monkeypatch)
     searched(family_study(tmp_path, ["ols", "robust_regression", "random_forest"]))
     assert family_stage_of(recorded).comparisons
@@ -1920,7 +1941,7 @@ def test_a_pinned_model_keeps_its_list_where_its_family_changes_to_another(
 @pytest.mark.usefixtures("screens_keep_nothing")
 def test_a_family_with_no_score_on_the_full_list_says_so_and_takes_the_smallest_loss(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    loss_of = steps_explore_models._loss_of
+    loss_of = steps_explore_search_fits._loss_of
     planted = "Its planted score is missing."
 
     def unscored_on_every_predictor(rows: suite_models.ModelRows, positions: np.ndarray,
@@ -1931,7 +1952,7 @@ def test_a_family_with_no_score_on_the_full_list_says_so_and_takes_the_smallest_
             return suite_models.ScoreRefusal(reason=planted)
         return loss_of(rows, positions, fits, **options)
 
-    monkeypatch.setattr(steps_explore_models, "_loss_of", unscored_on_every_predictor)
+    patch_where_read(monkeypatch, "_loss_of", unscored_on_every_predictor)
     recorded = recorded_search(monkeypatch)
     result = searched(family_study(tmp_path, ["ols", "robust_regression"]))
     stage = family_stage_of(recorded)
@@ -1967,7 +1988,7 @@ def test_a_family_that_kept_the_full_list_says_whether_it_had_another_to_compare
                                           ("random_forest", "full", 1.0))]
     stage = SearchStageResult(stage=FAMILY_STAGE, options=["full", "pruned"], trials=trials,
                               choices={"linear": "full", "forests": "full"})
-    reasons = {family: steps_explore_models._kept_full_reason(family, [stage])
+    reasons = {family: steps_explore_search_families._kept_full_reason(family, [stage])
                for family in stage.choices}
     assert "no fit of its models on another list had a smaller" in reasons["linear"]
     assert "had no scored fit of its models on another list" in reasons["forests"]
@@ -2021,7 +2042,7 @@ def recorded_screens(monkeypatch: pytest.MonkeyPatch) -> list[screens.Screen]:
 
 def recorded_stage_lists(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], list[str]]:
     """Record the Predictors of each stage fit asked for, by its stand-in and option."""
-    stage_loss = steps_explore_models._stage_loss
+    stage_loss = steps_explore_search_fits._stage_loss
     lists = {}
 
     def recording(found: object, stage: str, stand_in: str, choices: dict[str, str],
@@ -2030,7 +2051,7 @@ def recorded_stage_lists(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str
             lists[stand_in, choices["predictors"]] = found.listed(choices)
         return stage_loss(found, stage, stand_in, choices, *args)
 
-    monkeypatch.setattr(steps_explore_models, "_stage_loss", recording)
+    patch_where_read(monkeypatch, "_stage_loss", recording)
     return lists
 
 
@@ -2134,7 +2155,7 @@ def test_a_changed_screen_s_list_is_fitted_not_read_back(
     def stopped(*_: object, **__: object) -> None:
         raise StoppedSearch("stopped with every stage's fits saved")
 
-    monkeypatch.setattr(steps_explore_models, "run_halving", stopped)
+    monkeypatch.setattr(steps_explore_search_halving, "run_halving", stopped)
     run, _ = searching_run(tmp_path, monkeypatch, yes_no_list_study)
     fits_made = []
     for listed in (["signal_0"], ["signal_1", "signal_2"]):
@@ -2402,7 +2423,7 @@ def without_screens(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_lists(*_: object) -> tuple[dict[str, list[str]], list[str]]:
         return {}, []
 
-    monkeypatch.setattr(steps_explore_models, "_screen_lists_of", no_lists)
+    monkeypatch.setattr(steps_explore_search_lists, "_screen_lists_of", no_lists)
 
 
 def knn_lists_halved(recorded: Recorded) -> set[str]:
@@ -2440,7 +2461,7 @@ def rows_and_columns_of(card: dict[str, object], folder: Path, predictors: list[
 
 def test_knn_compares_its_reduced_space_with_the_screens_lists(tmp_path: Path) -> None:
     lists = path_item(searched(mixed_study(tmp_path)), SEARCH_PROFILE)[
-        steps_explore_models.NEIGHBOUR_LISTS]
+        run_summary.NEIGHBOUR_LISTS]
     assert {"full", "reduced"} < set(lists)
     assert set(lists) & set(SCREEN_NAMES)
 
@@ -2448,16 +2469,16 @@ def test_knn_compares_its_reduced_space_with_the_screens_lists(tmp_path: Path) -
 @pytest.mark.usefixtures("without_screens")
 def test_the_stages_table_counts_the_components_of_the_reduced_fit_already_made(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    count_components = steps_explore_models._component_count_of
+    count_components = steps_explore_search_neighbours._component_count_of
     counts = []
 
     def counted_without_a_fit(*args: object) -> int | None:
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(steps_explore_models, "_fitted_choice", None)
+            patch_where_read(patch, "_fitted_choice", None)
             counts.append(count_components(*args))
         return counts[-1]
 
-    monkeypatch.setattr(steps_explore_models, "_component_count_of", counted_without_a_fit)
+    patch_where_read(monkeypatch, "_component_count_of", counted_without_a_fit)
     searched(mixed_study(tmp_path))
     (count,) = counts
     assert 2 <= count <= 4, "three planted dimensions"
@@ -2610,7 +2631,7 @@ def test_a_search_stopped_after_knn_s_comparison_resumes_to_the_same_candidates(
     run, _ = searching_run(tmp_path / "stopped", monkeypatch, mixed_study)
     with fewer_resamples():
         with monkeypatch.context() as patch:
-            patch.setattr(steps_explore_models, "run_halving", stopped)
+            patch.setattr(steps_explore_search_halving, "run_halving", stopped)
             with pytest.raises(StoppedSearch):
                 run.go()
         run.go()
@@ -2701,7 +2722,7 @@ def knn_check_job(training_rows: int, columns: int, *, predictors: str
     found = SimpleNamespace(rows=rows, listed=lambda choices: rows.predictor_sets["full"])
 
     def check() -> None:
-        result = steps_explore_models._neighbour_check_of(
+        result = steps_explore_search_neighbours._neighbour_check_of(
             inputs, found, {search.PREDICTORS_STAGE: predictors})
         assert result.ran and result.linear is None
 
@@ -2770,12 +2791,12 @@ def repeated_units_study(folder: Path) -> StepInputs:
 def gate_passed(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Target gate passes every Target, as it does by chance about 1 time in 20, so kNN's
     own check is the one that decides."""
-    checked = steps_explore_models._target_gate_of
+    checked = steps_explore_search_gate._target_gate_of
 
     def passed(*args: object) -> target_gate.TargetGate:
         return dataclasses.replace(checked(*args), p=0.01, at_least_as_good=0)
 
-    monkeypatch.setattr(steps_explore_models, "_target_gate_of", passed)
+    patch_where_read(monkeypatch, "_target_gate_of", passed)
 
 
 def noise_past_the_gate(folder: Path, **options: object) -> StepInputs:
@@ -2814,7 +2835,7 @@ def test_knn_is_refused_on_a_noise_target_after_its_lists_are_compared(
     result = searched(noise_past_the_gate(tmp_path, kind=kind))
     refusal = knn_refusal_of(result)
     assert_refused_by_shuffles(refusal)
-    assert "reduced" in path_item(result, SEARCH_PROFILE)[steps_explore_models.NEIGHBOUR_LISTS]
+    assert "reduced" in path_item(result, SEARCH_PROFILE)[run_summary.NEIGHBOUR_LISTS]
     assert not knn_lists_halved(recorded), "no setting of a refused model is tried"
     assert set(board_in(result)["model"]) == {"baseline (full)", PLAIN_KNN}
     # The card keeps what kNN's distances measured, beside the refusal.
@@ -2892,7 +2913,7 @@ def test_knn_s_shuffle_test_reads_the_gate_s_bounded_sample_and_says_so(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     limits = (200, 400, 500)
     monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
-    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_search_halving, "RUNG_TRAINING_ROWS", limits)
     refusal = knn_refusal_of(searched(noise_past_the_gate(tmp_path)))
     assert "200 of the 500 Training rows" in refusal
 
@@ -3284,7 +3305,7 @@ def test_a_cycle_searched_again_lets_its_fits_go(
     planted_screens(monkeypatch, {})
     planted_importance(monkeypatch, lambda read: [name for name in read
                                                   if name.startswith("noise")][-1:])
-    search_cycle = steps_explore_models._search_cycle_of
+    search_cycle = steps_explore_search_rounds._search_cycle_of
     fitted = []
     held = []
 
@@ -3295,7 +3316,7 @@ def test_a_cycle_searched_again_lets_its_fits_go(
         fitted.extend(weakref.ref(fit) for fit in cycle.fits)
         return cycle
 
-    monkeypatch.setattr(steps_explore_models, "_search_cycle_of", recording)
+    monkeypatch.setattr(steps_explore_search_rounds, "_search_cycle_of", recording)
     searched(shrinking_study(tmp_path))
     assert len(held) == 3 and fitted, "each cycle searched, and fits made"
     assert held == [0, 0, 0], "the searched fits still held when each cycle starts"
@@ -3321,17 +3342,17 @@ def judged_models_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, mod
 
     def predicted(fit: SimpleNamespace, rows: suite_models.ModelRows, positions: np.ndarray
                   ) -> np.ndarray:
-        if fit.row == steps_explore_models.BASELINE_ROW:
+        if fit.row == run_plan.BASELINE_ROW:
             return np.zeros(len(positions))
         return rows.values[positions] * 0.5
 
-    monkeypatch.setattr(steps_explore_models, "predictions_of", predicted)
-    names = [steps_explore_models.BASELINE_ROW, *(f"model {place}" for place in range(models))]
+    monkeypatch.setattr(steps_explore_search_fits, "predictions_of", predicted)
+    names = [run_plan.BASELINE_ROW, *(f"model {place}" for place in range(models))]
     fits = [SimpleNamespace(row=name, name=name) for name in names]
 
     def judge() -> None:
         with fewer_resamples():
-            judged = steps_explore_models._judged_models_of(rows, fits, "one")
+            judged = steps_explore_search_rounds._judged_models_of(rows, fits, "one")
         assert len(judged) == models and not any(model.reason for model in judged)
 
     return judge
@@ -3528,7 +3549,7 @@ def test_a_model_dropped_after_an_earlier_cycle_measured_it_shows_no_interval(
     planted_importance(monkeypatch, lambda read: [name for name in read
                                                   if name in NOISE_NAMES])
     measured = importance_measured_for(monkeypatch)
-    judge = steps_explore_models._judged_models_of
+    judge = steps_explore_search_rounds._judged_models_of
     cycles = itertools.count(1)
 
     def judged(rows: suite_models.ModelRows, fits: list[suite_models.FittedModel], level: str
@@ -3539,7 +3560,7 @@ def test_a_model_dropped_after_an_earlier_cycle_measured_it_shows_no_interval(
         return [dataclasses.replace(model, best=plain, reason=reason)
                 if model.model == "ols" else model for model in judge(rows, fits, level)]
 
-    monkeypatch.setattr(steps_explore_models, "_judged_models_of", judged)
+    patch_where_read(monkeypatch, "_judged_models_of", judged)
     result = searched(shrinking_study(tmp_path))
     assert len(ruled_out_of(result)["cycles"]) > 1, "searched again on shorter lists"
     assert "ols (full)" in measured
@@ -3571,7 +3592,7 @@ SMALLEST_LISTS = "table:smallest-lists"
     (0, ""), (1, "1-2"), (2, "1-2"), (3, "3-4"), (4, "3-4"), (5, "5-8"), (8, "5-8"),
     (9, "9-16"), (16, "9-16"), (17, "17+"), (400, "17+")])
 def test_a_model_s_size_group_doubles_from_two_predictors(count: int, group: str) -> None:
-    assert steps_explore_models._size_group_of(count) == group
+    assert steps_explore_model_sizes._size_group_of(count) == group
 
 
 def assert_sizes_read_from(board: pd.DataFrame, groups: pd.DataFrame, measure: str,
@@ -3581,7 +3602,8 @@ def assert_sizes_read_from(board: pd.DataFrame, groups: pd.DataFrame, measure: s
     ranked = board[board["slot"].notna() & ~board["model"].str.startswith("baseline")]
     seen = ranked.to_dict("records")
     for row in seen:
-        assert row["size_group"] == steps_explore_models._size_group_of(row["predictor_count"])
+        assert row["size_group"] == steps_explore_model_sizes._size_group_of(
+            row["predictor_count"])
         fewer = [other["model"] for other in seen
                  if other["predictor_count"] < row["predictor_count"]]
         assert row["best_with_fewer"] == (fewer[0] if fewer else ""), row["model"]
@@ -3650,10 +3672,10 @@ def test_an_interaction_counts_the_predictors_it_is_made_from(tmp_path: Path) ->
 def test_a_missing_indicator_counts_as_the_predictor_it_marks() -> None:
     fills = [missing_data.Fill(column="load", how="mean", value=1.0, indicator="load missing")]
     fits = [SimpleNamespace(row=row, name=row, predictors=["load", "load missing", "pair"])
-            for row in ("ols", steps_explore_models.BASELINE_ROW)]
+            for row in ("ols", run_plan.BASELINE_ROW)]
     setup = {"search": {"interaction_sources": {"pair": ["load", "site"]}}}
-    counts = steps_explore_models._predictor_counts_of(fits, fills, setup)
-    assert counts == {"ols": 2, steps_explore_models.BASELINE_ROW: 0}
+    counts = steps_explore_model_sizes._predictor_counts_of(fits, fills, setup)
+    assert counts == {"ols": 2, run_plan.BASELINE_ROW: 0}
 
 
 def test_a_yes_no_target_s_groups_lose_auc(tmp_path: Path,
@@ -3746,7 +3768,7 @@ def test_a_list_worse_by_more_than_one_standard_error_is_not_the_smallest(
 def test_the_sizes_and_the_smallest_lists_make_no_fit_of_their_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     planted_screens(monkeypatch, {"mutual_information": SIGNAL_NAMES})
-    fitted_on_list = steps_explore_models.fitted_on_list
+    fitted_on_list = steps_explore_search_fits.fitted_on_list
     made = []
 
     def counted(rows: suite_models.ModelRows, model: str, set_name: str, listed: list[str],
@@ -3754,7 +3776,7 @@ def test_the_sizes_and_the_smallest_lists_make_no_fit_of_their_own(
         made.append((model, len(listed)))
         return fitted_on_list(rows, model, set_name, listed, *args)
 
-    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
+    monkeypatch.setattr(steps_explore_search_fits, "fitted_on_list", counted)
     result = searched(short_relation_study(tmp_path))
     assert smallest_of(result, "ols")["smallest_list"] == "mutual_information"
     # Each stand-in's stage fits alone: OLS on every Predictor is the plain fit, read again.
@@ -3825,11 +3847,11 @@ def scored_lists_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, list
                *_: object) -> tuple[SimpleNamespace, list[str]]:
         return SimpleNamespace(row=model, count=options.index(choices["predictors"])), []
 
-    monkeypatch.setattr(steps_explore_models, "predictions_of", predicted)
-    monkeypatch.setattr(steps_explore_models, "_fitted_choice", fitted)
-    monkeypatch.setattr(steps_explore_models, "_keep_if_best", lambda *_: None)
-    monkeypatch.setattr(steps_explore_models, "_fit_key",
-                        lambda _found, _model, choices, *_: choices["predictors"])
+    monkeypatch.setattr(steps_explore_search_fits, "predictions_of", predicted)
+    patch_where_read(monkeypatch, "_fitted_choice", fitted)
+    monkeypatch.setattr(steps_explore_search_fits, "_keep_if_best", lambda *_: None)
+    patch_where_read(monkeypatch, "_fit_key",
+                     lambda _found, _model, choices, *_: choices["predictors"])
 
     def score() -> None:
         found = SimpleNamespace(rows=rows, training=np.arange(100), validation=validation,
@@ -3839,14 +3861,15 @@ def scored_lists_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, list
         with fewer_resamples():
             for place, option in enumerate(options):
                 choices = {"predictors": option}
-                loss, interval = steps_explore_models._score_on_validation(
+                loss, interval = steps_explore_search_fits._score_on_validation(
                     found, "ols", choices, {}, found.training, validation,
                     keep=lambda *_: None)
-                scored.append(steps_explore_models._ScoredList(
+                scored.append(steps_explore_model_sizes._ScoredList(
                     option=option, predictor_count=lists - place, loss=loss,
                     interval=interval, choices=choices))
-            monkeypatch.setattr(steps_explore_models, "_scored_lists_of", lambda *_: scored)
-            (row,) = steps_explore_models._smallest_lists_of(found, [], ["ols"], [], {})
+            monkeypatch.setattr(steps_explore_model_sizes, "_scored_lists_of",
+                                lambda *_: scored)
+            (row,) = steps_explore_model_sizes._smallest_lists_of(found, [], ["ols"], [], {})
         assert len(found.loss_draws) == lists and row["best_list"] == options[0]
 
     return score
@@ -3877,12 +3900,12 @@ def size_groups_job(class_count: int, models: int) -> Callable[[], object]:
         "slot": range(1, models + 1), "model": names, "auc": np.linspace(0.9, 0.6, models),
         "predictor_count": 2 ** np.arange(1, models + 1)}).assign(
             size_group=lambda data: data["predictor_count"].map(
-                steps_explore_models._size_group_of)))
+                steps_explore_model_sizes._size_group_of)))
 
     def group() -> None:
         with fewer_resamples():
-            tables = steps_explore_models._size_group_tables_of(rows, scores,
-                                                                [board] * class_count)
+            tables = steps_explore_model_sizes._size_group_tables_of(
+                rows, scores, [board] * class_count)
         assert [len(table.data) for table in tables] == [min(models, 5)] * class_count
 
     return group

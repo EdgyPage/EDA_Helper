@@ -156,6 +156,17 @@ FILES: tuple[str, ...] = (
     "target_gate.py",                                   # 70 the Target gate
     "screens.py",                                       # 69 the Predictor screens
     "predictor_record.py",                              # 76 the record of every Predictor
+    # 80 the models step split along its parts, and its guided search.
+    "steps_explore_model_cards.py", "steps_explore_model_costs.py",
+    "steps_explore_model_details.py", "steps_explore_model_fills.py",
+    "steps_explore_model_intervals.py", "steps_explore_model_leaderboards.py",
+    "steps_explore_model_replay.py", "steps_explore_model_sizes.py",
+    "steps_explore_model_time_to_event.py", "steps_explore_search.py",
+    "steps_explore_search_candidates.py", "steps_explore_search_families.py",
+    "steps_explore_search_fits.py", "steps_explore_search_gate.py",
+    "steps_explore_search_halving.py", "steps_explore_search_lists.py",
+    "steps_explore_search_neighbours.py", "steps_explore_search_path.py",
+    "steps_explore_search_rounds.py",
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -193,8 +204,18 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_describe", "steps_explore_confirmation", "steps_explore_control_charts",
         "steps_explore_dataset", "steps_explore_distributions", "steps_explore_drift",
         "steps_explore_features", "steps_explore_grid", "steps_explore_interactions",
-        "steps_explore_model_rows", "steps_explore_models", "steps_explore_pruning",
-        "steps_explore_run_plan", "steps_explore_segments", "steps_experiment",
+        "steps_explore_model_cards", "steps_explore_model_costs",
+        "steps_explore_model_details", "steps_explore_model_fills",
+        "steps_explore_model_intervals", "steps_explore_model_leaderboards",
+        "steps_explore_model_replay", "steps_explore_model_rows",
+        "steps_explore_model_sizes", "steps_explore_model_time_to_event",
+        "steps_explore_models", "steps_explore_pruning", "steps_explore_run_plan",
+        "steps_explore_search", "steps_explore_search_candidates",
+        "steps_explore_search_families", "steps_explore_search_fits",
+        "steps_explore_search_gate", "steps_explore_search_halving",
+        "steps_explore_search_lists", "steps_explore_search_neighbours",
+        "steps_explore_search_path", "steps_explore_search_rounds",
+        "steps_explore_segments", "steps_experiment",
         "steps_forecast")),
     ("L5 Workflow Reports", (
         "report_prepare", "report_explore", "report_periods", "report_effects",

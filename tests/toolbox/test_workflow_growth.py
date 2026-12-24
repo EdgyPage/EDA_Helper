@@ -32,7 +32,8 @@ import test_memory_budget as wide
 from explore_walks import (decide_the_dates, edit_run_file, experiment_on_the_orders,
                            forecast_the_orders, new_run, printed_by)
 from eda_helper import (bayesian_network, example, intervals, model_cards, run_file,
-                        run_summary, search, steps_explore_models, suite_models, workflows)
+                        run_summary, search, steps_explore_model_time_to_event, suite_models,
+                        workflows)
 from eda_helper import run as run_module
 from eda_helper.graph import (AttachedDataset, CausalGraph, Node, check_causal_graph,
                               write_causal_graph)
@@ -331,8 +332,9 @@ def _model_timers() -> Iterator[list[dict[str, object]]]:
                                 _network_target))
             for what, name in (("fit", "time_to_event_fits_of"),
                                ("score", "time_to_event_scores_of")):
-                patch.setattr(steps_explore_models, name, timed(
-                    getattr(steps_explore_models, name), what, "cox", _time_to_event_target))
+                patch.setattr(steps_explore_model_time_to_event, name, timed(
+                    getattr(steps_explore_model_time_to_event, name), what, "cox",
+                    _time_to_event_target))
             yield parts
     finally:
         for model, fit, predict in models:
@@ -680,11 +682,13 @@ def test_model_timers_add_up_each_models_fits_and_predictions_by_step_and_target
         for _ in range(3):
             suite_models.MODELS[0].predict(fitted, rows, None)
         search.run_search("boolean", {}, None, None, models={}, fit_stage=None, halve=None)
-        steps_explore_models.time_to_event_fits_of(None, {}, {}, {}, None, level=0.95)
+        steps_explore_model_time_to_event.time_to_event_fits_of(
+            None, {}, {}, {}, None, level=0.95)
 
     monkeypatch.setattr(run_module, "_take_piece_result", take_piece)
     monkeypatch.setattr(search, "run_search", lambda *_, **__: None)
-    monkeypatch.setattr(steps_explore_models, "time_to_event_fits_of", lambda *_, **__: None)
+    monkeypatch.setattr(steps_explore_model_time_to_event, "time_to_event_fits_of",
+                        lambda *_, **__: None)
     searched = search.run_search
 
     with _model_timers() as parts:

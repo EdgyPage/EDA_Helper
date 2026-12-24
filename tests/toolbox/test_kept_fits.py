@@ -24,8 +24,9 @@ from test_suite_models import (
 )
 
 from eda_helper import (bayesian_network, checkpoints, graph, model_cards, run_file,
-                        steps_explore, steps_explore_interactions, steps_explore_model_rows,
-                        steps_explore_models, suite_models, workflows)
+                        steps_explore, steps_explore_interactions, steps_explore_model_replay,
+                        steps_explore_model_rows, steps_explore_models,
+                        steps_explore_search_fits, suite_models, workflows)
 from eda_helper import run as run_module
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.cache import read_column_entry
@@ -48,8 +49,9 @@ def refits_on_resuming(run: Run) -> list[str]:
     fit = suite_models.fit_or_rebuild
     with (patch.object(suite_models, "fit_or_rebuild", wraps=fit) as plain,
           patch.object(steps_explore_interactions, "fit_or_rebuild", wraps=fit) as augmented,
-          patch.object(steps_explore_models, "fitted_on_list",
-                       wraps=model_cards.fitted_on_list) as searched):
+          patch.object(steps_explore_search_fits, "fitted_on_list",
+                       wraps=model_cards.fitted_on_list) as searched,
+          patch.object(steps_explore_model_replay, "fitted_on_list", searched)):
         run.go()
     made = [f"{call.args[0].name}-{call.args[2]}" for call in plain.call_args_list]
     made.extend(f"{call.args[0].name}-{call.args[2]}" for call in augmented.call_args_list)
@@ -123,7 +125,7 @@ def test_later_steps_keep_the_interaction_fit_warning(
     (folder / "models" / "value" / "baseline-full.pkl").unlink()
     before = saved_model_files(folder)
     profile = steps_explore._profile_of(earlier, "value")
-    _, fits = steps_explore_models._rows_and_fits_again_of(inputs, profile, saved)
+    _, fits = steps_explore_model_replay._rows_and_fits_again_of(inputs, profile, saved)
     assert fits.warnings.count(message) == 1
     assert saved_model_files(folder) == before
 

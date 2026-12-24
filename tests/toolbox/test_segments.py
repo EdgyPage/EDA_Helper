@@ -918,6 +918,17 @@ def test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_
     assert marked(board, "checked_on_confirmation") == checked
 
 
+@pytest.mark.parametrize("size", [5, 10, 50])
+def test_a_report_shows_the_ranked_models_in_the_top_slots_without_the_refused(
+        size: int) -> None:
+    board = segments.leaderboard_of(number_candidates(LONE_WINNER), size=size, yes_no=False)
+    refused = pd.DataFrame([{"model": "ols (refused)", "family": "linear"}])
+    with_refused = pd.concat([board.astype({"slot": "Int64"}), refused], ignore_index=True)
+    shown = segments.shown_rows_of(with_refused, size=size)
+    assert shown["model"].tolist() == LONE_WINNER_ORDER[:size]
+    assert list(shown.columns) == list(with_refused.columns)
+
+
 def test_a_leaderboard_of_one_family_checks_only_its_winner_on_confirmation() -> None:
     scores = number_candidates([(f"boosted {slot}", "boosted trees", 10.0 + slot, 9.0 + slot,
                                  11.0 + slot) for slot in range(1, 7)])

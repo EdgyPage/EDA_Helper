@@ -48,9 +48,8 @@ from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, RUN_FOLDER_PATTERN, hash_of_file, read_run_file
 from .segments import SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, NOT_COMPARED_ROWS, PROFILE
-from .steps_explore_models import (
-    _curve_rows_again_of, _level_labels_of, _model_rows_again_of,
-)
+from .steps_explore_model_intervals import _level_labels_of
+from .steps_explore_model_replay import _curve_rows_again_of, _model_rows_again_of
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (

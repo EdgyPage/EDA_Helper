@@ -29,7 +29,8 @@ from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor, Nearest
 from sklearn.preprocessing import StandardScaler
 from statsmodels.stats.proportion import proportion_confint
 
-from eda_helper import halving, shuffle_test, steps_explore_models, suite_models
+from eda_helper import (halving, shuffle_test, steps_explore, steps_explore_search_gate,
+                        suite_models)
 from eda_helper.guide import entries_of
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
 from eda_helper.target_gate import TargetGate, target_gate_of
@@ -603,7 +604,7 @@ def _step_check(training: int, validation: int, *, unit_rows: int = 0
                                          unit_key="batch" if unit_rows else None, seed=SEED,
                                          level=0.95)
     inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "Yield"}]}})
-    return steps_explore_models._target_gate_of(inputs, offered), offered
+    return steps_explore_search_gate._target_gate_of(inputs, offered), offered
 
 
 def _gate_on(offered: suite_models.ModelRows, training: np.ndarray, validation: np.ndarray
@@ -613,7 +614,7 @@ def _gate_on(offered: suite_models.ModelRows, training: np.ndarray, validation: 
     return target_gate_of(
         "Yield", "numeric", training_design=design[training],
         training_values=offered.values[training], validation_design=design[validation],
-        validation_values=offered.values[validation], seed=steps_explore_models.SEED,
+        validation_values=offered.values[validation], seed=steps_explore.SEED,
         units=None if offered.units is None else offered.units[training])
 
 
@@ -633,7 +634,7 @@ def test_past_the_first_round_s_rows_the_step_s_check_reads_that_sample_and_says
 
     sample = next(halving.round_samples(
         np.arange(training), np.arange(training, training + validation), offered.units,
-        steps_explore_models.SEED))
+        steps_explore.SEED))
     assert len(sample[0]) + len(sample[1]) < training + validation
     assert _evidence_of(result) == pytest.approx(_evidence_of(_gate_on(offered, *sample)))
     assert "sample" in result.sentences
@@ -725,7 +726,7 @@ def _step_gate_at(rows: int, *, levels: int = 40, validation: int | None = None
     read = suite_models.model_rows_of(columns, "Yield", "numeric",
                                       {"full": [*measures, "site"]}, seed=SEED, level=0.95)
     inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "Yield"}]}})
-    return partial(steps_explore_models._target_gate_of, inputs, read)
+    return partial(steps_explore_search_gate._target_gate_of, inputs, read)
 
 
 @pytest.mark.slow

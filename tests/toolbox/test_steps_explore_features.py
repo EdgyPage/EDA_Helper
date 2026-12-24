@@ -24,9 +24,10 @@ from eda_helper import (clean_dataset, intervals, model_cards, report, report_ex
                         run_file)
 from eda_helper import run_plan
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
-                        steps_explore_features, steps_explore_model_rows,
-                        steps_explore_models, steps_explore_run_plan, steps_explore_segments,
-                        suite_models, understanding)
+                        steps_explore_features, steps_explore_model_cards,
+                        steps_explore_model_fills, steps_explore_model_replay,
+                        steps_explore_model_rows, steps_explore_models, steps_explore_run_plan,
+                        steps_explore_segments, suite_models, understanding)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
@@ -174,7 +175,7 @@ def test_the_segments_and_confirmation_replay_fits_interactions_for_the_kept_mod
     kept = set(setup.get("interaction_models", []))
     later = dataclasses.replace(inputs, earlier={**inputs.earlier, "models": result})
     tried = fits_tried(monkeypatch)
-    _, fits = steps_explore_models._rows_and_fits_again_of(
+    _, fits = steps_explore_model_replay._rows_and_fits_again_of(
         later, steps_explore._profile_of(later.earlier, "value"))
     replayed = {row for row, listed, _ in tried if listed == steps_explore.WITH_INTERACTIONS}
     interacted = [fit for fit in fits.fits
@@ -188,9 +189,9 @@ def test_the_report_warning_names_the_training_rows_the_models_read() -> None:
     # it, which can be so where the Training part as a whole does vary.
     rows = SimpleNamespace(target="value", fills={}, unvarying_indicators=["staff_was_missing"],
                            part=np.zeros(10, dtype=np.int8))
-    result = steps_explore_models._fills_result(rows, None, None)
+    result = steps_explore_model_fills._fills_result(rows, None, None)
     (warning,) = [item for item in result.artifacts
-                  if item.id == artifact_id_of(steps_explore_models.FILL_WARNING, "value")]
+                  if item.id == artifact_id_of(steps_explore_model_fills.FILL_WARNING, "value")]
     sentence = warning.data["warning"]
     assert "staff_was_missing" in sentence
     assert "the Training rows the models read" in sentence, sentence
@@ -419,7 +420,7 @@ def test_the_models_step_evidence_scales_as_the_model_list_doubles(
             for model in models}
 
         def evidence() -> list[ArtifactData]:
-            found = steps_explore_models._measure_model_evidence(
+            found = steps_explore_model_cards._measure_model_evidence(
                 inputs, profile, rows, fits, refusals={}, chosen=None, entries=[],
                 leaderboard=leaderboard, shown=set(fitted_with), clusters=[],
                 fitted_with=fitted_with, searched={}, importances={},
@@ -785,7 +786,7 @@ def test_rote_target_encoding_excludes_kept_copies_by_the_saved_split_unit(
     scores = []
     for inputs in (before, after):
         profile = steps_explore._profile_of(inputs.earlier, "value")
-        columns = steps_explore_models._replay_model_columns(
+        columns = steps_explore_model_replay._replay_model_columns(
             inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
         scores.append(columns["vendor_target_mean"].to_numpy())
     assert np.isfinite(scores[0][units == units[0]]).all()
@@ -809,7 +810,7 @@ def test_rote_target_encoding_replays_the_saved_known_missing_and_unseen_levels(
     payload = mapping["level_values"]
     known = dict(zip(payload["levels"], payload["values"], strict=True))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore_models._replay_model_columns(
+    replayed = steps_explore_model_replay._replay_model_columns(
         inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
     expected = [known["1"], payload["missing"], mapping["unseen level fallback"]]
     assert replayed["vendor_target_mean"].iloc[rows:rows + 3].tolist() == expected
@@ -895,7 +896,7 @@ def test_rote_numeric_group_counts_replay_on_numeric_labels(tmp_path: Path) -> N
     setup = next(item.data for item in result.artifacts if item.id == setup_id)
     saved = json.loads(json.dumps(setup))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore_models._replay_model_columns(
+    replayed = steps_explore_model_replay._replay_model_columns(
         inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
     counts = table.loc[:415, "group_number"].value_counts()
     expected = table["group_number"].map(counts).to_numpy()
