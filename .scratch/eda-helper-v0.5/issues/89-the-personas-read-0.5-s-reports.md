@@ -210,6 +210,10 @@ the `report-reader` agent on Haiku and `tools/review_output.py`, page by page as
   were gone before this was checked. After the fixes, the five test files near them and
   `test_report_explore.py` pass, and so do the slow tests of `test_report_explore_full.py`,
   `test_end_to_end_explore.py` and `test_workflow_notebooks.py` (19). `standard` wasn't run a second time.
+- Finish phase: the [byte check](../../byte-check/a1cc7c4d-faa0e08e.md) of faa0e08e against a1cc7c4d finds 40 of
+  2,962 files that differ: 1 of describe's, 1 of effects', 5 of the experiment's and 33 of explore's. The
+  difference it shows for each is this ticket's wording. It shows one difference a file, so a later one in those 40
+  isn't ruled out. Every other file is the same, the experiment's effects tables among them.
 - The ticket stays open for one thing, the beginner reader, which AGENTS.md's definition of done asks for. Its own
   "Done when" holds.
 
