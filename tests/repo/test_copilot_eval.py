@@ -579,7 +579,8 @@ def test_banned_wording_as_a_plain_claim_still_fails(sentence: str) -> None:
     "Its interval crosses 0.",
     "Run this:\n\n```python\nrun = study.new_run(seed=7)\nprint(run.table(12))\n```",
 ])
-def test_names_list_markers_steps_code_and_an_interval_s_0_are_not_numbers_the_reply_gives(text: str) -> None:
+def test_names_markers_steps_code_and_an_interval_s_0_are_no_numbers_of_the_reply(
+        text: str) -> None:
     assert copilot_eval.numbers_in(text) == []
 
 
