@@ -160,3 +160,27 @@ The user chose separate lists per family in D31. Use the fits already made in th
   its test calls it there.
 - Finish phase. The version item for 0.5.0 needs no opening: `eda_helper/version.txt` already
   reads 0.5.0. The byte check compares commits, so its result follows this ticket's commit.
+- Finish phase, the byte check:
+  [d920f2a against 3d44ce6](../../byte-check/d920f2a-3d44ce6.md), 292 of 3,009 files differ, all in
+  the searched explore run. The other six Workflows and the explore run without a search are
+  byte-equal. Both commits were built again to compare the leaderboards, Confirmation scores and
+  winner checks in full, and samples of the cards, curves and Segments. Every model on both
+  boards keeps its scores. The differences follow from the lists:
+  - `order_value`, boosted trees and forests: the tree stand-in's `mutual_information` list is no
+    longer used (boosted trees keep `full`, forests take `pruned`). `gradient_boosting
+    (searched 2)` and `random_forest (searched 2)` go, so the board has 24 models, not 26.
+    **The pick moves** from `gradient_boosting (searched 2)` to `gradient_boosting (pruned)`:
+    median miss 44.65 to 45.33 on Validation, 46.21 to 48.71 on Confirmation.
+  - `late`, boosted trees: the `grid` list is no longer used (the Family keeps `full`), so
+    `gradient_boosting (searched 1)` goes and the board has 4 models, not 5. The pick, `logit
+    (full)`, stays. The Family's best AUC goes from 0.627 to 0.604 on Validation, and from 0.616
+    to 0.589 on Confirmation.
+  - `knn (searched 3)` is now `knn (searched 2)`: the same list and scores, renumbered.
+  - `priority`'s own files are equal.
+  - What reads the board follows: the winner's curves, checks and intervals, the Segments of the
+    models now compared, the record of every Predictor, the ruled-out and search profiles, and
+    201 claims, not 228. The other cards lose the dropped lists, and searched cards give the
+    Family's reason (new text). The leaderboards gain the two `family_list` columns.
+  - For the user: on this one small example, both dropped boosting lists scored better on
+    Validation and on Confirmation than the fit that replaced them. Neither Validation gain was
+    shown by the paired interval, so the rule works as written; the case shows its cost.
