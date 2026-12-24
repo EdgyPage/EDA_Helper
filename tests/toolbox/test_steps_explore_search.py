@@ -3130,10 +3130,9 @@ def test_a_searched_knn_card_gives_its_own_result_first_with_the_measure_and_bot
         assert number_text(losses[option]) in choice, option
     assert choice.index("was shown better") < choice.index(search.PREDICTOR_LIST_RULE)
     _, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
-    # The search turned off `site_frequency`, so "every Predictor" is one fewer than the plain
-    # fit's.
-    assert "site_frequency" not in fit.predictors
-    assert "rote features" in words
+    # Where the search turned off `site_frequency`, "every Predictor" is one fewer than the
+    # plain fit's, and the card says so. The newest libraries' trees keep it here.
+    assert ("rote features" in words) == ("site_frequency" not in fit.predictors)
 
 
 @pytest.mark.usefixtures("without_screens")
