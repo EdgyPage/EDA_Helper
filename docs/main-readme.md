@@ -476,6 +476,14 @@ the Artifacts the Report cites and the data behind graphs. For example, open
 run used: `packet/versions.json` lists every version, and `packet/requirements.txt` holds the
 library versions in the form `pip` installs.
 
+The packet also shows where its files came from. `packet/trace.json` gives each packet file's hash
+(a fingerprint that changes if one byte does), the step that made it (`report` for a file written
+with the Report) and, under `reads`, what that step was given to read, back to each Raw data
+file's hash. `packet/rows.csv` gives each row's Raw data source, its number there and its Split
+part. The number counts from 0 at the first row under the header, and in a folder or zip of CSV
+files it runs on from file to file, in name order. If prepare ran a Cleaning script, the packet
+has its own `cleaning/` folder holding each one as it ran.
+
 Done when you have read each part; go to step 14.
 
 - If a Citation opens nothing, check that the run's overview and its linked `report-…`

@@ -38,6 +38,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   one, go by its Model card. If the threadpoolctl package isn't installed, the matrix library,
   its processor code and its threads read "not known", which changes no result. No user name,
   path or computer name is saved.
+- **Every Data packet file can be traced back to the Raw data.** Prepare saves the size and SHA-256
+  hash of each Raw data file, a fingerprint that changes if one byte does. In the Data packet,
+  `trace.json` gives each file's hash, the step that made it and what that step was given to read, back
+  to those hashes. `rows.csv` gives each row's Raw data source, its number there from 0 and its Split
+  part. In explore, a `models_read:` column for each Target says whether its models read the row. A
+  time to event has no such column, and a Bayesian network may read other rows than the ones marked.
+  `cleaning/` holds each Cleaning script as prepare ran it. `trace.json` and `rows.csv` hold no value
+  from your data. To get all of this, run prepare again with this version, then run explore on the
+  Clean dataset it exports.
+- **A Cleaning script gives the same result whatever memory is free.** The Toolbox reads Raw data in
+  chunks, and cut them smaller where less memory was free, so a script that used its chunk's mean, say,
+  could give another answer. A source with a Cleaning script is now always cut into the same chunks.
+  A script must be saved as UTF-8, so the run can keep a copy of it.
 
 ## 0.5.0
 

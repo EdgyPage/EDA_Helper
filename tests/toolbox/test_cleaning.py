@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import checkpoints, cleaning, cleaning_template
+from eda_helper import checkpoints, cleaning, cleaning_template, read
 from eda_helper.lineage import script_hash_of
 from eda_helper.records import StepResult
 from eda_helper.refusals import Refused
@@ -112,6 +112,13 @@ def repeat_a_column(chunk: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([chunk, chunk[["customer"]]], axis=1)
 
 
+def fill_missing_staff_with_the_chunk_s_mean(chunk: pd.DataFrame) -> pd.DataFrame:
+    """An answer that depends on which rows share a chunk."""
+    staff = pd.to_numeric(chunk["staff"], errors="coerce")
+    chunk["staff"] = staff.fillna(staff.mean()).map(repr).astype(object)
+    return chunk
+
+
 def add_a_column_when_a_value_shows(chunk: pd.DataFrame) -> pd.DataFrame:
     if (chunk["site"] == "south").all():
         chunk["note"] = "all south"
@@ -135,6 +142,25 @@ def test_a_script_s_change_is_applied_to_every_chunk_of_its_source(
     assert "N/A" not in set(cleaned["revenue"].dropna())
     assert len(cleaned) == ROWS * 2 // 3
     assert cleaned["unit_number"].iloc[0] == cleaned["unit_id"].iloc[0].removeprefix("U")
+
+
+def test_a_script_gives_the_same_bytes_whatever_memory_is_free(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = pd.concat([raw_strings(seasonal_daily_table(seed)) for seed in range(3)])
+    source = tmp_path / "orders.csv"
+    raw.to_csv(source, index=False)
+    functions_as_scripts(monkeypatch, tmp_path,
+                         {"orders-1.py": fill_missing_staff_with_the_chunk_s_mean})
+    cleaned = []
+    chunks_read = []
+    for free_bytes in (2**20, 2**34):
+        monkeypatch.setattr(read, "free_memory_bytes", lambda free=free_bytes: free)
+        chunks_read.append(sum(1 for _ in read.raw_chunks([source])))
+        chunks = cleaning.cleaned_raw_chunks([source], tmp_path, ["orders-1.py"])
+        cleaned.append(pd.concat([chunk for _, chunk in chunks]).to_csv().encode("utf-8"))
+    # The two amounts do cut the file differently where no script reads it.
+    assert chunks_read[0] > chunks_read[1]
+    assert cleaned[0] == cleaned[1]
 
 
 def test_a_script_is_recorded_with_its_hash_rows_and_columns(

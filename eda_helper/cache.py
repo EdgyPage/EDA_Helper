@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from .records import Sample
+from .read import SOURCE_ROWS_FILE
 from .refusals import refuse
 
 # The eleven types a column can be decided as, by how each is stored.
@@ -383,9 +384,11 @@ def _pass_over(chunks: Iterable[pd.DataFrame], column_types: dict[str, dict[str,
     measures = _measures_of(column_types)
     tally = _empty_tally(column_types, len(measures))
     handles = {column: (folder / f"{files[column]}.part").open("wb") for column in column_types}
+    source_rows = (folder / SOURCE_ROWS_FILE).with_suffix(".part").open("wb")
     try:
         for chunk in chunks:
             _check_chunk(chunk, column_types)
+            np.asarray(chunk.index, dtype=np.int32).tofile(source_rows)
             typed = {}
             failed = {}
             for column, column_type in column_types.items():
@@ -396,7 +399,7 @@ def _pass_over(chunks: Iterable[pd.DataFrame], column_types: dict[str, dict[str,
                 typed[column].tofile(handles[column])
             tally = _tally_with_chunk(tally, typed, failed, measures)
     finally:
-        for handle in handles.values():
+        for handle in (*handles.values(), source_rows):
             handle.close()
     return tally
 
@@ -412,6 +415,7 @@ def _finish_cache(folder: Path, tally: _Tally, column_types: dict[str, dict[str,
         entries.append({"name": column, "file": files[column], "type": column_type["type"]})
         if column in tally.level_codes:
             write_levels(folder, files[column], list(tally.level_codes[column]))
+    _write_npy((folder / SOURCE_ROWS_FILE).with_suffix(""), np.dtype(np.int32), tally.rows)
     write_column_index(folder, {"kind": CACHE_KIND, "rows": tally.rows, "columns": entries})
     statistics = _statistics_of(tally, column_types)
     _write_statistics(folder, statistics)

@@ -8,6 +8,7 @@ larger file, with values that rarely repeat, as real Raw data's money and keys d
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import time
@@ -115,6 +116,48 @@ def test_rows_are_counted_per_source(tmp_path: Path) -> None:
 
 
 # --- The chunk size ---------------------------------------------------------------------------
+
+
+def test_each_raw_data_file_is_recorded_with_its_size_and_hash(tmp_path: Path) -> None:
+    raw = synthetic_raw()
+    folder = tmp_path / "orders"
+    folder.mkdir()
+    write_csv_chunks(raw, folder, rows_per_chunk=1000)
+    zip_path = write_zip_of_csvs(raw, tmp_path / "returns.zip", rows_per_member=1000)
+    one_file = tmp_path / "staffing.csv"
+    one_file.write_bytes(b"site,staff\r\nnorth,3\r\n")
+
+    records = read.raw_file_records([folder, zip_path, one_file])
+
+    # A folder's files come in the order they are read; a zip is one file, as it is on disk.
+    files = [("orders", folder / name) for name in ("orders-1.csv", "orders-2.csv",
+                                                    "orders-3.csv")]
+    files += [("returns.zip", zip_path), ("staffing.csv", one_file)]
+    assert [(found.source, found.name, found.bytes, found.sha256) for found in records] == [
+        (source, path.name, path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
+        for source, path in files]
+
+
+def test_one_changed_byte_changes_a_raw_data_file_s_hash(tmp_path: Path) -> None:
+    path = tmp_path / "staffing.csv"
+    path.write_bytes(b"site,staff\nnorth,3\n")
+    (before,) = read.raw_file_records([path])
+    path.write_bytes(b"site,staff\nnorth,4\n")
+    (after,) = read.raw_file_records([path])
+    assert after.bytes == before.bytes
+    assert after.sha256 != before.sha256
+
+
+def test_hashing_a_raw_data_file_never_holds_it_whole(tmp_path: Path) -> None:
+    path = tmp_path / "orders.csv"
+    path.write_bytes(b"site,staff\n" + b"north,3\n" * (2 * 2**20))
+    tracemalloc.start()
+    try:
+        read.raw_file_records([path])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < path.stat().st_size / 8
 
 
 def test_no_chunk_exceeds_the_size_chosen_from_the_memory_free(

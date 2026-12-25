@@ -2472,12 +2472,19 @@ OWN_RECORDS = ("run-summary", "run-step-times", "confirmation-openings", "run-pl
 
 def results_by_file(run_folder: Path) -> dict[str, str]:
     """Each result file's hash, by its path in the run's folder: the Data packet's tables and
-    tests, and the models, all but the run's own records of its time."""
+    tests, and the models, all but the run's own records of its time and the trace's hashes of
+    them."""
     found = {}
     for folder in ("packet", "models"):
         for path in sorted((run_folder / folder).rglob("*")):
             if path.is_file() and not path.stem.startswith(OWN_RECORDS):
                 name = path.relative_to(run_folder).as_posix()
-                found[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+                content = path.read_bytes()
+                if name == "packet/trace.json":
+                    trace = json.loads(content)
+                    trace["files"] = {traced: entry for traced, entry in trace["files"].items()
+                                      if not Path(traced).stem.startswith(OWN_RECORDS)}
+                    content = json.dumps(trace).encode("utf-8")
+                found[name] = hashlib.sha256(content).hexdigest()
     assert found
     return found

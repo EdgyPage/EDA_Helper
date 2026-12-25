@@ -63,7 +63,7 @@ from .intervals import confidence_of
 from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import (CLEANING_FOLDER, PROFILE_FILE, RAW_FOLDER, next_version_name,
                     toolbox_version)
-from .read import raw_chunks
+from .read import raw_chunks, raw_file_records
 from .lineage import GOING_AHEAD, decision_in
 from .records import (
     ArtifactData,
@@ -165,11 +165,13 @@ def raw_data_profile(inputs: StepInputs) -> StepResult:
     paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
     noted: dict[str, _SourceRead] = {}
     profiles = column_profiles(_chunks_noted(raw_chunks(paths), noted))
+    files = raw_file_records(paths)
     read = []
     for path in paths:
         read.append({"source": path.name,
                      "path": path.relative_to(inputs.study_folder).as_posix(),
-                     "rows": noted[path.name].rows, "columns": noted[path.name].columns})
+                     "rows": noted[path.name].rows, "columns": noted[path.name].columns,
+                     "files": [asdict(file) for file in files if file.source == path.name]})
     rows = sum(source["rows"] for source in read)
     data = {"batch": batch, "sources": read,
             "profiles": [asdict(profile) for profile in profiles]}
@@ -624,13 +626,20 @@ def _preparation_evidence(inputs: StepInputs, split: Split, options: dict[str, o
     scripts = inputs.earlier["cleaning_scripts"].cleaning_scripts
     exclusions = rules.rename(columns={"failing rows": "excluded"})
     return {"sources": sources, "raw_profiles": profiles,
-            "scripts": [asdict(script) for script in scripts],
+            "scripts": [_script_without_text(script) for script in scripts],
             "decisions": inputs.run_file["decisions"], "types": decided,
             "quality_rules": exclusions.to_dict("records"),
             "quality": _data_quality_found(inputs.earlier), "clean_rows": len(split.part),
             "split": options, "parts": split.part.value_counts().to_dict(),
             "split_left_out": int(split.left_out.sum()),
             "training": {RAW_FOLDER: raw, "clean": clean, "reason": reason}}
+
+
+def _script_without_text(record: CleaningScriptRecord) -> dict[str, object]:
+    """A Cleaning script's record without its text, which the Lineage keeps."""
+    history = asdict(record)
+    del history["text"]
+    return history
 
 
 def _missing_patterns_artifact(columns: dict[str, pd.Series], rows: int) -> ArtifactData:
@@ -837,14 +846,21 @@ def _batches_read(earlier: dict[str, StepResult]) -> list[dict[str, object]]:
 def _cleaned_stream(study_folder: Path,
                     earlier: dict[str, StepResult]) -> Iterator[tuple[str, pd.DataFrame]]:
     """Each chunk of every batch's Raw data, as its Cleaning script leaves it, with its
-    source's path in the Study."""
+    source's path in the Study. Its index numbers each row through every source in turn, which
+    the typed columns keep (`read.SOURCE_ROWS_FILE`)."""
+    before = 0
     records = earlier["cleaning_scripts"].cleaning_scripts
     scripts = sorted({record.file_name for record in records})
     for read in _batches_read(earlier):
         paths = {source["source"]: source["path"] for source in read["sources"]}
         files = [study_folder / path for path in paths.values()]
+        starts = {}
+        for source in read["sources"]:
+            starts[source["source"]] = before
+            before += source["rows"]
         for source, chunk in cleaned_raw_chunks(files, study_folder / CLEANING_FOLDER,
                                                 scripts):
+            chunk.index = chunk.index + starts[source]
             yield paths[source], chunk
 
 

@@ -393,7 +393,7 @@ def test_predict_adapts_chunk_size_to_file_width_and_available_memory(
     narrow = tmp_path / "narrow.csv"
     wide = tmp_path / "wide.csv"
     raw.to_csv(narrow, index=False)
-    raw.assign(note="x" * 150).to_csv(wide, index=False)
+    raw.assign(note="x" * 600).to_csv(wide, index=False)
     chunk_sizes = []
     original = predictions._predicted_chunk
 
@@ -404,16 +404,19 @@ def test_predict_adapts_chunk_size_to_file_width_and_available_memory(
         return original(fit, chunk, replay, counts)
 
     def largest_chunk(path: Path, free_bytes: int) -> int:
-        monkeypatch.setattr(read, "free_memory_bytes", lambda: free_bytes)
+        for module in (read, predictions):
+            monkeypatch.setattr(module, "free_memory_bytes", lambda: free_bytes)
         chunk_sizes.clear()
         fitted.predict(path)
         assert sum(chunk_sizes) == len(raw)
         return max(chunk_sizes)
 
     monkeypatch.setattr(predictions, "_predicted_chunk", record_chunk)
-    wider = largest_chunk(wide, 32 * 2**20)
-    assert wider < largest_chunk(narrow, 32 * 2**20)
-    assert wider < largest_chunk(wide, 128 * 2**20)
+    monkeypatch.setattr(read, "MOST_TEXT_BYTES", 2**20)
+    narrow_chunk = largest_chunk(narrow, 2**30)
+    assert largest_chunk(wide, 2**30) < narrow_chunk
+    # The Cleaning script's chunks are cut alike; the work after it follows the free memory.
+    assert largest_chunk(narrow, 32 * 2**20) < narrow_chunk
 
 
 def test_prediction_chunks_shrink_when_the_design_or_class_count_grows(

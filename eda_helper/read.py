@@ -20,7 +20,9 @@ memory free, read once at the start, never by the person.
 How big a chunk is: reading in chunks of strings was measured at 25 to 83 MiB at its peak,
 about 12 times the chunk's text, whatever the file's size. Each chunk's text is held
 to `MOST_TEXT_BYTES` (about 50 MiB at the peak), or a 256th of the memory free where that is
-less, and its rows worked out from the length of the file's first lines.
+less, and its rows worked out from the length of the file's first lines. A source that a
+Cleaning script reads is cut the same whatever memory is free, since a script's answer may
+depend on which rows share a chunk.
 """
 
 from __future__ import annotations
@@ -29,13 +31,15 @@ import contextlib
 import io
 import re
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from .records import RawFileRecord
 from .refusals import refuse
+from .run_file import hash_of_file
 
 # The folder a Mac adds to a zip it makes, holding the files' Mac details, never data.
 MAC_FOLDER = "__MACOSX/"
@@ -57,11 +61,15 @@ FREE_BYTES_PER_TEXT_BYTE = 256
 # The fewest and the most rows a chunk holds, whatever the lines' length.
 FEWEST_ROWS = 1_000
 MOST_ROWS = 200_000
+# The file beside a dataset's columns that holds each row's number in the Raw data, counted on
+# through its sources in the order read.
+SOURCE_ROWS_FILE = ".source-rows.npy"
 # How much of each file is read first to measure its lines' length.
 SAMPLE_BYTES = 2**20
 
 
-def raw_chunks(sources: list[Path]) -> Iterator[tuple[str, pd.DataFrame]]:
+def raw_chunks(sources: list[Path], *,
+               cut_alike: Collection[str] = ()) -> Iterator[tuple[str, pd.DataFrame]]:
     """Each chunk of every Raw data source in `sources`, as strings, with the name of the
     source it came from; `NULL`, empty and whitespace-only values are missing. The one
     function that streams Raw data.
@@ -70,18 +78,18 @@ def raw_chunks(sources: list[Path]) -> Iterator[tuple[str, pd.DataFrame]]:
     own name, such as "orders.zip". Sources come in the order given; a folder's or a zip's
     files in name order; rows in the order written, each chunk's index numbering its rows
     within its source from 0. A source that is anything else is refused by its name before
-    any source is read.
+    any source is read. Each source named in `cut_alike` is cut into the same chunks whatever
+    memory is free, as if `ASSUMED_FREE_BYTES` of it were free.
     """
-    _check_names_differ(sources)
-    for source in sources:
-        _check_source(source)
+    _check_sources(sources)
     free_bytes = free_memory_bytes()
     for source in sources:
+        chunk_bytes = ASSUMED_FREE_BYTES if source.name in cut_alike else free_bytes
         first_file = ""
         first_columns: list[str] = []
         next_row = 0
         for file_name, handle in _opened_csv_files(source):
-            rows = rows_per_chunk(_average_line_bytes(handle), free_bytes)
+            rows = rows_per_chunk(_average_line_bytes(handle), chunk_bytes)
             # Closed at once when a reader stops early, so pandas has no reader left to
             # close on a file this function has already closed.
             with contextlib.closing(_chunks_of_one_csv(file_name, handle, rows)) as chunks:
@@ -99,6 +107,19 @@ def raw_chunks(sources: list[Path]) -> Iterator[tuple[str, pd.DataFrame]]:
                     next_row += len(chunk)
                     _mark_missing_values(chunk)
                     yield source.name, chunk
+
+
+def raw_file_records(sources: list[Path]) -> list[RawFileRecord]:
+    """The size and SHA-256 of each file of every Raw data source in `sources`, in the order
+    `raw_chunks` reads them: a folder's CSV files each, and a zip as the one file it is on
+    disk. Each file is read a block at a time, never held whole."""
+    _check_sources(sources)
+    found = []
+    for source in sources:
+        for path in _csv_files_in_folder(source) if source.is_dir() else [source]:
+            found.append(RawFileRecord(source=source.name, name=path.name,
+                                       bytes=path.stat().st_size, sha256=hash_of_file(path)))
+    return found
 
 
 def rows_per_source(sources: list[Path]) -> dict[str, int]:
@@ -158,6 +179,13 @@ def _number_in(path: Path) -> int | None:
     if not text.isdigit():
         return None
     return int(text)
+
+
+def _check_sources(sources: list[Path]) -> None:
+    """Refuse two sources of one name, or a source that isn't Raw data, before any is read."""
+    _check_names_differ(sources)
+    for source in sources:
+        _check_source(source)
 
 
 def _check_names_differ(sources: list[Path]) -> None:

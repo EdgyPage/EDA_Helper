@@ -567,6 +567,12 @@ The `packet/` folder of supporting evidence, including the Artifacts a Report ci
 and the data behind graphs. A shared Report also needs its overview and linked pages.
 _Avoid_: artifacts folder, output folder, bundle
 
+**Trace**:
+The Data packet's `trace.json`: each of its files' hash and the step that made it, and what
+each step was given to read, back to the hash of each Raw data file. The Lineage says how a
+column was made; the trace says where a file came from.
+_Avoid_: provenance, audit trail, manifest
+
 **Article**:
 The layout every page the Toolbox writes shares: a contents rail beside the page's sections.
 _Avoid_: template, theme

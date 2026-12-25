@@ -27,6 +27,7 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE
                     is_column_folder, read_column_entry, read_column_index, read_levels,
                     write_column_index, write_levels)
 from .paths import LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
+from .read import SOURCE_ROWS_FILE
 from .refusals import refuse
 
 CLEAN_KIND = "Clean dataset"
@@ -278,6 +279,8 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     write_levels(partial, files[PART_COLUMN], PARTS)
     if split_units is not None:
         np.save(partial / SPLIT_UNITS_FILE, split_units, allow_pickle=False)
+    if (cache_folder / SOURCE_ROWS_FILE).is_file():
+        shutil.copyfile(cache_folder / SOURCE_ROWS_FILE, partial / SOURCE_ROWS_FILE)
     entries.append({"name": PART_COLUMN, "file": files[PART_COLUMN], "type": "categorical"})
     write_column_index(partial, {"kind": CLEAN_KIND, "rows": rows, "columns": entries})
     (partial / LINEAGE_FILE).write_text(json.dumps(lineage, ensure_ascii=False, indent=1),

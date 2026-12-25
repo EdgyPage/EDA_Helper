@@ -14,7 +14,9 @@ its whole source once and returns each one's record for the Lineage. The steps a
 the Raw data through `cleaned_raw_chunks`, which runs the same scripts chunk by chunk. A script
 that fails, or returns what a Cleaning script may not, is refused with its name, and its line
 when the failure is in the script. Each script runs on a copy of its chunk, and a refusal stops
-the step before anything is written, so nothing a failing script touched is kept.
+the step before anything is written, so nothing a failing script touched is kept. A source
+with a script is cut into the same chunks whatever memory is free, so a script that uses its
+chunk's own values, such as their mean, gives the same result on every read.
 """
 
 from __future__ import annotations
@@ -46,13 +48,14 @@ def cleaning_script_records(sources: list[Path], cleaning_folder: Path,
                             script_names: list[str]) -> list[CleaningScriptRecord]:
     """Run each Cleaning script in `script_names`, files in `cleaning_folder`, over every chunk
     of its Raw data source in `sources`, and return what the Lineage records of each, in the
-    order `script_names` lists them: its file name and hash, its source, the rows that went in
-    and came out, and the columns it added, removed or changed.
+    order `script_names` lists them: its file name, hash and text, its source, the rows that
+    went in and came out, and the columns it added, removed or changed.
 
     Every name is checked before any script runs; a script that fails, or returns what a
     Cleaning script may not, is refused with its name, and nothing is returned.
     """
     scripts = _scripts_by_source(sources, cleaning_folder, script_names)
+    texts = {source: _text_of(script_file) for source, (script_file, _) in scripts.items()}
     rows_in = dict.fromkeys(scripts, 0)
     rows_out = dict.fromkeys(scripts, 0)
     columns_in = {source: [] for source in scripts}
@@ -79,7 +82,8 @@ def cleaning_script_records(sources: list[Path], cleaning_folder: Path,
             columns_removed=[column for column in columns_in[source]
                              if column not in columns_out[source]],
             columns_changed=[column for column in columns_in[source]
-                             if column in changed[source]]))
+                             if column in changed[source]],
+            text=texts[source]))
     return found
 
 
@@ -174,6 +178,17 @@ def clean_function_of(script_file: Path) -> Callable[[pd.DataFrame], pd.DataFram
     return clean
 
 
+def _text_of(script_file: Path) -> str:
+    """The Cleaning script's text, its line endings as they are, so writing it again as UTF-8
+    gives the same bytes; refused where it isn't UTF-8."""
+    try:
+        return script_file.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        refuse(f"The Cleaning script {script_file.name} isn't UTF-8 text, so the run can't "
+               f"keep a copy of it. Save it as UTF-8 in the Study's cleaning/ folder, then "
+               f"run run.go() again.")
+
+
 # --- Naming scripts and their sources ------------------------------------------------------
 
 def _scripts_by_source(
@@ -252,7 +267,7 @@ def _chunks_with_cleaned(
     chunk of its source. The reader is closed as soon as this stops, so a refusal leaves no
     file open."""
     first_columns: dict[str, list[str]] = {}
-    with closing(raw_chunks(sources)) as chunks:
+    with closing(raw_chunks(sources, cut_alike=scripts)) as chunks:
         for source, chunk in chunks:
             if source not in scripts:
                 yield source, chunk, chunk

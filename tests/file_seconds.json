@@ -185,6 +185,7 @@
   "tests/toolbox/test_text.py": 0.0,
   "tests/toolbox/test_text_features.py": 3.5,
   "tests/toolbox/test_threads.py": 8.0,
+  "tests/toolbox/test_trace.py": 42.7,
   "tests/toolbox/test_understanding.py": 1.4,
   "tests/toolbox/test_units.py": 0.6,
   "tests/toolbox/test_winner_checks.py": 0.1,
