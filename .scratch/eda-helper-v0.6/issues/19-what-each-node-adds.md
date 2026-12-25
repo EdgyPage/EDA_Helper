@@ -26,3 +26,7 @@ Blocked by: 17
 - The beginner reader can say what the figure does and doesn't claim.
 
 ## Comments
+
+- 2026-12-25, maintainer. 31 is being built beside this one and owns `run_plan.py`'s Search plan (how the budget is
+  read and shown). Here, add only the line that counts the added fits. Put the step in a module of its own, since 18
+  will change the Report's explore pages.
