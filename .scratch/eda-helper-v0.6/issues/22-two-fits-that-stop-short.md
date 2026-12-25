@@ -28,3 +28,7 @@ Both are faults on any computer, found by [07](../research/07-can-every-model-re
 - Time and peak memory at the scaling tests' sizes, beside today's.
 
 ## Comments
+
+- 2026-12-24, from 0.5's closing handoff. A prediction interval's quantile fit used all 100,000 of its solver's steps
+  and didn't converge, on 1,285 rows on Linux with the newest libraries, where the others took under 300. The Toolbox
+  then gives the plainer interval and says so. The exact fit should settle this one too: test it on Linux.

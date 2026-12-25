@@ -66,7 +66,7 @@ built from this map.
 
 ## The build
 
-Written 2026-12-24, tickets 14 to 30. None starts before 0.5 is exported, and each checks its Files against
+Written 2026-12-24, tickets 14 to 30. None starts before 0.5 is done, and each checks its Files against
 `dev` first, since 0.5 still moves them.
 
 | Line | Tickets, in order |
@@ -84,8 +84,8 @@ two that share a file run together and no more than two or three touch explore. 
 is merged and its nearby tests pass. `CHANGES.md` and `CONTEXT.md` are shared by all, so the maintainer settles them
 at each merge.
 
-**Nothing of 0.6 is built until 0.5 is done.** The user, 2026-12-24: "Wait until .5 is done". Done means exported to
-`main`, which 0.5's session will say. The build then starts from dev as it stands and merges to dev.
+**Nothing of 0.6 is built until 0.5 is done.** The user, 2026-12-24: "Wait until .5 is done". Done means that CI passes
+on dev: the user isn't exporting 0.5 to `main`. The build then starts from dev as it stands and merges to dev.
 
 | Wave | Tickets | Why they wait |
 |---|---|---|
