@@ -666,6 +666,13 @@ formula or rules where it has them, its settings and seed, so the model can be r
 on new data after the run.
 _Avoid_: model file, saved model, model summary
 
+**Model weights**:
+The numbers a fitted model predicts from, such as a regression's coefficients, a tree's splits
+and answers, or the rows k-nearest neighbours keeps. A run writes them beside the saved model as
+two files that open without the Toolbox. A row's weight is something else: how much that row
+counts in a fit or a score, such as its Stratum's weight.
+_Avoid_: weights alone, where a row's weight could be meant
+
 **Graph menu**:
 Every kind of graph the Toolbox draws, each with the column types it takes, so that only a
 graph that fits the data can be asked for.

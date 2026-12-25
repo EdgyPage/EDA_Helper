@@ -268,6 +268,14 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("tests/toolbox/test_memory_budget.py", "in_a_fresh_python", "process",
             "subprocess.run",
             "runs this same Python on one run, so its whole memory peak is its own"),
+    # Asked of the user, 2026-12-25 (0.6's D26): what a Replay script needs is checked here, by
+    # the repo's tests, and the Toolbox itself starts no process.
+    Allowed("tests/toolbox/test_model_weights.py", "<module>", "process", "subprocess",
+            IMPORTS_PYTHON),
+    Allowed("tests/toolbox/test_model_weights.py", "predicted_alone", "process",
+            "subprocess.run",
+            "runs this same Python, isolated, on the test's own script, so saved weights are "
+            "shown to predict with numpy alone"),
     # Approved by the user, 2026-12-03 (build ticket 02): "Add them all".
     Allowed("eda_helper/read.py", "_chunks_of_one_csv", "library fetcher", "pandas.read_csv",
             "reads one CSV file or one zip member that read.py has already opened from a path "
