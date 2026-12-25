@@ -569,8 +569,8 @@ _Avoid_: artifacts folder, output folder, bundle
 
 **Trace**:
 The Data packet's `trace.json`: each of its files' hash and the step that made it, and what
-each step was given to read, back to the hash of each Raw data file. The Lineage says how a
-column was made; the trace says where a file came from.
+each step was given, which can be more than it used, back to the hash of each Raw data file.
+The Lineage says how a column was made; the trace says where a file came from.
 _Avoid_: provenance, audit trail, manifest
 
 **Article**:

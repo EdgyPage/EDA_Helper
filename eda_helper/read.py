@@ -31,7 +31,8 @@ import contextlib
 import io
 import re
 import zipfile
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -61,9 +62,11 @@ FREE_BYTES_PER_TEXT_BYTE = 256
 # The fewest and the most rows a chunk holds, whatever the lines' length.
 FEWEST_ROWS = 1_000
 MOST_ROWS = 200_000
-# The file beside a dataset's columns that holds each row's number in the Raw data, counted on
-# through its sources in the order read.
+# The file beside a dataset's columns that holds each row's place in the Raw data
+# (`source_places`).
 SOURCE_ROWS_FILE = ".source-rows.npy"
+# A row's place holds its number in its source below this many bits, and its source above them.
+ROW_NUMBER_BITS = 32
 # How much of each file is read first to measure its lines' length.
 SAMPLE_BYTES = 2**20
 
@@ -120,6 +123,39 @@ def raw_file_records(sources: list[Path]) -> list[RawFileRecord]:
             found.append(RawFileRecord(source=source.name, name=path.name,
                                        bytes=path.stat().st_size, sha256=hash_of_file(path)))
     return found
+
+
+def raw_files_of(sources: Sequence[Path]) -> list[list[dict[str, object]]]:
+    """`raw_file_records` of each of `sources` in turn, as JSON values, for a list that may
+    name one source in several Batch folders."""
+    found = []
+    for source in sources:
+        found.append([asdict(record) for record in raw_file_records([source])])
+    return found
+
+
+def raw_file_hashes(source_path: str, files: list[dict[str, object]]
+                    ) -> dict[str, dict[str, object]]:
+    """The size and hash of each of `files`, a source's entry of `raw_files_of`, by its path in
+    the Study, where the source is at `source_path`."""
+    hashes = {}
+    for file in files:
+        # A folder's files each have their own path; a CSV file or a zip is the source.
+        name = (source_path if file["name"] == file["source"]
+                else f"{source_path}/{file['name']}")
+        hashes[name] = {"bytes": file["bytes"], "sha256": file["sha256"]}
+    return hashes
+
+
+def source_places(position: int, rows: pd.Index) -> pd.Index:
+    """The place in the Raw data of each of `rows`, numbers in the source at `position` among
+    a run's sources, as one whole number that `sources_and_rows` takes apart."""
+    return rows + (position << ROW_NUMBER_BITS)
+
+
+def sources_and_rows(places: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each place's source, by its position among the run's sources, and its number there."""
+    return places >> ROW_NUMBER_BITS, places & ((1 << ROW_NUMBER_BITS) - 1)
 
 
 def rows_per_source(sources: list[Path]) -> dict[str, int]:

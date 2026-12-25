@@ -476,13 +476,25 @@ the Artifacts the Report cites and the data behind graphs. For example, open
 run used: `packet/versions.json` lists every version, and `packet/requirements.txt` holds the
 library versions in the form `pip` installs.
 
-The packet also shows where its files came from. `packet/trace.json` gives each packet file's hash
-(a fingerprint that changes if one byte does), the step that made it (`report` for a file written
-with the Report) and, under `reads`, what that step was given to read, back to each Raw data
-file's hash. `packet/rows.csv` gives each row's Raw data source, its number there and its Split
-part. The number counts from 0 at the first row under the header, and in a folder or zip of CSV
-files it runs on from file to file, in name order. If prepare ran a Cleaning script, the packet
-has its own `cleaning/` folder holding each one as it ran.
+The packet also shows which step made each of its files, and what that step could have read:
+
+- `packet/trace.json` gives each packet file's **hash**, a fingerprint that changes if one byte
+  does. Compare a file's hash with the saved one to check that it is the file the run read or
+  wrote. `files` names the step that made each file (`report` for a file written with the
+  Report). Under `steps`, `given` lists what each step was given, which can be more than it used.
+  `raw_data` holds each Raw data file's hash.
+- To follow a file back, look it up in `files`, then look up its step in `steps`, and so on. For
+  example, `table/types-form.csv` was made by `type_proposals`; that step was given
+  `raw/orders.zip`; and `raw_data` holds the hash of `raw/orders.zip`.
+- `packet/rows.csv` gives each row's Raw data source, its number there and its Split part. The
+  number counts from 0 at the first row under the header, and in a folder or zip of CSV files it
+  runs on from file to file, in name order.
+- If prepare ran a Cleaning script, `packet/cleaning/` holds each one as it ran.
+
+If a Raw data file changes while a prepare run is under way, the run prints a warning that names
+it, and its Report shows the same warning. The Clean dataset may then mix two versions of the file, so
+start a new prepare run. `trace.json` holds the hash of the version the Clean dataset was read
+from last.
 
 Done when you have read each part; go to step 14.
 
@@ -769,6 +781,14 @@ Compare them with `late`'s Leads, in `packet/table/leads-late.csv`. There the mi
 a little larger than overall, while at `harbour` it reaches several times the overall miss.
 Both kinds passed the same checks, so read the two misses side by side before you follow
 a Lead up: a small gap is a weaker reason to look.
+
+An explore run's `packet/rows.csv` adds which rows each Target's models read. In its
+`models_read:order_value` column, True means the models were fitted on the row or scored on it.
+False means the Split left the row out, or the row lacks a value the models need. A Target that is
+a time to event has no such column, and a model fitted from a graph you drew may read other
+rows than the ones marked. If a run reads several Clean datasets, `rows.csv` holds the rows of
+all of them, with a `clean_dataset` column that names each row's, and `packet/cleaning/` has a
+folder for each.
 
 Done when you have read each part; go to step 21.
 

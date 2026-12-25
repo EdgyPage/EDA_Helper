@@ -28,3 +28,6 @@ examples, on its research branch.
 - A model or feature with no template fails the test, so none can be added without one.
 
 ## Comments
+
+- 2026-12-25, from 21. This ticket saves the rows that a time-to-event model or a Bayesian network read, which
+  21's `rows.csv` doesn't mark: a time to event has no `models_read:` column, and a Bayesian network may read other rows.

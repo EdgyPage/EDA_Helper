@@ -44,7 +44,7 @@ FIELDS = {
               "effect_in_units", "units", "effect_standardized", "standardized_measure",
               "guide_entries", "assumptions", "greyed_reason", "checked_on_confirmation",
               "ledger_id"],
-    "ColumnCacheToWrite": ["name", "chunks", "column_types"],
+    "ColumnCacheToWrite": ["name", "chunks", "column_types", "sources", "raw_files"],
     "CleanDatasetToWrite": ["name", "cache_name", "cached_columns", "new_columns", "part",
                             "profile", "split_units"],
     "DerivedSetToWrite": ["name", "clean_dataset", "columns"],

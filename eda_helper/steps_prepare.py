@@ -52,6 +52,7 @@ from .cache import (
     histogram_of,
     is_column_folder,
     read_column_index,
+    read_raw_files,
     typed_column,
 )
 from .checkpoints import fingerprint_of
@@ -63,7 +64,7 @@ from .intervals import confidence_of
 from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import (CLEANING_FOLDER, PROFILE_FILE, RAW_FOLDER, next_version_name,
                     toolbox_version)
-from .read import raw_chunks, raw_file_records
+from .read import raw_chunks, raw_file_hashes, raw_files_of, source_places
 from .lineage import GOING_AHEAD, decision_in
 from .records import (
     ArtifactData,
@@ -164,14 +165,15 @@ def raw_data_profile(inputs: StepInputs) -> StepResult:
     batch = _batch_of(inputs.run_file["inputs"]["batch_folders"])
     paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
     noted: dict[str, _SourceRead] = {}
+    # Hashed before the first row is read, so a change at any time after is noticed.
+    files = raw_files_of(paths)
     profiles = column_profiles(_chunks_noted(raw_chunks(paths), noted))
-    files = raw_file_records(paths)
     read = []
-    for path in paths:
+    for path, source_files in zip(paths, files, strict=True):
         read.append({"source": path.name,
                      "path": path.relative_to(inputs.study_folder).as_posix(),
                      "rows": noted[path.name].rows, "columns": noted[path.name].columns,
-                     "files": [asdict(file) for file in files if file.source == path.name]})
+                     "files": source_files})
     rows = sum(source["rows"] for source in read)
     data = {"batch": batch, "sources": read,
             "profiles": [asdict(profile) for profile in profiles]}
@@ -292,7 +294,7 @@ def column_proposals(inputs: StepInputs) -> StepResult:
                     "whether every value present is the same, or it is an identifier.",
             n=_rows_of(profiles), data=summary), *confirmed_form],
         lineage_entries=_cast_entries(profiles, decided, decisions),
-        study_items=[ColumnCacheToWrite(name=name, chunks=chunks, column_types=decided)],
+        study_items=[_typed_columns_to_write(inputs, name, chunks, decided)],
         sizes={"n": _rows_of(profiles), "c": len(profiles)})
 
 
@@ -337,8 +339,7 @@ def data_quality(inputs: StepInputs) -> StepResult:
         if all(decision_in(decisions, proposal.id) is not None for proposal in proposals):
             chunks = _rows_kept(_chunks_only(_cleaned_stream(inputs.study_folder,
                                                              inputs.earlier)), left_out)
-            study_items.append(ColumnCacheToWrite(name=kept_name, chunks=chunks,
-                                                  column_types=decided))
+            study_items.append(_typed_columns_to_write(inputs, kept_name, chunks, decided))
     found = {"rows": rows, "duplicate_rows": int(duplicates.sum()),
              "repeated_unit_keys": {column: int(repeats.sum())
                                     for column, repeats in repeats_by_key.items()},
@@ -623,9 +624,11 @@ def _preparation_evidence(inputs: StepInputs, split: Split, options: dict[str, o
         summaries[name] = summary.add(values[training]).summary()
     clean = {"rows": int(training.sum()), "columns": summaries}
     raw, reason = _raw_training(inputs, sources, options, decided, clean)
+    is_read_again = raw is not None and raw is not clean
+    sources, changed = _sources_read_last(inputs, sources, decided, is_read_again)
     scripts = inputs.earlier["cleaning_scripts"].cleaning_scripts
     exclusions = rules.rename(columns={"failing rows": "excluded"})
-    return {"sources": sources, "raw_profiles": profiles,
+    return {"sources": sources, "raw_files_changed": changed, "raw_profiles": profiles,
             "scripts": [_script_without_text(script) for script in scripts],
             "decisions": inputs.run_file["decisions"], "types": decided,
             "quality_rules": exclusions.to_dict("records"),
@@ -633,6 +636,35 @@ def _preparation_evidence(inputs: StepInputs, split: Split, options: dict[str, o
             "split": options, "parts": split.part.value_counts().to_dict(),
             "split_left_out": int(split.left_out.sum()),
             "training": {RAW_FOLDER: raw, "clean": clean, "reason": reason}}
+
+
+def _sources_read_last(inputs: StepInputs, sources: list[dict[str, object]],
+                       decided: dict[str, dict[str, object]], is_read_again: bool
+                       ) -> tuple[list[dict[str, object]], list[str]]:
+    """`sources` with the files the Clean dataset's columns were read from, and the path in
+    the Study of each file that differs between two of prepare's reads: its first, the ones the
+    typed columns were written from, and, where `is_read_again`, the comparison with the Raw
+    data just made."""
+    last = [source["files"] for source in sources]
+    readings = []
+    for name in (_typed_columns_name(inputs.earlier, decided),
+                 str(_data_quality_found(inputs.earlier)["typed_columns"])):
+        files = read_raw_files(inputs.study_folder / name)
+        if files is not None:
+            last = files
+            readings.append(files)
+    if is_read_again:
+        readings.append(raw_files_of([inputs.study_folder / source["path"]
+                                      for source in sources]))
+    changed = set()
+    for files_read in readings:
+        for source, files in zip(sources, files_read, strict=True):
+            first = raw_file_hashes(source["path"], source["files"])
+            later = raw_file_hashes(source["path"], files)
+            changed.update(name for name in first.keys() | later.keys()
+                           if first.get(name) != later.get(name))
+    return ([source | {"files": files} for source, files in zip(sources, last, strict=True)],
+            sorted(changed))
 
 
 def _script_without_text(record: CleaningScriptRecord) -> dict[str, object]:
@@ -782,11 +814,12 @@ def _kept_rows_name(typed_name: str, run_file: dict[str, object],
 
 def _rows_kept(chunks: Iterable[pd.DataFrame], left_out: np.ndarray) -> Iterator[pd.DataFrame]:
     """Each chunk of `chunks` without the rows `left_out` marks, counted from the first
-    chunk's first row."""
+    chunk's first row. A row past its end, in Raw data that grew since it was made, is kept."""
     start = 0
     for chunk in chunks:
         end = start + len(chunk)
-        yield chunk[~left_out[start:end]]
+        marked = left_out[start:end]
+        yield chunk[~np.pad(marked, (0, len(chunk) - len(marked)))]
         start = end
 
 
@@ -846,21 +879,19 @@ def _batches_read(earlier: dict[str, StepResult]) -> list[dict[str, object]]:
 def _cleaned_stream(study_folder: Path,
                     earlier: dict[str, StepResult]) -> Iterator[tuple[str, pd.DataFrame]]:
     """Each chunk of every batch's Raw data, as its Cleaning script leaves it, with its
-    source's path in the Study. Its index numbers each row through every source in turn, which
-    the typed columns keep (`read.SOURCE_ROWS_FILE`)."""
+    source's path in the Study. Its index holds each row's place in the Raw data
+    (`read.source_places`), which the typed columns keep (`read.SOURCE_ROWS_FILE`)."""
     before = 0
     records = earlier["cleaning_scripts"].cleaning_scripts
     scripts = sorted({record.file_name for record in records})
     for read in _batches_read(earlier):
         paths = {source["source"]: source["path"] for source in read["sources"]}
         files = [study_folder / path for path in paths.values()]
-        starts = {}
-        for source in read["sources"]:
-            starts[source["source"]] = before
-            before += source["rows"]
+        positions = {source: before + number for number, source in enumerate(paths)}
+        before += len(paths)
         for source, chunk in cleaned_raw_chunks(files, study_folder / CLEANING_FOLDER,
                                                 scripts):
-            chunk.index = chunk.index + starts[source]
+            chunk.index = source_places(positions[source], chunk.index)
             yield paths[source], chunk
 
 
@@ -1099,6 +1130,19 @@ def _typed_columns_name(earlier: dict[str, StepResult],
     fingerprint = fingerprint_of(TYPED_COLUMNS, sources + scripts, {"column_types": decided},
                                  version or toolbox_version(), earlier_fingerprint="")
     return f"{TYPED_COLUMNS}-{_dataset_name(earlier)}-{fingerprint[:NAME_DIGITS]}"
+
+
+def _typed_columns_to_write(inputs: StepInputs, name: str, chunks: Iterable[pd.DataFrame],
+                            decided: dict[str, dict[str, object]]) -> ColumnCacheToWrite:
+    """The typed columns `name` for the runner to write from `chunks`, with the Raw data they
+    are read from."""
+    sources = []
+    for read in _batches_read(inputs.earlier):
+        sources.extend(read["sources"])
+    return ColumnCacheToWrite(
+        name=name, chunks=chunks, column_types=decided,
+        sources=[inputs.study_folder / source["path"] for source in sources],
+        raw_files=[source["files"] for source in sources])
 
 
 def _typed_columns_of(inputs: StepInputs) -> tuple[Path, dict[str, dict[str, object]]]:

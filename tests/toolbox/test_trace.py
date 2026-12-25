@@ -126,7 +126,7 @@ def files_in(packet: Path) -> dict[str, str]:
 
 def raw_files_behind(trace: dict[str, dict[str, dict[str, object]]], name: str) -> set[str]:
     """The Raw data files the packet file `name` leads to: from the step that made it, through
-    what each step read. A read is a step, a Raw data file, or another file a step read."""
+    what each step was given: steps, Raw data files or other files."""
     waiting = [trace["files"][name]["step"]]
     assert waiting[0] in trace["steps"], f"{name} was made by a step the trace doesn't hold"
     seen = set()
@@ -134,7 +134,7 @@ def raw_files_behind(trace: dict[str, dict[str, dict[str, object]]], name: str) 
         item = waiting.pop()
         if item not in seen:
             seen.add(item)
-            waiting += trace["steps"].get(item, {"reads": []})["reads"]
+            waiting += trace["steps"].get(item, {"given": []})["given"]
     return seen & set(trace["raw_data"])
 
 
@@ -249,6 +249,93 @@ def test_a_report_rebuilt_with_no_step_run_is_traced_whole(small_walk: Walked,
         run._folder / "packet")
     assert all(raw_files_behind(after, name) == set(small_walk.raw_files)
                for name in after["files"])
+
+
+def grown_mid_run(folder: Path, *, after_the_export_reads: bool = False) -> tuple[Walked, str]:
+    """A prepare run of two Raw data files, the first of which gains rows at its top while the
+    run is under way: once the types are proposed, or, `after_the_export_reads`, once every
+    column is read as its type. With what its last `go` printed."""
+    study = eh.new_study(folder / "study")
+    raw = orders()
+    paths = [folder / "study" / "raw" / name for name in ("first.csv", "second.csv")]
+    for number, path in enumerate(paths):
+        write_csv(raw.iloc[number * 1_000:(number + 1) * 1_000], path)
+    printed_by(lambda: study.new_run("prepare", "look"))
+    run = opened_run(folder / "study", "look")
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = [path.name for path in paths]
+        content["split"]["date_column"] = "order_date"
+        content["quality_rules"] = [{"rule": "distance_km <= 60", "if_failing": "leave_out",
+                                     "notes": ""}]
+
+    edit_run_file(run._folder, name_the_data)
+    with stub_report_in_place([]):
+        printed_by(run.go)
+        if after_the_export_reads:
+            for _ in range(2):
+                printed_by(run.accept_all)
+                printed_by(run.go)
+            assert list((folder / "study").glob("typed-columns-*"))
+        write_csv(raw.iloc[:1_400], paths[0])
+        printed = go_to_the_end(run, decide_warned)
+    return Walked(study_folder=folder / "study", run_folders={"prepare": run._folder},
+                  raw_files={f"raw/{path.name}": path.read_bytes() for path in paths}
+                  ), "".join(printed)
+
+
+def write_csv(raw: pd.DataFrame, path: Path) -> None:
+    """Write `raw` as one CSV file at `path`, header first."""
+    path.write_text(raw.to_csv(index=False, lineterminator="\n"), encoding="utf-8",
+                    newline="\n")
+
+
+def test_raw_data_changed_mid_run_is_warned_of_and_traced_as_last_read(tmp_path: Path) -> None:
+    walked, printed = grown_mid_run(tmp_path)
+    assert printed.count("Warning: raw/first.csv changed while this prepare run") == 1
+    trace = trace_of(walked.run_folders["prepare"] / "packet")
+    assert trace["raw_data"] == {
+        name: {"bytes": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+        for name, content in walked.raw_files.items()}
+    # Each row's number is its place in the files as they were read last.
+    rows = rows_of(walked, "prepare")
+    raw = orders()
+    places = raw["order_value"].to_numpy()[
+        rows["row"] + np.where(rows["source"] == "raw/second.csv", 1_000, 0)]
+    clean = clean_columns(walked)["order_value"]
+    assert set(rows["source"]) == {"raw/first.csv", "raw/second.csv"}
+    assert rows.loc[rows["source"] == "raw/first.csv", "row"].max() > 1_300
+    assert np.array_equal(pd.to_numeric(pd.Series(places)).to_numpy(), clean.to_numpy(),
+                          equal_nan=True)
+
+
+def test_raw_data_changed_after_its_last_read_is_neither_warned_of_nor_traced(
+        tmp_path: Path) -> None:
+    walked, printed = grown_mid_run(tmp_path, after_the_export_reads=True)
+    assert "changed while" not in printed
+    trace = trace_of(walked.run_folders["prepare"] / "packet")
+    assert trace["raw_data"]["raw/first.csv"]["bytes"] < len(walked.raw_files["raw/first.csv"])
+
+
+def test_a_new_prepare_run_reads_a_changed_file_again(tmp_path: Path) -> None:
+    walked, _ = grown_mid_run(tmp_path)
+    # The file changes once more, under its own name, and the Decisions stay the same.
+    first = walked.study_folder / "raw" / "first.csv"
+    write_csv(orders().iloc[:1_200], first)
+    study = eh.open_study(walked.study_folder)
+    content = eh.run_file.read_run_file(walked.run_folders["prepare"] / "run.json")
+    printed_by(lambda: study.new_run("prepare", "again"))
+    again = opened_run(walked.study_folder, "again")
+    edit_run_file(again._folder, lambda new: new.update(
+        {key: content[key] for key in ("inputs", "split", "quality_rules")}))
+    with stub_report_in_place([]):
+        printed = "".join(go_to_the_end(again, decide_warned))
+    assert "changed while" not in printed
+    assert trace_of(again._folder / "packet")["raw_data"]["raw/first.csv"]["sha256"] == (
+        hashlib.sha256(first.read_bytes()).hexdigest())
+    rows = rows_of(Walked(study_folder=walked.study_folder, raw_files={},
+                          run_folders={"again": again._folder}), "again")
+    assert 1_100 < rows.loc[rows["source"] == "raw/first.csv", "row"].max() < 1_200
 
 
 # --- Growth -----------------------------------------------------------------------------------

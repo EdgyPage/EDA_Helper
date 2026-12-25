@@ -142,12 +142,13 @@ def cleaned_chunk(clean: Callable[[pd.DataFrame], pd.DataFrame], script_file: Pa
 def clean_function_of(script_file: Path) -> Callable[[pd.DataFrame], pd.DataFrame]:
     """The `clean` function the Cleaning script `script_file` defines, read from its file;
     refused, with the script's name and line, if it can't be read as Python, fails as it is
-    read, or defines no `clean`.
+    read, or defines no `clean`; or, with its name alone, if it isn't UTF-8.
 
     The script is loaded as a module of its own, named for its file and never put in
     `sys.modules`, so two scripts, or one script edited between runs, never meet. Python
     writes no bytecode while it loads, so no `__pycache__` folder is left in `cleaning/`.
     """
+    _text_of(script_file)
     module_name = f"cleaning_script_{script_file.stem.replace('-', '_')}"
     spec = importlib.util.spec_from_file_location(module_name, script_file)
     module = importlib.util.module_from_spec(spec)
@@ -185,8 +186,9 @@ def _text_of(script_file: Path) -> str:
         return script_file.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         refuse(f"The Cleaning script {script_file.name} isn't UTF-8 text, so the run can't "
-               f"keep a copy of it. Save it as UTF-8 in the Study's cleaning/ folder, then "
-               f"run run.go() again.")
+               f"keep a copy of it. Open it in the editor it was written in and save it as "
+               f"UTF-8 in the Study's cleaning/ folder (in Notepad, File, Save As, then UTF-8 "
+               f"under Encoding), then run run.go() again.")
 
 
 # --- Naming scripts and their sources ------------------------------------------------------

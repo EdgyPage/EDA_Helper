@@ -34,7 +34,7 @@ from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
 from .lineage import read_lineage
 from .paths import CLEANING_FOLDER, LINEAGE_FILE, OVERVIEW, PACKET_FOLDER, RUN_FILE
-from .read import SOURCE_ROWS_FILE
+from .read import SOURCE_ROWS_FILE, raw_file_hashes, sources_and_rows
 from .records import CleaningScriptRecord, LineageEntry, StepInputs
 from .refusals import refuse
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
@@ -114,18 +114,14 @@ class _CleanOrigin:
     scripts: list[CleaningScriptRecord]
 
     def holds_rows(self) -> bool:
-        """Whether prepare saved each row's place in the Raw data, and its sources' sizes."""
+        """Whether prepare saved each row's place in the Raw data, and its sources."""
         return bool(self.sources) and (self.folder / SOURCE_ROWS_FILE).is_file()
 
     def raw_files(self) -> dict[str, dict[str, object]]:
         """Each Raw data file's size and hash, by its path in the Study."""
         records = {}
         for source in self.sources:
-            path = str(source["path"])
-            for file in source.get("files", []):
-                # A folder's files each have their own path; a CSV file or a zip is the source.
-                name = path if file["name"] == file["source"] else f"{path}/{file['name']}"
-                records[name] = {"bytes": file["bytes"], "sha256": file["sha256"]}
+            records.update(raw_file_hashes(str(source["path"]), source.get("files", [])))
         return records
 
     def made_from(self) -> list[str]:
@@ -209,13 +205,12 @@ def _row_places_of(origin: _CleanOrigin, inputs: StepInputs,
                    modelled: list[tuple[dict[str, object], dict[str, object]]]) -> pd.DataFrame:
     """One Clean dataset's rows of `rows.csv`, with a mark for each of the `modelled` Targets,
     False throughout for one modelled on another dataset."""
-    numbers = np.load(origin.folder / SOURCE_ROWS_FILE, allow_pickle=False)
-    ends = np.cumsum([source["rows"] for source in origin.sources])
-    codes = np.searchsorted(ends, numbers, side="right")
+    places_read = np.load(origin.folder / SOURCE_ROWS_FILE, allow_pickle=False)
+    codes, rows = sources_and_rows(places_read)
     places = pd.DataFrame({
         "source": pd.Categorical.from_codes(
             codes, [str(source["path"]) for source in origin.sources]),
-        "row": numbers - np.concatenate([[0], ends[:-1]])[codes],
+        "row": rows,
         "part": open_clean_dataset(origin.folder, [PART_COLUMN])[PART_COLUMN]})
     for profile, setup in modelled:
         places[f"{MODELS_READ}{profile['target']}"] = (
@@ -255,9 +250,10 @@ def _rows_models_read(inputs: StepInputs, profile: dict[str, object],
 def _write_trace(packet: Path, inputs: StepInputs, origins: list[_CleanOrigin],
                  content: dict[str, object]) -> None:
     """Write `trace.json` to `packet`, once its other files are final: `raw_data`, each Raw data
-    file's size and hash as prepare read it; `steps`, what each step was given to read, the
-    steps before it, the Run file and the run's data, and what each Clean dataset or Derived
-    set was made from; and `files`, each packet file's hash and the step that made it."""
+    file's size and hash as prepare read it last; `steps`, what each step was `given`, which can
+    be more than it used: the steps before it, the Run file and the run's data, and what each
+    Clean dataset or Derived set was made from; and `files`, each packet file's hash and the
+    step that made it."""
     raw_data = {}
     for origin in origins:
         raw_data.update(origin.raw_files())
@@ -267,22 +263,22 @@ def _write_trace(packet: Path, inputs: StepInputs, origins: list[_CleanOrigin],
         for origin in origins:
             given += origin.made_from()
     else:
-        steps = {origin.folder.name: {"reads": origin.made_from()} for origin in origins}
+        steps = {origin.folder.name: {"given": origin.made_from()} for origin in origins}
         for name in content["inputs"]["derived_sets"]:
             folder = inputs.study_folder / name
             if is_column_folder(folder):
-                steps[name] = {"reads": [read_column_index(folder)["clean_dataset"]]}
+                steps[name] = {"given": [read_column_index(folder)["clean_dataset"]]}
         given += [*steps, *content["inputs"]["causal_graphs"]]
     made_by = {}
     for step, result in inputs.earlier.items():
         if step == RUN_RECORD:
             continue
-        steps[step] = {"reads": list(given)}
+        steps[step] = {"given": list(given)}
         given.append(step)
         for artifact in result.artifacts:
             for path in packet_files_of(artifact.id, packet):
                 made_by[path] = step
-    steps[REPORT_STEP] = {"reads": given}
+    steps[REPORT_STEP] = {"given": given}
     files = {path.relative_to(packet).as_posix(): {
                  "sha256": hash_of_file(path), "step": made_by.get(path, REPORT_STEP)}
              for path in sorted(packet.rglob("*")) if path.is_file()}

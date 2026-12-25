@@ -29,6 +29,7 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE
 from .paths import LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
 from .read import SOURCE_ROWS_FILE
 from .refusals import refuse
+from .wording import joined_as_list
 
 CLEAN_KIND = "Clean dataset"
 DERIVED_KIND = "Derived set"
@@ -300,6 +301,16 @@ def read_preparation_evidence(folder: Path) -> dict[str, object] | None:
     if not (folder / PROFILE_FILE).is_file():
         return None
     return read_profile(folder).get("preparation")
+
+
+def raw_files_changed_text(files: list[str]) -> str:
+    """The warning a run prints, and its Report shows, where the Raw data `files` changed
+    between two of prepare's reads."""
+    return (f"{joined_as_list(files)} changed while this prepare run was under way, so the "
+            "Clean dataset, or its comparison with the Raw data, may mix two versions of the "
+            "same file. Nothing was repaired. To read one version throughout, start a new "
+            "prepare run, leave the Raw data as it is until that run is done, and use the "
+            "Clean dataset it exports.")
 
 
 def read_split_units(folder: Path, rows: int) -> np.ndarray | None:

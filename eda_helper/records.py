@@ -262,13 +262,17 @@ class Claim:
 class ColumnCacheToWrite:
     """A column cache a step hands the runner to write, since a step writes nothing:
     `name`, its folder in the Study; `chunks`, the Raw data strings, read only as the
-    runner writes them; and `column_types`, each column's decided type, as
-    `cache.write_column_cache` takes them. Its name says what it is made from, so the runner
-    keeps a column cache already written under it rather than write it again."""
+    runner writes them; `column_types`, each column's decided type; and `sources`, the Raw
+    data the chunks come from, as `cache.write_column_cache` takes them. Its name says what it
+    is made from, so the runner keeps a column cache already written under it rather than write
+    it again, where that one was read from the same bytes: `raw_files`, each source's files as
+    the run's first step read them (`read.raw_files_of`)."""
 
     name: str
     chunks: Iterable[pd.DataFrame]
     column_types: dict[str, dict[str, object]]
+    sources: list[Path]
+    raw_files: list[list[dict[str, object]]]
 
 
 @dataclass(frozen=True, kw_only=True)

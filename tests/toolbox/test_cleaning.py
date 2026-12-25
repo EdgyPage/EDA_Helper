@@ -511,3 +511,14 @@ def test_a_script_read_from_its_file_that_fails_names_its_line(tmp_path: Path) -
                                       r"of orders whose index runs from 0 to 499: KeyError"):
         cleaning.cleaning_script_records(sources, cleaning_folder, ["orders-1.py"])
 
+
+@pytest.mark.parametrize("script", [
+    "# Caf\u00e9 orders.\ndef clean(chunk):\n    return chunk\n",
+    "def clean(chunk):\n    chunk['site'] = 'Caf\u00e9'\n    return chunk\n"])
+def test_a_script_not_saved_as_utf_8_is_refused_with_how_to_save_it(
+        tmp_path: Path, script: str) -> None:
+    sources, cleaning_folder = study_with_orders(tmp_path)
+    (cleaning_folder / "orders-1.py").write_bytes(script.encode("latin-1"))
+    with pytest.raises(Refused, match=r"^The Cleaning script orders-1\.py isn't UTF-8 text.*"
+                                      r"in Notepad, File, Save As, then UTF-8 under Encoding"):
+        cleaning.cleaning_script_records(sources, cleaning_folder, ["orders-1.py"])

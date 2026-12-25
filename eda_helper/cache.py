@@ -21,7 +21,7 @@ import json
 import math
 import re
 import shutil
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,9 +29,12 @@ import numpy as np
 import pandas as pd
 
 from .records import Sample
-from .read import SOURCE_ROWS_FILE
+from .read import SOURCE_ROWS_FILE, raw_files_of
 from .refusals import refuse
 
+# The file in a column cache that holds the size and hash of each Raw data file it was made
+# from.
+RAW_FILES_FILE = ".raw-files.json"
 # The eleven types a column can be decided as, by how each is stored.
 MEASURE_TYPES = ("numeric", "integer")
 DATE_TYPES = ("date", "timestamp")
@@ -94,7 +97,7 @@ class CacheStatistics:
 
 def write_column_cache(chunks: Iterable[pd.DataFrame],
                        column_types: dict[str, dict[str, object]],
-                       cache_folder: Path) -> CacheStatistics:
+                       cache_folder: Path, sources: Sequence[Path] = ()) -> CacheStatistics:
     """Convert each chunk of Raw data strings to each column's decided type and cache every
     column in `cache_folder`, one `.npy` file each, holding one chunk at a time. Returns the
     one-pass statistics, also written to the folder's `statistics.json`.
@@ -103,8 +106,9 @@ def write_column_cache(chunks: Iterable[pd.DataFrame],
     change gives it: `{"type": "numeric"}`, and where it applies `"missing"` (the column's
     missing markers, such as ["N/A", "-"]), `"strip"` (characters to remove before reading a
     number, such as ["$", ","]), `"format"` (a date's format, such as "%d/%m/%Y") and
-    `"order"` (an ordinal's levels, lowest first). A cache already in `cache_folder` is
-    replaced only once the new one is whole.
+    `"order"` (an ordinal's levels, lowest first). `sources` are the Raw data the chunks come
+    from, whose files are hashed once the last chunk is read (`read_raw_files`). A cache already
+    in `cache_folder` is replaced only once the new one is whole.
     """
     _check_column_types(column_types)
     _check_cache_folder(cache_folder)
@@ -117,6 +121,9 @@ def write_column_cache(chunks: Iterable[pd.DataFrame],
         tally = _pass_over(chunks, column_types, partial, files)
         if tally.rows == 0:
             refuse("The Raw data has no rows, so there is nothing to prepare.")
+        if sources:
+            text = json.dumps({"sources": raw_files_of(sources)}, ensure_ascii=False, indent=1)
+            (partial / RAW_FILES_FILE).write_text(text, encoding="utf-8", newline="\n")
         statistics = _finish_cache(partial, tally, column_types, files)
     except BaseException:
         shutil.rmtree(partial)
@@ -125,6 +132,15 @@ def write_column_cache(chunks: Iterable[pd.DataFrame],
         shutil.rmtree(cache_folder)
     partial.rename(cache_folder)
     return statistics
+
+
+def read_raw_files(cache_folder: Path) -> list[list[dict[str, object]]] | None:
+    """Each source's files as the pass that wrote `cache_folder` read them
+    (`read.raw_files_of`), or None where it saved none."""
+    path = cache_folder / RAW_FILES_FILE
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))["sources"]
 
 
 def read_cache_statistics(cache_folder: Path) -> CacheStatistics:
@@ -388,7 +404,7 @@ def _pass_over(chunks: Iterable[pd.DataFrame], column_types: dict[str, dict[str,
     try:
         for chunk in chunks:
             _check_chunk(chunk, column_types)
-            np.asarray(chunk.index, dtype=np.int32).tofile(source_rows)
+            np.asarray(chunk.index, dtype=np.int64).tofile(source_rows)
             typed = {}
             failed = {}
             for column, column_type in column_types.items():
@@ -415,7 +431,7 @@ def _finish_cache(folder: Path, tally: _Tally, column_types: dict[str, dict[str,
         entries.append({"name": column, "file": files[column], "type": column_type["type"]})
         if column in tally.level_codes:
             write_levels(folder, files[column], list(tally.level_codes[column]))
-    _write_npy((folder / SOURCE_ROWS_FILE).with_suffix(""), np.dtype(np.int32), tally.rows)
+    _write_npy((folder / SOURCE_ROWS_FILE).with_suffix(""), np.dtype(np.int64), tally.rows)
     write_column_index(folder, {"kind": CACHE_KIND, "rows": tally.rows, "columns": entries})
     statistics = _statistics_of(tally, column_types)
     _write_statistics(folder, statistics)
@@ -658,9 +674,10 @@ def _stored_dtype(column_type: dict[str, object],
 
 def _write_npy(stem: Path, stored: np.dtype, rows: int) -> None:
     """Turn the values appended to `<stem>.part` into `<stem>.npy`, of type `stored`, a
-    slice at a time, and remove the part file. Codes were appended as int32."""
+    slice at a time, and remove the part file. Codes, stored in at most 4 bytes, were appended
+    as int32."""
     part = stem.with_suffix(".part")
-    appended = np.dtype(np.int32) if stored.kind == "i" else stored
+    appended = np.dtype(np.int32) if stored.kind == "i" and stored.itemsize < 8 else stored
     header = {"descr": np.lib.format.dtype_to_descr(stored), "fortran_order": False,
               "shape": (rows,)}
     with stem.with_suffix(".npy").open("wb") as npy:

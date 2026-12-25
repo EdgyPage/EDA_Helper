@@ -116,3 +116,49 @@ Blocked by: 20
   differently than in 0.5 (stop 10); and the four sentences the report says claim more than they show.
 - **Left undone.** Stop 9: how to save as UTF-8 in the refusal, and, outside Files, `cleaning_template.py` and
   `copilot/07-fixing-a-refusal.md`, where the refusal matches both P3 and P6.
+- 2026-12-25, maintainer's fixes after the review and the reader. These answer the lines above that were declined or
+  left for the user.
+  - **Raw data changed mid-run.** Prepare hashes each file before its first read, again once the typed columns are
+    written, and again after the comparison with the Raw data, where it makes one. Where two differ, the run prints a
+    warning at the export, the Report's opening shows it, and the preparation history lists the files in
+    `raw_files_changed`. The trace holds the hash of what the Clean dataset's columns were read from. A file changed after
+    prepare's last read gives no warning, since nothing was mixed.
+  - The warning's advice needed a fix to work: a new prepare run reused the typed columns an earlier run had read from
+    the file's old bytes, as their name holds the file's name alone. The runner now reuses them only where their saved
+    hashes match. Their names, and so the seed a run picks, are unchanged.
+  - A file that grew mid-run would have shifted the row numbers of every source after it. Each row's place now holds its
+    source and its number there (`read.source_places`), 8 bytes a row in place of 4. A row past the data quality step's
+    marks is kept, where it stopped the step with NumPy's own error.
+  - `trace.json`'s key `reads` is now `given`. A script that isn't UTF-8 is refused as such before it is read as Python,
+    since one with an accented letter in a string was refused as a fault on "line 2" with no text.
+  - Outside Files: `run.py`, `report_prepare.py`, `test_records.py` (the two new fields), `test_report_prepare.py` and
+    25's Comments, which now name the rows a time to event and a Bayesian network read.
+  - Tests: `test_trace.py`'s three on a file changed mid-run, after the last read and before a new run;
+    `test_report_prepare.py`'s on the Report's warning; `test_cleaning.py`'s on the refusal.
+    Growth, at their own settings: `test_trace.py`'s two scaling tests, and `test_steps_prepare.py`'s
+    `test_memory_stays_flat_as_the_rows_grow` and `test_raw_comparison_export_memory_growth`, pass.
+
+  | Where | Before | After |
+  |---|---|---|
+  | `CHANGES.md` | Every Data packet file can be traced back to the Raw data. | The Data packet shows which step made each file, and which Raw data that step could have read. |
+  | `CHANGES.md` | a fingerprint that changes if one byte does | A hash is a fingerprint that changes if one byte does, so you can check that a file is the one the run read. |
+  | `CHANGES.md` | what that step was given to read | what that step was given, which can be more than it used |
+  | `CHANGES.md` | a `models_read:` column for each Target says whether its models read the row | True means the Target's models were fitted on the row or scored on it, and False means the Split left the row out, or the row lacks a value the models need. |
+  | `CHANGES.md` | A Cleaning script gives the same result whatever memory is free. | How much memory is free no longer changes what a Cleaning script returns. |
+  | `CHANGES.md` | (nothing) | Those can differ from the chunks 0.5 cut, so a script that uses its chunk's mean may answer differently than in 0.5. That mean is still of one chunk's rows, not of the whole source. A script that draws random numbers can still differ from run to run, unless it sets its seed. |
+  | `CHANGES.md` | (nothing) | The entry "Prepare warns when a Raw data file changes while the run is under way." |
+  | README, step 13 | The packet also shows where its files came from. | The packet also shows which step made each of its files, and what that step could have read |
+  | README, step 13 | under `reads`, what that step was given to read | Under `steps`, `given` lists what each step was given, which can be more than it used. |
+  | README, step 13 | (nothing) | What to compare a hash for; an example that follows `table/types-form.csv` back; what to do when a Raw data file changes mid-run. |
+  | README, step 20 | (nothing) | What `models_read:` True and False mean, and what a run on several Clean datasets adds. |
+  | `CONTEXT.md`, Trace | what each step was given to read | what each step was given, which can be more than it used |
+  | The UTF-8 refusal | Save it as UTF-8 in the Study's cleaning/ folder, then run run.go() again. | Open it in the editor it was written in and save it as UTF-8 in the Study's cleaning/ folder (in Notepad, File, Save As, then UTF-8 under Encoding), then run run.go() again. |
+  | The run and the Report | (nothing) | raw/orders.csv changed while this prepare run was under way, so the Clean dataset, or its comparison with the Raw data, may mix two versions of the same file. Nothing was repaired. To read one version throughout, start a new prepare run, leave the Raw data as it is until that run is done, and use the Clean dataset it exports. |
+
+- **For ticket 30.** `copilot/` is unchanged. It should say:
+  - `copilot/07-fixing-a-refusal.md`: a Cleaning script that "isn't UTF-8 text" matches both P3 and P6. It is P6's kind:
+    save the file as UTF-8. P3's rule R6, to change only the line the message names, doesn't fit, as it names no line.
+  - The file on Cleaning scripts: a script must be saved as UTF-8, its chunk's mean isn't its source's, and one that
+    draws random numbers sets its seed.
+  - What the new warning means: start a new prepare run, and leave `raw/` as it is until that run is done.
+  - What `trace.json` (`files`, `steps`, `given`, `raw_data`), `rows.csv` (`models_read:`) and `cleaning/` hold.
