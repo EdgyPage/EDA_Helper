@@ -4,7 +4,6 @@ chose the winner, and the winner's graphs and warnings.
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 
 import numpy as np
@@ -24,7 +23,8 @@ from .model_cards import card_id_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_explore_settings import _with_setting_links
-from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View, _measure_words
+from .report_explore_shared import (CLASS_TYPES, YES_NO_TYPES, _View, _escaped_with_code,
+                                    _measure_words)
 from .run_summary import SEARCH_PROFILE
 from .segments import (leaderboard_slots_of, ranked_rows_of, ranking_rule_of,
                        shown_rows_of)
@@ -147,8 +147,7 @@ def _target_gate_html(links: report.ReportLinks, target: str) -> str:
     record = links.artifacts.get(artifact_id_of(TARGET_GATE, target))
     if record is None:
         return ""
-    gate_html = re.sub(r"`([^`]+)`", r"<code>\1</code>",
-                       page.escaped_text(TargetGate(**record.data).sentences))
+    gate_html = _escaped_with_code(TargetGate(**record.data).sentences)
     return f"<p>{gate_html} {report.guide_links(('target-gate',), links)}</p>"
 
 

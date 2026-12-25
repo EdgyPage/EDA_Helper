@@ -236,11 +236,13 @@ EXPLORE = Workflow(
     steps=(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=(*RUN_PLAN_READS, "columns.features", *FIT_COUNT_READS),
+             reads=(*RUN_PLAN_READS, "links", "split.unit_key", "effects.outcome_time_column",
+                    "columns.features", *FIT_COUNT_READS),
              decision=True, own_reads=FIT_COUNT_READS),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
-             reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:"), per_target=False),
+             reads=(*OBJECTIVE_READS, "inputs", "links", "split.unit_key",
+                    "effects.outcome_time_column", "decisions.leave_out:"), per_target=False),
         Step(function=steps_explore_distributions.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",

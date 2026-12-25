@@ -208,8 +208,9 @@ next to the ones it learned from.
 _Avoid_: padding, cushion
 
 **Derived set**:
-A versioned set of columns one run made from a Clean dataset, row for row, such as a Period
-column, that later runs read beside it.
+A versioned set of columns that one run made for a Clean dataset, row for row, and that is read
+beside it. It holds, for example, a Period column, or the columns explore read from other datasets
+by their **Links**.
 _Avoid_: added columns, features
 
 **Cleaning script**:
@@ -345,7 +346,8 @@ _Avoid_: join, relationship, foreign key
 
 **Known-at**:
 The time a row's values became known, read from the column the Run file names, else the
-dataset's end time column, else its time column. A date with no hour is known at the end of its day. Only rows known
+dataset's end time where a **Causal graph** names one, else the date prepare split it on, else
+its first date column. A date with no hour is known at the end of its day. Only rows known
 strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
 are read for it.
 _Avoid_: as-of time, valid time, load time

@@ -512,7 +512,11 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
             sizes=sizes | result.sizes)
         _record_piece(run_folder, step, line)
         columns.update(inputs.columns)
-        write_piece_checkpoint(run_folder, name, fingerprint, piece, result, line=line)
+        # A Checkpoint keeps no linked columns, so a run stopped before they are written has to
+        # read them again.
+        if not any(isinstance(item, DerivedSetToWrite) and item.linked_columns
+                   for item in result.study_items):
+            write_piece_checkpoint(run_folder, name, fingerprint, piece, result, line=line)
         results.append(result)
         lines.append(line)
     merged = StepResult()
@@ -1126,7 +1130,9 @@ def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, 
             _delete_superseded_caches(study_folder, item.cache_name)
         elif isinstance(item, DerivedSetToWrite):
             write_derived_set(folder, study_folder / item.clean_dataset,
-                              _columns_named(item.columns, columns, item.name), lineage_json)
+                              _columns_named(item.columns, columns, item.name)
+                              | item.linked_columns, lineage_json)
+            item.linked_columns.clear()
             shutil.copyfile(run_folder / RUN_FILE, folder / RUN_FILE)
             print(f"  Wrote the Derived set {item.name}: {folder}")
 

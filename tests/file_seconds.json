@@ -167,6 +167,7 @@
   "tests/toolbox/test_steps_explore_drift.py": 25.3,
   "tests/toolbox/test_steps_explore_features.py": 180.4,
   "tests/toolbox/test_steps_explore_full.py": 208.1,
+  "tests/toolbox/test_steps_explore_links.py": 97.9,
   "tests/toolbox/test_steps_explore_quantiles.py": 213.2,
   "tests/toolbox/test_steps_explore_scope.py": 29.7,
   "tests/toolbox/test_steps_explore_search.py": 51.9,
