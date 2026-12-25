@@ -104,3 +104,7 @@ tries.
 - 2026-12-25. For ticket 30: `copilot/16-a-model-warning.md`'s R6 answers `past its budget` with a larger
   `suite.budget`, and its W5 is titled so. A larger budget only moves the warning: the search then tries more and takes
   longer. `tools/copilot_tasks/08-choosing-models.toml`'s T0816 quotes the plan's old "at most 95 model fits".
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/d40f2945-4172c39b.md) finds 3 of 3,058 files different, each the
+  Search plan's own table or caption: no model, pick or score changed. `2130b5e4` after it changes one sentence of that
+  caption. The Run plan goes on not reading `suite.pin`: a pin shouldn't start explore again.
