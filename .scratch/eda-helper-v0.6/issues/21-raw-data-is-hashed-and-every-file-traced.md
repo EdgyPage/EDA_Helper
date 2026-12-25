@@ -162,3 +162,7 @@ Blocked by: 20
     draws random numbers sets its seed.
   - What the new warning means: start a new prepare run, and leave `raw/` as it is until that run is done.
   - What `trace.json` (`files`, `steps`, `given`, `raw_data`), `rows.csv` (`models_read:`) and `cleaning/` hold.
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/5434479a-e1d384e9.md) finds 53 of 3,038 files different: each
+  packet's new `trace.json` and `rows.csv`, the publication record that lists them, and prepare's own record of the Raw
+  data's hashes. No number or page of a Report moved.
