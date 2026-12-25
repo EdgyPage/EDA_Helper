@@ -139,6 +139,8 @@ class LinkEvidence:
     - `target_rows`, `rows_matched`, `rows_known_before`: the Target rows, those whose key the
       linked dataset has, and those with at least one row to read: one known before their
       cutoff, or any with their key where values are fixed;
+    - `rows_without_key`, `rows_without_cutoff`: the Target rows missing a key, and those whose
+      key the linked dataset has but whose cutoff is missing: neither can read a row;
     - `rows_per_key_median`, `rows_per_key_most`: how many rows each of its keys has;
     - `in_order_share`: of the pairs of a Target row and a row with its key that both have a
       time, the share known before the cutoff, and `shuffled_in_order_share`, the average of the
@@ -152,6 +154,8 @@ class LinkEvidence:
     target_rows: int
     rows_matched: int
     rows_known_before: int
+    rows_without_key: int
+    rows_without_cutoff: int
     rows_per_key_median: float
     rows_per_key_most: int
     in_order_share: float | None
@@ -306,7 +310,13 @@ def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs
         codes = _joint_codes_of(codes, key_column.codes)
     del key_column
     rows_per_key = np.bincount(codes.linked[codes.linked >= 0], minlength=codes.count)
-    rows_matched = int((rows_per_key[codes.targets[codes.targets >= 0]] > 0).sum())
+    has_key = codes.targets >= 0
+    has_match = np.zeros(len(targets), dtype=bool)
+    has_match[has_key] = rows_per_key[codes.targets[has_key]] > 0
+    rows_matched = int(has_match.sum())
+    rows_without_key = len(targets) - int(has_key.sum())
+    rows_without_cutoff = int((has_match & np.isnat(cutoffs)).sum())
+    del has_key, has_match
     rows_per_key = rows_per_key[rows_per_key > 0]
 
     known = _known_times_of(link, linked, time_column, end_column)
@@ -334,7 +344,8 @@ def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs
 
     evidence = LinkEvidence(
         target_rows=len(targets), rows_matched=rows_matched,
-        rows_known_before=rows_known_before,
+        rows_known_before=rows_known_before, rows_without_key=rows_without_key,
+        rows_without_cutoff=rows_without_cutoff,
         rows_per_key_median=float(np.median(rows_per_key)) if len(rows_per_key) else 0.0,
         rows_per_key_most=int(rows_per_key.max(initial=0)),
         in_order_share=in_order_share, shuffled_in_order_share=shuffled_share,
@@ -768,8 +779,8 @@ def _evidence_text(link: Link, evidence: LinkEvidence, *, has_times: bool) -> st
     rows_that_read = count_of(evidence.rows_known_before, "Target row")
     if has_times:
         sentences.append(f"For {rows_that_read}, at least one matching row was known before "
-                         f"the cutoff: the outcome time, or an earlier time the Run file "
-                         f"names.")
+                         f"the cutoff (the outcome time, unless the Run file names an earlier "
+                         f"one).")
     elif link.fixed:
         sentences.append(f"{rows_that_read} can read a row, since the Run file says that its "
                          f"values are fixed.")
@@ -777,15 +788,17 @@ def _evidence_text(link: Link, evidence: LinkEvidence, *, has_times: bool) -> st
         sentences.append(_left_out_text(link))
     if evidence.in_order_share is not None:
         sentences.append(
-            f"Pairing each Target row with every row that has its key, the matching row was "
-            f"known before the cutoff in {_share_text(evidence.in_order_share)} of the pairs "
-            f"where both times are there, and in "
-            f"{_share_text(evidence.shuffled_in_order_share)} with the keys shuffled, which "
-            f"is what chance gives. {_ORDER_SIGN_TEXTS[evidence.order_sign]}")
+            f"The next two shares count pairs, not Target rows: each Target row is paired with "
+            f"every row that has its key, so it can count several times. Of the pairs where "
+            f"the cutoff and the matching row's time are both there, the matching row was "
+            f"known before the cutoff in {_share_text(evidence.in_order_share)}. The share is "
+            f"{_share_text(evidence.shuffled_in_order_share)} with the keys shuffled, so that "
+            f"rows are paired at random, which is what chance gives. "
+            f"{_ORDER_SIGN_TEXTS[evidence.order_sign]}")
     elif not has_times:
         sentences.append("With no times, whether its rows were known early enough can't be "
                          "checked.")
-    sentences.append("Finding a match doesn't prove that a key is right: two unrelated "
+    sentences.append("Finding a match doesn't show that a key is right: two unrelated "
                      "datasets both numbered from 1 match in full, and times can't tell a key "
                      "from one whose rows have nearly the same times.")
     return " ".join(sentences)

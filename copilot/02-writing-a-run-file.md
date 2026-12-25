@@ -7,7 +7,7 @@ Objective: write changed Run file sections as one JSON object. Load it alone in 
 ## Terms
 
 - **Run file**: `run.json` in the run folder. Includes `quality_rules`,
-  `links` (not read yet), `graphs`, `compare_with`, `experiment` and `forecast`.
+  `links`, `graphs`, `compare_with`, `experiment` and `forecast`.
 - **Study**: one business problem's folder; `raw/` holds each **Raw data source**.
 - **Workflow**: `"prepare"` (Raw data to a **Clean dataset**, such as `"clean-orders-1"`),
   then `"explore"`, `"effects"`, `"periods"` or `"describe"`, on it.

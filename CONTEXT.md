@@ -208,8 +208,9 @@ next to the ones it learned from.
 _Avoid_: padding, cushion
 
 **Derived set**:
-A versioned set of columns one run made from a Clean dataset, row for row, such as a Period
-column, that later runs read beside it.
+A versioned set of columns that one run made for a Clean dataset, row for row, and that is read
+beside it. It holds, for example, a Period column, or the columns explore read from other datasets
+by their **Links**.
 _Avoid_: added columns, features
 
 **Cleaning script**:

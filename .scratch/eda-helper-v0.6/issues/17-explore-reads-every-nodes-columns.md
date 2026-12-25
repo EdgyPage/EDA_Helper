@@ -37,3 +37,59 @@ example needs a Target that reads two Nodes, tests, a guide entry, `CONTEXT.md`,
   says no step reads `links` yet, and "(not read yet)" in `copilot/02-writing-a-run-file.md`, and shows the Dashboard's
   hidden "Links between datasets" panel. The Report shows each link's evidence and marks, which 16 makes and nothing
   shows yet. Use the example Study at its tests' small size; the full size is CI's.
+- **Tests phase.** `tests/toolbox/test_steps_explore_links.py`, through explore's run (`run.go` on two or three small planted Clean datasets, and once from Raw data), then the Derived set, Data packet, Run file and Report it writes; the Run plan's and the read step's functions; `dashboard.sections_of_workflows`; and one scaling test of `clean_dataset_and_objective` (250,000 to 500,000 orders, two bakes each, at most 2.5 times the time and 512 bytes a Target row, `-m scaling --full -n 0 -rP`). All fail now, on the refusal or on what is missing, but `test_where_one_dataset_holds_every_predictor_nothing_is_linked_or_written`, which guards what works today. With the join made by hand in a throwaway trial, the planted pair was found, and the runs' choices didn't move with the Confirmation values. Choices the tests make:
+  - The Objective offers a linked column by its own name (`oven_temp`). The run gives it a name holding the dataset's word (`bakes`), its key columns and, where the dataset has times, "last". Its Lineage names the raw column and the whole dataset name. Only offered columns that the Target's dataset lacks are joined.
+  - A changed `links` reruns the read step, and the newest version of the Derived set is the one read.
+  - `analysis.explore` "eda" joins too, so its Report carries the links' account. Its words: "no key", "no match" and "only after the cutoff", each soon after its count over all the Target's rows; "6 distinct" (or "different") and "may be too narrow"; "no time of its own" (or "their"); and each link's evidence text.
+  - The fixtures name `split.unit_key`, `effects.outcome_time_column` and prepare's Split date alike; the pair from Raw data does too.
+- **Open, not tested:** a Predictor that two linked datasets hold; a Target's dataset with no date; which time is the outcome's where `effects.outcome_time_column` and prepare's Split date differ; and whether the Run plan's leakage check (`run_plan._explore_leakage`), which measures only what the Target's own dataset holds, reads the joined columns.
+- Outside Files, needed: `workflows.py`, for explore's steps to read `links` and `split.unit_key`; `run_file.py`, `copilot/02-writing-a-run-file.md` and `dashboard.html`, as the maintainer's note above asks.
+- **Implement phase, built.** `steps_explore_dataset.py` reads each Predictor that the Target's dataset lacks onto its rows and hands the runner the Derived set `links-<dataset>-<n>`; `record:links-<dataset>` holds each link's counts, evidence and marks, which the EDA Topic's "Columns read from other datasets" shows. The scaling test, at 250,000 to 500,000 orders with `-m scaling --full -n 0 -rP`: 2.07 times the time (bound 2.5) and about 372 bytes a Target row (bound 512). Choices the ticket left open:
+  - The outcome time is `effects.outcome_time_column`, else prepare's Split date. With neither, only a dataset with no times that is said to be fixed can be read; one with times is refused. The Report names the column used, and lists a linked dataset's other date columns.
+  - A Predictor that two linked datasets hold is refused, as is one in a dataset with no times that isn't said to be fixed.
+  - The Unit key is `split.unit_key`, else the one prepare used for the Target's dataset. A hypothesis names a linked Predictor by the name offered; `columns.fills`, `combinations` and the rest use the long name.
+  - Prepare's top-levels Decision on a linked category is applied as it is read.
+  - The Run plan's leakage check doesn't read the joined columns, and the Report says so. In a full run its count of planned features also leaves out a Target with linked Predictors.
+  - The narrow-interval warning shows where, on average, 2 or more Target rows share one row.
+- **Left failing, for the maintainer:** `test_the_report_shows_each_link_s_evidence_and_that_a_match_proves_no_key` wants "does not prove" in the Report, and `wording.py` bans "prove" in any form there, which `test_the_report_of_a_linked_run_passes_every_check` holds. Both can't pass. The Report says "Finding a match doesn't show that a key is right". Either that test's last assertion changes, or the user allows "does not prove" in the banned-wording list.
+- **Outside Files, needed:** `records.py` and `run.py` (a Derived set may hold columns no Decision made; a run stopped before they are written reads them again), `workflows.py` (the step's reads), `steps_explore.py` and `steps_explore_grid.py` (hypotheses by the name offered), `report_explore.py` (shows the account), `run_file.py`, `dashboard.py` (explore now shows the Split panel, with its Unit key and notes alone) and `copilot/02-writing-a-run-file.md`.
+- **Outside Files, routine:** `paths.derived_set_names` moved from `steps_periods.py`, its caller updated; `test_links.py` expects the evidence's new words; `docs/workflows.md`, `dashboard.html` and `guide.html` regenerated; the new test file's time in `tests/file_seconds.json`. Five test cases were added to it, on a hypothesis, column types and refusals.
+- **Not done here:** the byte check, the Runtime profile and the beginner reader. `example.py` and `lineage.py` needed no change.
+- **Fix phase.** A tests-phase expectation was wrong: `test_the_report_shows_each_link_s_evidence_and_that_a_match_proves_no_key` asked for "does not prove", which `wording.py` bans in every Report. It now asks for the whole clause the Report writes instead, "Finding a match doesn't show that a key is right" (its apostrophe escaped, as in the page). The banned list is unchanged; the user may prefer to allow "doesn't prove" there.
+- **Outside Files, routine:** `test_records.py` expects `DerivedSetToWrite`'s new field, `linked_columns`.
+- `test_a_link_s_evidence_scales_with_the_rows` failed at 2.68 times beside 4 other pytest workers. Alone (`-m scaling --full -n 0 -rP`), three runs gave 2.24, 2.30 and 2.16 (bound 2.5). Timed in turn with the base, 500,000 rows took 1.46 to 1.64 s there and 1.49 to 1.79 s here, so no code or bound changed; one of the three ratios here was 2.58, so the margin is thin on a busy machine.
+- **Review fixes, Standards.** Fixed: the names (`held`, `given`, `taken`); `count_of` in `_sharing_text`; one `report_explore_shared._escaped_with_code` for the names in backticks, with no flag argument; one `_CleanDataset` for each named dataset, its types read once; `_TargetRows` for the rows a link reads onto. A scaling test grows the linked datasets (2 to 4: 1.66 times the time) and the columns read (8 to 16: 1.36 times), and holds the peak flat in both. The columns read are still held until the step ends, since the runner writes them as one Derived set: 8 bytes a row each.
+- **Review fixes, Spec.**
+  - (a)1, fixed: a saved model that reads a linked column can be fitted again, compared with an earlier run's and used on new rows. `predictions._columns_offered_to` opens the Derived sets beside the Clean dataset. The new data must hold the linked column under the name the Report gives it: `predict` doesn't read the links again. Without the column it is refused by name, saying so.
+  - (a)3, fixed in part: the Run plan's model sizes, its Search plan and the Dashboard's Model library count linked Predictors. The count of planned features and the leakage check still leave them out, as noted above.
+  - (a)2, declined here: the byte check, the Runtime profile and the beginner reader are the finish's and the maintainer's, not a review fix.
+  - (c), fixed in part, and **for the maintainer:** where `effects.outcome_time_column` is null, the Report now warns the reader to check that the Split date is never later than the outcome. The run still goes on without a Decision; whether to stop and ask is the user's to choose.
+  - (d), declined: `wording.py` bans "prove" in every Report, so the test can't ask for it; the Fix phase's note above says why.
+- **Outside Files, needed:** `predictions.py` and `model_cards.py` (`replay_fits_of` takes what opens the columns), without which a model with a linked column couldn't predict. **Routine:** `report_explore_shared.py` and `report_explore_leaderboards.py`, for the shared function; `guide.html` regenerated. The pair test's setup from Raw data is now a function that the prediction test shares; its assertions are unchanged.
+- **Wording phase.** The beginner reader's report is [reports/17-beginner-reader.md](../reports/17-beginner-reader.md)
+  (its absolute path written as `<user folder>`, as git holds none). Fixed: stops 2, 4 to 7, 9 and 15 to 20, the missing
+  space in 11, and the wording of 8. **For the user**, since each would change what a sentence claims or what the
+  Report shows: stops 1, 3, 10, 12, 13 and 14, the rest of 11, a count of the matches with no time in 8, and the
+  report's list of sentences that claim more than their numbers show.
+- **Outside Files, routine:** the wording phase also edits `links.py`, `run_file.py`, `dashboard.py` and
+  `predictions.py`, text only; `dashboard.html` and `guide.html` are remade.
+- **Fix phase, the near tests.** `test_a_model_that_reads_a_linked_column_predicts_new_rows` read the predictions with
+  `pd.read_csv`, which the offline policy finds; it now reads them with `csv`, and asks for 20 finite numbers.
+- **Left failing here, not this ticket's:**
+  `test_learning_curves_show_both_defaults_and_the_named_extra_with_their_readings` fails alike at the base,
+  `a2a34dab`. Dev's `9d0006d8` (a miss that only rounding makes counts as 0) fixes it, in `segments.py` and
+  `suite_models.py`; merging dev brings it. With that commit's `eda_helper` edits on a copy of the base, it passes.
+- **Finish phase, not committed; the ticket stays open.** The last run of the two tests left: `test_the_repo_has_no_findings`
+  passes, and `test_learning_curves_show_both_defaults_and_the_named_extra_with_their_readings` still fails, as at the
+  base. Merge dev's `9d0006d8`, then run it again. Still to do before closing: the byte check (it compares commits, so
+  it needs this work committed) and the Runtime profile.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| The name in a Clean dataset's folder name, without its version | `paths.dataset_name_of` (0.6's 17) |
+| The next version's name for the Derived set a run writes for each Clean dataset | `paths.derived_set_names` (0.6's 17) |
+| The Unit key prepare used for a Clean dataset | `steps_explore_dataset._unit_key_of` (0.6's 17) |
+| Text escaped for a Report, its names in backticks set as code | `report_explore_shared._escaped_with_code` (0.6's 17) |
+| The columns a saved model was offered, from its Clean dataset and Derived sets | `predictions._columns_offered_to` (0.6's 17) |

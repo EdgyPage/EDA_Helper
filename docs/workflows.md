@@ -130,7 +130,7 @@ flowchart TD
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
 | 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore_run_plan.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, columns.features, suite.search, suite.rounds, suite.budget, suite.interaction_models, suite.add, suite.only | ◆ |
-| 2 | Read the Clean dataset and the Objective | `steps_explore_dataset.clean_dataset_and_objective` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, decisions.leave_out: |  |
+| 2 | Read the Clean dataset and the Objective | `steps_explore_dataset.clean_dataset_and_objective` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, links, split.unit_key, effects.outcome_time_column, decisions.leave_out: |  |
 | 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore_distributions.distributions` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
 | 4 | Find unusual rows and measure drift | `steps_explore_drift.unusual_rows_and_drift` | objective.confidence, objective.targets, inputs, suite.add |  |
 | 5 | Test each Predictor against each Target, with its effect size | `steps_explore_grid.predictors_against_targets` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |

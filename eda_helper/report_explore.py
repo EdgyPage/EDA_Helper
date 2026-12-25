@@ -35,7 +35,7 @@ from .report_explore_leaderboards import (
     _winner_warnings_of,
 )
 from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
-from .report_explore_opening import _opening_html, _run_plan_html
+from .report_explore_opening import _linked_columns_html, _opening_html, _run_plan_html
 from .report_explore_pruning import _collinearity_html, _overlap_html, _ruled_out_html
 from .report_explore_read import _eligible_html, _read_html
 from .report_explore_segments import _lead_findings, _leads_html, _segments_html
@@ -241,9 +241,14 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     parts = []
     seen = set()
     compared = set()
+    accounted = set()
     for profile in _profiles_of(inputs):
         target = str(profile["target"])
         dataset = profile["dataset"]
+        if "linked_columns" in profile and dataset not in accounted:
+            accounted.add(dataset)
+            parts.append(_part(dataset, "links", "Columns read from other datasets",
+                               _linked_columns_html(links, dataset)))
         if (inputs.run_file["analysis"].get("compare_preparation")
                 and dataset not in compared):
             compared.add(dataset)

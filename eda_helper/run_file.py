@@ -29,8 +29,12 @@ newline, so the Dashboard computes the same hash from the same content.
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
   batch), `derived_sets` and `causal_graphs`.
-- `links`, how other Clean datasets are read for each Target row. No step reads it yet, so
-  leave it as it is: explore will read it first. It holds the `cutoff_column`, a time earlier
+- `links`, how other Clean datasets are read for each Target row. Only explore reads it, where
+  no one Clean dataset holds a Target and every Predictor offered for it. Offer such a
+  Predictor by its own name, such as "oven_temp". The run reads it onto the Target's rows as a
+  column named for its dataset and link, such as "bakes_oven_temp_last_by_order_id", or
+  "sites_crew_by_site" from a dataset with no times. In `objective`, use its own name, and in
+  every other section that long name. `links` holds the `cutoff_column`, a time earlier
   than the outcome, null for the outcome time: only rows known strictly before it are read. A
   Target row missing either time reads nothing, and a time later than the outcome gives way to
   the outcome's. And `datasets`, one item for each dataset not read by the defaults:

@@ -48,8 +48,8 @@ paired difference between runs read.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -58,9 +58,7 @@ from . import encodings, features, group_features, interactions, locations, text
 from .artifacts import artifact_id_of, id_name_of, json_number_of
 from .augmentation import Oversampling, training_fit_of
 from .bayesian_network import NetworkFit
-from .clean_dataset import (
-    LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows, open_clean_dataset,
-)
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows
 from .missing_data import SearchFill
 from .records import ArtifactData, Proposal, Sample
 from .refusals import Refused, refuse
@@ -1238,17 +1236,17 @@ def _tfidf_columns(context: RoteInputs, feature: RoteFeature) -> dict[str, pd.Se
     return tfidf_scores_of(context.columns, feature, tfidf_fit_of(context, feature))
 
 
-def replay_fits_of(card: dict[str, object], run_folder: Path, recipes: list[RoteFeature]
+def replay_fits_of(card: dict[str, object], open_columns: Callable[[], dict[str, pd.Series]],
+                   recipes: list[RoteFeature]
                    ) -> list[tuple[RoteFeature, text_features.TfidfFit | None]]:
     """Each feature of `recipes` with what its columns on new rows are read from besides its
     saved parameters: a TF-IDF feature's components fitted again, as the run fitted them, on
-    the Training rows of the Clean dataset `card` names in `run_folder`'s Workflow folder,
+    the Training rows of the columns `open_columns` opens, those `card`'s model was offered,
     since the components are fitted on Training and the sample and reduction are seeded;
-    `None` for every other kind. The Clean dataset is opened only for a TF-IDF feature."""
+    `None` for every other kind. They are opened only for a TF-IDF feature."""
     if not any(feature.kind == features.TFIDF for feature in recipes):
         return [(feature, None) for feature in recipes]
-    clean = open_clean_dataset(run_folder.parent / str(card["dataset"]))
-    context = _design_context(card, clean)
+    context = _design_context(card, open_columns())
     return [(feature, tfidf_fit_of(context, feature) if feature.kind == features.TFIDF
              else None) for feature in recipes]
 

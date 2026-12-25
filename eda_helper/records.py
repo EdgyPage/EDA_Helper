@@ -282,11 +282,16 @@ class DerivedSetToWrite:
     Study with its version, such as `periods-weekly-2`; `clean_dataset`, the Clean dataset it
     is made from, row for row, such as `clean-orders-3`; and `columns`, the names of the
     columns the step made, each put in its `StepInputs.columns` with its change record. The
-    runner adds the run's Lineage."""
+    runner adds the run's Lineage.
+
+    `linked_columns` holds the columns a step read from other datasets onto the Clean dataset's
+    rows, by name. No Decision made them, so they have no change record: the step gives each its
+    Lineage entry. The runner empties it once the Derived set is written, to free the memory."""
 
     name: str
     clean_dataset: str
     columns: list[str]
+    linked_columns: dict[str, pd.Series] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)

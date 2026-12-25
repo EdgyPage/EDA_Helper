@@ -397,30 +397,52 @@ def _eda_plan(roles: _Roles, study: Path) -> StepResult:
     rows = []
     total = 0
     planned = set()
+    columns_by_dataset = {}
     for name in roles.clean_datasets:
         columns, _, _, _ = _columns_and_types(study, name, roles.derived_sets)
+        columns_by_dataset[name] = set(columns)
         total += int(eligible_part_rows(columns, TRAINING_PART).sum())
         for target, predictors in roles.predictors.items():
             required = [*roles.time_to_event.get(target, [target]), *predictors]
             if target in planned or not all(key in columns for key in required):
                 continue
-            row = _section_row(_Section(target=target), "explore", name)
-            row["makes"] = "Distributions, associations and Predictor overlap"
-            rows.append(row)
+            rows.append(_eda_row(target, name))
             planned.add(target)
-    for target in roles.predictors:
-        if target not in planned:
-            refusals.append(f"No named Clean dataset holds {target} and all its Predictors. "
-                            "Check the column names and selected Derived sets.")
+    in_any = set(chain.from_iterable(columns_by_dataset.values()))
+    for target, predictors in roles.predictors.items():
+        if target in planned:
+            continue
+        # The next step reads the Predictors its dataset lacks from the others, by their links.
+        home = _dataset_holding(roles.time_to_event.get(target, [target]), columns_by_dataset)
+        absent = [name for name in predictors if name not in in_any]
+        if home is None or absent:
+            refusals.append(f"No named Clean dataset holds {joined_as_list(absent or [target])}"
+                            ". Check the column names and selected Derived sets.")
+        else:
+            rows.append(_eda_row(target, home))
     caption = ("Explore will describe eligible Training rows and measure Predictor overlap. "
                "It stops before pruning, feature engineering and predictive modelling.")
     plan = _plan_artifact(rows, total, caption)
     checks = _checks_sentence(refusals, warnings, "Every check")
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
                         change=_change_of(roles) | {"explore": "eda"},
-                        evidence=f"{caption}{checks}",
+                        evidence=f"{caption} {checks}",
                         artifact_ids=[plan.id], refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=[plan])
+
+
+def _eda_row(target: str, dataset: str) -> dict[str, object]:
+    """The row of a run that stops after EDA for `target`, read from `dataset`."""
+    return _section_row(_Section(target=target), "explore", dataset) | {
+        "makes": "Distributions, associations and Predictor overlap"}
+
+
+def _dataset_holding(names: list[str], columns_by_dataset: dict[str, set[str]]) -> str | None:
+    """The first dataset of `columns_by_dataset` that holds every one of `names`."""
+    for dataset, columns in columns_by_dataset.items():
+        if columns.issuperset(names):
+            return dataset
+    return None
 
 
 def memory_warnings_of(run_file: dict[str, object], sizes: dict[str, float], *,
@@ -480,8 +502,8 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
         if not holding:
             continue
         dataset = holding[0]
-        target_sizes = sizes | _target_model_sizes(dataset.columns, dataset.types,
-                                                  target, predictors)
+        columns, types = _with_linked_predictors(dataset, held, predictors)
+        target_sizes = sizes | _target_model_sizes(columns, types, target, predictors)
         if target in dataset.graph_columns:
             target_sizes.update(dataset.network_sizes)
         models = {}
@@ -536,11 +558,25 @@ def _model_sizes_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, float]
     for target, predictors in roles.predictors.items():
         holding = _holding(datasets, target)
         if holding:
-            each = _target_model_sizes(holding[0].columns, holding[0].types, target,
-                                       predictors)
+            columns, types = _with_linked_predictors(holding[0], datasets, predictors)
+            each = _target_model_sizes(columns, types, target, predictors)
             terms.append(each["q"])
             classes.append(each["K"])
     return {"q": max(terms), "K": max(classes)}
+
+
+def _with_linked_predictors[Opened: (_Dataset, _ModelLibraryDataset)](
+        dataset: Opened, datasets: list[Opened], predictors: list[str]
+        ) -> tuple[dict[str, pd.Series], dict[str, str]]:
+    """The columns of `dataset`, which holds a Target, and their types, with each of its
+    `predictors` that it lacks as the first of `datasets` to hold it does: explore reads
+    those onto the Target's rows by their links, so the models' costs count them."""
+    columns, types = dict(dataset.columns), dict(dataset.types)
+    for name in predictors:
+        for other in datasets:
+            if name not in columns and name in other.columns:
+                columns[name], types[name] = other.columns[name], other.types[name]
+    return columns, types
 
 
 def _target_model_sizes(columns: dict[str, pd.Series], types: dict[str, str], target: str,
@@ -1260,12 +1296,12 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
         if not holding:
             continue
         target_type = holding[0].types[target]
-        target_sizes = sizes | _target_model_sizes(holding[0].columns, holding[0].types,
-                                                  target, predictors)
+        columns, column_types = _with_linked_predictors(holding[0], datasets, predictors)
+        target_sizes = sizes | _target_model_sizes(columns, column_types, target, predictors)
         fitted = [name for name in models if target_type in model_row(name).target_types
                   and (best_models is None or name in best_models[target]
                        or name in suite.get("add", []))]
-        types = [holding[0].types.get(name) for name in predictors]
+        types = [column_types.get(name) for name in predictors]
         if fitted:
             made_features = (planned_features or {}).get(target, 0)
             stage_options = _stage_options_of(suite, target_type, holding[0].columns[target],

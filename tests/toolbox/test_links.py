@@ -395,7 +395,7 @@ def test_the_evidence_says_that_coverage_doesn_t_prove_a_key() -> None:
     assert "order_id" in evidence.text
     assert "1,500" in evidence.text
     assert "2,000" in evidence.text
-    assert "doesn't prove" in evidence.text
+    assert "doesn't show that a key is right" in evidence.text
     assert "shuffled" in evidence.text
 
 

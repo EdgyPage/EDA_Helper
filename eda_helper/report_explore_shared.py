@@ -114,6 +114,11 @@ def how_computed(tables: list[ArtifactData]) -> str:
     return page.collapsed(HOW_COMPUTED, body)
 
 
+def _escaped_with_code(text: str) -> str:
+    """`text` escaped, each name it holds in backticks set as code."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", page.escaped_text(text))
+
+
 def _with_columns_as_code(text: str, columns: list[str]) -> str:
     """`text` escaped, each of `columns` named in it set as code, the longest name first."""
     shown = page.escaped_text(text)

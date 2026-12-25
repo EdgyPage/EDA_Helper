@@ -60,6 +60,17 @@ comes first. The version is the one `eda_helper/version.txt` names.
   lists each find with the average effect it splits, up to 5 findings in all. A find says that the
   groups differ, not that changing the other column would change anything. An effects run
   takes longer, by one more model for each pair tried.
+- **Explore reads Predictors from several Clean datasets.** In 0.5, explore refused a Target whose
+  Predictors weren't all in its own Clean dataset. Now name every dataset in `inputs.clean_datasets`
+  and offer the Predictors by their own names. Explore reads each missing one onto the Target's rows
+  from the dataset that holds it: the last value known before the row's outcome. The datasets are
+  linked by the Unit key unless the Run file's `links` names other key columns, and `links` can also
+  set an earlier cutoff. A dataset with no dates is read only once `links` says that its values never
+  change. The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows
+  that read nothing and why, and shows what each link's evidence says. To predict new rows with a
+  model that reads such a column, give the new data a column of the name the Report gives it,
+  holding the last value known before each new row's cutoff. Where one dataset holds everything,
+  nothing changes.
 - **Every run saves the versions its last step ran on.** The Data packet now holds them in
   `versions.json`: the Toolbox, Python, each library, the matrix library that does the
   arithmetic, its processor code (which of its versions, each written for a type of processor,

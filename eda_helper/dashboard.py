@@ -358,7 +358,8 @@ SPLIT_FIELD = field("split", "The Split", "object", fields=[
           "How many blocks in a row are held out together."),
     field("unit_key", "Unit key", "name_or_null",
           "The column that names each Unit, such as an order number. Leave it empty for "
-          "none."),
+          "none. Explore also links the Clean datasets it reads by this column. Where it is "
+          "empty, explore links them by the Unit key prepare used."),
     field("hold_out_units", "Hold out whole Units", "flag",
           "Keep the Validation and Confirmation parts' Units out of the Training part too, so "
           "the scores are for Units the models never saw. Needs the Unit key."),
@@ -408,6 +409,10 @@ SPLIT_FIELD = field("split", "The Split", "object", fields=[
                         "One value per line.")]),
     notes_field(),
 ])
+# Only prepare makes the Split. explore reads its Unit key alone, to link datasets.
+for _split_field in SPLIT_FIELD["fields"]:
+    if _split_field["key"] not in ("unit_key", "notes"):
+        _split_field["workflows"] = ["prepare"]
 
 INTERACTIONS_MIN, INTERACTIONS_MAX = run_file.RANGES["suite.interactions"]
 INTERACTION_MODELS_MIN, INTERACTION_MODELS_MAX = run_file.RANGES["suite.interaction_models"]
@@ -706,7 +711,8 @@ PANELS: list[dict[str, object]] = [
     {"section": "split", "title": "The Split",
      "intro": "How the data is divided into the Training, Validation and Confirmation parts "
               "before any Analysis: models are fitted on the first, judged on the second, "
-              "and the third is opened only to confirm.",
+              "and the third is opened only to confirm. The prepare run that makes the Clean "
+              "dataset makes the Split.",
      "field": SPLIT_FIELD},
     {"section": "suite", "title": "The suite",
      "intro": "Which methods the run uses and what to add.",
