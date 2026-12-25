@@ -3,6 +3,7 @@ only once it checks out. The publisher chooses the Topics, writes the Data packe
 overview, and makes the one switch; the publication record (`report_history`) builds the Topic
 pages, measures them and records the generation."""
 
+import json
 import re
 import shutil
 import tempfile
@@ -35,10 +36,30 @@ from .report_pages import TopicPage, page_pattern, page_warning, render_topic
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 from .rules import sentence_of
 from .run_file import hash_of_file
+from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
+                          software_versions)
 from .text import number_text
 
 
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
+
+
+def _run_versions(run_folder: Path, *, rebuilt: bool) -> dict[str, str]:
+    """The software versions the run last ran a step on, by name: this session's, or for a
+    Report `rebuilt` with no step run, those the run saved. Each Model card holds the versions
+    its own model was fitted on, which an earlier sitting may have run on."""
+    saved = run_folder / PACKET_FOLDER / VERSIONS_FILE
+    if rebuilt and saved.is_file():
+        return json.loads(saved.read_text(encoding="utf-8"))
+    return dict(software_versions())
+
+
+def _write_versions(packet: Path, versions: dict[str, str]) -> None:
+    """Write `versions` to `packet` as data and as a requirements file."""
+    (packet / VERSIONS_FILE).write_text(json.dumps(versions, ensure_ascii=False, indent=1),
+                                        encoding="utf-8", newline="\n")
+    (packet / REQUIREMENTS_FILE).write_text(requirements_text(versions), encoding="utf-8",
+                                            newline="\n")
 
 
 def _write_packet(folder: Path, links: report.ReportLinks,
@@ -58,7 +79,8 @@ def _write_packet(folder: Path, links: report.ReportLinks,
 
 
 def _write_library(topics: TopicPages, pages: list[TopicPage],
-                   links: report.ReportLinks) -> tuple[list[Evidence], str]:
+                   links: report.ReportLinks, versions: dict[str, str]
+                   ) -> tuple[list[Evidence], str]:
     """Resolve guide and ledger links only once the library has its final page breaks."""
     guides = dict.fromkeys(anchor for anchor in _LIBRARY_LINK.findall(topics.plan.opening)
                            if anchor.startswith(ANCHOR_PREFIX))
@@ -69,6 +91,7 @@ def _write_library(topics: TopicPages, pages: list[TopicPage],
                 guides[anchor] = None
     plan = topics.plan
     library, entries = library_pages(topics.inputs, links, method_entries=plan.method_entries,
+                                     versions=versions,
                                      generation_html=METRICS_SLOT,
                                      rows_dropped=plan.rows_dropped, lineage=plan.lineage,
                                      guide_keys=tuple(guides), assets=topics.assets,
@@ -221,7 +244,8 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
 
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
-             *, rebuilt: bool, fillers: Mapping[str, Sequence[str]]) -> None:
+             *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
+             versions: dict[str, str]) -> None:
     start = perf_counter()
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
@@ -230,6 +254,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     links = plan.links if plan.links is not None else report.links_of(inputs, [])
     dependencies = {item.key: item.depends_on for item in contributions}
     (folder / PACKET_FOLDER).mkdir()
+    _write_versions(folder / PACKET_FOLDER, versions)
     notes = folder.parent / NOTES_FILE
     if notes.is_file():
         shutil.copyfile(notes, folder / PACKET_FOLDER / NOTES_FILE)
@@ -246,7 +271,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
         pages.extend(topics.pages[item.key])
         entries.extend(topics.drawings.get(item.key, []))
     artifacts = {entry.key for entry in entries}
-    library, opening = _write_library(topics, pages, links)
+    library, opening = _write_library(topics, pages, links, versions)
     entries.extend(library)
     entries.extend(_finding_sections(topics, entries))
     index = EvidenceIndex(entries)
@@ -306,7 +331,8 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     folder = Path(tempfile.mkdtemp(prefix="report-", dir=destination))
     try:
         _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
-                 fillers={} if fillers is None else fillers)
+                 fillers={} if fillers is None else fillers,
+                 versions=_run_versions(run_folder, rebuilt=rebuilt))
         record_exposure(run_folder, list(plan.previews), replacing=has_report(run_folder))
         (folder / OVERVIEW).replace(entry)
     except BaseException:

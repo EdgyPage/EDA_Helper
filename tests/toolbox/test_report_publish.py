@@ -1,17 +1,27 @@
 """Publication of one large section per Topic under different memory budgets."""
 
+import importlib.metadata
+import json
+import platform
+import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
 
+import numpy
 import pandas as pd
 import pytest
 import report_checks
+import scipy
+import sklearn
+import statsmodels
+import threadpoolctl
 from scaling import FLAT_PEAK_GROWTH, allowed_growth, check_time_scales, report_cost
 from test_refusals import worded_in_rules
 from test_report_overview import published_index_problems, row_of
 
-from eda_helper import read, report, report_history
+from eda_helper import read, report, report_history, run_summary
 from eda_helper.report_figures import register_drawing
 from eda_helper.paths import OVERVIEW
 from eda_helper.charts_distributions import Chart
@@ -232,3 +242,118 @@ def test_a_published_index_and_its_record_hold_every_topic(tmp_path: Path) -> No
     generation, = folder.glob("report-*")
     assert {page.stem for page in generation.glob("*.html")} == {first, "library"}
 
+
+def saved_versions(folder: Path) -> dict[str, str]:
+    """The versions in the Data packet beside the run at `folder`, by what each is of."""
+    return json.loads((folder / "packet" / "versions.json").read_text(encoding="utf-8"))
+
+
+def saved_pins(folder: Path) -> dict[str, str]:
+    """The packet's `requirements.txt` as pip reads it: each package with its exact version.
+    A line that is neither a comment nor an exact pin fails here."""
+    pins = {}
+    text = (folder / "packet" / "requirements.txt").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        requirement = line.split("#", 1)[0].strip()
+        if requirement:
+            pinned = re.fullmatch(r"([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+!-]+)", requirement)
+            assert pinned, f"{requirement!r} isn't an exact pin"
+            pins[pinned.group(1)] = pinned.group(2)
+    return pins
+
+
+def library_text(folder: Path) -> str:
+    """The words of the Evidence library of the Report at `folder`."""
+    return "\n".join(
+        report_checks.text_of(report_checks.tree_of(page.read_text(encoding="utf-8")))
+        for page in folder.glob("report-*/library*.html"))
+
+
+def with_library_version(monkeypatch: pytest.MonkeyPatch, library: str,
+                         version: str | None) -> None:
+    """Have `library`'s version read as `version`, or not found where it is None."""
+    real = importlib.metadata.version
+
+    def read(name: str) -> str:
+        if name != library:
+            return real(name)
+        if version is None:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return version
+
+    monkeypatch.setattr(importlib.metadata, "version", read)
+
+
+def test_the_packet_holds_the_versions_the_run_ran_on(tmp_path: Path) -> None:
+    folder = tmp_path / "orders"
+    publication(folder, 1, body="<p>Orders</p>")()
+    assert saved_versions(folder) == dict(run_summary.software_versions())
+    assert saved_versions(folder)["Matrix library"] != "not known"
+
+
+def test_the_packet_s_requirements_pin_the_versions_imported(tmp_path: Path) -> None:
+    folder = tmp_path / "orders"
+    publication(folder, 1, body="<p>Orders</p>")()
+    pins = saved_pins(folder)
+    imported = {"numpy": numpy, "pandas": pd, "scipy": scipy, "statsmodels": statsmodels,
+                "scikit-learn": sklearn}
+    assert {name: pins.get(name) for name in imported} == {
+        name: module.__version__ for name, module in imported.items()}
+    assert pins == {name: importlib.metadata.version(name) for name in pins}
+    # pip can't install Python, so the file says which one to start from.
+    text = (folder / "packet" / "requirements.txt").read_text(encoding="utf-8")
+    assert platform.python_version() in text
+
+
+def test_a_library_whose_version_is_not_found_gets_no_pin(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with_library_version(monkeypatch, "statsmodels", None)
+    folder = tmp_path / "orders"
+    publication(folder, 1, body="<p>Orders</p>")()
+    pins = saved_pins(folder)
+    assert "statsmodels" not in pins
+    assert pins["numpy"] == numpy.__version__
+
+
+def test_without_threadpoolctl_the_run_publishes_and_says_what_is_not_known(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "threadpoolctl", None)
+    folder = tmp_path / "orders"
+    publication(folder, 1, body="<p>Orders</p>")()
+    assert saved_versions(folder)["Matrix library"] == "not known"
+    assert saved_pins(folder)["numpy"] == numpy.__version__
+    assert "Matrix library: not known" in library_text(folder)
+
+
+def test_the_saved_versions_name_no_user_path_or_computer(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    user = "ada.lovelace"
+    loaded = [{"user_api": "blas", "internal_api": "openblas", "prefix": "libopenblas",
+               "filepath": f"/home/{user}/envs/libopenblas.so", "version": "0.3.27",
+               "num_threads": 1, "threading_layer": "pthreads", "architecture": "SkylakeX"}]
+    monkeypatch.setattr(threadpoolctl, "threadpool_info", lambda: loaded)
+    monkeypatch.setattr(platform, "node", lambda: "press-room-7")
+    folder = tmp_path / "orders"
+    publication(folder, 1, body="<p>Orders</p>")()
+    assert saved_versions(folder)["Processor code"] == "SkylakeX"
+    for name in ("versions.json", "requirements.txt"):
+        text = (folder / "packet" / name).read_text(encoding="utf-8")
+        for named in (user, "/home", "press-room-7", tmp_path.name,
+                      tmp_path.as_posix()):
+            assert named not in text, name
+
+
+@pytest.mark.parametrize(("rebuilt", "kept"), [(True, True), (False, False)])
+def test_a_report_rebuilt_with_no_step_run_keeps_the_versions_its_run_ran_on(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rebuilt: bool, kept: bool) -> None:
+    # The numbers are the earlier run's, so a library upgraded since didn't make them.
+    folder = tmp_path / "orders"
+    run = drawing_job(folder, 1, [], rebuilt=rebuilt)
+    run()
+    with_library_version(monkeypatch, "numpy", "99.1.0")
+    run()
+    expected = numpy.__version__ if kept else "99.1.0"
+    assert saved_versions(folder)["numpy"] == expected
+    assert saved_pins(folder)["numpy"] == expected
+    # The Report's Software list is the packet's, never a second reading.
+    assert f"numpy: {expected}" in library_text(folder)

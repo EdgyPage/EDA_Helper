@@ -25,11 +25,16 @@ from test_report import (
     write_orders_clean_dataset,
 )
 
+# The software a run ran on, as its Data packet holds it.
+VERSIONS = {"Python": "3.13.1", "numpy": "2.1.3",
+            "Matrix library": "openblas 0.3.27, openblas 0.3.28", "Processor code": "Haswell",
+            "Threads": "8", "System": "Linux 6.1 x86_64"}
+
 
 def _library(folder: Path, inputs: StepInputs) -> tuple[EvidenceIndex, dict[str, str]]:
     links = report.links_of(inputs, PREDICTORS)
     pages, entries = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
-                                   preferred_page_mib=1)
+                                   preferred_page_mib=1, versions=VERSIONS)
     for page in pages:
         (folder / page.filename).write_text(page.html, encoding="utf-8")
     packet = [artifact_evidence(item, paths.PACKET_FOLDER) for item in links.artifacts.values()]
@@ -53,6 +58,18 @@ def test_shared_sections_carry_the_run_evidence(tmp_path: Path) -> None:
     assert "because the levels are real sites" in html
 
 
+def test_the_software_list_shows_the_versions_given_and_explains_their_words(
+        tmp_path: Path) -> None:
+    _, pages = _library(tmp_path, graphs_inputs(tmp_path, []))
+    html = "".join(pages.values())
+    for name, version in VERSIONS.items():
+        assert f"<li>{name}: {version}</li>" in html
+    software = html.split("<h3>Software</h3>", 1)[1]
+    for sentence in ("The matrix library does ", "The processor code is ", "The threads are "):
+        assert software.count(sentence) == 1, sentence
+    assert "threadpoolctl" not in software, "every value is known"
+
+
 def test_each_undisplayed_result_resolves_after_pagination(tmp_path: Path) -> None:
     inputs = graphs_inputs(tmp_path, [])
     rows = inputs.earlier["models"].ledger_entries
@@ -72,7 +89,8 @@ def test_topic_only_method_resolves_on_the_final_page(tmp_path: Path) -> None:
     rows[:] = [replace(rows[1], note="x" * 2**20)]
     links = report.links_of(inputs, PREDICTORS)
     pages, entries = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
-                                   preferred_page_mib=1, guide_keys=("guide-hedges-g",))
+                                   versions=VERSIONS, preferred_page_mib=1,
+                                   guide_keys=("guide-hedges-g",))
     index = EvidenceIndex(entries)
     assert len(pages) > 1
     assert index.href("eda.html", "guide-hedges-g") == f"{pages[-1].filename}#guide-hedges-g"
@@ -84,15 +102,17 @@ def test_linked_page_limits_count_final_utf8_bytes(tmp_path: Path) -> None:
     rows = inputs.earlier["models"].ledger_entries
     rows[:] = [replace(rows[1], note="é")]
     links = report.links_of(inputs, PREDICTORS)
-    pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES, preferred_page_mib=1)
+    pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
+                             preferred_page_mib=1, versions=VERSIONS)
     padding = 2**20 - len(pages[0].html.encode())
     rows[0] = replace(rows[0], note="é" + "x" * (padding + 1))
-    pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES, preferred_page_mib=1)
+    pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
+                             preferred_page_mib=1, versions=VERSIONS)
     assert len(pages) > 1
     assert all(len(page.html.encode()) <= 2**20 for page in pages)
     rows[0] = replace(rows[0], note="é" + "x" * 2**20)
     pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
-                             preferred_page_mib=1, warning_page_mib=1)
+                             versions=VERSIONS, preferred_page_mib=1, warning_page_mib=1)
     assert [page.oversized_sections for page in pages if page.warning] == [("tests-1",)]
 
 
@@ -106,7 +126,7 @@ def test_ledger_growth(tmp_path: Path) -> None:
         links = report.links_of(inputs, PREDICTORS)
 
         render = partial(library_pages, inputs, links, method_entries=METHOD_ENTRIES,
-                         preferred_page_mib=1)
+                         preferred_page_mib=1, versions=VERSIONS)
         pages, entries = render()
         assert sum(page.html.count('class="ledger-row') for page in pages) == count
         anchors = [entry.key for entry in entries if entry.key.startswith("ledger-")]
@@ -131,7 +151,7 @@ def test_graphs_and_ledger_growth(tmp_path: Path, graphs: int, tests: int) -> No
         links = report.links_of(inputs, PREDICTORS)
         pairs, _, _ = requested_graphs(inputs, links)
         pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
-                                 preferred_page_mib=1)
+                                 preferred_page_mib=1, versions=VERSIONS)
         return [chart.artifact.id for _, chart in pairs], pages
 
     jobs = []
@@ -176,7 +196,7 @@ def test_targets_and_models_growth(tmp_path: Path, targets: int, models: int) ->
         inputs.earlier["models"].artifacts.extend(cards)
         links = report.links_of(inputs, PREDICTORS)
         render = partial(library_pages, inputs, links, method_entries=METHOD_ENTRIES,
-                         preferred_page_mib=1)
+                         preferred_page_mib=1, versions=VERSIONS)
         _, entries = render()
         keys = [entry.key for entry in entries if entry.key.startswith("card:")]
         assert len(keys) == target_count * model_count

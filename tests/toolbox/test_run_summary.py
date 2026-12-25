@@ -16,11 +16,13 @@ import json
 import math
 import platform
 import re
+import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+import threadpoolctl
 
 from eda_helper import (artifacts, checkpoints, intervals, run_file, run_plan, run_summary,
                         search, target_gate,
@@ -277,11 +279,72 @@ def test_the_run_summary_artifact_holds_every_line_with_its_step_s_title() -> No
     pd.testing.assert_frame_equal(artifact.data.drop(columns="title"), lines)
 
 
-def test_the_software_is_python_s_and_each_library_s_version() -> None:
-    names = [name for name, _ in run_summary.software_versions()]
-    assert names == ["The Toolbox", "Python", "numpy", "pandas", "scipy", "statsmodels",
-                     "scikit-learn"]
-    assert dict(run_summary.software_versions())["Python"] == platform.python_version()
+def matrix_libraries_loaded(folder: str) -> list[dict[str, object]]:
+    """What `threadpoolctl.threadpool_info` gives where numpy and scipy each load a matrix
+    library of their own from `folder`."""
+    return [{"user_api": "blas", "internal_api": "openblas", "prefix": "libscipy_openblas",
+             "filepath": f"{folder}/{library}.libs/libopenblas.so", "version": version,
+             "num_threads": 3, "threading_layer": "pthreads", "architecture": "SkylakeX"}
+            for library, version in (("numpy", "0.3.27"), ("scipy", "0.3.28"))]
+
+
+def without_threadpoolctl(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make `import threadpoolctl` fail as it does where the library isn't installed. It is
+    looked up when the versions are read: scikit-learn has imported it long before."""
+    monkeypatch.setitem(sys.modules, "threadpoolctl", None)
+
+
+def test_the_software_is_python_s_each_library_s_and_what_they_compute_with() -> None:
+    versions = dict(run_summary.software_versions())
+    assert list(versions) == ["The Toolbox", "Python", "numpy", "pandas", "scipy",
+                              "statsmodels", "scikit-learn", "Matrix library",
+                              "Processor code", "Threads", "System"]
+    assert versions["Python"] == platform.python_version()
+    assert platform.system() in versions["System"]
+
+
+def test_the_matrix_libraries_their_processor_code_and_threads_are_named(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # numpy and scipy each bring their own, and the two can differ.
+    monkeypatch.setattr(threadpoolctl, "threadpool_info",
+                        lambda: matrix_libraries_loaded("/opt/site-packages"))
+    versions = dict(run_summary.software_versions())
+    for part in ("openblas", "0.3.27", "0.3.28"):
+        assert part in versions["Matrix library"]
+    assert versions["Processor code"] == "SkylakeX"
+    assert versions["Threads"] == "3"
+
+
+def test_without_threadpoolctl_the_matrix_library_is_not_known_and_the_rest_is(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    known = dict(run_summary.software_versions())
+    without_threadpoolctl(monkeypatch)
+    versions = dict(run_summary.software_versions())
+    assert versions["Matrix library"] == versions["Processor code"] == "not known"
+    for name in ("Python", *run_summary.LIBRARIES, "System"):
+        assert versions[name] == known[name]
+
+
+def test_the_requirements_say_what_they_pin_and_what_another_version_changes() -> None:
+    text = run_summary.requirements_text(dict(run_summary.software_versions()))
+    header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()
+                      if line.startswith("#"))
+    for said in ("five libraries", "last sitting that ran a step",
+                 "can change the last digits of a result"):
+        assert said in header
+
+
+def test_the_software_names_no_user_path_or_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    # threadpoolctl gives each library's file, whose folder can hold the user's name.
+    user = "ada.lovelace"
+    folder = f"/home/{user}/envs/orders"
+    monkeypatch.setattr(threadpoolctl, "threadpool_info",
+                        lambda: matrix_libraries_loaded(folder))
+    monkeypatch.setattr(platform, "node", lambda: "press-room-7")
+    text = json.dumps(run_summary.software_versions())
+    assert "SkylakeX" in text
+    for name in (folder, user, "libopenblas.so", "press-room-7"):
+        assert name not in text
 
 
 @pytest.mark.parametrize("field", ["start", "end"])

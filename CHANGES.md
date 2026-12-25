@@ -26,6 +26,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
   lists each find with the average effect it splits, up to 5 findings in all. A find says that the
   groups differ, not that changing the other column would change anything. An effects run
   takes longer, by one more model for each pair tried.
+- **Every run saves the versions its last step ran on.** The Data packet now holds them in
+  `versions.json`: the Toolbox, Python, each library, the matrix library that does the
+  arithmetic, its processor code (which of its versions, each written for a type of processor,
+  it chose for yours), its threads and the system. `requirements.txt` beside it pins the five
+  libraries the Toolbox imports, so you can install those versions where packages can be
+  downloaded. Another version can change the last digits of a result. Where the installed
+  libraries can't open a saved model, the refusal names this `requirements.txt`. Every Model
+  card holds the versions its model was fitted on. If a run took several sittings, both files
+  hold the versions of the last sitting that ran a step, so for a model fitted in an earlier
+  one, go by its Model card. If the threadpoolctl package isn't installed, the matrix library,
+  its processor code and its threads read "not known", which changes no result. No user name,
+  path or computer name is saved.
 
 ## 0.5.0
 

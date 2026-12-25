@@ -2,7 +2,7 @@
 
 - `requirements.txt`, what a user installs, is the stated minimum (the floor) of each library
   `tools/toolbox_registry.py` lets the Toolbox import, with what those need in turn, and no
-  optional library;
+  optional library but one of those, as scikit-learn needs threadpoolctl;
 - `requirements-dev.txt` pins each of those at the same version, beside the test tools;
 - `requirements-newest.txt` pins the newest release of each of the same libraries, at or above
   its floor, with what those need in turn;
@@ -53,10 +53,20 @@ def pip_names(libraries: dict[str, str]) -> set[str]:
     return {canonicalize_name(name) for name in libraries.values()}
 
 
+def optional_and_needed_by_none() -> set[str]:
+    """The optional libraries no library the Toolbox may import needs itself, so pip installs
+    them only where a person asks for them."""
+    needed = set()
+    for name in pip_names(toolbox_registry.LIBRARIES):
+        needed |= needs_on_the_work_computer(name)
+    return pip_names(toolbox_registry.OPTIONAL_LIBRARIES) - needed
+
+
 def test_the_floor_names_each_library_the_toolbox_may_import_and_no_optional_one() -> None:
     floor = set(pins_of(FLOOR))
     assert pip_names(toolbox_registry.LIBRARIES) <= floor
-    assert pip_names(toolbox_registry.OPTIONAL_LIBRARIES).isdisjoint(floor)
+    assert optional_and_needed_by_none() == {"pyarrow", "matplotlib"}
+    assert optional_and_needed_by_none().isdisjoint(floor)
 
 
 def test_dev_tests_on_the_floor() -> None:
@@ -68,7 +78,7 @@ def test_dev_tests_on_the_floor() -> None:
 def test_the_newest_names_the_same_libraries_each_at_or_above_its_floor() -> None:
     floor, newest = pins_of(FLOOR), pins_of(NEWEST)
     assert pip_names(toolbox_registry.LIBRARIES) <= set(newest)
-    assert pip_names(toolbox_registry.OPTIONAL_LIBRARIES).isdisjoint(newest)
+    assert optional_and_needed_by_none().isdisjoint(newest)
     libraries = pip_names(toolbox_registry.LIBRARIES)
     below = {name: (newest[name], floor[name]) for name in libraries
              if Version(newest[name]) < Version(floor[name])}
