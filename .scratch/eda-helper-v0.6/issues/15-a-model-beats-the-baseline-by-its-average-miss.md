@@ -171,3 +171,17 @@ number of models compared if the interval's low end is above 0.05.
   - 400 Confirmation rows are few, so "worse" includes some chance; "clearly worse" is the safer count.
   - A correction by fits grows stricter as more fits are compared. Only the default 3 models were run. The limits
     in the first entry (shared Units, more Predictors, `suite.add`, `shrink`, a rare class) still hold.
+
+- 2026-12-25, maintainer: what to build, from the two measurements above.
+  - **Number Targets:** mean absolute miss, no correction. **Several classes:** log loss, no correction.
+  - **Yes/no Targets:** provisionally rule B: AUC, as round 3 reads it today, with the interval corrected for every fit
+    compared. D14 says log loss, so the user is asked, and this ticket doesn't merge before they answer. Keep the
+    measure and its correction for each Target type in one place, so rule A is a change of one line there and in the
+    sentences that name the measure.
+  - **The tie guard:** a fit that gives the baseline's own answer has a gain of 0 and never beats it. A test for each type.
+  - **Several classes:** the published pick must be a fit that was judged to beat the baseline. Today each class's board
+    ranks by AUC and can publish another one.
+  - **Chances:** where the picked yes/no model's Validation log loss isn't better than the baseline's, the Report says
+    that it ranks rows better than chance, but that its chances are no better than the Target's own shares, so rank
+    by them and don't read them as probabilities.
+  - The gate's overrule goes, and with it what only it uses. Its correction moves to round 3 for yes/no Targets.
