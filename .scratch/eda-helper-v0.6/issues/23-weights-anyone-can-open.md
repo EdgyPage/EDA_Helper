@@ -1,7 +1,7 @@
 # 23: Weights open without the Toolbox
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -138,3 +138,6 @@ Blocked by: -
 |---|---|
 | Writing a model's weights beside its saved model file | `model_weights.write_weights` (0.6's 23) |
 | The numpy code that predicts from a model's weights, as text | `model_weights.predicting_code_of` (0.6's 23) |
+- 2026-12-25, maintainer. The two `ALLOWED` entries are in, for this test file alone. Asked about a separate Python
+  process, the user chose checking scripts here over having the Toolbox check its own (D26 on dev), so the entries
+  cover the repo's tests and the Toolbox starts no process.
