@@ -162,3 +162,8 @@ Both are faults on any computer, found by [07](../research/07-can-every-model-re
   - `tools/run_tests.py near eb7e0da6` on Windows had two failures. The guide's hash was stale, from an edit after its
     build: rebuilt, and its test passes. `test_exposure_scales[rows]`, which this ticket doesn't touch, measured 2.59 times
     on the busy machine: run alone, it passes. The quantile, solver and interval tests passed with `--full`.
+- 2026-12-25, maintainer. The [byte check](../../byte-check/eb7e0da6-32a3cdfa.md) finds 97 of 2,962 files different.
+  `order_value` is skewed, so its prediction intervals moved: field by field, its 38 Model cards differ in `conformal`
+  alone, and the baseline's Confirmation coverage goes from 89.1% to 88.9% against 90% promised. No model picked and
+  no score on a leaderboard changed. A periods run's median fit moved in the 8th digit, and one site's
+  90th-percentile miss from 307.9 to 312.8.
