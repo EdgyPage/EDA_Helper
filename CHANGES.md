@@ -78,6 +78,26 @@ comes first. The version is the one `eda_helper/version.txt` names.
   model that reads such a column, give the new data a column of the name the Report gives it,
   holding the last value known before each new row's cutoff. Where one dataset holds everything,
   nothing changes.
+- **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
+  day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
+  reads its own site's row. `links` can also name the column that says when each row was known, and an
+  earlier cutoff than the outcome. Effects never reads what wasn't known before the outcome, so
+  estimates can differ from 0.5's in these cases:
+  - An event at the very time of the outcome no longer counts, nor one at the end of the follow-up days.
+  - A date with no hour is known at the end of its day, so an event dated the outcome's day no longer
+    counts. Daily staffing isn't read on the outcome's own day. Where it is read by day, with no keys
+    in `links`, set `effects.keyless_lag_days` to 1 to ask about the day before. Where `links` names its
+    keys, name a `known_at` column that holds times of day, or link it by an earlier day.
+  - Where the Run file names no outcome time, the date that prepare split the Target's dataset on is
+    used, so check that it is when the outcome was recorded. In 0.5 every event counted. With
+    no such date, effects refuses datasets that have times. `effects.follow_up_days` then applies too,
+    where 0.5 ignored it: a Unit that started too late to be followed for all those days is left out.
+  - Where `links` names an earlier cutoff, a Unit whose outcome has no cutoff time is left out.
+  - A Node that attaches no date is read by a date of its dataset, the one prepare split it on where
+    there is one. In 0.5 every event counted. Where a Node attaches `picked_at` and prepare split its
+    dataset on `posted_at`, each event is read by the later of the two.
+  - A dataset with no times is left out with a warning, unless `links` says that its values never
+    change.
 - **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
   between them, times can run against an arrow, or an effect can differ by a column with no path to
   the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your

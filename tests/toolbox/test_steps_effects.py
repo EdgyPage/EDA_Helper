@@ -5,9 +5,10 @@ Every test reads one effects run over a small synthetic Study the file makes onc
 Nodes drawn from a known graph: `staffing`, staff per day with no Unit key; `orders`, one row
 per order (its Unit); and `deliveries`, the last Node, holding the Targets `delivery_days` and
 `late`. Each delivery takes `ITEMS_SLOPE` days more per item and `STAFF_SLOPE` days per person
-on shift that day; one order in twenty is never dispatched. The run reads two graphs: the
-true one, `causal-graph-1`, and `causal-graph-2`, which leaves out staffing's edge into
-deliveries. effects' Report is ticket 47's, so the run writes a stub Report in its place.
+on shift the day before, when it was ordered; one order in twenty is never dispatched. The run
+reads two graphs: the true one, `causal-graph-1`, and `causal-graph-2`, which leaves out
+staffing's edge into deliveries. effects' Report is ticket 47's, so the run writes a stub
+Report in its place.
 `test_steps_prepare.py` holds the run's steps, with each Workflow's, to their stated cost.
 """
 
@@ -128,7 +129,7 @@ def raw_tables(seed: int = SEED, site_shift: dict[str, float] | None = None,
         "part": rng.choice(["training", "validation", "confirmation"], size=DAYS)})
     if site_shift is not None:
         delivery_days = delivery_days + orders["site"].map(site_shift).to_numpy()
-    dispatched_at = ordered_at[dispatched] + pd.Timedelta(hours=1)
+    dispatched_at = ordered_at[dispatched] + pd.Timedelta(days=1)
     deliveries = pd.DataFrame({
         "order_id": order_ids[dispatched],
         "dispatched_at": dispatched_at.strftime("%Y-%m-%d %H:%M:%S"),
@@ -223,6 +224,7 @@ def name_the_run(content: dict[str, object]) -> None:
     content["inputs"]["causal_graphs"] = [TRUE_GRAPH, WRONG_GRAPH]
     content["columns"]["grouping_columns"] = ["site"]
     content["effects"]["outcome_time_column"] = "dispatched_at"
+    content["effects"]["keyless_lag_days"] = 1
     content["effects"]["what_if"] = [{"node": "staffing", "value": 12},
                                     {"node": "staffing", "value": 60}]
 
@@ -350,7 +352,7 @@ def test_an_attached_column_also_chosen_as_unit_key_reads_its_levels_once(
     name_the_run(content)
     content["inputs"]["causal_graphs"] = [version]
     plan = steps_effects.run_plan_proposal(StepInputs(run_file=content, study_folder=folder))
-    inputs = piece_inputs(content, ("objective", "inputs", "effects"),
+    inputs = piece_inputs(content, ("objective", "inputs", "links", "effects"),
                           {"run_plan_proposal": plan}, folder)
     reads = Counter()
 
@@ -473,7 +475,7 @@ def test_blanket_work_follows_targets_and_shares_measurements_across_versions(
         finished: Finished, monkeypatch: pytest.MonkeyPatch) -> None:
     graphs = steps_effects._graphs_of(finished.study_folder, [TRUE_GRAPH, WRONG_GRAPH])
     graphs_read = steps_effects._read_of(finished.results)
-    built = steps_effects._units_of(finished.study_folder, graphs, graphs_read.effects)
+    built = steps_effects._units_of(finished.study_folder, graphs, graphs_read)
     training = steps_effects._cross_product_table_of(built, "training", 0.95)
     validation = steps_effects._cross_product_table_of(built, "validation", 0.95)
     plan = finished.results["run_plan_proposal"]
@@ -626,7 +628,7 @@ def test_the_split_follows_the_last_delivery_or_the_order_if_no_delivery(
     plan = steps_effects.run_plan_proposal(StepInputs(run_file=content, study_folder=folder))
     earlier = {"run_plan_proposal": plan}
     earlier["graphs_and_units"] = steps_effects.graphs_and_units(
-        piece_inputs(content, ("objective", "inputs", "effects"), earlier, folder))
+        piece_inputs(content, ("objective", "inputs", "links", "effects"), earlier, folder))
     effects = steps_effects.node_effects(
         piece_inputs(content, ("objective", "effects"), earlier, folder))
     earlier["node_effects"] = effects
@@ -692,7 +694,7 @@ def test_the_first_target_s_piece_also_estimates_reached_the_end(finished: Finis
 def test_reached_the_end_s_note_says_some_units_may_be_unmatched(finished: Finished) -> None:
     graphs = steps_effects._graphs_of(finished.study_folder, [TRUE_GRAPH])
     built = steps_effects._units_of(finished.study_folder, graphs,
-                                    steps_effects._read_of(finished.results).effects)
+                                    steps_effects._read_of(finished.results))
     built = dataclasses.replace(built, unit_table=dataclasses.replace(
         built.unit_table, has_unmatched_units=True))
     effects = steps_effects._effects_of(
@@ -1142,7 +1144,7 @@ def test_effects_under_a_searched_graph_read_only_the_confirmation_part(
     content["inputs"]["causal_graphs"] = ["causal-graph-3"]
     earlier = {"run_plan_proposal": finished.results["run_plan_proposal"]}
     earlier["graphs_and_units"] = steps_effects.graphs_and_units(
-        piece_inputs(content, ("objective", "inputs", "effects"), earlier, folder))
+        piece_inputs(content, ("objective", "inputs", "links", "effects"), earlier, folder))
     sections = ("objective", "effects")
     earlier["node_effects"] = steps_effects.node_effects(
         piece_inputs(content, sections, earlier, folder))
@@ -1482,7 +1484,7 @@ def first_piece_of(finished: Finished, change: Callable[[dict[str, object]], Non
     content = run_file.read_run_file(finished.run_folder / "run.json")
     change(content)
     earlier = {"run_plan_proposal": finished.results["run_plan_proposal"]}
-    return piece_inputs(content, ("objective", "inputs", "effects"), earlier,
+    return piece_inputs(content, ("objective", "inputs", "links", "effects"), earlier,
                         finished.study_folder)
 
 

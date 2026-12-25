@@ -1,0 +1,487 @@
+"""effects reads its Nodes through the links explore reads by (0.6's ticket 32).
+
+The tests give `steps_effects.graphs_and_units` small planted Studies and read the Unit table it
+builds, its record and its warnings. Every value recorded too late to be read is `TOO_LATE`, far
+from any true one. The last tests run effects whole, through the runner, over a planted effect
+of a dataset kept by site and day.
+
+The rules pinned here where effects read otherwise before, each a result change:
+
+- a row known at the very time of the outcome isn't read;
+- a date with no hour is known at the end of its day, at a Node with a Unit key and at one
+  joined by day;
+- a dataset with no times isn't read unless the Run file says that its values are fixed;
+- a Node that attaches no time of its dataset is read by the dataset's own;
+- with no outcome time named, the date that prepare split the Target's dataset on is it;
+- the Run file's `links` name the keys, the known-at column and an earlier cutoff.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import eda_helper as eh
+from eda_helper import run_file, steps_effects, units
+from eda_helper.effects_models import EVERY_UNIT
+from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
+from eda_helper.records import StepInputs, StepResult
+from eda_helper.run import step_fingerprints_of
+
+from test_steps_effects import (artifact_of, edit_run_file, one_row, printed_by, results_of,
+                                stub_report_in_place)
+from test_steps_explore_links import CATEGORY, HOUR, IDENTIFIER, NUMBER, TIMESTAMP, write_clean
+
+DATE = {"type": "date", "format": "%Y-%m-%d"}
+GRAPH = "causal-graph-1"
+SHIPPING, PICKING, STAFFING = "clean-shipping-1", "clean-picking-1", "clean-staffing-1"
+SITES, LABELS = "clean-sites-1", "clean-labels-1"
+SITE_NAMES = ["Hull", "York"]
+ORDER_COUNT = 60
+TOO_LATE = 999.0
+CREW_SLOPE, WEIGHT_SLOPE = -0.4, 0.3
+
+NUMBERS = np.arange(ORDER_COUNT)
+KEYS = np.array([f"A-{number:06d}" for number in NUMBERS], dtype=object)
+# An order a day, each shipped at 15:00.
+SHIPPED = np.datetime64("2024-01-02T15:00:00", "s") + NUMBERS * 24 * HOUR
+WEIGHTS = 200.0 + NUMBERS
+
+
+# --- The planted Studies ----------------------------------------------------------------------
+
+
+def day_text(times: np.ndarray) -> np.ndarray:
+    """The day of each of `times`, as a Raw data file writes a date with no hour."""
+    return np.datetime_as_string(times, unit="D")
+
+
+def picks_at(*pieces: tuple[np.ndarray, int, np.ndarray | float]) -> pd.DataFrame:
+    """A pick for each order of each piece: the orders, the hours after their outcome, and the
+    weights."""
+    return pd.concat([pd.DataFrame({
+        "order_id": KEYS[orders], "picked_at": SHIPPED[orders] + hours * HOUR,
+        "weight": np.broadcast_to(weights, len(orders))})
+        for orders, hours, weights in pieces], ignore_index=True)
+
+
+def shipping_node() -> Node:
+    return Node(name="shipping", datasets=[AttachedDataset(
+        dataset=SHIPPING, columns=["shipped_at", "number"], unit_key="order_id")])
+
+
+def node_of(name: str, dataset: str, columns: list[str], unit_key: str | None = "order_id",
+            exposures: list[str] | None = None) -> Node:
+    return Node(name=name, datasets=[AttachedDataset(
+        dataset=dataset, columns=columns, unit_key=unit_key)], exposures=exposures or [])
+
+
+def picking_node(columns: list[str]) -> Node:
+    return node_of("picking", PICKING, columns)
+
+
+@pytest.fixture
+def study(tmp_path: Path) -> Path:
+    """A Study of the shipped orders alone: `number` is each one's place, so a row of the Unit
+    table says which order it is. An order is promised 12 hours before it is shipped, and `day`
+    is the day before."""
+    folder = tmp_path / "study"
+    eh.new_study(folder)
+    shipping = pd.DataFrame({
+        "order_id": KEYS, "shipped_at": SHIPPED, "promised_at": SHIPPED - 12 * HOUR,
+        "site": np.resize(SITE_NAMES, ORDER_COUNT), "day": day_text(SHIPPED - 24 * HOUR),
+        "number": NUMBERS.astype(float)})
+    write_clean(folder, SHIPPING, shipping,
+                {"order_id": IDENTIFIER, "shipped_at": TIMESTAMP, "promised_at": TIMESTAMP,
+                 "site": CATEGORY, "day": DATE, "number": NUMBER},
+                unit_key="order_id", date_column="shipped_at")
+    return folder
+
+
+def write_picks(study: Path, picks: pd.DataFrame) -> None:
+    types = {"order_id": IDENTIFIER, "picked_at": TIMESTAMP, "weight": NUMBER}
+    if "posted_at" in picks:
+        types["posted_at"] = TIMESTAMP
+    write_clean(study, PICKING, picks, types, unit_key="order_id", date_column="picked_at")
+
+
+def write_staffing(study: Path, staffing: pd.DataFrame) -> None:
+    types = {"day": DATE, "crew": NUMBER}
+    if "site" in staffing:
+        types["site"] = CATEGORY
+    write_clean(study, STAFFING, staffing, types, unit_key=None, date_column="day")
+
+
+def a_named_link(dataset: str, keys: list[str] | None = None, *, known_at: str | None = None,
+                 fixed: bool = False) -> dict[str, object]:
+    return {"dataset": dataset, "keys": keys, "known_at": known_at, "fixed": fixed,
+            "notes": ""}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Built:
+    """What the step made: its result, and the Unit table with each order at its number."""
+
+    result: StepResult
+    table: pd.DataFrame
+
+    @property
+    def warnings(self) -> list[str]:
+        return artifact_of(self.result, steps_effects.GRAPHS_READ_ID)["warnings"]
+
+    def node_row(self, node: str) -> pd.Series:
+        return one_row(artifact_of(self.result, units.NODES_ARTIFACT_ID), Node=node)
+
+    def read(self, column: str) -> np.ndarray:
+        return self.table[column].to_numpy(dtype=float)
+
+
+def effects_content(datasets: list[str], targets: list[dict[str, object]]) -> dict[str, object]:
+    content = run_file.starting_run_file("effects")
+    content["objective"]["question"] = "What changes how an order ships?"
+    content["objective"]["targets"] = targets
+    content["inputs"]["clean_datasets"] = datasets
+    content["inputs"]["causal_graphs"] = [GRAPH]
+    content["effects"]["outcome_time_column"] = "shipped_at"
+    return content
+
+
+def built_from(study: Path, nodes: list[Node],
+               change: Callable[[dict[str, object]], None] = lambda content: None,
+               edges: list[tuple[str, str]] | None = None) -> Built:
+    """What the step makes of `nodes`, each with an edge into the last unless `edges` are
+    given, its Run file changed by `change`. The graph is drawn once in a Study."""
+    if edges is None:
+        edges = [(node.name, nodes[-1].name) for node in nodes[:-1]]
+    if not (study / f"{GRAPH}.json").exists():
+        write_causal_graph(CausalGraph(version=GRAPH, nodes=nodes, edges=edges), study)
+    predictors = [column for node in nodes[:-1] for column in node.datasets[0].columns
+                  if not column.endswith(("_at", "_on")) and column != "day"]
+    content = effects_content([node.datasets[0].dataset for node in nodes],
+                              [{"target": "number", "predictors": predictors, "notes": ""}])
+    change(content)
+    plan = steps_effects.run_plan_proposal(StepInputs(run_file=content, study_folder=study))
+    made = []
+
+    def kept(*given: object, **named: object) -> units.UnitTable:
+        made.append(units.unit_table_of(*given, **named))
+        return made[-1]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(steps_effects, "unit_table_of", kept)
+        result = steps_effects.graphs_and_units(StepInputs(
+            run_file=content, study_folder=study, earlier={"run_plan_proposal": plan}))
+    table = made[0].table.set_index("number").reindex(NUMBERS)
+    return Built(result=result, table=table)
+
+
+def linking(*named: dict[str, object], cutoff_column: str | None = None
+            ) -> Callable[[dict[str, object]], None]:
+    """A change to a Run file, so its `links` say this."""
+    def change(content: dict[str, object]) -> None:
+        content["links"].update(datasets=list(named), cutoff_column=cutoff_column)
+    return change
+
+
+# --- Nothing recorded from the outcome on is read ---------------------------------------------
+
+
+@pytest.mark.parametrize("made_from_events", ["picking: count", "picking: happened"])
+def test_a_row_known_at_the_outcome_or_after_it_is_never_read(study: Path,
+                                                              made_from_events: str) -> None:
+    at_outcome, after = NUMBERS[::3], NUMBERS[1::3]
+    # The first order was picked only at its outcome.
+    write_picks(study, picks_at((NUMBERS[1:], -6, WEIGHTS[1:]), (at_outcome, 0, TOO_LATE),
+                                (after, 5, TOO_LATE)))
+    built = built_from(study, [picking_node(["picked_at", "weight", made_from_events]),
+                               shipping_node()])
+    np.testing.assert_allclose(built.read("weight"), [np.nan, *WEIGHTS[1:]])
+    np.testing.assert_allclose(built.read(made_from_events), [0, *np.ones(ORDER_COUNT - 1)])
+    # The Nodes' table still accounts for every event.
+    row = built.node_row("picking")
+    assert row[units.EVENTS_COUNTED] == ORDER_COUNT - 1
+    assert row["events"] - row[units.EVENTS_COUNTED] == len(at_outcome) + len(after)
+    assert row[[name for name in row.index if name.startswith("events left out")]].sum() == (
+        len(at_outcome) + len(after))
+
+
+def test_a_date_with_no_hour_is_known_at_the_end_of_its_day(study: Path) -> None:
+    inspections = pd.DataFrame({
+        "order_id": np.tile(KEYS, 2),
+        "inspected_on": np.concatenate([day_text(SHIPPED - 24 * HOUR), day_text(SHIPPED)]),
+        "score": [*WEIGHTS, *np.full(ORDER_COUNT, TOO_LATE)]})
+    write_clean(study, "clean-inspections-1", inspections,
+                {"order_id": IDENTIFIER, "inspected_on": DATE, "score": NUMBER},
+                unit_key="order_id", date_column="inspected_on")
+    built = built_from(study, [
+        node_of("inspection", "clean-inspections-1", ["inspected_on", "score"]),
+        shipping_node()])
+    np.testing.assert_allclose(built.read("score"), WEIGHTS)
+
+
+def test_a_node_joined_by_day_isn_t_read_on_the_outcome_s_own_day(study: Path) -> None:
+    # Every second order is picked the day before it is shipped, the others on the day.
+    day_before, same_day = NUMBERS[::2], NUMBERS[1::2]
+    write_picks(study, picks_at((day_before, -30, 1.0), (same_day, -6, 1.0)))
+    days = np.arange(np.datetime64("2023-12-30"), np.datetime64("2024-03-10"))
+    crew = pd.Series(np.arange(len(days), dtype=float), index=day_text(days))
+    write_staffing(study, pd.DataFrame({"day": crew.index, "crew": crew.to_numpy()}))
+    built = built_from(study, [
+        node_of("staffing", STAFFING, ["day", "crew"], unit_key=None),
+        picking_node(["picked_at", "weight"]), shipping_node()],
+        edges=[("staffing", "picking"), ("picking", "shipping")])
+    expected = np.full(ORDER_COUNT, np.nan)
+    expected[day_before] = crew[day_text(SHIPPED[day_before] - 30 * HOUR)]
+    np.testing.assert_allclose(built.read("crew"), expected)
+
+
+def test_a_node_that_attaches_no_time_is_read_by_its_dataset_s_own(study: Path) -> None:
+    write_picks(study, picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, 5, TOO_LATE)))
+    built = built_from(study, [picking_node(["weight"]), shipping_node()])
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+
+
+def test_a_later_time_the_node_attaches_still_keeps_a_row_out(study: Path) -> None:
+    # Prepare split the picks on `picked_at`; the graph names when each was posted.
+    picks = picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, -2, TOO_LATE))
+    picks["posted_at"] = picks["picked_at"].to_numpy() + np.repeat([1, 5], ORDER_COUNT) * HOUR
+    write_picks(study, picks)
+    built = built_from(study, [picking_node(["posted_at", "weight"]), shipping_node()])
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+
+
+def test_with_no_outcome_time_named_the_date_prepare_split_on_is_it(study: Path) -> None:
+    write_picks(study, picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, 5, TOO_LATE)))
+
+    def name_no_outcome_time(content: dict[str, object]) -> None:
+        content["effects"]["outcome_time_column"] = None
+
+    built = built_from(study, [picking_node(["picked_at", "weight"]), shipping_node()],
+                       name_no_outcome_time)
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+
+
+# --- What the Run file's links name -----------------------------------------------------------
+
+
+def test_the_known_at_column_named_says_when_a_row_was_known(study: Path) -> None:
+    picks = picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, -2, TOO_LATE))
+    # The later pick of each order was posted only after the order was shipped.
+    picks["posted_at"] = picks["picked_at"].to_numpy() + np.repeat([1, 5], ORDER_COUNT) * HOUR
+    write_picks(study, picks)
+    nodes = [picking_node(["picked_at", "weight"]), shipping_node()]
+    built = built_from(study, nodes, linking(a_named_link(PICKING, known_at="posted_at")))
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+    assert not [text for text in built.warnings if "posted_at" in text]
+
+
+def test_a_later_date_in_the_same_dataset_is_warned_of(study: Path) -> None:
+    picks = picks_at((NUMBERS, -6, WEIGHTS))
+    picks["posted_at"] = picks["picked_at"].to_numpy() + 10 * HOUR
+    write_picks(study, picks)
+    built = built_from(study, [picking_node(["picked_at", "weight"]), shipping_node()])
+    [warning] = [text for text in built.warnings if "posted_at" in text]
+    assert PICKING in warning and "picked_at" in warning and "known_at" in warning
+
+
+def test_an_earlier_cutoff_named_is_the_one_read_before(study: Path) -> None:
+    write_picks(study, picks_at((NUMBERS, -20, WEIGHTS), (NUMBERS, -6, TOO_LATE)))
+    built = built_from(study, [picking_node(["picked_at", "weight"]), shipping_node()],
+                       linking(cutoff_column="promised_at"))
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+
+
+def test_a_node_linked_by_site_and_day_gives_each_unit_its_own_site_s_row(study: Path) -> None:
+    days = day_text(SHIPPED - 24 * HOUR)
+    staffing = pd.DataFrame({
+        "site": np.repeat(SITE_NAMES, ORDER_COUNT), "day": np.tile(days, 2),
+        "crew": np.arange(2 * ORDER_COUNT, dtype=float)})
+    # No row for the last order's site and day, and one for the other site's.
+    last_site = SITE_NAMES[(ORDER_COUNT - 1) % 2]
+    staffing = staffing[~((staffing["day"] == days[-1]) & (staffing["site"] == last_site))]
+    write_staffing(study, staffing)
+    built = built_from(study, [node_of("staffing", STAFFING, ["day", "crew"], unit_key=None),
+                               shipping_node()],
+                       linking(a_named_link(STAFFING, ["site", "day"])))
+    expected = NUMBERS + np.where(NUMBERS % 2, ORDER_COUNT, 0).astype(float)
+    expected[-1] = np.nan
+    np.testing.assert_allclose(built.read("crew"), expected)
+    [warning] = [text for text in built.warnings if "no value from staffing" in text]
+    assert warning.startswith(f"1 of the {ORDER_COUNT} Units at shipping has no value")
+    assert ("no staffing row with the same site and day was known (by its day) before "
+            "the Unit's shipped_at") in warning
+    assert "times are only dates" in warning and "links.datasets" in warning
+
+
+def test_a_linked_column_s_lineage_names_the_later_date_its_node_attaches(study: Path) -> None:
+    days = day_text(SHIPPED - 24 * HOUR)
+    late = NUMBERS % 3 == 0
+    staffing = pd.DataFrame({
+        "site": np.resize(SITE_NAMES, ORDER_COUNT), "day": days,
+        "posted_at": np.where(late, SHIPPED + HOUR, SHIPPED - HOUR), "crew": WEIGHTS})
+    write_clean(study, STAFFING, staffing, {"site": CATEGORY, "day": DATE,
+                "posted_at": TIMESTAMP, "crew": NUMBER}, unit_key=None, date_column="day")
+    built = built_from(study, [node_of("staffing", STAFFING, ["posted_at", "crew"], None),
+                               shipping_node()],
+                       linking(a_named_link(STAFFING, ["site", "day"])))
+    np.testing.assert_allclose(built.read("crew"), np.where(late, np.nan, WEIGHTS))
+    (entry,) = [entry for entry in built.result.lineage_entries if entry.column == "crew"]
+    assert entry.raw_columns == ["site", "day", "posted_at", "crew"]
+    assert "its posted_at where that is later" in entry.reason
+
+
+def test_a_dataset_said_to_be_fixed_is_read_by_its_key_with_no_times(study: Path) -> None:
+    write_clean(study, SITES, pd.DataFrame({"site": SITE_NAMES, "docks": [4.0, 9.0]}),
+                {"site": CATEGORY, "docks": NUMBER}, unit_key=None, date_column=None)
+    built = built_from(study, [node_of("sites", SITES, ["docks"], unit_key=None),
+                               shipping_node()],
+                       linking(a_named_link(SITES, ["site"], fixed=True)))
+    np.testing.assert_allclose(built.read("docks"), np.resize([4.0, 9.0], ORDER_COUNT))
+
+
+def write_labels(study: Path) -> None:
+    write_clean(study, LABELS, pd.DataFrame({"order_id": KEYS, "grade": WEIGHTS}),
+                {"order_id": IDENTIFIER, "grade": NUMBER}, unit_key="order_id",
+                date_column=None)
+
+
+def test_a_dataset_with_no_times_stays_out_with_the_warning_explore_gives(study: Path) -> None:
+    write_labels(study)
+    write_picks(study, picks_at((NUMBERS, -6, WEIGHTS)))
+    built = built_from(study, [node_of("labels", LABELS, ["grade"]),
+                               picking_node(["picked_at", "weight"]), shipping_node()])
+    assert "grade" not in built.table
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+    [warning] = [text for text in built.warnings if LABELS in text]
+    assert warning.startswith("The run goes on without grade. ")
+    assert "links.datasets" in warning
+
+
+def test_a_unit_key_s_dataset_said_to_be_fixed_is_read_with_no_times(study: Path) -> None:
+    write_labels(study)
+    built = built_from(study, [node_of("labels", LABELS, ["grade"]), shipping_node()],
+                       linking(a_named_link(LABELS, fixed=True)))
+    np.testing.assert_allclose(built.read("grade"), WEIGHTS)
+    assert not [text for text in built.warnings if LABELS in text]
+
+
+# --- What stays as it was ---------------------------------------------------------------------
+
+
+def test_naming_the_unit_key_as_the_link_changes_nothing(study: Path) -> None:
+    # No row here is one the two sets of rules read differently.
+    write_picks(study, picks_at((NUMBERS, -20, 1.0), (NUMBERS[::2], -6, WEIGHTS[::2]),
+                                (NUMBERS[::5], 5, TOO_LATE)))
+    nodes = [picking_node(["picked_at", "weight", "picking: count"]), shipping_node()]
+    by_default = built_from(study, nodes)
+    named = built_from(study, nodes, linking(a_named_link(PICKING, ["order_id"])))
+    even = NUMBERS % 2 == 0
+    np.testing.assert_allclose(by_default.read("weight"), np.where(even, WEIGHTS, 1.0))
+    np.testing.assert_allclose(by_default.read("picking: count"), np.where(even, 2, 1))
+    pd.testing.assert_frame_equal(named.table, by_default.table)
+    assert named.warnings == by_default.warnings
+    assert named.result.lineage_entries == by_default.result.lineage_entries
+
+
+def test_a_change_to_the_links_reads_the_nodes_again(study: Path) -> None:
+    write_picks(study, picks_at((NUMBERS, -6, WEIGHTS)))
+    write_causal_graph(CausalGraph(
+        version=GRAPH, nodes=[picking_node(["picked_at", "weight"]), shipping_node()],
+        edges=[("picking", "shipping")]), study)
+    content = effects_content([PICKING, SHIPPING], [
+        {"target": "number", "predictors": ["weight"], "notes": ""}])
+    before = step_fingerprints_of(study, content)
+    linking(cutoff_column="promised_at")(content)
+    after = step_fingerprints_of(study, content)
+    for step in ("graphs_and_units", "node_effects", "confirmation"):
+        assert after[step] != before[step], step
+
+
+# --- A planted effect of a dataset kept by site and day ---------------------------------------
+
+
+@pytest.fixture(scope="module")
+def staffed_run(tmp_path_factory: pytest.TempPathFactory) -> dict[str, StepResult]:
+    """Each step's result of an effects run where an order takes `CREW_SLOPE` days more for
+    each person its own site had the day before it was shipped. The other site's crew says
+    nothing of it. A dataset with no times is drawn too, and left out."""
+    rng = np.random.default_rng(32)
+    study = tmp_path_factory.mktemp("staffed") / "study"
+    eh.new_study(study)
+    days = np.arange(np.datetime64("2024-01-01"), np.datetime64("2024-01-01") + 150)
+    crew = rng.integers(3, 16, (len(days), 2)).astype(float)
+    # Six orders for each site and day.
+    day, site = (np.repeat(index.ravel(), 6) for index in np.indices(crew.shape))
+    count = len(day)
+    keys = np.array([f"A-{number:06d}" for number in range(count)], dtype=object)
+    shipped = days[day].astype("datetime64[s]") + (
+        24 * 3600 + rng.integers(8 * 3600, 18 * 3600, count)).astype("timedelta64[s]")
+    weight = rng.normal(10, 2, count)
+    delay = 5 + CREW_SLOPE * crew[day, site] + WEIGHT_SLOPE * weight + rng.normal(0, 1, count)
+    write_clean(study, SHIPPING, pd.DataFrame({
+        "order_id": keys, "shipped_at": shipped, "site": np.array(SITE_NAMES)[site],
+        "day": day_text(days[day]), "delay": delay}),
+        {"order_id": IDENTIFIER, "shipped_at": TIMESTAMP, "site": CATEGORY, "day": DATE,
+         "delay": NUMBER}, unit_key="order_id", date_column="shipped_at")
+    write_picks(study, pd.DataFrame({
+        "order_id": keys, "picked_at": shipped - 2 * HOUR, "weight": weight}))
+    write_staffing(study, pd.DataFrame({
+        "site": np.tile(SITE_NAMES, len(days)), "day": np.repeat(day_text(days), 2),
+        "crew": crew.ravel()}))
+    write_clean(study, LABELS,
+                pd.DataFrame({"order_id": keys, "grade": rng.normal(size=count)}),
+                {"order_id": IDENTIFIER, "grade": NUMBER}, unit_key="order_id",
+                date_column=None)
+    nodes = [node_of("staffing", STAFFING, ["day", "crew"], None, ["crew"]),
+             node_of("labels", LABELS, ["grade"], exposures=["grade"]),
+             node_of("picking", PICKING, ["picked_at", "weight"], exposures=["weight"]),
+             Node(name="shipping", datasets=[AttachedDataset(
+                 dataset=SHIPPING, columns=["shipped_at", "delay"], unit_key="order_id")])]
+    write_causal_graph(CausalGraph(version=GRAPH, nodes=nodes, edges=[
+        (node.name, "shipping") for node in nodes[:-1]]), study)
+    run = eh.open_study(study).new_run("effects", "staffed")
+    folder = study / "run-effects-staffed-1"
+    named = effects_content([STAFFING, LABELS, PICKING, SHIPPING], [
+        {"target": "delay", "predictors": ["crew", "grade", "weight"], "notes": ""}])
+
+    def configure(content: dict[str, object]) -> None:
+        for section in ("objective", "inputs", "effects"):
+            content[section] = named[section]
+        linking(a_named_link(STAFFING, ["site", "day"]))(content)
+
+    edit_run_file(folder, configure)
+    with stub_report_in_place():
+        printed_by(run.go)
+        run.decide("run-plan", "accept", reason="The data are small on purpose.")
+        printed_by(run.go)
+    return results_of(folder)
+
+
+def test_a_planted_effect_of_a_site_and_day_dataset_is_found(
+        staffed_run: dict[str, StepResult]) -> None:
+    table = artifact_of(staffed_run["node_effects"], f"{steps_effects.NODE_EFFECTS_ID}-delay")
+    for node, exposure, slope in (("staffing", "crew", CREW_SLOPE),
+                                  ("picking", "weight", WEIGHT_SLOPE)):
+        row = one_row(table, graph=GRAPH, node=node, exposure=exposure, segment=EVERY_UNIT,
+                      target="delay")
+        planted = slope * (row["contrast_high"] - row["contrast_low"])
+        assert row["low"] < planted < row["high"], (exposure, planted, row)
+    crew = one_row(table, node="staffing", exposure="crew", segment=EVERY_UNIT, target="delay")
+    assert crew["high"] < 0, "the effect is told apart from none"
+    # Six orders share each row of the staffing, so their errors aren't taken as independent.
+    assert crew["standard_error_kind"] == "clustered"
+
+
+def test_a_run_goes_on_to_its_end_without_a_node_that_has_no_times(
+        staffed_run: dict[str, StepResult]) -> None:
+    record = artifact_of(staffed_run["graphs_and_units"], steps_effects.GRAPHS_READ_ID)
+    assert [text for text in record["warnings"]
+            if text.startswith("The run goes on without grade. ")]
+    table = artifact_of(staffed_run["node_effects"], f"{steps_effects.NODE_EFFECTS_ID}-delay")
+    assert table.loc[table["exposure"] == "grade", ["low", "high"]].isna().all(axis=None)
+    assert "confirmation" in staffed_run

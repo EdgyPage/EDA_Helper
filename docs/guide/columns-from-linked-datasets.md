@@ -16,7 +16,8 @@ about this row before its outcome?
 ## When the Toolbox runs or proposes it
 
 explore runs it when no one Clean dataset holds a Target and every Predictor offered for it. It
-needs no Decision. When one dataset holds them all, explore links nothing. The key is
+needs no Decision. When one dataset holds them all, explore links nothing. effects reads
+its Nodes' datasets by the same rules (see the entry on total-effect models). The key is
 the Unit key unless the Run file's `links` names other columns. The cutoff is the outcome time,
 or an earlier time that `links` names. The new column's name says where it came from:
 `bakes_oven_temp_last_by_order_id` is `oven_temp` from the bakes, the last value known, linked by

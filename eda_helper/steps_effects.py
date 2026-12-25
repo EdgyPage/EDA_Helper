@@ -57,6 +57,12 @@ held fixed in a model or tested in a check. A Node may also name what its events
 its first start to its last end, read from the two date columns the Node then attaches. Nothing
 is made that no graph names. A keyless Node, one with no Unit key, gives each
 Unit its value on the day the Unit was first at the earliest Node it points into.
+
+**Links.** The Run file's `links` say which key columns link a Node's dataset, which of
+its columns says when each row was known, and an earlier cutoff than the outcome, by the rules
+explore reads them by (`links.reads_of_datasets`). A dataset it doesn't list is linked by its
+Node's Unit key. One with no times is left out with a warning unless it is said to be
+fixed, and its Node is then read as one that can't be measured.
 """
 
 from __future__ import annotations
@@ -123,7 +129,9 @@ from .graph import (
 # The Dashboard reads SEARCHED_GRAPH_NOTES from here, so its import is a re-export.
 from .graph import SEARCHED_GRAPH_NOTES as SEARCHED_GRAPH_NOTES
 from .graphical_models import blanket_comparison_of, markov_blanket_of
-from .paths import next_version_name
+from .links import (TARGET_DATASET, ColumnsWanted, Link, LinkableDataset, check_key_held,
+                    cutoffs_of, link_named_for, matches_of, reads_of_datasets)
+from .paths import RUN_FILE, next_version_name
 from .records import (
     ArtifactData,
     Claim,
@@ -133,14 +141,14 @@ from .records import (
     StepResult,
 )
 from .refusals import Refused, refuse
-from .run_file import target_units_of
-from .run_plan import run_plan_result
+from .run_file import read_run_file, target_units_of
+from .run_plan import column_types_of, run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text, texts_at_one_precision
 from .units import (
-    EDGES_ARTIFACT_ID, REACHED_THE_END, SHARE_AGAINST_WARNED, NodeEvents, UnitTable,
-    start_and_end_of, unit_table_of, without_end_text,
+    EDGES_ARTIFACT_ID, REACHED_THE_END, SHARE_AGAINST_WARNED, LastRowsBefore, NodeEvents,
+    UnitTable, seconds_known_of, start_and_end_of, unit_table_of, without_end_text,
 )
 from .wording import (
     count_of,
@@ -211,6 +219,8 @@ DURATION_UNREAD = ("This page hasn't read the columns.json of {dataset}, so it c
 EVENT_TYPES = {COUNT: "integer", HAPPENED: "boolean", DURATION: "numeric"}
 # A keyless Node's per-day table's day column, named so no Clean dataset column can share it.
 DAY = "(day)"
+# When each of a Node's events was known, while its datasets are joined.
+KNOWN = "(known)"
 # The Statistics guide entries each effect links.
 EFFECT_GUIDE_ENTRIES = ["total-effect-model", "if-the-drawn-graph-is-right", "adjustment-sets",
                         "percentile-contrast", "benjamini-hochberg"]
@@ -237,12 +247,46 @@ SEARCH_METHOD = "PC-stable search"
 
 
 @dataclass(frozen=True, kw_only=True)
+class _DatasetRead:
+    """How the events of one Clean dataset attached to a Node before the Target's are read.
+
+    - `keys`: the key columns the Run file links it by, None where it names none, so that it
+      is linked by its Node's Unit key or, with none, read by day;
+    - `known_at`: the column that says when each row was known, None where its values are fixed
+      and it has no times, and for the Target's own dataset, whose rows are known at the date
+      its Node attaches;
+    - `is_known_at_named`: whether the Run file names that column. Where it doesn't, a later
+      date the Node attaches counts too;
+    - `is_fixed`: whether the Run file says that its values never change;
+    - `is_left_out`: whether it isn't read, for having no times and not being fixed.
+    """
+
+    keys: list[str] | None = None
+    known_at: str | None = None
+    is_known_at_named: bool = False
+    is_fixed: bool = False
+    is_left_out: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Links:
+    """How the Nodes' datasets are read before each Unit's outcome: the column of the `outcome`
+    time (None for none), the earlier `cutoff_column` the Run file names, and each dataset, by
+    its name, as `links.reads_of_datasets` says it is read."""
+
+    outcome: str | None
+    cutoff_column: str | None
+    datasets: dict[str, _DatasetRead]
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Read:
     """What `graphs_and_units` read, as its record keeps it for the later steps: the Causal
-    graphs' versions and the Run file's `effects` options."""
+    graphs' versions, the Run file's `effects` options and how its links read each dataset."""
 
     versions: list[str]
     effects: dict[str, object]
+    links: _Links
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -257,7 +301,8 @@ class _Units:
     - `node_times`: a column per Node with a Unit key and a time, before the Target's, holding
       when each Unit's values there were read; no columns where `_units_of` wasn't asked for
       them;
-    - `day_columns`: each keyless Node's column of the day each Unit took its values on;
+    - `day_columns`: each Node with no Unit key, and its column of the day each Unit took its
+      values on, or of the row it read where the dataset has no times;
     - `keyless_days`: each keyless Node's columns, one row per day;
     - `nominal`: the columns that are categories with no order.
     """
@@ -309,20 +354,22 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
     _check_target_held(graphs, target)
     if not _is_first_target(inputs, target):
         return StepResult(sizes={"u": 0})
-    effects = dict(inputs.run_file["effects"])
-    built = _units_of(inputs.study_folder, graphs, effects)
+    links, link_warnings = _links_of(inputs, graphs)
+    read = _Read(versions=versions, effects=dict(inputs.run_file["effects"]), links=links)
+    built = _units_of(inputs.study_folder, graphs, read)
     copies = {graph.version: json.loads(causal_graph_text(graph)) for graph in graphs}
     record = {"targets": _planned_targets(inputs.earlier), "causal_graphs": versions,
               "copies": copies, "clean_datasets": list(named["clean_datasets"]),
-              "effects": effects, "units": len(built.table),
+              "effects": read.effects, "links": asdict(links), "units": len(built.table),
               "dropped_out_share": round(built.unit_table.dropped_out_share, 4),
               "units_left_out": built.unit_table.units_left_out,
               "units_without_outcome_time": built.unit_table.units_without_outcome_time,
               "untimed_outcomes_warning": built.unit_table.untimed_outcomes_warning,
-              "warnings": list(built.unit_table.warnings)}
+              "warnings": [*link_warnings, *built.unit_table.warnings]}
     caption = (f"What this run read: a copy of each Causal graph as it was read "
                f"({', '.join(versions)}), the Clean datasets attached to its Nodes, the Run "
-               f"file's effects options, and the Unit table built from them: "
+               f"file's effects options, how each dataset is linked and which column says when "
+               f"its rows were known, and the Unit table built from them: "
                f"{count_of(len(built.table), 'Unit')}, with the share that has no "
                "outcome at the last Node, the Units left out, and each warning about the "
                "data's Unit keys and times.")
@@ -342,7 +389,7 @@ def graph_checks(inputs: StepInputs) -> StepResult:
     level = intervals.confidence_of(inputs.run_file)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read.effects)
+    built = _units_of(inputs.study_folder, graphs, read)
     table = _cross_product_table_of(built, VALIDATION, level)
     rows = []
     artifacts = []
@@ -384,7 +431,7 @@ def graph_search(inputs: StepInputs) -> StepResult:
     level = intervals.confidence_of(inputs.run_file)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read.effects)
+    built = _units_of(inputs.study_folder, graphs, read)
     training = _cross_product_table_of(built, TRAINING, level)
     validation = _cross_product_table_of(built, VALIDATION, level)
     drawn = {graph.version: _drawn_edges_of(graph, training) for graph in graphs}
@@ -487,7 +534,7 @@ def adjustment_sets(inputs: StepInputs) -> StepResult:
         return StepResult(sizes={"nodes": 0})
     read = _read_of(inputs.earlier)
     graphs = _modelled_graphs_of(inputs.study_folder,
-                                 _graphs_of(inputs.study_folder, read.versions))
+                                 _graphs_of(inputs.study_folder, read.versions), read.links)
     rows = []
     for graph in graphs:
         for node in graph.nodes:
@@ -516,8 +563,8 @@ def node_effects(inputs: StepInputs) -> StepResult:
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read.effects, with_times=True)
-    modelled = _modelled_graphs_of(inputs.study_folder, graphs)
+    built = _units_of(inputs.study_folder, graphs, read, with_times=True)
+    modelled = _modelled_graphs_of(inputs.study_folder, graphs, read.links)
     drawn = [graph for graph in modelled if not is_searched(graph)]
     rows = built.parts.isin([TRAINING, VALIDATION])
     named = _segment_columns_of(inputs.earlier)
@@ -846,14 +893,14 @@ def confirmation(inputs: StepInputs) -> StepResult:
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read.effects)
+    built = _units_of(inputs.study_folder, graphs, read)
     rows = built.parts == CONFIRMATION
     targets = _targets_estimated(inputs, target, built, rows)
     earlier = _earlier_estimates_of(inputs.earlier, targets)
     contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
                  for key, row in earlier.items() if row["note"] == ""}
-    effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
-                          rows, [], inputs.run_file["objective"], level,
+    effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs, read.links),
+                          targets, rows, [], inputs.run_file["objective"], level,
                           contrasts)
     searched = {graph.version for graph in graphs if is_searched(graph)}
     compared = [(effect, _confirmation_sentence(effect, earlier, searched, level))
@@ -899,7 +946,8 @@ def _add_dependences_again(result: StepResult, inputs: StepInputs, graphs: list[
     tables = {artifact.id: artifact.data
               for artifact in inputs.earlier["node_effects"].artifacts}
     level = intervals.confidence_of(inputs.run_file)
-    modelled = _modelled_graphs_of(inputs.study_folder, graphs)
+    modelled = _modelled_graphs_of(inputs.study_folder, graphs,
+                                   _read_of(inputs.earlier).links)
     for target in targets:
         found = tables.get(artifact_id_of(DEPENDENCE_ID, target))
         finds = [] if found is None else dependences_found_in(found)
@@ -1034,7 +1082,7 @@ def _read_of(earlier: dict[str, StepResult]) -> _Read:
         if artifact.id == GRAPHS_READ_ID:
             data = artifact.data
             return _Read(versions=list(data["causal_graphs"]),
-                         effects=dict(data["effects"]))
+                         effects=dict(data["effects"]), links=_links_from(data["links"]))
     raise ValueError(f"graphs_and_units returned no {GRAPHS_READ_ID}, which every later "
                      "effects step reads.")
 
@@ -1044,18 +1092,40 @@ def _graphs_of(study_folder: Path, versions: list[str]) -> list[CausalGraph]:
     return [read_causal_graph(study_folder, version) for version in versions]
 
 
-def _modelled_graphs_of(study_folder: Path, graphs: list[CausalGraph]) -> list[CausalGraph]:
+def _links_from(recorded: dict[str, object]) -> _Links:
+    """The links as the record keeps them."""
+    datasets = {name: _DatasetRead(**read) for name, read in recorded["datasets"].items()}
+    return _Links(**{**recorded, "datasets": datasets})
+
+
+def _modelled_graphs_of(study_folder: Path, graphs: list[CausalGraph],
+                        links: _Links) -> list[CausalGraph]:
     """Each of `graphs` as its models read it: each Node's date columns left out, since they
-    order the Node's events and are never held fixed."""
+    order the Node's events and are never held fixed, and each dataset with the key `links`
+    reads it by. A Node whose every dataset is left out can't be measured."""
     dates = _date_columns_of(study_folder, graphs)
+    target_key = graphs[0].nodes[-1].datasets[0].unit_key
     modelled = []
     for graph in graphs:
         nodes = []
         for node in graph.nodes:
-            datasets = [_without_columns(dataset, dates) for dataset in node.datasets]
+            datasets = [replace(_without_columns(dataset, dates),
+                                unit_key=_key_read_by(dataset, links, target_key))
+                        for dataset in node.datasets if not _is_left_out(dataset, links)]
+            if node.datasets and not datasets:
+                node = replace(node, can_be_measured=False, exposures=[],
+                               recorded_before_exposure=[])
             nodes.append(replace(node, datasets=datasets))
         modelled.append(replace(graph, nodes=nodes))
     return modelled
+
+
+def _key_read_by(dataset: AttachedDataset, links: _Links, target_key: str | None
+                 ) -> str | None:
+    """The key that says which rows of `dataset` are a Unit's: its Unit key, its own link's keys
+    as one text, or None where it is read by day."""
+    unit_key, link_keys = _keys_of(dataset, links, target_key)
+    return ", ".join(link_keys) if link_keys else unit_key
 
 
 def _without_columns(dataset: AttachedDataset, columns: set[str]) -> AttachedDataset:
@@ -1103,44 +1173,140 @@ def _check_target_held(graphs: list[CausalGraph], target: str) -> None:
 # --- One row per Unit -------------------------------------------------------------------------
 
 
-def _units_of(study_folder: Path, graphs: list[CausalGraph],
-              effects: dict[str, object], *, with_times: bool = False) -> _Units:
+def _links_of(inputs: StepInputs, graphs: list[CausalGraph]) -> tuple[_Links, list[str]]:
+    """How the Run file's `links` read the dataset of each Node before the Target's, with a
+    warning for each dataset left out and for each date of one later than when its rows are read
+    as known. The Target's own dataset is linked to nothing, unless the Run file lists it."""
+    nodes = _measured_nodes_of(graphs)
+    target = nodes.pop(_target_node_of(graphs))
+    home = _attached_linkable(inputs.study_folder, target.datasets[0])
+    # The Unit key is the one the graph gives the Target's Node, not the Run file's Split's.
+    run_file = inputs.run_file | {"split": {"unit_key": home.unit_key}}
+    own = {dataset.dataset for dataset in target.datasets}
+    own -= {entry["dataset"] for entry in run_file["links"]["datasets"]}
+    wanted = []
+    for node in nodes.values():
+        for dataset in node.datasets:
+            if dataset.dataset not in own:
+                linkable = _attached_linkable(inputs.study_folder, dataset)
+                _check_link_keys(run_file, linkable, home)
+                attached_dates = [column for column in dataset.columns
+                                  if linkable.types.get(column) in DATE_TYPES]
+                wanted.append(ColumnsWanted(
+                    dataset=linkable, date_read=_date_read_of(node, attached_dates),
+                    columns=[column for column in dataset.columns
+                             if column not in attached_dates]))
+    found = reads_of_datasets(run_file, home, wanted, graphs)
+    datasets = {name: _DatasetRead() for name in own}
+    warnings = [each.warning for each in found.left_out]
+    for each in found.left_out:
+        datasets[each.dataset] = _DatasetRead(is_left_out=True)
+    for read in found.reads:
+        named = link_named_for(run_file, read.link.dataset)
+        datasets[read.link.dataset] = _DatasetRead(
+            keys=named["keys"], known_at=read.known_at, is_fixed=read.link.fixed,
+            is_known_at_named=named["known_at"] is not None)
+        warnings += [text for text in read.later_dates if text not in warnings]
+    # The Report shows a warning as plain words, with no name set as code.
+    return _Links(outcome=found.outcome, cutoff_column=found.cutoff_column,
+                  datasets=datasets), [text.replace("`", "") for text in warnings]
+
+
+def _check_link_keys(run_file: dict[str, object], dataset: LinkableDataset,
+                     home: LinkableDataset) -> None:
+    """Refuse a key the Run file links `dataset` by that it, or `home`, the Target's dataset,
+    lacks. The Unit key may go by another name in `home`."""
+    for key in link_named_for(run_file, dataset.name)["keys"] or []:
+        check_key_held(dataset.name, key, dataset.name, dataset.types)
+        if key != dataset.unit_key:
+            check_key_held(dataset.name, key, TARGET_DATASET, home.types)
+
+
+def _attached_linkable(study_folder: Path, dataset: AttachedDataset) -> LinkableDataset:
+    """`dataset` as its links are read, with only its dates to read."""
+    folder = study_folder / dataset.dataset
+    types = column_types_of(read_column_index(folder))
+    dates = [name for name, kind in types.items() if kind in DATE_TYPES]
+    columns = open_clean_dataset(folder, dates) if dates else {}
+    return LinkableDataset(name=dataset.dataset, columns=columns, types=types,
+                           prepare=read_run_file(folder / RUN_FILE), unit_key=dataset.unit_key)
+
+
+def _date_read_of(node: Node, attached_dates: list[str]) -> str | None:
+    """The date `node` attaches that its events are read as known no earlier than, unless the
+    Run file names another: its first, or None where it has none or names the hours at it,
+    whose end is then when they were known."""
+    names_duration = event_columns_of(node.name)[DURATION] in columns_of(node)
+    return attached_dates[0] if attached_dates and not names_duration else None
+
+
+def _known_no_earlier_than(read: _DatasetRead, date_read: str | None) -> str | None:
+    """`date_read` where a row read as `read` says is known no earlier than it: None where that
+    is the column its rows are known at, or the Run file names one."""
+    if read.known_at in (None, date_read) or read.is_known_at_named:
+        return None
+    return date_read
+
+
+def _is_left_out(dataset: AttachedDataset, links: _Links) -> bool:
+    """Whether `links` leaves `dataset` out; the Target's Node's own never is."""
+    return dataset.dataset in links.datasets and links.datasets[dataset.dataset].is_left_out
+
+
+def _keys_of(dataset: AttachedDataset, links: _Links, target_key: str | None
+             ) -> tuple[str | None, list[str]]:
+    """The Unit key that links `dataset`'s events, else None with the key columns of its own
+    link, none where it is read by day. A link by the Unit key alone, `target_key` at the
+    Target's Node, is the same as naming none."""
+    read = links.datasets.get(dataset.dataset)
+    if read is None or read.keys is None:
+        return dataset.unit_key, []
+    if len(read.keys) == 1 and read.keys[0] in (dataset.unit_key, target_key):
+        return read.keys[0], []
+    return None, read.keys
+
+
+def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
+              with_times: bool = False) -> _Units:
     """One row per Unit from every Node any of `graphs` measures, each Node's columns named
     as the graph names them, with each Unit's part of the Split; `with_times`, each Node's
     times too, which only the test of dependences reads."""
-    nodes = _measured_nodes_of(graphs)
+    links = read.links
     target_node = _target_node_of(graphs)
+    nodes = {}
+    for name, node in _measured_nodes_of(graphs).items():
+        datasets = [dataset for dataset in node.datasets
+                    if name == target_node or not _is_left_out(dataset, links)]
+        if datasets:
+            nodes[name] = replace(node, datasets=datasets)
     dates = _date_columns_of(study_folder, graphs)
-    outcome_time = effects["outcome_time_column"]
-    events = {}
-    targets = []
-    for name, node in nodes.items():
-        is_target = name == target_node
-        events[name] = _node_events_of(study_folder, node, dates, is_target, outcome_time)
-        if is_target:
-            targets = [column for column in columns_of(node) if column not in dates]
-        elif with_times:
-            events[name] = _with_its_time(events[name])
+    target_key = nodes[target_node].datasets[0].unit_key
+    events = {name: _node_events_of(study_folder, node, dates, links, target_key)
+              for name, node in nodes.items() if name != target_node}
+    if with_times:
+        events = {name: _with_its_time(node_events) for name, node_events in events.items()}
+    target_events = _target_events_of(study_folder, nodes[target_node], dates, links)
+    events[target_node] = target_events
+    cutoffs = None
+    if links.cutoff_column is not None:
+        cutoffs = cutoffs_of(target_events.events, links.outcome, links.cutoff_column)
     built = unit_table_of(list(events.values()), _unit_edges_of(graphs, events),
-                          target_node=target_node, targets=targets,
-                          outcome_time_column=outcome_time,
-                          follow_up_days=effects["follow_up_days"],
-                          keyless_lag_days=effects["keyless_lag_days"])
+                          target_node=target_node,
+                          targets=[column for column in columns_of(nodes[target_node])
+                                   if column not in dates],
+                          outcome_time_column=links.outcome,
+                          follow_up_days=read.effects["follow_up_days"],
+                          keyless_lag_days=read.effects["keyless_lag_days"],
+                          cutoffs=cutoffs, cutoff_column=links.cutoff_column)
     built, node_times = _times_taken_from(built, events)
     table = built.table
-    day_columns = {}
-    for name, node_events in events.items():
-        found = [column for column in built.day_columns
-                 if column.startswith(f"{name}: day read for ")]
-        if node_events.unit_key is None and found:
-            day_columns[name] = found[0]
     node_columns = {}
     keyless_days = {}
     for name, node in nodes.items():
         columns = [column for column in columns_of(node) if column not in dates]
-        if events[name].unit_key is not None:
+        if not events[name].is_read_by_day:
             node_columns[name] = [column for column in columns if column in table.columns]
-        elif name in day_columns:
+        elif name in built.day_columns:
             node_columns[name] = columns
             keyless_days[name] = _days_of(events[name])
     nominal = _nominal_columns_of(table)
@@ -1148,7 +1314,7 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph],
         nominal += _nominal_columns_of(frame)
     return _Units(table=table, parts=pd.Categorical.from_codes(built.part_codes, PARTS),
                   unit_table=built, node_columns=node_columns, node_times=node_times,
-                  day_columns=day_columns, keyless_days=keyless_days, nominal=nominal)
+                  day_columns=built.day_columns, keyless_days=keyless_days, nominal=nominal)
 
 
 def _times_taken_from(built: UnitTable, events: dict[str, NodeEvents]
@@ -1240,24 +1406,58 @@ def _target_node_of(graphs: list[CausalGraph]) -> str:
     return graphs[0].nodes[-1].name
 
 
-def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: bool,
-                    outcome_time: str | None) -> NodeEvents:
-    """`node`'s events, its datasets joined row by row: its Unit key, its time (the Run file's
-    outcome time at the Target's Node, else its first date column) and its columns, measured
-    or made from its events (none at the Target's Node, whose columns are Targets), with its
-    start and end times where it names the hours between them."""
+def _target_events_of(study_folder: Path, node: Node, dates: set[str],
+                      links: _Links) -> NodeEvents:
+    """The Target's Node's events, its datasets joined row by row, at the outcome time, with the
+    columns its Units' cutoffs and the other Nodes' links are read by."""
     first = node.datasets[0]
     attached_dates = [column for column in first.columns if column in dates]
-    time_column = None
-    if attached_dates:
+    time_column = links.outcome
+    if time_column is None and attached_dates:
         time_column = attached_dates[0]
-    if is_target and outcome_time is not None:
-        time_column = outcome_time
+    keys_named = set()
+    for read in links.datasets.values():
+        keys_named.update(read.keys or [])
+    # A Unit key the Run file names may go by another name here.
+    held = read_column_index(study_folder / first.dataset)["columns"]
+    link_keys = [entry["name"] for entry in held if entry["name"] in keys_named]
+    wanted = [column for column in first.columns if column not in dates]
+    wanted += [column for column in (time_column, links.cutoff_column) if column is not None]
+    events = _joined_events_of(study_folder, node, [*wanted, *link_keys], None, time_column,
+                               links)
+    return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
+                      time_column=time_column,
+                      key_folders=_key_folders_of(study_folder, node, first.unit_key),
+                      part_codes=events.pop(PART_COLUMN).to_numpy())
+
+
+def _node_events_of(study_folder: Path, node: Node, dates: set[str], links: _Links,
+                    target_key: str | None) -> NodeEvents:
+    """The events of `node`, one before the Target's, its datasets joined row by row: its Unit
+    key or its own link's keys, its time (its first date column, else when its rows were known),
+    when each event was known and its columns, measured or made from its events, with its start
+    and end times where it names the hours between them."""
+    first = node.datasets[0]
+    unit_key, link_keys = _keys_of(first, links, target_key)
+    for dataset in node.datasets[1:]:
+        if _keys_of(dataset, links, target_key) != (unit_key, link_keys):
+            refuse(f'The datasets of "{node.name}" are linked by different keys. They are '
+                   "joined row by row, as more events of one kind: in the Run file's "
+                   f"links.datasets, name the same keys for {first.dataset} and "
+                   f"{dataset.dataset}.")
+    attached_dates = [column for column in first.columns if column in dates]
+    read = links.datasets[first.dataset]
+    time_column = attached_dates[0] if attached_dates else read.known_at
     named = [column for column in first.columns
-             if column not in dates and (is_target or column != first.unit_key)]
+             if column not in dates and column not in (first.unit_key, unit_key)]
     from_events = event_columns_among(node.name, named)
-    wanted = [column for column in named if column not in from_events]
-    wanted += [PART_COLUMN, LEFT_OUT_COLUMN]
+    if from_events and unit_key is None:
+        refuse(f'"{node.name}" names {joined_as_list(list(from_events))}, made from each '
+               f"Unit's events, and the Run file links {first.dataset} by "
+               f"{joined_as_list(link_keys)}, which doesn't say whose events its rows are. "
+               "Link it by the Unit key, or take that name off the Node in the graph's next "
+               "version.")
+    wanted = [*(column for column in named if column not in from_events), *link_keys]
     duration = event_columns_of(node.name)[DURATION]
     has_duration = duration in from_events
     if has_duration:
@@ -1265,19 +1465,59 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: 
         wanted += attached_dates
     elif time_column is not None:
         wanted.append(time_column)
-    frames = [_events_table_of(study_folder, node.name, dataset, wanted)
-              for dataset in node.datasets]
-    events = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
-    folders = []
-    if first.unit_key is not None:
-        folders = [study_folder / dataset.dataset for dataset in node.datasets]
+    date_read = _date_read_of(node, attached_dates)
+    events = _joined_events_of(study_folder, node, wanted, date_read, time_column, links)
+    known_times = events.pop(KNOWN).to_numpy() if KNOWN in events else None
     start_column, end_column = None, None
     if has_duration:
         start_column, end_column = start_and_end_of(events, attached_dates)
-    return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
-                      time_column=time_column, columns=[] if is_target else named,
-                      start_column=start_column, end_column=end_column, key_folders=folders,
-                      part_codes=events.pop(PART_COLUMN).to_numpy())
+    last_rows_before = None
+    if link_keys:
+        last_rows_before = _last_rows_before_of(first.dataset, events, link_keys, known_times)
+    return NodeEvents(node=node.name, events=events, unit_key=unit_key,
+                      time_column=time_column, columns=named,
+                      start_column=start_column, end_column=end_column,
+                      key_folders=_key_folders_of(study_folder, node, unit_key),
+                      part_codes=events.pop(PART_COLUMN).to_numpy(), known_times=known_times,
+                      known_at=read.known_at,
+                      known_no_earlier_than=_known_no_earlier_than(read, date_read),
+                      is_fixed=read.is_fixed, link_keys=link_keys,
+                      last_rows_before=last_rows_before)
+
+
+def _last_rows_before_of(dataset: str, events: pd.DataFrame, keys: list[str],
+                         known_times: np.ndarray | None) -> LastRowsBefore:
+    """What reads the `events` of `dataset`, linked by `keys`, for other rows
+    (`links.matches_of`)."""
+    columns = {key: events[key] for key in keys}
+    known_at = None
+    if known_times is not None:
+        columns[KNOWN] = known_times
+        known_at = KNOWN
+    linked = pd.DataFrame(columns, copy=False)
+    # With no times it is read only where the Run file says that its values are fixed.
+    link = Link(dataset=dataset, keys=keys, known_at=known_at, fixed=known_at is None)
+
+    def last_rows_before(targets: pd.DataFrame, cutoffs: np.ndarray) -> np.ndarray:
+        return matches_of(link, targets, linked, cutoffs).last_rows
+
+    return last_rows_before
+
+
+def _key_folders_of(study_folder: Path, node: Node, unit_key: str | None) -> list[Path]:
+    """The datasets of `node` that its Unit key is read from; none where it has no Unit key."""
+    if unit_key is None:
+        return []
+    return [study_folder / dataset.dataset for dataset in node.datasets]
+
+
+def _joined_events_of(study_folder: Path, node: Node, wanted: list[str], date_read: str | None,
+                      time_column: str | None, links: _Links) -> pd.DataFrame:
+    """`node`'s datasets joined row by row, as `_events_table_of` reads each."""
+    frames = [_events_table_of(study_folder, node.name, dataset, wanted, date_read, time_column,
+                               links.datasets.get(dataset.dataset, _DatasetRead()))
+              for dataset in node.datasets]
+    return frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
 
 
 def _check_start_and_end(node_name: str, duration: str, attached_dates: list[str]) -> None:
@@ -1292,9 +1532,12 @@ def _check_start_and_end(node_name: str, duration: str, attached_dates: list[str
 
 
 def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDataset,
-                     wanted: list[str]) -> pd.DataFrame:
-    """One dataset's measurements, time and Split codes (-1 for a row left out).
-    A yes/no column reads as 1 and 0. A key used only for matching opens separately."""
+                     wanted: list[str], date_read: str | None, time_column: str | None,
+                     read: _DatasetRead) -> pd.DataFrame:
+    """One dataset's `wanted` columns, its `time_column`, its Split codes (-1 for a row left
+    out) and, where `read` names a column for it, when each row was known: no earlier than its
+    `date_read`, unless the Run file names that column. A yes/no column reads as 1 and 0. A Unit
+    key used only for matching opens separately."""
     folder = study_folder / dataset.dataset
     from_events = event_columns_among(node_name, dataset.columns)
     needed = [column for column in [*dataset.columns, dataset.unit_key]
@@ -1310,11 +1553,24 @@ def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDatase
         refuse(f'The Node "{node_name}" attaches {", ".join(absent)} of {dataset.dataset}, '
                f"which has no such column. Attach columns the dataset holds, in the next "
                "version of the graph.")
-    opened = open_clean_dataset(folder, wanted)
+    # Each dataset may say when its rows were known in a column of its own.
+    stands_in = time_column is not None and time_column not in available
+    names = [name for name in dict.fromkeys([*wanted, read.known_at])
+             if name is not None and not (stands_in and name == time_column)]
+    opened = open_clean_dataset(folder, [*names, PART_COLUMN, LEFT_OUT_COLUMN])
     parts = opened.pop(PART_COLUMN).cat.codes
     if LEFT_OUT_COLUMN in opened:
         parts = parts.mask(opened.pop(LEFT_OUT_COLUMN).isin([True]), -1)
-    columns = {name: _event_values_of(series) for name, series in opened.items()}
+    columns = {name: _event_values_of(opened[name]) for name in names if name in wanted}
+    if read.known_at is not None:
+        if stands_in:
+            columns[time_column] = opened[read.known_at]
+        known = seconds_known_of(opened[read.known_at])
+        later_date = _known_no_earlier_than(read, date_read)
+        if later_date is not None:
+            # A time missing on either side stays missing.
+            known = np.maximum(known, seconds_known_of(opened[later_date]))
+        columns[KNOWN] = known
     columns[PART_COLUMN] = parts
     return pd.DataFrame(columns, copy=False)
 
@@ -1330,7 +1586,7 @@ def _event_values_of(series: pd.Series) -> pd.Series:
 
 def _unit_edges_of(graphs: list[CausalGraph],
                    events: dict[str, NodeEvents]) -> list[tuple[str, str]]:
-    """Every edge drawn in any graph between two measured Nodes, once; for a keyless Node,
+    """Every edge drawn in any graph between two measured Nodes, once; for a Node read by day,
     only its edge into the earliest Node with a Unit key it points into, where each Unit
     takes its value."""
     order = list(events)
@@ -1341,7 +1597,7 @@ def _unit_edges_of(graphs: list[CausalGraph],
                 edges.append(edge)
     kept = []
     for cause, effect in edges:
-        if events[cause].unit_key is not None:
+        if not events[cause].is_read_by_day:
             kept.append((cause, effect))
             continue
         keyed_effects = [into for source, into in edges
@@ -1394,7 +1650,8 @@ def _cross_product_table_of(built: _Units, part: str,
             for name in frame.columns:
                 keyless_columns[name] = _cached_form_of(frame[name].reindex(days))
         keyless_days = days
-        unit_days = built.table[next(iter(built.day_columns.values()))].to_numpy()
+        first_keyless = next(iter(built.keyless_days))
+        unit_days = built.table[built.day_columns[first_keyless]].to_numpy()
     return graph_data.cross_product_table(
         columns, built.node_columns, nominal=built.nominal, part=part.capitalize(),
         level=level, rows=rows, unit_days=unit_days, keyless_columns=keyless_columns,
@@ -2165,7 +2422,8 @@ def _amount_text(effect: NodeEffect, level: float) -> str:
     """`effect`'s estimate with its interval at confidence `level` and its n, as its claim
     writes them."""
     return estimate_text(effect.estimate, effect.interval, n=effect.n, level=level,
-                         units=effect.units, days=effect.days)
+                         units=effect.units, days=effect.days,
+                         clustered_by=effect.clustered_by)
 
 
 # --- The estimates and their claims -----------------------------------------------------------

@@ -834,13 +834,13 @@ def test_a_model_that_reads_a_linked_column_predicts_new_rows(tmp_path: Path) ->
     assert compared.models
 
 
-# --- What says that explore reads the links ---------------------------------------------------
+# --- What says that explore and effects read the links ----------------------------------------
 
 
-def test_the_dashboard_shows_the_links_panel_for_explore_alone() -> None:
+def test_the_dashboard_shows_the_links_panel_for_explore_and_effects() -> None:
     shown = {name for name, sections in dashboard.sections_of_workflows().items()
              if "links" in sections}
-    assert shown == {"explore"}, "effects reads its links from 0.6's ticket 32 on"
+    assert shown == {"explore", "effects"}
 
 
 def test_nothing_still_says_that_no_step_reads_the_links() -> None:

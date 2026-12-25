@@ -143,6 +143,10 @@ LEAST_SHARE_ON_EACH_SIDE = 0.05
 NEARLY_ALIKE_WARNING = ("Whether a Unit had been to {node} is the same for nearly every Unit "
                         "here ({few}), so there is little to compare: the estimate rests on "
                         "those few.")
+# What standard errors are clustered by: the day whose values Units share, or, for a dataset
+# with no times, its row that they share.
+DAY = "day"
+SHARED_ROW = "shared row"
 # Below this many days, standard errors clustered by day run too small (Cameron and Miller
 # 2015).
 FEWEST_DAYS = 30
@@ -198,8 +202,8 @@ class NodeEffect:
     - for a yes/no Target, `risk_ratio`, the share of yes at the contrast's high end over the
       share at its low end, and its `risk_ratio_interval`; NaN otherwise;
     - `p_value`, and `adjusted_p_value` after Benjamini-Hochberg across the Target's family;
-    - `standard_error_kind` ("HC3", "HC0" or "clustered") and `days`, the days clustered on,
-      or None;
+    - `standard_error_kind` ("HC3", "HC0" or "clustered") and `days`, how many days, or
+      other groups that `clustered_by` names, they are clustered on, or None;
     - `n`, the Units the model used, and `rows_left_out`, the Units of the table (or Segment)
       it couldn't use, missing the Target (such as those that never reached the end) or
       another value it needs;
@@ -241,6 +245,7 @@ class NodeEffect:
     adjusted_p_value: float = math.nan
     standard_error_kind: str = ""
     days: int | None = None
+    clustered_by: str = DAY
     n: int = 0
     rows_left_out: int = 0
     adjustment: list[str] = field(default_factory=list)
@@ -265,6 +270,7 @@ class _Model:
     exposure first, then each column held fixed, a category as integer codes into its
     `levels`), each row's day for clustered standard errors or None, and the contrast (NaN
     to NaN for a category exposure, whose levels are compared instead).
+    `clustered_by` names what `days` holds: days, or the rows of a dataset that Units share.
     `complete` marks, over the table's rows, the ones the model holds; `level` is the
     confidence level its intervals are at."""
 
@@ -277,6 +283,7 @@ class _Model:
     is_yes_no_exposure: bool
     complete: np.ndarray
     level: float
+    clustered_by: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -333,7 +340,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
       as each graph names it for every column a model needs. A yes/no column is true/false
       or 0/1; any other column that isn't a number is read as a category.
     - `day_columns` maps the name of each Node with no Unit key to the column of the day each
-      Unit took that Node's values on (as `UnitTable.day_columns` names them); {} for none.
+      Unit took that Node's values on, or of the row it read, in numbers, where the dataset has
+      no times (as `UnitTable.day_columns` names them); {} for none.
     - `dropped_out_share` is the share of the run's Units that never reached the end
       (`UnitTable.dropped_out_share`), which every estimate on another Target leaves out.
     - `segments` maps each named Segment to its rows, a yes/no mask over the table's rows; {}
@@ -498,17 +506,17 @@ def _is_single_valued(values: pd.Series) -> bool:
 
 def _day_column_of(graph: CausalGraph, adjustment: AdjustmentSet,
                    day_columns: dict[str, str]) -> str | None:
-    """The day column to cluster standard errors on: that of the exposure's Node where it has
-    no Unit key, else of the first Node held fixed that has none; None where every Node the
+    """The column to cluster standard errors on: that of the exposure's Node where `day_columns`
+    has one, else of the first Node held fixed that it has one for; None where every Node the
     model holds carries the Unit key. Refuses a keyless Node with no day column named."""
     for name in [adjustment.exposure_node, *adjustment.nodes]:
-        if _is_keyless(node_named(graph, name)):
-            if name not in day_columns:
-                refuse(f'"{name}" has no Unit key, so every Unit passing on one day shares its '
-                       "values, and a model holding it needs standard errors clustered by "
-                       f'day. Give day_columns a key "{name}" naming the column of the day '
-                       f'each Unit took "{name}"\'s values on.')
+        if name in day_columns:
             return day_columns[name]
+        if _is_keyless(node_named(graph, name)):
+            refuse(f'"{name}" has no Unit key, so every Unit passing on one day shares its '
+                   "values, and a model holding it needs standard errors clustered by "
+                   f'day. Give day_columns a key "{name}" naming the column of the day '
+                   f'each Unit took "{name}"\'s values on.')
     return None
 
 
@@ -594,6 +602,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         contrast_values=model.contrast, estimate=found.estimate, interval=found.interval,
         units=units, risk_ratio=found.risk_ratio, risk_ratio_interval=found.risk_ratio_interval,
         p_value=found.p_value, standard_error_kind=found.standard_error_kind, days=found.days,
+        clustered_by=model.clustered_by,
         n=found.rows_used, rows_left_out=len(table) - found.rows_used,
         adjustment=list(adjustment.columns),
         minimal_adjustment=list(adjustment.minimal_columns),
@@ -654,7 +663,16 @@ def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[
     return _Model(target=target_values[complete],
                   predictors={name: values[complete] for name, values in predictors.items()},
                   levels=levels, days=days, exposure=exposure, contrast=contrast,
-                  is_yes_no_exposure=is_yes_no_exposure, complete=complete, level=level)
+                  is_yes_no_exposure=is_yes_no_exposure, complete=complete, level=level,
+                  clustered_by=_clustered_by_of(table, day_column))
+
+
+def _clustered_by_of(table: pd.DataFrame, day_column: str | None) -> str:
+    """What standard errors clustered on `day_column` are clustered by: days, or the rows that
+    Units share where it holds rows' places."""
+    if day_column is None or pd.api.types.is_datetime64_any_dtype(table[day_column]):
+        return DAY
+    return SHARED_ROW
 
 
 def _column_named(table: pd.DataFrame, column: str) -> pd.Series:
@@ -1108,7 +1126,8 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
         segment = f"among Units in the Segment {effect.segment}, "
     target = _target_text(effect)
     change = estimate_text(effect.estimate, effect.interval, n=effect.n, level=model.level,
-                           units=effect.units, days=effect.days)
+                           units=effect.units, days=effect.days,
+                           clustered_by=effect.clustered_by)
     moved = (f"moving {effect.exposure} "
              f"{_moved_text(model, claim_wording.is_earlier_contrast)}")
     if claim_wording.event_column is not None:
@@ -1170,14 +1189,15 @@ def _target_text(effect: NodeEffect) -> str:
 
 
 def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, level: float,
-                  units: str = "", days: int | None = None) -> str:
+                  units: str = "", days: int | None = None, clustered_by: str = DAY) -> str:
     """An estimate in words, rounded to two significant figures of its interval's width
     or finely enough to preserve the bounds' signs, with its units, interval and n.
     At 0.95, "0.96 (95% interval 0.90 to 1.02; n = 4,000 Units)", with the clustering of errors
-    where `days` is given."""
+    where `days` is given, by day or by what else `clustered_by` names."""
     n_text = f"n = {number_text(n)} Units"
     if days is not None:
-        n_text += f" on {number_text(days)} days, standard errors clustered by day"
+        n_text += (f" on {count_of(days, clustered_by)}, standard errors clustered by "
+                   f"{clustered_by}")
     return _with_interval_text(estimate, interval, units, n_text, level)
 
 
@@ -1281,8 +1301,8 @@ def _sensitivity_sentences(effect: NodeEffect, level: float, *,
         "robustness value)."]
     if effect.days is not None:
         sentences.append("The robustness value reads the model's plain standard errors, not "
-                         "those clustered by day, so it may look sturdier than the interval "
-                         "shown.")
+                         f"those clustered by {effect.clustered_by}, so it may look sturdier "
+                         "than the interval shown.")
     return sentences
 
 
@@ -1314,9 +1334,11 @@ def _warning_sentences(effect: NodeEffect, level: float, *, graph: CausalGraph) 
     `graph` has a sentence name them."""
     sentences = []
     if effect.days is not None and effect.days < FEWEST_DAYS:
-        sentences.append(f"Only {number_text(effect.days)} days stand behind this estimate, "
+        sentences.append(f"Only {count_of(effect.days, effect.clustered_by)} stand behind this "
+                         f"estimate, "
                          f"under the {number_text(FEWEST_DAYS)} that standard errors "
-                         "clustered by day need, so its interval may be too narrow.")
+                         f"clustered by {effect.clustered_by} need, so its interval may be "
+                         "too narrow.")
     width = effect.interval[1] - effect.interval[0]
     if abs(effect.minimal_estimate - effect.estimate) > width:
         held = "nothing"
@@ -1496,8 +1518,8 @@ class EffectDependence:
     - `detectable`: the true difference between the two groups that the pair's test would find
       at least 80% of the time, were its p-value the smallest of the family's, which
       Benjamini-Hochberg holds to the strictest level, and whatever the other groups' effects;
-    - `standard_error_kind`, `days` and `n`, as in `NodeEffect`; `adjustment`, the columns held
-      fixed, the modifier among them;
+    - `standard_error_kind`, `days`, `clustered_by` and `n`, as in `NodeEffect`;
+      `adjustment`, the columns held fixed, the modifier among them;
     - `listed_with`: for a find whose modifier goes closely with a stronger find's, that
       modifier, so the two are read as one find; else "";
     - `claim`: for a find, what a Report says of it, else "";
@@ -1525,6 +1547,7 @@ class EffectDependence:
     detectable: float = math.nan
     standard_error_kind: str = ""
     days: int | None = None
+    clustered_by: str = DAY
     n: int = 0
     adjustment: list[str] = field(default_factory=list)
     listed_with: str = ""
@@ -1827,7 +1850,8 @@ def _tested_dependence_of(table: pd.DataFrame, graph: CausalGraph, untested: Eff
         compared=(names[first], names[second]), difference=difference,
         interval=(difference - reach, difference + reach),
         p_value=p_value, directions=directions,
-        standard_error_kind=fit.standard_error_kind, days=fit.clusters, n=fit.rows_used,
+        standard_error_kind=fit.standard_error_kind, days=fit.clusters,
+        clustered_by=model.clustered_by, n=fit.rows_used,
         adjustment=list(adjustment.columns))
 
 
@@ -1854,8 +1878,8 @@ def _check_can_depend(model: _Model, untested: EffectDependence) -> None:
         if len(values) == 0 or np.ptp(values) == 0:
             refuse(f"{name} takes one value on every Unit the model can use.")
     if model.days is not None and len(np.unique(model.days)) < FEWEST_DAYS:
-        refuse(f"these Units pass on fewer than {FEWEST_DAYS} days, too few for standard "
-               "errors clustered by day.")
+        refuse(f"these Units rest on fewer than {count_of(FEWEST_DAYS, model.clustered_by)}, "
+               f"too few for standard errors clustered by {model.clustered_by}.")
 
 
 # --- A modifier's groups ----------------------------------------------------------------------
@@ -2283,7 +2307,8 @@ def _difference_sentence(dependence: EffectDependence, graph: CausalGraph, level
                for name in dependence.compared]
     units = f" {dependence.units}" if dependence.units else ""
     amount = estimate_text(dependence.difference, dependence.interval, n=dependence.n,
-                           level=level, units=dependence.units, days=dependence.days)
+                           level=level, units=dependence.units, days=dependence.days,
+                           clustered_by=dependence.clustered_by)
     changes = (f"{target} changes by {effects[0]}{units} with {first} and by "
                f"{effects[1]}{units} with {second}, a difference of {amount}, "
                f"{_dependence_moved_text(dependence, claim_wording)}, with the columns the "

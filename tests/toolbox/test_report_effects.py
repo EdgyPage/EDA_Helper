@@ -105,6 +105,8 @@ def name_the_rework_run(content: dict[str, object]) -> None:
 def _with_this_file_s_graphs_and_units(content: dict[str, object]) -> None:
     """This file's three graphs, and the units delivery_days names."""
     content["inputs"]["causal_graphs"] = list(GRAPHS)
+    # The third graph draws staffing into orders, so it is read on the day of the order.
+    content["effects"]["keyless_lag_days"] = 0
     # delivery_days names its units; late, a yes/no Target, is in percentage points.
     for target in content["objective"]["targets"]:
         if target["target"] == "delivery_days":
@@ -826,7 +828,7 @@ def units_read_from(finished: Finished, tables: dict[str, pd.DataFrame], base: P
     content = run_file.read_run_file(finished.run_folder / "run.json")
     content["effects"]["follow_up_days"] = follow_up_days
     result = steps_effects.graphs_and_units(effects_study.piece_inputs(
-        content, ("objective", "inputs", "effects"), finished.inputs.earlier, folder))
+        content, ("objective", "inputs", "links", "effects"), finished.inputs.earlier, folder))
     inputs = results_with(finished, "graphs_and_units", result)
     run_folder = base / "run"
     run_folder.mkdir()

@@ -25,7 +25,7 @@ Cleaning script.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from dataclasses import dataclass, replace
 from itertools import chain
 from typing import NoReturn
@@ -34,15 +34,16 @@ import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_datetime64_any_dtype, is_numeric_dtype
 
-from .cache import DATE_TYPES, holds_only_dates
+from .cache import DATE_TYPES
 from .graph import DURATION, CausalGraph, event_columns_of
 from .refusals import refuse
 from .shuffle_test import ALPHA, p_value
 from .text import duration_text, number_text, percent_text
 from .units import (
-    SECONDS, SPELLING_SET_ASIDE, KeysWrittenTwoWays, NodeEvents, SecondSpelling,
-    codes_present, event_codes_and_keys_of, keys_written_two_ways_of, merged_keys_texts,
-    second_spellings_of, spelling_codes_of, start_and_end_of)
+    SECONDS, SPELLING_SET_ASIDE, KeyedRows, KeysWrittenTwoWays, NodeEvents, SecondSpelling,
+    codes_present, ends_of, event_codes_and_keys_of, keyed_rows_of, keys_written_two_ways_of,
+    merged_keys_texts, offsets_of, second_spellings_of, seconds_known_of, spelling_codes_of,
+    start_and_end_of)
 from .wording import count_of, joined_as_list
 
 # The kinds of mark.
@@ -60,9 +61,6 @@ CANNOT_TELL = "can't tell"
 
 # How the marks name the dataset that holds the Target.
 TARGET_DATASET = "the Target's dataset"
-
-# A date with no hour is known at the last second of its day.
-LAST_SECOND_OF_DAY = np.timedelta64(24 * 3600 - 1, "s")
 
 # The gaps between one key's rows show what is usual only when there are this many.
 LEAST_GAPS = 30
@@ -121,6 +119,17 @@ class LinkableDataset:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ColumnsWanted:
+    """The `columns` to read from one linked `dataset`. `date_read` is a date of it that already
+    says when a row was known, beside the one read by default, as a Causal graph's Node attaches
+    it; None for none."""
+
+    dataset: LinkableDataset
+    columns: list[str]
+    date_read: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class Home:
     """The Clean dataset that gives a Target its rows, by its name, `dataset`, and the
     Predictors offered for the Target that it lacks."""
@@ -150,9 +159,10 @@ class LinkedRead:
 
 @dataclass(frozen=True, kw_only=True)
 class DatasetLeftOut:
-    """A dataset that isn't read, since it has no times and nothing says that its values are
+    """A `dataset` that isn't read, since it has no times and nothing says that its values are
     fixed: the Predictors offered from it, `columns`, and `why`, in words with what to do."""
 
+    dataset: str
     columns: list[str]
     why: str
 
@@ -290,26 +300,6 @@ class _Kinds:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _KeyedRows:
-    """The linked dataset's rows that have a key and, unless its values are fixed, a time, in
-    order of key and then time.
-
-    - `rows`: their positions in the dataset;
-    - `places`: each one's place on one line of whole numbers that holds every key's times
-      apart from the next key's, None for fixed values;
-    - `firsts`, `sizes`: where each key's rows start among them, and how many it has;
-    - `earliest`, `span`: the first time, and the length of one key's stretch of the line.
-    """
-
-    rows: np.ndarray
-    places: np.ndarray | None
-    firsts: np.ndarray
-    sizes: np.ndarray
-    earliest: np.datetime64
-    span: int
-
-
-@dataclass(frozen=True, kw_only=True)
 class _RowOrder:
     """How often each row with a key and a time was known before a cutoff.
 
@@ -340,7 +330,7 @@ class _RowOrder:
 
 def link_of(run_file: dict[str, object], dataset: str) -> Link:
     """The link of the Clean dataset `dataset`, as `run_file` names it, else the Unit key."""
-    named = _link_named_for(run_file, dataset)
+    named = link_named_for(run_file, dataset)
     keys = named["keys"]
     if keys is None:
         unit_key = run_file["split"]["unit_key"]
@@ -353,7 +343,7 @@ def link_of(run_file: dict[str, object], dataset: str) -> Link:
                 fixed=named["fixed"])
 
 
-def _link_named_for(run_file: dict[str, object], dataset: str) -> dict[str, object]:
+def link_named_for(run_file: dict[str, object], dataset: str) -> dict[str, object]:
     """What `run_file` names for the link of `dataset`, or that it names nothing."""
     for entry in run_file["links"]["datasets"]:
         if entry["dataset"] == dataset:
@@ -386,7 +376,8 @@ def matches_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs:
     for key_column in _key_columns_of(link, targets, linked):
         codes = _joint_codes_of(codes, key_column.codes)
     del key_column
-    return _matches_among(_keyed_rows_of(codes, known), codes.targets, cutoffs)
+    keyed = keyed_rows_of(codes.linked, codes.count, known)
+    return _matches_among(keyed, codes.targets, cutoffs)
 
 
 def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs: np.ndarray, *,
@@ -408,7 +399,7 @@ def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs
     rows_known_before = rows_without_known_time = 0
     order = None
     if known is not None or link.fixed:
-        keyed = _keyed_rows_of(codes, known)
+        keyed = keyed_rows_of(codes.linked, codes.count, known)
         matches = _matches_among(keyed, codes.targets, cutoffs)
         rows_known_before = int((matches.counts > 0).sum())
         if known is not None:
@@ -478,17 +469,26 @@ def linked_reads_of(run_file: dict[str, object], home: LinkableDataset,
     of `datasets` that holds it, as `run_file` says; refused where it can't be. A dataset with
     no times that isn't said to be fixed is left out. `graphs` are the Causal graphs the run
     reads, which may name a dataset's end time."""
+    return reads_of_datasets(run_file, home, _datasets_holding(offered, home, datasets), graphs)
+
+
+def reads_of_datasets(run_file: dict[str, object], home: LinkableDataset,
+                      wanted: list[ColumnsWanted], graphs: list[CausalGraph]) -> LinkedReads:
+    """`linked_reads_of`, where which dataset each column is read from is already known, as a
+    Causal graph's Nodes say it in `wanted`."""
     if run_file["split"]["unit_key"] is None:
         run_file = run_file | {"split": {"unit_key": home.unit_key}}
     cutoff_column = run_file["links"]["cutoff_column"]
     outcome, cutoff_text = _outcome_time_of(run_file, home, cutoff_column)
     reads = []
     left_out = []
-    for dataset, columns in _datasets_holding(offered, home, datasets):
-        named = _link_named_for(run_file, dataset.name)
+    for each in wanted:
+        dataset = each.dataset
+        named = link_named_for(run_file, dataset.name)
         known_at, known_at_text = _known_at_of(named["known_at"], dataset, graphs)
         if known_at is None and not named["fixed"]:
-            left_out.append(DatasetLeftOut(columns=columns, why=_left_out_text(dataset.name)))
+            left_out.append(DatasetLeftOut(dataset=dataset.name, columns=each.columns,
+                                           why=_left_out_text(dataset.name)))
             continue
         link = link_of(run_file, dataset.name)
         if known_at is not None and outcome is None:
@@ -497,8 +497,8 @@ def linked_reads_of(run_file: dict[str, object], home: LinkableDataset,
                    "effects.outcome_time_column.")
         later_dates = []
         if named["known_at"] is None and known_at is not None:
-            later_dates = _later_dates_texts(dataset, known_at)
-        reads.append(LinkedRead(link=link, columns=columns, known_at=known_at,
+            later_dates = _later_dates_texts(dataset, known_at, each.date_read)
+        reads.append(LinkedRead(link=link, columns=each.columns, known_at=known_at,
                                 known_at_text=known_at_text, later_dates=later_dates))
     return LinkedReads(reads=reads, left_out=left_out, outcome=outcome,
                        cutoff_column=cutoff_column, cutoff_text=cutoff_text)
@@ -511,10 +511,10 @@ def no_predictor_left_text(target: str, left_out: list[DatasetLeftOut]) -> str:
 
 def _datasets_holding(offered: list[str], home: LinkableDataset,
                       datasets: list[LinkableDataset]
-                      ) -> list[tuple[LinkableDataset, list[str]]]:
+                      ) -> list[ColumnsWanted]:
     """Each of `datasets`, `home` aside, that holds some of the columns `offered`, with those;
     refused where none or several hold one of them."""
-    found: dict[str, tuple[LinkableDataset, list[str]]] = {}
+    found: dict[str, ColumnsWanted] = {}
     for name in offered:
         holding = [dataset for dataset in datasets
                    if dataset is not home and name in dataset.types]
@@ -527,7 +527,9 @@ def _datasets_holding(offered: list[str], home: LinkableDataset,
             refuse(f"The Predictor {name} is a column of {names}, so which one to read isn't "
                    "clear. Keep the one you mean in inputs.clean_datasets, or give the columns "
                    "different names in a Cleaning script.")
-        found.setdefault(holding[0].name, (holding[0], []))[1].append(name)
+        wanted = found.setdefault(holding[0].name,
+                                  ColumnsWanted(dataset=holding[0], columns=[]))
+        wanted.columns.append(name)
     return list(found.values())
 
 
@@ -612,13 +614,15 @@ def date_column_of(prepare_run_file: dict[str, object], types: dict[str, str]) -
     return None
 
 
-def _later_dates_texts(dataset: LinkableDataset, known_at: str) -> list[str]:
+def _later_dates_texts(dataset: LinkableDataset, known_at: str, date_read: str | None
+                       ) -> list[str]:
     """A warning for each other date column of `dataset` that is later than `known_at`, the one
-    read by default, on some rows. A date with no hour in `known_at` is the end of its day."""
-    known = _seconds_known_of(dataset.columns[known_at])
+    read by default, on some rows, but for `date_read`, which is read too. A date with no hour
+    in `known_at` is the end of its day."""
+    known = seconds_known_of(dataset.columns[known_at])
     texts = []
     for column, column_type in dataset.types.items():
-        if column_type not in DATE_TYPES or column == known_at:
+        if column_type not in DATE_TYPES or column in (known_at, date_read):
             continue
         later = int((dataset.columns[column].to_numpy(dtype=SECONDS) > known).sum())
         if later:
@@ -648,16 +652,7 @@ def _known_times_of(link: Link, linked: pd.DataFrame, time_column: str | None,
         return None
     if column not in linked:
         _refuse_no_known_at(link.dataset, column)
-    return _seconds_known_of(linked[column])
-
-
-def _seconds_known_of(column: pd.Series) -> np.ndarray:
-    """The times of `column`, to the second, each the end of its day where it holds only
-    dates."""
-    known = column.to_numpy(dtype=SECONDS)
-    if holds_only_dates(known):
-        return known + LAST_SECOND_OF_DAY
-    return known
+    return seconds_known_of(linked[column])
 
 
 def _refuse_no_known_at(dataset: str, column: str) -> NoReturn:
@@ -665,15 +660,20 @@ def _refuse_no_known_at(dataset: str, column: str) -> NoReturn:
            "its columns as known_at in the Run file's links.datasets.")
 
 
+def check_key_held(dataset: str, column: str, holder: str, columns: Container[str]) -> None:
+    """Refuse the key `column` that links `dataset` where it isn't among the `columns` of
+    `holder`, one of the two datasets it links."""
+    if column not in columns:
+        refuse(f'{dataset} is linked by "{column}", and {holder} has no such column. Name key '
+               "columns both datasets have, in the Run file's links.datasets.")
+
+
 def _key_columns_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame
                     ) -> Iterator[_KeyColumn]:
     """Each key column of `link`, numbered alike in both datasets, one at a time."""
     for column in link.keys:
         for name, table in ((TARGET_DATASET, targets), (link.dataset, linked)):
-            if column not in table:
-                refuse(f'{link.dataset} is linked by "{column}", and {name} has no such '
-                       "column. Name key columns both datasets have, in the Run file's "
-                       "links.datasets.")
+            check_key_held(link.dataset, column, name, table)
         by_dataset, keys = event_codes_and_keys_of([
             NodeEvents(node=name, events=table, unit_key=column, time_column=None)
             for name, table in ((TARGET_DATASET, targets), (link.dataset, linked))])
@@ -700,45 +700,6 @@ def _joint_codes_of(joint: _KeyCodes | None, further: _KeyCodes) -> _KeyCodes:
                      linked=numbers[len(joint.targets):], count=len(different))
 
 
-def _keyed_rows_of(codes: _KeyCodes, known: np.ndarray | None) -> _KeyedRows:
-    """The linked dataset's rows with a key and a time known, by key and then time; rows of the
-    same key and time stay in the dataset's order. With `known` None they need no time."""
-    is_usable = codes.linked >= 0
-    if known is not None:
-        is_usable &= ~np.isnat(known)
-    rows = np.flatnonzero(is_usable)
-    keys = codes.linked[rows].astype(np.int64)
-    sizes = np.bincount(keys, minlength=codes.count)
-    earliest = np.datetime64(0, "s")
-    span = 1
-    places = keys
-    if known is not None and len(rows):
-        seconds = known[rows]
-        earliest = seconds.min()
-        # One place more than the times need, for a cutoff after them all.
-        span = int((seconds.max() - earliest).astype(np.int64)) + 2
-        places = keys * span + (seconds - earliest).astype(np.int64)
-    order = _stable_order_of(places)
-    return _KeyedRows(rows=rows[order], places=None if known is None else places[order],
-                      firsts=np.cumsum(sizes) - sizes, sizes=sizes, earliest=earliest,
-                      span=span)
-
-
-def _stable_order_of(places: np.ndarray) -> np.ndarray:
-    """The order that sorts `places`, ties in the order given: NumPy's fast sort and then the
-    ties alone put right, which takes a third of the time of its stable sort."""
-    order = np.argsort(places)
-    in_order = places[order]
-    is_repeat = in_order[1:] == in_order[:-1]
-    if is_repeat.any():
-        is_tied = np.zeros(len(places), dtype=bool)
-        is_tied[1:] |= is_repeat
-        is_tied[:-1] |= is_repeat
-        tied = order[is_tied]
-        order[is_tied] = tied[np.lexsort((tied, places[tied]))]
-    return order
-
-
 def _has_key_and_cutoff(target_codes: np.ndarray, cutoffs: np.ndarray) -> np.ndarray:
     """Whether each Target row has what it needs to read anything."""
     return (target_codes >= 0) & ~np.isnat(cutoffs)
@@ -754,7 +715,7 @@ def _matched_counts(rows_per_key: np.ndarray, target_codes: np.ndarray, cutoffs:
     return int(has_match.sum()), int((has_match & np.isnat(cutoffs)).sum())
 
 
-def _count_with_a_known_row(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
+def _count_with_a_known_row(keyed: KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
                             ) -> int:
     """How many Target rows with a cutoff have their key in a row of `keyed`, each of which has
     a time, whether before the cutoff or after it."""
@@ -762,7 +723,7 @@ def _count_with_a_known_row(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs
     return int(np.count_nonzero(keyed.sizes[keys]))
 
 
-def _matches_among(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
+def _matches_among(keyed: KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
                    ) -> Matches:
     """The rows of `keyed` with each Target row's key, known strictly before its cutoff."""
     can_read = _has_key_and_cutoff(target_codes, cutoffs)
@@ -773,26 +734,15 @@ def _matches_among(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndar
     if keyed.places is None:
         counts[can_read] = keyed.sizes[keys]
     else:
-        ends = _ends_of(keyed, keys, _offsets_of(keyed, cutoffs[can_read]))
+        ends = ends_of(keyed, keys, offsets_of(keyed, cutoffs[can_read]))
         counts[can_read] = ends - starts[can_read]
     return Matches(rows=keyed.rows, starts=starts, counts=counts, left_out="")
-
-
-def _offsets_of(keyed: _KeyedRows, cutoffs: np.ndarray) -> np.ndarray:
-    """How far along a key's stretch of the line each cutoff falls: one outside the times
-    stays on the stretch."""
-    return (cutoffs - keyed.earliest).astype(np.int64).clip(0, keyed.span - 1)
-
-
-def _ends_of(keyed: _KeyedRows, keys: np.ndarray, offsets: np.ndarray) -> np.ndarray:
-    """Where the rows of each of `keys` known strictly before its cutoff's offset end."""
-    return np.searchsorted(keyed.places, keys * keyed.span + offsets, side="left")
 
 
 # --- What the times show ----------------------------------------------------------------------
 
 
-def _row_order_of(keyed: _KeyedRows, reads: np.ndarray, target_codes: np.ndarray,
+def _row_order_of(keyed: KeyedRows, reads: np.ndarray, target_codes: np.ndarray,
                   cutoffs: np.ndarray, seed: int) -> _RowOrder:
     """How often each row of `keyed` was known in time, given its `reads` as linked. The
     cutoffs are shuffled among the Target rows that match, which pairs times as shuffled keys
@@ -801,13 +751,13 @@ def _row_order_of(keyed: _KeyedRows, reads: np.ndarray, target_codes: np.ndarray
     matched = np.flatnonzero(_has_key_and_cutoff(target_codes, cutoffs))
     matched = matched[keyed.sizes[target_codes[matched]] > 0]
     keys = target_codes[matched].astype(np.int64)
-    offsets = _offsets_of(keyed, cutoffs[matched])
+    offsets = offsets_of(keyed, cutoffs[matched])
     del matched
     starts = keyed.firsts[keys]
     rng = np.random.default_rng(seed)
     totals = np.zeros(SHUFFLES, dtype=np.int64)
     for shuffle in range(SHUFFLES):
-        counts = _ends_of(keyed, keys, rng.permutation(offsets)) - starts
+        counts = ends_of(keyed, keys, rng.permutation(offsets)) - starts
         totals[shuffle] = counts.sum()
         if shuffle == 0:
             shuffled_reads = _reads_by_row(
@@ -817,7 +767,7 @@ def _row_order_of(keyed: _KeyedRows, reads: np.ndarray, target_codes: np.ndarray
                      shuffled_totals=totals, most_in_order=_most_in_order(keyed, keys, offsets))
 
 
-def _most_in_order(keyed: _KeyedRows, keys: np.ndarray, offsets: np.ndarray) -> float:
+def _most_in_order(keyed: KeyedRows, keys: np.ndarray, offsets: np.ndarray) -> float:
     """The largest share of Target rows, with `keys` and cutoffs at `offsets`, that some
     pairing of the two gives every row of their key before their cutoff; 0 with no rows."""
     if len(keys) == 0:
@@ -846,7 +796,7 @@ def _order_sign_of(share: float, shuffled_shares: np.ndarray, most_in_order: flo
     return LIKE_SHUFFLED
 
 
-def _pairs_by_row(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
+def _pairs_by_row(keyed: KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
                   ) -> np.ndarray:
     """How many Target rows with a cutoff have the key of each row of `keyed`."""
     has_both = _has_key_and_cutoff(target_codes, cutoffs)
@@ -883,7 +833,7 @@ def _written_two_ways_marks(link: Link, key_column: _KeyColumn) -> list[LinkMark
     return [LinkMark(kind=WRITTEN_TWO_WAYS, text=text) for text in texts]
 
 
-def _reused_marks(link: Link, linked: pd.DataFrame, keyed: _KeyedRows) -> list[LinkMark]:
+def _reused_marks(link: Link, linked: pd.DataFrame, keyed: KeyedRows) -> list[LinkMark]:
     """A mark where some keys come back after a gap far beyond the usual one between a key's
     rows. A dataset whose keys nearly all have one row has no usual gap, so it isn't marked."""
     keys = keyed.places // keyed.span

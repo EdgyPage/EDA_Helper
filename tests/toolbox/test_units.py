@@ -21,7 +21,7 @@ import pandas as pd
 import pytest
 
 import scaling
-from eda_helper import cache, units
+from eda_helper import cache, links, units
 from eda_helper.refusals import Refused
 
 EDGES = [("order", "pick"), ("pick", "ship"), ("staffing", "pick")]
@@ -96,7 +96,7 @@ def _node_events_left_out(result: units.UnitTable) -> dict[str, int | None]:
     """The Nodes' Artifact's count of events left out for ending after their Unit's outcome,
     by Node; None where nothing was checked."""
     nodes = _artifact_table(result, units.NODES_ARTIFACT_ID)
-    left_out = nodes["events left out for ending after the outcome"]
+    left_out = nodes[units.EVENTS_TOO_LATE]
     return {node: None if pd.isna(count) else count
             for node, count in zip(nodes["Node"], left_out, strict=True)}
 
@@ -214,7 +214,8 @@ def test_a_column_made_from_events_has_a_lineage_entry_as_a_measured_one_does(
     entry = result.lineage_entries[2]
     assert set(entry.raw_columns) == {"order_id", "picked_at", "pick_end"}
     assert entry.artifact_id == units.NODES_ARTIFACT_ID
-    assert "1 pick event that ended after its Unit's outcome is left out" in entry.reason
+    assert ("1 pick event that ended at its Unit's outcome or after it is left out"
+            in entry.reason)
     for words in said:
         assert words in entry.reason
 
@@ -266,15 +267,17 @@ def test_an_event_after_the_outcome_is_dropped_and_counted() -> None:
     result = _unit_table()
     assert _node_events_left_out(result) == {"order": 0, "pick": 1, "ship": 0}
     entry = next(entry for entry in result.lineage_entries if entry.column == "weight")
-    assert "1 pick event that ended after its Unit's outcome is left out" in entry.reason
+    assert ("1 pick event that ended at its Unit's outcome or after it is left out"
+            in entry.reason)
 
 
 def test_an_event_with_one_time_came_after_the_outcome_rather_than_ended() -> None:
     nodes = _nodes()
     nodes[1] = dataclasses.replace(nodes[1], start_column=None, end_column=None)
     reasons = {entry.column: entry.reason for entry in _unit_table(nodes).lineage_entries}
-    assert "1 pick event that came after its Unit's outcome is left out" in reasons["weight"]
-    assert "No order event came after its Unit's outcome" in reasons["amount"]
+    assert ("1 pick event that came at its Unit's outcome or after it is left out"
+            in reasons["weight"])
+    assert "No order event came at its Unit's outcome or after it" in reasons["amount"]
 
 
 def test_two_events_with_one_time_came_after_their_unit_s_outcome() -> None:
@@ -282,7 +285,7 @@ def test_two_events_with_one_time_came_after_their_unit_s_outcome() -> None:
     nodes[1].events.loc[3, "picked_at"] = pd.Timestamp("2025-01-04 07:00")
     nodes[1] = dataclasses.replace(nodes[1], start_column=None, end_column=None)
     reasons = {entry.column: entry.reason for entry in _unit_table(nodes).lineage_entries}
-    assert ("2 pick events that came after their Unit's outcome are left out"
+    assert ("2 pick events that came at their Unit's outcome or after it are left out"
             in reasons["weight"])
 
 
@@ -330,6 +333,23 @@ def test_a_follow_up_window_counts_only_outcomes_inside_it() -> None:
     assert _column(result, "on_time") == [1.0, 0.0, None, None]
     assert result.dropped_out_share == pytest.approx(0.5)
     assert any("1 Unit started less than 2 days" in warning for warning in result.warnings)
+
+
+def test_an_earlier_cutoff_still_counts_where_the_outcome_is_past_the_follow_up_days() -> None:
+    nodes = _nodes()
+    # u3 ships in time, then again outside its 2-day window, so it has no outcome.
+    again = pd.DataFrame({
+        "order_id": ["u3"], "shipped_at": _times("2025-01-10 08:00"), "on_time": [1.0]})
+    nodes[2] = dataclasses.replace(
+        nodes[2], events=pd.concat([nodes[2].events, again], ignore_index=True))
+    # Its pick ended at 07:30: before the window's end, after its cutoff.
+    cutoffs = _times("2025-01-02 09:00", "2025-01-02 12:00", "2025-01-03 08:00",
+                     "2025-01-02 07:00").to_numpy()
+    result = _unit_table(nodes, follow_up_days=2, cutoffs=cutoffs, cutoff_column="promised_at")
+    assert _column(result, "reached the end") == [True, True, False, False]
+    assert _column(result, "weight") == [1.5, 2.0, None, None]
+    # The cutoff takes no event from the Target's own Node: only the window does.
+    assert _node_events_left_out(result)["ship"] == 1
 
 
 def test_units_that_return_to_an_earlier_node_are_warned_about() -> None:
@@ -387,7 +407,7 @@ def test_the_keyless_join_takes_the_run_files_lag() -> None:
 
 def test_the_day_each_unit_took_is_kept_for_clustering() -> None:
     result = _unit_table(keyless_lag_days=1)
-    assert result.day_columns == ["staffing: day read for pick"]
+    assert result.day_columns == {"staffing": "staffing: day read for pick"}
     days = _column(result, "staffing: day read for pick")
     assert days[:3] == [pd.Timestamp("2024-12-31"), pd.Timestamp("2024-12-31"),
                         pd.Timestamp("2025-01-01")]
@@ -437,7 +457,7 @@ def test_a_keyless_node_with_several_rows_a_day_is_warned_about_and_its_last_row
                  if "staffing has more than one row on 2 of its 4 days" in warning]
     assert "a Unit may take another site's value" in warning
     # With an outcome time, a Unit's row may be earlier than its day's last.
-    assert "the last one up to its outcome" in warning
+    assert "the last one known before its outcome" in warning
 
 
 def test_a_keyless_node_with_one_row_a_day_gives_no_such_warning() -> None:
@@ -555,7 +575,7 @@ def test_the_lineage_says_that_a_unit_there_only_after_its_outcome_counts_0() ->
     assert _column(result, "pick: count") == [0, 0, 0, 0]
     [reason] = [entry.reason for entry in result.lineage_entries
                 if entry.column == "pick: count"]
-    assert "0 for a Unit never there, or there only after its outcome" in reason
+    assert "0 for a Unit never there, or there only from its outcome on" in reason
 
 
 def test_a_duration_leaves_out_the_start_of_an_event_with_no_end() -> None:
@@ -595,7 +615,7 @@ def test_the_nodes_table_accounts_for_the_events_of_the_units_left_out() -> None
     table = _artifact_table(result, units.NODES_ARTIFACT_ID).set_index("Node")
     assert table[LEFT_OUT_UNITS_COLUMN].to_dict() == {"order": 1, "pick": 2, "ship": 1}
     # Each Unit has one event counted here, so each Node's row adds up to its events.
-    parts = table[["events naming no Unit", "events left out for ending after the outcome",
+    parts = table[["events naming no Unit", units.EVENTS_TOO_LATE,
                    LEFT_OUT_UNITS_COLUMN, "Units with an event counted"]].sum(axis=1)
     assert parts.to_dict() == table["events"].to_dict() == {"order": 4, "pick": 5, "ship": 3}
 
@@ -604,7 +624,7 @@ def test_the_nodes_table_gives_the_events_that_count_where_any_do_not() -> None:
     nodes = _nodes_with_untimed_picks()
     nodes[2].events.loc[0, "shipped_at"] = pd.NaT
     table = _artifact_table(_unit_table(nodes), units.NODES_ARTIFACT_ID)
-    parts = table[["events naming no Unit", "events left out for ending after the outcome",
+    parts = table[["events naming no Unit", units.EVENTS_TOO_LATE,
                    NO_TIME_COLUMN, LEFT_OUT_UNITS_COLUMN, "events that count"]].sum(axis=1)
     assert parts.tolist() == table["events"].tolist()
     every_event = _artifact_table(_unit_table(_nodes_that_all_count()), units.NODES_ARTIFACT_ID)
@@ -796,11 +816,11 @@ def test_a_keyless_row_after_the_outcome_is_not_read_and_the_one_before_it_is() 
                and "another site's value" in warning for warning in result.warnings)
 
 
-def test_a_keyless_row_stamped_at_the_outcome_is_read() -> None:
+def test_a_keyless_row_stamped_at_the_outcome_is_not_read() -> None:
     result = _crew_table({"2025-03-01 11:00": 7.0, "2025-03-01 12:00": 8.0,
                           "2025-03-01 12:01": 9.0},
                          [("2025-03-01 05:00", "2025-03-01 12:00")])
-    assert _column(result, "staff") == [8.0]
+    assert _column(result, "staff") == [7.0]
 
 
 def test_a_unit_whose_keyless_day_is_wholly_after_its_outcome_gets_no_value() -> None:
@@ -844,14 +864,14 @@ def test_the_lag_in_days_applies_before_the_outcome_is_checked() -> None:
     assert _staffing_outcome_warnings(lagged) == ""
 
 
-def test_a_keyless_node_dated_by_day_alone_is_read_as_before_with_a_warning() -> None:
+def test_a_keyless_node_dated_by_day_alone_is_not_read_on_the_outcome_s_day() -> None:
     result = _crew_table({"2025-03-01": 5.0, "2025-03-02": 7.0},
                          [("2025-03-01 05:00", "2025-03-01 12:00"),
                           ("2025-03-02 05:00", "2025-03-02 12:00")])
-    assert _column(result, "staff") == [5.0, 7.0]
+    assert _column(result, "staff") == [None, None]
     warning = _staffing_outcome_warnings(result)
     assert "only dates" in warning
-    assert "within the day" in warning
+    assert "known only at the end of its day" in warning
     # It says what to do: attach times, or read the day before.
     assert "attach" in warning.lower()
     assert "keyless_lag_days" in warning
@@ -883,7 +903,8 @@ def test_with_no_outcome_time_a_keyless_node_is_read_exactly_as_before() -> None
         "staffing has more than one row on 1 of its 1 days, such as one per site. A Node with "
         "no Unit key is read as one row a day, so each Unit takes its day's last row (by time, "
         "then by its place in the file), whatever else that row holds: a Unit may take another "
-        "site's value."]
+        "site's value. If a column both datasets have, such as the site, says which row is the "
+        "Unit's, name the keys in the Run file's links.datasets."]
 
 
 @pytest.mark.scaling
@@ -913,14 +934,53 @@ def test_reading_a_keyless_node_up_to_each_outcome_scales_with_the_rows() -> Non
                                        targets=["on_time"], outcome_time_column="shipped_at")
 
         ordered = crew.sort_values("stamped_at", kind="stable")
-        rows = np.searchsorted(ordered["stamped_at"].to_numpy(), shipped, side="right") - 1
+        rows = np.searchsorted(ordered["stamped_at"].to_numpy(), shipped, side="left") - 1
         same_day = (rows >= 0) & (ordered["stamped_at"].to_numpy()[rows] >= days[0])
+        # A pick at its Unit's very outcome doesn't count, so it gives no day to read.
+        same_day &= picked < shipped
         expected = np.where(same_day, ordered["staff"].to_numpy()[rows], np.nan)
         np.testing.assert_array_equal(build().table["staff"], expected)
         return build
 
     scaling.check_time_scales(job_at, scaling.ROWS)
     # One Unit and one crew row more: the few columns of each, and their order in time.
+    scaling.check_peak_grows_at_most(job_at, scaling.ROWS, 2 * scaling.COLUMN_COPIES_BYTES)
+
+
+@pytest.mark.scaling
+def test_reading_a_node_linked_by_its_own_keys_scales_with_the_rows() -> None:
+    # As many crew rows as Units: each row one site's on one day, and each Unit shipped the day
+    # after the one whose crew it reads.
+    def job_at(count: int) -> Callable[[], units.UnitTable]:
+        rng = np.random.default_rng(32)
+        sites = np.arange(count) % 1000
+        days = np.datetime64("2025-01-01", "s") + (np.arange(count) // 1000).astype(
+            "timedelta64[D]")
+        crew = pd.DataFrame({"site": sites, "day": days, "staff": rng.normal(size=count)})
+        read = rng.integers(0, count, count)
+        shipments = pd.DataFrame({
+            "id": np.arange(count), "site": sites[read], "day": days[read], "on_time": 1.0,
+            "shipped_at": days[read] + np.timedelta64(30, "h")})
+        link = links.Link(dataset="clean-crew-1", keys=["site", "day"], known_at="day",
+                          fixed=False)
+        nodes = [
+            units.NodeEvents(node="ship", unit_key="id", time_column="shipped_at",
+                             columns=["on_time"], events=shipments),
+            units.NodeEvents(node="staffing", unit_key=None, time_column="day",
+                             columns=["staff"], events=crew, link_keys=link.keys,
+                             known_at="day", known_times=units.seconds_known_of(crew["day"]),
+                             last_rows_before=lambda targets, cutoffs: links.matches_of(
+                                 link, targets, crew, cutoffs).last_rows)]
+
+        def build() -> units.UnitTable:
+            return units.unit_table_of(nodes, [("staffing", "ship")], target_node="ship",
+                                       targets=["on_time"], outcome_time_column="shipped_at")
+
+        np.testing.assert_array_equal(build().table["staff"], crew["staff"].to_numpy()[read])
+        return build
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    # One Unit and one crew row more: the few columns of each, and their keys' codes.
     scaling.check_peak_grows_at_most(job_at, scaling.ROWS, 2 * scaling.COLUMN_COPIES_BYTES)
 
 

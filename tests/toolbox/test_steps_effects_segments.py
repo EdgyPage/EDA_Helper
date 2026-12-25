@@ -157,7 +157,7 @@ def results_through_node_effects(folder: Path, content: dict[str, object]
     earlier = {"run_plan_proposal": steps_effects.run_plan_proposal(
         StepInputs(run_file=content, earlier={}, study_folder=folder))}
     earlier["graphs_and_units"] = steps_effects.graphs_and_units(effects_study.piece_inputs(
-        content, ("objective", "inputs", "effects"), earlier, folder))
+        content, ("objective", "inputs", "links", "effects"), earlier, folder))
     earlier["node_effects"] = steps_effects.node_effects(effects_study.piece_inputs(
         content, ("objective", "effects"), earlier, folder))
     return earlier
