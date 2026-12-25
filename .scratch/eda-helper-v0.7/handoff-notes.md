@@ -19,6 +19,14 @@ stops there. For 0.7, one funnel from a raw column to the forms worth trying, ea
     column's own scale in the zero's place (0.6's D28) would allow a real log.
 - **Ratios:** the forms that [43](../eda-helper-v0.6/issues/43-the-search-on-data-shaped-like-real-data.md) measures and 0.6
   doesn't build.
+  Measured 2026-12-25 on 192 planted and 40 empty Studies: 0.6 builds the ratio both ways round with a guard for zeros,
+  which keeps 20% of planted pairs in place of 2%, and adds 0.14 points of the baseline's loss. Of what it leaves:
+  - **The share, `a / (a + b)`, comes first:** +0.45 points over 0.5's ratio (0.23 to 0.72), the best single form. The ratio
+    straightened after it is made: +0.32 (0.16 to 0.48). The log ratio: +0.18 (-0.01 to 0.42). The percentile ratio:
+    +0.09 (-0.12 to 0.35), so leave it out.
+  - **The larger loss is before the form:** the planted form given untested is worth 1.89 points more than all the forms
+    together. 50 of 192 planted pairs never reach the ten places, and the proof on Validation drops most of the rest.
+  - Products of columns straightened first, and interactions for Targets of several classes, which get no test at all.
 - **Order:** a transform before a product or a ratio is another feature than one after it. Nothing compares the two.
 
 ## Left out of 0.6 on purpose
