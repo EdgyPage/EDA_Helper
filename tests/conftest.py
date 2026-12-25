@@ -188,7 +188,9 @@ class ShardScheduling(LoadScopeScheduling):
     test that waits twenty minutes for its walks last. And a worker runs a test only once it
     holds the next one (pytest's `nextitem`), so loadscope gives a worker whose file has two
     tests or fewer left another file at once, which waits behind them: behind a test that waits
-    on a walk, the next slowest file waited on CI too, the two in a row longer than the job."""
+    on a walk, the next slowest file waited on CI too, the two in a row longer than the job.
+
+    `run_tests.job_minutes` plays this out to estimate a job: change the two together."""
 
     def __init__(self, config: pytest.Config, log: Producer | None = None) -> None:
         super().__init__(config, log)
