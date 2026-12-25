@@ -254,11 +254,13 @@ def _ledger_links_of(inputs: StepInputs
 
 def _adjustment_group(entry: LedgerEntry) -> tuple[str, str | None, str | None]:
     """The family and Target whose p-values were adjusted together. The Segment tests of
-    each model and the held-out Period effects of each search are adjusted per table.
+    each model, the held-out Period effects of each search, the pairs tried for a dependence and
+    the dependences made again are adjusted per table.
     """
     table = None
     if entry.artifact_id is not None and entry.artifact_id.startswith(
-            ("table:segments-", "table:held-out-effects-", "table:interaction-candidates-")):
+            ("table:segments-", "table:held-out-effects-", "table:interaction-candidates-",
+             "table:effect-dependence-", "table:dependence-confirmation-")):
         table = entry.artifact_id
     return entry.family, entry.target, table
 

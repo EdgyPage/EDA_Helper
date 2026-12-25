@@ -1,7 +1,7 @@
 # The guide's p-value promise
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 65
 
 ## What to build
@@ -39,3 +39,8 @@ The user's answer to round 8's Q13, 2026-12-05.
 - The `code-review` skill has run with this ticket as its spec, its findings fixed or answered.
 - The beginner reader has read the changed sentences, its report linked here.
 - Nothing that ships names a ticket or "the work computer".
+
+## Comments
+
+- 2026-12-24, maintainer. Overtaken: 0.3 made the promise true. Since `9278e99` a tested claim carries its original and
+  adjusted p-value from its Test ledger row, and both guide entries describe that. Nothing was built here.

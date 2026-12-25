@@ -17,6 +17,8 @@ Start from the draft the user liked: `study_tree.py` on `research/v06-07-can-eve
   largest difference, and one verdict. It writes the same result to a small file, for 27 to read.
 - **A lost Raw data file** ([D22](../decisions.md#d22---a-lost-raw-data-file)): it starts from the Study's Clean dataset
   and says that the cleaning wasn't checked. With that gone too, it shows the published numbers as not reproduced.
+- **A Study made before 0.6** holds no hash and no versions. Its packet gets no script until explore is run again, and
+  the Report says so in one line, by [D23](../decisions.md#d23---the-topics-left-open-join-06).
 - Where it can't go on, such as a missing column, it says why in one plain sentence.
 - Comments say why each step is there, for an analyst who hasn't read the Toolbox. The packet's README says how to run it.
 - The script is built from parts, one a step, that 25 adds to. Replay script enters `CONTEXT.md`.
