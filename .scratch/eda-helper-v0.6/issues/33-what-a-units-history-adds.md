@@ -35,3 +35,5 @@ need a library the user hasn't approved.
   Replay script part, or 25's test fails; the cost in time and memory is bounded by a scaling test.
 
 ## Comments
+
+- 2026-12-25, maintainer. Measure on 43's generator (D28).

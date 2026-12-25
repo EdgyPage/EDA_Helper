@@ -1030,6 +1030,25 @@ def test_tests_are_flagged_as_disagreeing_at_the_run_s_level(level: float,
         assert f"below the {intervals.level_text(1 - level)} cutoff" in result.claims[0].text
 
 
+def test_a_claim_whose_mean_and_rank_tests_part_gives_the_groups_spreads() -> None:
+    # One site's orders are far more spread, with a higher mean and the same median: Welch's
+    # ANOVA detects a gap, the rank test doesn't, and every group is large enough for its mean.
+    harbour, central, north = _evenly_spread_groups([400] * 3, [100.0] * 3, [60.0, 5.0, 6.0])
+    harbour = np.where(harbour > 100, 100 + (harbour - 100) * 1.5, harbour)
+    columns = {"revenue": _number(np.r_[harbour, central, north], "revenue"),
+               "site": _category(["harbour"] * 400 + ["central"] * 400 + ["north"] * 400,
+                                 "site")}
+    claim = suite_tests.grid_of(columns, {"revenue": ["site"]}, seed=7, level=0.95,
+                                units_of={"revenue": "dollars"}).claims[0]
+    assert "did not hold" not in " ".join(claim.assumptions)
+    assert "cutoff and the other is at or above it" in claim.text
+    assert "Brown-Forsythe's test detected a difference in the groups' spreads" in claim.text
+    widest, narrowest = (number_text(float(np.std(group, ddof=1)))
+                         for group in (harbour, central))
+    assert (f"The groups' standard deviations of revenue run from {narrowest} dollars "
+            f"(central) to {widest} dollars (harbour).") in claim.text
+
+
 def test_every_claim_cites_artifacts_the_grid_writes(grid: StepResult) -> None:
     ids = {artifact.id for artifact in grid.artifacts}
     for claim in grid.claims:

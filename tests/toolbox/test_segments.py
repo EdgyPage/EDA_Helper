@@ -522,7 +522,10 @@ def test_the_worst_looking_segment_carries_a_winner_s_curse_caution() -> None:
     table = planted_site_table()
     sentence = segments.winners_curse_sentence(table)
     assert "site = harbour" in sentence
-    assert "Confirmation part" in sentence
+    # The Confirmation part may hold too few of the Segment's rows, so no fairer size is
+    # promised: the caution gives the floors a Segment is ranked at.
+    assert (f"at least {segments.FLOOR_ROWS} rows and {segments.FLOOR_UNITS} Units of it on "
+            "the Confirmation part") in sentence
 
 
 def large_misses(rows: pd.DataFrame) -> np.ndarray:

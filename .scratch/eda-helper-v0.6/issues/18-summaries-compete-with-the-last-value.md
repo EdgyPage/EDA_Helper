@@ -30,3 +30,5 @@ the guide, `CHANGES.md`.
   fits and seconds.
 
 ## Comments
+
+- 2026-12-25, maintainer. Measure on 43's generator once it is there: 06's bell-curve columns hid ratios and skewed shapes (D28).

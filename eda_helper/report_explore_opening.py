@@ -1,6 +1,7 @@
 """The opening of explore's Report: the Summary's claims and its opening paragraph (the
 Targets read, the models fitted, the Confirmation part's openings), and the Run plan's
-section: its Proposal, any warning, its Decision's reason and its tables.
+section: its Proposal, any warning, its Decision's reason and its tables. Beside them, the
+account of the columns read from linked datasets.
 """
 
 from __future__ import annotations
@@ -12,16 +13,21 @@ from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .records import StepInputs
 from .report_explore_shared import (
-    CONFIRMATION, RUN_PLAN_STEP, TESTED, TYPE_WORDS, _openings_count_of,
+    CONFIRMATION, RUN_PLAN_STEP, TESTED, TYPE_WORDS, _escaped_with_code, _is_shared_by_many,
+    _openings_count_of,
 )
 from .run_file import out_model_warnings
 from .run_plan import models_offered_for
 from .steps_explore import MODELS_PROFILE
+from .steps_explore_dataset import LINKS_RECORD
+from .text import number_text
 from .wording import count_of, joined_as_list
 
 
 # The Run plan's tables.
 RUN_PLAN_TABLES = ("table:run-plan", "table:run-plan-groups")
+# The Statistics guide's entry on columns read from linked datasets.
+LINKED_ENTRY = "columns-from-linked-datasets"
 
 
 # --- The Summary's opening and the Run plan ---------------------------------------------------
@@ -133,3 +139,113 @@ def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
         if artifact_id in links.artifacts:
             shown.append(table_or_collapsed_html(links.artifacts[artifact_id]))
     return "\n".join(shown)
+
+
+# --- The columns read from linked datasets ----------------------------------------------------
+
+
+def _linked_columns_html(links: report.ReportLinks, dataset: str) -> str:
+    """The account of the columns read onto the rows of `dataset` from other datasets: what
+    each row's cutoff was, each link with what it read and what was checked about it, each
+    dataset left out, and what no check covers. Empty where the run read none."""
+    record = links.artifacts.get(artifact_id_of(LINKS_RECORD, dataset))
+    if record is None:
+        return ""
+    left_out = [f'<p class="warning">{_escaped_with_code(warning)}</p>'
+                for warning in record.data["left_out"]]
+    cited = (f"<p>{report.citation_chips([record.id], links)} "
+             f"{report.guide_links([LINKED_ENTRY], links)}</p>")
+    if not record.data["links"]:
+        return "\n".join([_code_paragraph(
+            f"No one Clean dataset holds every Predictor offered with its Target, and explore "
+            f"read none of the ones that {dataset} lacks from other datasets."),
+            *left_out, cited])
+    shown = [_code_paragraph(
+        f"No one Clean dataset holds every Predictor offered with its Target, so explore read "
+        f"the ones that {dataset} lacks from other datasets onto its rows, as the Derived set "
+        f"{record.data['derived_set']}. The rows, their order and their Split parts didn't "
+        "change."), *left_out]
+    if record.data["cutoff"]:
+        shown.append(_code_paragraph(
+            "Each row has a cutoff, and reads only what was known before it. The cutoff is "
+            f"{record.data['cutoff']}."))
+    if record.data["reads_split_date"]:
+        shown.append('<p class="warning">Check that this date is never later than the outcome. '
+                     "Where it is, such as the day a record was closed, values recorded after "
+                     "the outcome were read. If so, name the outcome's own date in the Run "
+                     "file's <code>effects.outcome_time_column</code>.</p>")
+    for link in record.data["links"]:
+        shown.append(_link_html(link, dataset))
+    shown.append(_code_paragraph(
+        f"The columns of {dataset} itself have no time of their own to check: even where it "
+        "holds dates, the run can't tell when each of its other values was recorded. The run "
+        "takes each one as known before the outcome, so take out of the Predictors any that is "
+        "recorded only after it."))
+    shown.append(_code_paragraph(
+        "The Run plan's check for a Predictor that gives the Target away didn't measure the "
+        "columns read from other datasets, so check yourself that nothing recorded after the "
+        "outcome is in them."))
+    shown.append(cited)
+    return "\n".join(shown)
+
+
+def _link_html(link: dict[str, object], dataset: str) -> str:
+    """One linked dataset: the columns read, by which rule, how many rows read nothing and why,
+    how many rows share one of its rows, its evidence and its marks."""
+    name = str(link["dataset"])
+    columns = "; ".join(f"{report.predictor_link(new_name)}, its {page.escaped_text(column)}"
+                        for column, new_name in link["columns"].items())
+    keys = joined_as_list([f"`{key}`" for key in link["keys"]])
+    rule = "The value is read with no time to check, since the Run file says it never changes."
+    if link["known_at"] is not None:
+        rule = ("The value is the last one known before the row's cutoff, by "
+                f"{link['known_at_text']}.")
+    shown = [f"<h4>From {page.escaped_text(name)}</h4>",
+             f"<p>The columns read: {columns}.</p>",
+             _code_paragraph(f"The two are linked by {keys}. {rule} "
+                             f"{_unread_text(link, dataset)}"),
+             *(f'<p class="warning">{_escaped_with_code(text)}</p>'
+               for text in link["later_dates"]),
+             _code_paragraph(_sharing_text(link)),
+             _code_paragraph(f"What was checked about this link: {link['evidence']}")]
+    if link["marks"]:
+        marks = "".join(f"<li>{_escaped_with_code(mark)}</li>" for mark in link["marks"])
+        shown.append(f'<p class="warning">Check this link before you use its columns.</p>'
+                     f"<ul>{marks}</ul>")
+    return "\n".join(shown)
+
+
+def _unread_text(link: dict[str, object], dataset: str) -> str:
+    """How many rows read nothing by the link, by why."""
+    reasons = [f"{number_text(link['no_key'])} had no key",
+               f"{number_text(link['no_match'])} had no match"]
+    if link["known_at"] is not None:
+        reasons.append(f"{number_text(link['only_after_cutoff'])} had a match only after the "
+                       "cutoff")
+    if link["no_known_time"]:
+        reasons.append(f"{number_text(link['no_known_time'])} had only matches with no time")
+    if link["no_cutoff"]:
+        reasons.append(f"{number_text(link['no_cutoff'])} had a match but no cutoff")
+    text = (f"Of the {count_of(link['target_rows'], 'row')} of {dataset}, "
+            f"{joined_as_list(reasons)}.")
+    if link["rows_that_read"] < link["target_rows"]:
+        text += " Those rows keep their place, with the value missing."
+    return text
+
+
+def _sharing_text(link: dict[str, object]) -> str:
+    """How many different rows of the linked dataset the Target's rows read, with a warning
+    where many share one."""
+    reading, distinct = link["rows_that_read"], link["distinct_rows_read"]
+    text = (f"{count_of(reading, 'row')} could read a value, from "
+            f"{count_of(distinct, 'different row')} of {link['dataset']}.")
+    if _is_shared_by_many(link):
+        text += (" Many rows share one, so the data holds fewer separate values of these "
+                 "columns than it has rows. The intervals on them may be too narrow, and for "
+                 "the same reason their p-values can be too small.")
+    return text
+
+
+def _code_paragraph(text: str) -> str:
+    """`text` as a paragraph, each name it holds in backticks set as code."""
+    return f"<p>{_escaped_with_code(text)}</p>"

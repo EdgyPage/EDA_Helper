@@ -1,9 +1,7 @@
 # The v1 release
 
 Type: task
-Status: open
-Waits on: the user's decision to release v1 to `main` (for now v1 stays on dev), then
-the user's push of dev, CI's jobs passing on it, and the drift review, before the export.
+Status: resolved
 Blocked by: 50, 51, 52, 53, 54
 
 ## What to build
@@ -92,6 +90,10 @@ export).
   example are the beginner reader's own plain error, fixed as it found, so the reader wasn't
   run again for one example; `--preview` is covered by `test_a_preview_builds_the_checkout_*`
   and was run by hand.
+
+- **2026-12-25, closed.** v1 was never released on its own: its work went on in the versions after it. The beginner
+  reader's findings under "For the user" were checked against 0.6's build, and each has its verdict in
+  [0.6's ticket 39](../../eda-helper-v0.6/issues/39-v1s-release-findings.md).
 
 ## Answer
 

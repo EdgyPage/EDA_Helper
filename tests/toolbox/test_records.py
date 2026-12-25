@@ -47,7 +47,7 @@ FIELDS = {
     "ColumnCacheToWrite": ["name", "chunks", "column_types", "sources", "raw_files"],
     "CleanDatasetToWrite": ["name", "cache_name", "cached_columns", "new_columns", "part",
                             "profile", "split_units"],
-    "DerivedSetToWrite": ["name", "clean_dataset", "columns"],
+    "DerivedSetToWrite": ["name", "clean_dataset", "columns", "linked_columns"],
     "ModelToWrite": ["target", "fit", "rows"],
     "StepInputs": ["columns", "run_file", "earlier", "study_folder"],
     "StepResult": ["proposals", "artifacts", "change_records", "lineage_entries",

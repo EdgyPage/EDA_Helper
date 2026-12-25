@@ -65,6 +65,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   lists each find with the average effect it splits, up to 5 findings in all. A find says that the
   groups differ, not that changing the other column would change anything. An effects run
   takes longer, by one more model for each pair tried.
+- **Explore reads Predictors from several Clean datasets.** In 0.5, explore refused a Target whose
+  Predictors weren't all in its own Clean dataset. Now name every dataset in `inputs.clean_datasets`
+  and offer the Predictors by their own names. Explore reads each missing one onto the Target's rows
+  from the dataset that holds it: the last value known before the row's outcome. The datasets are
+  linked by the Unit key unless the Run file's `links` names other key columns, and `links` can also
+  set an earlier cutoff. A dataset with no dates is read only once `links` says that its values never
+  change; until then the run goes on without its columns and warns you. The Run plan says which
+  Predictors come from which dataset, and that the leakage check didn't measure them. It warns
+  where a value could be read before it was known, because another date in its dataset is later. The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows
+  that read nothing and why, and shows what each link's evidence says. To predict new rows with a
+  model that reads such a column, give the new data a column of the name the Report gives it,
+  holding the last value known before each new row's cutoff. Where one dataset holds everything,
+  nothing changes.
 - **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
   between them, times can run against an arrow, or an effect can differ by a column with no path to
   the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your
@@ -136,6 +149,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
   average: the Report then says why. In the packet's `rows.csv`, each row now also has `left_out`,
   whether the Split left it out, and `weight`, how much it counts in a score. For a Study from an
   earlier version, run prepare again, then explore.
+- **Plainer facts in the Reports and the guide.** Explore's list of the Predictors each model read
+  said that no transform was offered for a column such as `distance_km`, though prepare had made
+  `distance_km_log` from it. Its line now names that column and says whether the model reads it
+  too. Where a test of groups' means and a rank test beside it part, the claim now always gives
+  the groups' spreads. The caution beside the worst-looking Segment now says how many rows and
+  Units the Confirmation part needs for its score there to be the fairer size. The Proposal to
+  group by a column now says that the Split will try to balance its parts by that column. The
+  README's Step 11 now says which steps run again after a Decision, and seven Statistics guide
+  entries are corrected. No number changes.
 
 ## 0.5.0
 

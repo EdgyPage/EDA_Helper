@@ -24,7 +24,9 @@ models read the Objective together. The other steps run in pieces, one for each 
    `profile:explore-<target>` Artifact: the dataset, each column's type, the Unit key and the
    date prepare's Split used, the transforms prepare made, the top levels prepare's Decisions
    kept, and the years of eligible Training history. The same rows show the Target's
-   spread. Each Clean dataset gets one
+   spread. Where no one Clean dataset holds them all, the Predictors the Target's dataset
+   lacks are read onto its rows from the others, by their links, as a Derived set. Each Clean
+   dataset gets one
    Gaussian graphical model of the number Targets and their kept number Predictors.
 3. `distributions`: each Predictor's whole distribution, the Target's too: quantiles, the
    distribution fits before and after its transform, box plots per level, and a weekly control
@@ -198,6 +200,22 @@ def _targets_of(inputs: StepInputs) -> list[str]:
     """The names of the Targets this call of a step reads (`run_file.target_name`): a
     column's, or a time-to-event Target's, which `_time_to_event_of` reads."""
     return [target_name(entry["target"]) for entry in inputs.run_file["objective"]["targets"]]
+
+
+def _objective_as_read(objective: dict[str, object], profile: dict[str, object]
+                       ) -> dict[str, object]:
+    """The Objective as the profile's Target is read: a Predictor that its hypotheses name by
+    the name offered is named by the column read for it from a linked dataset."""
+    linked = profile.get("linked_columns", {})
+    if not linked:
+        return objective
+    hypotheses = []
+    for hypothesis in objective["hypotheses"]:
+        if hypothesis["target"] == profile["target"]:
+            hypothesis = hypothesis | {
+                "predictors": [linked.get(name, name) for name in hypothesis["predictors"]]}
+        hypotheses.append(hypothesis)
+    return objective | {"hypotheses": hypotheses}
 
 
 def _time_to_event_of(run_file: dict[str, object], target: str) -> dict[str, str] | None:

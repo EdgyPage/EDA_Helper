@@ -187,9 +187,9 @@ PREPARE = Workflow(
              title="Propose each column's type",
              reads=("columns",), decision=True),
         Step(function=steps_prepare.column_proposals,
-             title='Propose which values mean missing, a "was missing" column beside a '
-                   "column with gaps, columns to drop, and which columns are constant or "
-                   "identifiers",
+             title='Propose a "was missing" column beside a column with gaps, columns to '
+                   "drop, an identifier as the Unit key, and a column of many levels as a "
+                   "Grouping column, with the levels models keep",
              reads=("decisions",), decision=True),
         Step(function=steps_prepare.data_quality,
              title="Check each data quality rule on every row, and propose removing duplicate "
@@ -236,11 +236,13 @@ EXPLORE = Workflow(
     steps=(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=(*RUN_PLAN_READS, "columns.features", *FIT_COUNT_READS),
+             reads=(*RUN_PLAN_READS, "links", "split.unit_key", "effects.outcome_time_column",
+                    "columns.features", *FIT_COUNT_READS),
              decision=True, own_reads=FIT_COUNT_READS),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
-             reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:"), per_target=False),
+             reads=(*OBJECTIVE_READS, "inputs", "links", "split.unit_key",
+                    "effects.outcome_time_column", "decisions.leave_out:"), per_target=False),
         Step(function=steps_explore_distributions.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",

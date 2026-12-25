@@ -4,13 +4,16 @@ before its outcome, and what shows that a link can be trusted.
 A link is one or more key columns two datasets share, under the same names in both, matched
 exactly as written. The Run file names it, and the default is the Unit key.
 
+- `home_of` finds the Clean dataset that gives a Target its rows, and the Predictors it lacks;
+  `linked_reads_of` says which other dataset each of those is read from, by which link, known
+  at which of its columns and before which cutoff, and which datasets are left out.
 - `cutoffs_of` gives each Target row's cutoff: its outcome time, or an earlier time the Run
   file names.
 - `matches_of` gives, for each Target row, the other dataset's rows with its key that were
-  known strictly before its cutoff. A row is known at the column the link names, else the
-  dataset's end time column, else its time column. Where that column
-  holds only dates, with no hour, a row is known at the end of its day. A dataset with no
-  times is left out unless the Run file says its values are fixed.
+  known strictly before its cutoff. A row is known at the column the link names, else the end
+  time or the time given for its dataset. Where that column holds only dates, with no hour, a
+  row is known at the end of its day. A dataset with no times is left out unless the Run file
+  says its values are fixed.
 - `evidence_of` shows how many Target rows match, how many rows each key has, and whether the
   times run the right way, beside what shuffled keys give. It marks a key that does no better
   than shuffled keys, keys that look written two ways, keys that look reused and a dataset
@@ -24,19 +27,22 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from itertools import chain
+from typing import NoReturn
 
 import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_datetime64_any_dtype, is_numeric_dtype
 
-from .cache import holds_only_dates
+from .cache import DATE_TYPES, holds_only_dates
+from .graph import DURATION, CausalGraph, event_columns_of
 from .refusals import refuse
 from .shuffle_test import ALPHA, p_value
 from .text import duration_text, number_text, percent_text
 from .units import (
     SECONDS, SPELLING_SET_ASIDE, KeysWrittenTwoWays, NodeEvents, SecondSpelling,
     codes_present, event_codes_and_keys_of, keys_written_two_ways_of, merged_keys_texts,
-    second_spellings_of, spelling_codes_of)
+    second_spellings_of, spelling_codes_of, start_and_end_of)
 from .wording import count_of, joined_as_list
 
 # The kinds of mark.
@@ -90,8 +96,8 @@ class Link:
     """How the Clean dataset `dataset` is linked to the Target's.
 
     - `keys`: the key columns, by the name both datasets give them;
-    - `known_at`: the column that says when each row was known, None for the dataset's end
-      time column, else its time column;
+    - `known_at`: the column that says when each row was known, None where the Run file names
+      none (`linked_reads_of` says which is read then);
     - `fixed`: whether the person said its values never change, so it is read with no times.
     """
 
@@ -99,6 +105,83 @@ class Link:
     keys: list[str]
     known_at: str | None
     fixed: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkableDataset:
+    """A Clean dataset as its links are read: its `name`; its `columns`, mapped and never read
+    whole, and their `types`; the Run file that `prepare` kept in it; and its `unit_key`, None
+    where it has none."""
+
+    name: str
+    columns: dict[str, pd.Series]
+    types: dict[str, str]
+    prepare: dict[str, object]
+    unit_key: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Home:
+    """The Clean dataset that gives a Target its rows, by its name, `dataset`, and the
+    Predictors offered for the Target that it lacks."""
+
+    dataset: str
+    lacking: list[str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkedRead:
+    """A linked dataset to be read onto a Target's rows.
+
+    - `link`, `columns`: how it is linked, and the Predictors offered that are read from it;
+    - `known_at`: the column that says when its rows were known, None where its values are fixed
+      and it has no times;
+    - `known_at_text`: that column and why it is the one, in words, "" with none;
+    - `later_dates`: a warning for each other date column of it that is later on some rows,
+      where the Run file names no column.
+    """
+
+    link: Link
+    columns: list[str]
+    known_at: str | None
+    known_at_text: str
+    later_dates: list[str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class DatasetLeftOut:
+    """A dataset that isn't read, since it has no times and nothing says that its values are
+    fixed: the Predictors offered from it, `columns`, and `why`, in words with what to do."""
+
+    columns: list[str]
+    why: str
+
+    @property
+    def warning(self) -> str:
+        """That the run goes on without the Predictors, and why."""
+        return f"The run goes on without {joined_as_list(self.columns)}. {self.why}"
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkedReads:
+    """How the Predictors that a Target's dataset lacks are read onto its rows.
+
+    - `reads`, `left_out`: the datasets that are read, and those that aren't;
+    - `outcome`: the column read as each row's outcome time, None for none, and `cutoff_column`,
+      the one the Run file names as an earlier cutoff;
+    - `cutoff_text`: what each row's cutoff is, in words.
+    """
+
+    reads: list[LinkedRead]
+    left_out: list[DatasetLeftOut]
+    outcome: str | None
+    cutoff_column: str | None
+    cutoff_text: str
+
+    @property
+    def columns_left_out(self) -> list[str]:
+        """The Predictors that the run goes on without."""
+        return list(chain.from_iterable(each.columns for each in self.left_out))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -139,6 +222,10 @@ class LinkEvidence:
     - `target_rows`, `rows_matched`, `rows_known_before`: the Target rows, those whose key the
       linked dataset has, and those with at least one row to read: one known before their
       cutoff, or any with their key where values are fixed;
+    - `rows_without_key`, `rows_without_cutoff`: the Target rows missing a key, and those whose
+      key the linked dataset has but whose cutoff is missing: neither can read a row;
+    - `rows_without_known_time`: the Target rows with a cutoff whose matching rows all have no
+      time, so none of them can be read;
     - `rows_per_key_median`, `rows_per_key_most`: how many rows each of its keys has;
     - `in_order_share`: of the pairs of a Target row and a row with its key that both have a
       time, the share known before the cutoff, and `shuffled_in_order_share`, the average of the
@@ -152,6 +239,9 @@ class LinkEvidence:
     target_rows: int
     rows_matched: int
     rows_known_before: int
+    rows_without_key: int
+    rows_without_cutoff: int
+    rows_without_known_time: int
     rows_per_key_median: float
     rows_per_key_most: int
     in_order_share: float | None
@@ -250,21 +340,25 @@ class _RowOrder:
 
 def link_of(run_file: dict[str, object], dataset: str) -> Link:
     """The link of the Clean dataset `dataset`, as `run_file` names it, else the Unit key."""
-    named = {"keys": None, "known_at": None, "fixed": False}
-    for entry in run_file["links"]["datasets"]:
-        if entry["dataset"] == dataset:
-            named = entry
+    named = _link_named_for(run_file, dataset)
     keys = named["keys"]
     if keys is None:
         unit_key = run_file["split"]["unit_key"]
         if unit_key is None:
             refuse(f"Nothing links {dataset} to the Target's dataset. In the Run file's "
-                   "links.datasets, name the key columns the two share: this works in explore "
-                   "and effects runs alike. If one Unit key links every dataset, you can name "
-                   "it once instead, in split.unit_key.")
+                   "links.datasets, name the key columns the two share. If one Unit key "
+                   "links every dataset, you can name it once instead, in split.unit_key.")
         keys = [unit_key]
     return Link(dataset=dataset, keys=list(keys), known_at=named["known_at"],
                 fixed=named["fixed"])
+
+
+def _link_named_for(run_file: dict[str, object], dataset: str) -> dict[str, object]:
+    """What `run_file` names for the link of `dataset`, or that it names nothing."""
+    for entry in run_file["links"]["datasets"]:
+        if entry["dataset"] == dataset:
+            return entry
+    return {"keys": None, "known_at": None, "fixed": False}
 
 
 def cutoffs_of(targets: pd.DataFrame, outcome_time_column: str, cutoff_column: str | None
@@ -287,7 +381,7 @@ def matches_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs:
     if known is None and not link.fixed:
         nothing = np.zeros(len(targets), dtype=np.int64)
         return Matches(rows=nothing[:0], starts=nothing, counts=nothing,
-                       left_out=_left_out_text(link))
+                       left_out=_left_out_text(link.dataset))
     codes = None
     for key_column in _key_columns_of(link, targets, linked):
         codes = _joint_codes_of(codes, key_column.codes)
@@ -306,17 +400,20 @@ def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs
         codes = _joint_codes_of(codes, key_column.codes)
     del key_column
     rows_per_key = np.bincount(codes.linked[codes.linked >= 0], minlength=codes.count)
-    rows_matched = int((rows_per_key[codes.targets[codes.targets >= 0]] > 0).sum())
+    rows_matched, rows_without_cutoff = _matched_counts(rows_per_key, codes.targets, cutoffs)
+    rows_without_key = int(np.count_nonzero(codes.targets < 0))
     rows_per_key = rows_per_key[rows_per_key > 0]
 
     known = _known_times_of(link, linked, time_column, end_column)
-    rows_known_before = 0
+    rows_known_before = rows_without_known_time = 0
     order = None
     if known is not None or link.fixed:
         keyed = _keyed_rows_of(codes, known)
         matches = _matches_among(keyed, codes.targets, cutoffs)
         rows_known_before = int((matches.counts > 0).sum())
         if known is not None:
+            rows_without_known_time = (rows_matched - rows_without_cutoff
+                                       - _count_with_a_known_row(keyed, codes.targets, cutoffs))
             reads = _reads_by_row(matches)
             del matches
             order = _row_order_of(keyed, reads, codes.targets, cutoffs, seed)
@@ -334,12 +431,205 @@ def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs
 
     evidence = LinkEvidence(
         target_rows=len(targets), rows_matched=rows_matched,
-        rows_known_before=rows_known_before,
+        rows_known_before=rows_known_before, rows_without_key=rows_without_key,
+        rows_without_cutoff=rows_without_cutoff,
+        rows_without_known_time=rows_without_known_time,
         rows_per_key_median=float(np.median(rows_per_key)) if len(rows_per_key) else 0.0,
         rows_per_key_most=int(rows_per_key.max(initial=0)),
         in_order_share=in_order_share, shuffled_in_order_share=shuffled_share,
         order_sign=order_sign, marks=marks, text="")
     return replace(evidence, text=_evidence_text(link, evidence, has_times=known is not None))
+
+
+# --- Which dataset each Predictor is read from ------------------------------------------------
+
+
+def home_of(types_by_dataset: dict[str, dict[str, str]], target_columns: list[str],
+            predictors: list[str]) -> Home | None:
+    """The first dataset of `types_by_dataset`, each one's column types by its name, that holds
+    `target_columns` and every one of `predictors`, or, where none does, the first that holds
+    `target_columns`; None where none holds those."""
+    first = None
+    for dataset, types in types_by_dataset.items():
+        if not all(name in types for name in target_columns):
+            continue
+        home = Home(dataset=dataset, lacking=[name for name in predictors if name not in types])
+        if not home.lacking:
+            return home
+        if first is None:
+            first = home
+    return first
+
+
+def lacking_by_home(homes: list[Home]) -> dict[str, list[str]]:
+    """Every Predictor that some Target read from a dataset lacks there, each once, by that
+    dataset's name; a dataset that lacks none has no entry."""
+    lacking: dict[str, dict[str, None]] = {}
+    for home in homes:
+        if home.lacking:
+            lacking.setdefault(home.dataset, {}).update(dict.fromkeys(home.lacking))
+    return {dataset: list(names) for dataset, names in lacking.items()}
+
+
+def linked_reads_of(run_file: dict[str, object], home: LinkableDataset,
+                    datasets: list[LinkableDataset], offered: list[str],
+                    graphs: list[CausalGraph]) -> LinkedReads:
+    """How each of the Predictors `offered` that `home` lacks is read onto its rows from the one
+    of `datasets` that holds it, as `run_file` says; refused where it can't be. A dataset with
+    no times that isn't said to be fixed is left out. `graphs` are the Causal graphs the run
+    reads, which may name a dataset's end time."""
+    if run_file["split"]["unit_key"] is None:
+        run_file = run_file | {"split": {"unit_key": home.unit_key}}
+    cutoff_column = run_file["links"]["cutoff_column"]
+    outcome, cutoff_text = _outcome_time_of(run_file, home, cutoff_column)
+    reads = []
+    left_out = []
+    for dataset, columns in _datasets_holding(offered, home, datasets):
+        named = _link_named_for(run_file, dataset.name)
+        known_at, known_at_text = _known_at_of(named["known_at"], dataset, graphs)
+        if known_at is None and not named["fixed"]:
+            left_out.append(DatasetLeftOut(columns=columns, why=_left_out_text(dataset.name)))
+            continue
+        link = link_of(run_file, dataset.name)
+        if known_at is not None and outcome is None:
+            refuse(f"The rows of {link.dataset} have times, and the Target's dataset has no "
+                   "outcome time to read them before. Name its column in "
+                   "effects.outcome_time_column.")
+        later_dates = []
+        if named["known_at"] is None and known_at is not None:
+            later_dates = _later_dates_texts(dataset, known_at)
+        reads.append(LinkedRead(link=link, columns=columns, known_at=known_at,
+                                known_at_text=known_at_text, later_dates=later_dates))
+    return LinkedReads(reads=reads, left_out=left_out, outcome=outcome,
+                       cutoff_column=cutoff_column, cutoff_text=cutoff_text)
+
+
+def no_predictor_left_text(target: str, left_out: list[DatasetLeftOut]) -> str:
+    """Why a Target whose every Predictor is in a dataset `left_out` can't be read."""
+    return f"{target} is left with no Predictor. {' '.join(each.why for each in left_out)}"
+
+
+def _datasets_holding(offered: list[str], home: LinkableDataset,
+                      datasets: list[LinkableDataset]
+                      ) -> list[tuple[LinkableDataset, list[str]]]:
+    """Each of `datasets`, `home` aside, that holds some of the columns `offered`, with those;
+    refused where none or several hold one of them."""
+    found: dict[str, tuple[LinkableDataset, list[str]]] = {}
+    for name in offered:
+        holding = [dataset for dataset in datasets
+                   if dataset is not home and name in dataset.types]
+        if not holding:
+            refuse(f"No Clean dataset named in the Run file holds the Predictor {name}. Check "
+                   "its name against the Clean datasets' columns, or name the Clean dataset "
+                   "that holds it in inputs.clean_datasets.")
+        if len(holding) > 1:
+            names = joined_as_list([dataset.name for dataset in holding])
+            refuse(f"The Predictor {name} is a column of {names}, so which one to read isn't "
+                   "clear. Keep the one you mean in inputs.clean_datasets, or give the columns "
+                   "different names in a Cleaning script.")
+        found.setdefault(holding[0].name, (holding[0], []))[1].append(name)
+    return list(found.values())
+
+
+def _outcome_time_of(run_file: dict[str, object], home: LinkableDataset,
+                     cutoff_column: str | None) -> tuple[str | None, str]:
+    """The column of `home` read as each row's outcome time: the one the Run file names, else
+    the date prepare split on, else None. With it, what each row's cutoff is, in words."""
+    named = run_file["effects"]["outcome_time_column"]
+    for key, column in (("effects.outcome_time_column", named),
+                        ("links.cutoff_column", cutoff_column)):
+        if column is not None and home.types.get(column) not in DATE_TYPES:
+            refuse(f"The Run file's {key} names {column}, which isn't a date or a timestamp "
+                   f"column of {home.name}, the dataset that holds the Target. Name one of "
+                   "its date columns, or null.")
+    outcome, text = named, f"the row's outcome time, `{named}`"
+    if outcome is None:
+        outcome = home.prepare["split"]["date_column"]
+        text = (f"the row's outcome time, `{outcome}` (the date that prepare split the data "
+                "on, used because effects.outcome_time_column names none)")
+        if home.types.get(outcome) not in DATE_TYPES:
+            outcome, text = None, ""
+    if outcome is None and cutoff_column is not None:
+        refuse(f"The Run file's links.cutoff_column gives an earlier time than the outcome's, "
+               f"and {home.name} has no outcome time. Name it in "
+               "effects.outcome_time_column.")
+    if cutoff_column is not None:
+        text += f", or its `{cutoff_column}` where that is earlier"
+    return outcome, text
+
+
+def _known_at_of(named: str | None, dataset: LinkableDataset, graphs: list[CausalGraph]
+                 ) -> tuple[str | None, str]:
+    """The column of `dataset` that says when its rows were known, and why it is the one, in
+    words: the one `named` in the Run file, else the end time that one of `graphs` names, else
+    the date that prepare split it on, else its first date column; None and "" with none."""
+    if named is not None:
+        if named not in dataset.types:
+            _refuse_no_known_at(dataset.name, named)
+        if dataset.types[named] not in DATE_TYPES:
+            refuse(f"The Run file's links.datasets says that the rows of {dataset.name} were "
+                   f"known at {named}, which is a {dataset.types[named]} column. Name a date "
+                   "or a timestamp column.")
+        return named, f"`{named}`, which the Run file names"
+    for graph in graphs:
+        end_column = _end_column_in(graph, dataset)
+        if end_column is not None:
+            return end_column, f"`{end_column}`, the end time that {graph.version} names"
+    column = date_column_of(dataset.prepare, dataset.types)
+    if column is None:
+        return None, ""
+    if column == dataset.prepare["split"]["date_column"]:
+        return column, f"`{column}`, the date that prepare split it on"
+    return column, f"`{column}`, its first date column"
+
+
+def _end_column_in(graph: CausalGraph, dataset: LinkableDataset) -> str | None:
+    """The end time `graph` names for `dataset`: the later of the two dates of a Node that has
+    the hours between them; None where it names none."""
+    for node in graph.nodes:
+        duration = event_columns_of(node.name)[DURATION]
+        for attached in node.datasets:
+            if attached.dataset != dataset.name or duration not in attached.columns:
+                continue
+            dates = [column for column in attached.columns
+                     if dataset.types.get(column) in DATE_TYPES]
+            if len(dates) == 2:
+                events = pd.DataFrame({column: dataset.columns[column] for column in dates},
+                                      copy=False)
+                return start_and_end_of(events, dates)[1]
+    return None
+
+
+def date_column_of(prepare_run_file: dict[str, object], types: dict[str, str]) -> str | None:
+    """The date a Clean dataset's Split cut on, or else its first date column, or None, given
+    the Run file prepare kept in it and its columns' `types`."""
+    date_column = prepare_run_file["split"]["date_column"]
+    if date_column in types:
+        return date_column
+    dates = [name for name, column_type in types.items() if column_type in DATE_TYPES]
+    if dates:
+        return dates[0]
+    return None
+
+
+def _later_dates_texts(dataset: LinkableDataset, known_at: str) -> list[str]:
+    """A warning for each other date column of `dataset` that is later than `known_at`, the one
+    read by default, on some rows. A date with no hour in `known_at` is the end of its day."""
+    known = _seconds_known_of(dataset.columns[known_at])
+    texts = []
+    for column, column_type in dataset.types.items():
+        if column_type not in DATE_TYPES or column == known_at:
+            continue
+        later = int((dataset.columns[column].to_numpy(dtype=SECONDS) > known).sum())
+        if later:
+            texts.append(
+                f"In {dataset.name}, `{column}` is later than its `{known_at}` on "
+                f"{number_text(later)} of {count_of(len(known), 'row')}. The run reads a row "
+                f"as known at `{known_at}`, since the Run file names no column, so a value "
+                f"recorded at `{column}` could be read before it was known. Name the column "
+                f"that says when the values were known, as known_at for {dataset.name} in the "
+                f"Run file's links.datasets.")
+    return texts
 
 
 # --- Keys and times ---------------------------------------------------------------------------
@@ -357,12 +647,22 @@ def _known_times_of(link: Link, linked: pd.DataFrame, time_column: str | None,
     if column is None:
         return None
     if column not in linked:
-        refuse(f'{link.dataset} has no column "{column}" to say when its rows were known. Name '
-               "one of its columns as known_at in the Run file's links.datasets.")
-    known = linked[column].to_numpy(dtype=SECONDS)
+        _refuse_no_known_at(link.dataset, column)
+    return _seconds_known_of(linked[column])
+
+
+def _seconds_known_of(column: pd.Series) -> np.ndarray:
+    """The times of `column`, to the second, each the end of its day where it holds only
+    dates."""
+    known = column.to_numpy(dtype=SECONDS)
     if holds_only_dates(known):
         return known + LAST_SECOND_OF_DAY
     return known
+
+
+def _refuse_no_known_at(dataset: str, column: str) -> NoReturn:
+    refuse(f'{dataset} has no column "{column}" to say when its rows were known. Name one of '
+           "its columns as known_at in the Run file's links.datasets.")
 
 
 def _key_columns_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame
@@ -442,6 +742,24 @@ def _stable_order_of(places: np.ndarray) -> np.ndarray:
 def _has_key_and_cutoff(target_codes: np.ndarray, cutoffs: np.ndarray) -> np.ndarray:
     """Whether each Target row has what it needs to read anything."""
     return (target_codes >= 0) & ~np.isnat(cutoffs)
+
+
+def _matched_counts(rows_per_key: np.ndarray, target_codes: np.ndarray, cutoffs: np.ndarray
+                    ) -> tuple[int, int]:
+    """How many Target rows have a key that the linked dataset has, given how many rows it has
+    for each key, and how many of those have no cutoff."""
+    has_key = target_codes >= 0
+    has_match = np.zeros(len(target_codes), dtype=bool)
+    has_match[has_key] = rows_per_key[target_codes[has_key]] > 0
+    return int(has_match.sum()), int((has_match & np.isnat(cutoffs)).sum())
+
+
+def _count_with_a_known_row(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
+                            ) -> int:
+    """How many Target rows with a cutoff have their key in a row of `keyed`, each of which has
+    a time, whether before the cutoff or after it."""
+    keys = target_codes[_has_key_and_cutoff(target_codes, cutoffs)]
+    return int(np.count_nonzero(keyed.sizes[keys]))
 
 
 def _matches_among(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
@@ -680,14 +998,13 @@ def _no_better_marks(link: Link, share: float, shuffled_share: float, order_sign
     keys = _keys_text(link)
     seen = (f"Linked by {keys}, the matching rows of {link.dataset} were known before the "
             f"cutoff in {_share_text(share)} of the pairs, and in "
-            f"{_share_text(shuffled_share)} with the keys shuffled")
+            f"{_share_text(shuffled_share)} with the keys shuffled, the mean of {SHUFFLES} "
+            f"shuffles. {_ORDER_SIGN_TEXTS[order_sign]}")
     if order_sign == LIKE_SHUFFLED:
-        text = (f"{seen}. That is no more than shuffled keys give, so the match could be "
-                f"chance. Check {keys} at its source: does it name the same thing in both "
+        text = (f"{seen} Check {keys} at its source: does it name the same thing in both "
                 f"datasets? If not, put the right key in with a Cleaning script.")
     else:
-        text = (f"{seen}. That is less than shuffled keys give: more of its rows come after "
-                f"the cutoff than shuffled keys would put there. Check {keys} at its source, "
+        text = (f"{seen} Check {keys} at its source, "
                 f"and that the column read as when each row was known is the right one. If "
                 f"either is wrong, put it right in a Cleaning script.")
     return [LinkMark(kind=NO_BETTER_THAN_SHUFFLED, text=text)]
@@ -696,8 +1013,8 @@ def _no_better_marks(link: Link, share: float, shuffled_share: float, order_sign
 # --- The words --------------------------------------------------------------------------------
 
 
-def _left_out_text(link: Link) -> str:
-    return (f"{link.dataset} has no times, so its values could have changed after the outcome, "
+def _left_out_text(dataset: str) -> str:
+    return (f"{dataset} has no times, so its values could have changed after the outcome, "
             f"and it is left out. If its values never change, such as a product's weight, set "
             f"fixed to true for it in the Run file's links.datasets.")
 
@@ -746,10 +1063,11 @@ def _keys_text(link: Link) -> str:
 
 # What each sign says, after the two shares.
 _ORDER_SIGN_TEXTS = {
-    ABOVE_SHUFFLED: "That is more than shuffled keys give, as a right key would.",
-    LIKE_SHUFFLED: "That is no more than shuffled keys give, so the match could be chance.",
-    BELOW_SHUFFLED: "That is less than shuffled keys give: more of its rows come after the "
-                    "cutoff than shuffled keys would put there.",
+    ABOVE_SHUFFLED: f"The share as linked is more than in any of the {SHUFFLES} shuffles.",
+    LIKE_SHUFFLED: f"The share as linked is no more than in at least one of the {SHUFFLES} "
+                   f"shuffles, so the match could be chance.",
+    BELOW_SHUFFLED: f"The share as linked is less than in any of the {SHUFFLES} shuffles: more "
+                    f"of its rows come after the cutoff than the shuffles put there.",
     KINDS_DIFFER: "Some kinds of its rows were known in time far more often than others, so "
                   "the two shares can't tell whether the key is right.",
     CANNOT_TELL: "With these times, even a right key might do little better than shuffled "
@@ -768,24 +1086,26 @@ def _evidence_text(link: Link, evidence: LinkEvidence, *, has_times: bool) -> st
     rows_that_read = count_of(evidence.rows_known_before, "Target row")
     if has_times:
         sentences.append(f"For {rows_that_read}, at least one matching row was known before "
-                         f"the cutoff: the outcome time, or an earlier time the Run file "
-                         f"names.")
+                         f"the cutoff (the outcome time, unless the Run file names an earlier "
+                         f"one).")
     elif link.fixed:
         sentences.append(f"{rows_that_read} can read a row, since the Run file says that its "
                          f"values are fixed.")
     else:
-        sentences.append(_left_out_text(link))
+        sentences.append(_left_out_text(link.dataset))
     if evidence.in_order_share is not None:
         sentences.append(
-            f"Pairing each Target row with every row that has its key, the matching row was "
-            f"known before the cutoff in {_share_text(evidence.in_order_share)} of the pairs "
-            f"where both times are there, and in "
-            f"{_share_text(evidence.shuffled_in_order_share)} with the keys shuffled, which "
-            f"is what chance gives. {_ORDER_SIGN_TEXTS[evidence.order_sign]}")
+            f"The next two shares count pairs, not Target rows: each Target row is paired with "
+            f"every row that has its key, so it can count several times. Of the pairs where "
+            f"the cutoff and the matching row's time are both there, the matching row was "
+            f"known before the cutoff in {_share_text(evidence.in_order_share)}. The share is "
+            f"{_share_text(evidence.shuffled_in_order_share)} with the keys shuffled, so that "
+            f"rows are paired at random: the mean of {SHUFFLES} shuffles. "
+            f"{_ORDER_SIGN_TEXTS[evidence.order_sign]}")
     elif not has_times:
         sentences.append("With no times, whether its rows were known early enough can't be "
                          "checked.")
-    sentences.append("Finding a match doesn't prove that a key is right: two unrelated "
+    sentences.append("Finding a match doesn't show that a key is right: two unrelated "
                      "datasets both numbered from 1 match in full, and times can't tell a key "
                      "from one whose rows have nearly the same times.")
     return " ".join(sentences)

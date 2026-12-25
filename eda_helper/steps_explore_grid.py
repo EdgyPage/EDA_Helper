@@ -29,7 +29,8 @@ from .run_plan import add_result
 from .run_summary import gathered_sizes
 from .steps_explore import (
     CATEGORY_TYPES, MEASURE_TYPES, SEED, YES_NO_TYPES, _analysis_columns, _arguments_of,
-    _check_suite_names, _interval_of, _profile_of, _target_columns_of, _targets_of,
+    _check_suite_names, _interval_of, _objective_as_read, _profile_of, _target_columns_of,
+    _targets_of,
 )
 from .suite_tests import (
     RANKING_COLUMNS, STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova,
@@ -94,7 +95,8 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
             add_result(result, _time_to_event_grid_of(
                 columns, profile, level, better_of(inputs.run_file["objective"], target)))
             continue
-        declared = _declared_predictors(inputs.run_file["objective"], target)
+        objective = _objective_as_read(inputs.run_file["objective"], profile)
+        declared = _declared_predictors(objective, target)
         rest = [name for name in predictors if name not in declared]
         units_of = {target: profile["units"]}
         smallest = smallest_difference_of(inputs.run_file["objective"], target)
@@ -106,12 +108,12 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         add_result(exploratory, _missingness_of(columns, profile, level))
         add_result(result, _adjusted_as_one_family(exploratory, target))
         if declared:
-            directions = _declared_directions(inputs.run_file["objective"], target)
+            directions = _declared_directions(objective, target)
             tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"],
                              level=level, units_of=units_of,
                              directions_of={target: directions})
             tested = _with_detectable(tested, smallest, level, _holm_levels_of(tested, level))
-            add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
+            add_result(result, _as_declared(tested, objective, target))
         result.artifacts.append(_associations_artifact(columns, target, predictors, level))
         add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
                                            columns, level))

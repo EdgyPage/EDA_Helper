@@ -1,0 +1,61 @@
+# Columns read from linked datasets
+
+Level: Green Belt
+Kind: Method
+Runs as: `links.matches_of`, `links.evidence_of`
+Source checked: yes
+
+## What it is
+
+A way to use a Predictor that sits in another dataset than the Target, such as the oven
+temperature of each order's last bake. For each of the Target's rows, the Toolbox finds the other
+dataset's rows with the same key, keeps those known before the row's cutoff, and reads the last
+one. A row known exactly at the cutoff isn't read. It answers: what was already known elsewhere
+about this row before its outcome?
+
+## When the Toolbox runs or proposes it
+
+explore runs it when no one Clean dataset holds a Target and every Predictor offered for it. It
+needs no Decision. When one dataset holds them all, explore links nothing. The key is
+the Unit key unless the Run file's `links` names other columns. The cutoff is the outcome time,
+or an earlier time that `links` names. The new column's name says where it came from:
+`bakes_oven_temp_last_by_order_id` is `oven_temp` from the bakes, the last value known, linked by
+`order_id`. To predict new rows with a model that reads such a column, give the new data a column
+of that name, holding the last value known before each row's cutoff.
+
+## What it assumes, and how the Toolbox checks
+
+- **The cutoff isn't later than the outcome.** Where the Run file names no outcome time, explore
+  reads the date that prepare split the data on, and the Report asks you to check it.
+- **The key names the same thing in both datasets.** No check settles this. The Toolbox shows how
+  many rows match. It also shows how often a match was known in time, beside the mean of the
+  same share over 19 shuffles of the keys. It marks keys that do no better than shuffled ones, keys that look written
+  two ways and keys that look used again for something else. Where it marks a link, check the
+  key before you use the link's columns.
+- **The time column says when the values became known.** Unless the Run file's `links` names it as
+  `known_at`, explore reads the dataset's end time where a Causal graph names one, else the date
+  that prepare split it on, else its first date column. Where another of its dates is later on
+  some rows, the Run plan and the Report warn you and count those rows: name the right column.
+- **A dataset with no times never changes.** The run goes on without such a dataset's columns, and
+  warns you, until the Run file's `links` sets `fixed` to true for it.
+- **No linked column gives the Target away.** The leakage check doesn't measure these columns, and
+  the Run plan names them. Check yourself that nothing recorded after the outcome is in them.
+- **The Target's own columns were known before the outcome.** They have no time of their own, so
+  nothing checks this.
+
+## Its effect size, and how to read it
+
+It gives counts, not an effect size. Suppose the Report says that, of 900 orders, 7 had no key,
+11 had no match and 13 had a match only after the cutoff. Then 869 orders have an oven
+temperature, and the other 31 keep their place with it missing. Suppose too that the orders read
+6 distinct rows of the sites. Then the data holds 6 separate values of each site column, not 900,
+so an interval on such a column may be too narrow and its p-value too small.
+
+## What it can't tell you
+
+Whether the key is right: two datasets both numbered from 1 match in full by chance. Nor whether a
+column's earlier values matter, since only the last one is read.
+
+## Sources
+
+- pandas documentation, merge_asof, pandas.pydata.org/docs/reference/api/pandas.merge_asof.html, for the last-known match: its "backward" search selects the last row whose key is less than or equal to the left row's, and `allow_exact_matches=False` keeps only strictly earlier rows.
