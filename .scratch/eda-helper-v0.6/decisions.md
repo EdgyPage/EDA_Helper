@@ -193,3 +193,16 @@ The user, 2026-12-24: "I may lose a csv file, after all". By the maintainer, und
   still makes the features, fits and scores, and says that the file is gone and that the cleaning wasn't checked.
 - With the Clean dataset gone too, it can't rebuild the model. It names what is missing and what it couldn't check,
   shows the published numbers as published and not reproduced, and gives no verdict of a match.
+
+## D23 - The topics left open join 0.6
+
+The user, 2026-12-24, shown what had no ticket: "Write a ticket and add the other topics to .6". How each is met is the
+maintainer's choice, in its ticket:
+
+- the Search plan and the search read one budget (31); effects reads its Nodes through 16's links (32); the order of a
+  Unit's events is measured, then built only if it helps (33); Replay scripts for the other Workflows (34, 35);
+- the Run plan asks when a Predictor became known (36). This is the separate decision that 0.5's D32 was kept for;
+- leftover test-time trials (37), the speeds on an idle computer (38), and v1's open findings (39).
+- **A Study made before 0.6** gets no Replay script until explore is run again (24).
+
+Two checked and found already done: explore's Segments by Period, and p-values in the Report's claims.

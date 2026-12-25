@@ -66,7 +66,7 @@ built from this map.
 
 ## The build
 
-Written 2026-12-24, tickets 14 to 30. None starts before 0.5 is done, and each checks its Files against
+Written 2026-12-24, tickets 14 to 30, with 31 to 39 added the same day by [D23](decisions.md#d23---the-topics-left-open-join-06). None starts before 0.5 is done, and each checks its Files against
 `dev` first, since 0.5 still moves them.
 
 | Line | Tickets, in order |
@@ -75,7 +75,8 @@ Written 2026-12-24, tickets 14 to 30. None starts before 0.5 is done, and each c
 | Nodes in explore | [16](issues/16-links-between-datasets-and-their-evidence.md), [17](issues/17-explore-reads-every-nodes-columns.md), then [18](issues/18-summaries-compete-with-the-last-value.md) and [19](issues/19-what-each-node-adds.md) |
 | Replay | [20](issues/20-a-run-saves-its-versions.md), [21](issues/21-raw-data-is-hashed-and-every-file-traced.md), [22](issues/22-two-fits-that-stop-short.md), [23](issues/23-weights-anyone-can-open.md), [24](issues/24-the-first-replay-script.md), [25](issues/25-every-model-and-feature-replays.md), [26](issues/26-a-script-that-predicts-new-rows.md), [27](issues/27-a-run-proves-its-scripts.md) |
 | Effects | [28](issues/28-effects-that-depend-on-another-node.md), [29](issues/29-when-data-and-graph-disagree.md) |
-| Close | [30](issues/30-the-guides-and-copilot-files-for-0.6.md) |
+| Added by D23 | [31](issues/31-the-search-plan-reads-its-budget-as-the-search-does.md), [32](issues/32-effects-reads-its-nodes-through-links.md), [33](issues/33-what-a-units-history-adds.md), [34](issues/34-effects-and-experiments-replay.md), [35](issues/35-the-other-workflows-replay.md), [36](issues/36-when-each-predictor-became-known.md), [37](issues/37-faster-tests-on-github.md), [39](issues/39-v1s-release-findings.md) |
+| Close | [30](issues/30-the-guides-and-copilot-files-for-0.6.md), then [38](issues/38-speeds-measured-on-an-idle-computer.md) |
 
 ### The order they are built in
 
@@ -93,21 +94,21 @@ on dev: the user isn't exporting 0.5 to `main`. The build then starts from dev a
 | 2 | 16, 20, 22 | 16 shares `run_file.py` with 15; 20 shares `model_cards.py` with 14 |
 | 3 | 17, 21, 23 | 17 needs 16; 21 needs 20; 23 shares the registry with 16 and 20 |
 | 4 | 18, 24, 29 | 18 needs 15 and 17; 24 needs 20, 21 and 23; 29 needs 28 |
-| 5 | 19, 25 | 19 shares the Report's explore pages with 18; 25 needs 17, 22 and 24 |
-| 6 | 26 | shares its module with 25 |
-| 7 | 27 | needs 25 and 26 |
-| 8 | 30 | needs all of them |
+| 5 | 19, 25, 31 | 19 shares the Report's explore pages with 18; 25 needs 17, 22 and 24; 31 shares `run_plan.py` with 15 and 17 |
+| 6 | 26, 32, 37 | 26 shares its module with 25; 32 needs 16 and 29; 37 can fill any earlier gap |
+| 7 | 27, 33 | 27 needs 25 and 26; 33 needs 18, 25 and 26 |
+| 8 | 34, 36, 39 | 34 needs 27 and 32; 36 shares `run_file.py` with 32 and `run_plan.py` with 27; 39 can fill any earlier gap |
+| 9 | 35 | needs 34 |
+| 10 | 30 | needs all but 38 |
+| 11 | 38 | last, on an idle computer |
 
 ## Not yet specified
 
-- **More than one row per Unit.** Whether explore should also read events, or sequences of them.
-- **Replay beyond explore.** Whether effects, forecast and the other Workflows get Replay scripts.
-- **Effects on 16's reader**, in place of its own Unit table.
-- **Studies made before 0.6**, whose runs hold no Raw data hash.
+- **A time-to-event Target in effects,** by a Cox model with the drawn graph's adjustment set (0.2's fog).
+- **Making an experiment's design,** where today the Toolbox reads one the person made (0.2's fog).
 
 ## Out of scope
 
 - The five faults 01, 03 and 04 found in the Target gate and in effects. The user put them in 0.5, as its
   tickets 82 to 86.
-- Changing the leakage audit. 0.5's D32 keeps it for a separate decision.
 - Editing a user's Causal graph for them (D03).
