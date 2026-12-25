@@ -47,3 +47,6 @@ examples, on its research branch.
     largest. A date's day of the week is made.
   - Features: every kind but those in `_FEATURE_STEPS`: month, quarter, week of year, weekend, frequency encoding,
     ordered codes, threshold indicators and quantile bins; and any of these made from a filled column.
+
+- 2026-12-25, maintainer. A script is two files, a short one to read and its functions beside it:
+  [D30](../decisions.md#d30---a-replay-script-is-two-files).
