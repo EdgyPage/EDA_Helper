@@ -39,11 +39,13 @@ from test_chart_contract import report_contract_problems_in
 from test_refusals import worded_in_rules
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
+import test_steps_effects_dependence as dependence_study
 import test_steps_effects_segments as segments_study
 from test_report_describe import (headlines_not_drawn_in, sections_of, stated_numbers,
                                   topic_pages_without_a_figure)
 from test_report_explore import findings_section_of
-from eda_helper import (report, report_claims, report_effects, report_overview, run_file,
+from eda_helper import (report, report_claims, report_effects, report_effects_read,
+                        report_effects_targets, report_overview, run_file,
                         steps_effects, units, wording, workflows)
 from eda_helper.report_figures import effect_ledger_id_of, requested_graphs
 from eda_helper.report_overview import Finding, WrittenFinding
@@ -141,21 +143,31 @@ def finished_with_rework(tmp_path_factory: pytest.TempPathFactory) -> Iterator[F
                             scenarios=False, rework=True)
 
 
+@pytest.fixture(scope="module")
+def finished_with_dependence(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
+    """The effects run over the Study whose oven changes scrap for one supplier grade only."""
+    yield from finished_run(tmp_path_factory.mktemp("effects-report-dependence"), 0.95,
+                            scenarios=False, dependence=True)
+
+
 def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: bool = True,
                  searched: bool = False, events: bool = False,
-                 rework: bool = False) -> Iterator[Finished]:
+                 rework: bool = False, dependence: bool = False) -> Iterator[Finished]:
     """One effects run in `base` over the Study with its three graphs, at the confidence level
     `confidence`: its Report and the inputs the Report was built from. With `sites`, the
     Study's sites carry planted shifts and the run reads the site as an exposure. With
     `events`, the run is over the Study of Nodes' events instead, with its one graph. With
     `rework`, it is over ticket 86's Study, with a graph that allows some Segments and one that
-    allows none."""
+    allows none. With `dependence`, it is over 0.6's ticket 28's Study, with its one graph."""
     if events:
         folder = effects_study.make_events_study(base / "study")
         named = effects_study.name_the_events_run
     elif rework:
         folder = segments_study.make_study(base / "study")
         named = name_the_rework_run
+    elif dependence:
+        folder = dependence_study.make_study(base / "study")
+        named = dependence_study.name_the_run
     elif sites:
         folder = effects_study.make_sites_study(base / "study")
         named = name_the_sites_run
@@ -167,7 +179,7 @@ def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: 
     edges = [("staffing", "orders"), ("staffing", "deliveries"), ("weather", "orders"),
              ("weather", "deliveries"), ("orders", "deliveries")]
     notes = steps_effects.SEARCHED_GRAPH_NOTES if searched else ""
-    if not events and not rework:
+    if not events and not rework and not dependence:
         write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges,
                                        notes=notes), folder)
     guide_page = base / "guide.html"
@@ -468,7 +480,9 @@ def test_each_named_segment_has_its_estimate_adjusted_with_the_rest(finished: Fi
     for version in GRAPHS:
         assert f"<h4>Under {version}</h4>" in segments
     entries = finished.inputs.earlier["node_effects"].ledger_entries
-    family = sum(entry.target == "delivery_days" and entry.adjusted_p_value is not None
+    # The pairs tried for a dependence are a family of their own.
+    family = sum(entry.artifact_id == f"{steps_effects.NODE_EFFECTS_ID}-delivery_days"
+                 and entry.adjusted_p_value is not None
                  for entry in entries)
     assert f"after Benjamini-Hochberg over {number_text(family)} tests" in shown_text(segments)
 
@@ -503,6 +517,66 @@ def test_the_report_with_refused_segments_passes_the_report_s_checks(
     report_file = report_checks.report_path(finished_with_rework.run_folder)
     assert report_checks.problems_in_report(report_file, is_effects=True) == []
     assert report_contract_problems_in(finished_with_rework.text) == []
+
+
+def test_the_report_gives_each_find_with_the_pairs_tried_and_the_confirmation_figure_first(
+        finished_with_dependence: Finished) -> None:
+    section = shown_text(target_section(finished_with_dependence, "effect_estimation", "scrap"))
+    confirmed = effects_study.artifact_of(
+        finished_with_dependence.inputs.earlier["confirmation"],
+        f"{steps_effects.DEPENDENCE_CONFIRMATION_ID}-scrap")
+    (claim,) = confirmed["claim"]
+    assert claim in section
+    assert claim.index("Confirmation part") < claim.index("Training and Validation")
+    assert "doesn't say that changing" in section
+    tried = len(dependence_study.PAIRS_TESTED)
+    assert re.search(rf"\b{tried} pairs tried\b", section)
+    assert "could have been missed" in section
+
+
+def test_a_target_with_no_find_says_how_many_were_tried_and_what_could_be_missed(
+        finished_with_dependence: Finished) -> None:
+    section = shown_text(
+        target_section(finished_with_dependence, "effect_estimation", "weight"))
+    tried = len(dependence_study.PAIRS_TESTED)
+    assert f"No dependence was found among the {tried} pairs tried" in section
+    assert re.search(r"smaller than [\d.]+ could have been missed", section)
+
+
+def test_the_report_says_why_a_column_the_exposure_may_change_was_not_tried(
+        finished_with_dependence: Finished) -> None:
+    section = target_section(finished_with_dependence, "effect_estimation", "scrap")
+    said = [text for text in map(shown_text, re.findall(r"<(?:p|li)\b.*?</(?:p|li)>", section,
+                                                        re.DOTALL))
+            if "wasn't split by wrap" in text]
+    assert len(said) == 1
+    assert "temperature" in said[0]
+
+
+def test_a_long_list_of_pairs_not_tried_is_cut_and_says_where_the_rest_is(
+        finished_with_dependence: Finished) -> None:
+    inputs = finished_with_dependence.inputs
+    links = report.links_of(inputs, [])
+    read = report_effects_read._read_of(inputs, links)
+    table_id = f"{steps_effects.DEPENDENCE_ID}-scrap"
+    pairs = read.artifacts[table_id].data
+    # The Study's one refused pair, as often as a wide Study would have them.
+    many = pd.concat([pairs[pairs["note"] != ""]] * 30, ignore_index=True)
+    artifacts = {**read.artifacts,
+                 table_id: dataclasses.replace(read.artifacts[table_id], data=many)}
+    shown = report_effects_targets._dependences_html(
+        dataclasses.replace(read, artifacts=artifacts), "scrap", links)
+    section = shown_text("".join(shown))
+    assert section.count("wasn't split by") == report_effects_targets.PAIRS_SHOWN
+    assert f"the first {report_effects_targets.PAIRS_SHOWN} of 30 pairs." in section
+
+
+def test_the_report_with_a_dependence_links_its_entry_and_passes_the_report_s_checks(
+        finished_with_dependence: Finished) -> None:
+    assert f"#{steps_effects.DEPENDENCE_ENTRY}" in finished_with_dependence.text
+    report_file = report_checks.report_path(finished_with_dependence.run_folder)
+    assert report_checks.problems_in_report(report_file, is_effects=True) == []
+    assert report_contract_problems_in(finished_with_dependence.text) == []
 
 
 def test_a_site_exposure_shows_each_site_against_the_best_under_the_conditional(

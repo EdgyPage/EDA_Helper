@@ -25,6 +25,8 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
 6. `node_effects`: one total-effect model per Node and exposure, per graph and per named
    Segment (`effects_models.node_effects_of`), on the Training and Validation parts. Where the
    graph says an exposure may change a Segment's column, the reason takes the estimate's place.
+   It also tests whether each exposure's effect depends on each other column settled before it
+   (`effects_models.effect_dependences_of`), in a table and a Test ledger family of their own.
 7. `robustness`: each estimate's E-value or robustness value, in one table.
 8. `confirmation`: every estimate made again on the Confirmation part, over its earlier
    contrast, with a verdict on whether it is consistent with the earlier estimate: whether the
@@ -32,6 +34,7 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
    more than chance gives (`effects_models.difference_from_earlier_of`). Under a graph the
    search found (one whose notes open as the search's Proposal writes them), the Training and
    Validation parts chose the graph, so its effects are estimated here only, with no verdict.
+   Each dependence found is estimated again too, and its claim gives this part's figure first.
 
 An estimate under a graph that draws no path from its Node to the Target is a check of that
 graph, not an effect: its claim gives its number in its text only, its ledger note says so, and
@@ -70,9 +73,14 @@ from .effects_models import (
     EVENT_CONTRASTS_TEXT,
     EVERY_UNIT,
     SENSITIVITY_FORMULAS_CHECKED,
+    EffectDependence,
     NodeEffect,
+    dependences_again_of,
+    dependences_found_in,
+    dependences_table_of,
     difference_from_earlier_of,
     difference_text,
+    effect_dependences_of,
     effects_table_of,
     estimate_text,
     node_effects_of,
@@ -139,6 +147,10 @@ NETWORK_CARD_ID = "model-card:bayesian-network"
 WHAT_IF_ID = "table:what-if"
 NETWORK_SEED = 41
 CONFIRMATION_ID = "table:confirmation"
+# The pairs of an exposure and another column its effect may depend on, as node_effects tests
+# them, and the finds among them, as confirmation estimates them again.
+DEPENDENCE_ID = "table:effect-dependence"
+DEPENDENCE_CONFIRMATION_ID = "table:dependence-confirmation"
 # What a Causal graph's version name starts with, before its number (`graph.VERSION_PATTERN`).
 GRAPH_VERSION_STEM = "causal-graph"
 # A Causal graph's check, and the graph as effects' Report draws it, are named for its
@@ -180,6 +192,18 @@ EFFECT_GUIDE_ENTRIES = ["total-effect-model", "if-the-drawn-graph-is-right", "ad
 # The Statistics guide entry a category exposure's effect links in place of the contrast's:
 # each level against the best level.
 BEST_LEVEL_ENTRY = "comparison-with-the-best"
+# The Statistics guide entry on whether an effect depends on another column.
+DEPENDENCE_ENTRY = "guide-effect-dependence"
+# How the Test ledger names that test: the exposure's total-effect model, with products added.
+DEPENDENCE_METHOD = "total-effect model with a dependence on another column"
+# The caption of each table of dependences made again.
+DEPENDENCE_CONFIRMATION_CAPTION = (
+    "Each pair whose effect was found to depend on another column, estimated "
+    "again on the Confirmation part for the same two groups and the same step "
+    "of the exposure, beside the difference on the Training and Validation "
+    "parts (earlier_difference). The Confirmation part's figure is the one to "
+    "read: a find picked from many pairs tends to look too large where it was "
+    "picked.")
 CHECK_METHOD = "graph check (binned partial correlation)"
 SEARCH_METHOD = "PC-stable search"
 
@@ -202,6 +226,9 @@ class _Units:
     - `unit_table`: what `units.unit_table_of` returned, its warnings, Artifacts and Lineage
       among it;
     - `node_columns`: each measured Node's columns a check can read, in time order;
+    - `node_times`: a column per Node with a Unit key and a time, before the Target's, holding
+      when each Unit's values there were read; no columns where `_units_of` wasn't asked for
+      them;
     - `day_columns`: each keyless Node's column of the day each Unit took its values on;
     - `keyless_days`: each keyless Node's columns, one row per day;
     - `nominal`: the columns that are categories with no order.
@@ -211,6 +238,7 @@ class _Units:
     parts: pd.Categorical
     unit_table: UnitTable
     node_columns: dict[str, list[str]]
+    node_times: pd.DataFrame
     day_columns: dict[str, str]
     keyless_days: dict[str, pd.DataFrame]
     nominal: list[str]
@@ -460,17 +488,14 @@ def node_effects(inputs: StepInputs) -> StepResult:
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read.effects)
+    built = _units_of(inputs.study_folder, graphs, read.effects, with_times=True)
     modelled = _modelled_graphs_of(inputs.study_folder, graphs)
     drawn = [graph for graph in modelled if not is_searched(graph)]
     rows = built.parts.isin([TRAINING, VALIDATION])
     named = _segment_columns_of(inputs.earlier)
     targets = _targets_estimated(inputs, target, built, rows)
-    effects = []
-    if drawn:
-        effects = _effects_of(built, drawn, targets, rows, named,
-                              inputs.run_file["objective"],
-                              intervals.confidence_of(inputs.run_file))
+    effects = _effects_of(built, drawn, targets, rows, named, inputs.run_file["objective"],
+                          intervals.confidence_of(inputs.run_file))
     searched = [graph.version for graph in graphs if is_searched(graph)]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
                "on the Target under it: one model per exposure, holding fixed its adjustment "
@@ -504,9 +529,66 @@ def node_effects(inputs: StepInputs) -> StepResult:
         ledger_entries=[_effect_ledger_entry(effect, _node_effects_id_of(effect.target), "")
                         for effect in made],
         sizes=_effects_sizes_of(made, built) | {"bayesian_network_fits": 0, "what_if_calls": 0})
+    if drawn:
+        _add_dependences(result, inputs, drawn, targets, built, rows)
     if drawn and _is_first_target(inputs, target):
         _add_network_results(result, inputs, drawn, built, rows)
     return result
+
+
+def _add_dependences(result: StepResult, inputs: StepInputs, graphs: list[CausalGraph],
+                     targets: list[str], built: _Units, rows: np.ndarray) -> None:
+    """Add to `result` whether each exposure's effect on each of `targets` depends on another
+    column under each of `graphs`: a table and a Test ledger entry for every pair tried. The
+    finds' claims wait for the confirmation step, whose figure leads them."""
+    dependences = effect_dependences_of(
+        _rows_table_of(built, targets, rows, []), graphs, targets=targets,
+        day_columns=built.day_columns, node_times=built.node_times[rows],
+        level=intervals.confidence_of(inputs.run_file),
+        units_of=target_units_of(inputs.run_file["objective"]))
+    caption = ("Whether each exposure's effect changes with another column that was settled "
+               "before it, on the Training and Validation parts: one row for each pair, or, "
+               "in its note, why the pair wasn't tested. Each pair has one model, which holds "
+               "fixed the exposure's adjustment set and the other column. The p-value is one "
+               "test of whether the effect changes at all, adjusted by Benjamini-Hochberg over "
+               "every pair tried on this Target. The difference is between the two "
+               "groups whose effects differ by the most of their difference's standard "
+               "errors. A true difference smaller than the one in the column detectable could "
+               "have been missed.")
+    for target in targets:
+        on_target = [each for each in dependences if each.target == target]
+        table_id = artifact_id_of(DEPENDENCE_ID, target)
+        result.artifacts.append(ArtifactData(
+            id=table_id, kind="table",
+            title=f"Whether an effect depends on another column, for {target}",
+            caption=caption, n=int(rows.sum()),
+            data=dependences_table_of(_with_graph_named(on_target))))
+        result.ledger_entries.extend(_dependence_ledger_entry(each, table_id, "")
+                                     for each in on_target if not each.why_not_tested)
+
+
+def _with_graph_named(dependences: list[EffectDependence]) -> list[EffectDependence]:
+    """`dependences`, each claim naming the Causal graph it is drawn under."""
+    return [replace(each, claim=_claim_text(each)) if each.claim else each
+            for each in dependences]
+
+
+def _dependence_ledger_entry(dependence: EffectDependence, artifact_id: str,
+                             part: str) -> LedgerEntry:
+    """A tested pair's Test ledger entry, in its Target's family of pairs."""
+    return LedgerEntry(method=f"{DEPENDENCE_METHOD}{part}", family="exploratory",
+                       shown=True, target=dependence.target,
+                       columns=[dependence.exposure, *dependence.adjustment], n=dependence.n,
+                       estimate=dependence.difference, interval=dependence.interval,
+                       p_value=json_number_of(dependence.p_value),
+                       adjusted_p_value=json_number_of(dependence.adjusted_p_value),
+                       artifact_id=artifact_id, note=_dependence_ledger_note(dependence))
+
+
+def _dependence_ledger_note(dependence: EffectDependence) -> str:
+    """Identify a pair within its Target's table by its graph, Node and two columns."""
+    return ledger_note_of(dependence.graph, dependence.node, dependence.exposure,
+                          dependence.modifier)
 
 
 def _add_network_results(result: StepResult, inputs: StepInputs, graphs: list[CausalGraph],
@@ -758,13 +840,63 @@ def confirmation(inputs: StepInputs) -> StepResult:
         for estimated in targets]
     made = [(effect, sentence) for effect, sentence in compared
             if not effect.why_not_estimated]
-    return StepResult(
+    result = StepResult(
         artifacts=artifacts,
         claims=[_claim_of(effect, _confirmation_id_of(effect.target), sentence)
                 for effect, sentence in made],
         ledger_entries=[_effect_ledger_entry(effect, _confirmation_id_of(effect.target),
                                              ", Confirmation part") for effect, _ in made],
         sizes=_effects_sizes_of([effect for effect, _ in made], built))
+    _add_dependences_again(result, inputs, graphs, targets, built, rows)
+    return result
+
+
+def _add_dependences_again(result: StepResult, inputs: StepInputs, graphs: list[CausalGraph],
+                           targets: list[str], built: _Units, rows: np.ndarray) -> None:
+    """Add to `result` each dependence node_effects found on `targets`, estimated again on the
+    Confirmation part: a table and a Test ledger entry for each, and one claim for each set of
+    finds listed as one, this part's figure first."""
+    tables = {artifact.id: artifact.data
+              for artifact in inputs.earlier["node_effects"].artifacts}
+    modelled = _modelled_graphs_of(inputs.study_folder, graphs)
+    for target in targets:
+        found = tables.get(artifact_id_of(DEPENDENCE_ID, target))
+        finds = [] if found is None else dependences_found_in(found)
+        if not finds:
+            continue
+        again = _with_graph_named(dependences_again_of(
+            _rows_table_of(built, [target], rows, []), modelled, finds,
+            day_columns=built.day_columns, level=intervals.confidence_of(inputs.run_file)))
+        table = dependences_table_of(again)
+        table["earlier_difference"] = [find.difference for find in finds]
+        table["earlier_low"] = [find.interval[0] for find in finds]
+        table["earlier_high"] = [find.interval[1] for find in finds]
+        table["earlier_n"] = [find.n for find in finds]
+        table_id = artifact_id_of(DEPENDENCE_CONFIRMATION_ID, target)
+        result.artifacts.append(ArtifactData(
+            id=table_id, kind="table",
+            title=f"Each dependence found for {target}, made again on the Confirmation part",
+            caption=DEPENDENCE_CONFIRMATION_CAPTION, n=int(rows.sum()), data=table))
+        result.claims.extend(_dependence_claim_of(each, find, table_id)
+                             for each, find in zip(again, finds) if not each.listed_with)
+        result.ledger_entries.extend(
+            _dependence_ledger_entry(each, table_id, ", Confirmation part")
+            for each in again if not each.why_not_tested)
+
+
+def _dependence_claim_of(again: EffectDependence, find: EffectDependence,
+                         artifact_id: str) -> Claim:
+    """A find's claim, with the Confirmation part's difference, or, where that part couldn't
+    give one, the earlier difference, as its text then says."""
+    figures, ledger_id = again, ledger_id_of(artifact_id, _dependence_ledger_note(again))
+    if again.why_not_tested:
+        figures, ledger_id = find, None
+    return Claim(text=again.claim, n=figures.n, primary=False, citations=[artifact_id],
+                 target=again.target, estimate=figures.difference, interval=figures.interval,
+                 effect_in_units=figures.difference, units=_claim_units_of(figures),
+                 guide_entries=[DEPENDENCE_ENTRY, "if-the-drawn-graph-is-right",
+                                "adjustment-sets", "benjamini-hochberg"],
+                 ledger_id=ledger_id)
 
 
 def _effects_sizes_of(made: list[NodeEffect], built: _Units) -> dict[str, float]:
@@ -925,9 +1057,10 @@ def _check_target_held(graphs: list[CausalGraph], target: str) -> None:
 
 
 def _units_of(study_folder: Path, graphs: list[CausalGraph],
-              effects: dict[str, object]) -> _Units:
+              effects: dict[str, object], *, with_times: bool = False) -> _Units:
     """One row per Unit from every Node any of `graphs` measures, each Node's columns named
-    as the graph names them, with each Unit's part of the Split."""
+    as the graph names them, with each Unit's part of the Split; `with_times`, each Node's
+    times too, which only the test of dependences reads."""
     nodes = _measured_nodes_of(graphs)
     target_node = _target_node_of(graphs)
     dates = _date_columns_of(study_folder, graphs)
@@ -939,11 +1072,14 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph],
         events[name] = _node_events_of(study_folder, node, dates, is_target, outcome_time)
         if is_target:
             targets = [column for column in columns_of(node) if column not in dates]
+        elif with_times:
+            events[name] = _with_its_time(events[name])
     built = unit_table_of(list(events.values()), _unit_edges_of(graphs, events),
                           target_node=target_node, targets=targets,
                           outcome_time_column=outcome_time,
                           follow_up_days=effects["follow_up_days"],
                           keyless_lag_days=effects["keyless_lag_days"])
+    built, node_times = _times_taken_from(built, events)
     table = built.table
     day_columns = {}
     for name, node_events in events.items():
@@ -964,8 +1100,40 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph],
     for frame in keyless_days.values():
         nominal += _nominal_columns_of(frame)
     return _Units(table=table, parts=pd.Categorical.from_codes(built.part_codes, PARTS),
-                  unit_table=built, node_columns=node_columns, day_columns=day_columns,
-                  keyless_days=keyless_days, nominal=nominal)
+                  unit_table=built, node_columns=node_columns, node_times=node_times,
+                  day_columns=day_columns, keyless_days=keyless_days, nominal=nominal)
+
+
+def _times_taken_from(built: UnitTable, events: dict[str, NodeEvents]
+                      ) -> tuple[UnitTable, pd.DataFrame]:
+    """`built` without the time column each Node's `events` carried as one of its measures
+    (`_with_its_time`), and those times as a table of their own, a column per Node."""
+    timed = {_time_name_of(name): name for name in events
+             if _time_name_of(name) in built.table.columns}
+    times = built.table[list(timed)].rename(columns=timed)
+    return replace(built, table=built.table.drop(columns=list(timed)),
+                   graph_names=[name for name in built.graph_names if name not in timed],
+                   lineage_entries=[entry for entry in built.lineage_entries
+                                    if entry.column not in timed]), times
+
+
+def _time_name_of(node: str) -> str:
+    """The name a Node's time goes by while the Unit table is built, unlike any column's."""
+    return f"{node}: (time)"
+
+
+def _with_its_time(events: NodeEvents) -> NodeEvents:
+    """`events` with its time as one more of its columns, so the Unit table gives each Unit the
+    time of the event its values are read from; as it is where the Node has no Unit key, whose
+    day says nothing of the order within it, or no time."""
+    if events.unit_key is None or events.time_column is None:
+        return events
+    name = _time_name_of(events.node)
+    # The columns are shared, not copied: these are the whole datasets' events.
+    columns = {column: events.events[column] for column in events.events.columns}
+    columns[name] = events.events[events.time_column]
+    return replace(events, events=pd.DataFrame(columns, copy=False),
+                   columns=[*events.columns, name])
 
 
 def _measured_nodes_of(graphs: list[CausalGraph]) -> dict[str, Node]:
@@ -1479,13 +1647,7 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
     and with the direction that is better the Run file's `objective` names for each Target,
     at confidence `level`, over `earlier_contrasts` where given (as
     `effects_models.node_effects_of` reads them)."""
-    # Each model and Segment takes rows from this part. Leave the other Targets out of those
-    # copies, and number the selected rows from zero.
-    needed = {*built.unit_table.graph_names, *built.day_columns.values(),
-              *targets, REACHED_THE_END, *segment_columns}
-    columns = {name: series.array[rows] for name, series in built.table.items()
-               if name in needed}
-    table = pd.DataFrame(columns, copy=False)
+    table = _rows_table_of(built, targets, rows, segment_columns)
     segments, column_of_segment = _segments_of(table, segment_columns)
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
@@ -1500,6 +1662,17 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
         compared = ("the Units that did can't be compared on it with the rest. The rest "
                     f"{without_end_text(True)}.")
     return [_with_reached_note(effect, unreached, graphs, compared) for effect in effects]
+
+
+def _rows_table_of(built: _Units, targets: list[str], rows: np.ndarray,
+                   segment_columns: list[str]) -> pd.DataFrame:
+    """The Units `rows` marks, numbered from zero, with the columns a model of `targets`
+    reads: each model takes rows from this copy, so the other Targets are left out of it."""
+    needed = {*built.unit_table.graph_names, *built.day_columns.values(),
+              *targets, REACHED_THE_END, *segment_columns}
+    columns = {name: series.array[rows] for name, series in built.table.items()
+               if name in needed}
+    return pd.DataFrame(columns, copy=False)
 
 
 def _better_of(objective: dict[str, object]) -> dict[str, str]:
@@ -1593,13 +1766,14 @@ def _effect_ledger_note(effect: NodeEffect) -> str:
     return ledger_note_of(effect.graph, effect.node, effect.exposure, effect.segment)
 
 
-def _claim_text(effect: NodeEffect) -> str:
-    """An effect's claim as its table and its Claim give it: `effects_models`' sentence, then
-    which Causal graph it is drawn under, since an effects run sets several side by side."""
+def _claim_text(effect: NodeEffect | EffectDependence) -> str:
+    """An effect's or a dependence's claim as its table and its Claim give it:
+    `effects_models`' sentence, then which Causal graph it is drawn under, since an effects run
+    sets several side by side."""
     return f"{effect.claim} The drawn graph is {effect.graph}."
 
 
-def _claim_units_of(effect: NodeEffect) -> str:
+def _claim_units_of(effect: NodeEffect | EffectDependence) -> str:
     """The units a claim's effect is given in: the effect's own (percentage points for a
     yes/no Target, or the units the Run file names), else the Target's units, named by the
     Target."""

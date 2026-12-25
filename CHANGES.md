@@ -3,6 +3,16 @@
 What changed in each version of the EDA Helper Toolbox, in plain words. The newest version
 comes first. The version is the one `eda_helper/version.txt` names.
 
+## 0.6.0
+
+- **Effects tests whether an effect depends on another column.** Oven temperature may raise scrap for
+  one supplier grade only. For each exposure, effects now tests every other column that was settled
+  before it, by your graph's arrows, the Nodes' times or the graph's mark that the column was recorded
+  before the exposure. The Report gives the difference between two groups' effects with its interval, the Confirmation part's figure first, the number of pairs tried and
+  how small a difference could have been missed. It also says why any pair wasn't tried. A find says
+  that the groups differ, not that changing the other column would change anything. An effects run
+  takes longer, by one more model for each pair tried.
+
 ## 0.5.0
 
 - **Reading the Report.** The Run summary explains how each piece counts

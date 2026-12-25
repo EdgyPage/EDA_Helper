@@ -910,8 +910,12 @@ def test_each_estimate_has_a_claim_and_a_ledger_entry(finished: Finished) -> Non
     result = finished.results["node_effects"]
     tables = [effects_table(finished, target) for target in [*TARGETS, "reached-the-end"]]
     estimated = sum(int((table["note"] == "").sum()) for table in tables)
-    assert len(result.claims) == estimated
-    assert len(result.ledger_entries) == estimated
+    # The pairs tried for a dependence have tables of their own.
+    effects_id = steps_effects.NODE_EFFECTS_ID
+    assert len([claim for claim in result.claims
+                if claim.citations[0].startswith(effects_id)]) == estimated
+    assert len([entry for entry in result.ledger_entries
+                if entry.artifact_id.startswith(effects_id)]) == estimated
     assert {entry.family for entry in result.ledger_entries} == {"exploratory"}
     assert all(claim.text.startswith("If the drawn graph is right and complete, ")
                for claim in result.claims)

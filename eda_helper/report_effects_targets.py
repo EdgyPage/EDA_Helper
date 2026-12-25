@@ -22,7 +22,8 @@ from .report_statements import claim_html
 from .report_claims import NumberClaim
 from .report_effects_read import _Read, _event_contrasts_text, _graph_version_id_of
 from .steps_effects import (
-    BLANKETS_ID, GRAPH_CHECK_ID, CONSISTENT, NETWORK_CARD_ID, NETWORK_SCORE_ID,
+    BLANKETS_ID, CONSISTENT, DEPENDENCE_CONFIRMATION_ID, DEPENDENCE_ENTRY, DEPENDENCE_ID,
+    GRAPH_CHECK_ID, NETWORK_CARD_ID, NETWORK_SCORE_ID,
 )
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
@@ -39,6 +40,11 @@ WHAT_IF_ENTRY = "what-if"
 
 
 WHAT_IF_ROWS_SHOWN = 20
+
+
+# How many finds, and how many pairs not tried, a Target's section writes out: both grow with
+# the pairs of columns, so the rest are left to their tables in the Data packet.
+PAIRS_SHOWN = 20
 
 
 EFFECT_ENTRY = "total-effect-model"
@@ -86,7 +92,78 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
                              "made for every Unit on the Confirmation part, and none within a "
                              "named Segment.</p>"]
     shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
+    shown += _dependences_html(read, target, links)
     return "\n".join(shown)
+
+
+def _dependences_html(read: _Read, target: str, links: ReportLinks) -> list[str]:
+    """Whether an effect on `target` depends on another column: each find with the
+    Confirmation part's figure first, how many pairs were tried and what could have been
+    missed, and why any pair wasn't; nothing where node_effects tried none."""
+    table_id = artifact_id_of(DEPENDENCE_ID, target)
+    if table_id not in read.artifacts:
+        return []
+    pairs = read.artifacts[table_id].data
+    is_refused = _written_cells(pairs["note"])
+    tried, refused = pairs[~is_refused], pairs[is_refused]
+    shown = ["<h3>Where an effect depends on another column</h3>"]
+    if len(tried):
+        shown.append(_pairs_tried_html(tried, target, table_id, links))
+        shown += _finds_html(read, tried, target, links)
+    if len(refused):
+        reasons = [f"<li>{page.escaped_text(_reason_text(row['note'], table_id))} (Under "
+                   f"{page.escaped_text(row['graph'])}.)</li>"
+                   for row in refused.head(PAIRS_SHOWN).to_dict("records")]
+        rest = _rest_html(len(refused), "pairs", table_id, links)
+        shown.append(page.collapsed("Pairs that weren't tried, and why",
+                                    f"<ul>{''.join(reasons)}</ul>{rest}"))
+    return shown
+
+
+def _pairs_tried_html(tried: pd.DataFrame, target: str, table_id: str,
+                      links: ReportLinks) -> str:
+    """How many pairs were tried on `target`, how many were found once adjusted for all of
+    them, and the difference that could have been missed."""
+    pairs = count_of(len(tried), "pair")
+    finds = int(tried["found"].astype(bool).sum())
+    if finds:
+        result = (f"Of the {pairs} tried on {page.escaped_text(target)}, "
+                  f"{number_text(finds)} showed a dependence")
+    else:
+        result = f"No dependence was found among the {pairs} tried"
+    units = next(iter(tried["units"]))
+    in_units = f" (in {page.escaped_text(units)})" if _is_written(units) else ""
+    missed = number_text(float(tried["detectable"].max()))
+    return (f"<p>Each pair asks whether an exposure's effect is larger for some Units than for "
+            "others, by a column settled before the exposure "
+            f"({guide_link(DEPENDENCE_ENTRY, links)}). {result}, after Benjamini-Hochberg over "
+            "all of them. In the pair with the least precise estimate, a difference between "
+            f"two groups smaller than {missed} could have been missed{in_units}, so not "
+            "finding one doesn't mean there is none. Every pair is in "
+            f"{citation_chips([table_id], links)}.</p>")
+
+
+def _finds_html(read: _Read, tried: pd.DataFrame, target: str,
+                links: ReportLinks) -> list[str]:
+    """Each find among `tried` as its claim, made on the Confirmation part, finds listed as one
+    sharing the strongest one's."""
+    if not tried["found"].astype(bool).any():
+        return []
+    table_id = artifact_id_of(DEPENDENCE_CONFIRMATION_ID, target)
+    made_again = read.artifacts[table_id].data
+    leads = made_again[~_written_cells(made_again["listed_with"])]
+    return [*[claim_html(read.claims[(table_id, text)], links)
+              for text in leads["claim"].head(PAIRS_SHOWN)],
+            _rest_html(len(leads), "finds", table_id, links)]
+
+
+def _rest_html(count: int, noun: str, table_id: str, links: ReportLinks) -> str:
+    """Where to read the rest of `count` items, such as "finds", when more than `PAIRS_SHOWN`;
+    else ""."""
+    if count <= PAIRS_SHOWN:
+        return ""
+    return (f"<p>These are the first {number_text(PAIRS_SHOWN)} of {number_text(count)} "
+            f"{noun}. Every one is in {citation_chips([table_id], links)}.</p>")
 
 
 def _evaluation_html(read: _Read, target: str, links: ReportLinks) -> str:
