@@ -294,11 +294,14 @@ class ModelToWrite:
     """A fitted model the runner saves in its run, outside the Data packet.
 
     The runner checks `fit` against the fitted-model type. This lower layer holds
-    the fit without needing to import the model suite.
+    the fit without needing to import the model suite. `rows` are the rows it was fitted on
+    and scored on, which its weights are written with, or None for cox, which reads a
+    follow-up instead.
     """
 
     target: str
     fit: object
+    rows: object = None
 
 
 @dataclass(frozen=True, kw_only=True)

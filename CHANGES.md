@@ -38,6 +38,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   one, go by its Model card. If the threadpoolctl package isn't installed, the matrix library,
   its processor code and its threads read "not known", which changes no result. No user name,
   path or computer name is saved.
+- **Saved models open without the Toolbox.** Explore now writes two more files beside each saved
+  model in the run's `models/` folder. Together they are the model's weights, the numbers it
+  predicts from. The `.npz` file holds those numbers, which numpy opens with
+  `allow_pickle=False`, so opening it runs no code. The `.json` file holds its names,
+  settings and category levels. From the two, numpy alone can give the same predictions as
+  the Toolbox's model, for rows already prepared as the model's were: missing numbers filled,
+  rare levels pooled and Predictors transformed, as the Model card lists for each Predictor.
+  To get the code for it, call `predicting_code_of` in `eda_helper/model_weights.py`. It
+  returns the code as text, which you can save and run where there is no Toolbox. An example is
+  at the top of that file. The code gives no interval and applies no decision rule. The two
+  files' hashes are on the Model card, under `weights`. The files stay out
+  of the Data packet since they can hold Training values, such as the rows k-nearest neighbours
+  keeps. Keep the `models/` folder out of anything you share.
 
 ## 0.5.0
 
