@@ -26,3 +26,12 @@ stops there. For 0.7, one funnel from a raw column to the forms worth trying, ea
 - A time-to-event Target in effects, by a Cox model with the drawn graph's adjustment set.
 - Making an experiment's design, where today the Toolbox reads one the person made.
 - Reading events as rows, or in sequence, in place of one row a Unit.
+
+## Leads that may only reflect a row's size
+
+The user, 2026-12-25, on 0.6's [39](../eda-helper-v0.6/issues/39-v1s-release-findings.md): "Go in .7 notes".
+
+On the example at a tenth of its orders, 3 of `order_value`'s 4 Leads are orders of 4 or more items. Bigger orders are worth
+more and are missed by more, which may be all those Leads show, yet each says "No column checked explains the gap". The
+idea: compare a Segment's misses with those of other rows predicted about as large. Where that closes at least half the
+gap, the Lead says so and is listed last. It changes the Leads table. The half is a guess, to be measured.
