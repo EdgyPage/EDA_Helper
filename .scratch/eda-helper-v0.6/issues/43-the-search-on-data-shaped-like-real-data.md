@@ -265,7 +265,31 @@ the guide's interaction entries, tests, `CONTEXT.md`, `CHANGES.md`.
     zero below the line gets a stand-in learned from Training and saved with the feature; 0 over 0 is 0; a negative value
     is divided as it is. No pair is left out for a zero or a negative value, so `positive_training` goes.
   - **The stand-in** is one named constant, a share of the column's smallest size other than 0 in Training. The user said "a
-    number very close to 0"; the measurements favour half, so they are asked. Build it at a half, and so that another
+    number very close to 0"; the later entry on the stand-in gives the rule to build, a floor, and so that another
     share is a change of that constant alone.
   - A saved combination from 0.5 with `positive_training` still replays as it did.
   - Everything else goes to 0.7's notes, with the figures above.
+
+- 2026-12-25, maintainer. **The stand-in, tested again,** after the user asked: "how are we sure that half the closest value is
+  valid among numbers of different scales?" 40 Studies, 8 for each of five low columns (two amounts, hours, items,
+  a pressure, a temperature), a planted rate, 1% zeros, 1,200 Training rows, gains on 4,000 fresh rows in points of the
+  baseline's loss, averaged over OLS, elastic net, kNN and the linear SVR:
+
+  | Below the line | Gain | With one stray tiny value in Training |
+  |---|---|---|
+  | Half the smallest size, for zeros alone | +0.93 | +0.25 |
+  | A thousandth of it, or 1e-9, for zeros alone | +0.26 | +0.25 |
+  | Half the 1st percentile of the sizes, for zeros alone | +1.26 | 0.00 |
+  | Half the 1st percentile, for anything nearer 0 than it | +1.26 | +1.24 |
+  | **The 1st percentile, for anything nearer 0 than it** | **+1.74** | **+1.72** |
+
+  - **Units:** every share of a column's own values gives the same gain with the column multiplied by 1,000 or divided by it.
+  - **Shape:** half the smallest rests on one value. One stray tiny value takes most of the gain away, and any rule for
+    zeros alone fails there, since the stray row's own ratio runs off.
+  - The 1st percentile's floor over half the smallest: +0.81 (0.55 to 1.11), and +1.47 (1.20 to 1.74) with the stray value. It
+    is best on each of the five columns. Its worst case is no better: -2.8 against -2.6.
+  - **Not shown:** columns with many zeros, a low column that crosses 0, yes/no Targets. The floor's share was picked on these
+    same runs.
+- **So build this in place of the half:** a size below the line that is smaller than the 1st percentile of the column's sizes
+  other than 0 in Training is raised to it, keeping its sign, with a zero taken as positive. 0 over 0 is 0. The floor is
+  learned from Training, saved with the feature, and one named share. Test the three cases not shown.
