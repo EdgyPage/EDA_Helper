@@ -18,3 +18,9 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29
 - The user has the changed sentences and the personas' findings.
 
 ## Comments
+
+- 2026-12-24, from 0.5's closing handoff. 0.5's Copilot sweep left two rules that may reach too far (T0115 and
+  T1911, in its ticket 88) and a scorer that reads no number's sign: start there. Its persona sweep asked no reader
+  why something was left out of explore: ask that. Any edit to a Copilot file, a Copilot task, a public name or the
+  Run file's shape makes the sweep stale, so the sweep comes last. 0.5's D41 keeps its sentences and Reports as they
+  are, so its 10 open choices aren't raised again here.
