@@ -168,6 +168,8 @@ This supersedes parts of D08, D09 and D10:
 
 ## D20 - Every run proves its scripts before it publishes
 
+**Replaced by D26, 2026-12-25.**
+
 As recommended, 2026-12-24. The run executes each Replay script in its own environment. Where one doesn't match,
 that model's numbers aren't published. The cost is measured by its build ticket.
 
@@ -182,7 +184,7 @@ number outside the tolerance are each a warning. The script runs to the end and 
   reproduced one, the largest difference, and one verdict: matches, or doesn't match, with what differed. It never says
   "matches" of other data without saying that the data differ, and never guesses which difference caused a gap.
 - It ends early only where it can't go on, such as a column that isn't there, and says which.
-- **The Toolbox's own check stays strict** (D20): the run reads the script's result, and a mismatch there keeps that
+- (Replaced by D26.) **The Toolbox's own check stays strict** (D20): the run reads the script's result, and a mismatch there keeps that
   model's numbers out of the Report. That holds the Toolbox to its numbers, not the analyst.
 
 ## D22 - A lost Raw data file
@@ -227,3 +229,23 @@ The user, 2026-12-25: "yes", to ticket 15's measurement on 1,110 yes/no Studies.
 - Where the picked model's chances look no better than the baseline's, the Report warns: rank rows by them, and don't
   read them as probabilities.
 - Number Targets keep the average miss, and Targets of several classes keep log loss, with no correction.
+
+## D26 - A script is built from a recipe, and checked here
+
+The user, 2026-12-25: "I don't want the toolbox to check its own python because it won't be able to fix it if there's a
+probem. I want to make sure the steps to buid the python are deterministic here while it can be checked and then just run
+it to build scripts. The idea I thought of is that functions and parameters can be rebuilt from some sort of json config
+file that the toolbox can parse."
+
+This replaces D20, and what D21 says of the Toolbox's own check.
+
+- **The recipe.** A run writes one JSON file for each model: its steps in order, each naming a function and giving its
+  parameters, and the published numbers. It holds no row of the data.
+- **The builder** reads a recipe and writes the script, from a fixed set of functions that ship with the Toolbox. It
+  reads nothing else, so the same recipe always gives the same script, byte for byte, on any computer. A script can be
+  built again later from its recipe, without the run.
+- **Checked here, not there.** Our tests build and run the scripts of every kind of step and model, in a Python of their
+  own without the Toolbox. A step with no function fails our tests. The Toolbox itself starts no process.
+- **What a run says.** It never claims that a script matched. The Report says that the script is how to check the
+  number, and the script gives its own verdict when the analyst runs it (D21).
+- The approval for a separate Python process is for the repo's tests alone.

@@ -19,12 +19,12 @@ The rest of the published numbers, on the same parts.
 
 ## Files
 
-24's module and templates, `steps_forecast.py`, `steps_periods.py`, `steps_describe.py`, their Reports, tests, the
+24's modules and functions, `steps_forecast.py`, `steps_periods.py`, `steps_describe.py`, their Reports, tests, the
 guide, `CHANGES.md`.
 
 ## Done when
 
 - Tests run each script without `eda_helper` on the example Study: every number covered matches.
-- The proving's cost for each Workflow is in this ticket.
+- The same on synthetic Studies that vary what 25's do.
 
 ## Comments
