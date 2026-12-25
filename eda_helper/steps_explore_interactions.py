@@ -34,7 +34,7 @@ from .suite_models import (
     BAYESIAN_NETWORK_ROW, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_or_rebuild,
     chance_refusal_of, fit_with_warnings, model_name_of, model_row, predictions_of,
 )
-from .suite_tests import grid_of, ledger_id_of
+from .suite_tests import ledger_id_of
 from .text import number_text
 from .wording import count_of, joined_as_list, sample_size_text
 
@@ -362,6 +362,24 @@ def tried_with_interactions_sentence(setup: dict[str, object]) -> str:
     return " ".join(said)
 
 
+def interaction_notes_of(setup: dict[str, object]) -> list[str]:
+    """What the Report says beside a Target's interaction tests: which models were tried with
+    the accepted interactions, and why the search left out any that Validation kept, with
+    what the reader can do about it."""
+    tried = tried_with_interactions_sentence(setup)
+    notes = [tried] if tried else []
+    left_out = setup.get("search", {}).get("interactions_left_out", [])
+    if left_out:
+        notes.append(
+            "The guided search fitted its models without "
+            f"{count_of(len(left_out), 'interaction')} that passed on Validation. "
+            f"{' '.join(left_out)} If you accept an interaction below, Explore tries it in the "
+            "compared models that score best instead. Every model then leaves out the rows "
+            "where it has no value, and the run warns you if it can't be fitted there either. "
+            "If you reject it, the search stops trying it.")
+    return notes
+
+
 def _listed_title(name: str) -> str:
     """A model's title as it reads inside a list: "the shallow tree", not "The shallow
     tree"."""
@@ -413,18 +431,19 @@ def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
         return StepResult()
     training = eligible_part_rows(columns, TRAINING)
     validation = eligible_part_rows(columns, VALIDATION)
-    main = _interaction_main_effects(columns, rows, profile["predictors"], training,
-                                     profile["unit_key"])
     screen = interactions.screen_of(
-        columns, rows.target, names, main_effect_intervals=main, fits=fits.fits,
-        seed=rows.seed, keep=keep, model_rows=rows, training_eligible=training)
+        columns, rows.target, names, fits=fits.fits, seed=rows.seed, keep=keep,
+        model_rows=rows, training_eligible=training)
     screen_id = artifact_id_of(INTERACTION_SCREEN, rows.target)
     tests_id = artifact_id_of(INTERACTION_TESTS, rows.target)
     result = StepResult(artifacts=[ArtifactData(
         id=screen_id, kind="table", title=f"Interaction screen for {rows.target}",
-        caption=("Every pair screened on Training and the tree rules eligible for testing. "
-                 "The rank comes from the Training screen. An empty rank marks a "
-                 "candidate that did not qualify. "
+        caption=("Every pair screened on Training and the tree rules found there. The rank "
+                 f"comes from the Training screen, and Validation tests up to "
+                 f"{count_of(keep, 'candidate')}, in rank order. "
+                 "A candidate can be tested in more than one form. A fast_score of 0 means the "
+                 "screen found no pattern for that pair beyond each Predictor on its own; the "
+                 "pair is still ranked, after those with a higher score. "
                  f"{sample_size_text(screen.sample)}. {' '.join(screen.warnings)}").strip(),
         n=screen.sample.size, data=screen.table)], samples=[screen.sample])
     tested = interactions.test_interactions_of(
@@ -446,27 +465,6 @@ def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
                                     artifact_ids=[tests_id, screen_id])
                             for proposal in tested.proposals)
     return result
-
-
-def _interaction_main_effects(columns: dict[str, pd.Series], rows: ModelRows,
-                              names: list[str], training: np.ndarray,
-                              unit_key: str | None) -> dict[str, list[tuple[float, float]]]:
-    """Read weak heredity in a grid of the offered Predictors on Training alone."""
-    found = {name: [] for name in names}
-    if not np.any(training) or rows.target_type not in (*NUMBER_TYPES, "boolean"):
-        return found
-    # .iloc, since a mask through [] makes each column's index cache its every row's label.
-    selected = {name: columns[name].iloc[training] for name in [rows.target, *names]}
-    if unit_key is not None:
-        selected[unit_key] = columns[unit_key].iloc[training]
-    grid = grid_of(selected, {rows.target: names}, rows.seed, unit_key, level=rows.level)
-    for entry in grid.ledger_entries:
-        if entry.target != rows.target or entry.interval is None:
-            continue
-        for name in entry.columns:
-            if name in found:
-                found[name].append(entry.interval)
-    return found
 
 
 def _interaction_claims(tested: interactions.InteractionTests, rows: ModelRows,

@@ -30,7 +30,8 @@ again is earlier.
 Each Checkpoint keeps its pieces' lines; `run_summary_artifact` gathers every line into the
 `table:run-summary` Artifact, which the Report shows with the software that ran
 (`software_versions`), and beside the time its steps took, the Run plan's estimate
-(`estimate_text`).
+(`estimate_text`). `requirements_text` writes that software's libraries as the exact pins the
+Data packet holds.
 
 **The time per operation.** Once a run finishes, its Run summary stays in its Data packet.
 `earlier_rates` reads those of a Workflow's last finished runs in the Study, each step's
@@ -74,7 +75,7 @@ from .run_file import RUN_PLAN_ID, runs_of, whole_population
 from .search import SECONDS_IN_A_MINUTE
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
-from .target_gate import stopped_searches_text
+from .target_gate import weak_evidence_text
 from .text import duration_text, number_text
 from .wording import count_of
 
@@ -105,6 +106,11 @@ COLUMNS = ["step", "title", *[field.name for field in dataclasses.fields(RunSumm
 PART_SIZES = {TRAINING: "n_tr", VALIDATION: "n_v", CONFIRMATION: "n_c"}
 # The libraries whose versions the Run summary shows, by the names pip installs them by.
 LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
+VERSION_NOT_FOUND = "not found"
+NOT_KNOWN = "not known"
+# Those versions in a run's Data packet: as data, and as pins pip installs.
+VERSIONS_FILE = "versions.json"
+REQUIREMENTS_FILE = "requirements.txt"
 NO_STATED_COST = "no stated cost"
 MILLION = 1e6
 BILLION = 1e9
@@ -534,7 +540,7 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     for a Workflow with a Run plan. `model_artifacts`, explore's models step's, say whether
     the guided search compared Predictor lists, whose rule the caption then points to, whether
     k-nearest neighbours compared its own, which is new and the caption then says, and which
-    Targets' searches the Target gate stopped, which it names."""
+    Targets the Target gate found only weak evidence for, which it names."""
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
     table = pd.DataFrame(lines, columns=COLUMNS)
@@ -549,15 +555,15 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     empty_calls = (' A row that says "no method calls recorded" has zero operations from '
                    'recorded calls.' if any(row.big_o == NO_CALLS_RECORDED for row in rows)
                    else "")
-    stopped = stopped_searches_text(model_artifacts)
-    stopped_note = f" {stopped}" if stopped else ""
+    weak = weak_evidence_text(model_artifacts)
+    weak_note = f" {weak}" if weak else ""
     return ArtifactData(
         id=ARTIFACT_ID, kind="table",
         title="The Run summary: each step's times, memory and work",
         caption="One line for each piece of each step, and for each part inside a piece, "
                 "in each sitting that ran it. A piece is named by its "
                 "Target or Batch folder, or is \"all\" where the step ran once on everything. "
-                "The sitting is the call of run.go() that ran the piece: a run that stopped "
+                "The sitting is the call of run.go() that ran the piece: a run cut short "
                 "and carried on later keeps each sitting's lines, and a piece's line from a "
                 "sitting before the latest that ran it is earlier. A line named \"<Target> · "
                 "<what> <k>/<n>\" is a part inside a piece of its step: the kth of n parts "
@@ -581,7 +587,7 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 f"not counted where a size is not known.{empty_calls} "
                 "Nothing here names the computer that ran it; the reference machine an "
                 "estimate names is the one the Toolbox's shipped rates were measured on. "
-                f"{_measured_sentence(rows, estimate)}{read_note}{list_note}{stopped_note}",
+                f"{_measured_sentence(rows, estimate)}{read_note}{list_note}{weak_note}",
         n=len(table), data=table)
 
 
@@ -934,13 +940,52 @@ def component_estimate(measured: list[tuple[EarlierRun, dict[str, object]]],
 
 
 def software_versions() -> list[tuple[str, str]]:
-    """The software that ran: the Toolbox, Python and each library, each with its version;
-    "not found" for a library whose version can't be read."""
+    """The software that ran: the Toolbox, Python and each library, each with its version
+    ("not found" for a library whose version can't be read), then the matrix library they
+    compute with, the processor code it chose and its threads (`_matrix_libraries`), and the
+    system. It names no user, path or computer."""
     versions = [("The Toolbox", toolbox_version()), ("Python", platform.python_version())]
     for library in LIBRARIES:
         try:
             version = importlib.metadata.version(library)
         except importlib.metadata.PackageNotFoundError:
-            version = "not found"
+            version = VERSION_NOT_FOUND
         versions.append((library, version))
+    system = f"{platform.system()} {platform.release()} {platform.machine()}"
+    return [*versions, *_matrix_libraries(), ("System", system)]
+
+
+def _matrix_libraries() -> list[tuple[str, str]]:
+    """The matrix library numpy and scipy compute with, the processor code it chose and its
+    threads. Each of the two can load its own, so every different value is named. A value is
+    "not known" where threadpoolctl isn't installed or doesn't give it."""
+    try:
+        from threadpoolctl import threadpool_info
+    except ImportError:
+        matrix_libraries = []
+    else:
+        # Its other fields include each library's file, whose path can hold a user's name.
+        matrix_libraries = [each for each in threadpool_info() if each["user_api"] == "blas"]
+    values_by_name = {
+        "Matrix library": [" ".join(filter(None, (each["internal_api"], each["version"])))
+                           for each in matrix_libraries],
+        "Processor code": [each.get("architecture") for each in matrix_libraries],
+        "Threads": [str(each["num_threads"]) for each in matrix_libraries]}
+    versions = []
+    for name, values in values_by_name.items():
+        different = list(dict.fromkeys(value for value in values if value))
+        versions.append((name, ", ".join(different) if different else NOT_KNOWN))
     return versions
+
+
+def requirements_text(versions: dict[str, str]) -> str:
+    """A pip requirements file that pins each library at its version in `versions`
+    (`software_versions`, by name), leaving out one whose version wasn't found."""
+    pins = "".join(f"{library}=={versions[library]}\n" for library in LIBRARIES
+                   if versions[library] != VERSION_NOT_FOUND)
+    return ("# The five libraries the Toolbox imports, at the versions of the run's last "
+            f"sitting that ran a step,\n# with Python {versions['Python']}. Another version "
+            "can change the last digits of a result.\n"
+            "# To install them where packages can be downloaded, make a new environment with "
+            "that Python and run in it:\n"
+            f"# pip install -r {REQUIREMENTS_FILE}\n{pins}")

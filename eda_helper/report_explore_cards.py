@@ -15,9 +15,11 @@ from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .reduction import CONTRAST_ROWS
+from .report_explore_leaderboards import _poor_chances_text
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
+from .run_summary import NOT_KNOWN
 from .steps_explore import WITH_INTERACTIONS
 from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
                            NUMBER_TYPES, TUNING_FOLDS, model_row)
@@ -84,7 +86,8 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, why the search refused it or ruled it
-    out where it did, whether `suite.only` chose it (or, for the baseline, what it predicts),
+    out where it did, the warning where it is the chosen model and its chances scored no better
+    than the baseline's, whether `suite.only` chose it (or, for the baseline, what it predicts),
     its Predictors, how the search chose their list where it
     compared lists, what kNN reads of them, its settings, seed and sample, any fit that
     stopped without converging, the decision from your stated costs where it uses this model,
@@ -96,6 +99,7 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
              f"{page.packet_link(data_file)}</p>"]
     if "not_saved" in data:
         parts.append(_not_saved_html(data, links))
+    parts.append(_poor_chances_html(card, links))
     if data["chosen_by_only"]:
         parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
                      "the models fitted.</p>")
@@ -133,6 +137,13 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
     return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _poor_chances_html(card: ArtifactData, links: report.ReportLinks) -> str:
+    """The warning on the chosen model's card where its chances scored no better than the
+    baseline's; empty on any other card."""
+    warning = _poor_chances_text(str(card.data["target"]), links, card.id)
+    return f'<p class="warning">{page.escaped_text(warning)}</p>' if warning else ""
 
 
 def _not_saved_html(data: dict[str, object], links: report.ReportLinks) -> str:
@@ -327,7 +338,7 @@ def _no_cox_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> 
 
 def _card_fit_html(data: dict[str, object], links: report.ReportLinks, *,
                    compact: bool = False) -> str:
-    """Read the saved importance, then the formula, rules or library versions."""
+    """Read the saved importance, then the formula or rules, then the software versions."""
     parts = []
     if "importances" in data:
         parts.append(_card_importances_html(data, links))
@@ -343,9 +354,21 @@ def _card_fit_html(data: dict[str, object], links: report.ReportLinks, *,
         parts.append(f"<p>Its rules, one for each leaf; each row meets exactly one:</p>"
                      f"<ul>{items}</ul>")
     if "versions" in data:
-        versions = ", ".join(f"{name} {version}" for name, version in data["versions"].items())
-        parts.append(f"<p>Fitted with {page.escaped_text(versions)}.</p>")
+        parts.append("<p>Fitted with this software, whose names the Run summary's Software "
+                     f"list explains:</p>{software_html(data['versions'])}")
     return "".join(parts)
+
+
+def software_html(versions: dict[str, str]) -> str:
+    """Software `versions` by name (`run_summary.software_versions`), one to a line, and why
+    any reads "not known"."""
+    lines = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
+                    for name, version in versions.items())
+    listed = f"<ul>{lines}</ul>"
+    if NOT_KNOWN in versions.values():
+        listed += (f'<p>A value reads "{NOT_KNOWN}" where the threadpoolctl package isn\'t '
+                   "installed or can't read it. That changes no result.</p>")
+    return listed
 
 
 def _sample_of(sample: dict[str, object]) -> Sample:

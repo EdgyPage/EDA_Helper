@@ -355,6 +355,12 @@ def test_the_experiment_notebook_defines_a_factor_as_the_glossary_does() -> None
     assert "Factor" in line
 
 
+def test_the_explore_notebook_says_the_target_gate_stops_no_search() -> None:
+    (rounds,) = [line for line in run_file_step_of("explore").splitlines()
+                 if "`suite.rounds`" in line]
+    assert re.search(r"\banyway\b", rounds) and "skips the search" not in rounds, rounds
+
+
 def test_the_forecast_notebook_names_its_optional_grouping_column() -> None:
     # One series for each level of an optional Grouping column, the top levels each on their
     # own and the rest together as "Other".

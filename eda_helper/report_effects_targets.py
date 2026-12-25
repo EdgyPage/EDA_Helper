@@ -17,16 +17,20 @@ from .graph import is_searched
 from .intervals import level_text
 from .records import ArtifactData, Claim
 from .report import ReportLinks, citation_chips, guide_link, predictor_link, target_anchor_of
+from .report_claims import NumberClaim
+from .report_effects_dependences import _dependences_html, _depends_on_html
+from .report_effects_read import (
+    _Read, _event_contrasts_text, _graph_version_id_of, _reason_text, _unit_of,
+    _written_cells,
+)
 from .report_figures import add_figure, drawn_from, effect_ledger_id_of
 from .report_statements import claim_html
-from .report_claims import NumberClaim
-from .report_effects_read import _Read, _event_contrasts_text, _graph_version_id_of
 from .steps_effects import (
-    BLANKETS_ID, GRAPH_CHECK_ID, CONSISTENT, NETWORK_CARD_ID, NETWORK_SCORE_ID,
+    BLANKETS_ID, CONSISTENT, GRAPH_CHECK_ID, NETWORK_CARD_ID, NETWORK_SCORE_ID,
 )
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
-from .wording import banned_phrases_in, count_of, graph_conditional_sentence, level_words
+from .wording import count_of, graph_conditional_sentence, level_words
 
 
 BLANKET_ENTRY = "markov-blanket"
@@ -86,6 +90,7 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
                              "made for every Unit on the Confirmation part, and none within a "
                              "named Segment.</p>"]
     shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
+    shown += _dependences_html(read, target, links)
     return "\n".join(shown)
 
 
@@ -319,13 +324,6 @@ def _unit_words(rows: pd.DataFrame, target: str) -> str:
     return named[0] if named else f"the units of {target}"
 
 
-def _unit_of(row: dict[str, object]) -> str:
-    """The units of an estimate's row, "" where it has none: a table read back from its file
-    holds NaN where the units were ""."""
-    units = row["units"]
-    return units if isinstance(units, str) else ""
-
-
 def _drawn_ledger_ids(rows: pd.DataFrame, links: ReportLinks) -> list[str]:
     """The Test ledger IDs of tested effects among the rows a graph draws."""
     ledger_ids = [effect_ledger_id_of(row, row["artifact_id"], links)
@@ -355,6 +353,7 @@ def _estimates_under(read: _Read, rows: pd.DataFrame, links: ReportLinks) -> lis
             continue
         claim = _effect_claim_of(read, row, row["claim"], links)
         shown.append(claim_html(claim, links))
+        shown += _depends_on_html(read, row)
         if row["sentences"]:
             shown.append(f'<p class="muted">{page.escaped_text(row["sentences"])}</p>')
     return shown
@@ -381,15 +380,6 @@ def _effect_claim_of(read: _Read, row: dict[str, object], text: str,
     return read.claims[(artifact_id, text)]
 
 
-def _reason_text(reason: str, artifact_id: str) -> str:
-    """A step's reason why an effect wasn't estimated, as the page shows it: as written, or,
-    where it holds wording banned outside "If the drawn graph is right" (graph.py's
-    refusals may describe the drawn graph in causal words), where to read it instead."""
-    if banned_phrases_in(reason, is_effects=True, inside_conditional=False):
-        return f"its reason is in {artifact_id}, in the Data packet."
-    return reason
-
-
 def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str]:
     """How many of the estimates made again on the Confirmation part are consistent with the
     earlier estimate, then each, under
@@ -408,6 +398,7 @@ def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str
                 continue
             claim = _effect_claim_of(read, row, f"{row['claim']} {row['sentence']}", links)
             shown.append(claim_html(claim, links))
+            shown += _depends_on_html(read, row)
             shown += [f'<p class="muted">{page.escaped_text(warning)}</p>'
                       for warning in _nearly_alike_warnings_of(row)]
     cited = list(dict.fromkeys(rows["artifact_id"]))
@@ -459,18 +450,6 @@ def _in_part(rows: pd.DataFrame, part: str) -> pd.DataFrame:
     drawn = _drawn_estimates(rows)
     drawn["graph"] = [f"{graph}, {part}" for graph in drawn["graph"]]
     return drawn
-
-
-def _is_written(text: object) -> bool:
-    """Whether `text`, a table's cell read back from its file, holds words: NaN where it was
-    ""."""
-    return isinstance(text, str) and text != ""
-
-
-def _written_cells(cells: pd.Series) -> pd.Series:
-    """Whether each of `cells`, a table's column read back from its file, holds words, as
-    `_is_written` reads one cell."""
-    return cells.notna() & cells.astype(str).ne("")
 
 
 def _every_unit_row(rows: pd.DataFrame, row: dict[str, object]) -> dict[str, object] | None:

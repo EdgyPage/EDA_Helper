@@ -47,22 +47,21 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
                     plain: dict[str, str], *, listed_by_pins: list[str | None] | None,
                     blanket_source: ArtifactData | None) -> tuple[_SearchRows, list[str]]:
     """What the search reads for the Target of `rows`: the interactions the screen kept that
-    no Decision rejected (accepted ones too), each added to the rows as a Predictor, and each
-    stage's options; with a warning for each pinned choice it can't fit. Every Predictor
+    no Decision rejected, each added to the rows as a Predictor unless accepted and there
+    already, and each stage's options; with a warning for each pinned choice it can't fit.
+    `setup` keeps why any interaction can't be added, for the Report. Every Predictor
     screen runs, or, where every model is pinned and so no stage tries their lists, only those
     among `listed_by_pins`, the lists the pins name. `blanket_source` is the Run plan's Markov
     blanket of the Target (`_blanket_list_of`)."""
-    decisions = inputs.run_file["decisions"]
-    items = []
-    for proposal in proposals:
-        decision = decision_in(decisions, proposal.id)
-        if proposal.id.startswith("interaction:") and (decision is None or stands(decision)):
-            items.append(saved_interaction_of(asdict(proposal)))
-    rows, interactions, kept = with_interaction_columns(rows, columns, items)
+    items = _interactions_to_search(inputs.run_file, setup, proposals)
+    added = with_interaction_columns(rows, columns, items)
+    rows, interactions = added.rows, added.made
     sources = {}
-    for names, item in zip(interactions, kept, strict=True):
+    for names, item in zip(interactions, added.items, strict=True):
         sources.update(dict.fromkeys(names, list(item["columns"])))
-    setup["search"]["interactions"] = kept
+    setup["search"]["interactions"] = added.items
+    if added.refusals:
+        setup["search"]["interactions_left_out"] = added.refusals
     if sources:
         setup["search"]["interaction_sources"] = sources
     features = frozenset(_saved_feature_names(setup["features"]))
@@ -100,6 +99,22 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         validation=_part_positions_of(rows, VALIDATION))
     pin, warnings = _pinned_choices_of(found, inputs.run_file["suite"]["pin"], pinnable)
     return replace(found, pin=pin), warnings
+
+
+def _interactions_to_search(run_file: dict[str, object], setup: dict[str, object],
+                            proposals: list[Proposal]) -> list[dict[str, object]]:
+    """The interactions among `proposals` that no Decision rejected, as Run file
+    combinations, less those the models with interactions read already (`setup`'s)."""
+    read_already = {item["name"] for item in setup.get("interactions", [])}
+    items = []
+    for proposal in proposals:
+        if (not proposal.id.startswith("interaction:")
+                or proposal.change["name"] in read_already):
+            continue
+        decision = decision_in(run_file["decisions"], proposal.id)
+        if decision is None or stands(decision):
+            items.append(saved_interaction_of(asdict(proposal)))
+    return items
 
 
 def _list_options_of(lists: dict[str, list[str]], features: frozenset[str],

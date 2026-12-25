@@ -13,16 +13,16 @@ from .report_results import decision_of
 from .report_statements import claim_html, proposal_html
 from .artifacts import artifact_id_of
 from .costs import reads_setting
-from .records import StepInputs
+from .records import Proposal, StepInputs
 from .report_explore_shared import MODELS
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .run_plan import FITTED_MODEL_NAME
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_interactions import (
     ACCEPTED_INTERACTIONS, INTERACTION_SCREEN, INTERACTION_TESTS,
-    tried_with_interactions_sentence,
+    interaction_notes_of,
 )
-from .suite_models import model_row
+from .suite_models import RARE_LEVEL_ROWS, model_row
 from .wording import count_of, joined_as_list
 
 
@@ -31,11 +31,9 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
     tested = artifact_id_of(INTERACTION_TESTS, target)
     screen = artifact_id_of(INTERACTION_SCREEN, target)
     saved = artifact_id_of(ACCEPTED_INTERACTIONS, target)
-    history = []
     setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, target))
-    tried = "" if setup is None else tried_with_interactions_sentence(setup.data)
-    if tried:
-        history.append(f"<p>{page.escaped_text(tried)}</p>")
+    notes = [] if setup is None else interaction_notes_of(setup.data)
+    history = [f"<p>{page.escaped_text(note)}</p>" for note in notes]
     if saved in links.artifacts:
         citation = report.citation_chips([saved], links)
         history.append(f"<p>Original evidence for accepted interactions. {citation}</p>")
@@ -67,17 +65,30 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
             effect_label="Validation prediction gain") for claim in claims)
     proposals = [item for item in models.proposals
                  if item.id.startswith("interaction:") and tested in item.artifact_ids]
-    if proposals:
-        shown.append("<p>Accept or reject each fitted recipe. Accepting saves the recipe "
-                     "under <code>combinations</code> in the Run file. Call "
-                     "<code>run.go()</code> to rebuild its Predictors in Models using the "
-                     "saved recipe. Write a separate combination to try a different one.</p>")
-        for proposal in proposals:
-            decision = decision_of(proposal.id, inputs)
-            recipe = interactions.interaction_operation_of(proposal.change["operation"])
-            displayed = replace(proposal, change={**proposal.change, "operation": recipe})
-            shown.append(proposal_html(displayed, decision, links))
+    shown.extend(_interaction_decisions_html(proposals, inputs, links))
     return [page.collapsed("Interaction screen, tests and Decisions", "".join(shown))]
+
+
+def _interaction_decisions_html(proposals: list[Proposal], inputs: StepInputs,
+                                links: report.ReportLinks) -> list[str]:
+    """What accepting an interaction does, then each of `proposals` with its Decision."""
+    if not proposals:
+        return []
+    shown = ["<p>Accept or reject each fitted recipe. Accepting saves the recipe "
+             "under <code>combinations</code> in the Run file. Call "
+             "<code>run.go()</code> to rebuild its Predictors in Models using the "
+             "saved recipe. Write a separate combination to try a different one.</p>"]
+    if any(proposal.change["operation"] == "combined" for proposal in proposals):
+        shown.append("<p>In a combined category you accept, the models read every level "
+                     f"with fewer than {RARE_LEVEL_ROWS} Training rows as one level. The "
+                     "guided search reads those levels apart, so models with the accepted "
+                     "category can predict less well than the search's did.</p>")
+    for proposal in proposals:
+        decision = decision_of(proposal.id, inputs)
+        recipe = interactions.interaction_operation_of(proposal.change["operation"])
+        displayed = replace(proposal, change={**proposal.change, "operation": recipe})
+        shown.append(proposal_html(displayed, decision, links))
+    return shown
 
 
 def _interaction_guide(links: report.ReportLinks) -> str:

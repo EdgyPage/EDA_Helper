@@ -178,6 +178,16 @@ def test_an_optional_library_is_imported_only_where_its_absence_is_caught(
         "wrong_catch.py imports matplotlib outside a try that catches ImportError"]
 
 
+def test_threadpoolctl_is_optional_and_only_the_run_summary_imports_it() -> None:
+    # The user approved it for one use: to record the matrix library a run computed with.
+    assert toolbox_registry.OPTIONAL_LIBRARIES.get("threadpoolctl") == "threadpoolctl"
+    folder = ROOT / toolbox_registry.FOLDER
+    importers = [path.name for path in sorted(folder.glob("*.py"))
+                 if any(name.split(".")[0] == "threadpoolctl" for name, _ in
+                        toolbox_registry.imported(ast.parse(path.read_text(encoding="utf-8"))))]
+    assert importers == ["run_summary.py"]
+
+
 def test_every_python_file_of_the_toolbox_has_one_layer() -> None:
     modules = [name.removesuffix(".py") for name in toolbox_registry.FILES
                if name.endswith(".py")]

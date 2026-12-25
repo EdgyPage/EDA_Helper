@@ -420,12 +420,12 @@ SUITE_MODEL_FIELDS = [
           'part. "off" asks for only the plain fit, using the Run file and accepted Proposals.',
           allowed="search"),
     field("rounds", "Rounds of the search", "one_of",
-          'How much the guided search rules out, in rounds that only remove. "gate" compares '
-          'two simple models with a baseline before each Target\'s search, and skips the '
-          'search where neither they nor a plain fit shows clear evidence. It can miss a weak '
-          'relation. "one" also '
-          'drops each model not shown to beat the baseline. "shrink" also takes the Predictors '
-          'no kept model was shown to need out of the lists and searches again, up to '
+          'How much the guided search checks and rules out. "gate" only checks. It compares '
+          'two simple models with a baseline before each Target\'s search. Where neither shows '
+          'clear evidence, the Report warns that it was weak, and the search runs anyway. '
+          '"one" also drops each model not shown to beat the baseline. "shrink" also takes the '
+          'Predictors no kept model was shown to need out of the lists and searches again, up '
+          'to '
           f'{run_file.SHRINK_CYCLES} cycles, for a shorter list. "off" does none of these. '
           'These aren\'t the halving rounds, in which successive halving fits models again on '
           'larger samples.',

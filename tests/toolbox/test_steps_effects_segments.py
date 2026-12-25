@@ -302,9 +302,11 @@ def test_a_refused_segment_is_no_test_and_leaves_the_family(estimated: Estimated
     assert made["adjusted_p_value"].tolist() == pytest.approx(
         benjamini_hochberg_adjusted(made["p_value"].tolist()))
     result = estimated.results["node_effects"]
-    on_scrap = [entry for entry in result.ledger_entries if entry.target == "scrap"]
+    # The pairs tried for a dependence have a table and a family of their own.
+    effects_id = f"{steps_effects.NODE_EFFECTS_ID}-scrap"
+    on_scrap = [entry for entry in result.ledger_entries if entry.artifact_id == effects_id]
     assert len(on_scrap) == len(made)
-    assert len([claim for claim in result.claims if claim.target == "scrap"]) == len(made)
+    assert len([claim for claim in result.claims if effects_id in claim.citations]) == len(made)
 
 
 def test_the_confirmation_step_estimates_within_no_refused_segment(

@@ -10,45 +10,43 @@ from dataclasses import dataclass, replace
 
 import pandas as pd
 
-from . import page, report, report_claims, report_shared_topics
-from .artifacts import artifact_id_of, packet_path_of
+from . import page, report, report_shared_topics
+from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart
 from .effects_models import EVERY_UNIT, YES_NO_UNITS
-from .graph import CausalGraph, column_text, columns_of, event_column_named, is_searched
-from .paths import PACKET_FOLDER
+from .graph import CausalGraph, columns_of, is_searched
 from .records import ArtifactData, LineageEntry, StepInputs
 from .refusals import refuse
 from .report import (
     ReportLinks, ReportPlan, citation_chips, guide_link, links_of, predictor_link,
     target_anchor_of, target_sections,
 )
-from .report_figures import add_figure, artifact_table_html, drawn_from, requested_graphs
-from .report_overview import Finding
-from .report_results import decision_of, exposure_scopes, ledger_entries_of, steps_lineage
-from .report_statements import proposal_html
+from .report_claims import NumberClaim
 from .report_effects_checks import (
     GRAPH_CHECK_ENTRY, SEARCH_ENTRY, _check_sentence_html, _checks_html, _search_html,
 )
+from .report_effects_findings import _estimates_found, _first_on_target, _principal_findings
 from .report_effects_read import (
     _Read, _event_contrasts_text, _graph_version_id_of, _keys_are_written_two_ways,
-    _late_starters_text, _read_of, _rows_dropped_of, _some_units_are_unmatched,
-    _unmatched_units_seem,
+    _late_starters_text, _read_of, _reason_text, _rows_dropped_of,
+    _some_units_are_unmatched, _unmatched_units_seem,
 )
-from .report_claims import MOST_FINDINGS, NumberClaim, Pointer
 from .report_effects_targets import (
     EFFECT_ENTRY, _confirmation_figure_html, _confirmation_html, _contradicted_html,
-    _drawn_ledger_ids, _evaluation_html, _effects_figure_html, _every_unit_row, _is_written,
-    _nearly_alike_warnings_of, _network_html, _reason_text, _target_html, _unit_of,
-    _what_if_html, _written_cells,
+    _drawn_ledger_ids, _effects_figure_html, _evaluation_html, _network_html, _target_html,
+    _what_if_html,
 )
+from .report_figures import add_figure, artifact_table_html, drawn_from, requested_graphs
 from .report_pages import Section, nothing_to_draw_note
+from .report_results import decision_of, exposure_scopes, ledger_entries_of, steps_lineage
 from .report_shared_topics import Part
+from .report_statements import proposal_html
 from .report_topics import setting_reason
 from .rules import sentence_of
 from .steps_effects import (
-    ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, CONSISTENT, DRAWN_GRAPH_ID,
-    GRAPH_CHECK_ID, GRAPHS_READ_ID, ROBUSTNESS_ID, SEARCH_METHOD, WHAT_IF_ID,
+    ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, DRAWN_GRAPH_ID, GRAPHS_READ_ID,
+    ROBUSTNESS_ID, SEARCH_METHOD, WHAT_IF_ID,
 )
 from .suite_models import model_row
 from .text import number_text, percent_text
@@ -75,9 +73,6 @@ EDGE_AGAINST = "Units at 'to' first, beyond the leeway"
 EDGE_AGAINST_SHARE = "share at 'to' first, beyond the leeway"
 # How a Node's box marks an estimate under a graph with no path from it to the Target.
 CHECK_MARK = "(a check)"
-# Why an estimate on the Training and Validation parts wasn't checked on the rows set aside.
-WHY_NOT_CHECKED = ("it wasn't estimated again on the Confirmation part, the rows set aside for "
-                  "checking")
 
 
 def effects_report(inputs: StepInputs) -> ReportPlan:
@@ -99,14 +94,6 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
         inapplicable=reasons, lineage=lineage, method_entries=_method_entries_of(inputs),
         rows_dropped=_rows_dropped_of(read, links), data_names=_data_names_of(read),
         css=list(CHART_CSS), findings=tuple(_principal_findings(read, links)))
-
-
-def _principal_findings(read: _Read, links: ReportLinks) -> list[Finding]:
-    """The overview's Principal findings: the first `MOST_FINDINGS` every-Unit estimates
-    under the drawn graphs (`_estimates_found`), those made again on the Confirmation part
-    first, each stating what that part gave; however few, the overview says so under 1 or 2
-    (D44). This is effects' side of the seam where what leads a Report is chosen (D45)."""
-    return [estimated.finding for estimated in _estimates_found(read, links)[:MOST_FINDINGS]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -215,111 +202,6 @@ def confirmation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
     return report_shared_topics.confirmation(
         _target_parts([(target, "".join(_confirmation_html(read, target, links)))
                        for target in read.targets], leads))
-
-
-# --- The Principal findings -------------------------------------------------------------------
-
-
-@dataclass(frozen=True, kw_only=True)
-class _Estimated:
-    """An exposure's every-Unit estimate on a Target under a drawn graph: as a Principal
-    finding (`finding`), with what the Confirmation part gave where the estimate was made
-    again there; and that estimate on the Confirmation part (`again`), the Headline of the
-    Target's Confirmation section, None where it wasn't made again."""
-
-    finding: Finding
-    again: NumberClaim | None
-
-
-def _first_on_target(estimates: list[_Estimated], target: str) -> _Estimated | None:
-    """The first of `estimates` on `target`, None where none is."""
-    for estimated in estimates:
-        if estimated.finding.targets == (target,):
-            return estimated
-    return None
-
-
-def _estimates_found(read: _Read, links: ReportLinks) -> list[_Estimated]:
-    """Each exposure's every-Unit estimate on each Target, under the first drawn graph that
-    made it with its interval, as `_Estimated`: those made again on the Confirmation part
-    first, then the rest, each in the order of the Targets read, then of node_effects. A
-    check of a graph, an estimate under a graph the search found, and one within a Segment
-    are left out."""
-    drawn = [graph.version for graph in read.graphs if not is_searched(graph)]
-    rows = read.effects[(read.effects["segment"] == EVERY_UNIT)
-                        & read.effects["graph"].isin(drawn)
-                        & read.effects["reaches_target"].astype(bool)
-                        & ~_written_cells(read.effects["note"])]
-    found = {}
-    for row in rows.to_dict("records"):
-        key = (row["target"], row["node"], row["exposure"])
-        if key not in found and _has_interval(row):
-            found[key] = _estimate_of(read, row, links)
-    return sorted(found.values(), key=lambda estimated: (
-        estimated.again is None, read.targets.index(estimated.finding.targets[0])))
-
-
-def _has_interval(row: dict[str, object]) -> bool:
-    """Whether an estimate's `row` holds an estimate and interval that pass
-    `report_claims.check_estimate`, so a finding can state them."""
-    return report_claims.is_stateable(float(row["estimate"]),
-                                      (float(row["low"]), float(row["high"])))
-
-
-def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Estimated:
-    """The node_effects `row`'s estimate as `_Estimated`, a change, pointing at its own row,
-    the figure it states: checked by its estimate made again on the Confirmation part, where
-    one was, that estimate pointing at its own result; else not checked."""
-    unit = _unit_of(row)
-    drawn = {graph.version: graph for graph in read.graphs}[str(row["graph"])]
-    pointer = _row_pointer(read.artifacts[str(row["artifact_id"])], row)
-    how_sure = report_claims.not_checked(WHY_NOT_CHECKED)
-    again = None
-    made_again = _every_unit_row(read.confirmation, row)
-    if (made_again is not None and _is_written(made_again["verdict"])
-            and _has_interval(made_again)):
-        number = float(made_again["estimate"])
-        interval = (float(made_again["low"]), float(made_again["high"]))
-        checked = (report_claims.held if made_again["verdict"] == CONSISTENT
-                   else report_claims.did_not_hold)
-        how_sure = checked(number, interval)
-        again = NumberClaim(what=_estimate_clause_of(row, drawn, "on the Confirmation part"),
-                            number=number, interval=interval, unit=unit, level=links.level,
-                            pointer=_row_pointer(read.artifacts[str(made_again["artifact_id"])],
-                                                 made_again),
-                            how_sure=report_claims.measured(number, interval))
-    version = str(row["graph"])
-    warnings = _nearly_alike_warnings_of(row)
-    if read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, version)].data["contradicted"]:
-        warnings += (f"The data contradict {version}, so this estimate rests on a graph the "
-                     "data disagree with: read it as a check of the graph.",)
-    finding = Finding(
-        topic="effect_estimation", evidence=str(row["artifact_id"]),
-        targets=(str(row["target"]),),
-        measure=f"{column_text(drawn, row['exposure'])} (Node \"{row['node']}\")",
-        difference=True,
-        what=_estimate_clause_of(row, drawn, "on the Training and Validation parts"),
-        number=float(row["estimate"]), interval=(float(row["low"]), float(row["high"])),
-        unit=unit, level=links.level, pointer=pointer, how_sure=how_sure, warnings=warnings)
-    return _Estimated(finding=finding, again=again)
-
-
-def _estimate_clause_of(row: dict[str, object], drawn: CausalGraph, part: str) -> str:
-    """What an every-Unit estimate's `row` under the graph `drawn` measures, on the `part` it
-    was made on, inside the clause every effects claim sits in. The contrast of an exposure
-    made from its Node's events names it in plain words already."""
-    moved = f"{row['exposure']} (Node \"{row['node']}\") {row['contrast']}"
-    if event_column_named(drawn, row["exposure"]) is not None:
-        moved = row["contrast"]
-    return (f"if the drawn graph is right and complete ({row['graph']}), the change in "
-            f"{row['target']} with {moved}, {part}")
-
-
-def _row_pointer(table: ArtifactData, row: dict[str, object]) -> Pointer:
-    """Where an estimate's detail is: its row of `table`'s file in the Data packet, named by
-    its graph, Node and exposure."""
-    return Pointer(file=packet_path_of(table, PACKET_FOLDER)[-1],
-                   row=f"{row['graph']}, {row['node']}, {row['exposure']}")
 
 
 # --- What the Evidence library reads ----------------------------------------------------------
