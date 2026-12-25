@@ -64,9 +64,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
   between them, times can run against an arrow, or an effect can differ by a column with no path to
   the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your
   graph's estimate comes first. Beside it, where the column was settled before the exposure, is the
-  estimate that also holds that column fixed. The question says which to use until you answer it. The
-  Toolbox never changes your graph. For a graph that is "not contradicted", the Report now says what
-  was looked for.
+  estimate that also holds that column fixed. Until you answer, use your graph's estimate and give the
+  other beside it, unless the times leave neither usable, which the question then says. The Effect
+  estimation page says the same beside each estimate. The Toolbox never changes your graph. For a
+  graph that is "not contradicted", the Report now says what was looked for.
 - **Every run saves the versions its last step ran on.** The Data packet now holds them in
   `versions.json`: the Toolbox, Python, each library, the matrix library that does the
   arithmetic, its processor code (which of its versions, each written for a type of processor,

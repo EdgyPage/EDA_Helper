@@ -17,9 +17,9 @@ from .steps_effects import DEPENDENCE_CONFIRMATION_ID, DEPENDENCE_ENTRY, DEPENDE
 from .text import number_text, percent_text
 from .wording import DETECTABLE_POWER, count_of, graph_conditional_sentence, joined_as_list
 
-# How many finds, and how many pairs not tried, a Target's section writes out: both grow with
-# the pairs of columns, so the rest are left to their tables in the Data packet.
-PAIRS_SHOWN = 20
+# How many of a list that grows with the columns a section writes out, such as its finds, its
+# pairs not tried or its questions: the rest are left to their tables in the Data packet.
+ITEMS_SHOWN = 20
 # The heading of what a Target's section says of its pairs, which an estimate points to.
 DEPENDENCE_HEADING = "Where an effect depends on another column"
 
@@ -40,8 +40,8 @@ def _dependences_html(read: _Read, target: str, links: ReportLinks) -> list[str]
         shown += _finds_html(read, tried, target, links)
     if len(refused):
         reasons = [f"<li>{page.escaped_text(_not_tried_text(read, row, tried, table_id))}</li>"
-                   for row in refused.head(PAIRS_SHOWN).to_dict("records")]
-        rest = _rest_html(len(refused), "pairs", table_id, links)
+                   for row in refused.head(ITEMS_SHOWN).to_dict("records")]
+        rest = _rest_of_items_html(len(refused), "pairs", table_id, links)
         shown.append(page.collapsed("Pairs that weren't tried, and why",
                                     f"<ul>{''.join(reasons)}</ul>{rest}"))
     return shown
@@ -98,11 +98,11 @@ def _pairs_tried_html(read: _Read, tried: pd.DataFrame, target: str, table_id: s
 
 
 def _pairs_without_find_text(read: _Read, rows: pd.DataFrame) -> str:
-    """Which of the pairs tried, `rows`, showed no dependence, or, past `PAIRS_SHOWN` of them,
+    """Which of the pairs tried, `rows`, showed no dependence, or, past `ITEMS_SHOWN` of them,
     how many; "" where every pair did."""
     if not len(rows):
         return ""
-    if len(rows) > PAIRS_SHOWN:
+    if len(rows) > ITEMS_SHOWN:
         return f"No dependence was found for the other {number_text(len(rows))}. "
     named = joined_as_list([_pair_text(read, row) for row in rows.to_dict("records")])
     return f"No dependence was found for {named}. "
@@ -151,10 +151,10 @@ def _finds_html(read: _Read, tried: pd.DataFrame, target: str,
     leads = made_again[~_written_cells(made_again["listed_with"])]
     shown = ["<p>A find can be a look-alike. Where an exposure goes with two columns and its "
              "effect depends on one of them, the other can be found too.</p>"]
-    for row in leads.head(PAIRS_SHOWN).to_dict("records"):
+    for row in leads.head(ITEMS_SHOWN).to_dict("records"):
         shown.append(claim_html(read.claims[(table_id, row["claim"])], links))
         shown.append(_held_fixed_html(read, row))
-    shown.append(_rest_html(len(leads), "finds", table_id, links))
+    shown.append(_rest_of_items_html(len(leads), "finds", table_id, links))
     return shown
 
 
@@ -169,10 +169,10 @@ def _held_fixed_html(read: _Read, row: dict[str, object]) -> str:
     return f"<p>{page.escaped_text(f'Held fixed for {_pair_text(read, row)}: {held}.')}</p>"
 
 
-def _rest_html(count: int, noun: str, table_id: str, links: ReportLinks) -> str:
-    """Where to read the rest of `count` items, such as "finds", when more than `PAIRS_SHOWN`;
+def _rest_of_items_html(count: int, noun: str, table_id: str, links: ReportLinks) -> str:
+    """Where to read the rest of `count` items, such as "finds", when more than `ITEMS_SHOWN`;
     else ""."""
-    if count <= PAIRS_SHOWN:
+    if count <= ITEMS_SHOWN:
         return ""
-    return (f"<p>These are the first {number_text(PAIRS_SHOWN)} of {number_text(count)} "
+    return (f"<p>These are the first {number_text(ITEMS_SHOWN)} of {number_text(count)} "
             f"{noun}. Every one is in {citation_chips([table_id], links)}.</p>")

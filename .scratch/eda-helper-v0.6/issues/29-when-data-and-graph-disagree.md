@@ -1,7 +1,7 @@
 # 29: Where the data and the graph disagree, effects asks
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 28
 
 ## What to build
@@ -75,3 +75,41 @@ Blocked by: 28
   `test_report_explore.py::test_learning_curves_show_both_defaults_and_the_named_extra_with_their_readings` fails the same way
   at this ticket's base commit (9787d9c4), so it isn't this ticket's: the best model there is now `quantile_median (full)`,
   where the test expects `ols (full)`. The test is outside Files.
+- **2026-12-25, maintainer's hand: which estimate to use (stops 1 and 2).** One rule, in the same words beside the estimate,
+  beside the question and in the guide: use the graph's estimate, and give the other beside it, until the question is answered.
+  The one exception is where the times leave neither usable: they run against an arrow, or they put a column that the graph's
+  estimate holds fixed after the exposure (causal-graph-6 in the tests, whose text had the same fault as stop 2). The question
+  then says so, with how many Units, and so does every other question on that estimate. The questions' table gains `node` and
+  `beside_estimate`, the words the Effect estimation page and the overview repeat.
+- **2026-12-25, the rest.** Stop 4: ticket 28's question is gone from the find's claim (`effects_models.py`); the questions'
+  table asks it, with what to draw for each answer. Rounding: `estimate_text` and `difference_text`. Names: `units_by_order` and
+  `decimals_for` are public, `ITEMS_SHOWN` and `_rest_of_items_html` replace `PAIRS_SHOWN` and `_rest_html`.
+- **2026-12-25, tests corrected.** The question's words for an arrow, key or attachment; the figure's decimals (1.98, not 1.978);
+  28's `test_a_question_about_the_graph_says_what_to_do_with_the_answer` moved to the questions' tests, since the question did.
+- **2026-12-25, edits outside Files.** `effects_models.py`, `report_effects_dependences.py`, `report_effects_findings.py`,
+  `report_effects_targets.py`, `test_effect_dependence.py`, and `guide.html` regenerated.
+- **2026-12-25, sentences changed for a reader:**
+
+  | Where | Before | After |
+  |---|---|---|
+  | Beside each estimate, and the overview | each estimate under it rests on a graph the data disagree with: read it as a check of the graph. | 1 open question about causal-graph-4, given in full under "Questions about causal-graph-4" on the Graph checks page: Is an arrow missing? With moisture held fixed as well as grade and speed, the change is 1.52 (...). ... Until you answer, use causal-graph-4's estimate, the first, and give the second beside it. |
+  | The same, with no question open | (as above) | No question is open about it: use it, and say beside it that the data contradict its graph. |
+  | Under a contradicted graph's name | (as above) | Where a question about an estimate is open, the Effect estimation page says beside it which one to use until you answer. Where none is, use the estimate, and say beside it that the data contradict its graph. |
+  | Question, second estimate outside | Until you answer, give both, causal-graph-4's first, and act on neither alone. | Until you answer, use causal-graph-4's estimate, the first, and give the second beside it. |
+  | Question, times against an arrow | Until you answer, use causal-graph-5's estimate, and give this question beside it. | Until you answer the question about wrap, neither causal-graph-5's estimate nor a second one can be relied on: the times run against the arrow for 3,976 of the 3,976 Units with both times. |
+  | Question, modifier with no path | was found to differ by grade, but causal-graph-2 draws no path | was found to differ by grade: the change with grade = B minus the change with grade = A is 1.02 (95% interval 0.92 to 1.11). But causal-graph-2 draws no path |
+  | The same, what to draw | (in the find's claim only) | If it acts on scrap itself, draw an arrow from "buyer" to "inspection" in the next version of the graph. If it goes with something else that does, add that as a Node, even one that can't be measured. |
+  | Question, no arrow | but the two stay related in the data. | but the two stay related in the Validation part: strength 0.3931 on a scale from 0 to 1 (95% interval 0.3388 to 0.4448). |
+  | Question, second estimate inside | is inside the first's interval, so the answer changes little here. | is less than 0.01 from the first, inside the first's interval. Each is one figure for every Unit: groups of Units can still differ. |
+  | Question, second estimate outside | is outside the first's interval | is 0.46 below the first, outside the first's interval |
+  | Question, which Units | the change in scrap with temperature ... is 1.978 | on the Training and Validation parts, the change in scrap with temperature ... is 1.98 |
+  | Question, times | wrap came before temperature for none of the 3,976 Units with both times, and may have come after it | wrap came after temperature for 3,976 of the 3,976 Units with both times |
+  | Times against an arrow | Is the arrow, the key or the attachment wrong? | Is the arrow drawn the wrong way round, are rows matched to the wrong Unit by their key, or is a dataset attached to the wrong Node? |
+  | "Not contradicted" | The number of pairs tried under this graph is 4, and the Effect estimation page gives what they showed. | A separate check asked whether an effect depends on another column, so a graph this one doesn't contradict can still be asked about. The number of pairs tried under this graph is 4, and the number found to depend is 1: the Effect estimation page gives each. |
+  | A contradicted pair with no question | (nothing) | The link between "supplier" and "packing" has no question, since neither is the Target's Node, or the Node of an exposure estimated here. The link can still change which columns an estimate should hold fixed, so check that part of the graph too. |
+  | Why a relation alone is no reason | where two other things both changed it, holding it fixed can create bias. | The same, then an example: rush orders and poor material that both get more rechecks. |
+  | The table's caption | No row means nothing here disagreed. | A graph with no row can still be contradicted: a link between two Nodes that are neither the Target's nor an estimated exposure's gets no row, and the graph checks' own table lists it. |
+
+- **2026-12-25, checks.** `tools/run_tests.py near 9787d9c4`: every test passed but the two style checks of this phase's own
+  code (`test_one_way.py`, `test_standard.py`), fixed since, with the tests near that fix passing. The beginner reader wasn't
+  run again on the new words.

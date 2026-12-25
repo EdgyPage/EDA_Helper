@@ -582,8 +582,8 @@ def test_a_long_list_of_pairs_not_tried_is_cut_and_says_where_the_rest_is(
     shown = report_effects_dependences._dependences_html(
         dataclasses.replace(read, artifacts=artifacts), "scrap", links)
     section = shown_text("".join(shown))
-    assert section.count("wasn't split by") == report_effects_dependences.PAIRS_SHOWN
-    assert f"the first {report_effects_dependences.PAIRS_SHOWN} of 30 pairs." in section
+    assert section.count("wasn't split by") == report_effects_dependences.ITEMS_SHOWN
+    assert f"the first {report_effects_dependences.ITEMS_SHOWN} of 30 pairs." in section
 
 
 def test_the_report_with_a_dependence_links_its_entry_and_passes_the_report_s_checks(
@@ -693,10 +693,40 @@ def test_each_question_is_shown_with_the_graph_s_estimate_first(
                                     exposure=questions_study.EXPOSURE)
         assert question in row["sentence"]
         assert section.count(row["sentence"]) == 1
-        graph_s = row["sentence"].index(number_text(row["estimate"]))
+        # Each figure is written as its claim writes it, to the decimals its interval allows.
+        graph_s = row["sentence"].index(f"is {row['estimate']:.2f} (95% interval")
         if not math.isnan(row["estimate_with_column"]):
-            with_column = number_text(row["estimate_with_column"])
+            with_column = f"is {row['estimate_with_column']:.2f} (95% interval"
             assert graph_s < row["sentence"].index(with_column, graph_s + 1)
+
+
+def test_each_estimate_says_beside_it_which_to_use_while_a_question_is_open(
+        finished_with_questions: Finished) -> None:
+    questions = effects_study.artifact_of(
+        finished_with_questions.inputs.earlier["node_effects"],
+        f"{steps_effects.GRAPH_QUESTIONS_ID}-{questions_study.TARGET}")
+    page_text = shown_text(topic(finished_with_questions, "effect_estimation"))
+    for row in questions.to_dict("records"):
+        assert row["beside_estimate"] in page_text
+        assert f'under "Questions about {row["graph"]}" on the Graph checks page' in page_text
+    assert f"about {questions_study.FITS}" not in page_text
+    assert "read it as a check of the graph" not in shown_text(finished_with_questions.text)
+    # The overview's finding, under the first graph, is asked nothing.
+    assert "act on neither" not in shown_text(finished_with_questions.text)
+
+
+def test_a_link_with_no_question_says_why(finished_with_questions: Finished) -> None:
+    section = checks_section(finished_with_questions)
+    # Only the graphs that leave out the oven's arrow to the packing leave this pair related.
+    assert section.count('The link between "supplier" and "packing" has no question') == 2
+    assert section.count("has no question") == 2
+
+
+def test_a_graph_not_contradicted_but_asked_about_says_the_checks_are_two(
+        finished_with_questions: Finished) -> None:
+    section = checks_section(finished_with_questions)
+    assert "a graph this one doesn't contradict can still be asked about" in section
+    assert "and the number found to depend is 1" in section
 
 
 def test_the_report_says_that_a_relation_alone_is_no_reason_to_hold_a_column(

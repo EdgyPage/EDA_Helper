@@ -50,7 +50,8 @@ of the Validation part, at or above the threshold 0.02, which the drawn graph sa
 And for the whole graph: "The data contradicts 1 of the 7 independences the drawn graph implies", or
 "The drawn graph is not contradicted by the data", followed by what was looked for: straight-line
 links only, and in the Report how many pairs of columns were tried for an effect that depends on
-another column.
+another column, and how many were found. That is a separate check, so a graph this one doesn't
+contradict can still be asked about.
 
 No p-value is given, and none is combined across the claims. Shipley combines them as Fisher's
 C, C = -2 times the sum of the logs of the claims' p-values, compared with a chi-square of twice
@@ -69,19 +70,30 @@ that bears on an estimate, and never changes the graph:
   exposure: "Did the exposure change it?"
 - The exposure's effect differs by a column with no path to the Target: "Does it act on the Target,
   or go with something that does?"
-- Times run against an arrow: "Is the arrow, the key or the attachment wrong?" The key is
-  the Unit key, and the attachment is the Clean dataset attached to a Node.
+- Times run against an arrow: "Is the arrow drawn the wrong way round, are rows matched to
+  the wrong Unit by their key, or is a dataset attached to the wrong Node?" The key is the Unit key,
+  the column that says which Unit a row belongs to.
+
+A link between two Nodes that are neither the Target's nor an estimated exposure's gets no question.
+The Report lists it and says why.
 
 The graph's own estimate comes first. Where the column was settled before the exposure, a second
-estimate beside it holds that column fixed too. While a question is open, use the graph's estimate
-if the second is inside its interval. If it is outside, the result depends on the answer: give both,
-the graph's first, and act on neither alone. Where no second estimate can be made, use the graph's
-and give the question with it.
+estimate beside it holds that column fixed too. Until you answer, use the graph's estimate, and give
+the second beside it. If the second is outside the first's interval, the result depends on the
+answer. Where no second estimate can be made, use the graph's and give the question beside it.
+
+There is one exception. The times can run against an arrow, or put a column that the graph's estimate
+holds fixed after the exposure. Then neither the graph's estimate nor a second one can be relied on
+until you answer, and the question says for how many Units.
 
 Don't hold a column fixed only because the data relates it to the Target. If the exposure changed
-the column, or if two other things both changed it, holding it fixed can create
-bias. What you know of the process answers the question. If the answer changes the graph, draw its
-next version yourself.
+the column, or if two other things both changed it, holding it fixed can create bias. For example,
+rush orders raise the oven's temperature and get more rechecks, and poor material gets more rechecks
+and more scrap. Among orders with the same number of rechecks, those that weren't rushed more often
+had poor material. So temperature and scrap look linked there, even if neither acts on the other.
+
+What you know of the process answers the question. If the answer changes the graph, draw its next
+version yourself.
 
 ## What it can't tell you
 

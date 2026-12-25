@@ -22,7 +22,7 @@ import pytest
 import eda_helper as eh
 import test_steps_effects as effects_study
 from eda_helper import run_file, steps_effects, wording
-from eda_helper.effects_models import EVERY_UNIT, node_effects_of
+from eda_helper.effects_models import EVERY_UNIT, estimate_text, node_effects_of
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
 from scaling import check_peak_flat, check_time_scales
@@ -67,7 +67,9 @@ GRAPHS = {
 # What each kind of disagreement asks.
 ACTS_OR_GOES_WITH = "Does grade act on scrap, or go with something that does?"
 ARROW_MISSING = "Is an arrow missing?"
-ARROW_KEY_OR_ATTACHMENT = "Is the arrow, the key or the attachment wrong?"
+ARROW_KEY_OR_ATTACHMENT = (
+    "Is the arrow drawn the wrong way round, are rows matched to the wrong Unit by their key, "
+    "or is a dataset attached to the wrong Node?")
 DID_IT_CHANGE = "Did temperature change wrap?"
 EVERY_QUESTION = [ACTS_OR_GOES_WITH, ARROW_MISSING, ARROW_KEY_OR_ATTACHMENT, DID_IT_CHANGE]
 # Each wrong graph with the column in question and what is asked of it.
@@ -295,8 +297,57 @@ def test_two_estimates_that_agree_do_not_depend_on_the_answer(
 @pytest.mark.parametrize(("version", "column", "question"), ASKED)
 def test_each_question_says_which_estimate_to_use_until_it_is_answered(
         asked: Asked, version: str, column: str, question: str) -> None:
+    row = question_of(asked, version, column)
+    assert row["sentence"].endswith(row["beside_estimate"])
+    beside = row["beside_estimate"]
+    assert "Until you answer" in beside
+    if version in (AGAINST_TIME, MAY_BE_CHANGED):
+        # Every Unit's times put wrap after temperature, and the graph's estimate holds it.
+        n = f"{effect_under(asked, version)['n']:,}"
+        assert f"neither {version}'s estimate nor a second one can be relied on" in beside
+        assert f"for {n} of the {n} Units" in beside
+        assert f"use {version}'s estimate" not in row["sentence"]
+    else:
+        assert f"use {version}'s estimate" in beside
+        assert ("give the second beside it" in beside) == (row["note"] == "")
+
+
+@pytest.mark.parametrize(("version", "column", "question"), ASKED)
+def test_a_question_writes_the_estimate_as_its_claim_does(
+        asked: Asked, version: str, column: str, question: str) -> None:
+    row, effect = question_of(asked, version, column), effect_under(asked, version)
+    amount = estimate_text(effect["estimate"], (effect["low"], effect["high"]),
+                           n=int(effect["n"]), level=0.95)
+    assert amount in effect["claim"]
+    assert f"is {amount}." in row["sentence"]
+    assert "on the Training and Validation parts" in row["sentence"]
+
+
+def test_a_second_estimate_says_how_far_it_is_from_the_first(asked: Asked) -> None:
+    row = question_of(asked, NO_CONFOUNDER, "moisture")
+    apart = row["estimate"] - row["estimate_with_column"]
+    assert f"{apart:.2f} below the first, outside the first's interval" in row["sentence"]
+    assert "less than 0.01 from the first" in question_of(asked, NO_PATH, "grade")["sentence"]
+
+
+@pytest.mark.parametrize(("version", "column", "question"), ASKED)
+def test_a_relation_with_no_arrow_is_given_with_its_strength(
+        asked: Asked, version: str, column: str, question: str) -> None:
     sentence = question_of(asked, version, column)["sentence"]
-    assert "Until you answer" in sentence
+    is_link = version in (NO_ARROW, NO_CONFOUNDER, MAY_BE_CHANGED, NO_LATER_ARROW)
+    assert ("strength 0." in sentence) == is_link
+
+
+def test_a_modifier_with_no_path_gives_its_size_and_what_to_draw_for_each_answer(
+        asked: Asked) -> None:
+    sentence = question_of(asked, NO_PATH, "grade")["sentence"]
+    found = effects_study.one_row(asked.pairs, graph=NO_PATH, exposure=EXPOSURE,
+                                  modifier="grade")
+    assert f"is {found['difference']:.2f} (95% interval" in sentence
+    assert 'draw an arrow from "buyer" to "inspection"' in sentence
+    assert "add that as a Node" in sentence
+    # Asked in one place: the find's own claim leaves it to the question.
+    assert "?" not in found["claim"]
 
 
 # --- The modifier, the graph and the words ----------------------------------------------------
@@ -367,7 +418,21 @@ def test_times_that_run_against_an_arrow_into_the_target_are_asked_about(
         assert 'before "inspection", but the times run the other way for 250 of the 5,000' in (
             sentence)
         assert "Until you answer" in sentence
+        assert ("can be relied on: the times run against the arrow for 250 of the 5,000"
+                in sentence)
+        assert f"use {FITS}'s estimate" not in sentence
     assert asked_of["estimate_with_column"].isna().all()
+
+
+def test_one_question_that_leaves_an_estimate_unusable_does_so_for_every_other(
+        tmp_path: Path) -> None:
+    # The packing is drawn before the oven, and moisture has no arrow to scrap.
+    edges = [edge for edge in GRAPHS[AGAINST_TIME] if edge != ("supplier", "inspection")]
+    asked_of = questions_under(tmp_path / "study", {FITS: edges})
+    assert {"moisture", "wrap"} <= set(asked_of["column"])
+    for beside in asked_of["beside_estimate"]:
+        assert "Until you answer the question about wrap, neither" in beside
+        assert f"use {FITS}'s estimate" not in beside
 
 
 # --- What it costs ---------------------------------------------------------------------------

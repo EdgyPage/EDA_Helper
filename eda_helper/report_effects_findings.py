@@ -14,14 +14,15 @@ from .paths import PACKET_FOLDER
 from .records import ArtifactData
 from .report import ReportLinks
 from .report_claims import MOST_FINDINGS, HowSure, NumberClaim, Pointer
+from .report_effects_checks import _open_questions_text
 from .report_effects_dependences import _depends_on_text, _finds_on
 from .report_effects_read import (
-    _Read, _graph_version_id_of, _is_written, _reason_text, _unit_of, _written_cells,
+    _Read, _is_written, _reason_text, _unit_of, _written_cells,
 )
 from .report_effects_targets import _every_unit_row, _nearly_alike_warnings_of
 from .report_overview import Finding
 from .steps_effects import (
-    CONSISTENT, DEPENDENCE_CONFIRMATION_ID, DEPENDENCE_ID, GRAPH_CHECK_ID,
+    CONSISTENT, DEPENDENCE_CONFIRMATION_ID, DEPENDENCE_ID,
 )
 from .text import texts_at_one_precision
 
@@ -117,7 +118,7 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
                             pointer=_row_pointer(read.artifacts[str(made_again["artifact_id"])],
                                                  made_again),
                             how_sure=report_claims.measured(number, interval))
-    warnings = _nearly_alike_warnings_of(row) + _contradicted_warnings_of(read, row)
+    warnings = _nearly_alike_warnings_of(row) + _graph_warnings_of(read, row)
     depends_on = _depends_on_text(read, row)
     if depends_on:
         warnings += (depends_on,)
@@ -136,14 +137,11 @@ def _measure_of(row: dict[str, object], drawn: CausalGraph) -> str:
     return f"{column_text(drawn, row['exposure'])} (Node \"{row['node']}\")"
 
 
-def _contradicted_warnings_of(read: _Read, row: dict[str, object]) -> tuple[str, ...]:
-    """The warning on an estimate's or a pair's `row` made under a graph the data contradict,
-    none where they don't."""
-    version = str(row["graph"])
-    if not read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, version)].data["contradicted"]:
-        return ()
-    return (f"The data contradict {version}, so this estimate rests on a graph the "
-            "data disagree with: read it as a check of the graph.",)
+def _graph_warnings_of(read: _Read, row: dict[str, object]) -> tuple[str, ...]:
+    """`_open_questions_text` as a warning on an estimate's or a pair's `row`, none where it is
+    ""."""
+    text = _open_questions_text(read, row)
+    return (text,) if text else ()
 
 
 def _dependences_found(read: _Read, links: ReportLinks) -> list[Finding]:
@@ -180,7 +178,7 @@ def _dependence_finding_of(read: _Read, row: dict[str, object], drawn: CausalGra
                         row=f"{row['graph']}, {row['node']}, {row['exposure']}, "
                             f"{row['modifier']}"),
         how_sure=_dependence_how_sure_of(read, row),
-        warnings=_contradicted_warnings_of(read, row),
+        warnings=_graph_warnings_of(read, row),
         limitations=(PICKED_LIMITATION,))
 
 
