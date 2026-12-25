@@ -112,3 +112,7 @@ tests, the interaction guide entries, `CONTEXT.md`, `CHANGES.md`.
   `report_explore_settings.py`, one long test line). Both are fixed: the Decisions part is now
   `_interaction_decisions_html`. `near` was not run again after that; `tests/repo`, the search, card and interaction tests
   and the tests that read the Report's explore part were, and passed. The byte check is still to be run.
+- 2026-12-25, maintainer. The [byte check](../../byte-check/ecea56e1-bc8b568b.md) finds 28 of 2,962 files different, all of
+  the two explore runs: pairs now ranked and tested, the counts and Test ledger rows that follow, and wording. No model
+  picked and no score changed. Profiled for 8 minutes beside the old code, the searched run spent its time in the same
+  places at the same pace. "One more fit at most" stands as an average, 0.58; the search has no cap on its run time.
