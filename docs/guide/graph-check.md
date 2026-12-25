@@ -48,7 +48,10 @@ and its threshold (0.02, or twice the noise floor where that is higher). For exa
 Deliver stay related given Pick, Ship: strength 0.081 (95% interval 0.071 to 0.091), on 40,000 Units
 of the Validation part, at or above the threshold 0.02, which the drawn graph says they shouldn't."
 And for the whole graph: "The data contradicts 1 of the 7 independences the drawn graph implies", or
-"The drawn graph is not contradicted by the data."
+"The drawn graph is not contradicted by the data", followed by what was looked for: straight-line
+links only, and in the Report how many pairs of columns were tried for an effect that depends on
+another column, and how many were found. That is a separate check, so a graph this one doesn't
+contradict can still be asked about.
 
 No p-value is given, and none is combined across the claims. Shipley combines them as Fisher's
 C, C = -2 times the sum of the logs of the claims' p-values, compared with a chi-square of twice
@@ -56,8 +59,46 @@ as many degrees of freedom as claims. At a million rows even a dependence too sl
 gives a tiny p-value, so that combination would reject a graph for departures no one would act
 on.
 
+**Where the data and the graph disagree**, effects asks one plain question of each disagreement
+that bears on an estimate, and never changes the graph:
+
+- An exposure (the column whose effect is estimated) or another column stays related to the Target
+  with no arrow between their Nodes: "Is an arrow missing?"
+- A column whose value was settled before the exposure's (by the times, or by the graph) stays
+  related to the exposure with no arrow between their Nodes: "Is an arrow missing?" again.
+- A column that may have come after the exposure stays related to it with no path drawn from the
+  exposure: "Did the exposure change it?"
+- The exposure's effect differs by a column with no path to the Target: "Does it act on the Target,
+  or go with something that does?"
+- Times run against an arrow: "Is the arrow drawn the wrong way round, are rows matched to
+  the wrong Unit by their key, or is a dataset attached to the wrong Node?" The key is the Unit key,
+  the column that says which Unit a row belongs to.
+
+A link between two Nodes that are neither the Target's nor an estimated exposure's gets no question.
+The Report lists it and says why.
+
+The graph's own estimate comes first. Where the column was settled before the exposure, a second
+estimate beside it holds that column fixed too. Until you answer, use the graph's estimate, and give
+the second beside it. If the second is outside the first's interval, the result depends on the
+answer. Where no second estimate can be made, use the graph's and give the question beside it.
+
+There is one exception. The times can run against an arrow, or put a column that the graph's estimate
+holds fixed after the exposure. Then neither the graph's estimate nor a second one can be relied on
+until you answer, and the question says for how many Units.
+
+Don't hold a column fixed only because the data relates it to the Target. If the exposure changed
+the column, or if two other things both changed it, holding it fixed can create bias. For example,
+rush orders raise the oven's temperature and get more rechecks, and poor material gets more rechecks
+and more scrap. Among orders with the same number of rechecks, those that weren't rushed more often
+had poor material. So temperature and scrap look linked there, even if neither acts on the other.
+
+What you know of the process answers the question. If the answer changes the graph, draw its next
+version yourself.
+
 ## What it can't tell you
 
+- **Not a link of every shape.** The check looks for straight-line links. One that rises and then
+  falls could be there and not show.
 - **Not that the graph is right.** Many graphs make the same claims (they imply the same
   independences), and the data can't tell them apart. A passing graph is one the data doesn't
   contradict, among others it wouldn't either.

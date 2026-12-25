@@ -484,10 +484,21 @@ def test_a_find_s_claim_gives_its_result_before_how_the_exposure_moves() -> None
         assert first_sentence.index("a difference of") < first_sentence.index("percentile")
 
 
-def test_a_question_about_the_graph_says_what_to_do_with_the_answer() -> None:
+def test_a_find_s_claim_leaves_the_question_about_the_graph_to_its_own_table() -> None:
     graph = drawn(edges=[edge for edge in EDGES if edge != ("supplier", "inspection")])
     claim = pair(dependences_of(orders_by_grade(), graph), "temperature", "grade").claim
-    assert "in the next version of the graph" in claim
+    assert claim != ""
+    assert "?" not in claim
+
+
+def test_units_are_counted_by_which_node_they_reached_first() -> None:
+    day = pd.Timestamp("2024-01-01")
+    times = pd.DataFrame({
+        "oven": [day, day + pd.Timedelta(days=2), day, pd.NaT],
+        "packing": [day + pd.Timedelta(days=1), day, day, day]})
+    # One before, one after, one at the same time, and one with no time at the oven.
+    assert effects_models.units_by_order(times, "oven", "packing") == (1, 1, 3)
+    assert effects_models.units_by_order(times, "oven", "buyer") is None
 
 
 def test_a_pair_with_nothing_found_claims_nothing() -> None:

@@ -27,6 +27,11 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
    graph says an exposure may change a Segment's column, the reason takes the estimate's place.
    It also tests whether each exposure's effect depends on each other column settled before it
    (`effects_models.effect_dependences_of`), in a table and a Test ledger family of their own.
+   Where the data disagree with a drawn graph, a third table asks one question of each
+   disagreement, the graph's estimate first and beside it the one that also holds the column
+   in question fixed, where that column was settled before the exposure. Until the user
+   answers, the graph's estimate is the one to use, with the other beside it, unless the times
+   leave neither usable.
 7. `robustness`: each estimate's E-value or robustness value, in one table.
 8. `confirmation`: every estimate made again on the Confirmation part, over its earlier
    contrast, with a verdict on whether it is consistent with the earlier estimate: whether the
@@ -75,18 +80,22 @@ from .effects_models import (
     EVERY_UNIT,
     NOT_CONSISTENT,
     SENSITIVITY_FORMULAS_CHECKED,
+    TIMES_AGAINST_ARROW,
     EffectDependence,
     NodeEffect,
     change_from_earlier_of,
+    decimals_for,
     dependences_again_of,
     dependences_found_in,
     dependences_table_of,
     difference_from_earlier_of,
+    difference_text,
     differs_text,
     effect_dependences_of,
     effects_table_of,
     estimate_text,
     node_effects_of,
+    units_by_order,
     verdict_of,
 )
 from .graph import (
@@ -100,12 +109,15 @@ from .graph import (
     adjustment_set,
     calendar_node_proposals,
     causal_graph_text,
+    column_text,
     columns_of,
+    comes_before,
     event_columns_among,
     event_columns_of,
     has_event_exposure,
     implied_independences,
     is_searched,
+    reaches_target_without,
     read_causal_graph,
 )
 # The Dashboard reads SEARCHED_GRAPH_NOTES from here, so its import is a re-export.
@@ -125,13 +137,16 @@ from .run_file import target_units_of
 from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
-from .text import number_text
+from .text import number_text, texts_at_one_precision
 from .units import (
-    REACHED_THE_END, NodeEvents, UnitTable, unit_table_of, without_end_text,
+    EDGES_ARTIFACT_ID, REACHED_THE_END, SHARE_AGAINST_WARNED, NodeEvents, UnitTable,
+    unit_table_of, without_end_text,
 )
 from .wording import (
     count_of,
     found_edge_sentence,
+    graph_conditional_sentence,
+    joined_as_list,
     not_contradicted_sentence,
     unsupported_edge_sentence,
 )
@@ -155,6 +170,15 @@ CONFIRMATION_ID = "table:confirmation"
 # them, and the finds among them, as confirmation estimates them again.
 DEPENDENCE_ID = "table:effect-dependence"
 DEPENDENCE_CONFIRMATION_ID = "table:dependence-confirmation"
+# What the data ask of each drawn graph where the two disagree: a table per Target, its
+# columns, and the questions whose words don't name a column.
+GRAPH_QUESTIONS_ID = "table:graph-questions"
+GRAPH_QUESTION_COLUMNS = ["graph", "exposure", "node", "column", "question", "sentence",
+                          "beside_estimate", "estimate", "low", "high",
+                          "estimate_with_column", "low_with_column",
+                          "high_with_column", "held_fixed_with_column",
+                          "depends_on_answer", "note"]
+ARROW_MISSING = "Is an arrow missing?"
 # What a Causal graph's version name starts with, before its number (`graph.VERSION_PATTERN`).
 GRAPH_VERSION_STEM = "causal-graph"
 # A Causal graph's check, and the graph as effects' Report draws it, are named for its
@@ -500,27 +524,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
     targets = _targets_estimated(inputs, target, built, rows)
     effects = _effects_of(built, drawn, targets, rows, named, inputs.run_file["objective"],
                           intervals.confidence_of(inputs.run_file))
-    searched = [graph.version for graph in graphs if is_searched(graph)]
-    caption = ("If the drawn graph is right and complete, these are each exposure's effects "
-               "on the Target under it: one model per exposure, holding fixed its adjustment "
-               "set, for every Unit and then each named Segment, on the Training and "
-               "Validation parts. Each estimate is the Target's change as the exposure moves "
-               "from its 25th to its 75th percentile (or from no to yes), in the Target's "
-               "units or in percentage points for a yes/no Target; for a category exposure, "
-               "it is the difference between the best level (or, with no direction better, "
-               "the level with the most rows) and the level furthest from it, each level "
-               "compared with that level in the claim and its sentences, with no minimal-set "
-               f"estimate, sensitivity or E-value. {NO_PATH_CAPTION}")
-    if has_event_exposure(drawn):
-        caption += f" {EVENT_CONTRASTS_TEXT}"
-    caption += _segments_caption(built.table, named)
-    if any(effect.is_ruled_out_by_graph for effect in effects):
-        caption += (" Where the drawn graph rules out estimating an exposure within a column's "
-                    "levels, one row named for the column gives the reason in its note.")
-    if searched:
-        caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
-                    "are made on the Confirmation part only, in the confirmation step.")
-    caption += _contradicted_caption(inputs.earlier)
+    caption = _node_effects_caption(inputs, modelled, built, named, effects)
     artifacts = [ArtifactData(id=_node_effects_id_of(estimated), kind="table",
                               title=f"Each Node's estimate on {estimated}, by drawn graph",
                               caption=caption, n=int(rows.sum()),
@@ -534,17 +538,47 @@ def node_effects(inputs: StepInputs) -> StepResult:
                         for effect in made],
         sizes=_effects_sizes_of(made, built) | {"bayesian_network_fits": 0, "what_if_calls": 0})
     if drawn:
-        _add_dependences(result, inputs, drawn, targets, built, rows)
+        dependences = _add_dependences(result, inputs, drawn, targets, built, rows)
+        _add_graph_questions(result, inputs, drawn, targets, built, rows, effects,
+                             dependences)
     if drawn and _is_first_target(inputs, target):
         _add_network_results(result, inputs, drawn, built, rows)
     return result
 
 
+def _node_effects_caption(inputs: StepInputs, graphs: list[CausalGraph], built: _Units,
+                          named: list[str], effects: list[NodeEffect]) -> str:
+    """The caption of `node_effects`' tables: how each of `effects` was made, for the Segments
+    of the `named` columns, and which of `graphs` wait for confirmation or are contradicted."""
+    searched = [graph.version for graph in graphs if is_searched(graph)]
+    caption = ("If the drawn graph is right and complete, these are each exposure's effects "
+               "on the Target under it: one model per exposure, holding fixed its adjustment "
+               "set, for every Unit and then each named Segment, on the Training and "
+               "Validation parts. Each estimate is the Target's change as the exposure moves "
+               "from its 25th to its 75th percentile (or from no to yes), in the Target's "
+               "units or in percentage points for a yes/no Target; for a category exposure, "
+               "it is the difference between the best level (or, with no direction better, "
+               "the level with the most rows) and the level furthest from it, each level "
+               "compared with that level in the claim and its sentences, with no minimal-set "
+               f"estimate, sensitivity or E-value. {NO_PATH_CAPTION}")
+    if has_event_exposure([graph for graph in graphs if not is_searched(graph)]):
+        caption += f" {EVENT_CONTRASTS_TEXT}"
+    caption += _segments_caption(built.table, named)
+    if any(effect.is_ruled_out_by_graph for effect in effects):
+        caption += (" Where the drawn graph rules out estimating an exposure within a column's "
+                    "levels, one row named for the column gives the reason in its note.")
+    if searched:
+        caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
+                    "are made on the Confirmation part only, in the confirmation step.")
+    return caption + _contradicted_caption(inputs.earlier)
+
+
 def _add_dependences(result: StepResult, inputs: StepInputs, graphs: list[CausalGraph],
-                     targets: list[str], built: _Units, rows: np.ndarray) -> None:
-    """Add to `result` whether each exposure's effect on each of `targets` depends on another
-    column under each of `graphs`: a table and a Test ledger entry for every pair tried. The
-    finds' claims wait for the confirmation step, whose figure leads them."""
+                     targets: list[str], built: _Units, rows: np.ndarray
+                     ) -> list[EffectDependence]:
+    """Add to `result`, and return, whether each exposure's effect on each of `targets` depends
+    on another column under each of `graphs`: a table and a Test ledger entry for every pair
+    tried. The finds' claims wait for the confirmation step, whose figure leads them."""
     dependences = effect_dependences_of(
         _rows_table_of(built, targets, rows, []), graphs, targets=targets,
         day_columns=built.day_columns, node_times=built.node_times[rows],
@@ -570,6 +604,7 @@ def _add_dependences(result: StepResult, inputs: StepInputs, graphs: list[Causal
             data=dependences_table_of(_with_graph_named(on_target))))
         result.ledger_entries.extend(_dependence_ledger_entry(each, table_id, "")
                                      for each in on_target if not each.why_not_tested)
+    return dependences
 
 
 def _with_graph_named(dependences: list[EffectDependence]) -> list[EffectDependence]:
@@ -1602,17 +1637,548 @@ def _targets_estimated(inputs: StepInputs, target: str, built: _Units,
 def _contradicted_caption(earlier: dict[str, StepResult]) -> str:
     """The caption's sentence on each graph the check found the data contradict, whose
     estimates rest on a graph the data disagree with; "" for none, or where no check ran."""
-    if "graph_checks" not in earlier:
-        return ""
-    checks = [artifact.data for artifact in earlier["graph_checks"].artifacts
-              if artifact.id == GRAPH_CHECKS_ID]
-    if not checks or checks[0].empty:
-        return ""
-    contradicted = sorted(set(checks[0].loc[checks[0]["contradicted"].astype(bool), "graph"]))
+    contradicted = sorted(set(_contradicted_pairs_of(earlier)["graph"]))
     if not contradicted:
         return ""
     return (f" The data contradict {', '.join(contradicted)} (see its check), so its "
             "estimates rest on a graph the data disagree with.")
+
+
+def _contradicted_pairs_of(earlier: dict[str, StepResult]) -> pd.DataFrame:
+    """The rows of the checks' table whose two Nodes the data show related against their graph;
+    no rows for none, or where no check ran."""
+    checks = []
+    if "graph_checks" in earlier:
+        checks = [artifact.data for artifact in earlier["graph_checks"].artifacts
+                  if artifact.id == GRAPH_CHECKS_ID]
+    if not checks:
+        return pd.DataFrame(columns=["graph", "first_node", "second_node"])
+    return checks[0][checks[0]["contradicted"].astype(bool)]
+
+
+# --- Where the data and a graph disagree ------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Disagreement:
+    """One thing the data show against a graph, beside one exposure's estimate `effect`.
+
+    - `node`: the Node in question, and `columns` its columns a sentence names;
+    - `observed`: what the graph draws and what the data show, a whole sentence;
+    - `question`: the one question it asks;
+    - `why_not_held`: why no second estimate holds the columns fixed, a whole sentence, or ""
+      where the timing allows one;
+    - `not_usable`: that no estimate can be relied on until the user answers, and for how many
+      Units the times say so, a whole sentence, or "" where the graph's can be used;
+    - `what_to_draw`: what the user would draw for each answer, "" where the question says it.
+    """
+
+    graph: CausalGraph
+    effect: NodeEffect
+    node: str
+    columns: list[str]
+    observed: str
+    question: str
+    why_not_held: str
+    not_usable: str = ""
+    what_to_draw: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TimesAgainst:
+    """How many Units' times run against the Node `first` being drawn before `second`, of those
+    with a time at both."""
+
+    first: str
+    second: str
+    units_against: int
+    units_with_both: int
+
+
+def _add_graph_questions(result: StepResult, inputs: StepInputs, graphs: list[CausalGraph],
+                         targets: list[str], built: _Units, rows: np.ndarray,
+                         effects: list[NodeEffect],
+                         dependences: list[EffectDependence]) -> None:
+    """Add to `result` a table for each of `targets` of what the data ask of each of `graphs`:
+    each disagreement beside each exposure's every-Unit estimate among `effects`, which stays as
+    it is, and the estimate that also holds the columns in question fixed."""
+    contradicted = _contradicted_pairs_of(inputs.earlier)
+    node_times = built.node_times[rows]
+    graph_named = {graph.version: graph for graph in graphs}
+    level = intervals.confidence_of(inputs.run_file)
+    disagreements = []
+    for effect in effects:
+        if effect.segment == EVERY_UNIT and not effect.why_not_estimated:
+            disagreements += _disagreements_beside(effect, graph_named[effect.graph], built,
+                                                   node_times, contradicted, dependences, level)
+    second_estimates = _estimates_with_columns(disagreements, inputs, targets, built, rows)
+    question_rows = [_question_row(each, second, level)
+                     for each, second in zip(disagreements, second_estimates)]
+    caption = ("Questions about each graph: one row for each place where the two "
+               "disagree, beside each exposure's estimate it bears on. The graph's own "
+               "estimate comes first (estimate, low, high). The columns ending _with_column "
+               "give the estimate that also holds the column in question fixed, where the "
+               "times allow it, and note says why there is none. The result depends on the "
+               "answer (depends_on_answer) where the second estimate is outside the first's "
+               "interval. "
+               "The second estimate has no p-value and no Test ledger entry: it is there to be "
+               "read beside the first. beside_estimate says which to use until the question is "
+               "answered. A graph with no row can still be contradicted: a link between two "
+               "Nodes that are neither the Target's nor an estimated exposure's gets no row, "
+               "and the graph checks' own table lists it.")
+    for target in targets:
+        result.artifacts.append(ArtifactData(
+            id=artifact_id_of(GRAPH_QUESTIONS_ID, target), kind="table",
+            title=f"Questions about each graph, for {target}", caption=caption,
+            n=int(rows.sum()),
+            data=pd.DataFrame([row for row, each in zip(question_rows, disagreements)
+                               if each.effect.target == target],
+                              columns=GRAPH_QUESTION_COLUMNS)))
+    made = [each for each in second_estimates
+            if each is not None and not each.why_not_estimated]
+    sizes = _effects_sizes_of(made, built)
+    result.sizes["effects_fits"] += sizes["effects_fits"]
+    result.sizes["a"] = max(result.sizes["a"], sizes["a"])
+
+
+def _disagreements_beside(effect: NodeEffect, graph: CausalGraph, built: _Units,
+                          node_times: pd.DataFrame, contradicted: pd.DataFrame,
+                          dependences: list[EffectDependence],
+                          level: float) -> list[_Disagreement]:
+    """What the data show against `graph` that bears on `effect`, one for each Node or modifier
+    in question: times that run against an arrow, a relation with no arrow, then a modifier with
+    no path to the Target. Where one leaves the estimate unusable, each says so."""
+    found: dict[str, _Disagreement] = {}
+    for node in graph.nodes[:-1]:
+        if node.name == effect.node:
+            each = _exposure_disagreement(effect, graph, built, contradicted, level)
+        else:
+            each = _node_disagreement(effect, graph, node, built, node_times, contradicted,
+                                      level)
+        if each is not None:
+            found[node.name] = each
+    modifiers = [_modifier_disagreement(effect, graph, node_times, each, level)
+                 for each in dependences
+                 if _is_find_without_path(each, effect, graph)
+                 and each.modifier_node not in found]
+    disagreements = [*found.values(), *modifiers]
+    not_usable = [each.not_usable for each in disagreements if each.not_usable]
+    if not not_usable:
+        return disagreements
+    return [replace(each, not_usable=each.not_usable or not_usable[0])
+            for each in disagreements]
+
+
+def _exposure_disagreement(effect: NodeEffect, graph: CausalGraph, built: _Units,
+                           contradicted: pd.DataFrame, level: float) -> _Disagreement | None:
+    """What the data show against the exposure's own arrow to the Target, or against there being
+    none; None for nothing."""
+    target_node = graph.nodes[-1].name
+    against = _times_against_target(graph, built, effect.node)
+    if against is not None:
+        observed, question = _against_text(graph, against), TIMES_AGAINST_ARROW
+    else:
+        link = _contradiction_of(contradicted, graph.version, effect.node, target_node)
+        if effect.target == REACHED_THE_END or link is None:
+            return None
+        observed = _no_arrow_text(graph, effect.node, [effect.exposure], target_node, link,
+                                  level)
+        question = ARROW_MISSING
+    return _Disagreement(
+        graph=graph, effect=effect, node=effect.node, columns=[effect.exposure],
+        observed=observed, question=question,
+        not_usable=_not_usable_text(graph, [effect.exposure], against),
+        why_not_held=(f"The arrow in question is {column_text(graph, effect.exposure)}'s own, "
+                      "so there is no other column to hold fixed."))
+
+
+def _node_disagreement(effect: NodeEffect, graph: CausalGraph, node: Node, built: _Units,
+                       node_times: pd.DataFrame, contradicted: pd.DataFrame,
+                       level: float) -> _Disagreement | None:
+    """What the data show against how `graph` draws `node`, another Node than the exposure's,
+    to the exposure's or the Target's; None for nothing."""
+    columns = [column for column in built.node_columns.get(node.name, [])
+               if column in columns_of(node)]
+    if not columns:
+        return None
+    why_unsettled = _why_unsettled(graph, node_times, node.name, columns, effect)
+    against_target = _times_against_target(graph, built, node.name)
+    against = _times_against(graph, node_times, node.name, effect.node) or against_target
+    may_follow_target = against_target is not None
+    not_usable = _not_usable_text(graph, columns, against)
+    if against is not None:
+        observed, question = _against_text(graph, against), TIMES_AGAINST_ARROW
+    else:
+        target_node = graph.nodes[-1].name
+        others = [effect.node]
+        if effect.target != REACHED_THE_END:
+            others.append(target_node)
+        links = {other: _contradiction_of(contradicted, graph.version, node.name, other)
+                 for other in others}
+        related = {other: link for other, link in links.items() if link is not None}
+        if not related:
+            return None
+        other = next(iter(related))
+        observed = _no_arrow_text(graph, node.name, columns, other, related[other], level)
+        question = ARROW_MISSING
+        if set(columns) <= set(effect.adjustment):
+            not_usable = _held_though_later_text(graph, node_times, node.name, columns, effect)
+        if (other == effect.node and why_unsettled
+                and not comes_before(graph, effect.node, node.name)):
+            question = (f"Did {column_text(graph, effect.exposure)} change "
+                        f"{_columns_text(graph, columns)}?")
+    return _Disagreement(graph=graph, effect=effect, node=node.name, columns=columns,
+                         observed=observed, question=question, not_usable=not_usable,
+                         why_not_held=_why_not_held(graph, columns, effect, why_unsettled,
+                                                    may_follow_target=may_follow_target))
+
+
+def _is_find_without_path(dependence: EffectDependence, effect: NodeEffect,
+                          graph: CausalGraph) -> bool:
+    """Whether `dependence` is a find on `effect`, not listed with a stronger one, whose
+    modifier is at another Node with no path to the Target but through the exposure's."""
+    return (dependence.is_found and not dependence.listed_with
+            and (dependence.graph, dependence.node, dependence.exposure, dependence.target)
+            == (effect.graph, effect.node, effect.exposure, effect.target)
+            and dependence.modifier_node != effect.node
+            and not reaches_target_without(graph, dependence.modifier_node, effect.node))
+
+
+def _modifier_disagreement(effect: NodeEffect, graph: CausalGraph, node_times: pd.DataFrame,
+                           dependence: EffectDependence, level: float) -> _Disagreement:
+    """The disagreement of a find whose modifier has no path to the Target of its own: the one
+    place that asks about it, with what to draw for each answer."""
+    modifier = column_text(graph, dependence.modifier)
+    why_unsettled = _why_unsettled(graph, node_times, dependence.modifier_node,
+                               [dependence.modifier], effect)
+    through = ""
+    if comes_before(graph, dependence.modifier_node, graph.nodes[-1].name):
+        through = f' but through "{effect.node}"'
+    first, second = dependence.compared
+    difference = difference_text(dependence.difference, dependence.interval, level=level,
+                                 units=dependence.units)
+    return _Disagreement(
+        graph=graph, effect=effect, node=dependence.modifier_node,
+        columns=[dependence.modifier],
+        observed=(f"The change in {effect.target} with {column_text(graph, effect.exposure)} "
+                  f"was found to differ by {modifier}: the change with {first} minus the "
+                  f"change with {second} is {difference}. But {graph.version} draws no path "
+                  f'from "{dependence.modifier_node}" to the Target{through}.'),
+        question=f"Does {modifier} act on {effect.target}, or go with something that does?",
+        what_to_draw=(f'If it acts on {effect.target} itself, draw an arrow from '
+                      f'"{dependence.modifier_node}" to "{graph.nodes[-1].name}" in the next '
+                      "version of the graph. If it goes with something else that does, add "
+                      "that as a Node, even one that can't be measured."),
+        why_not_held=_why_not_held(graph, [dependence.modifier], effect, why_unsettled))
+
+
+def _contradiction_of(contradicted: pd.DataFrame, version: str, first: str,
+                      second: str) -> dict[str, object] | None:
+    """The row of the check that found the Nodes `first` and `second` related against
+    `version`; None where it didn't."""
+    under = contradicted[contradicted["graph"] == version]
+    for row in under.to_dict("records"):
+        if {row["first_node"], row["second_node"]} == {first, second}:
+            return row
+    return None
+
+
+def _columns_text(graph: CausalGraph, columns: list[str]) -> str:
+    """`columns` as a sentence about `graph` lists them."""
+    return joined_as_list([column_text(graph, column) for column in columns])
+
+
+def _no_arrow_text(graph: CausalGraph, first: str, columns: list[str], second: str,
+                   link: dict[str, object], level: float) -> str:
+    """The sentence on two Nodes the check found related with no arrow between them, `columns`
+    the first's, with how strong the check's row `link` found it."""
+    strength, low, high = texts_at_one_precision(link["strength"], link["low"], link["high"])
+    return (f'{graph.version} draws no arrow between "{first}" '
+            f'({_columns_text(graph, columns)}) and "{second}", but the two stay related in '
+            f"the Validation part: strength {strength} on a scale from 0 to 1 "
+            f"({intervals.level_text(level)} interval {low} to {high}).")
+
+
+def _runs_against(units_against: int, units_with_both: int) -> bool:
+    """Whether enough Units' times run against an arrow to ask about it."""
+    return units_against > SHARE_AGAINST_WARNED * units_with_both
+
+
+def _against_text(graph: CausalGraph, against: _TimesAgainst) -> str:
+    """The sentence on times that run against how `graph` orders two Nodes."""
+    return (f'{graph.version} draws "{against.first}" before "{against.second}", but the times '
+            f"run the other way for {number_text(against.units_against)} of the "
+            f"{number_text(against.units_with_both)} Units with both.")
+
+
+def _not_usable_text(graph: CausalGraph, columns: list[str],
+                     against: _TimesAgainst | None) -> str:
+    """That neither estimate can be relied on while the times run `against` an arrow, "" where
+    they don't."""
+    if against is None:
+        return ""
+    return _neither_text(graph, columns, (
+        f"the times run against the arrow for {number_text(against.units_against)} of the "
+        f"{number_text(against.units_with_both)} Units with both times"))
+
+
+def _neither_text(graph: CausalGraph, columns: list[str], why: str) -> str:
+    """That neither estimate can be relied on until the question about `columns` is answered,
+    and `why`."""
+    return (f"Until you answer the question about {_columns_text(graph, columns)}, neither "
+            f"{graph.version}'s estimate nor a second one can be relied on: {why}.")
+
+
+def _held_though_later_text(graph: CausalGraph, node_times: pd.DataFrame, node: str,
+                            columns: list[str], effect: NodeEffect) -> str:
+    """That neither estimate can be relied on where the graph's holds `columns` fixed and the
+    times put them after the exposure, which leaves out what goes through them; else ""."""
+    timed = units_by_order(node_times, node, effect.node)
+    if timed is None or not _runs_against(timed[1], timed[2]):
+        return ""
+    named = _columns_text(graph, columns)
+    came_after = _came_after_text(graph, columns, effect, timed)
+    return _neither_text(graph, columns, f"the first holds {named} fixed, and {came_after}")
+
+
+def _came_after_text(graph: CausalGraph, columns: list[str], effect: NodeEffect,
+                     timed: tuple[int, int, int]) -> str:
+    """For how many Units the times, counted by `units_by_order`, put `columns` after the
+    exposure."""
+    return (f"{_columns_text(graph, columns)} came after {column_text(graph, effect.exposure)} "
+            f"for {number_text(timed[1])} of the {number_text(timed[2])} Units with both times")
+
+
+def _times_against(graph: CausalGraph, node_times: pd.DataFrame, node: str,
+                   exposure_node: str) -> _TimesAgainst | None:
+    """The times that run against the graph's path between `node` and the exposure's Node,
+    whichever way it is drawn; None where none is drawn or the times allow it."""
+    for first, second in ((node, exposure_node), (exposure_node, node)):
+        if comes_before(graph, first, second):
+            timed = units_by_order(node_times, first, second)
+            if timed is None or not _runs_against(timed[1], timed[2]):
+                return None
+            return _TimesAgainst(first=first, second=second, units_against=timed[1],
+                                 units_with_both=timed[2])
+    return None
+
+
+def _times_against_target(graph: CausalGraph, built: _Units, node: str) -> _TimesAgainst | None:
+    """The times that run against the graph's arrow from `node` to the Target's Node, as the
+    Unit table's check of each arrow counted them; None where none is drawn or the times allow
+    it. `node_times` can't say: it leaves the Target's times out."""
+    target_node = graph.nodes[-1].name
+    if (node, target_node) not in [tuple(edge) for edge in graph.edges]:
+        return None
+    (orders,) = [artifact.data for artifact in built.unit_table.artifacts
+                 if artifact.id == EDGES_ARTIFACT_ID]
+    checked = orders[(orders["from"] == node) & (orders["to"] == target_node)]
+    against = int(checked["Units at 'to' first, beyond the leeway"].sum())
+    with_both = int(checked["Units with a time at both"].sum())
+    if not _runs_against(against, with_both):
+        return None
+    return _TimesAgainst(first=node, second=target_node, units_against=against,
+                         units_with_both=with_both)
+
+
+def _why_unsettled(graph: CausalGraph, node_times: pd.DataFrame, node: str,
+                   columns: list[str], effect: NodeEffect) -> str:
+    """Why `columns`, at `node`, may have come after the exposure, by the graph or by the times;
+    "" where they were settled before it."""
+    exposure = column_text(graph, effect.exposure)
+    named = _columns_text(graph, columns)
+    if comes_before(graph, effect.node, node):
+        return f"{graph.version} draws {named} after {exposure}"
+    is_drawn_before = comes_before(graph, node, effect.node)
+    timed = units_by_order(node_times, node, effect.node)
+    if timed is None:
+        return ("" if is_drawn_before
+                else f"no times say whether {named} came before {exposure} or after")
+    if _runs_against(timed[1], timed[2]):
+        return _came_after_text(graph, columns, effect, timed)
+    if is_drawn_before or not _runs_against(timed[2] - timed[0], timed[2]):
+        return ""
+    return (f"the times show {named} before {exposure} for {number_text(timed[0])} of the "
+            f"{number_text(timed[2])} Units with both times, and don't say for the rest")
+
+
+def _why_not_held(graph: CausalGraph, columns: list[str], effect: NodeEffect,
+                  why_unsettled: str, *, may_follow_target: bool = False) -> str:
+    """Why no second estimate holds `columns` fixed: the exposure may have changed them
+    (`why_unsettled`, from `_why_unsettled`), so may the Target, or the graph's own
+    estimate holds them already; "" where one can."""
+    named = _columns_text(graph, columns)
+    is_held = set(columns) <= set(effect.adjustment)
+    changed_by, why = "", ""
+    if why_unsettled:
+        changed_by, why = column_text(graph, effect.exposure), why_unsettled
+    elif may_follow_target:
+        changed_by = effect.target
+        why = f"the times put {named} after the Target for some Units"
+    if why:
+        note = (f"No second estimate holds {named} fixed, since {why}, so {changed_by} may "
+                "have changed it.")
+        if is_held:
+            effect_of_it = f"leaves out the part of the change that goes through {named}"
+            if not why_unsettled:
+                effect_of_it = "can be biased"
+            note += (f" The graph's estimate does hold {named} fixed, so if {changed_by} "
+                     f"changed it, the estimate {effect_of_it}.")
+        return note
+    if is_held:
+        return (f"The graph's estimate already holds {named} fixed, so a second one that does "
+                "would be the same.")
+    return ""
+
+
+def _estimates_with_columns(disagreements: list[_Disagreement], inputs: StepInputs,
+                            targets: list[str], built: _Units, rows: np.ndarray
+                            ) -> list[NodeEffect | None]:
+    """For each of `disagreements`, the estimate its graph would give were an arrow drawn from
+    the Node in question to the Target's, which holds that Node's columns fixed too, over the
+    same step of the exposure; None where the timing rules it out. No graph is written or
+    changed."""
+    if all(each.why_not_held for each in disagreements):
+        return [None] * len(disagreements)
+    table = _rows_table_of(built, targets, rows, [])
+    objective = inputs.run_file["objective"]
+    estimates = []
+    for each in disagreements:
+        if each.why_not_held:
+            estimates.append(None)
+            continue
+        effect = each.effect
+        contrasts = {}
+        if not math.isnan(effect.contrast_values[0]):
+            contrasts = {(effect.graph, effect.node, effect.exposure, effect.target):
+                         effect.contrast_values}
+        (estimate,) = node_effects_of(
+            table, [_graph_with_arrow(each)], targets=[effect.target],
+            day_columns=built.day_columns, dropped_out_share=built.unit_table.dropped_out_share,
+            has_unmatched_units=built.unit_table.has_unmatched_units, segments={},
+            level=intervals.confidence_of(inputs.run_file), earlier_contrasts=contrasts,
+            units_of=target_units_of(objective), better_of=_better_of(objective))
+        estimates.append(estimate)
+    return estimates
+
+
+def _graph_with_arrow(disagreement: _Disagreement) -> CausalGraph:
+    """The graph as it would be with an arrow from the Node in question to the Target's Node,
+    and the one exposure: read for one estimate, never written."""
+    graph, effect = disagreement.graph, disagreement.effect
+    nodes = []
+    for node in graph.nodes:
+        exposures = [effect.exposure] if node.name == effect.node else []
+        nodes.append(replace(node, exposures=exposures))
+    arrow = (disagreement.node, graph.nodes[-1].name)
+    edges = [edge for edge in graph.edges if tuple(edge) != arrow]
+    return replace(graph, nodes=nodes, edges=[*edges, arrow])
+
+
+def _question_row(disagreement: _Disagreement, second: NodeEffect | None,
+                  level: float) -> dict[str, object]:
+    """One disagreement as a row of its Target's table: the question, the graph's estimate, the
+    one that also holds the columns in question, and all of it in words."""
+    effect = disagreement.effect
+    note = why_none = disagreement.why_not_held
+    estimate, interval, held_fixed = math.nan, (math.nan, math.nan), ""
+    depends = False
+    if second is not None and second.why_not_estimated:
+        note = f"No second estimate could be made: {second.why_not_estimated}"
+        why_none = ("No second estimate could be made: the note in this question's table says "
+                    "why.")
+    elif second is not None:
+        estimate, interval = second.estimate, second.interval
+        held_fixed = ", ".join(second.adjustment)
+        depends = (not effect.interval[0] <= estimate <= effect.interval[1]
+                   or _compares_other_levels(effect, second))
+    beside = _beside_estimate_text(disagreement, second, depends, level)
+    return {"graph": effect.graph, "exposure": effect.exposure, "node": disagreement.node,
+            "column": ", ".join(disagreement.columns), "question": disagreement.question,
+            "sentence": _question_sentence(disagreement, why_none, beside, level),
+            "beside_estimate": beside, "estimate": effect.estimate,
+            "low": effect.interval[0], "high": effect.interval[1],
+            "estimate_with_column": estimate, "low_with_column": interval[0],
+            "high_with_column": interval[1], "held_fixed_with_column": held_fixed,
+            "depends_on_answer": depends, "note": note}
+
+
+def _compares_other_levels(effect: NodeEffect, second: NodeEffect) -> bool:
+    """Whether the two estimates of a category exposure each compare another two levels."""
+    return math.isnan(effect.contrast_values[0]) and second.contrast != effect.contrast
+
+
+def _question_sentence(disagreement: _Disagreement, why_none: str, beside: str,
+                       level: float) -> str:
+    """What a Report says of a disagreement: what the data show, the question, the graph's
+    estimate, `why_none` where no second was made, then `beside`, which the Report also says
+    beside the estimate itself."""
+    graph, effect = disagreement.graph, disagreement.effect
+    exposure = column_text(graph, effect.exposure)
+    change = (f"on the Training and Validation parts, the change in {effect.target} with "
+              f"{exposure} ({effect.contrast}) is {_amount_text(effect, level)}")
+    sentences = [disagreement.observed, disagreement.question, disagreement.what_to_draw,
+                 graph_conditional_sentence(change)]
+    if not effect.reaches_target:
+        sentences.append("That figure only checks the graph, which draws no path from "
+                         f"{exposure} to the Target and so says it should stay near 0.")
+    return " ".join(each for each in [*sentences, why_none, beside] if each)
+
+
+def _beside_estimate_text(disagreement: _Disagreement, second: NodeEffect | None,
+                          depends: bool, level: float) -> str:
+    """The second estimate, where one was made, with how far it is from the graph's, then the
+    one rule on which to use until the user answers: the graph's, with the other beside it,
+    unless the times leave neither usable."""
+    graph, effect = disagreement.graph, disagreement.effect
+    if second is None or second.why_not_estimated:
+        return disagreement.not_usable or (
+            f"Until you answer, use {graph.version}'s estimate, and give the question beside "
+            "it.")
+    added = _columns_text(graph, [column for column in second.adjustment
+                                  if column not in effect.adjustment])
+    held_already = ""
+    if effect.adjustment:
+        held_already = f" as well as {_columns_text(graph, effect.adjustment)}"
+    compares_others = _compares_other_levels(effect, second)
+    levels = f" ({second.contrast})" if compares_others else ""
+    if compares_others:
+        apart = "The second estimate compares other levels"
+    else:
+        side = "outside" if depends else "inside"
+        apart = (f"The second estimate is {_how_far_text(effect, second)} the first, {side} "
+                 "the first's interval")
+    if depends:
+        apart += ", so the result depends on the answer."
+    else:
+        apart += ". Each is one figure for every Unit: groups of Units can still differ."
+    rule = disagreement.not_usable or (f"Until you answer, use {graph.version}'s estimate, the "
+                                       "first, and give the second beside it.")
+    return (f"With {added} held fixed{held_already}, the change{levels} is "
+            f"{_amount_text(second, level)}. {apart} {rule}")
+
+
+def _how_far_text(effect: NodeEffect, second: NodeEffect) -> str:
+    """How far the `second` estimate is from `effect`'s, to the decimals the first is written
+    with: "0.46 below", or "less than 0.01 from"."""
+    decimals = decimals_for(effect.interval)
+    units = f" {effect.units}" if effect.units else ""
+    apart = second.estimate - effect.estimate
+    smallest = 10.0 ** -decimals
+    if abs(apart) < smallest:
+        return f"less than {number_text(smallest, decimals=decimals)}{units} from"
+    direction = "above" if apart > 0 else "below"
+    return f"{number_text(abs(apart), decimals=decimals)}{units} {direction}"
+
+
+def _amount_text(effect: NodeEffect, level: float) -> str:
+    """`effect`'s estimate with its interval at confidence `level` and its n, as its claim
+    writes them."""
+    return estimate_text(effect.estimate, effect.interval, n=effect.n, level=level,
+                         units=effect.units, days=effect.days)
+
+
+# --- The estimates and their claims -----------------------------------------------------------
 
 
 def _segment_columns_of(earlier: dict[str, StepResult]) -> list[str]:

@@ -425,7 +425,9 @@ def test_a_true_graph_is_not_contradicted() -> None:
     check = graph_data.graph_check(table, _chain_independences(drawn))
     assert len(check.independences) == 4
     assert not [claim for claim in check.independences if claim.contradicted]
-    assert check.sentence == "The drawn graph is not contradicted by the data."
+    assert check.sentence.startswith("The drawn graph is not contradicted by the data.")
+    # What was looked for: a link of another shape could be there and not show.
+    assert "straight-line links" in check.sentence
     passed = check.independences[0].sentence
     assert "as the drawn graph says" not in passed
     assert passed.endswith("below the threshold 0.02: no link as strong as the threshold, so "

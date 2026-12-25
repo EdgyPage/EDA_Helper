@@ -40,6 +40,7 @@ from test_refusals import worded_in_rules
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
 import test_steps_effects_dependence as dependence_study
+import test_steps_effects_questions as questions_study
 import test_steps_effects_segments as segments_study
 from test_report_describe import (headlines_not_drawn_in, sections_of, stated_numbers,
                                   topic_pages_without_a_figure)
@@ -151,15 +152,25 @@ def finished_with_dependence(tmp_path_factory: pytest.TempPathFactory) -> Iterat
                             scenarios=False, dependence=True)
 
 
+@pytest.fixture(scope="module")
+def finished_with_questions(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
+    """The effects run over the Study with one graph that fits and six that the data disagree
+    with."""
+    yield from finished_run(tmp_path_factory.mktemp("effects-report-questions"), 0.95,
+                            scenarios=False, questions=True)
+
+
 def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: bool = True,
                  searched: bool = False, events: bool = False,
-                 rework: bool = False, dependence: bool = False) -> Iterator[Finished]:
+                 rework: bool = False, dependence: bool = False,
+                 questions: bool = False) -> Iterator[Finished]:
     """One effects run in `base` over the Study with its three graphs, at the confidence level
     `confidence`: its Report and the inputs the Report was built from. With `sites`, the
     Study's sites carry planted shifts and the run reads the site as an exposure. With
     `events`, the run is over the Study of Nodes' events instead, with its one graph. With
     `rework`, it is over ticket 86's Study, with a graph that allows some Segments and one that
-    allows none. With `dependence`, it is over 0.6's ticket 28's Study, with its one graph."""
+    allows none. With `dependence`, it is over 0.6's ticket 28's Study, with its one graph.
+    With `questions`, it is over 0.6's ticket 29's Study, with its seven graphs."""
     if events:
         folder = effects_study.make_events_study(base / "study")
         named = effects_study.name_the_events_run
@@ -169,6 +180,9 @@ def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: 
     elif dependence:
         folder = dependence_study.make_study(base / "study")
         named = dependence_study.name_the_run
+    elif questions:
+        folder = questions_study.make_study(base / "study")
+        named = questions_study.name_the_run
     elif sites:
         folder = effects_study.make_sites_study(base / "study")
         named = name_the_sites_run
@@ -180,7 +194,7 @@ def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: 
     edges = [("staffing", "orders"), ("staffing", "deliveries"), ("weather", "orders"),
              ("weather", "deliveries"), ("orders", "deliveries")]
     notes = steps_effects.SEARCHED_GRAPH_NOTES if searched else ""
-    if not events and not rework and not dependence:
+    if not events and not rework and not dependence and not questions:
         write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges,
                                        notes=notes), folder)
     guide_page = base / "guide.html"
@@ -568,8 +582,8 @@ def test_a_long_list_of_pairs_not_tried_is_cut_and_says_where_the_rest_is(
     shown = report_effects_dependences._dependences_html(
         dataclasses.replace(read, artifacts=artifacts), "scrap", links)
     section = shown_text("".join(shown))
-    assert section.count("wasn't split by") == report_effects_dependences.PAIRS_SHOWN
-    assert f"the first {report_effects_dependences.PAIRS_SHOWN} of 30 pairs." in section
+    assert section.count("wasn't split by") == report_effects_dependences.ITEMS_SHOWN
+    assert f"the first {report_effects_dependences.ITEMS_SHOWN} of 30 pairs." in section
 
 
 def test_the_report_with_a_dependence_links_its_entry_and_passes_the_report_s_checks(
@@ -661,6 +675,99 @@ def test_each_graph_s_check_is_shown_with_each_pair(finished: Finished) -> None:
     assert "staffing and deliveries stay related given orders" in section
     assert "even with an interval above 0, is too weak to tell from chance" in section
     assert "table:graph-checks" in section
+
+
+def checks_section(finished: Finished) -> str:
+    """The text a reader sees in the Report's section on each graph's checks."""
+    return shown_text(section_of(topic(finished, "graph_evaluation"), report_effects.CHECKS[0]))
+
+
+def test_each_question_is_shown_with_the_graph_s_estimate_first(
+        finished_with_questions: Finished) -> None:
+    section = checks_section(finished_with_questions)
+    questions = effects_study.artifact_of(
+        finished_with_questions.inputs.earlier["node_effects"],
+        f"{steps_effects.GRAPH_QUESTIONS_ID}-{questions_study.TARGET}")
+    for version, column, question in questions_study.ASKED:
+        row = effects_study.one_row(questions, graph=version, column=column,
+                                    exposure=questions_study.EXPOSURE)
+        assert question in row["sentence"]
+        assert section.count(row["sentence"]) == 1
+        # Each figure is written as its claim writes it, to the decimals its interval allows.
+        graph_s = row["sentence"].index(f"is {row['estimate']:.2f} (95% interval")
+        if not math.isnan(row["estimate_with_column"]):
+            with_column = f"is {row['estimate_with_column']:.2f} (95% interval"
+            assert graph_s < row["sentence"].index(with_column, graph_s + 1)
+
+
+def test_each_estimate_says_beside_it_which_to_use_while_a_question_is_open(
+        finished_with_questions: Finished) -> None:
+    questions = effects_study.artifact_of(
+        finished_with_questions.inputs.earlier["node_effects"],
+        f"{steps_effects.GRAPH_QUESTIONS_ID}-{questions_study.TARGET}")
+    page_text = shown_text(topic(finished_with_questions, "effect_estimation"))
+    for row in questions.to_dict("records"):
+        assert row["beside_estimate"] in page_text
+        assert f'under "Questions about {row["graph"]}" on the Graph checks page' in page_text
+    assert f"about {questions_study.FITS}" not in page_text
+    assert "read it as a check of the graph" not in shown_text(finished_with_questions.text)
+    # The overview's finding, under the first graph, is asked nothing.
+    assert "act on neither" not in shown_text(finished_with_questions.text)
+
+
+def test_a_link_with_no_question_says_why(finished_with_questions: Finished) -> None:
+    section = checks_section(finished_with_questions)
+    # Only the graphs that leave out the oven's arrow to the packing leave this pair related.
+    assert section.count('The link between "supplier" and "packing" has no question') == 2
+    assert section.count("has no question") == 2
+
+
+def test_a_graph_not_contradicted_but_asked_about_says_the_checks_are_two(
+        finished_with_questions: Finished) -> None:
+    section = checks_section(finished_with_questions)
+    assert "a graph this one doesn't contradict can still be asked about" in section
+    assert "and the number found to depend is 1" in section
+
+
+def test_the_report_says_that_a_relation_alone_is_no_reason_to_hold_a_column(
+        finished_with_questions: Finished) -> None:
+    section = checks_section(finished_with_questions)
+    assert "only because the data" in section
+    assert "can create bias" in section
+
+
+def test_the_report_with_questions_passes_the_report_s_checks(
+        finished_with_questions: Finished) -> None:
+    assert questions_study.ARROW_MISSING in shown_text(finished_with_questions.text)
+    report_file = report_checks.report_path(finished_with_questions.run_folder)
+    assert report_checks.problems_in_report(report_file, is_effects=True) == []
+    assert report_contract_problems_in(finished_with_questions.text) == []
+
+
+def test_a_graph_that_fits_asks_nothing_and_says_what_was_looked_for(
+        finished_with_dependence: Finished) -> None:
+    section = checks_section(finished_with_dependence)
+    assert "Not contradicted by the data" in section
+    assert "straight-line links" in section
+    assert "pairs tried" in section
+    assert "?" not in section
+    assert "can create bias" not in section
+
+
+def test_pairs_are_said_to_be_looked_for_only_where_some_were_tried(
+        finished_with_dependence: Finished) -> None:
+    result = finished_with_dependence.inputs.earlier["node_effects"]
+    # Every pair refused, as where each exposure is a category.
+    artifacts = [dataclasses.replace(artifact, data=artifact.data[artifact.data["note"] != ""])
+                 if artifact.id.startswith(steps_effects.DEPENDENCE_ID) else artifact
+                 for artifact in result.artifacts]
+    inputs = results_with(finished_with_dependence, "node_effects",
+                          dataclasses.replace(result, artifacts=artifacts))
+    links = report.links_of(inputs, [])
+    (checks, *_) = report_effects.graph_evaluation(inputs, links)
+    section = shown_text(f"{checks.finding}{checks.how_we_know}{checks.detail}")
+    assert "straight-line links" in section
+    assert "pairs tried" not in section
 
 
 def test_a_check_with_no_pair_to_measure_places_no_empty_table(
