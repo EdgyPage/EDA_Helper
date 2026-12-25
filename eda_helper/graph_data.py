@@ -81,6 +81,9 @@ TIME_LIMIT_SECONDS = 600
 DEEPEST_SET = 4
 # A threshold is never below this many noise floors.
 FLOORS_IN_A_THRESHOLD = 2
+# What a check of a drawn graph can find, said wherever one passes.
+LOOKED_FOR = ("The check looks for straight-line links only, so a link of another shape, "
+              "such as one that rises and then falls, could be there and not show.")
 # How many values one chunk of the basis holds: 8 MB of float64.
 CHUNK_VALUES = 1_000_000
 # The budget for test-specific grouped products, 64 MiB of float64.
@@ -1194,7 +1197,7 @@ def _check_sentence(checked: list[CheckedIndependence]) -> str:
     if checked and len(untested) == len(checked):
         return (f"None of the {number_text(len(checked))} independences the drawn graph "
                 "implies could be tested, so the data can't say whether the graph fits.")
-    sentence = "The drawn graph is not contradicted by the data."
+    sentence = f"The drawn graph is not contradicted by the data. {LOOKED_FOR}"
     if untested:
         sentence += (f" {number_text(len(untested))} of the {number_text(len(checked))} "
                      "independences it implies couldn't be tested.")

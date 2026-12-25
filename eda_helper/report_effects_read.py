@@ -15,7 +15,8 @@ from .graph import CausalGraph, has_event_exposure, read_causal_graph
 from .records import ArtifactData, Claim, StepInputs
 from .report import ReportLinks
 from .report_results import claims_of
-from .steps_effects import CONFIRMATION_ID, GRAPH_VERSION_STEM, GRAPHS_READ_ID, NODE_EFFECTS_ID
+from .steps_effects import (CONFIRMATION_ID, DEPENDENCE_ID, GRAPH_QUESTIONS_ID,
+                            GRAPH_VERSION_STEM, GRAPHS_READ_ID, NODE_EFFECTS_ID)
 from .units import NODES_ARTIFACT_ID, REACHED_THE_END, UNITS_WRITTEN_ANOTHER_WAY
 from .wording import banned_phrases_in, count_of
 
@@ -33,7 +34,9 @@ class _Read:
     - `graphs`: each Causal graph the run read, in the Run file's order;
     - `targets`: the Objective's Targets, then "reached the end" where it was estimated;
     - `effects`: every row of node_effects' tables, one under another, each with its
-      Artifact's id in `artifact_id`; `confirmation`: the same of confirmation's;
+      Artifact's id in `artifact_id`; `confirmation`: the same of confirmation's; `pairs`:
+      the same of the pairs asked whether an effect depends on another column; `questions`:
+      the same of what the data ask of each graph;
     - `claims`: every claim, keyed by its Test ledger ID where present, and by its Artifact
       and text for older and untested Claims."""
 
@@ -43,6 +46,8 @@ class _Read:
     targets: list[str]
     effects: pd.DataFrame
     confirmation: pd.DataFrame
+    pairs: pd.DataFrame
+    questions: pd.DataFrame
     claims: dict[str | tuple[str, str], Claim]
 
 
@@ -64,14 +69,18 @@ def _read_of(inputs: StepInputs, links: ReportLinks) -> _Read:
                          for version in record["causal_graphs"]],
                  targets=targets, effects=effects,
                  confirmation=_tables_of(artifacts, CONFIRMATION_ID),
+                 pairs=_tables_of(artifacts, DEPENDENCE_ID),
+                 questions=_tables_of(artifacts, GRAPH_QUESTIONS_ID),
                  claims=claims)
 
 
 def _tables_of(artifacts: dict[str, ArtifactData], prefix: str) -> pd.DataFrame:
     """Every table Artifact whose id opens with `prefix`, one under another, each row with its
-    Artifact's id in `artifact_id`; an empty table with the effects' columns where none is."""
+    Artifact's id in `artifact_id`; an empty table with the effects' columns where none has a
+    row."""
     tables = [artifact.data.assign(artifact_id=artifact_id)
-              for artifact_id, artifact in artifacts.items() if artifact_id.startswith(prefix)]
+              for artifact_id, artifact in artifacts.items()
+              if artifact_id.startswith(prefix) and len(artifact.data)]
     if not tables:
         return effects_table_of([]).assign(artifact_id="", claim="", sentences="")
     return pd.concat(tables, ignore_index=True)

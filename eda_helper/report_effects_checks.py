@@ -12,13 +12,14 @@ from . import page
 from .artifacts import artifact_id_of
 from .charts_findings import causal_graph_chart
 from .graph import CausalGraph, Node
-from .graph_data import FLOORS_IN_A_THRESHOLD, THRESHOLD
+from .graph_data import FLOORS_IN_A_THRESHOLD, LOOKED_FOR, THRESHOLD
 from .records import Proposal, StepInputs
 from .report import ReportLinks, citation_chips, guide_link
 from .report_figures import add_figure, artifact_table_html, drawn_from
 from .report_results import decision_of
 from .report_statements import proposal_html
-from .report_effects_read import _Read, _graph_version_id_of
+from .report_effects_dependences import PAIRS_SHOWN, _rest_html
+from .report_effects_read import _Read, _graph_version_id_of, _written_cells
 from .steps_effects import GRAPH_CHECK_ID, GRAPH_CHECKS_ID, GRAPH_SEARCH_ID, SEARCH_LINKS_ID
 from .text import number_text
 from .wording import count_of
@@ -43,6 +44,17 @@ THRESHOLD_TEXT = (f"<p>A pair counts as related when its strength reaches its th
                   "show the pair unrelated either.</p>")
 
 
+# How to read what the data ask of a graph, and why a relation alone doesn't settle it.
+QUESTIONS_TEXT = (
+    "<p>Where the data and a graph disagree, a question is listed under that graph. The "
+    "graph's own estimate comes first. Beside it, where the times allow it, is the one that "
+    "also holds the column in question fixed. Don't hold a column fixed only because the data "
+    "relates it to the Target: where the exposure changed the column, or where two other "
+    "things both changed it, holding it fixed can create bias. What you know of the process "
+    "answers the question, and each question says which estimate to use until then. The "
+    "Toolbox never changes your graph.</p>")
+
+
 # How the Proposals no step waits on are acted on.
 GRAPH_PROPOSAL_NOTE = ("No step of this run waits on this Proposal: to take it, draw the "
                        "graph's next version in the Dashboard and name it in a later run.")
@@ -55,22 +67,59 @@ def _check_sentence_html(read: _Read, version: str, links: ReportLinks) -> str:
     return f"{page.escaped_text(sentence)} {citation_chips([check_id], links)}"
 
 
+def _looked_for_text(read: _Read, version: str) -> str:
+    """What the data were searched for before a graph is called not contradicted: the check's
+    links and, where any were tried under it, the pairs asked whether an effect depends on
+    another column; "" for a graph the check contradicts or couldn't test."""
+    check = read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, version)].data
+    if check["contradicted"] or not check["tested"]:
+        return ""
+    looked_for = LOOKED_FOR
+    under = read.pairs[read.pairs["graph"] == version]
+    tried = int((~_written_cells(under["note"])).sum())
+    if tried:
+        looked_for += (" The run also asked whether an effect depends on another column. The "
+                       f"number of pairs tried under this graph is {number_text(tried)}, and "
+                       "the Effect estimation page gives what they showed.")
+    return looked_for
+
+
+def _questions_html(read: _Read, version: str, links: ReportLinks) -> list[str]:
+    """What the data ask of the graph `version`, each question with its estimates; nothing where
+    they ask nothing."""
+    under = read.questions[read.questions["graph"] == version]
+    shown = []
+    for table_id, rows in under.groupby("artifact_id", sort=False):
+        items = "".join(f"<li>{page.escaped_text(sentence)} {citation_chips([table_id], links)}"
+                        "</li>" for sentence in rows["sentence"].head(PAIRS_SHOWN))
+        shown += [f"<ul>{items}</ul>", _rest_html(len(rows), "questions", table_id, links)]
+    if shown:
+        shown.insert(0, f"<h4>Questions about {page.escaped_text(version)}</h4>")
+    return shown
+
+
 def _checks_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
     """Each graph's check on the Validation part: its sentence, each pair of Nodes it leaves
-    unjoined, and each it couldn't test; the table of every pair, where there is one; each
-    Calendar Node Proposal."""
+    unjoined, and each it couldn't test, then what the data ask of it; the table of every
+    pair, where there is one; each Calendar Node Proposal."""
     shown = [f'<p>Each graph says some pairs of Nodes are unrelated once the Nodes drawn into '
              f"them are held fixed; the check measures each such pair on the Validation part. "
              f'<span class="method">Method: {guide_link(GRAPH_CHECK_ENTRY, links)}, '
              f"{guide_link(STRENGTH_ENTRY, links)}</span>.</p>", THRESHOLD_TEXT]
+    if len(read.questions):
+        shown.append(QUESTIONS_TEXT)
     for graph in read.graphs:
         check = read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, graph.version)].data
         pairs = "".join(f"<li>{page.escaped_text(sentence)}</li>"
                         for sentence in [*check["independences"], *check["untested"]])
         shown.append(f"<h3>{page.escaped_text(graph.version)}</h3>"
                      f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
+        looked_for = _looked_for_text(read, graph.version)
+        if looked_for:
+            shown.append(f"<p>{page.escaped_text(looked_for)}</p>")
         if pairs:
             shown.append(f"<ul>{pairs}</ul>")
+        shown += _questions_html(read, graph.version, links)
     checks = read.artifacts[GRAPH_CHECKS_ID]
     if not checks.data.empty:
         shown.append(artifact_table_html(checks))

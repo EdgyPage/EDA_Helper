@@ -48,7 +48,9 @@ and its threshold (0.02, or twice the noise floor where that is higher). For exa
 Deliver stay related given Pick, Ship: strength 0.081 (95% interval 0.071 to 0.091), on 40,000 Units
 of the Validation part, at or above the threshold 0.02, which the drawn graph says they shouldn't."
 And for the whole graph: "The data contradicts 1 of the 7 independences the drawn graph implies", or
-"The drawn graph is not contradicted by the data."
+"The drawn graph is not contradicted by the data", followed by what was looked for: straight-line
+links only, and in the Report how many pairs of columns were tried for an effect that depends on
+another column.
 
 No p-value is given, and none is combined across the claims. Shipley combines them as Fisher's
 C, C = -2 times the sum of the logs of the claims' p-values, compared with a chi-square of twice
@@ -56,8 +58,35 @@ as many degrees of freedom as claims. At a million rows even a dependence too sl
 gives a tiny p-value, so that combination would reject a graph for departures no one would act
 on.
 
+**Where the data and the graph disagree**, effects asks one plain question of each disagreement
+that bears on an estimate, and never changes the graph:
+
+- An exposure (the column whose effect is estimated) or another column stays related to the Target
+  with no arrow between their Nodes: "Is an arrow missing?"
+- A column whose value was settled before the exposure's (by the times, or by the graph) stays
+  related to the exposure with no arrow between their Nodes: "Is an arrow missing?" again.
+- A column that may have come after the exposure stays related to it with no path drawn from the
+  exposure: "Did the exposure change it?"
+- The exposure's effect differs by a column with no path to the Target: "Does it act on the Target,
+  or go with something that does?"
+- Times run against an arrow: "Is the arrow, the key or the attachment wrong?" The key is
+  the Unit key, and the attachment is the Clean dataset attached to a Node.
+
+The graph's own estimate comes first. Where the column was settled before the exposure, a second
+estimate beside it holds that column fixed too. While a question is open, use the graph's estimate
+if the second is inside its interval. If it is outside, the result depends on the answer: give both,
+the graph's first, and act on neither alone. Where no second estimate can be made, use the graph's
+and give the question with it.
+
+Don't hold a column fixed only because the data relates it to the Target. If the exposure changed
+the column, or if two other things both changed it, holding it fixed can create
+bias. What you know of the process answers the question. If the answer changes the graph, draw its
+next version yourself.
+
 ## What it can't tell you
 
+- **Not a link of every shape.** The check looks for straight-line links. One that rises and then
+  falls could be there and not show.
 - **Not that the graph is right.** Many graphs make the same claims (they imply the same
   independences), and the data can't tell them apart. A passing graph is one the data doesn't
   contradict, among others it wouldn't either.

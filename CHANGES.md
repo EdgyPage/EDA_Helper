@@ -60,6 +60,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
   lists each find with the average effect it splits, up to 5 findings in all. A find says that the
   groups differ, not that changing the other column would change anything. An effects run
   takes longer, by one more model for each pair tried.
+- **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
+  between them, times can run against an arrow, or an effect can differ by a column with no path to
+  the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your
+  graph's estimate comes first. Beside it, where the column was settled before the exposure, is the
+  estimate that also holds that column fixed. The question says which to use until you answer it. The
+  Toolbox never changes your graph. For a graph that is "not contradicted", the Report now says what
+  was looked for.
 - **Every run saves the versions its last step ran on.** The Data packet now holds them in
   `versions.json`: the Toolbox, Python, each library, the matrix library that does the
   arithmetic, its processor code (which of its versions, each written for a type of processor,
