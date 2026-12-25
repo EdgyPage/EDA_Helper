@@ -106,7 +106,7 @@ from .report_figures import MODEL_CURVE_SECTION
 from .report_results import OPENINGS_ID, RUN_RECORD
 from .notes import NOTES_FILE, read_notes
 from .artifacts import artifact_of, packet_files_of, write_artifact
-from .cache import is_column_folder, read_column_index, write_column_cache
+from .cache import is_column_folder, read_column_index, read_raw_files, write_column_cache
 from .checkpoints import (
     fingerprint_of,
     lines_inside,
@@ -118,7 +118,8 @@ from .checkpoints import (
     write_checkpoint,
     write_piece_checkpoint,
 )
-from .clean_dataset import CLEAN_NAME, write_clean_dataset, write_derived_set
+from .clean_dataset import (CLEAN_NAME, raw_files_changed_text, write_clean_dataset,
+                            write_derived_set)
 from .graph import (GRAPH_VERSION_STEM, CausalGraph, causal_graph_files, causal_graph_text,
                     read_causal_graph, version_number_of, write_causal_graph)
 from .graph_menu import (ModelCurveDrawing, datasets_requests_read, model_curve_alternatives,
@@ -1119,6 +1120,9 @@ def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, 
                 part=item.part, lineage=lineage_json, profile=item.profile,
                 run_file=run_folder / RUN_FILE, split_units=item.split_units)
             print(f"  Wrote the Clean dataset {item.name}: {folder}")
+            changed = item.profile.get("preparation", {}).get("raw_files_changed", [])
+            if changed:
+                print(f"  Warning: {raw_files_changed_text(changed)}")
             _delete_superseded_caches(study_folder, item.cache_name)
         elif isinstance(item, DerivedSetToWrite):
             write_derived_set(folder, study_folder / item.clean_dataset,
@@ -1143,13 +1147,14 @@ def _delete_superseded_caches(study_folder: Path, cache_name: str) -> None:
 
 
 def _write_column_cache_item(folder: Path, item: ColumnCacheToWrite) -> None:
-    """Write the column cache `item` into `folder`, unless one is written there already: its
-    name says what it is made from, so it is the same. Print which."""
-    if is_column_folder(folder):
+    """Write the column cache `item` into `folder`, unless one read from the same Raw data
+    bytes is written there already: its name says what else it is made from, so it is the
+    same. Print which."""
+    if is_column_folder(folder) and read_raw_files(folder) == item.raw_files:
         print(f"  Every column was read as its decided type before, into {folder.name}; "
               "reused it.")
         return
-    write_column_cache(item.chunks, item.column_types, folder)
+    write_column_cache(item.chunks, item.column_types, folder, item.sources)
     print(f"  Read every column as its decided type, into {folder.name} in the Study.")
 
 
