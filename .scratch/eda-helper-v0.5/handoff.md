@@ -16,6 +16,9 @@ work. The version is 0.5.0 (D30).
    review of their own.
 2. **Read CI** (`gh run list -b dev -L 1`) and fix a red job before anything else. The push before this
    one, `019785c`, failed on GitHub's account name, on pandas 3 and on two Describe tests. All are fixed.
+   Then `9ce222c` and `946ffa5` failed on two tests that turned on the computer: a Split seed comes from
+   the data file's bytes, and Linux writes other line endings. Run `standard` on Linux, at both library
+   sets, before a push: Ubuntu under WSL does, from a folder outside the home folder.
 3. **0.5 is done once CI passes on `dev`.** An export, if the user asks for one later, is by
    `tools/export_main.py` from a commit whose jobs passed, with the CI record written first (AGENTS.md,
    Checks). It would keep the Copilot rates, which no export has kept yet, so its check has nothing to
@@ -54,6 +57,9 @@ starts and when it ends.
 - The Search plan reads the budget at the Study's measured speed after a first finished run, while the
   search always reads 20 minutes as 60 fits. The guide's "The search budget" says so. Making them agree
   would change what the search does.
+- A prediction interval's quantile fit can use all 100,000 of its solver's steps and still not converge:
+  one did on 1,285 rows, on Linux with the newest libraries, where the others took under 300. The Toolbox
+  then gives the plainer interval and says so. A solver that doesn't wander would save the time.
 - No reader has been asked why something was left out of explore: a question for a next sweep.
 - Two of the Copilot rules may reach too far (T0115 and T1911 in 88's table), and the scorer reads no
   number's sign.
