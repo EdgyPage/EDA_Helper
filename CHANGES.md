@@ -5,6 +5,24 @@ comes first. The version is the one `eda_helper/version.txt` names.
 
 ## 0.6.0
 
+- **A model beats the baseline by its average miss.** Explore drops a model that isn't shown to beat
+  the baseline, which reads no Predictor. For a number Target, that is now judged by the mean
+  absolute miss (the mean absolute error), where 0.5 read the median miss. The leaderboard still
+  ranks by the median miss. A yes/no Target is still judged by AUC, but each fit compared is one
+  more chance to pass by luck, so its interval now allows for all of them. For a Target of several
+  classes, only a fit shown to beat the baseline by log loss can now be a class's chosen model. A
+  fit that predicts the same as the baseline for every row never beats it. The chosen model can
+  differ from 0.5's.
+- **A yes/no model can rank well and give poor chances.** The Report now warns where the chosen
+  model's predicted chances scored no better on Validation than the Target's own shares among the
+  Training rows. The warning is beside the leaderboard and on the Model card, and gives both log
+  losses. Use such a model to put rows in order, and don't read its chances as probabilities.
+- **The Target gate warns and stops nothing.** In 0.5, explore skipped a Target's search where two
+  simple models and the plain fits found no clear evidence. Now the search runs anyway, and the
+  Report says that the evidence was weak. A Target that nothing predicts is now searched too, so a
+  run can take longer. On a small example with two such Targets, fitting and searching the models
+  took about 2 to 3 times as long for one, and no longer for the other. Set `suite.search` to `off`
+  for the plain fits alone.
 - **Interactions between Predictors.** Explore now tries a pair of Predictors even if neither
   relates to the Target on its own. In 0.5 at least one had to, a rule called weak heredity.
   The rule is gone, and so is its entry in the Statistics guide. A pair must still improve

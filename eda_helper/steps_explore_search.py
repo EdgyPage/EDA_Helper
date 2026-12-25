@@ -23,8 +23,7 @@ from .steps_explore_search_lists import _search_rows_of
 from .steps_explore_search_neighbours import _add_neighbour_refusals
 from .steps_explore_search_path import _search_path_artifacts
 from .steps_explore_search_rounds import (
-    _Rounds, _gate_after_plain_fits, _judged_models_of, _keep_last_fits, _rounds_of,
-    _search_cycles_of,
+    _Rounds, _keep_last_fits, _rounds_of, _search_cycles_of,
 )
 from .suite_models import FittedModel, ModelFits, ModelRows, model_row
 
@@ -42,10 +41,9 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     each candidate's list of Predictors, the search's path (`_search_path_artifacts`), and
     what its rounds found (`_Rounds`): no path or rounds where the Run file's `suite.search`
     is "off", and no rounds where `suite.rounds` is. Unless `suite.rounds` is "off", the
-    Target gate (`_target_gate_of`) comes first, its record beside the path. Where it fails, a
-    plain fit shown to beat the baseline overrules it (`_gate_after_plain_fits`). For a Target
-    it refuses only the pinned models are fitted, with no path. Where every model is pinned
-    there is no search to stop, so it doesn't look.
+    Target gate (`_target_gate_of`) comes first, its record beside the path. It only warns: a
+    Target it finds weak evidence for is searched like any other. Where every model is pinned
+    there is no search to warn about, so it doesn't look.
     Each model the plain fit fitted is searched: its stages (`search.run_search`) choose the
     interactions, Predictor list, rote features and class balance on the Validation part, two
     stand-in models trying each option and kNN its own lists (`_neighbour_lists_of`), each
@@ -68,18 +66,9 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
         return rows, fits, [], None
     searched = [fit.row for fit in fits.fits if fit.row not in NOT_SEARCHED]
     search_artifacts = []
-    refused = False
     all_pinned = bool(searched) and set(searched) <= set(suite["pin"])
     if level != "off" and not all_pinned:
-        gate = _gate_after_plain_fits(_target_gate_of(inputs, rows), rows, fits.fits)
-        search_artifacts.append(_target_gate_artifact(rows, gate))
-        refused = gate.refused
-    if refused and not suite["pin"]:
-        judged = _judged_models_of(rows, fits.fits, level)
-        return rows, fits, search_artifacts, _rounds_of(level, fits.fits, [judged], [], {})
-    if refused:
-        # Only the pinned models, added below, are left to fit.
-        searched = []
+        search_artifacts.append(_target_gate_artifact(rows, _target_gate_of(inputs, rows)))
     fitted_at_pins = _models_at_pins(suite["pin"], rows.target_type)
     tries_lists = not set(searched) <= set(suite["pin"])
     found, warnings = _search_rows_of(
@@ -96,19 +85,14 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     kept = _keep_last_fits(setup["search"], cycles)
     _add_neighbour_refusals(setup, last.found, fits.fits)
     warnings += chain.from_iterable(cycle.warnings for cycle in cycles)
-    if refused:
-        # There is no path to name a skipped pinned model, so the warnings do.
-        warnings += last.found.skipped
-    else:
-        search_artifacts += _search_path_artifacts(cycles, tried_lists=tries_lists)
+    search_artifacts += _search_path_artifacts(cycles, tried_lists=tries_lists)
     search_artifacts += _smallest_lists_tables(
         last.found, [cycle.smallest_lists for cycle in cycles])
     fits = ModelFits(fits=[*fits.fits, *kept], warnings=[*fits.warnings, *warnings])
     rounds = None
     if level != "off":
         usable = _without_refusals(fits, setup.get("refusals", {})).fits
-        rounds = _rounds_of(level, usable, [cycle.judged for cycle in cycles], cycles,
-                            importances, stopped=refused)
+        rounds = _rounds_of(level, usable, cycles, importances)
     return _with_lists(last.found.rows, setup), fits, search_artifacts, rounds
 
 
