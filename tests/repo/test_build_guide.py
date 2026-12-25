@@ -645,10 +645,10 @@ def test_a_planted_entry_naming_no_row_or_function_is_found(
 # test grid show omega squared, the measure that corrects it.
 IDEAS = ("the-split", "periods", "adjustment-sets", "why-no-significant",
          "why-no-stepwise", "why-no-mean-for-skewed-data", "if-the-drawn-graph-is-right",
-         "eta-squared")
+         "eta-squared", "replay-script")
 
 
-def test_the_eight_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
+def test_the_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
     ideas = [entry.name for entry in entries if entry.kind == "Idea"]
 
     assert sorted(ideas) == sorted(IDEAS)

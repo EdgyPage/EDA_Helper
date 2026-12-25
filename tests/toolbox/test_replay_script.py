@@ -1,0 +1,501 @@
+"""The Replay script of one plain model, the shallow tree (0.6 build ticket 24).
+
+An explore run leaves two files in its Data packet, `replay/order_value-shallow_tree-full.json`
+and `.py`, and `README.md`, which says how to run the second.
+
+- The **recipe** (`.json`) holds `version`; `steps`, each with its `function` and `parameters`;
+  `published`, each score as its `part`, `measure` and `value`; and `versions`, the software by
+  name, as `packet/versions.json` has it.
+- `replay_script.write_script(recipe)` writes the script beside the recipe at the path `recipe`,
+  under its name, from that file alone, and returns the script's path. An unknown step or
+  version is refused by name.
+- The **script** (`.py`) finds the Study its packet is in. It writes `<model>-result.json`
+  beside itself: `verdict`, one text, which is just "matches" only where nothing differs;
+  `differences`, a sentence each; `largest_difference`, relative to the published number; and
+  `scores`, each a `part`, `measure`, `published` and `reproduced`, None where it wasn't made
+  again.
+
+Every script here runs in a Python of its own that refuses to import the Toolbox. Its Study is
+small, and has a site whose name a Windows code page can't hold.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from eda_helper import replay_script
+from eda_helper.guide import entries_of
+from eda_helper.refusals import Refused
+from eda_helper.report_history import published_generation
+from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
+                           narrowed_run_file, new_explore_run, opened_run, prepared_study,
+                           printed_by)
+
+ROWS = 3_000
+RAW_FILE = "orders.csv"
+MODEL = "order_value-shallow_tree-full"
+PREDICTORS = ["site", "priority", "distance_km", "order_date_day_of_week"]
+TOOLBOX = Path(replay_script.__file__).resolve().parent
+# How far a reproduced number may be from the published one, relative to it.
+TOLERANCE = 1e-6
+# The packet's table of each part's scores.
+SCORE_TABLES = {"validation": "model-scores-order_value.csv",
+                "confirmation": "confirmation-scores-order_value.csv"}
+
+# Runs the script it is given as `python <script>` does, in a Python with no Toolbox.
+WITHOUT_THE_TOOLBOX = '''
+import runpy
+import sys
+
+
+class NoToolbox:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] == "eda_helper":
+            raise ImportError("The Toolbox is not on this computer")
+        return None
+
+
+sys.meta_path.insert(0, NoToolbox())
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+
+# Builds the script of the recipe it is given under another locale, clock and set of versions,
+# and prints each file the builder opened outside Python's folders and the Toolbox's.
+BUILD_ELSEWHERE = '''
+import json
+import locale
+import sys
+import time
+from pathlib import Path
+
+toolbox, recipe, seconds, *locales = sys.argv[1:]
+sys.path.insert(0, str(Path(toolbox).parent))
+from eda_helper import replay_script
+import numpy
+import pandas
+
+for name in locales:
+    try:
+        locale.setlocale(locale.LC_ALL, name)
+        break
+    except locale.Error:
+        pass
+time.time = lambda: float(seconds)
+numpy.__version__ = pandas.__version__ = f"{seconds}.0"
+known = [Path(folder).resolve() for folder in (toolbox, sys.prefix, sys.base_prefix)]
+opened = []
+
+
+def keep_opened(event, arguments):
+    if event == "open" and isinstance(arguments[0], (str, bytes)):
+        opened.append(arguments[0])
+
+
+sys.addaudithook(keep_opened)
+replay_script.write_script(Path(recipe))
+paths = {Path(name if isinstance(name, str) else name.decode()).resolve() for name in opened}
+print(json.dumps(sorted(str(path) for path in paths
+                        if not any(path.is_relative_to(folder) for folder in known))))
+'''
+
+
+def orders() -> pd.DataFrame:
+    """Synthetic orders as Raw data, every value a string. The value depends on the distance,
+    the site and the priority; it and the distance miss some values."""
+    rng = np.random.default_rng(24)
+    days = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, ROWS), "D")
+    site = rng.choice(["Łódź", "north", "east"], ROWS, p=[0.5, 0.3, 0.2])
+    priority = rng.choice(["Low", "Medium", "High"], ROWS)
+    distance = rng.normal(50, 9, ROWS)
+    value = (200 + 2 * distance + 30 * (site == "north") + 25 * (priority == "High")
+             + rng.normal(0, 12, ROWS))
+    raw = pd.DataFrame({
+        "order_id": [f"A{number:05d}" for number in range(ROWS)],
+        "order_date": days.strftime("%Y-%m-%d"),
+        "site": site,
+        "priority": priority,
+        "distance_km": np.round(distance, 3).astype(str),
+        "order_value": [f"${amount:,.2f}" for amount in value],
+    }, dtype=object)
+    raw.loc[::43, "distance_km"] = ""
+    raw.loc[::31, "order_value"] = ""
+    return raw
+
+
+@dataclass(frozen=True)
+class Replayed:
+    """What a script left: its result file, if it wrote one, and all it printed."""
+
+    result: dict[str, object] | None
+    printed: str
+
+
+@dataclass(frozen=True)
+class Explored:
+    """A Study's folder and the folder of its explore run."""
+
+    study_folder: Path
+    run_folder: Path
+
+    @property
+    def recipe(self) -> Path:
+        """The shallow tree's recipe in the run's Data packet."""
+        return self.run_folder / "packet" / "replay" / f"{MODEL}.json"
+
+    @property
+    def raw_file(self) -> Path:
+        """The one Raw data file."""
+        return self.study_folder / "raw" / RAW_FILE
+
+    @property
+    def clean_folder(self) -> Path:
+        """The Clean dataset's folder."""
+        (folder,) = self.study_folder.glob("clean-*")
+        return folder
+
+
+@pytest.fixture(scope="module")
+def small_walk(tmp_path_factory: pytest.TempPathFactory) -> Explored:
+    """The small Study, prepared, then explored with its real Report. No test changes it."""
+    folder = prepared_study(tmp_path_factory.mktemp("replay") / "study", {RAW_FILE: orders()})
+    run = new_explore_run(folder, {"order_value": PREDICTORS}, slug="models")
+    edit_run_file(run._folder, lambda content: narrowed_run_file(content, ["shallow_tree"]))
+    with fewer_resamples():
+        go_to_the_end(opened_run(folder, "models"), decide_warned)
+    return Explored(study_folder=folder, run_folder=run._folder)
+
+
+@pytest.fixture
+def explored(small_walk: Explored, tmp_path: Path) -> Explored:
+    """A copy of `small_walk` for one test to change."""
+    folder = tmp_path / "study"
+    shutil.copytree(small_walk.study_folder, folder)
+    return Explored(study_folder=folder, run_folder=folder / small_walk.run_folder.name)
+
+
+def fresh_python(code: str, arguments: list[str], folder: Path,
+                 variables: Mapping[str, str] | None = None
+                 ) -> subprocess.CompletedProcess[str]:
+    """`code` run on `arguments` in a Python of its own that starts in `folder`: isolated, or
+    with the environment `variables` set."""
+    script = folder / "started.py"
+    script.write_text(code, encoding="utf-8")
+    isolated = ["-I"] if variables is None else ["-s"]
+    return subprocess.run([sys.executable, *isolated, str(script), *arguments], cwd=folder,
+                          env=os.environ | dict(variables or {}), capture_output=True,
+                          encoding="utf-8", errors="replace", check=False)
+
+
+def replayed(script: Path, folder: Path) -> Replayed:
+    """Run the Replay script at `script` from the new folder `folder`, with no Toolbox."""
+    assert script.is_file(), "The packet has no such Replay script."
+    folder.mkdir()
+    ran = fresh_python(WITHOUT_THE_TOOLBOX, [str(script)], folder)
+    printed = ran.stdout + ran.stderr
+    assert "Traceback" not in printed, printed
+    path = script.with_name(f"{script.stem}-result.json")
+    result = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    return Replayed(result=result, printed=printed)
+
+
+def finished(script: Path, folder: Path) -> Replayed:
+    """`replayed`, for a script that must run to its end and say its verdict last."""
+    ran = replayed(script, folder)
+    assert ran.result is not None, ran.printed
+    assert ran.result["verdict"] in " ".join(ran.printed.split()), ran.printed
+    return ran
+
+
+def read_recipe(path: Path) -> dict[str, object]:
+    """The recipe at `path`; a missing one fails the test."""
+    assert path.is_file(), "The packet has no such recipe."
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def rebuilt_with(recipe: Path, change: Callable[[dict[str, object]], None]) -> Path:
+    """Change the recipe at `recipe` and build its script again; return the script's path."""
+    content = read_recipe(recipe)
+    change(content)
+    recipe.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
+    return replay_script.write_script(recipe)
+
+
+def assert_every_score_is_made_again(result: dict[str, object]) -> None:
+    """Each published score has a reproduced one within the tolerance."""
+    assert {score["part"] for score in result["scores"]} == set(SCORE_TABLES)
+    for score in result["scores"]:
+        assert score["reproduced"] == pytest.approx(score["published"], rel=TOLERANCE,
+                                                    abs=1e-9), score
+    assert result["largest_difference"] <= TOLERANCE
+
+
+def published_scores_of(packet: Path) -> dict[tuple[str, str], float]:
+    """The shallow tree's scores and their intervals in the packet's tables, by part and
+    measure."""
+    scores = {}
+    for part, name in SCORE_TABLES.items():
+        with (packet / "table" / name).open(encoding="utf-8", newline="") as opened:
+            (row,) = [row for row in csv.DictReader(opened) if row["row"] == "shallow_tree"]
+        measures = list(row)[list(row).index("units") + 1:]
+        scores.update({(part, measure): float(row[measure])
+                       for measure in measures if row[measure]})
+    return scores
+
+
+# --- The recipe -------------------------------------------------------------------------------
+
+
+def test_the_recipe_holds_the_steps_and_the_published_numbers(small_walk: Explored) -> None:
+    recipe = read_recipe(small_walk.recipe)
+    assert recipe["steps"]
+    assert all(set(step) == {"function", "parameters"} for step in recipe["steps"])
+    published = {(score["part"], score["measure"]): score["value"]
+                 for score in recipe["published"]}
+    expected = published_scores_of(small_walk.run_folder / "packet")
+    assert ("confirmation", "median_error_low") in expected
+    assert published == pytest.approx(expected, rel=1e-12)
+    assert recipe["versions"] == json.loads(
+        (small_walk.run_folder / "packet" / "versions.json").read_text(encoding="utf-8"))
+
+
+def lists_in(value: object) -> list[list[object]]:
+    """Every list inside `value`, however deep, `value` itself included."""
+    if isinstance(value, dict):
+        return [found for held in value.values() for found in lists_in(held)]
+    if isinstance(value, list):
+        return [value, *(found for held in value for found in lists_in(held))]
+    return []
+
+
+def test_the_recipe_holds_no_row_of_the_data(small_walk: Explored) -> None:
+    recipe = read_recipe(small_walk.recipe)
+    text = json.dumps(recipe, ensure_ascii=False)
+    raw = orders()
+    for name in ("order_id", "order_value"):
+        assert not [value for value in raw[name] if value and f'"{value}"' in text], name
+    # A column of numbers or codes would be as long as a part, and each part has over 500 rows.
+    assert max(len(held) for held in lists_in(recipe)) < 500
+
+
+# --- The builder ------------------------------------------------------------------------------
+
+
+def built_elsewhere(recipe: bytes, folder: Path, *, seconds: int, locales: list[str],
+                    variables: dict[str, str]) -> bytes:
+    """The script's bytes, built from `recipe` in a process of its own, where the builder may
+    open nothing but that recipe and what it writes beside it."""
+    alone = folder / "alone"
+    alone.mkdir(parents=True)
+    path = alone / f"{MODEL}.json"
+    path.write_bytes(recipe)
+    built = fresh_python(BUILD_ELSEWHERE, [str(TOOLBOX), str(path), str(seconds), *locales],
+                         folder, variables)
+    assert built.returncode == 0, built.stderr
+    opened = [Path(name) for name in json.loads(built.stdout.splitlines()[-1])]
+    assert path.resolve() in opened
+    assert [name for name in opened if name.parent != alone.resolve()] == []
+    return path.with_suffix(".py").read_bytes()
+
+
+def test_one_recipe_gives_the_same_bytes_anywhere(small_walk: Explored, tmp_path: Path) -> None:
+    recipe = small_walk.recipe
+    content = read_recipe(recipe)
+    windows_lines = json.dumps(content, ensure_ascii=True, indent=4).replace("\n", "\r\n")
+    first = built_elsewhere(
+        recipe.read_bytes(), tmp_path / "first", seconds=1_000_000_000,
+        locales=["de_DE.UTF-8", "German_Germany.1252"],
+        variables={"PYTHONHASHSEED": "1", "PYTHONUTF8": "0", "TZ": "UTC", "LC_ALL": "C"})
+    second = built_elsewhere(
+        windows_lines.encode("ascii"), tmp_path / "second", seconds=2_000_000_000,
+        locales=["tr_TR.UTF-8", "Turkish_Turkey.1254"],
+        variables={"PYTHONHASHSEED": "2", "PYTHONUTF8": "1", "TZ": "Asia/Tokyo",
+                   "LC_ALL": "C.UTF-8", "OMP_NUM_THREADS": "3"})
+    assert first == second == recipe.with_suffix(".py").read_bytes()
+    assert b"\r" not in first
+
+
+@pytest.mark.parametrize(("change", "named"), [
+    (lambda recipe: recipe["steps"][-1].update(function="fit_a_crystal_ball"),
+     "fit_a_crystal_ball"),
+    (lambda recipe: recipe.update(version=987), "987"),
+], ids=["step", "version"])
+def test_an_unknown_step_or_version_is_refused_by_name(
+        explored: Explored, change: Callable[[dict[str, object]], None], named: str) -> None:
+    read_recipe(explored.recipe)
+    explored.recipe.with_suffix(".py").unlink()
+    with pytest.raises(Refused, match=named):
+        rebuilt_with(explored.recipe, change)
+    assert not explored.recipe.with_suffix(".py").exists()
+
+
+# --- The script, on the run's own data and versions -------------------------------------------
+
+
+@pytest.mark.parametrize("packet_of", [lambda run_folder: run_folder / "packet",
+                                       lambda run_folder: published_generation(run_folder)
+                                       / "packet"], ids=["run", "published"])
+def test_the_script_matches_without_the_toolbox(explored: Explored, tmp_path: Path,
+                                                packet_of: Callable[[Path], Path]) -> None:
+    packet = packet_of(explored.run_folder)
+    ran = finished(packet / "replay" / f"{MODEL}.py", tmp_path / "away")
+    assert ran.result["verdict"] == "matches"
+    assert ran.result["differences"] == []
+    assert_every_score_is_made_again(ran.result)
+    published = {(score["part"], score["measure"]): score["published"]
+                 for score in ran.result["scores"]}
+    assert published == pytest.approx(published_scores_of(packet), rel=1e-12)
+    assert all(measure in ran.printed for _, measure in published)
+    assert "matches" in ran.printed.strip().splitlines()[-1]
+
+
+# --- The script, where something differs ------------------------------------------------------
+
+
+def with_changed_cell(path: Path, column: str, new: str) -> None:
+    """Give one Raw data row, whose own cells are all there, the value `new` in `column`."""
+    raw = orders()
+    raw.loc[1, column] = new
+    raw.to_csv(path, index=False)
+
+
+@pytest.mark.parametrize(("column", "new"), [("distance_km", "61.5"), ("order_id", "B00001")],
+                         ids=["a column the model reads", "a column it does not"])
+def test_a_changed_cell_of_raw_data_is_named_and_the_script_finishes(
+        explored: Explored, tmp_path: Path, column: str, new: str) -> None:
+    with_changed_cell(explored.raw_file, column, new)
+    ran = finished(explored.recipe.with_suffix(".py"), tmp_path / "away")
+    assert ran.result["verdict"] != "matches"
+    assert RAW_FILE in ran.result["verdict"]
+    assert any(RAW_FILE in sentence for sentence in ran.result["differences"])
+    # It opens with what differs, before the table of scores.
+    assert ran.printed.index(RAW_FILE) < ran.printed.index("median_error")
+    assert all(score["reproduced"] is not None for score in ran.result["scores"])
+    if column == "order_id":
+        assert_every_score_is_made_again(ran.result)
+
+
+def test_a_changed_version_is_named_and_the_script_finishes(explored: Explored,
+                                                            tmp_path: Path) -> None:
+    script = rebuilt_with(explored.recipe,
+                          lambda recipe: recipe["versions"].update(numpy="1.0.0"))
+    ran = finished(script, tmp_path / "away")
+    assert ran.result["verdict"] != "matches"
+    assert "numpy" in ran.result["verdict"]
+    (sentence,) = ran.result["differences"]
+    assert "numpy" in sentence
+    assert "1.0.0" in sentence
+    assert np.__version__ in sentence
+    assert ran.printed.index("1.0.0") < ran.printed.index("median_error")
+    assert_every_score_is_made_again(ran.result)
+
+
+@pytest.mark.parametrize("part", list(SCORE_TABLES))
+def test_a_tampered_published_score_is_named_and_the_script_finishes(
+        explored: Explored, tmp_path: Path, part: str) -> None:
+    def tamper(recipe: dict[str, object]) -> None:
+        (score,) = [score for score in recipe["published"]
+                    if (score["part"], score["measure"]) == (part, "r_squared")]
+        score["value"] *= 1.01
+
+    ran = finished(rebuilt_with(explored.recipe, tamper), tmp_path / "away")
+    assert not ran.result["verdict"].startswith("matches")
+    assert "r_squared" in ran.result["verdict"]
+    (sentence,) = ran.result["differences"]
+    assert part in sentence.lower()
+    assert "r_squared" in sentence
+    assert ran.result["largest_difference"] == pytest.approx(0.01 / 1.01, rel=0.05)
+
+
+def test_a_missing_column_ends_the_script_with_one_plain_sentence(explored: Explored,
+                                                                  tmp_path: Path) -> None:
+    orders().drop(columns="distance_km").to_csv(explored.raw_file, index=False)
+    ran = replayed(explored.recipe.with_suffix(".py"), tmp_path / "away")
+    last = ran.printed.strip().splitlines()[-1]
+    assert "distance_km" in last
+    assert re.fullmatch(r"[A-Z][^\n]*[^.\n]\.", last), last
+    assert ". " not in last
+    assert "matches" not in ran.printed
+    assert ran.result is None or "matches" not in ran.result["verdict"]
+
+
+# --- The script, where the data are gone ------------------------------------------------------
+
+
+def test_without_the_raw_data_it_starts_from_the_clean_dataset(explored: Explored,
+                                                               tmp_path: Path) -> None:
+    explored.raw_file.unlink()
+    ran = finished(explored.recipe.with_suffix(".py"), tmp_path / "away")
+    assert_every_score_is_made_again(ran.result)
+    assert ran.result["verdict"] != "matches"
+    (sentence,) = ran.result["differences"]
+    for text in (sentence, ran.result["verdict"]):
+        assert RAW_FILE in text
+        assert "cleaning wasn't checked" in text
+
+
+def test_without_the_clean_dataset_too_it_claims_no_match(explored: Explored,
+                                                          tmp_path: Path) -> None:
+    clean_folder = explored.clean_folder
+    explored.raw_file.unlink()
+    shutil.rmtree(clean_folder)
+    ran = finished(explored.recipe.with_suffix(".py"), tmp_path / "away")
+    said = " ".join(ran.result["differences"])
+    assert RAW_FILE in said
+    assert clean_folder.name in said
+    assert "matches" not in ran.printed
+    assert ran.result["largest_difference"] is None
+    assert {(score["part"], score["measure"]): score["published"]
+            for score in ran.result["scores"]} == pytest.approx(
+                published_scores_of(explored.run_folder / "packet"), rel=1e-12)
+    assert all(score["reproduced"] is None for score in ran.result["scores"])
+
+
+# --- Around the script ------------------------------------------------------------------------
+
+
+def test_the_packet_s_readme_says_how_to_run_the_script(small_walk: Explored) -> None:
+    path = small_walk.run_folder / "packet" / "README.md"
+    assert path.is_file(), "The packet has no README."
+    assert re.search(rf"python \S*{MODEL}\.py", path.read_text(encoding="utf-8"))
+
+
+def test_a_study_made_before_0_6_gets_no_script_and_the_report_says_so(
+        explored: Explored) -> None:
+    """Its Clean dataset has no Raw data hash or row numbers, and its packet no versions.
+    The script the run left before goes too: it would be read as this Report's."""
+    profile_file = explored.clean_folder / "profile.json"
+    profile = json.loads(profile_file.read_text(encoding="utf-8"))
+    for source in profile["preparation"]["sources"]:
+        del source["files"]
+    profile_file.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+    (explored.clean_folder / ".source-rows.npy").unlink()
+    (explored.run_folder / "packet" / "versions.json").unlink()
+    with fewer_resamples():
+        printed = printed_by(opened_run(explored.study_folder, "models").go)
+    assert "no step ran" in printed
+    assert not list((explored.run_folder / "packet").rglob(f"{MODEL}.py"))
+    pages = published_generation(explored.run_folder).glob("*.html")
+    text = " ".join(re.sub(r"<[^>]+>", " ", page.read_text(encoding="utf-8"))
+                    for page in [explored.run_folder / "overview.html", *pages])
+    said = [sentence for sentence in re.split(r"\.\s", text)
+            if "Replay script" in sentence and "explore again" in " ".join(sentence.split())]
+    assert said
+
+
+def test_the_statistics_guide_has_an_entry_for_the_replay_script() -> None:
+    (entry,) = entries_of(["replay-script"])
+    assert "Replay script" in entry

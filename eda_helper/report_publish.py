@@ -5,8 +5,9 @@ pages, measures them and records the generation.
 
 The packet also says where it came from, from what prepare saved with each Clean dataset, never
 from the Study's files as they are now: each Cleaning script (`_write_cleaning_scripts`), each
-row's place in the Raw data (`_write_rows`), and the trace, which leads every packet file back
-to the Raw data's hashes (`_write_trace`)."""
+row's place in the Raw data (`_write_rows`), the Replay scripts that make a model again
+(`replay_recipe.write_replay_scripts`), and the trace, which leads every packet file back to
+the Raw data's hashes (`_write_trace`)."""
 
 import json
 import re
@@ -26,17 +27,19 @@ from . import report, run_file
 from .guide import ANCHOR_PREFIX
 from .report_figures import register_drawing
 from .report_results import RUN_RECORD, claims_of, ledger_entries_of, proposals_of
-from .artifacts import artifact_id_of, packet_files_of, write_artifact
+from .artifacts import packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index
-from .clean_dataset import PART_COLUMN, open_clean_dataset, read_preparation_evidence
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, CleanOrigin, open_clean_dataset,
+                            read_clean_origin)
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
-from .lineage import read_lineage
-from .paths import CLEANING_FOLDER, LINEAGE_FILE, OVERVIEW, PACKET_FOLDER, RUN_FILE
-from .read import SOURCE_ROWS_FILE, raw_file_hashes, sources_and_rows
-from .records import CleaningScriptRecord, LineageEntry, StepInputs
+from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
+from .read import SOURCE_ROWS_FILE, sources_and_rows
+from .records import LineageEntry, StepInputs
 from .refusals import refuse
+from .replay_recipe import README_FILE, REPLAY_FOLDER, modelled_targets, write_replay_scripts
+from .replay_script import REPORT_PREFIX, ROWS_FILE
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
 from .report_exposure import has_report, prior_exposure_of, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
@@ -52,18 +55,18 @@ from .rules import sentence_of
 from .run_file import hash_of_file
 from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
                           software_versions)
-from .steps_explore import MODELS_PROFILE, PROFILE, SEED
+from .steps_explore import SEED
 from .steps_explore_model_replay import _model_rows_again_of
+from .steps_prepare import WEIGHT_COLUMN
 from .text import number_text
 
 
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
-# In the Data packet: the trace, each row's place in the Raw data, and the start of a column's
-# name there, before a Target's, that marks the rows its models read.
+# In the Data packet: the trace, and the start of a column's name in `rows.csv`, before a
+# Target's, that marks the rows its models read.
 TRACE_FILE = "trace.json"
-ROWS_FILE = "rows.csv"
 MODELS_READ = "models_read:"
 # The trace's step for what no Workflow step made: the Report's own work.
 REPORT_STEP = "report"
@@ -103,37 +106,8 @@ def _write_packet(folder: Path, links: report.ReportLinks,
                       for item in write_drawings(packet, links)]
 
 
-@dataclass(frozen=True, kw_only=True)
-class _CleanOrigin:
-    """What prepare saved with the Clean dataset in `folder` of where it came from: each Raw
-    data source it read, in order, with its path in the Study, its rows and its files' hashes,
-    and each Cleaning script as it ran. One an older version wrote lacks some of these."""
-
-    folder: Path
-    sources: list[dict[str, object]]
-    scripts: list[CleaningScriptRecord]
-
-    def holds_rows(self) -> bool:
-        """Whether prepare saved each row's place in the Raw data, and its sources."""
-        return bool(self.sources) and (self.folder / SOURCE_ROWS_FILE).is_file()
-
-    def raw_files(self) -> dict[str, dict[str, object]]:
-        """Each Raw data file's size and hash, by its path in the Study."""
-        records = {}
-        for source in self.sources:
-            records.update(raw_file_hashes(str(source["path"]), source.get("files", [])))
-        return records
-
-    def made_from(self) -> list[str]:
-        """What prepare made it from: each Raw data file, or a source whose files have no saved
-        hash, and each Cleaning script."""
-        unhashed = [str(source["path"]) for source in self.sources if not source.get("files")]
-        return [*self.raw_files(), *unhashed,
-                *(f"{CLEANING_FOLDER}/{script.file_name}" for script in self.scripts)]
-
-
 def _clean_origins_of(inputs: StepInputs, links: report.ReportLinks,
-                      content: dict[str, object]) -> list[_CleanOrigin]:
+                      content: dict[str, object]) -> list[CleanOrigin]:
     """The Clean dataset this prepare run exported, or each one another Workflow's Run file
     names, that is in the Study. An export kept from its Checkpoint no longer names its Clean
     dataset, so that one is found by the preparation history the Report links to."""
@@ -149,28 +123,27 @@ def _clean_origins_of(inputs: StepInputs, links: report.ReportLinks,
     for name in names:
         if not is_column_folder(inputs.study_folder / name):
             continue
-        folder = inputs.study_folder / name
-        scripts = []
-        if (folder / LINEAGE_FILE).is_file():
-            _, scripts = read_lineage(folder, allow_empty=True)
-        evidence = read_preparation_evidence(folder) or {}
-        origins.append(_CleanOrigin(folder=folder, sources=evidence.get("sources", []),
-                                    scripts=scripts))
+        origins.append(read_clean_origin(inputs.study_folder / name))
     return origins
 
 
-def _write_origins(packet: Path, inputs: StepInputs, links: report.ReportLinks,
-                   content: dict[str, object], versions: dict[str, str]) -> list[_CleanOrigin]:
-    """Write to `packet` the software `versions`, and the Cleaning scripts and rows of each
-    Clean dataset the run made or read; return what prepare saved with each, for the trace."""
+def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPlan,
+                        links: report.ReportLinks, content: dict[str, object],
+                        versions: dict[str, str]) -> tuple[list[CleanOrigin], report.ReportPlan]:
+    """Make the folder `packet` and write to it the software `versions`, the Cleaning scripts
+    and rows of each Clean dataset the run made or read, and the Replay scripts of its models.
+    Return what prepare saved with each Clean dataset, for the trace, and `plan` with its
+    opening ending in what the Report says of the Replay scripts."""
+    packet.mkdir()
     _write_versions(packet, versions)
     origins = _clean_origins_of(inputs, links, content)
     _write_cleaning_scripts(packet, origins)
     _write_rows(packet, inputs, origins)
-    return origins
+    replay_html = write_replay_scripts(packet, inputs, origins, versions, links)
+    return origins, replace(plan, opening=f"{plan.opening}{replay_html}")
 
 
-def _write_cleaning_scripts(packet: Path, origins: list[_CleanOrigin]) -> None:
+def _write_cleaning_scripts(packet: Path, origins: list[CleanOrigin]) -> None:
     """Write each Cleaning script to `packet` as prepare ran it, in a folder for each Clean
     dataset where the run read several, whose scripts may share a name."""
     for origin in origins:
@@ -183,15 +156,16 @@ def _write_cleaning_scripts(packet: Path, origins: list[_CleanOrigin]) -> None:
                 (folder / script.file_name).write_bytes(script.text.encode("utf-8"))
 
 
-def _write_rows(packet: Path, inputs: StepInputs, origins: list[_CleanOrigin]) -> None:
+def _write_rows(packet: Path, inputs: StepInputs, origins: list[CleanOrigin]) -> None:
     """Write `rows.csv` to `packet`: for each row of each Clean dataset, in its order, its Raw
-    data source, its number there from 0, its part of the Split and, for each Target explore
+    data source, its number there from 0, its part of the Split, whether the Split left it out
+    (`left_out`) and its `weight`, where the Split has them, and, for each Target explore
     modelled, whether its models read the row. It holds no value of the data. A Clean dataset
     with no saved row numbers, as an older version wrote, has no rows here. The dataset's name
     is a column only where the run read several. Each dataset's rows are written before the
     next's are read."""
     numbered = [origin for origin in origins if origin.holds_rows()]
-    modelled = _modelled_targets(inputs, [origin.folder.name for origin in numbered])
+    modelled = modelled_targets(inputs, [origin.folder.name for origin in numbered])
     for position, origin in enumerate(numbered):
         rows = _row_places_of(origin, inputs, modelled)
         if len(origins) > 1:
@@ -201,40 +175,29 @@ def _write_rows(packet: Path, inputs: StepInputs, origins: list[_CleanOrigin]) -
         del rows
 
 
-def _row_places_of(origin: _CleanOrigin, inputs: StepInputs,
+def _row_places_of(origin: CleanOrigin, inputs: StepInputs,
                    modelled: list[tuple[dict[str, object], dict[str, object]]]) -> pd.DataFrame:
     """One Clean dataset's rows of `rows.csv`, with a mark for each of the `modelled` Targets,
     False throughout for one modelled on another dataset."""
     places_read = np.load(origin.folder / SOURCE_ROWS_FILE, allow_pickle=False)
     codes, rows = sources_and_rows(places_read)
+    columns_there = {entry["name"] for entry in read_column_index(origin.folder)["columns"]}
+    split = open_clean_dataset(origin.folder, [
+        name for name in (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
+        if name in columns_there])
     places = pd.DataFrame({
         "source": pd.Categorical.from_codes(
             codes, [str(source["path"]) for source in origin.sources]),
         "row": rows,
-        "part": open_clean_dataset(origin.folder, [PART_COLUMN])[PART_COLUMN]})
+        "part": split[PART_COLUMN]})
+    for name, written_as in ((LEFT_OUT_COLUMN, "left_out"), (WEIGHT_COLUMN, "weight")):
+        if name in split:
+            places[written_as] = split[name]
     for profile, setup in modelled:
         places[f"{MODELS_READ}{profile['target']}"] = (
             _rows_models_read(inputs, profile, setup)
             if profile["dataset"] == origin.folder.name else False)
     return places
-
-
-def _modelled_targets(inputs: StepInputs, datasets: list[str]
-                      ) -> list[tuple[dict[str, object], dict[str, object]]]:
-    """The explore profile and the models step's record of each Target explore modelled on one
-    of `datasets`. A time to event, whose models keep no such record, is left out."""
-    if "models" not in inputs.earlier:
-        return []
-    data_by_id = {}
-    for result in inputs.earlier.values():
-        data_by_id.update({artifact.id: artifact.data for artifact in result.artifacts})
-    modelled = []
-    for artifact_id, profile in data_by_id.items():
-        if artifact_id.startswith(f"{PROFILE}-") and profile["dataset"] in datasets:
-            setup = data_by_id.get(artifact_id_of(MODELS_PROFILE, profile["target"]))
-            if setup is not None:
-                modelled.append((profile, setup))
-    return modelled
 
 
 def _rows_models_read(inputs: StepInputs, profile: dict[str, object],
@@ -247,7 +210,7 @@ def _rows_models_read(inputs: StepInputs, profile: dict[str, object],
     return rows.part >= 0
 
 
-def _write_trace(packet: Path, inputs: StepInputs, origins: list[_CleanOrigin],
+def _write_trace(packet: Path, inputs: StepInputs, origins: list[CleanOrigin],
                  content: dict[str, object]) -> None:
     """Write `trace.json` to `packet`, once its other files are final: `raw_data`, each Raw data
     file's size and hash as prepare read it last; `steps`, what each step was `given`, which can
@@ -462,11 +425,11 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     plan, plans = selection.plan, selection.plans
     links = plan.links if plan.links is not None else report.links_of(inputs, [])
     dependencies = {item.key: item.depends_on for item in contributions}
-    (folder / PACKET_FOLDER).mkdir()
-    origins = _write_origins(folder / PACKET_FOLDER, inputs, links, content, versions)
+    packet = folder / PACKET_FOLDER
+    origins, plan = _write_reproduction(packet, inputs, plan, links, content, versions)
     notes = folder.parent / NOTES_FILE
     if notes.is_file():
-        shutil.copyfile(notes, folder / PACKET_FOLDER / NOTES_FILE)
+        shutil.copyfile(notes, packet / NOTES_FILE)
     entries = _write_packet(folder, links, plan)
     lineage = plan.lineage if plan.lineage is not None else []
     names = _names_json(inputs, links, lineage, plan.data_names)
@@ -496,8 +459,8 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     if notes.is_file():
         if read_notes(notes) != inputs.run_file[report.NOTES_SECTION]:
             refuse(sentence_of("report_publish", "notes_changed", notes=NOTES_FILE))
-        shutil.copyfile(notes, folder / PACKET_FOLDER / NOTES_FILE)
-    _write_trace(folder / PACKET_FOLDER, inputs, origins, content)
+        shutil.copyfile(notes, packet / NOTES_FILE)
+    _write_trace(packet, inputs, origins, content)
     metrics = generation_metrics(topics, artifacts, selection.applicable, content, rebuilt)
     metrics["verification_seconds"] = verification
     metrics["assembly_seconds"] = perf_counter() - start - verification
@@ -526,6 +489,13 @@ def _refresh_packet(folder: Path) -> None:
         files = [name for name in cited if name.startswith(f"{PACKET_FOLDER}/")]
         files += [script.relative_to(old).as_posix()
                   for script in (old / PACKET_FOLDER / CLEANING_FOLDER).rglob("*.py")]
+        # A script of an earlier Report would be read as this one's, with its result.
+        files += [f"{PACKET_FOLDER}/{README_FILE}"]
+        for path in (old / PACKET_FOLDER / REPLAY_FOLDER).glob("*"):
+            files.append(path.relative_to(old).as_posix())
+            if path.suffix == ".py":
+                files.append(path.with_name(f"{path.stem}-result.json")
+                             .relative_to(old).as_posix())
         for name in files:
             if not (folder / name).exists():
                 (folder.parent / name).unlink(missing_ok=True)
@@ -541,7 +511,7 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     this Workflow never fills."""
     destination = run_folder if output is None else output
     entry = destination / OVERVIEW
-    folder = Path(tempfile.mkdtemp(prefix="report-", dir=destination))
+    folder = Path(tempfile.mkdtemp(prefix=REPORT_PREFIX, dir=destination))
     try:
         _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
                  fillers={} if fillers is None else fillers,
