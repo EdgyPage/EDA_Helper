@@ -47,3 +47,17 @@ examples, on its research branch.
     largest. A date's day of the week is made.
   - Features: every kind but those in `_FEATURE_STEPS`: month, quarter, week of year, weekend, frequency encoding,
     ordered codes, threshold indicators and quantile bins; and any of these made from a filled column.
+
+- 2026-12-25, maintainer. **Built in two parts, one after the other, each through every phase.**
+  - **Part 1, the models:** every kind of model explore fits, for every Target type, on the columns and features 24
+    already covers, plain and searched settings alike, class balance included. With it, the rows a time-to-event model
+    and a Bayesian network read.
+  - **Part 2, the columns:** every other feature kind, fill, interaction, reduced or blanket list and Cleaning script,
+    timestamps with mixed zones, and columns joined from another dataset (17's `links.py`). The synthetic Studies made
+    to break it come with this part, on 43's generator if it is in.
+  - **The build now under way is part 1 alone.** Leave the ticket's Status `open` at its end, and say in the Report why
+    a model waits for part 2, as 24 does now. The finish commits with the Status still open.
+- The script's shape is 24's: `make_again` first, short, in numbered steps an analyst can follow, with the working
+  functions below it. A script holds only the functions its own model needs. Where `model_weights.py` or the Toolbox's
+  own fitting already has the code, copy its text by the builder and hold the copy to the original by a test; never
+  write a second version by hand.
