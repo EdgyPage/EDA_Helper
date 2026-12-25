@@ -74,7 +74,7 @@ from .reduction import NEIGHBOUR_LISTS_CHANGE
 from .run_file import RUN_PLAN_ID, runs_of, whole_population
 from .search import SECONDS_IN_A_MINUTE
 from .segments import Segment
-from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
+from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows, _terms_of
 from .target_gate import stopped_searches_text
 from .text import duration_text, number_text
 from .wording import count_of
@@ -498,15 +498,9 @@ def model_sizes_of(rows: ModelRows, fits: list[FittedModel]) -> dict[str, float]
         sizes[f"{fit.row}_fits"] += 1
         if fit.row in QUANTILE_ROWS:
             sizes["m_q"] = fit.rows_used
-    sizes["q"] = max(_terms_of(rows, names) for names in rows.predictor_sets.values())
+    sizes["q"] = max(len(_terms_of(rows, names)) for names in rows.predictor_sets.values())
     sizes["K"] = max(1, len(rows.classes))
     return sizes
-
-
-def _terms_of(rows: ModelRows, names: list[str]) -> int:
-    """The terms of the design of the Predictors `names` on `rows`: the constant, each
-    number, and each category's levels, less one, once its rare levels are pooled into one."""
-    return 1 + sum(len(rows.levels[name]) - 1 if name in rows.levels else 1 for name in names)
 
 
 def segment_sizes_of(found: list[Segment], tables: int) -> dict[str, float]:

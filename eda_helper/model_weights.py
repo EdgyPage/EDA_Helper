@@ -36,8 +36,8 @@ list:
 - **normal** and **normal_directions**: naive Bayes's and QDA's bell curve for each class;
 - **calibrated**: the linear SVM and the sigmoids, S-shaped curves, that turn its scores into
   chances, one set for each part of the Training rows held back in turn to fit it;
-- **kernel_linear** and **kernel_calibrated**: the approximate kernel SVM's kernel columns, which
-  measure how near a row is to each of a sample of Training rows, then the **linear** or
+- **kernel_linear** and **kernel_calibrated**: the approximate kernel SVM's kernel columns,
+  which measure how near a row is to each of a sample of Training rows, then the **linear** or
   **calibrated** way;
 - **forest** and **boosted**: trees, whose answers are averaged or added up;
 - **neighbours_tree** and **neighbours_all**: kNN, which searches its kept rows as scikit-learn
@@ -471,8 +471,10 @@ def nearest_of_all(arrays: dict[str, np.ndarray], points: np.ndarray, count: int
                    ) -> np.ndarray:
     """The places of each point's `count` nearest training rows, every one measured. Rows
     equally near can differ in the last digit, by the matrix library's rounding, and that
-    digit picks between them. So the distances are worked out as scikit-learn works them out,
-    on blocks of 256 rows by 256."""
+    digit picks between them. So the distances are worked out in scikit-learn's own steps, on
+    blocks of 256 rows by 256. Tested on Windows with scikit-learn 1.5.2 and 1.9.1, the rows
+    picked were the same. Another matrix library or processor could pick another of the rows
+    equally near."""
     training = arrays["training"]
     point_lengths, training_lengths = squared_lengths_of(points), squared_lengths_of(training)
     kept_gaps = np.full((len(points), count), np.inf)

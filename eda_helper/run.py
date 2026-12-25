@@ -676,13 +676,13 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
     else:
         sha256 = write_model_file(path, fit)
     hashes[relative.as_posix()] = sha256
-    weights = {}
+    weight_files = {}
     if has_weights(fit.row):
-        weights = write_weights(path, fit, item.rows)
+        weight_files = write_weights(path, fit, item.rows)
     card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
     if card is not None:
         card.data["sha256"] = sha256
-        card.data["weights"] = weights
+        card.data["weight_files"] = weight_files
 
 
 def _model_file_path(run_folder: Path, relative: Path) -> Path:

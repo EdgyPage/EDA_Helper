@@ -95,6 +95,42 @@ Blocked by: -
     `CHANGES.md` says and the tests phase's expectations in `test_predictions.py` and
     `test_predictions_time_text_place.py`, so this phase left it.
   - **For the user:** the three sentences the report says claim too much, and stop 13's Copilot text.
+- **Maintainer's hand** (2026-12-25).
+  - The bug above is fixed: the hashes are on the Model card under `weight_files`, and `weights` keeps `column` and
+    `class_balance`. Where an earlier Comment says the hashes are under `weights`, read `weight_files`. The tests phase's
+    expectations in `test_predictions.py` and `test_predictions_time_text_place.py` named the wrong key and are corrected;
+    the first also checks that `weights` keeps its two keys. New test, seen failing before the fix:
+    `test_steps_explore_search.py::test_a_saved_knn_s_card_still_says_class_balancing_added_rows`.
+  - `run_summary._terms_of` counted the terms `suite_models._terms_of` lists, so it is gone and the count is that list's
+    length.
+  - Edits outside Files: `run.py`, `run_summary.py`, `CONTEXT.md` (entry **Model weights**) and
+    `test_steps_explore_search.py`.
+  - The two `ALLOWED` entries still wait on the user. `test_the_repo_has_no_findings` fails on those two findings alone.
+- **Checks** (2026-12-25). `run_tests.py standard -n 6`: 11,587 passed, 7 skipped, 2 failed: the offline check on its two
+  findings, and ruff's line length on one docstring line of `model_weights.py`. That line was then wrapped, and
+  `test_standard.py` and `test_model_weights.py` pass.
+- **Sentences changed for a reader** (2026-12-25).
+
+  | Where | Before | After |
+  |---|---|---|
+  | `CHANGES.md` | Saved models open without the Toolbox. | A model's weights open without the Toolbox. |
+  | `CHANGES.md` | (none) | The saved model itself, the `.pkl` file, still needs the Toolbox. |
+  | `CHANGES.md` | The `.npz` file holds those numbers [...]. The `.json` file holds its names, settings and category levels. | The `.npz` file holds the weights' numbers [...]. The `.json` file holds the model's names, settings and category levels. |
+  | `CHANGES.md` | From the two, numpy alone can give the same predictions as the Toolbox's model, for rows already prepared as the model's were: [...] | From the two, numpy alone can predict what the Toolbox's model predicts: in our tests, numbers agreed within 1 part in 1,000,000 and classes exactly. [...] The rows you predict must already be prepared as the model's were: [...] |
+  | `CHANGES.md` | (none) | K-nearest neighbours can differ on another computer when it reads more than 15 columns, counting a category as one for each level after the first: where several rows are equally near, it could pick another of them. |
+  | `CHANGES.md` | The two files' hashes are on the Model card, under `weights`. | The two files' hashes are on the Model card, under `weight_files`. |
+  | `model_weights.py`, `nearest_of_all` | So the distances are worked out as scikit-learn works them out, on blocks of 256 rows by 256. | So the distances are worked out in scikit-learn's own steps, on blocks of 256 rows by 256. Tested on Windows with scikit-learn 1.5.2 and 1.9.1, the rows picked were the same. Another matrix library or processor could pick another of the rows equally near. |
+  | `CONTEXT.md` | (none) | The entry **Model weights**, which says that a row's weight is something else. |
+
+- **For ticket 30** (2026-12-25). `copilot/` is unchanged. It should say:
+  - `copilot/10-a-run-s-models-afterwards.md`, rule R3: beside each saved `.pkl` are a `.npz` and a `.json` file, the
+    model's weights. Opening the `.npz` with `allow_pickle=False` runs no code. `predicting_code_of` in
+    `eda_helper/model_weights.py` gives the numpy code that predicts from the two, for rows already prepared as the Model
+    card lists, with no interval and no decision rule. They can hold Training values too, so "Keep `models/` out of
+    anything you share" covers them.
+  - `copilot/19-a-model-card.md`, rule R1: `weight_files` holds the hash of each of those two files, by file name, as
+    `sha256` is the `.pkl` file's. `weights` is something else: `column` is the rows' weight column, and `class_balance`
+    how the classes were balanced.
 
 ### Rows for the one-function table
 

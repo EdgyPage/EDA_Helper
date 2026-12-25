@@ -166,7 +166,7 @@ def test_the_run_saves_cox_and_loads_it_with_its_model_card(churn: FinishedRun) 
 
 def test_the_run_writes_cox_s_weights_beside_its_saved_file(churn: FinishedRun) -> None:
     (file,) = (churn.run_folder / "models").rglob("cox-full.pkl")
-    assert cox_card(churn)["weights"] == {
+    assert cox_card(churn)["weight_files"] == {
         beside.name: hashlib.sha256(beside.read_bytes()).hexdigest()
         for beside in (file.with_suffix(".npz"), file.with_suffix(".json"))}
 

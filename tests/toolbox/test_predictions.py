@@ -660,8 +660,10 @@ def test_every_saved_model_has_weights_beside_it_that_predict_without_the_toolbo
         model, predictors = name.rsplit("-", 1)
         file = saved.run_folder / "models" / path
         card = card_copy(saved.run_folder, target, model, predictors)
-        assert card["weights"] == {beside.name: sha256_of(beside) for beside in
-                                   (file.with_suffix(".npz"), file.with_suffix(".json"))}, path
+        assert card["weight_files"] == {
+            beside.name: sha256_of(beside) for beside in
+            (file.with_suffix(".npz"), file.with_suffix(".json"))}, path
+        assert set(card["weights"]) == {"column", "class_balance"}, path
         rows = predictions.read_model_rows(saved.run_folder, card)
         positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
         fit = model_of(saved, target, model, predictors)[0]._fit
