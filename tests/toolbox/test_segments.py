@@ -895,6 +895,27 @@ def test_a_tie_on_the_median_miss_goes_to_the_smaller_90th_percentile_then_the_f
     assert board["model"].tolist() == ["sharper", "first", "second"]
 
 
+@pytest.mark.parametrize("unit", [1.0, 1e6])
+def test_misses_that_only_rounding_makes_tie_so_the_first_named_model_is_best(
+        unit: float) -> None:
+    # Both models predict every row. The second's last digits happen to be nearer.
+    actual = np.arange(1.0, 41.0) * unit
+    predictions = {"first": actual * (1 + 4e-16), "second": actual.copy(),
+                   "real_miss": actual * (1 + 1e-9)}
+    assert (predictions["first"] != actual).any()
+    units = np.arange(40).astype(str)
+    found = segments.naive_segments_of(pd.DataFrame({"site": ["north"] * 40}), ["site"], None)
+    tables = {model: segments.segment_table_of(found, actual, predicted, units, None,
+                                               yes_no=False, seed=5, level=0.95)
+              for model, predicted in predictions.items()}
+    best = segments.best_models_of(tables, yes_no=False).set_index("segment")
+    assert best.loc["overall", "best_model"] == "first"
+    measured = {model: table.set_index("segment").loc["overall", "median_error"]
+                for model, table in tables.items()}
+    assert measured["first"] == measured["second"] == 0
+    assert measured["real_miss"] == pytest.approx(20.5e-9 * unit, rel=1e-3)
+
+
 def test_every_candidate_whose_interval_overlaps_the_winner_s_is_marked_tied() -> None:
     board = segments.leaderboard_of(number_candidates(LONE_WINNER), size=10, yes_no=False)
     after_the_winner = board[board["slot"] > 1]
