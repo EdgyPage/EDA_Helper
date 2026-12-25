@@ -259,3 +259,13 @@ the guide's interaction entries, tests, `CONTEXT.md`, `CHANGES.md`.
     curves.
   - Cut for time: 24 planted Studies a cell and Target type in the whole searches, not 30; three-class planted
     cells at 400, 133; product, threshold and log on number Targets alone. The runs took 3.9 hours on 5 processes.
+
+- 2026-12-25, maintainer: what is built here, by D29.
+  - **The guard and both ways round.** "Ratio" stays one operation, offered first over second and second over first. A
+    zero below the line gets a stand-in learned from Training and saved with the feature; 0 over 0 is 0; a negative value
+    is divided as it is. No pair is left out for a zero or a negative value, so `positive_training` goes.
+  - **The stand-in** is one named constant, a share of the column's smallest size other than 0 in Training. The user said "a
+    number very close to 0"; the measurements favour half, so they are asked. Build it at a half, and so that another
+    share is a change of that constant alone.
+  - A saved combination from 0.5 with `positive_training` still replays as it did.
+  - Everything else goes to 0.7's notes, with the figures above.
