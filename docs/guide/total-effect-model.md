@@ -111,7 +111,9 @@ the Run file names.
   measure of how strong something left out would have to be to bring it to zero: the E-value
   for a yes/no Target, the robustness value for a numeric one.
 - A straight line in each column the model holds (on the log-odds scale for the Logit), with no
-  product of columns. The Toolbox doesn't test this.
+  product of columns. The Toolbox doesn't test the straight lines. Whether the effect depends on
+  another column has a test and an entry of its own; the Test ledger calls it the total-effect model
+  with a dependence on another column.
 - Rows independent of each other, apart from the days the standard errors are clustered on.
   With few days, clustered standard errors run too small (Cameron and Miller put "few"
   anywhere from under 20 to under 50); below 30 days the Report warns.

@@ -51,6 +51,14 @@ Segment:
   formulas were checked against their sources, so `SENSITIVITY_FORMULAS_CHECKED` is True.
 - **Multiplicity.** Each Target's effects, under every graph, for every Unit and each named
   Segment, are one family, their p-values adjusted together by Benjamini-Hochberg.
+- **Whether an effect depends on another column** (`effect_dependences_of`). Each exposure is
+  tested by each modifier, a column settled before the exposure by the graph's arrows, by the
+  Nodes' times or by its mark, in one model that holds the adjustment set and the modifier
+  (`graph.adjustment_set_with`). Each number column's own effect is a cubic curve with steps,
+  since a bend left out would pass for a dependence. The exposure is multiplied by the modifier,
+  steadily and by its thirds, and one Wald test asks whether any product matters, on the
+  Target's own scale: percentage points for a yes/no Target. The pairs tried on a Target are a
+  family of their own. `dependences_again_of` estimates the finds on other rows.
 - **The words.** Each claim is one sentence inside "If the drawn graph is right and complete,
   …"; an exposure of a keyless Node reads "for Units passing on days with …", since such an
   estimate says what goes with the days, not with any one Unit. Where the graph draws no path
@@ -67,15 +75,17 @@ Segment:
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 import pandas as pd
 from scipy import special, stats
 
-from .best_level import (OTHER_LEVEL, SPREAD_NOTE_FOR_A_RATE, BestLevelComparison,
-                         comparison_with_best)
-from .cache import exact_quantiles
+from .best_level import (LEVELS_KEPT, LEVELS_SHOWN, OTHER_LEVEL, SPREAD_NOTE_FOR_A_RATE,
+                         BestLevelComparison, comparison_with_best)
+from .cache import exact_quantiles, holds_only_dates
 from .text import TINY_NUMBER, number_text, p_value_text, percent_text
 from .effect_sizes import percentile_contrast
 from .graph import (
@@ -87,21 +97,27 @@ from .graph import (
     EventColumn,
     Node,
     adjustment_set,
+    adjustment_set_with,
     check_causal_graph,
     column_text,
+    columns_of,
     columns_ruled_out,
+    comes_before,
     event_column_named,
     event_step_text,
     node_named,
     order_not_drawn_note,
+    reaches_target_without,
 )
-from .intervals import (benjamini_hochberg_adjusted, holds_zero, interval_ends_of, level_text,
-                        normal_reach_of)
+from .intervals import (benjamini_hochberg_adjusted, detectable_difference_of, holds_zero,
+                        interval_ends_of, level_text, normal_reach_of, significance_level_of,
+                        standard_error_of)
 from .refusals import Refused, refuse
 
 from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
 from .suite_transforms import is_yes_no
-from .units import REACHED_THE_END, without_end_text
+from .units import (EDGE_TOLERANCE, REACHED_THE_END, SHARE_AGAINST_WARNED,
+                    without_end_text)
 from .wording import (
     count_of, graph_conditional_sentence, joined_as_list, level_against_best_text,
 )
@@ -111,6 +127,12 @@ CONTRAST_PERCENTILES = [0.25, 0.75]
 PERCENTILES_TEXT = "its 25th to 75th percentile"
 # How a claim names a contrast `earlier_contrasts` gave, read on the earlier estimate's rows.
 EARLIER_CONTRAST_TEXT = "in the earlier estimate"
+# How the effects table names a yes/no exposure's contrast.
+YES_NO_CONTRAST = "yes rather than no"
+# Whether an estimate made again on the Confirmation part agrees with the one before it.
+CONSISTENT = "consistent with the earlier estimate"
+NOT_CONSISTENT = "not consistent with the earlier estimate"
+CHANCE_TEXT = "chance alone gives with this many Units in each part"
 # What an exposure made from a Node's events moves by, for a caption that says how the others
 # move.
 EVENT_CONTRASTS_TEXT = ("Where an exposure is made from a Node's events, a count moves by one "
@@ -140,6 +162,21 @@ YES_NO_UNITS = "percentage points"
 # The model column's name for a category exposure's levels each compared with the best level:
 # Hsu's multiple comparisons with the best.
 MCB = "MCB"
+# The fewest Units in a group of a modifier (a column another's effect may depend on) for the
+# group to be compared: fewer leave a standard error that itself can't be relied on.
+FEWEST_IN_A_GROUP = 30
+# How closely two modifiers go together, as a correlation of their groups, to be one find.
+CLOSE_CORRELATION = 0.5
+# A direction of a joint test with less than this share of the largest one's spread is only
+# rounding, so it isn't counted.
+NO_SPREAD_SHARE = 1e-9
+# The columns of the table of pairs tried.
+DEPENDENCE_COLUMNS = [
+    "graph", "node", "exposure", "modifier_node", "modifier", "target", "contrast",
+    "contrast_low", "contrast_high", "cut_low", "cut_high", "group", "effect_in_group",
+    "other_group", "effect_in_other_group", "every_group", "difference", "low", "high", "units",
+    "n", "p_value", "adjusted_p_value", "found", "detectable", "standard_error_kind", "days",
+    "held_fixed", "listed_with", "claim", "note"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -713,7 +750,7 @@ def _contrast_text(model: _Model, claim_wording: _Wording) -> str:
         return _event_step_of(model, claim_wording.event_column)
     is_earlier_contrast = claim_wording.is_earlier_contrast
     if model.is_yes_no_exposure:
-        return "yes rather than no"
+        return YES_NO_CONTRAST
     low, high = model.contrast
     return (f"from {number_text(low)} to {number_text(high)}, "
             f"{_percentiles_text(PERCENTILES_TEXT, is_earlier_contrast)}")
@@ -1181,21 +1218,39 @@ def difference_from_earlier_of(estimate: float, interval: tuple[float, float],
     difference's standard error is the square root of the sum of their squares. Where
     the interval holds 0, the two differ by no more than chance gives at these sizes."""
     difference = estimate - earlier_estimate
-    standard_error = math.hypot(_standard_error_from(interval, days, level),
-                                _standard_error_from(earlier_interval, earlier_days, level))
+    standard_error = math.hypot(
+        standard_error_of(_half_width_of(interval), level, days),
+        standard_error_of(_half_width_of(earlier_interval), level, earlier_days))
     reach = normal_reach_of(level) * standard_error
     return difference, (difference - reach, difference + reach)
 
 
-def _standard_error_from(interval: tuple[float, float], days: int | None,
-                         level: float) -> float:
-    """The standard error behind an interval at confidence `level`: its half-width over the
-    normal's critical value, or the t distribution's on `days` less one where clustered by
-    day."""
-    distribution = stats.norm
-    if days is not None:
-        distribution = stats.t(days - 1)
-    return (interval[1] - interval[0]) / 2 / distribution.ppf(interval_ends_of(level)[1])
+def _half_width_of(interval: tuple[float, float]) -> float:
+    """Half of `interval`'s width."""
+    return (interval[1] - interval[0]) / 2
+
+
+def verdict_of(difference_interval: tuple[float, float]) -> str:
+    """Whether an estimate on the Confirmation part is consistent with the earlier one:
+    CONSISTENT where the interval of its difference from the earlier estimate holds 0,
+    NOT_CONSISTENT where it leaves out 0, and "" where there is no earlier estimate (the
+    interval is NaN)."""
+    if math.isnan(difference_interval[0]):
+        return ""
+    if holds_zero(difference_interval):
+        return CONSISTENT
+    return NOT_CONSISTENT
+
+
+def differs_text(difference: float, interval: tuple[float, float], *, level: float,
+                 units: str = "") -> str:
+    """By how much an estimate made again and the earlier one differ, `difference` with its
+    `interval` at confidence `level`, and whether that is within what chance alone gives."""
+    within = f"more than {CHANCE_TEXT}"
+    if holds_zero(interval):
+        within = f"within what {CHANCE_TEXT}"
+    amount = difference_text(difference, interval, level=level, units=units)
+    return f"the two differ by {amount}, {within}"
 
 
 def _decimals_for(interval: tuple[float, float]) -> int:
@@ -1414,3 +1469,900 @@ def effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
         "interval_sensitivity": [effect.interval_sensitivity for effect in effects],
         "reaches_target": [effect.reaches_target for effect in effects],
         "note": [effect.why_not_estimated for effect in effects]})
+
+
+# --- Whether an effect depends on another column ----------------------------------------------
+
+@dataclass(frozen=True, kw_only=True)
+class EffectDependence:
+    """Whether one exposure's effect on a Target depends on one other column, the modifier,
+    under one Causal graph.
+
+    - `graph`, `node` (the exposure's), `exposure`, `modifier_node`, `modifier`, `target`;
+    - `contrast` and `contrast_values`, how the exposure moves, as in `NodeEffect`;
+    - `cuts`: where a number modifier is cut into its groups, () for any other;
+    - `group_effects`: the Target's change across the contrast in each group of the modifier,
+      by the group's name ("grade = B", "moisture above 0.43"), all from the one model;
+    - `compared`: the two groups whose effects differ by the most of their difference's
+      standard errors, the larger effect first;
+      `difference` is the first's effect less the second's, with its `interval` at the run's
+      confidence level, in `units` as in `NodeEffect`;
+    - `p_value` of the one test of whether the effect changes with the modifier at all, and
+      `adjusted_p_value` after Benjamini-Hochberg over every pair tried on the Target;
+      `is_found` where that is no larger than the run's level allows;
+    - `directions`: how many differences that test asks about at once, 1 for two groups;
+    - `detectable`: the true difference between the two groups that the pair's test would find
+      at least 80% of the time, were its p-value the smallest of the family's, which
+      Benjamini-Hochberg holds to the strictest level, and whatever the other groups' effects;
+    - `standard_error_kind`, `days` and `n`, as in `NodeEffect`; `adjustment`, the columns held
+      fixed, the modifier among them;
+    - `listed_with`: for a find whose modifier goes closely with a stronger find's, that
+      modifier, so the two are read as one find; else "";
+    - `claim`: for a find, what a Report says of it, else "";
+    - `why_not_tested`: "" or why the pair wasn't tested, every figure then NaN.
+    """
+
+    graph: str
+    node: str
+    exposure: str
+    modifier_node: str
+    modifier: str
+    target: str
+    contrast: str = ""
+    contrast_values: tuple[float, float] = (math.nan, math.nan)
+    cuts: tuple[float, ...] = ()
+    group_effects: dict[str, float] = field(default_factory=dict)
+    compared: tuple[str, str] = ("", "")
+    difference: float = math.nan
+    interval: tuple[float, float] = (math.nan, math.nan)
+    units: str = ""
+    p_value: float = math.nan
+    adjusted_p_value: float = math.nan
+    is_found: bool = False
+    directions: int = 1
+    detectable: float = math.nan
+    standard_error_kind: str = ""
+    days: int | None = None
+    n: int = 0
+    adjustment: list[str] = field(default_factory=list)
+    listed_with: str = ""
+    claim: str = ""
+    why_not_tested: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Pair:
+    """An exposure and a modifier, each with its Node, and why the graph and the times don't
+    show the modifier settled before the exposure, "" where they do."""
+
+    node: Node
+    exposure: str
+    modifier_node: Node
+    modifier: str
+    why_not_settled: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Groups:
+    """A modifier's groups: each one's name, each row's place among them, the places of those
+    large enough to compare, and a number's cuts (() for any other). A number's groups are its
+    thirds; `numbers` then holds its values from their mean, for the steady change, else
+    None."""
+
+    names: list[str]
+    places: np.ndarray
+    comparable: list[int]
+    cuts: tuple[float, ...] = ()
+    numbers: np.ndarray | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Bend:
+    """How a number column's own effect may bend in a model: a cubic curve in the column, from
+    its `centre` in steps of its `spread`, that may turn at each of `knots`, and a step at each
+    of `cuts`."""
+
+    centre: float
+    spread: float
+    knots: list[float]
+    cuts: np.ndarray
+
+
+class _Term:
+    """A model's term worked out from whole columns only for the rows a fit's chunk reads, so a
+    model of many terms holds its columns once and not one array a term. `work_out` takes
+    the chunk's part of each of `columns`."""
+
+    def __init__(self, work_out: Callable[..., np.ndarray], *columns: np.ndarray) -> None:
+        self.work_out = work_out
+        self.columns = columns
+
+    def __len__(self) -> int:
+        return len(self.columns[0])
+
+    def __getitem__(self, rows: slice) -> np.ndarray:
+        return self.work_out(*[column[rows] for column in self.columns])
+
+
+@dataclass(frozen=True, kw_only=True)
+class _GroupEffects:
+    """The exposure's effect in each comparable group, in their order, then its steady change
+    with a number modifier where there is one; and their covariance. Both are in the Target's
+    units, or in percentage points."""
+
+    effects: np.ndarray
+    covariance: np.ndarray
+
+
+def effect_dependences_of(table: pd.DataFrame, graphs: list[CausalGraph], *,
+                          targets: list[str], day_columns: dict[str, str],
+                          node_times: pd.DataFrame, level: float,
+                          units_of: dict[str, str] | None = None) -> list[EffectDependence]:
+    """Whether each exposure's effect on each of `targets` depends on each other column that
+    was settled before the exposure, under each of `graphs`.
+
+    - `table`, `day_columns`, `level` and `units_of` are as `node_effects_of` takes them;
+    - `node_times` has a row per row of `table` and a column per Node with a time, holding when
+      each Unit was at the Node (NaT where it wasn't).
+
+    Every column of every measured Node but the Target's is asked about for each exposure. A
+    column the exposure may change can't be the modifier, so the two swap: the later column's
+    effect is tested by the exposure. A pair that can't be tested is kept, saying why. The pairs
+    tested on a Target are one family, adjusted by Benjamini-Hochberg."""
+    if units_of is None:
+        units_of = {}
+    pairs_under = []
+    for graph in graphs:
+        check_causal_graph(graph)
+        pairs_under.append((graph, _pairs_of(graph, node_times)))
+    dependences = []
+    for target in targets:
+        is_yes_no_target = is_yes_no(_target_values_of(table, target))
+        units = YES_NO_UNITS if is_yes_no_target else units_of.get(target, "")
+        family = []
+        for graph, pairs in pairs_under:
+            family += [_dependence_of(table, graph, pair, target=target, units=units,
+                                      day_columns=day_columns, level=level) for pair in pairs]
+        family = _with_finds_marked(family, level)
+        dependences += _with_finds_listed(table, family, graphs, level)
+    return dependences
+
+
+def dependences_again_of(table: pd.DataFrame, graphs: list[CausalGraph],
+                         earlier: list[EffectDependence], *, day_columns: dict[str, str],
+                         level: float) -> list[EffectDependence]:
+    """Each of `earlier`, finds that `effect_dependences_of` made on other rows, estimated again
+    on `table`, such as the Confirmation part's: the same two groups, cut at the same values,
+    over the same contrast, so the two differences compare. Each p-value is that one
+    difference's, adjusted over the finds on the same Target, and each `claim` gives this
+    estimate first and then the earlier one."""
+    graph_named = {graph.version: graph for graph in graphs}
+    again = []
+    for find in earlier:
+        graph = graph_named[find.graph]
+        pair = _Pair(node=node_named(graph, find.node), exposure=find.exposure,
+                     modifier_node=node_named(graph, find.modifier_node),
+                     modifier=find.modifier, why_not_settled="")
+        again.append(_dependence_of(table, graph, pair, target=find.target, units=find.units,
+                                    day_columns=day_columns, level=level, earlier=find))
+    marked = []
+    for target in dict.fromkeys(find.target for find in earlier):
+        marked += _with_finds_marked([each for each in again if each.target == target], level)
+    finds = {_pair_key(find): find for find in earlier}
+    listed = [replace(each, listed_with=finds[_pair_key(each)].listed_with) for each in marked]
+    return [replace(each, claim=_dependence_claim(each, graph_named[each.graph], level,
+                                                  others=_listed_under(each, listed),
+                                                  earlier=finds[_pair_key(each)]))
+            for each in listed]
+
+
+def _pair_key(dependence: EffectDependence) -> tuple[str, str, str, str]:
+    """What names one pair on one Target under one graph."""
+    return (dependence.graph, dependence.exposure, dependence.modifier, dependence.target)
+
+
+# --- Which pairs are tried --------------------------------------------------------------------
+
+def _pairs_of(graph: CausalGraph, node_times: pd.DataFrame) -> list[_Pair]:
+    """Each exposure of `graph` with each other column of a measured Node before the Target's,
+    each pair once; and, where the exposure was settled before that column instead, the two the
+    other way round."""
+    columns = []
+    for node in graph.nodes[:-1]:
+        columns += [(node, column) for column in _measures_of(node)]
+    pairs: dict[tuple[str, str], _Pair] = {}
+    for node in graph.nodes[:-1]:
+        for exposure in node.exposures:
+            for other_node, other in columns:
+                if other == exposure:
+                    continue
+                pair = _pair_of(graph, node_times, node, exposure, other_node, other)
+                pairs[exposure, other] = pair
+                swapped = _pair_of(graph, node_times, other_node, other, node, exposure)
+                if pair.why_not_settled and not swapped.why_not_settled:
+                    pairs.setdefault((other, exposure), swapped)
+    return list(pairs.values())
+
+
+def _measures_of(node: Node) -> list[str]:
+    """The columns that measure `node`: all of its columns but its Unit key, so none for a
+    Node that can't be measured."""
+    keys = {dataset.unit_key for dataset in node.datasets}
+    return [column for column in columns_of(node) if column not in keys]
+
+
+def _pair_of(graph: CausalGraph, node_times: pd.DataFrame, node: Node, exposure: str,
+             modifier_node: Node, modifier: str) -> _Pair:
+    """The pair of `node`'s column `exposure` and `modifier_node`'s column `modifier`."""
+    pair = _Pair(node=node, exposure=exposure, modifier_node=modifier_node, modifier=modifier,
+                 why_not_settled="")
+    return replace(pair, why_not_settled=_why_not_settled(graph, node_times, pair))
+
+
+def _why_not_settled(graph: CausalGraph, node_times: pd.DataFrame, pair: _Pair) -> str:
+    """Why nothing shows that the modifier was settled before the exposure, "" where something
+    does: at one Node, that it is marked as recorded before the exposure; at two, an arrow's
+    path to the exposure that the times don't contradict, or, with no path either way, its time
+    coming first."""
+    node, modifier_node = pair.node, pair.modifier_node
+    exposure = column_text(graph, pair.exposure)
+    modifier = column_text(graph, pair.modifier)
+    if modifier_node.name == node.name:
+        marked = node.recorded_before_exposure
+        if pair.modifier in marked and pair.exposure not in marked:
+            return ""
+        return (f'both are at "{node.name}", and {graph.version} doesn\'t mark {modifier} as '
+                f"recorded before {exposure}, so {exposure} may have changed it.")
+    if comes_before(graph, node.name, modifier_node.name):
+        return (f"{exposure} comes before {modifier} in {graph.version} and may change it, so "
+                f"comparing Units by {modifier} could show a difference that isn't there.")
+    return _why_not_by_times(graph, node_times, pair)
+
+
+def _why_not_by_times(graph: CausalGraph, node_times: pd.DataFrame, pair: _Pair) -> str:
+    """`_why_not_settled` for a modifier at another Node, which the exposure's doesn't lead
+    to: "" where an arrow's path orders the two and the times don't contradict it, or where no
+    path does and the times put the modifier first."""
+    node, modifier_node = pair.node, pair.modifier_node
+    exposure = column_text(graph, pair.exposure)
+    modifier = column_text(graph, pair.modifier)
+    timed = _units_by_order(node_times, modifier_node.name, node.name)
+    if comes_before(graph, modifier_node.name, node.name):
+        if timed is None or timed[1] <= SHARE_AGAINST_WARNED * timed[2]:
+            return ""
+        return (f"{graph.version} draws {modifier} before {exposure}, but "
+                f"{number_text(timed[1])} of the {number_text(timed[2])} Units with both times "
+                f'were at "{modifier_node.name}" after "{node.name}". Is the arrow, the key or '
+                "the attachment wrong?")
+    undrawn = f"{graph.version} draws no path between {modifier} and {exposure}, "
+    if timed is None:
+        return f"{undrawn}and they have no times that say which came first."
+    if timed[2] - timed[0] > SHARE_AGAINST_WARNED * timed[2]:
+        return (f"{undrawn}and {modifier} came first for only {number_text(timed[0])} of the "
+                f"{number_text(timed[2])} Units with both times.")
+    return ""
+
+
+def _units_by_order(node_times: pd.DataFrame, first: str, second: str
+                    ) -> tuple[int, int, int] | None:
+    """How many Units were at the Node `first` before the Node `second`, how many after it by
+    more than clocks disagree, and how many have both times; None where none has. Where either
+    Node's times are only dates, the order within a day isn't known, so days are compared."""
+    if first not in node_times or second not in node_times:
+        return None
+    first_times, second_times = (node_times[name].to_numpy() for name in (first, second))
+    both = ~np.isnat(first_times) & ~np.isnat(second_times)
+    if not both.any():
+        return None
+    first_times, second_times = first_times[both], second_times[both]
+    if holds_only_dates(first_times) or holds_only_dates(second_times):
+        first_times = first_times.astype("datetime64[D]")
+        second_times = second_times.astype("datetime64[D]")
+    late = first_times - second_times > EDGE_TOLERANCE.to_timedelta64()
+    return int((first_times < second_times).sum()), int(late.sum()), int(both.sum())
+
+
+# --- One pair ---------------------------------------------------------------------------------
+
+def _dependence_of(table: pd.DataFrame, graph: CausalGraph, pair: _Pair, *, target: str,
+                   units: str, day_columns: dict[str, str], level: float,
+                   earlier: EffectDependence | None = None) -> EffectDependence:
+    """`pair` tested on `target` under `graph`, or why it wasn't. `earlier` is the same pair's
+    find on other rows, whose contrast and two groups are then used again."""
+    untested = EffectDependence(graph=graph.version, node=pair.node.name,
+                                exposure=pair.exposure, modifier_node=pair.modifier_node.name,
+                                modifier=pair.modifier, target=target, units=units)
+    why = pair.why_not_settled
+    if not why:
+        try:
+            return _tested_dependence_of(table, graph, untested, day_columns, level, earlier)
+        except Refused as refusal:
+            why = str(refusal)
+    exposure, modifier = (column_text(graph, column)
+                          for column in (pair.exposure, pair.modifier))
+    return replace(untested,
+                   why_not_tested=f"{exposure}'s effect wasn't split by {modifier}: {why}")
+
+
+def _tested_dependence_of(table: pd.DataFrame, graph: CausalGraph, untested: EffectDependence,
+                          day_columns: dict[str, str], level: float,
+                          earlier: EffectDependence | None) -> EffectDependence:
+    """`untested` with what its one model gives: each group's effect, the difference between
+    two of them and the test of whether the effect changes with the modifier at all."""
+    exposure, modifier = untested.exposure, untested.modifier
+    adjustment = adjustment_set_with(graph, untested.node, exposure, untested.modifier_node,
+                                     modifier)
+    if adjustment.why_not_estimable is not None:
+        refuse(adjustment.why_not_estimable)
+    earlier_contrast = None if earlier is None else earlier.contrast_values
+    model = _model_of(table, untested.target, exposure, adjustment.columns,
+                      _day_column_of(graph, adjustment, day_columns), earlier_contrast, level,
+                      graph)
+    _check_can_depend(model, untested)
+    groups = _groups_of(model, modifier, earlier)
+    fit = _dependence_fit_of(model, modifier, groups)
+    by_group = _group_effects_of(fit, model, modifier, groups)
+    names = [groups.names[place] for place in groups.comparable]
+    if earlier is None:
+        first, second = _furthest_apart(by_group, len(names))
+    else:
+        first, second = (names.index(name) for name in earlier.compared)
+    contrast = np.zeros(len(by_group.effects))
+    contrast[first], contrast[second] = 1.0, -1.0
+    difference = float(contrast @ by_group.effects)
+    standard_error = math.sqrt(contrast @ by_group.covariance @ contrast)
+    distribution = stats.norm if fit.t_df is None else stats.t(fit.t_df)
+    reach = float(distribution.ppf(interval_ends_of(level)[1])) * standard_error
+    tests = _contrasts_of(len(names), len(by_group.effects))
+    if earlier is not None:
+        tests = contrast[np.newaxis]
+    p_value, directions = _joint_test_of(
+        tests @ by_group.effects, tests @ by_group.covariance @ tests.T, fit.t_df)
+    claim_wording = _dependence_wording(graph, untested,
+                                        is_earlier_contrast=earlier is not None)
+    return replace(
+        untested, contrast=_contrast_text(model, claim_wording), contrast_values=model.contrast,
+        cuts=groups.cuts, group_effects=dict(zip(names, by_group.effects.tolist())),
+        compared=(names[first], names[second]), difference=difference,
+        interval=(difference - reach, difference + reach),
+        p_value=p_value, directions=directions,
+        standard_error_kind=fit.standard_error_kind, days=fit.clusters, n=fit.rows_used,
+        adjustment=list(adjustment.columns))
+
+
+def _dependence_wording(graph: CausalGraph, dependence: EffectDependence, *,
+                        is_earlier_contrast: bool) -> _Wording:
+    """What sets the words on how `dependence`'s exposure moves apart, as an effect's."""
+    node = node_named(graph, dependence.node)
+    return _Wording(drawn=graph, event_column=event_column_named(graph, dependence.exposure),
+                    is_keyless_exposure=_is_keyless(node),
+                    is_earlier_contrast=is_earlier_contrast,
+                    reaches_target=comes_before(graph, node.name, graph.nodes[-1].name),
+                    has_unmatched_units=False)
+
+
+def _check_can_depend(model: _Model, untested: EffectDependence) -> None:
+    """Refuse a pair whose exposure is a category, whose Target or modifier takes one value, or
+    whose standard errors rest on too few days to test many pairs by."""
+    if model.exposure in model.levels:
+        refuse(f"{model.exposure} is a category, and this test needs an exposure that is a "
+               "number or yes/no. Where the run names Segments, its levels are "
+               "compared within each one instead.")
+    for name, values in ((untested.target, model.target),
+                         (untested.modifier, model.predictors[untested.modifier])):
+        if len(values) == 0 or np.ptp(values) == 0:
+            refuse(f"{name} takes one value on every Unit the model can use.")
+    if model.days is not None and len(np.unique(model.days)) < FEWEST_DAYS:
+        refuse(f"these Units pass on fewer than {FEWEST_DAYS} days, too few for standard "
+               "errors clustered by day.")
+
+
+# --- A modifier's groups ----------------------------------------------------------------------
+
+def _groups_of(model: _Model, modifier: str, earlier: EffectDependence | None) -> _Groups:
+    """The groups `modifier`'s rows fall in: a category's levels, yes and no, or a number's
+    thirds, cut where `earlier` cut them if given. Refuses fewer than two groups of
+    FEWEST_IN_A_GROUP Units, or one of `earlier`'s two with fewer."""
+    values = model.predictors[modifier]
+    cuts: tuple[float, ...] = ()
+    numbers = None
+    if modifier in model.levels:
+        compared = () if earlier is None else earlier.compared
+        names, places = _level_groups_of(values, [f"{modifier} = {name}"
+                                                  for name in model.levels[modifier]], compared)
+    elif is_yes_no(values):
+        names, places = [f"{modifier} = no", f"{modifier} = yes"], values.astype(np.int8)
+    else:
+        cuts = _third_cuts_of(values) if earlier is None else earlier.cuts
+        names = _third_names(modifier, cuts)
+        places = np.searchsorted(cuts, values).astype(np.int8)
+        numbers = (values - values.mean()) / values.std()
+    sizes = np.bincount(places, minlength=len(names))
+    other = f"{modifier} = {OTHER_LEVEL}"
+    comparable = [place for place, name in enumerate(names)
+                  if sizes[place] >= FEWEST_IN_A_GROUP and name != other]
+    held = {names[place] for place in comparable}
+    if len(comparable) < 2 or (earlier is not None and not held.issuperset(earlier.compared)):
+        refuse(f"too few groups of {modifier} have the {FEWEST_IN_A_GROUP} Units or more that "
+               "comparing them needs.")
+    return _Groups(names=names, places=places, comparable=comparable, cuts=cuts,
+                   numbers=numbers)
+
+
+def _level_groups_of(codes: np.ndarray, names: list[str], kept_first: tuple[str, ...]
+                     ) -> tuple[list[str], np.ndarray]:
+    """A category's levels as groups: each level that has rows, or, past LEVELS_SHOWN of them,
+    `kept_first` and then those with the most rows, the rest as one group, "Other"."""
+    sizes = np.bincount(codes, minlength=len(names))
+    order = sorted(np.flatnonzero(sizes).tolist(),
+                   key=lambda code: (names[code] not in kept_first, -sizes[code]))
+    if len(order) <= LEVELS_SHOWN:
+        kept = sorted(order)
+    else:
+        kept = sorted(order[:LEVELS_KEPT])
+    place_of = np.full(len(names), len(kept), dtype=np.int8)
+    place_of[kept] = np.arange(len(kept))
+    shown = [names[code] for code in kept]
+    if len(order) > len(kept):
+        shown.append(f"{names[0].split(' = ')[0]} = {OTHER_LEVEL}")
+    return shown, place_of[codes]
+
+
+def _third_cuts_of(values: np.ndarray) -> tuple[float, ...]:
+    """Where a number is cut into thirds, a value on a cut falling below it. A number with many
+    ties has fewer groups; where the most common value would leave only one, it is cut just
+    below that value."""
+    cuts = np.unique(exact_quantiles(values, [1 / 3, 2 / 3]))
+    cuts = cuts[cuts < values.max()]
+    if not len(cuts):
+        cuts = np.array([values[values < values.max()].max()])
+    return tuple(cuts.tolist())
+
+
+def _third_names(modifier: str, cuts: tuple[float, ...]) -> list[str]:
+    """The names of a number's groups, such as "moisture up to 4.1", "moisture above 4.1, up to
+    5.2" and "moisture above 5.2"."""
+    ends = [number_text(cut) for cut in cuts]
+    between = [f"{modifier} above {low}, up to {high}" for low, high in zip(ends, ends[1:])]
+    return [f"{modifier} up to {ends[0]}", *between, f"{modifier} above {ends[-1]}"]
+
+
+# --- The model of one pair --------------------------------------------------------------------
+
+def _dependence_fit_of(model: _Model, modifier: str, groups: _Groups) -> StreamedFit:
+    """The pair's one model: every number column's own effect free to bend, and the exposure
+    times the modifier, steadily for a number and group by group. Refuses a model that can't
+    tell the exposure, or its change with the modifier, from what is held fixed."""
+    terms, levels = _dependence_terms(model, modifier, groups, None)
+    kinds = {"generated": frozenset(terms), "levels": levels, "level": model.level,
+             "clusters": model.days}
+    if is_yes_no(model.target):
+        fit = glm_fit(LOGIT, model.target, terms, **kinds,
+                      standard_errors="HC0" if model.days is None else "clustered")
+    else:
+        fit = ols_fit(model.target, terms, **kinds,
+                      standard_errors="HC3" if model.days is None else "clustered")
+    if _own_term(model.exposure) in fit.aliased_terms:
+        refuse(f"{model.exposure} is a combination of the columns held fixed, so the model "
+               "can't tell them apart.")
+    if np.isnan(fit.covariance[0, 0]):
+        refuse("one of the model's coefficients rests on a single Unit, so its standard errors "
+               "can't be worked out.")
+    return fit
+
+
+def _dependence_terms(model: _Model, modifier: str, groups: _Groups, moved_to: float | None
+                      ) -> tuple[dict[str, np.ndarray | _Term], dict[str, list[str]]]:
+    """The terms of a pair's model, with the levels of those that are categories. The exposure
+    and its products come last, so a term that repeats what is held fixed is the one a fit
+    drops. With `moved_to`, the exposure takes that value on every row."""
+    steps_cut_on = np.ones(len(model.target), dtype=bool)
+    if is_yes_no(model.target):
+        # Steps cut on the rarer answer's Units, so no step holds only the other answer, which
+        # a Logit can't fit.
+        steps_cut_on = model.target == float(model.target.mean() < 0.5)
+    terms: dict[str, np.ndarray | _Term] = {}
+    levels: dict[str, list[str]] = {}
+    held = [column for column in model.predictors if column != model.exposure]
+    for column in [*held, model.exposure]:
+        values = model.predictors[column]
+        if column in model.levels:
+            terms[_own_term(column)] = values
+            levels[_own_term(column)] = model.levels[column]
+            continue
+        bend = None if is_yes_no(values) else _bend_of(values, values[steps_cut_on])
+        if column == model.exposure and moved_to is not None:
+            values = np.broadcast_to(moved_to, len(values))
+        _add_own_effect(terms, levels, column, values, bend)
+    exposure = model.predictors[model.exposure]
+    centre, spread = float(exposure.mean()), float(exposure.std())
+    if moved_to is not None:
+        exposure = np.broadcast_to(moved_to, len(exposure))
+    if groups.numbers is not None:
+        terms["steady change"] = _Term(partial(_steady_product, centre, spread), exposure,
+                                       groups.numbers)
+    for place in range(1, len(groups.names)):
+        terms[f"change in group {place}"] = _Term(
+            partial(_group_product, centre, spread, place), exposure, groups.places)
+    return terms, levels
+
+
+def _own_term(column: str) -> str:
+    """The name of the straight (or only) term of `column`'s own effect."""
+    return f"own effect of {column}"
+
+
+def _bend_of(values: np.ndarray, cut_from: np.ndarray) -> _Bend:
+    """Where a number column's own effect may bend: its curve at the column's quartiles, and
+    its steps at the tenths of `cut_from`."""
+    tenths = [tenth / 10 for tenth in range(1, 10)]
+    spread = float(values.std())
+    if spread == 0:
+        spread = 1.0
+    return _Bend(centre=float(values.mean()), spread=spread,
+                 knots=np.unique(exact_quantiles(values, [0.25, 0.5, 0.75])).tolist(),
+                 cuts=np.unique(exact_quantiles(cut_from, tenths)))
+
+
+def _add_own_effect(terms: dict[str, np.ndarray | _Term], levels: dict[str, list[str]],
+                    column: str, values: np.ndarray, bend: _Bend | None) -> None:
+    """Add `column`'s own effect to `terms`: its curve and steps, or, where `bend` is None, the
+    column itself."""
+    own = _own_term(column)
+    if bend is None:
+        terms[own] = values
+        return
+    terms[own] = _Term(partial(_curve_part, bend.centre, bend.spread, 1), values)
+    for power in (2, 3):
+        terms[f"{own}, power {power}"] = _Term(
+            partial(_curve_part, bend.centre, bend.spread, power), values)
+    for number, knot in enumerate(bend.knots):
+        terms[f"{own}, turn {number}"] = _Term(partial(_turn_part, knot, bend.spread), values)
+    steps = f"{own}, step"
+    terms[steps] = np.searchsorted(bend.cuts, values).astype(np.int8)
+    levels[steps] = [str(number) for number in range(len(bend.cuts) + 1)]
+
+
+def _curve_part(centre: float, spread: float, power: int, values: np.ndarray) -> np.ndarray:
+    """One power of a curve in `values`, measured from `centre` in steps of `spread`."""
+    return ((values - centre) / spread) ** power
+
+
+def _turn_part(knot: float, spread: float, values: np.ndarray) -> np.ndarray:
+    """The cube of how far past `knot` each value is, 0 before it: what lets a cubic curve turn
+    there."""
+    return np.clip((values - knot) / spread, 0.0, None) ** 3
+
+
+def _steady_product(centre: float, spread: float, exposure: np.ndarray,
+                    numbers: np.ndarray) -> np.ndarray:
+    """The exposure times a number modifier: how its effect changes steadily with it."""
+    return (exposure - centre) / spread * numbers
+
+
+def _group_product(centre: float, spread: float, place: int, exposure: np.ndarray,
+                   places: np.ndarray) -> np.ndarray:
+    """The exposure within the modifier's group `place`, 0 in the others."""
+    return (exposure - centre) / spread * (places == place)
+
+
+def _group_effects_of(fit: StreamedFit, model: _Model, modifier: str,
+                      groups: _Groups) -> _GroupEffects:
+    """The Target's predicted change as the exposure moves across the contrast, taken over each
+    comparable group's Units, and its steady change with a number modifier (the slope of the
+    Units' own changes on it), with their covariance by the delta method. A Unit's change is
+    read on the Target's own scale, so a yes/no Target's is in percentage points."""
+    low_value, high_value = model.contrast
+    low, levels = _dependence_terms(model, modifier, groups, low_value)
+    high, _ = _dependence_terms(model, modifier, groups, high_value)
+    sizes = np.bincount(groups.places, minlength=len(groups.names))[groups.comparable]
+    effects_count = len(groups.comparable) + (groups.numbers is not None)
+    effects = np.zeros(effects_count)
+    gradients = np.zeros((effects_count, len(fit.terms)))
+    start = 0
+    for low_design, high_design in zip(design_chunks(model.target, low, levels=levels),
+                                       design_chunks(model.target, high, levels=levels)):
+        part = slice(start, start + len(low_design))
+        weights = (groups.places[part] == np.array(groups.comparable)[:, np.newaxis]
+                   ) / sizes[:, np.newaxis]
+        if groups.numbers is not None:
+            weights = np.vstack([weights, groups.numbers[part] / len(model.target)])
+        low_values, low_slopes = _predicted_with_slopes(fit, low_design)
+        high_values, high_slopes = _predicted_with_slopes(fit, high_design)
+        effects += weights @ (high_values - low_values)
+        gradients += (weights * high_slopes) @ high_design - (weights * low_slopes) @ low_design
+        start = part.stop
+    # A term the fit dropped has a coefficient of 0 and no covariance.
+    covariance = gradients @ np.nan_to_num(fit.covariance) @ gradients.T
+    scale = 100.0 if fit.model == LOGIT else 1.0
+    return _GroupEffects(effects=scale * effects, covariance=scale ** 2 * covariance)
+
+
+def _predicted_with_slopes(fit: StreamedFit, design: np.ndarray
+                           ) -> tuple[np.ndarray, np.ndarray]:
+    """What `fit` predicts for each row of `design`, a share for a Logit, and how fast that
+    moves with the row's terms added up."""
+    linear = design @ fit.coefficients
+    if fit.model != LOGIT:
+        return linear, np.ones(len(linear))
+    chances = special.expit(linear)
+    return chances, chances * (1.0 - chances)
+
+
+def _contrasts_of(groups_count: int, effects_count: int) -> np.ndarray:
+    """What is 0 where the effect doesn't change with the modifier: each group's effect less
+    the first's, then the steady change where there is one, a row each."""
+    contrasts = np.eye(effects_count)[1:]
+    contrasts[:groups_count - 1, 0] = -1.0
+    return contrasts
+
+
+def _furthest_apart(by_group: _GroupEffects, groups_count: int) -> tuple[int, int]:
+    """The two of the first `groups_count` effects that differ by the most of their
+    difference's standard errors, the larger effect first."""
+    effects = by_group.effects[:groups_count]
+    variances = np.diag(by_group.covariance)[:groups_count]
+    differences = effects[:, np.newaxis] - effects
+    spreads = (variances[:, np.newaxis] + variances
+               - 2.0 * by_group.covariance[:groups_count, :groups_count])
+    np.fill_diagonal(spreads, 1.0)
+    if (spreads <= 0).any():
+        refuse("the model can't tell its groups' effects apart.")
+    first, second = np.unravel_index(np.argmax(differences / np.sqrt(spreads)),
+                                     differences.shape)
+    if first == second:
+        return 0, 1
+    return int(first), int(second)
+
+
+def _joint_test_of(estimates: np.ndarray, covariance: np.ndarray,
+                   t_df: int | None) -> tuple[float, int]:
+    """The p-value of one test that every one of `estimates` is 0 (Wald's), from the F
+    distribution with `t_df` degrees of freedom below, or the chi-square where it is None; and
+    how many directions it counts. A direction the model leaves no spread in, such as a dropped
+    term's, isn't counted."""
+    spreads = np.sqrt(np.diag(covariance))
+    varies = spreads > 0
+    if not varies.any():
+        refuse("with the other columns held fixed, the model can't tell whether the exposure's "
+               "effect depends on this column.")
+    scaled = estimates[varies] / spreads[varies]
+    sizes, directions = np.linalg.eigh(covariance[np.ix_(varies, varies)]
+                                       / np.outer(spreads[varies], spreads[varies]))
+    counted = sizes > NO_SPREAD_SHARE * sizes.max()
+    statistic = float(np.sum((directions[:, counted].T @ scaled) ** 2 / sizes[counted]))
+    degrees = int(counted.sum())
+    if t_df is None:
+        return float(stats.chi2.sf(statistic, degrees)), degrees
+    return float(stats.f.sf(statistic / degrees, degrees, t_df)), degrees
+
+
+# --- The finds, and what is said of them ------------------------------------------------------
+
+def _with_finds_marked(family: list[EffectDependence], level: float) -> list[EffectDependence]:
+    """`family`, in its order, each tested pair with its adjusted p-value over the family,
+    whether it is found, and the difference it could have detected at the hardest bar the
+    family sets, its smallest p-value's."""
+    tested = [each for each in family if not each.why_not_tested]
+    adjusted = iter(benjamini_hochberg_adjusted([each.p_value for each in tested]))
+    bar = significance_level_of(level)
+    marked = []
+    for each in family:
+        if not each.why_not_tested:
+            adjusted_p_value = next(adjusted)
+            each = replace(each, adjusted_p_value=adjusted_p_value,
+                           is_found=adjusted_p_value <= bar,
+                           detectable=detectable_difference_of(
+                               _half_width_of(each.interval), level=level, days=each.days,
+                               judged_at=bar / len(tested), directions=each.directions))
+        marked.append(each)
+    return marked
+
+
+def change_from_earlier_of(again: EffectDependence, earlier: EffectDependence,
+                           level: float) -> tuple[float, tuple[float, float]]:
+    """A find's difference made `again` less the `earlier` one, with the interval at confidence
+    `level` of that change (`difference_from_earlier_of`); NaN where it wasn't made again."""
+    return difference_from_earlier_of(
+        again.difference, again.interval, again.days, earlier_estimate=earlier.difference,
+        earlier_interval=earlier.interval, earlier_days=earlier.days, level=level)
+
+
+def _with_finds_listed(table: pd.DataFrame, family: list[EffectDependence],
+                       graphs: list[CausalGraph], level: float) -> list[EffectDependence]:
+    """`family` with each find's claim, and each find whose modifier goes closely with a
+    stronger find's, for the same exposure under the same graph, listed with that one."""
+    finds = sorted([each for each in family if each.is_found],
+                   key=lambda each: (each.p_value, -abs(each.difference)))
+    leads: list[EffectDependence] = []
+    listed_with = {}
+    for find in finds:
+        for lead in leads:
+            if ((lead.graph, lead.exposure) == (find.graph, find.exposure)
+                    and _go_together(table, lead, find)):
+                listed_with[_pair_key(find)] = lead.modifier
+                break
+        else:
+            leads.append(find)
+    graph_named = {graph.version: graph for graph in graphs}
+    listed = [replace(each, listed_with=listed_with.get(_pair_key(each), ""))
+              for each in family]
+    return [replace(each, claim=_dependence_claim(each, graph_named[each.graph], level,
+                                                  others=_listed_under(each, listed)))
+            if each.is_found else each for each in listed]
+
+
+def _listed_under(lead: EffectDependence, family: list[EffectDependence]) -> list[str]:
+    """The modifiers of the finds of `family` listed with `lead`, on its Target."""
+    return [each.modifier for each in family
+            if (each.graph, each.exposure, each.target, each.listed_with)
+            == (lead.graph, lead.exposure, lead.target, lead.modifier)]
+
+
+def _go_together(table: pd.DataFrame, lead: EffectDependence, find: EffectDependence) -> bool:
+    """Whether two finds' modifiers go closely together: whether some score of one's groups and
+    some score of the other's correlate by CLOSE_CORRELATION or more (their first canonical
+    correlation, read off the table of Units in each pair of groups)."""
+    first, second = (_group_places_of(table, each) for each in (lead, find))
+    both = (first >= 0) & (second >= 0)
+    width = int(second.max()) + 1
+    counts = np.bincount(first[both] * width + second[both],
+                         minlength=(int(first.max()) + 1) * width).reshape(-1, width)
+    counts = counts[counts.sum(axis=1) > 0][:, counts.sum(axis=0) > 0]
+    expected = np.outer(counts.sum(axis=1), counts.sum(axis=0))
+    correlations = np.linalg.svd(counts / np.sqrt(expected), compute_uv=False)
+    return len(correlations) > 1 and bool(correlations[1] >= CLOSE_CORRELATION)
+
+
+def _group_places_of(table: pd.DataFrame, dependence: EffectDependence) -> np.ndarray:
+    """Each row's group of `dependence`'s modifier: a number's by its cuts, else its value, -1
+    where it is missing."""
+    values, levels = _column_of(table, dependence.modifier)
+    if levels is not None:
+        return values
+    places = values
+    if dependence.cuts:
+        places = np.searchsorted(dependence.cuts, values)
+    return np.where(np.isnan(values), -1, places).astype(np.int64)
+
+
+def _dependence_claim(dependence: EffectDependence, graph: CausalGraph, level: float, *,
+                      others: list[str], earlier: EffectDependence | None = None) -> str:
+    """What a Report says of a find: the two groups' effects and the difference between them,
+    inside "If the drawn graph is right and complete, …"; then, for one made again on the
+    Confirmation part, the `earlier` difference and whether the two are consistent, by the rule
+    the effects themselves are read by; what it doesn't say; any modifiers in `others` that go
+    with this one; and what to ask of the graph where it draws no path from the modifier to the
+    Target but through the exposure, and what to do with the answer."""
+    modifier = column_text(graph, dependence.modifier)
+    sentences = []
+    if dependence.why_not_tested:
+        sentences.append("It couldn't be estimated again on the Confirmation part: "
+                         f"{dependence.why_not_tested}")
+    else:
+        part = "" if earlier is None else "on the Confirmation part, "
+        sentences.append(_difference_sentence(dependence, graph, level, part))
+    if earlier is not None:
+        if not dependence.why_not_tested and holds_zero(dependence.interval):
+            sentences.append("That interval holds 0, so the Confirmation part alone doesn't "
+                             "show the difference.")
+        amount = difference_text(earlier.difference, earlier.interval, level=level,
+                                 units=earlier.units)
+        first, second = earlier.compared
+        sentences.append("On the Training and Validation parts, where it was found, the change "
+                         f"with {first} minus the change with {second} was {amount}.")
+        if not dependence.why_not_tested:
+            change, interval = change_from_earlier_of(dependence, earlier, level)
+            differs = differs_text(change, interval, level=level, units=earlier.units)
+            sentences.append(f"It is {verdict_of(interval)} on the Confirmation part: "
+                             f"{differs}.")
+    sentences.append(f"This doesn't say that changing {modifier} would change these figures: "
+                     f"{modifier} may only go with something else that does.")
+    if others:
+        sentences.append(f"Listed with {modifier} as one find, since they go closely "
+                         f"together: {joined_as_list(others)}.")
+    if dependence.listed_with:
+        sentences.append(f"{modifier} goes closely with {dependence.listed_with}, a stronger "
+                         "find, so the two are listed as one.")
+    if not reaches_target_without(graph, dependence.modifier_node, dependence.node):
+        sentences.append(f'A question about {graph.version}: it draws no path from "'
+                         f'{dependence.modifier_node}" to the Target but through '
+                         f'"{dependence.node}". Does {modifier} act on {dependence.target} '
+                         "itself, or go with something not drawn? For the first, draw an "
+                         f'arrow from "{dependence.modifier_node}" to "{graph.nodes[-1].name}" '
+                         "in the next version of the graph. For the second, add what it goes "
+                         "with as a Node, even one that can't be measured.")
+    return " ".join(sentences)
+
+
+def _difference_sentence(dependence: EffectDependence, graph: CausalGraph, level: float,
+                         part: str) -> str:
+    """The sentence giving the two groups' effects and their difference, then how the exposure
+    moves and what is held fixed, `part` saying which part of the Split it was read on, "" for
+    none. Under a graph with no path from the exposure to the Target, it says the difference is
+    a check of the graph."""
+    claim_wording = _dependence_wording(graph, dependence, is_earlier_contrast=bool(part))
+    target = dependence.target
+    if dependence.units == YES_NO_UNITS:
+        target = f"the share of Units where {target} is yes"
+    first, second = dependence.compared
+    decimals = _decimals_for(dependence.interval)
+    effects = [number_text(dependence.group_effects[name], decimals=decimals)
+               for name in dependence.compared]
+    units = f" {dependence.units}" if dependence.units else ""
+    amount = estimate_text(dependence.difference, dependence.interval, n=dependence.n,
+                           level=level, units=dependence.units, days=dependence.days)
+    changes = (f"{target} changes by {effects[0]}{units} with {first} and by "
+               f"{effects[1]}{units} with {second}, a difference of {amount}, "
+               f"{_dependence_moved_text(dependence, claim_wording)}, with the columns the "
+               "graph calls for held fixed")
+    if not claim_wording.reaches_target:
+        changes = (f'{target} stays as it is whatever {dependence.exposure} is, since '
+                   f'{graph.version} draws no path from "{dependence.node}" to the Target; as '
+                   f"a check of that graph, {changes}")
+    return graph_conditional_sentence(f"{part}{changes}")
+
+
+def _dependence_moved_text(dependence: EffectDependence, claim_wording: _Wording) -> str:
+    """How `dependence`'s exposure moves, after what it changes: "as temperature goes from 195
+    to 209, its 25th to 75th percentile"."""
+    if claim_wording.event_column is not None:
+        return f"with {event_step_text(claim_wording.event_column)}"
+    when = "as"
+    if claim_wording.is_keyless_exposure:
+        when = "between days as"
+    if dependence.contrast == YES_NO_CONTRAST:
+        return f"{when} {dependence.exposure} goes from no to yes"
+    low, high = dependence.contrast_values
+    percentiles = PERCENTILES_TEXT
+    if claim_wording.is_earlier_contrast:
+        percentiles += " on the Training and Validation parts"
+    return (f"{when} {dependence.exposure} goes from {number_text(low)} to "
+            f"{number_text(high)}, {percentiles}")
+
+
+def dependences_table_of(dependences: list[EffectDependence]) -> pd.DataFrame:
+    """One row per pair: what was tried, each of the two groups compared with its effect, every
+    group's effect in words, the difference with its interval, the p-values, whether it was
+    found, what could have been detected, what was held fixed, and, where the pair wasn't
+    tested, why (`note`)."""
+    rows = []
+    for each in dependences:
+        effects = [each.group_effects.get(name, math.nan) for name in each.compared]
+        cuts = [*each.cuts, math.nan, math.nan]
+        rows.append({
+            "graph": each.graph, "node": each.node, "exposure": each.exposure,
+            "modifier_node": each.modifier_node, "modifier": each.modifier,
+            "target": each.target, "contrast": each.contrast,
+            "contrast_low": each.contrast_values[0], "contrast_high": each.contrast_values[1],
+            "cut_low": cuts[0], "cut_high": cuts[1],
+            "group": each.compared[0], "effect_in_group": effects[0],
+            "other_group": each.compared[1], "effect_in_other_group": effects[1],
+            "every_group": "; ".join(f"{name}: {number_text(effect)}"
+                                     for name, effect in each.group_effects.items()),
+            "difference": each.difference, "low": each.interval[0], "high": each.interval[1],
+            "units": each.units, "n": each.n, "p_value": each.p_value,
+            "adjusted_p_value": each.adjusted_p_value, "found": each.is_found,
+            "detectable": each.detectable, "standard_error_kind": each.standard_error_kind,
+            "days": each.days, "held_fixed": ", ".join(each.adjustment),
+            "listed_with": each.listed_with, "claim": each.claim, "note": each.why_not_tested})
+    return pd.DataFrame(rows, columns=DEPENDENCE_COLUMNS)
+
+
+def dependences_found_in(table: pd.DataFrame) -> list[EffectDependence]:
+    """The finds of a table `dependences_table_of` made, with what estimating them again on
+    other rows needs and what a claim says of them."""
+    finds = []
+    for row in table[table["found"].astype(bool)].to_dict("records"):
+        clustered = row["standard_error_kind"] == "clustered"
+        finds.append(EffectDependence(
+            graph=row["graph"], node=row["node"], exposure=row["exposure"],
+            modifier_node=row["modifier_node"], modifier=row["modifier"], target=row["target"],
+            contrast_values=(float(row["contrast_low"]), float(row["contrast_high"])),
+            cuts=tuple(float(row[name]) for name in ("cut_low", "cut_high")
+                       if not math.isnan(row[name])),
+            compared=(row["group"], row["other_group"]), difference=float(row["difference"]),
+            interval=(float(row["low"]), float(row["high"])), units=row["units"],
+            days=int(row["days"]) if clustered else None, n=int(row["n"]), is_found=True,
+            listed_with=row["listed_with"]))
+    return finds
