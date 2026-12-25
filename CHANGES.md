@@ -5,20 +5,22 @@ comes first. The version is the one `eda_helper/version.txt` names.
 
 ## 0.6.0
 
-- **Quantile regression.** The Toolbox now solves it exactly. In 0.5 the fit could stop a little
-  short of its answer, at a place that differed between computers by up to 9% of a prediction.
-  Where several lines fit equally well, a fixed rule picks one; the Statistics guide's entry on
-  quantile regression gives it. The numbers of the median and 90th-percentile models can change.
-  When most of a Target is 0, a coefficient that had no standard error can now have one.
+- **Quantile regression.** When the fit converges, no other line now fits the rows it read (at
+  most 50,000) better, to within rounding. In 0.5 the fit could stop a little short of that line,
+  at a place that differed between computers by up to 9% of a prediction. A fit can still stop
+  early, and its Model card then says so. Where several lines fit equally well, a fixed rule
+  picks one; the Statistics guide's entry on quantile regression gives it. The numbers of the
+  median and 90th-percentile models can change. When most of a Target is 0, a coefficient that
+  had no standard error can now have one.
 - **Prediction intervals.** Those of every skewed Target come from quantile regressions, so they
   can change too. A few of them had the same width at every row, because a fit didn't converge.
-  Their width can now differ from row to row. With a long Predictor list, the interval's fits can
-  read more Training rows than before, since they need less memory, and that can change the
-  interval too.
-- **TF-IDF components.** Text that uses few words could give a component that held only rounding
-  noise, which models then read as a Predictor. The Toolbox now leaves out any component under a
-  billionth of the first component's size, where size is how far a component's values lie from 0
-  overall. A model that read one can change.
+  Where that fit now converges, their width can differ from row to row. With a long Predictor
+  list, the interval's fits can read more Training rows than before, since they need less
+  memory, and that can change the interval too.
+- **TF-IDF components.** Rows that hold only a few different texts could give a component that
+  held only rounding noise, which models then read as a Predictor. The Toolbox now leaves out
+  any component under a billionth of the first component's size, where size is how far a
+  component's values lie from 0 overall. A model that read one can change.
 
 ## 0.5.0
 

@@ -187,22 +187,27 @@ ORDERED_LOGIT_ITERATIONS = 10_000
 LIBLINEAR_ITERATIONS = 1_000_000
 # The elastic net's passes at each penalty, on each tuning fold and in the final fit (18).
 ELASTIC_NET_ITERATIONS = 100_000
-# Quantile regression's steps from one line through the rows to a better one (203 on 3,000
-# rows of 25 terms, 792 on 50,000 of 40).
+# Quantile regression's steps (17 to 53 on 50,000 rows of 20 to 80 Predictors).
 QUANTILE_ITERATIONS = 100_000
-# What rounding can make of a 0 in the quantile solver: a miss, as a share of the Target's
-# largest distance from its median, and a slope, as a share of one row's weight.
+# What rounding can make of a 0 in the quantile solver: a miss, as a share of the numbers it
+# is worked out from, and a slope, as a share of one row's weight.
 _MISS_ROUNDING = 1e-13
 _SLOPE_ROUNDING = 1e-10
 # A direction of the design whose spread is under this share of the largest repeats the others.
 _REPEATED_SHARE = 1e-8
-# The quantile solver starts on a part of the rows it can solve in a moment: at most this many
-# and this many a term. Each later part is this many times larger.
-_FIRST_PART_ROWS = 1_000
-_FIRST_PART_ROWS_A_TERM = 20
-_PART_GROWTH = 8
-# How many of the rows a step crosses it sorts first, before it needs the rest.
-_NEAREST_ROWS = 500
+# The quantile solver's first stage ends once its gap, the most its loss can still fall, is
+# this share of the loss, and at most after this many steps.
+_START_GAP = 1e-8
+_START_STEPS = 60
+# Of the way to where a row's weight would reach a bound, how much that stage goes in a step.
+_SHORT_OF_BOUND = 0.9995
+# Where many rows tie, that stage tells them apart by moving each Target value by up to this
+# share of the largest distance from the median.
+_TIE_BREAK_SHARE = 1e-6
+# A matrix of rows nearer than this to having no inverse can't start the second stage.
+_START_CONDITION = 1e8
+# How many rows of a weighted copy of the design the solver holds at a time.
+_GRAM_ROWS = 4_096
 # How a solver's run ended (`SolverStop.stop`): it converged, it reached the iteration limit
 # without converging, or its library ended it before either.
 CONVERGED = "converged"
@@ -1564,9 +1569,9 @@ class QuantileLine:
 def least_loss_line_of(target: np.ndarray, design: np.ndarray, *,
                        quantile: float) -> QuantileLine:
     """The quantile regression of `target` on `design`, whose first column is the constant,
-    solved exactly: no line has a smaller loss (each miss weighted by `quantile` above the
-    line and by the rest of 1 below it). statsmodels' own fit stops short of that line, at a
-    place that rounding in the last digit sets.
+    solved exactly: to within rounding, no line has a smaller loss on these rows (each miss
+    weighted by `quantile` above the line and by the rest of 1 below it). statsmodels' own fit
+    stops short of that line, at a place that rounding in the last digit sets.
 
     Where several lines share the least loss, it is the one whose predictions of these rows
     sum to the most: the upper of two middle rows, say. Where those sums tie too, it is the
@@ -1594,9 +1599,7 @@ def least_loss_line_of(target: np.ndarray, design: np.ndarray, *,
     coefficients = term_weights @ column_coefficients / scale
     coefficients[0] += middle
 
-    misses = centered - columns @ column_coefficients
-    misses[through] = 0
-    misses[np.abs(misses) <= _MISS_ROUNDING * farthest] = 0
+    misses = _misses_of(centered, columns, through, np.linalg.inv(columns[through]))
     covariance = _quantile_covariance_of(misses, centered, columns, quantile)
     to_terms = term_weights / scale[:, None]
     model = QuantReg(target, design)
@@ -1622,39 +1625,134 @@ def _rows_on_least_loss_line(target: np.ndarray, columns: np.ndarray, goals: np.
     find them. A line through as many rows always has the least loss, so the simplex method
     goes from one such line to a better one by changing one row at a time. Of lines with the
     same loss, the better has the larger first goal that differs: each row of `goals` times
-    the line's coefficients is one goal. The method solves a random part of the rows first and
-    starts each larger part from that line, which saves most of the steps over all the rows."""
-    count, width = columns.shape
-    # Rows whose columns differ the most, so the first line is well determined.
-    _, spread_out = linalg.qr(columns.T, mode="r", pivoting=True, check_finite=False)
-    rng = np.random.default_rng(0)
-    order = np.concatenate([spread_out[:width], rng.permutation(spread_out[width:])])
-    columns = columns[order]
+    the line's coefficients is one goal.
+
+    Its steps grow with the columns as well as each step's work, so it starts from
+    `_line_near_least_loss`, a few steps or none from the answer."""
     # The second column settles which row comes first where rows tie, so no step is repeated.
-    target_and_tie_break = np.column_stack([target[order], rng.random(count)])
-    parts = [count]
-    while parts[0] > _FIRST_PART_ROWS + _FIRST_PART_ROWS_A_TERM * width:
-        parts.insert(0, parts[0] // _PART_GROWTH)
-    through = np.arange(width)
-    steps = 0
-    for part in parts:
-        while True:
-            exchange = _row_exchange_of(target_and_tie_break[:part], columns[:part], goals,
-                                        through, quantile)
-            if exchange is None:
-                break
-            if steps == QUANTILE_ITERATIONS:
-                warnings.warn("The quantile regression reached its iteration limit.",
-                              IterationLimitWarning, stacklevel=2)
-                return order[through], steps
-            leaving, joining = exchange
-            if joining is None:
-                warnings.warn("Rounding left the quantile regression no next step.",
-                              ConvergenceWarning, stacklevel=2)
-                return order[through], steps
-            through[leaving] = joining
-            steps += 1
-    return order[through], steps
+    tie_break = np.random.default_rng(0).random(len(target))
+    freedom, steps = _line_near_least_loss(target + _TIE_BREAK_SHARE * tie_break, columns,
+                                           quantile)
+    through = _independent_rows_of(columns, freedom)
+    target_and_tie_break = np.column_stack([target, tie_break])
+    seen = set()
+    while True:
+        exchange = _row_exchange_of(target_and_tie_break, columns, goals, through, quantile)
+        if exchange is None:
+            return through, steps
+        if steps >= QUANTILE_ITERATIONS:
+            warnings.warn("The quantile regression reached its iteration limit.",
+                          IterationLimitWarning, stacklevel=2)
+            return through, steps
+        leaving, joining = exchange
+        line = np.sort(through).tobytes()
+        if joining is None or line in seen:  # Rounding can also lead it round in a circle.
+            warnings.warn("Rounding left the quantile regression no next step.",
+                          ConvergenceWarning, stacklevel=2)
+            return through, steps
+        seen.add(line)
+        through[leaving] = joining
+        steps += 1
+
+
+def _line_near_least_loss(target: np.ndarray, columns: np.ndarray,
+                          quantile: float) -> tuple[np.ndarray, int]:
+    """How far each row's weight is from its nearer bound at a line within `_START_GAP` of the
+    least loss, and the steps taken to it. A row off the best line has its weight at a bound,
+    so the rows farthest from one are the rows that line passes through.
+
+    This is the Frisch-Newton interior point method of Portnoy and Koenker (1997), with
+    Mehrotra's correction. Each step solves one weighted least squares fit, at a cost of rows
+    times columns squared, and the steps hardly grow with either: 13 to 33 where measured."""
+    count = len(target)
+    # Each row's weight in the loss, moved to run from 0 to 1: 1 above the line, 0 below. Its
+    # miss is `above` less `below`, and both weights' products with them fall to 0 together.
+    weight, rest = np.full(count, 1 - quantile), np.full(count, quantile)
+    miss = target - columns @ (columns.T @ target / count)
+    padding = np.abs(miss).mean()
+    above = np.maximum(miss, 0) + padding
+    below = above - miss
+    most_steps = min(_START_STEPS, QUANTILE_ITERATIONS)
+    for step in range(most_steps):
+        gap = (below @ weight + above @ rest) / (2 * count)
+        if gap <= _START_GAP * np.abs(above - below).mean():
+            return np.minimum(weight, rest), step
+        looseness = 1 / (above / rest + below / weight)
+        try:
+            factor = linalg.cho_factor(_weighted_gram_of(columns, looseness))
+        except (linalg.LinAlgError, ValueError):  # Rounding: the simplex steps do the rest.
+            return np.minimum(weight, rest), step
+
+        def direction_to(rest_product: np.ndarray | float, weight_product: np.ndarray | float,
+                         ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float]:
+            """The changes in `weight`, `above` and `below` that keep the weights balanced and
+            take `above * rest` and `below * weight` to the products given, then how much of
+            the change in the weights, and of that in the misses, stays within bounds."""
+            aim_above, aim_below = rest_product / rest, weight_product / weight
+            pull = above - below - aim_above + aim_below
+            line = linalg.cho_solve(factor, columns.T @ (looseness * pull))
+            weight_change = looseness * (pull - columns @ line)
+            above_change = aim_above - above + above / rest * weight_change
+            below_change = aim_below - below - below / weight * weight_change
+            return (weight_change, above_change, below_change,
+                    min(_step_within(weight, weight_change),
+                        _step_within(rest, -weight_change)),
+                    min(_step_within(above, above_change), _step_within(below, below_change)))
+
+        # The first direction aims straight for 0. How far it gets sets how fast the second
+        # lets the products fall, and the second allows for the first's curvature.
+        weight_change, above_change, below_change, weight_step, miss_step = direction_to(
+            0.0, 0.0)
+        reached = ((below + miss_step * below_change) @ (weight + weight_step * weight_change)
+                   + (above + miss_step * above_change) @ (rest - weight_step * weight_change)
+                   ) / (2 * count)
+        product = gap * (reached / gap) ** 3
+        weight_change, above_change, below_change, weight_step, miss_step = direction_to(
+            product + weight_change * above_change, product - weight_change * below_change)
+        weight = weight + weight_step * weight_change
+        rest = rest - weight_step * weight_change
+        above = above + miss_step * above_change
+        below = below + miss_step * below_change
+    return np.minimum(weight, rest), most_steps
+
+
+def _step_within(values: np.ndarray, change: np.ndarray) -> float:
+    """How much of `change`, at most all of it, keeps every one of `values` above 0."""
+    falling = change < 0
+    if not falling.any():
+        return 1.0
+    return min(1.0, _SHORT_OF_BOUND * float((values[falling] / -change[falling]).min()))
+
+
+def _weighted_gram_of(columns: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """`columns.T @ (weights * columns)`, a block of rows at a time, so no weighted copy of
+    the whole design is held."""
+    gram = np.zeros((columns.shape[1],) * 2)
+    roots = np.sqrt(weights)
+    for start in range(0, len(columns), _GRAM_ROWS):
+        block = columns[start:start + _GRAM_ROWS] * roots[start:start + _GRAM_ROWS, None]
+        gram += block.T @ block
+    return gram
+
+
+def _independent_rows_of(columns: np.ndarray, freedom: np.ndarray) -> np.ndarray:
+    """One row per column of `columns`, none a mix of the others, from those of the most
+    `freedom`: the freest few a column, and more of them only where those repeat each other."""
+    count, width = columns.shape
+    candidates = 4 * width
+    while candidates < count:
+        freest = np.argpartition(-freedom, candidates)[:candidates]
+        rows = freest[_pivot_rows_of(columns[freest] * freedom[freest, None])]
+        if np.linalg.cond(columns[rows]) < _START_CONDITION:
+            return rows
+        candidates *= 4
+    return _pivot_rows_of(columns)
+
+
+def _pivot_rows_of(columns: np.ndarray) -> np.ndarray:
+    """One row per column of `columns`, each the farthest from a mix of those before it."""
+    _, pivots = linalg.qr(columns.T, mode="r", pivoting=True)
+    return pivots[:columns.shape[1]]
 
 
 def _row_exchange_of(target_and_tie_break: np.ndarray, columns: np.ndarray,
@@ -1665,9 +1763,9 @@ def _row_exchange_of(target_and_tie_break: np.ndarray, columns: np.ndarray,
     row where rounding hides it. None where no line has a smaller loss, nor the same loss and
     a larger first goal that differs."""
     inverse = np.linalg.inv(columns[through])
-    misses = target_and_tie_break - columns @ (inverse @ target_and_tie_break[through])
-    miss, tie_break = misses.T
-    miss[np.abs(miss) <= _MISS_ROUNDING] = 0
+    target, tie_break = target_and_tie_break.T
+    miss = _misses_of(target, columns, through, inverse)
+    tie_break = tie_break - columns @ (inverse @ tie_break[through])
     above = np.where(miss == 0, tie_break > 0, miss > 0)
     weights = np.where(above, quantile, quantile - 1)
     weights[through] = 0
@@ -1695,17 +1793,25 @@ def _row_exchange_of(target_and_tie_break: np.ndarray, columns: np.ndarray,
     crossed = np.flatnonzero((np.abs(speed) > _SLOPE_ROUNDING * np.linalg.norm(move))
                              & ((speed > 0) == above))
     distance = miss[crossed] / speed[crossed]
-    # The nearest rows are often enough, and sorting them all would be half of a step's time.
-    if len(crossed) > _NEAREST_ROWS:
-        near = distance <= np.partition(distance, _NEAREST_ROWS)[_NEAREST_ROWS]
-        if np.abs(speed[crossed[near]]).sum() >= fall[leaving]:
-            crossed, distance = crossed[near], distance[near]
     crossed = crossed[np.lexsort((tie_break[crossed] / speed[crossed], distance))]
     crossed_weight = np.cumsum(np.abs(speed[crossed]))
     stops_falling = np.flatnonzero(crossed_weight >= fall[leaving] - _SLOPE_ROUNDING)
     if len(stops_falling) == 0:
         return leaving, None
     return leaving, int(crossed[stops_falling[0]])
+
+
+def _misses_of(target: np.ndarray, columns: np.ndarray, through: np.ndarray,
+               inverse: np.ndarray) -> np.ndarray:
+    """How far each row's Target is above the line through the rows `through`, whose columns'
+    inverse is `inverse`: 0 where rounding could have made it. Each row is judged by the sizes
+    of its own numbers, since one far row's size would hide the misses of all the others."""
+    misses = target - columns @ (inverse @ target[through])
+    line_size = np.linalg.norm(np.abs(inverse) @ np.abs(target[through]))
+    sizes = np.abs(target) + np.sqrt(np.einsum("ij,ij->i", columns, columns)) * line_size
+    misses[np.abs(misses) <= _MISS_ROUNDING * sizes] = 0
+    misses[through] = 0
+    return misses
 
 
 def _first_goal_gain_of(goals: np.ndarray, inverse: np.ndarray) -> np.ndarray:
@@ -1734,8 +1840,7 @@ def _quantile_covariance_of(misses: np.ndarray, target: np.ndarray, columns: np.
         return np.full((columns.shape[1],) * 2, math.nan)
     density = kernels["epa"](misses / width).sum() / (count * width)
     weights = np.where(misses > 0, quantile, 1 - quantile) / density
-    weighted = columns * weights[:, None]
-    return weighted.T @ weighted / count**2
+    return _weighted_gram_of(columns, weights**2) / count**2
 
 
 def _quantile_sample_of(sample: Sample, target_type: str) -> Sample:

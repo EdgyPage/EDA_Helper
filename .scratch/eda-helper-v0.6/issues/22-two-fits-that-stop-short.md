@@ -104,3 +104,61 @@ Both are faults on any computer, found by [07](../research/07-can-every-model-re
 - 2026-12-25, finish phase. The whole suite passed on Windows, which includes `test_steps_explore_quantiles.py`, so Spec
   (a)2 is settled. Spec (a)1 is not: the interval fit that failed on Linux is tested there only when CI runs on the
   pushed merge. Read CI's Linux jobs then, and reopen this ticket if `test_conformal.py` fails.
+- 2026-12-25, maintainer's fixes. These replace the review fixes' times and memory for the solver.
+  - Growth with Predictors, mended. The simplex steps grew with the terms (about 300 at 20 Predictors, 1,500 at 80), and
+    each step's work grew too. The solver now starts with an interior point method (Frisch-Newton, with Mehrotra's
+    correction), whose steps hardly grow, then finishes with the same simplex steps, usually none. The answer and both tie
+    rules are the same. The random parts of the rows, and the sort of the nearest 500, are gone.
+  - One fit on 50,000 rows, in seconds, the faster of two, on Windows. Each cell is the median, then the 90th percentile.
+    "0.5" is statsmodels, called as 0.5 called it; "Before" is this ticket's simplex alone. All ran on the same made data.
+
+    | Target | Predictors | 0.5 | Before | Now | Steps now |
+    | --- | --- | --- | --- | --- | --- |
+    | exponential | 20 | 2.80, 3.24 | 1.28, 0.95 | 0.46, 0.40 | 17, 17 |
+    | exponential | 40 | 7.02, 4.68 | 4.07, 4.37 | 0.87, 0.82 | 17, 17 |
+    | exponential | 80 | 10.54, 22.97 | 17.25, 15.25 | 1.68, 1.86 | 17, 19 |
+    | long tail | 20 | 2.05, 7.12 | 1.05, 0.89 | 0.81, 0.81 | 31, 35 |
+    | long tail | 40 | 7.33, 10.94 | 4.11, 4.02 | 1.02, 0.93 | 32, 25 |
+    | long tail | 80 | 17.50, 18.50 | 17.37, 13.45 | 1.64, 1.82 | 26, 27 |
+    | tied | 20 | 0.61, 22.86 | 0.97, 1.14 | 0.50, 0.48 | 23, 25 |
+    | tied | 40 | 1.03, 25.05 | 4.80, 4.11 | 0.98, 1.02 | 34, 30 |
+    | tied | 80 | 2.92, 34.11 | 16.20, 14.73 | 1.71, 1.62 | 32, 24 |
+    | mostly 0 | 20 | 1.15, 5.06 | 1.88, 1.25 | 0.62, 0.49 | 32, 30 |
+    | mostly 0 | 40 | 2.65, 24.15 | 5.57, 3.85 | 1.14, 0.94 | 40, 30 |
+    | mostly 0 | 80 | 4.83, 28.41 | 18.94, 12.73 | 3.29, 2.25 | 53, 25 |
+
+  - So the simplex alone was slower than 0.5 on some medians at 40 and 80 Predictors, up to 5.5 times. The solver now is
+    faster than 0.5 in every case measured.
+  - Peak memory of one fit by `tracemalloc` at 20, 40 and 80 Predictors: 17, 32 and 62 MB. It was 38, 61 and 107 MB before,
+    and 17, 33 and 63 MB with statsmodels. The interval fits' whole path peaks at 49 MiB at 40 Predictors and 77 MiB at 80.
+    Their estimate still counts five arrays, so no interval reads other rows than it did after the review fixes.
+  - `quantile_path_at` with few Predictors, fastest of three: 250,000 rows by 4 Predictors 0.45 s, 500,000 by 4 0.49 s,
+    250,000 by 8 0.53 s. At 4 Predictors that is slower than the simplex alone (0.24 and 0.26 s), and faster than 0.5
+    (1.17 and 1.22 s).
+  - Two scaling tests hold the growth. A step costs at most the rows times the terms squared, so doubling the terms takes at
+    most 4 times as long if the steps don't grow: `test_a_wide_quantile_fit_at_most_4_times_as_long_doubling_its_predictors`
+    (40 to 80; measured at 2.0 to 2.5 times) and `test_a_quantile_fit_s_steps_hardly_grow_with_its_predictors` (20 to 80; 16
+    to 18 steps at the median, 21 to 22 at the 90th percentile; bound 1.5 times).
+  - Found on the way and fixed: one very far outlier hid the other rows' misses as rounding, so the simplex alone went round
+    in a circle to its limit. Each row's rounding is now judged by its own numbers, and a repeated line stops the fit as
+    "by its solver". `test_how_far_an_outlier_lies_does_not_change_a_quantile_fit` fails on the solver before this.
+  - About 42,000 random small fits (repeated, near-repeated, coarse and very skewed Predictors; tied, constant, exactly
+    linear and outlying Targets) all converged, on the same line in another row order, with the old simplex's loss to
+    rounding. The old simplex reached its limit on some. The script was a scratch one.
+  - Reader stops 1 and 8, and the four sentences said to claim too much, fixed:
+
+    | Where | Before | After |
+    | --- | --- | --- |
+    | Guide, stop 1 and claim 1 | The Toolbox solves the fit exactly: when it converges, no other line has a smaller loss (see Going further). | A fit converges when more steps would barely change it. Here that means that, to within rounding, no other line has a smaller loss on the rows the fit read, at most 50,000 (see Going further). |
+    | Guide, stop 1 | The solver can stop early at its iteration limit, or where rounding error keeps it from finding its next line. | The solver can stop early at its iteration limit, or where rounding error keeps it from finding a better line or leads it back to one it has left. |
+    | Guide, claim 2 | So the order of the rows never changes the answer. | So, for a fit that converged, the order of those rows changes the answer by no more than rounding. |
+    | Guide, Going further | The solver, a form of the simplex method, goes from one such line to a better one, a row at a time, until none is better. | The solver works in two stages. The first, an interior point method, gets close to the best line in a few dozen steps, each a weighted least squares fit. The second, a form of the simplex method, starts from a line through the rows nearest that one. It goes from one such line to a better one, a row at a time, until none is better. |
+    | `CHANGES.md`, claim 3 | The Toolbox now solves it exactly. | When the fit converges, no other line now fits the rows it read (at most 50,000) better, to within rounding. [...] A fit can still stop early, and its Model card then says so. |
+    | `CHANGES.md`, claim 4 | Their width can now differ from row to row. | Where that fit now converges, their width can differ from row to row. |
+    | `CHANGES.md`, stop 8 | Text that uses few words could give a component | Rows that hold only a few different texts could give a component |
+
+  - The Model card's shared sentence is unchanged. Spec (a)1 still waits for the separate Linux run.
+  - Outside Files: `eda_helper/guide.html` was regenerated.
+  - `tools/run_tests.py near eb7e0da6` on Windows had two failures. The guide's hash was stale, from an edit after its
+    build: rebuilt, and its test passes. `test_exposure_scales[rows]`, which this ticket doesn't touch, measured 2.59 times
+    on the busy machine: run alone, it passes. The quantile, solver and interval tests passed with `--full`.

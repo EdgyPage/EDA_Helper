@@ -30,7 +30,7 @@ _MIN_COVERAGE_UNITS = 10
 _QUANTILE_REPLAY_BYTES = 32 * 2**20
 _QUANTILE_FIT_BYTES = 128 * 2**20
 _FLOAT_BYTES = np.dtype(np.float64).itemsize
-# The quantile solver can hold its design and four arrays of its size together.
+# Room for the quantile solver's design and four arrays of its size. It needs about three.
 _FIT_ROW_ARRAYS = 5
 _FIT_SQUARE_ARRAYS = 8
 

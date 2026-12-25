@@ -37,16 +37,18 @@ the median model and 0.9 for the 90th-percentile model when they fit. The 90th-p
 above the middle on purpose, so its median miss is never compared with the others' to choose a best
 model.
 
-The Toolbox solves the fit exactly: when it converges, no other line has a smaller loss (see Going
-further). The solver can stop early at its iteration limit, or where rounding error keeps it from
-finding its next line. The Model card says when a fit stopped without converging. Its scores
-still measure the model as it was fitted, but its coefficients could have moved further, so don't
-rest a conclusion on them.
+A fit converges when more steps would barely change it. Here that means that, to within rounding,
+no other line has a smaller loss on the rows the fit read, at most 50,000 (see Going further). The
+solver can stop early at its iteration limit, or where rounding error keeps it from finding a better
+line or leads it back to one it has left. The Model card says when a fit stopped without
+converging. Its scores still measure the model as it was fitted, but its coefficients could have
+moved further, so don't rest a conclusion on them.
 
 Where several lines share the smallest loss, it takes the one whose predictions of the rows it read
-add up to the most. Going further says what settles it where those sums are equal too. So the order
-of the rows never changes the answer. With one group of 40 rows and no Predictors, say, the median
-is the upper of the two middle values, not the value halfway between them.
+add up to the most. Going further says what settles it where those sums are equal too. So, for a
+fit that converged, the order of those rows changes the answer by no more than rounding. With one
+group of 40 rows and no Predictors, say, the median is the upper of the two middle values, not the
+value halfway between them.
 
 ## Its effect size, and how to read it
 
@@ -69,8 +71,10 @@ Why the percentile moves; and a single row's outcome, which can lie anywhere aro
 It minimizes the sum of each row's miss weighted by q for rows above the line and 1 − q for rows
 below, where q is the percentile (0.5 or 0.9): the pinball loss. At least one of the lines
 with the least loss passes exactly through as many rows as it has coefficients, so those rows'
-misses are 0. The solver, a form of the simplex method, goes from one such line to a better
-one, a row at a time, until none is better.
+misses are 0. The solver works in two stages. The first, an interior point method, gets close to
+the best line in a few dozen steps, each a weighted least squares fit. The second, a form of the
+simplex method, starts from a line through the rows nearest that one. It goes from one such line
+to a better one, a row at a time, until none is better.
 
 Where lines share both the smallest loss and the largest sum of predictions, the Toolbox compares
 their coefficients in the order of the Model card's table, and takes the line with the larger one at

@@ -818,6 +818,18 @@ def test_lines_tied_on_loss_and_summed_predictions_give_one_answer_in_any_row_or
         np.testing.assert_allclose(lines, np.tile(lines[0], (8, 1)), atol=1e-10)
 
 
+def test_how_far_an_outlier_lies_does_not_change_a_quantile_fit() -> None:
+    # Only the side of the line a row is on counts, so a far row must not hide the others'
+    # misses as rounding.
+    rng = np.random.default_rng(22)
+    design = np.column_stack([np.ones(600), rng.normal(size=(600, 3))])
+    target = rng.normal(size=600)
+    near, far = (suite_models.least_loss_line_of(np.append(target[1:], outlier), design,
+                                                 quantile=0.5).results.params
+                 for outlier in (1e3, 1e12))
+    np.testing.assert_allclose(far, near, rtol=1e-9)
+
+
 @pytest.mark.parametrize("quantile", [0.05, 0.5, 0.95])
 def test_a_quantile_fit_leaves_out_a_generated_term_that_repeats_the_others(
         quantile: float) -> None:
@@ -1857,6 +1869,40 @@ def test_a_wide_quantile_fit_at_most_2_5_times_as_long_doubling_the_rows_it_read
     # 60% of the rows are Training ones, so both sizes are under the fit's 50,000-row sample.
     # Measured at 1.8 to 2.4 times.
     scaling.check_time_scales(wide_quantile_fit_at, (40_000, 80_000))
+
+
+def quantile_fit_of_sample_at(predictors: int) -> Callable[[], object]:
+    """The median fit on its largest sample, 50,000 rows, of `predictors` Predictors."""
+    model = many_predictor_rows(100_000, predictors)
+    return lambda: suite_models.model_row("quantile_median").fit(model, "full")
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_a_wide_quantile_fit_at_most_4_times_as_long_doubling_its_predictors(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # A step costs at most the rows times the terms squared, and the next test holds the steps,
+    # so doubling the terms takes at most 4 times as long. Measured at 1.9 to 2.9 times.
+    monkeypatch.setattr(scaling, "GROWTH_LIMIT", 4)
+    scaling.check_time_scales(quantile_fit_of_sample_at, (40, 80))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+@pytest.mark.parametrize("quantile", [0.5, 0.9])
+def test_a_quantile_fit_s_steps_hardly_grow_with_its_predictors(quantile: float) -> None:
+    # Each step costs at most the rows times the terms squared, so the steps settle whether the
+    # whole fit does. Simplex steps alone took 5 times as many at 80 Predictors as at 20.
+    rng = np.random.default_rng(22)
+    design = np.column_stack([np.ones(10_000), rng.normal(size=(10_000, 80))])
+    target = np.exp(0.5 * design[:, 1] + 1.2 * rng.normal(size=10_000))
+
+    few, many = (suite_models.least_loss_line_of(target, design[:, :1 + width],
+                                                 quantile=quantile).iterations
+                 for width in (20, 80))
+
+    print(f"Steps: {few} with 20 Predictors, {many} with 80")
+    assert many <= 1.5 * few
 
 
 @pytest.mark.scaling
