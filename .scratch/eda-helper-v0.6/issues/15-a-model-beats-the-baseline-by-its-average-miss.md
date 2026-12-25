@@ -319,3 +319,7 @@ number of models compared if the interval's low end is above 0.05.
   - **Tests.** `tools/run_tests.py near b7f84805` passed but for one: the guided search entry held "average", a word the
     guide bans. It now says "mean absolute miss", and the guide's own tests pass. Not run: the byte check, which compares
     commits, and the beginner reader again on the new words.
+- 2026-12-25, maintainer. The [byte check](../../byte-check/ecea56e1-6233427c.md) finds 103 of 2,986 files different.
+  `priority`, whose search the gate used to stop, is now searched, with a searched boosting fit and its card. `late` and
+  `order_value` keep their models and scores and gain the measure they are judged by. The rest is wording in the
+  Dashboards, notebooks and the library page.
