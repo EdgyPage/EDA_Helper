@@ -140,7 +140,8 @@ from .reduction import NeighbourSpace, fit_neighbour_space
 from .refusals import Refused, refuse
 from .run_file import (ALWAYS_RUN, LATER_KEYS, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS,
                        ModelSetting)
-from .segments import error_statistics_of, ranking_measures_of, ranking_values_of
+from .segments import (MISS_ROUNDING, error_statistics_of, ranking_measures_of,
+                       ranking_values_of)
 from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
 from .survival import HORIZON_DAYS, Durations, calibration_of, concordance_of, kaplan_meier_of
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
@@ -3191,7 +3192,7 @@ def compare_feature_on_validation(
     changed_key = keys(changed, once)[0]
     if candidate.target_type in NUMBER_TYPES:
         scale = float(np.max(np.abs(original.actual)))
-        tolerance = 64 * np.finfo(np.float64).eps * scale
+        tolerance = MISS_ROUNDING * scale
         same = np.abs(changed_key - plain_key) <= tolerance
         changed_key[same] = plain_key[same]
     if tuple(changed_key) >= tuple(plain_key):
