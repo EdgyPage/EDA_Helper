@@ -195,6 +195,8 @@ EFFECT_GUIDE_ENTRIES = {
     "Cramér's V, bias-corrected": "cramers-v",
 }
 
+# The tests of groups' means, whose claims give the groups' spreads where a rank test parts.
+WELCH_TESTS = ("welch_t", "welch_anova")
 # How a rank test is read.
 DISTRIBUTION_NOTE = ("Read as a difference in distribution between the groups: {test} asks "
                      "whether a value from one group tends to be larger than one from "
@@ -229,7 +231,8 @@ class Pair:
     `units` is each of the pair's rows' Unit, where a Unit key is named, as
     `intervals.unit_codes_of` numbers the Units of the rows both have. `paired`
     holds the measure in each of two levels, Unit by Unit in one order, where every Unit has
-    one row in each; otherwise it is empty. `notes` say what was left out and how the rows sit
+    one row in each; otherwise it is empty. `spreads` are the groups' standard deviations,
+    which stay once the rows are let go. `notes` say what was left out and how the rows sit
     by Unit. `n` is how many rows the pair holds."""
 
     target: pd.Series
@@ -244,6 +247,7 @@ class Pair:
     levels: list[str] = field(default_factory=list)
     units: np.ndarray | None = None
     paired: list[np.ndarray] = field(default_factory=list)
+    spreads: list[float] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     untestable: str | None = None
     n: int
@@ -425,13 +429,16 @@ def _groups_pair_of(target: pd.Series, predictor: pd.Series, kinds: tuple[str, s
         paired, unit_notes, untestable = _unit_reading_of(shape, measured_is_target, units,
                                                           target_values, predictor_values)
         notes += unit_notes
-    if untestable is not None:
+    spreads = []
+    if untestable is None:
+        spreads = [float(np.std(group, ddof=1)) for group in groups]
+    else:
         shape = UNTESTABLE
     return Pair(target=target, predictor=predictor, target_kind=kinds[0],
                 predictor_kind=kinds[1], shape=shape, target_values=target_values,
                 predictor_values=predictor_values, measured_is_target=measured_is_target,
-                groups=groups, levels=levels, units=units, paired=paired, notes=notes,
-                untestable=untestable, n=len(target))
+                groups=groups, levels=levels, units=units, paired=paired, spreads=spreads,
+                notes=notes, untestable=untestable, n=len(target))
 
 
 def _why_table_untestable(target: pd.Series, predictor: pd.Series) -> str | None:
@@ -1258,6 +1265,20 @@ def _spreads_note(groups: list[np.ndarray], test: str, level: float) -> str:
             f"(Brown-Forsythe {p_value_text(p_value)}).")
 
 
+def _spreads_sentence(pair: Pair, target_units: str) -> str:
+    """The narrowest and the widest of the pair's groups, by the standard deviation of the
+    measured column, in `target_units` where that column is the Target and has units."""
+    measured, unit = pair.predictor.name, ""
+    if pair.measured_is_target:
+        measured = pair.target.name
+        if target_units != "":
+            unit = f" {target_units}"
+    narrowest, widest = int(np.argmin(pair.spreads)), int(np.argmax(pair.spreads))
+    return (f"The groups' standard deviations of {measured} run from "
+            f"{number_text(pair.spreads[narrowest])}{unit} ({pair.levels[narrowest]}) to "
+            f"{number_text(pair.spreads[widest])}{unit} ({pair.levels[widest]}).")
+
+
 def _spread_df(groups: list[np.ndarray]) -> tuple[int, int]:
     """The degrees of freedom of a test of k groups' spreads: k - 1 and n - k."""
     rows = sum(len(group) for group in groups)
@@ -1704,8 +1725,9 @@ def _effect_interval(effect: Effect | None) -> tuple[float, float] | None:
 def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units: str,
               level: float, direction: str) -> Claim:
     """The pair's exploratory claim: its effects and the test it rests on, the rank test
-    beside it, whether they part at confidence `level`, and what the pair's rows hold; greyed
-    with its reason where no test's assumptions hold, or where no test could run.
+    beside it, whether they part at confidence `level` (with the groups' spreads where a test
+    of means does), and what the pair's rows hold; greyed with its reason where no test's
+    assumptions hold, or where no test could run.
     `target_units` are the units the Run file names for the Target, such as "dollars", or
     empty where it names none. Where a declared hypothesis gives the pair a one-sided
     `direction` and the test it rests on has no one-sided form, the claim says it was tested
@@ -1723,17 +1745,7 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
         sentences.append(f"The hypothesis was declared \"{direction}\", but "
                          f"{_row_of(main.test).title} has no one-sided form, so it is tested "
                          f"two-sided: {_why_no_one_sided_form(pair)}.")
-    sentences += [f"{_test_statistic(outcome)}, run beside it as a check."
-                  for outcome in beside]
-    for outcome in beside:
-        if _is_disagreeing(main, [outcome], level):
-            sentences.append(
-                f"Of the original p-values for {_row_of(main.test).title} and "
-                f"{_row_of(outcome.test).title}, one is below the "
-                f"{level_text(significance_level_of(level))} cutoff and the other is at or "
-                "above it.")
-    if not all(assumption.held for assumption in main.assumptions):
-        sentences.append(main.note)
+    sentences += _check_sentences(pair, main, beside, target_units, level)
     sentences += pair.notes
     in_units, units = main.in_units, ""
     if in_units is not None:
@@ -1758,6 +1770,29 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
         guide_entries=_guide_entries_of(tested),
         assumptions=_assumptions_of(tested), greyed_reason=_greyed_reason(main, beside),
         ledger_id=ledger_id)
+
+
+def _check_sentences(pair: Pair, main: Outcome, beside: list[Outcome], target_units: str,
+                     level: float) -> list[str]:
+    """What the rank tests run `beside` a claim's `main` test add to it: each one's statistic,
+    whether it parts from the main test at confidence `level`, and the main test's note where
+    an assumption failed. Where a rank test parts from a test of means, the note and the
+    groups' spreads are given whether or not an assumption failed."""
+    sentences = [f"{_test_statistic(outcome)}, run beside it as a check."
+                 for outcome in beside]
+    for outcome in beside:
+        if _is_disagreeing(main, [outcome], level):
+            sentences.append(
+                f"Of the original p-values for {_row_of(main.test).title} and "
+                f"{_row_of(outcome.test).title}, one is below the "
+                f"{level_text(significance_level_of(level))} cutoff and the other is at or "
+                "above it.")
+    is_parting = main.test in WELCH_TESTS and _is_disagreeing(main, beside, level)
+    if is_parting or not all(assumption.held for assumption in main.assumptions):
+        sentences.append(main.note)
+    if is_parting:
+        sentences.append(_spreads_sentence(pair, target_units))
+    return sentences
 
 
 def _effects_sentence(outcome: Outcome, points: bool, target_units: str,

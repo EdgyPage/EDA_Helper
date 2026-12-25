@@ -58,6 +58,7 @@ QUOTED_PRINTS = [
     "Proposals accepted in bulk: 14",
     LEFT_FOR_YOU,
     "Decided type:billing_date: change.",
+    "done before, kept from its Checkpoint",
     "Step 7 of 8",
     "Skipped, since each carries a warning or a refusal, and left open for your Decision: "
     "1 Proposal.",
