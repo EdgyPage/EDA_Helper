@@ -472,7 +472,9 @@ You get: links to completed Topics. Read the warnings first. Follow each claim's
 
 Inside the linked `report-…` folder, `packet/` is the run's **Data packet**. It holds
 the Artifacts the Report cites and the data behind graphs. For example, open
-`packet/table/types-form.csv` in Excel for `table:types-form`.
+`packet/table/types-form.csv` in Excel for `table:types-form`. Two files name the software the
+run used: `packet/versions.json` lists every version, and `packet/requirements.txt` holds the
+library versions in the form `pip` installs.
 
 Done when you have read each part; go to step 14.
 

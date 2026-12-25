@@ -63,7 +63,7 @@ import itertools
 import json
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NoReturn
 
@@ -950,6 +950,54 @@ def order_not_drawn_note(graph: CausalGraph, adjustment: AdjustmentSet, column: 
 def _nodes_holding(graph: CausalGraph, column: str) -> list[str]:
     """The names of the Nodes `column` is attached to, in the graph's order."""
     return [node.name for node in graph.nodes if column in columns_of(node)]
+
+
+# --- Whether an effect depends on another column --------------------------------------------
+
+def comes_before(graph: CausalGraph, first_node: str, second_node: str) -> bool:
+    """Whether the graph draws a path of arrows from the Node `first_node` to another Node,
+    `second_node`, so that the first comes before the second and may change it."""
+    return (first_node != second_node
+            and second_node in _descendants_of(parents_of(graph), {first_node}))
+
+
+def reaches_target_without(graph: CausalGraph, node: str, skipped: str) -> bool:
+    """Whether the graph draws a path from the Node `node` to the Target's Node that doesn't
+    pass through the Node `skipped`."""
+    parents = {child: its_parents - {skipped}
+               for child, its_parents in parents_of(graph).items()}
+    return graph.nodes[-1].name in _descendants_of(parents, {node})
+
+
+def adjustment_set_with(graph: CausalGraph, exposure_node: str, exposure_column: str,
+                        modifier_node: str, modifier: str) -> AdjustmentSet:
+    """What a model holds fixed to test whether the effect of `exposure_column` depends on
+    `modifier`, a column of the Node `modifier_node` that the exposure can't have changed.
+
+    That is the exposure's adjustment set and the modifier. Where holding the modifier too opens
+    a route to the Target, it is instead every measured Node that leads to the exposure, the
+    Target or the modifier and that the exposure doesn't change. Where that leaves one open too,
+    no measured Nodes close every route, and `why_not_estimable` says so."""
+    usual = adjustment_set(graph, exposure_node, exposure_column)
+    if usual.why_not_estimable is not None or modifier in usual.columns:
+        return usual
+    order = node_names_of(graph)
+    nodes = {*usual.nodes, modifier_node}
+    if is_valid_adjustment(graph, exposure_node, _in_order(order, nodes)):
+        return replace(usual, nodes=_in_order(order, nodes), columns=[*usual.columns, modifier])
+    parents = parents_of(graph)
+    target = graph.nodes[-1].name
+    measured = {node.name for node in graph.nodes if node.can_be_measured}
+    leading = _ancestors_of(_without_edges_out_of(parents, exposure_node),
+                            {exposure_node, target, modifier_node})
+    wider = (leading & measured) - _descendants_of(parents, {exposure_node}) - {target}
+    if not _is_backdoor_set(parents, exposure_node, target, wider):
+        return replace(usual, nodes=[], columns=[],
+                       why_not_estimable=why_no_estimate_within(graph, usual, modifier))
+    own = [column for column in node_named(graph, exposure_node).recorded_before_exposure
+           if column != exposure_column]
+    return replace(usual, nodes=_in_order(order, wider),
+                   columns=_columns_of_nodes(graph, wider) + own)
 
 
 # --- The independences a graph implies -----------------------------------------------------

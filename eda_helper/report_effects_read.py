@@ -15,9 +15,9 @@ from .graph import CausalGraph, has_event_exposure, read_causal_graph
 from .records import ArtifactData, Claim, StepInputs
 from .report import ReportLinks
 from .report_results import claims_of
-from .steps_effects import CONFIRMATION_ID, GRAPHS_READ_ID, NODE_EFFECTS_ID, GRAPH_VERSION_STEM
+from .steps_effects import CONFIRMATION_ID, GRAPH_VERSION_STEM, GRAPHS_READ_ID, NODE_EFFECTS_ID
 from .units import NODES_ARTIFACT_ID, REACHED_THE_END, UNITS_WRITTEN_ANOTHER_WAY
-from .wording import count_of
+from .wording import banned_phrases_in, count_of
 
 
 # The Nodes' Artifact's column of the Units each Node had, from units.py.
@@ -147,3 +147,31 @@ def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, in
         drops.insert(0, (step, units + too_late + untimed, units,
                          f"left out of every estimate: {'; '.join(whys)}"))
     return drops
+
+
+def _unit_of(row: dict[str, object]) -> str:
+    """The units of an estimate's row, "" where it has none: a table read back from its file
+    holds NaN where the units were ""."""
+    units = row["units"]
+    return units if isinstance(units, str) else ""
+
+
+def _reason_text(reason: str, artifact_id: str) -> str:
+    """A step's reason why an effect wasn't estimated, as the page shows it: as written, or,
+    where it holds wording banned outside "If the drawn graph is right" (graph.py's
+    refusals may describe the drawn graph in causal words), where to read it instead."""
+    if banned_phrases_in(reason, is_effects=True, inside_conditional=False):
+        return f"its reason is in {artifact_id}, in the Data packet."
+    return reason
+
+
+def _is_written(text: object) -> bool:
+    """Whether `text`, a table's cell read back from its file, holds words: NaN where it was
+    ""."""
+    return isinstance(text, str) and text != ""
+
+
+def _written_cells(cells: pd.Series) -> pd.Series:
+    """Whether each of `cells`, a table's column read back from its file, holds words, as
+    `_is_written` reads one cell."""
+    return cells.notna() & cells.astype(str).ne("")

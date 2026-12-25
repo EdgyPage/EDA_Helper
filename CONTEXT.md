@@ -287,6 +287,16 @@ _Avoid_: DAG, causal diagram, model graph
 One business quantity in a Causal graph.
 _Avoid_: vertex, variable
 
+**Exposure**:
+A column of a Node whose effect on the Target an effects run estimates by moving it.
+_Avoid_: treated column
+
+**Modifier**:
+A column settled before an exposure that the exposure's effect may depend on, such as a
+supplier's grade, where oven temperature changes scrap more for one grade than for another. The effect differing between
+its groups doesn't say that changing the modifier would change the effect.
+_Avoid_: moderator, effect modifier
+
 **Visit**:
 One of a Unit's events at a Node, such as one inspection of an order. An effects run can read
 how many visits a Unit made before its outcome, and whether it made any.
@@ -405,6 +415,7 @@ date or a category's frequency.
 **Interaction feature**:
 A Predictor made from two Predictors together so a model can represent their joint
 relationship with the Target, such as how the relationship with order size varies by site.
+Neither Predictor needs to relate to the Target on its own.
 
 **Location**:
 A place a row names by a latitude and a longitude column paired together. A Location is read

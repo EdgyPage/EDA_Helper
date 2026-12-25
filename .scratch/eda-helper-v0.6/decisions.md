@@ -193,3 +193,37 @@ The user, 2026-12-24: "I may lose a csv file, after all". By the maintainer, und
   still makes the features, fits and scores, and says that the file is gone and that the cleaning wasn't checked.
 - With the Clean dataset gone too, it can't rebuild the model. It names what is missing and what it couldn't check,
   shows the published numbers as published and not reproduced, and gives no verdict of a match.
+
+## D23 - The topics left open join 0.6
+
+The user, 2026-12-24, shown what had no ticket: "Write a ticket and add the other topics to .6". How each is met is the
+maintainer's choice, in its ticket:
+
+- the Search plan and the search read one budget (31); effects reads its Nodes through 16's links (32); the order of a
+  Unit's events is measured, then built only if it helps (33); Replay scripts for the other Workflows (34, 35);
+- the Run plan asks when a Predictor became known (36). This is the separate decision that 0.5's D32 was kept for;
+- leftover test-time trials (37), the speeds on an idle computer (38), and v1's open findings (39).
+- **A Study made before 0.6** gets no Replay script until explore is run again (24).
+
+Two checked and found already done: explore's Segments by Period, and p-values in the Report's claims.
+
+## D24 - The overlay ships, and prototypes are made one way
+
+The user, 2026-12-24: "Add a ticket that standardizes my prototype asks. I think the overlay option should be a standard
+option for the report. For development, you'll read the feedback and design. For business users, the overlay gives them
+the means to make notes."
+
+By the maintainer: it is on unless the Run file turns it off, a reader's notes never change the Report's files, and
+development uses the same overlay (40). When the rest is built, the user gets an explore and a describe Report on the
+same data (41).
+
+## D25 - Yes/no Targets are judged by a stricter AUC
+
+The user, 2026-12-25: "yes", to ticket 15's measurement on 1,110 yes/no Studies. This changes D14 for yes/no Targets.
+
+- A model for a yes/no Target beats the baseline by AUC, with the interval corrected for every fit compared. Against
+  log loss it missed 80 of 300 real relations in place of 163, and picked a model on 29 of 810 noise Studies in place
+  of 13.
+- Where the picked model's chances look no better than the baseline's, the Report warns: rank rows by them, and don't
+  read them as probabilities.
+- Number Targets keep the average miss, and Targets of several classes keep log loss, with no correction.

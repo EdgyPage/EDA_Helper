@@ -19,6 +19,7 @@ from .report_explore_leaderboards import _poor_chances_text
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
+from .run_summary import NOT_KNOWN
 from .steps_explore import WITH_INTERACTIONS
 from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
                            NUMBER_TYPES, TUNING_FOLDS, model_row)
@@ -337,7 +338,7 @@ def _no_cox_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> 
 
 def _card_fit_html(data: dict[str, object], links: report.ReportLinks, *,
                    compact: bool = False) -> str:
-    """Read the saved importance, then the formula, rules or library versions."""
+    """Read the saved importance, then the formula or rules, then the software versions."""
     parts = []
     if "importances" in data:
         parts.append(_card_importances_html(data, links))
@@ -353,9 +354,21 @@ def _card_fit_html(data: dict[str, object], links: report.ReportLinks, *,
         parts.append(f"<p>Its rules, one for each leaf; each row meets exactly one:</p>"
                      f"<ul>{items}</ul>")
     if "versions" in data:
-        versions = ", ".join(f"{name} {version}" for name, version in data["versions"].items())
-        parts.append(f"<p>Fitted with {page.escaped_text(versions)}.</p>")
+        parts.append("<p>Fitted with this software, whose names the Run summary's Software "
+                     f"list explains:</p>{software_html(data['versions'])}")
     return "".join(parts)
+
+
+def software_html(versions: dict[str, str]) -> str:
+    """Software `versions` by name (`run_summary.software_versions`), one to a line, and why
+    any reads "not known"."""
+    lines = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
+                    for name, version in versions.items())
+    listed = f"<ul>{lines}</ul>"
+    if NOT_KNOWN in versions.values():
+        listed += (f'<p>A value reads "{NOT_KNOWN}" where the threadpoolctl package isn\'t '
+                   "installed or can't read it. That changes no result.</p>")
+    return listed
 
 
 def _sample_of(sample: dict[str, object]) -> Sample:

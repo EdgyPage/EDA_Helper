@@ -23,6 +23,39 @@ comes first. The version is the one `eda_helper/version.txt` names.
   run can take longer. On a small example with two such Targets, fitting and searching the models
   took about 2 to 3 times as long for one, and no longer for the other. Set `suite.search` to `off`
   for the plain fits alone.
+- **Interactions between Predictors.** Explore now tries a pair of Predictors even if neither
+  relates to the Target on its own. In 0.5 at least one had to, a rule called weak heredity.
+  The rule is gone, and so is its entry in the Statistics guide. A pair must still improve
+  predictions on Validation. At most 10 candidates are tested by default, a limit the Run
+  file's `suite.interactions` sets.
+- **Interactions in the guided search.** The guided search can now also use a pair of two
+  categories, and a pair with filled missing values. In 0.5 it left out both kinds of pair,
+  even after a pair passed on Validation. If it can't fit a model with a pair that passed, the
+  Report names the pair and says why.
+- **Accepted interactions with filled values.** Accepting a pair whose missing values were
+  filled no longer drops those rows from the models.
+- **Different results.** The interactions found, picks and scores can differ from 0.5's.
+- **Effects tests whether an effect depends on another column.** Oven temperature may raise scrap for
+  one supplier grade only. For each exposure, effects now tests every other column that was settled
+  before it, by your graph's arrows, the Nodes' times or the graph's mark that the column was recorded
+  before the exposure. The Report gives the difference between two groups' effects with its interval,
+  the Confirmation part's figure first, and says whether it held up there. It names the pairs with no
+  find, how small a difference could have been missed, and why any pair wasn't tried. The overview
+  lists each find with the average effect it splits, up to 5 findings in all. A find says that the
+  groups differ, not that changing the other column would change anything. An effects run
+  takes longer, by one more model for each pair tried.
+- **Every run saves the versions its last step ran on.** The Data packet now holds them in
+  `versions.json`: the Toolbox, Python, each library, the matrix library that does the
+  arithmetic, its processor code (which of its versions, each written for a type of processor,
+  it chose for yours), its threads and the system. `requirements.txt` beside it pins the five
+  libraries the Toolbox imports, so you can install those versions where packages can be
+  downloaded. Another version can change the last digits of a result. Where the installed
+  libraries can't open a saved model, the refusal names this `requirements.txt`. Every Model
+  card holds the versions its model was fitted on. If a run took several sittings, both files
+  hold the versions of the last sitting that ran a step, so for a model fitted in an earlier
+  one, go by its Model card. If the threadpoolctl package isn't installed, the matrix library,
+  its processor code and its threads read "not known", which changes no result. No user name,
+  path or computer name is saved.
 
 ## 0.5.0
 

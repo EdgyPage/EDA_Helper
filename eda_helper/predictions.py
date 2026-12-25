@@ -46,6 +46,7 @@ from .read import free_memory_bytes, rows_per_chunk
 from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, RUN_FOLDER_PATTERN, hash_of_file, read_run_file
+from .run_summary import REQUIREMENTS_FILE
 from .segments import SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, NOT_COMPARED_ROWS, PROFILE
 from .steps_explore_model_intervals import _level_labels_of
@@ -176,8 +177,9 @@ class FittedModel:
         formula (such as OLS or Logit), it holds the formula written out, its link function
         (how the formula's result is turned into the Target's scale) and every coefficient with
         its interval, so the model can be rebuilt by hand. For the shallow tree, it holds its
-        rules; for any other model, its settings, seed, sample, the libraries' versions and how
-        much each Predictor matters to it. Under `sha256` it holds the recorded hash of the
+        rules. For every model, it holds the settings, seed, sample and software versions it was
+        fitted with and, except for cox, how much each Predictor matters to it or why that
+        wasn't measured. Under `sha256` it holds the recorded hash of the
         model's saved file.
         """
         return copy.deepcopy(self._card)
@@ -282,11 +284,19 @@ def open_saved_model(run_folder: Path, target: str, model: str,
     if fit is None:
         if not allow_refit:
             refuse(f"The installed libraries could not open the fit of {model} for {target}. "
-                   "Use the library versions in the original Run summary, or start a new "
-                   "Explore run.")
+                   f"Install the library versions {_versions_place(run_folder)} lists, or "
+                   "start a new Explore run.")
         return _refit_saved_model(run_folder, target, model, predictors, card)
     print(f"Loaded {model} ({predictors}) for {target} from this run's saved models.")
     return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
+
+
+def _versions_place(run_folder: Path) -> str:
+    """Where a user finds the library versions the run used: its Data packet's requirements
+    file, or the Run summary of a run saved before the packet held one."""
+    if (run_folder / PACKET_FOLDER / REQUIREMENTS_FILE).is_file():
+        return f"{run_folder.name}/{PACKET_FOLDER}/{REQUIREMENTS_FILE}"
+    return f"{run_folder.name}'s Run summary"
 
 
 def _card_and_fit_of(run_folder: Path, target: str, model: str,
@@ -581,7 +591,7 @@ def _validation_predictions_of(run_folder: Path, cards: dict[str, dict[str, obje
                    f"null.{RERUN_NOTE}")
         if fit is None:
             refuse(f"{opening}, and the installed libraries can't open it. Install the "
-                   f"library versions {run_folder.name}'s Run summary lists, or set "
+                   f"library versions {_versions_place(run_folder)} lists, or set "
                    f"compare_with to null.{RERUN_NOTE}")
         predicted[name] = predictions_of(fit, rows, positions)
     return predicted

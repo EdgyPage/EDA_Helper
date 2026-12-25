@@ -21,12 +21,11 @@ from .lineage import lineage_of
 from .model_cards import CARD_PREFIX
 from .records import LedgerEntry, LineageEntry, StepInputs
 from .report_evidence import Evidence
-from .report_explore_cards import card_html
+from .report_explore_cards import card_html, software_html
 from .report_pages import Section, TopicPage, render_topic
 from .report_topics import Topic
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .run_summary import (INNER_LINE_WORK, now_and_earlier, operations_text, sizes_named,
-                          software_versions)
+from .run_summary import INNER_LINE_WORK, now_and_earlier, operations_text, sizes_named
 from .steps_effects import NETWORK_CARD_ID
 from .steps_explore import PROFILE
 from .text import duration_text, number_text, p_value_text
@@ -202,14 +201,16 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
 
 
 def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
-                  method_entries: dict[str, str], preferred_page_mib: int,
+                  method_entries: dict[str, str], versions: dict[str, str],
+                  preferred_page_mib: int,
                   assets: report_pages.PageAssets = report_pages.PageAssets(),
                   warning_page_mib: int = report_pages.REPORT_DEFAULTS["warning_page_mib"],
                   lineage: list[LineageEntry] | None = None,
                   rows_dropped: list[tuple[str, int, int, str]] | None = None,
                   generation_html: str = "",
                   guide_keys: tuple[str, ...] = ()) -> tuple[list[TopicPage], list[Evidence]]:
-    """Include the Topics' guide keys (such as guide-hedges-g) before pagination."""
+    """Include the Topics' guide keys (such as guide-hedges-g) before pagination. `versions` are
+    the Data packet's (`run_summary.software_versions`, by name), for the Software list."""
     if rows_dropped is None:
         rows_dropped = []
     if lineage is None:
@@ -220,7 +221,7 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
         Section(key="inputs", label="What the run read",
                 finding=_what_it_read_html(inputs, links, rows_dropped)),
         Section(key="run-summary", label="Run summary",
-                finding=generation_html + _run_summary_html(links)),
+                finding=generation_html + _run_summary_html(links, versions)),
         *_card_sections(links),
         *_ledger_sections(inputs, links, method_entries, preferred_page_mib)]
     linked = [key.removeprefix(ANCHOR_PREFIX) for key in guide_keys]
@@ -389,9 +390,10 @@ def _openings_html(links: report.ReportLinks) -> str:
     return f"{''.join(shown)}{report.citation_chips([OPENINGS_ID], links)}"
 
 
-def _run_summary_html(links: report.ReportLinks) -> str:
+def _run_summary_html(links: report.ReportLinks, versions: dict[str, str]) -> str:
     """The Run summary, from the runner's record: the run as it is now, then earlier lines,
-    collapsed, in words (`_run_summary_table`); each size its costs name; software."""
+    collapsed, in words (`_run_summary_table`); each size its costs name; the
+    software's `versions`, with what the less usual names mean."""
     lines_html = "<p>The runner's Run summary wasn't given.</p>"
     if RUN_SUMMARY_ID in links.artifacts:
         artifact = links.artifacts[RUN_SUMMARY_ID]
@@ -424,9 +426,11 @@ def _run_summary_html(links: report.ReportLinks) -> str:
             f"</p>{opened}")
         if sizes:
             lines_html += f"<p>The sizes the stated costs name:</p><ul>{sizes}</ul>"
-    versions = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
-                       for name, version in software_versions())
-    return f"{lines_html}<h3>Software</h3><ul>{versions}</ul>"
+    return (f"{lines_html}<h3>Software</h3>{software_html(versions)}"
+            "<p>The matrix library does the arithmetic on tables of numbers; numpy and scipy "
+            "can each load their own. The processor code is the part of that library written "
+            "for the type of processor the run used. The threads are how many calculations "
+            "the library can run at the same time.</p>")
 
 
 def _run_summary_table(lines: pd.DataFrame) -> pd.DataFrame:
