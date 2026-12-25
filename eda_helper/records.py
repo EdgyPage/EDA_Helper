@@ -135,10 +135,22 @@ class LineageEntry:
 
 
 @dataclass(frozen=True, kw_only=True)
+class RawFileRecord:
+    """One Raw data file as it was read: the `source` it belongs to, a CSV file, a zip or a
+    folder of CSV files; its own `name`; its size in `bytes`; and the SHA-256 of its bytes."""
+
+    source: str
+    name: str
+    bytes: int
+    sha256: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class CleaningScriptRecord:
     """What the Lineage records of one Cleaning script run on one Raw data source:
     its file name, such as `orders-1.py`, and the hash of its text, `script_hash`; the rows
-    that went in and came out; and the columns it added, removed or changed."""
+    that went in and came out; the columns it added, removed or changed; and its `text` as it
+    ran, empty in a record an older version wrote."""
 
     file_name: str
     script_hash: str
@@ -148,6 +160,7 @@ class CleaningScriptRecord:
     columns_added: list[str] = field(default_factory=list)
     columns_removed: list[str] = field(default_factory=list)
     columns_changed: list[str] = field(default_factory=list)
+    text: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -249,13 +262,17 @@ class Claim:
 class ColumnCacheToWrite:
     """A column cache a step hands the runner to write, since a step writes nothing:
     `name`, its folder in the Study; `chunks`, the Raw data strings, read only as the
-    runner writes them; and `column_types`, each column's decided type, as
-    `cache.write_column_cache` takes them. Its name says what it is made from, so the runner
-    keeps a column cache already written under it rather than write it again."""
+    runner writes them; `column_types`, each column's decided type; and `sources`, the Raw
+    data the chunks come from, as `cache.write_column_cache` takes them. Its name says what it
+    is made from, so the runner keeps a column cache already written under it rather than write
+    it again, where that one was read from the same bytes: `raw_files`, each source's files as
+    the run's first step read them (`read.raw_files_of`)."""
 
     name: str
     chunks: Iterable[pd.DataFrame]
     column_types: dict[str, dict[str, object]]
+    sources: list[Path]
+    raw_files: list[list[dict[str, object]]]
 
 
 @dataclass(frozen=True, kw_only=True)

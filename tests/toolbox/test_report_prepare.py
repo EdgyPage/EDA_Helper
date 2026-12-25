@@ -337,6 +337,19 @@ def test_the_summary_says_what_the_run_made(example: Written) -> None:
     assert "badge primary" not in summary
 
 
+def test_the_summary_warns_of_raw_data_changed_while_the_run_was_under_way(
+        tmp_path: Path, example: Written) -> None:
+    run = small_run(tmp_path, split_by_order_date)
+    raw_file = tmp_path / "study" / "raw" / "orders.csv"
+    printed_by(run.go)
+    raw_file.write_bytes(raw_file.read_bytes().replace(b"north", b"south", 1))
+    written = written_to_the_end(run)
+    warning = "raw/orders.csv changed while this prepare run was under way"
+    assert warning in written.text
+    assert "start a new prepare run" in written.text
+    assert "changed while this prepare run" not in example.text
+
+
 def test_prepare_places_requested_graphs_and_explains_refusals(
         example: Written, tmp_path: Path) -> None:
     request = {"kind": "histogram", "y": "items", "x": None, "group": None,

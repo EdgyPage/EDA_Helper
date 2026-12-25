@@ -51,7 +51,7 @@ from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .charts_distributions import CSS as CHART_CSS, split_parts_chart
 from .charts_findings import DOTS_CSS
-from .clean_dataset import PART_COLUMN, read_preparation_evidence
+from .clean_dataset import PART_COLUMN, raw_files_changed_text, read_preparation_evidence
 from .records import ArtifactData, StepInputs
 from .report_pages import Section
 from .report_prepare_cards import _columns_html, missing_shares_figure
@@ -228,6 +228,11 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[s
                             f"{report.citation_chips([QUALITY_RULES_ID], links)}</p>")
     if evidence is not None:
         citations.append(evidence)
+        changed = links.artifacts[evidence].data.get("raw_files_changed", [])
+        if changed:
+            warnings.append('<p class="notice">'
+                            f"{page.escaped_text(raw_files_changed_text(changed))} "
+                            f"{report.citation_chips([evidence], links)}</p>")
         left = links.artifacts[evidence].data["split_left_out"]
         if left > 0:
             warnings.append(f'<p class="notice">The Split left {count_of(left, "row")} '

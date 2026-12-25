@@ -27,7 +27,9 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE
                     is_column_folder, read_column_entry, read_column_index, read_levels,
                     write_column_index, write_levels)
 from .paths import LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
+from .read import SOURCE_ROWS_FILE
 from .refusals import refuse
+from .wording import joined_as_list
 
 CLEAN_KIND = "Clean dataset"
 DERIVED_KIND = "Derived set"
@@ -278,6 +280,8 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     write_levels(partial, files[PART_COLUMN], PARTS)
     if split_units is not None:
         np.save(partial / SPLIT_UNITS_FILE, split_units, allow_pickle=False)
+    if (cache_folder / SOURCE_ROWS_FILE).is_file():
+        shutil.copyfile(cache_folder / SOURCE_ROWS_FILE, partial / SOURCE_ROWS_FILE)
     entries.append({"name": PART_COLUMN, "file": files[PART_COLUMN], "type": "categorical"})
     write_column_index(partial, {"kind": CLEAN_KIND, "rows": rows, "columns": entries})
     (partial / LINEAGE_FILE).write_text(json.dumps(lineage, ensure_ascii=False, indent=1),
@@ -297,6 +301,16 @@ def read_preparation_evidence(folder: Path) -> dict[str, object] | None:
     if not (folder / PROFILE_FILE).is_file():
         return None
     return read_profile(folder).get("preparation")
+
+
+def raw_files_changed_text(files: list[str]) -> str:
+    """The warning a run prints, and its Report shows, where the Raw data `files` changed
+    between two of prepare's reads."""
+    return (f"{joined_as_list(files)} changed while this prepare run was under way, so the "
+            "Clean dataset, or its comparison with the Raw data, may mix two versions of the "
+            "same file. Nothing was repaired. To read one version throughout, start a new "
+            "prepare run, leave the Raw data as it is until that run is done, and use the "
+            "Clean dataset it exports.")
 
 
 def read_split_units(folder: Path, rows: int) -> np.ndarray | None:
