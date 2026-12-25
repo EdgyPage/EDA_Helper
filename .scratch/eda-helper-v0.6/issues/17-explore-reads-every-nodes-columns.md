@@ -146,3 +146,7 @@ example needs a Target that reads two Nodes, tests, a guide entry, `CONTEXT.md`,
 | Which of a Node's two date columns is its start and which its end | `units.start_and_end_of` (0.6's 17) |
 | Text escaped for a Report, its names in backticks set as code | `report_explore_shared._escaped_with_code` (0.6's 17) |
 | The columns a saved model was offered, from its Clean dataset and Derived sets | `predictions._columns_offered_to` (0.6's 17) |
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/b62cfb07-3e677d8c.md) finds 9 of 3,058 files different, each a
+  Dashboard by its text on links: a run on one dataset gives the same Report and packet, byte for byte. Both warnings
+  keep asking for a reason, since either can change a result. The Runtime profile waits for 38.
