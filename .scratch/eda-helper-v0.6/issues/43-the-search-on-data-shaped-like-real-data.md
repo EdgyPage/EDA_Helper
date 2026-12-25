@@ -42,9 +42,10 @@ trees, and let the log and percentile forms, which tame it, compete.
 at least 40 Studies with nothing planted; models kept or dropped, by Target type (15 and D25), at the sizes 15 used; and
 which planted forms explore finds today and which it misses.
 
-**What follows.** A rule that doesn't hold is brought to the user with the figures. The forms that find what the raw ratio
-misses, and do no harm where nothing is planted, are built here, each proven on Validation as every pair is. 42 then
-offers them beside its scaled forms.
+**What follows** ([D29](../decisions.md#d29---the-transform-funnel-waits-for-07)). A rule that doesn't hold is brought to the
+user with the figures. A form of ratio is built here only if it is a small change that clearly finds more and does no
+harm where nothing is planted; the guard for a zero below the line is one if the figures agree. Everything else goes
+to [0.7's notes](../../eda-helper-v0.7/handoff-notes.md) with its figures, and this ticket closes.
 
 ## Files
 
@@ -54,7 +55,7 @@ the guide's interaction entries, tests, `CONTEXT.md`, `CHANGES.md`.
 ## Done when
 
 - The measurements are here, with counts and intervals, by shape and by form, and what they change.
-- Tests: a planted rate between two columns of different distributions is found and used by a model; one zero no longer
+- For what is built, tests: a planted rate between two columns of different distributions is found and used by a model; one zero no longer
   hides a pair, and its row gets the guarded ratio, the same on new rows; pure noise keeps no more than 14's bound.
 - The added candidates' cost in fits and time is measured. The beginner reader has read the change.
 

@@ -269,3 +269,14 @@ that doesn't hold comes back to the user.
 
 On a zero below the line, the user, the same day: "Ratios can have a wrapped if clause about dividing by 0. Use a number
 very close to 0 instead." So the ratio is made with a tiny number in the zero's place, and no pair is dropped for one.
+
+## D29 - The transform funnel waits for 0.7
+
+The user, 2026-12-25: "I think tightening up our transform funnel may be better served by another version so address the
+scaling issues we mentioned and let's not get too carried away. Finish your tests and another other ticket made on this. If
+your tests show an easy ticket, add it, but, if not, add it to the .7 handoff notes".
+
+- 42 stays, for scaling alone: how each model scales, and features the sweep already makes, from scaled columns. No new
+  kind of feature.
+- 43 finishes its measuring. Of what it finds, only a small, safe change is built in 0.6. The rest goes to
+  [0.7's notes](../eda-helper-v0.7/handoff-notes.md), with its figures.
