@@ -47,3 +47,9 @@ A module for the recipe, one that builds a script from it, the functions' source
 - The user has the script to read, and the beginner reader has read it.
 
 ## Comments
+
+- 2026-12-25, maintainer. The draft is `.scratch/eda-helper-v0.6/research/07/study_tree.py` on that research branch: read it
+  with `git show research/v06-07-can-every-model-replay:<path>`, and never merge the branch. What earlier tickets give:
+  `packet/versions.json` (20), each Raw data file's hash and each row's source and number (21, `trace.json`, `rows.csv`),
+  and `model_weights.py`, whose code is copied as text (23). A test file that starts this same Python needs its own two
+  `ALLOWED` entries, worded like `test_model_weights.py`'s: D26 covers them for the repo's tests alone.
