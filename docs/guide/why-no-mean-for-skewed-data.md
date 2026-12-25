@@ -23,10 +23,13 @@ the Report says "median" or "mean", whichever it means.
 ## When the Toolbox runs or proposes it
 
 Everywhere a measure is summed up. explore measures each column's skew on a stated sample and
-shows its distribution whole. Between two groups, explore gives the difference in medians beside
-the difference in means. Among three or more, it gives the largest gap between two groups' means,
-and runs a rank test beside it (Kruskal-Wallis), which a few very large values can't sway much.
-Segments and Leads are ranked by their median and 90th-percentile errors, never by a mean error.
+shows its distribution whole. For a number Target, explore gives the difference in medians between
+two groups beside the difference in means. Among three or more, it gives the largest gap between
+two groups' means, since the test it rests on, Welch's ANOVA, compares means. A few very large
+values can sway those, so a rank test (Kruskal-Wallis) runs beside it. The rank test says whether
+the groups differ, but gives no size in the Target's units. A yes/no Target has no median to give:
+explore compares the groups' shares of yes. Segments and Leads are ranked by their median and
+90th-percentile errors, never by a mean error.
 
 ## What it assumes, and how the Toolbox checks
 

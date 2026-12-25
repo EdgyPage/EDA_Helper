@@ -188,7 +188,8 @@ PREPARE = Workflow(
              reads=("columns",), decision=True),
         Step(function=steps_prepare.column_proposals,
              title='Propose a "was missing" column beside a column with gaps, columns to '
-                   "drop, and which columns are constant or identifiers",
+                   "drop, an identifier as the Unit key, and a column of many levels as a "
+                   "Grouping column, with the levels models keep",
              reads=("decisions",), decision=True),
         Step(function=steps_prepare.data_quality,
              title="Check each data quality rule on every row, and propose removing duplicate "

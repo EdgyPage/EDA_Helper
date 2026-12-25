@@ -76,9 +76,9 @@ the gamma 41 behind; the lognormal's A² is 12 (0.00006 per row) against the nor
 
 Whether the values came from the distribution. Real columns rarely follow a textbook curve
 exactly, and with 200,000 rows a test can reject a curve for a gap too small to matter, which is
-why the Toolbox shows no p-value. A² can't say which tail misfits either: the Q-Q plot shows that.
-And a column's own shape says little about whether a model is sound, since a model's assumptions
-are about its errors, not the raw column.
+one reason the Toolbox shows no p-value. A² can't say which tail misfits either: the Q-Q plot
+shows that. And a column's own shape says little about whether a model is sound, since a model's
+assumptions are about its errors, not the raw column.
 
 ## Going further
 

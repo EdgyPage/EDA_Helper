@@ -370,9 +370,9 @@ cell, as below, before you run the step 3 cell once more.
 run.go()
 ```
 
-At the third stop, `Step 7 of 8`, the step 4 cell leaves the Split for you. At the first of these
-stops you accepted `grouping:supplier`: it marks `supplier` as a column to group by, and the Split
-balances its parts by such a column: the Run file's `split.floors`, 100 rows unless you change it,
+At the third stop, `Step 7 of 8`, the step 4 cell leaves the Split for you. At `Step 4 of 8` you
+accepted `grouping:supplier`, which marks `supplier` as a column to group by. The Split tries to
+balance its parts by such a column. The Run file's `split.floors`, 100 rows unless you change it,
 asks for at least that many rows of each supplier in every part. Here six small suppliers fall a
 few rows short in the Validation or Confirmation part, with 74 to 99 rows each, so the Split
 carries a warning, and only you can say whether that is close enough. It is close enough here: a
@@ -403,7 +403,9 @@ few seconds. The stops are:
   **Unit** is one thing the data follows, here an order; its Unit key is the identifier that
   names the same Unit in every dataset that tracks it. The step 4 cell accepts them.
 - `Step 6 of 8`: transforms, each a new column beside its raw one, such as `distance_km_log`,
-  the log of a skewed column, and `order_date_day_of_week`. The step 4 cell accepts them.
+  the log of a skewed column. Each date also gets its day of the week, such as
+  `order_date_day_of_week`, and its days since the first date, such as
+  `order_date_days_since_first`. The step 4 cell accepts them.
 - `Step 7 of 8`: the Split, which states how many rows each part holds. The step 4 cell prints
   `Proposals accepted in bulk: 0` and
   `Skipped, since each carries a warning or a refusal, and left open for your Decision: 1 Proposal.`,

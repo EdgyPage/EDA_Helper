@@ -405,7 +405,7 @@ def model_predictors_html(predictors: list[str], lineage: list[LineageEntry],
     items = []
     kinds = set()
     for predictor in predictors:
-        kind, reason = _transform_of(predictor, lineage)
+        kind, reason = _transform_of(predictor, lineage, predictors)
         kinds.add(kind)
         items.append(f"<li>{report.predictor_link(predictor)} ({kind}): "
                      f"{page.escaped_text(reason)}</li>")
@@ -417,11 +417,13 @@ def model_predictors_html(predictors: list[str], lineage: list[LineageEntry],
     return f'<div class="model-predictors"><p>{opening}</p><ul>{"".join(items)}</ul></div>'
 
 
-def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str]:
+def _transform_of(predictor: str, lineage: list[LineageEntry],
+                  predictors: list[str]) -> tuple[str, str]:
     """Whether `predictor` was "transformed", "left as it was" when a transform was offered,
     or read as it was, with the reason its Lineage gives. A transform's column is made beside
-    the column it was offered for, which stays: that column's reason names the one made."""
-    offered = f"{TRANSFORM_PROPOSAL_PREFIX}{predictor}"
+    the column it was offered for, which stays: that column's reason names the one made and says
+    whether the model, which reads `predictors`, reads it too."""
+    proposal_id = f"{TRANSFORM_PROPOSAL_PREFIX}{predictor}"
     for entry in reversed(lineage):
         on_a_transform = (entry.decision_id is not None
                           and entry.decision_id.startswith(TRANSFORM_PROPOSAL_PREFIX))
@@ -429,9 +431,10 @@ def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str
             if entry.left_as_it_was:
                 return "left as it was", entry.reason
             return "transformed", entry.reason
-        if entry.decision_id == offered and not entry.left_as_it_was:
-            return ("used as it was read",
-                    f"its transform is a column of its own, {entry.column}")
+        if entry.decision_id == proposal_id and not entry.left_as_it_was:
+            is_read = "reads too" if entry.column in predictors else "doesn't read"
+            return ("used as it was read", "its transform is a column of its own, "
+                    f"{entry.column}, which this model {is_read}")
     return "used as it was read", "no transform was offered for it"
 
 

@@ -54,10 +54,11 @@ You may also name your own partition of one column's values.
   sits in one part, placed by its first date, so no Unit is scored on rows it was fitted on.
   The one exception: a Unit seen across at least half the data's dates, such as a customer who
   orders all year, is seen in every part, and the Report says the score is for "known Units, later time".
-- **Every Segment is in every part.** The strata are your Grouping columns crossed. A stratum
-  too small for its own share is merged into "other", and each merge is listed. Each held-out
-  part gets at least 100 rows and 5 Units of each stratum that has at least 300 rows and 15
-  Units.
+- **Each large enough stratum is in every part.** The strata are your Grouping columns crossed,
+  such as each site with each channel. A Segment cut any other way, such as a site in one month,
+  may be missing from a part. A stratum too small for its own share is merged into "other", and
+  each merge is listed. Each held-out part gets at least 100 rows and 5 Units of each stratum that
+  has at least 300 rows and 15 Units.
 - **The parts match.** Never reading a Target, the Toolbox measures how far apart the parts
   lie on each check column: the standardized mean difference and the KS statistic for numbers,
   the largest gap in a level's share for categories, and one energy distance for all number
@@ -87,9 +88,9 @@ strata more than their share (see the stratum weights entry). The rule for drawi
 every floor is met, every standardized mean difference is at most 0.1 and every stratum's share is
 within 0.01 of the whole's) is written before any draw is seen, so redrawing can't be steered
 toward a split that flatters a model. Methods that pick "the most representative" rows took hours
-to days at a million rows in the research, handled neither Units nor time, and on its made-up
-business scored about 30% better on their held-out part than on the next year, as random splits
-did.
+to days at a million rows in the research, handled neither Units nor time, and on the research's
+one made-up business scored about 30% better on their held-out part than on the next year, as
+random splits did.
 
 ## Sources
 

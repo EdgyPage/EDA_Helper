@@ -258,7 +258,7 @@ def test_a_categorical_column_over_50_levels_is_a_grouping_column_candidate() ->
     proposals = proposals_of(profile)
     assert proposals["grouping:x"].change == {"grouping_column_candidate": True}
     assert proposals["grouping:x"].step == "column_proposals"
-    assert "the Split balances its three parts by it" in proposals["grouping:x"].evidence
+    assert "the Split tries to balance its three parts by x" in proposals["grouping:x"].evidence
     top = proposals["top_levels:x"].change
     assert top["other"] == "other"
     assert top["top_levels"] == list(profile.top_levels)[:20]

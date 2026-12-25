@@ -98,9 +98,9 @@ help inside this Segment.
 Why the model misses here. A large gap may mean the model is wrong for this Segment, or that
 something acts here that no column measures; the Leads step checks which before it calls a Segment
 a Lead. The worst-looking Segment of many is partly worst by chance (the winner's curse): expect
-its gap to look smaller on new data. Where the Confirmation part holds rows of it, its gap scored
-there, which no search saw, is the fairer size. And a gap says nothing about how a site or its
-people performed.
+its gap to look smaller on new data. With at least 100 rows and 5 Units of it on the Confirmation
+part, its gap scored there, which no search saw, is the fairer size. And a gap says nothing about
+how a site or its people performed.
 
 ## Going further
 

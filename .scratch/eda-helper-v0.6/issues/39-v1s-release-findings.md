@@ -25,7 +25,8 @@ refusal, too many Leads against the README's promise, a Split Proposal that fail
 - `docs/main-readme.md` (5: Step 11)
 - `docs/guide/`: `box-cox.md`, `why-no-mean-for-skewed-data.md`, `percentile-contrast.md`, `segment-error-measures.md`,
   `why-no-significant.md`, `the-split.md`, `anderson-darling.md`; and `eda_helper/guide.html`, which is made from them
-- tests: `tests/toolbox/test_report.py`, `test_segments.py`, `test_column_types.py`, `test_steps_prepare.py`;
+- `eda_helper/suite_tests.py` (3: the groups' spreads in a claim), added after the reviews
+- tests: `tests/toolbox/test_report.py`, `test_suite_tests.py`, `test_public_names.py`, `test_segments.py`, `test_column_types.py`, `test_steps_prepare.py`;
   `tests/repo/test_readme.py`
 - `CHANGES.md`; v1's ticket 55
 
@@ -52,8 +53,10 @@ orders (the tests' `example_explore_run`, its small suite, fewer resamples), run
    - The README's promise: fixed since, by v1's 57 (why each is Partial) and by the README's Step 20, which now says to
      read each Lead's two misses side by side. `test_readme.py` holds that at least two of `order_value`'s Leads name
      harbour. Its walk is full-size, so it wasn't run here.
-   - The mean and rank tests that disagree: fixed since, by 0.3 (`9278e993`). The claim says that their p-values lie on
-     opposite sides of the cutoff. It also says that the groups' spreads differ.
+   - The mean and rank tests that disagree: half fixed since, by 0.3 (`9278e993`). The claim says that their p-values lie
+     on opposite sides of the cutoff. It gave the groups' spreads only where an assumption had failed, as on the small
+     run, and not at the example's full size. Mended here, after the spec review: a claim whose mean and rank tests part
+     always says what Brown-Forsythe's test found and gives the narrowest and widest groups' standard deviations.
    - Leads that read as "big orders miss by more": **still so, and the user's to decide**, below.
 4. **The Split Proposal.**
    - Taken by `accept_all` without a warning: fixed since, by v1's 56. It warns, and waits for a reason.
@@ -64,8 +67,8 @@ orders (the tests' `example_explore_run`, its small suite, fewer resamples), run
      `missing:late` comes at Step 3, and `grouping:supplier` at Step 4, not among Step 9's 14. Prepare's step 4 title
      said that it proposes which values mean missing, which step 3 does: mended.
    - The median and percentile-contrast entries: mended here, to what explore gives.
-   - The caption that promises a Confirmation score: mended here, and in the guide's entry. It now says "Where the
-     Confirmation part holds rows of it".
+   - The caption that promises a Confirmation score: mended here, and in the guide's entry. It now says that the fairer
+     size needs at least 100 rows and 5 Units of the Segment on the Confirmation part, the floors a Segment is ranked at.
    - "p = 0": fixed since, by 0.2 (`34f3b57a`). It prints "p < 0.001".
    - Guide sentences that claim too much: the Leads entry was fixed by 0.5 (`e253ced5`). Mended here: a few cents giving
      a tiny p-value (false at the example's spread), two in the Split's entry, and one in Anderson-Darling's.
@@ -92,10 +95,20 @@ gap". That check asks whether a column predicts which way a model misses, not wh
   `run.json`; if it already holds the edit, the edit is applied, and nothing is left to do.
 - File 04 could say that accepting `grouping:<column>` also makes the Split balance its parts by that column.
 
-**For the maintainer.** No code review and no beginner reader has run on this ticket: this builder can't start either.
-What a user sees has changed, so both are owed before the merge. Nothing here needed a file of 17's or 24's.
+**Reviews.** The standards and spec reviews and the beginner reader ran on `fc9d6014`. The reader's stops and what was
+done with each are in [39-beginner-reader.md](../reports/39-beginner-reader.md). From the reviews:
+
+- Spec: the claim's spreads (finding 3 above), and the skewed-data entry, which now says what a yes/no Target gets.
+- Standards: `_transform_of`'s variable is named `proposal_id`; README Step 11 names Step 4 of 8 and its long sentence is
+  split; prepare's step 4 title names the Unit key, the Grouping column and the levels models keep.
+
+Nothing here needed a file of 17's or 24's.
 
 **Tests.** `run_tests.py near dev` ended with two failures. Ruff's two long lines were this ticket's: mended, and that
-test then passed on its own. `test_public_names.py::test_every_python_file_of_the_toolbox_is_imported_above` fails on
-the base commit too, since the file doesn't import `eda_helper.links` (ticket 16's module). It is outside this ticket's
-Files, so it is left to the maintainer.
+test then passed on its own. `test_public_names.py::test_every_python_file_of_the_toolbox_is_imported_above` failed on
+the base commit too, since the file didn't import `eda_helper.links` (ticket 16's module). At the maintainer's word it is
+mended in the second commit: the file now imports `links` and the 20 other modules it relied on another import for.
+
+For the second commit, `run_tests.py near dev` ran to its end with 11 failures, all from one word the guide bans, "cause",
+in the percentile-contrast entry. It is reworded, and those tests then passed, with the guide's and the standard's own
+test files. `near` wasn't run again after that one sentence.

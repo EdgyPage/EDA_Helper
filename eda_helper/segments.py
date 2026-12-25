@@ -982,8 +982,9 @@ def winners_curse_sentence(table: pd.DataFrame) -> str:
         return ""
     return (f"{worst.iloc[0]} looks the worst of {number_text(ranked)} ranked Segments, and "
             "the worst of many is partly worst by chance (the winner's curse): expect its gap "
-            "to look smaller on new data. Where the Confirmation part holds rows of it, its "
-            "gap scored there, which no search saw, is the fairer size.")
+            "to look smaller on new data. With "
+            f"at least {FLOOR_ROWS} rows and {FLOOR_UNITS} Units of it on the Confirmation "
+            "part, its gap scored there, which no search saw, is the fairer size.")
 
 
 def large_misses_of(actual: np.ndarray, predicted: np.ndarray) -> np.ndarray:

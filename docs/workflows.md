@@ -44,7 +44,7 @@ flowchart TD
     s1["1. Read each Raw data source as strings and profile it"]
     s2["2. Run each Raw data source's Cleaning script"]
     s3{"3. Propose each column's type"}
-    s4{"4. Propose a #quot;was missing#quot; column beside a column with gaps, columns to drop, and which columns are constant or identifiers"}
+    s4{"4. Propose a #quot;was missing#quot; column beside a column with gaps, columns to drop, an identifier as the Unit key, and a column of many levels as a Grouping column, with the levels models keep"}
     s5{"5. Check each data quality rule on every row, and propose removing duplicate rows and the rows that repeat a Unit key"}
     s6{"6. Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target"}
     s7{"7. Propose the Split into the Training, Validation and Confirmation parts"}
@@ -69,7 +69,7 @@ flowchart TD
 | 1 | Read each Raw data source as strings and profile it | `steps_prepare.raw_data_profile` | inputs |  |
 | 2 | Run each Raw data source's Cleaning script | `steps_prepare.cleaning_scripts` | inputs, cleaning_scripts |  |
 | 3 | Propose each column's type | `steps_prepare.type_proposals` | columns | ◆ |
-| 4 | Propose a "was missing" column beside a column with gaps, columns to drop, and which columns are constant or identifiers | `steps_prepare.column_proposals` | decisions | ◆ |
+| 4 | Propose a "was missing" column beside a column with gaps, columns to drop, an identifier as the Unit key, and a column of many levels as a Grouping column, with the levels models keep | `steps_prepare.column_proposals` | decisions | ◆ |
 | 5 | Check each data quality rule on every row, and propose removing duplicate rows and the rows that repeat a Unit key | `steps_prepare.data_quality` | quality_rules, decisions | ◆ |
 | 6 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | objective.confidence, combinations, decisions | ◆ |
 | 7 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
