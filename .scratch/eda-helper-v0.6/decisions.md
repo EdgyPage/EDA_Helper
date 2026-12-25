@@ -216,3 +216,14 @@ the means to make notes."
 By the maintainer: it is on unless the Run file turns it off, a reader's notes never change the Report's files, and
 development uses the same overlay (40). When the rest is built, the user gets an explore and a describe Report on the
 same data (41).
+
+## D25 - Yes/no Targets are judged by a stricter AUC
+
+The user, 2026-12-25: "yes", to ticket 15's measurement on 1,110 yes/no Studies. This changes D14 for yes/no Targets.
+
+- A model for a yes/no Target beats the baseline by AUC, with the interval corrected for every fit compared. Against
+  log loss it missed 80 of 300 real relations in place of 163, and picked a model on 29 of 810 noise Studies in place
+  of 13.
+- Where the picked model's chances look no better than the baseline's, the Report warns: rank rows by them, and don't
+  read them as probabilities.
+- Number Targets keep the average miss, and Targets of several classes keep log loss, with no correction.
