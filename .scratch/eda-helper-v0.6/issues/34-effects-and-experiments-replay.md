@@ -14,20 +14,20 @@ Explore's models can be made again without the Toolbox. The numbers of effects a
   experiment's rows, fits each published estimate, and gives its interval beside the published one. 28's tests of whether
   an effect depends on another Node are among them.
 - What the graph says to hold is written in the script as a plain list with its reason. The script doesn't choose it.
-- D19 to D22 hold: it reports and never refuses, starts from the Clean dataset where the Raw data is lost, and the run
-  proves it before publishing, as 27 does.
+- Each Target gets a recipe, and the builder makes its script ([D26](../decisions.md#d26---a-script-is-built-from-a-recipe-and-checked-here)). D19, D21 and
+  D22 hold: it reports and never refuses, and starts from the Clean dataset where the Raw data is lost.
 - Say first, in this ticket, which published numbers it covers and which it can't, and name those in the script.
 
 ## Files
 
-24's module and templates, `steps_effects.py`, `steps_experiment.py`, `report_effects.py`, `report_experiment.py`,
-`run.py` where 27 left the proving, tests, a guide entry, `CHANGES.md`.
+24's modules and functions, `steps_effects.py`, `steps_experiment.py`, `report_effects.py`, `report_experiment.py`,
+tests, a guide entry, `CHANGES.md`.
 
 ## Done when
 
 - Tests run each script without `eda_helper`, on the example Study and a planted experiment: every number covered
   matches.
 - An estimate added later with no part of the script fails a test.
-- The proving's cost is in this ticket. The beginner reader has read one script.
+- The same on synthetic Studies that vary what 25's do. The beginner reader has read one script.
 
 ## Comments

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import scaling
+from test_suite_models import EXACT_LOSS, least_quantile_loss_of, quantile_loss_of
 
 from eda_helper import conformal, suite_models
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
@@ -285,6 +286,63 @@ def test_cqr_returns_an_empty_interval_when_calibrated_ends_cross() -> None:
     assert answer.loc[0, "lower"] > answer.loc[0, "upper"]
 
 
+def test_cqr_s_fits_converge_on_their_least_loss_for_a_wide_tied_long_tailed_target() -> None:
+    # On 1,285 rows on Linux, statsmodels' solver took all 100,000 of its steps without
+    # converging, so the model got the plainer interval. These are rows of that size and kind,
+    # made here: on Windows it converged on them, but short of the least loss.
+    training, width = 1_285, 25
+    rng = np.random.default_rng(0)
+    predictors = rng.normal(size=(training, width))
+    target = np.round(np.exp(1.5 * rng.normal(size=training)
+                             + 0.3 * np.tanh(predictors[:, 0])))
+    columns = {
+        PART_COLUMN: pd.Series(pd.Categorical(["training"] * training, categories=PARTS,
+                                              ordered=True)),
+        "wait": pd.Series(target),
+    } | {f"x{position}": pd.Series(predictors[:, position]) for position in range(width)}
+    rows = suite_models.model_rows_of(
+        columns, "wait", "numeric", {"full": [f"x{position}" for position in range(width)]},
+        seed=4, level=0.95)
+
+    fitted = conformal.quantile_ends_of(rows, "full")
+
+    assert fitted is not None
+    design = np.column_stack([np.ones(training), predictors])
+    for end, quantile, predicted in zip((fitted.lower, fitted.upper), (0.05, 0.95),
+                                        fitted.predict(rows, np.arange(training)), strict=True):
+        loss = quantile_loss_of(target, predicted, quantile)
+        assert loss == pytest.approx(least_quantile_loss_of(target, design, quantile),
+                                     rel=EXACT_LOSS)
+        (stop,) = end.convergence
+        assert stop.stop == suite_models.CONVERGED
+        assert 0 < stop.iterations < stop.limit
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+@pytest.mark.parametrize(("width", "sampled"), [(40, False), (80, True)])
+def test_cqr_s_fits_stay_within_their_memory_limit(width: int, sampled: bool) -> None:
+    # 80 Predictors need a smaller sample than the usual 50,000 rows to stay within it.
+    training = 50_000
+    rng = np.random.default_rng(22)
+    names = [f"x{position}" for position in range(width)]
+    columns = {
+        PART_COLUMN: pd.Series(pd.Categorical(["training"] * training, categories=PARTS,
+                                              ordered=True)),
+        "wait": pd.Series(rng.exponential(size=training)),
+    } | {name: pd.Series(rng.normal(size=training)) for name in names}
+    rows = suite_models.model_rows_of(columns, "wait", "numeric", {"full": names}, seed=4,
+                                      level=0.95)
+    fitted = []
+
+    peak = scaling.peak_bytes_of(lambda: fitted.append(
+        conformal.quantile_ends_of(rows, "full")))
+
+    print(f"Traced peak with {width} Predictors: {peak / 2**20:.0f} MiB")
+    assert (fitted[0].lower.sample.size < training) == sampled
+    assert peak <= conformal._QUANTILE_FIT_BYTES
+
+
 def test_cqr_bounds_training_and_replay_without_changing_row_order(
         monkeypatch: pytest.MonkeyPatch) -> None:
     rng = np.random.default_rng(24)
@@ -316,7 +374,7 @@ def test_cqr_refuses_a_fit_that_cannot_hold_enough_training_rows(
         monkeypatch: pytest.MonkeyPatch) -> None:
     rng = np.random.default_rng(24)
     rows = _model_rows_of(rng.exponential(3, size=6_000), later_shift=0)
-    monkeypatch.setattr(conformal, "_QUANTILE_FIT_BYTES", 2**10)
+    monkeypatch.setattr(conformal, "_QUANTILE_FIT_BYTES", 2**9)
 
     with pytest.raises(Refused, match="fewer Predictors"):
         conformal.quantile_ends_of(rows, "full")
