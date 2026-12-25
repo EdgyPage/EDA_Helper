@@ -716,6 +716,40 @@ def test_fitting_again_reads_the_card_and_the_clean_dataset_alone_never_searchin
                                rtol=1e-9, atol=1e-12)
 
 
+# --- Refused where it can't be fitted again: the versions to install --------------------------
+
+
+def _open_without_refitting(run_folder: Path) -> None:
+    """Open the run's saved OLS as a graph of its curve does, which never fits it again."""
+    predictions.open_saved_model(run_folder, "order_value", "ols", "full", allow_refit=False)
+
+
+def _predict_for_a_paired_difference(run_folder: Path) -> None:
+    """Predict with the run's saved OLS as a later run's `compare_with` does."""
+    card = card_copy(run_folder, "order_value", "ols")
+    rows = predictions.read_model_rows(run_folder, card)
+    predictions._validation_predictions_of(run_folder, {"ols": card}, rows, {"ols"},
+                                           compared_with="a later run")
+
+
+@pytest.mark.parametrize("read", [_open_without_refitting, _predict_for_a_paired_difference])
+@pytest.mark.parametrize("pinned", [True, False])
+def test_a_model_the_libraries_cant_open_is_refused_naming_the_versions_to_install(
+        saved: FinishedRun, tmp_path: Path, read: Callable[[Path], None], pinned: bool) -> None:
+    changed = copied(saved, tmp_path)
+    unreadable_by_the_libraries(changed.run_folder, "order_value", "ols")
+    named = f"{changed.run_folder.name}/packet/requirements.txt"
+    pins = changed.study_folder / named
+    pins.unlink(missing_ok=True)
+    if pinned:
+        pins.write_text("numpy==2.1.3\n", encoding="utf-8")
+    with pytest.raises(Refused) as refused:
+        read(changed.run_folder)
+    # A run saved before 0.6 has no such file, so its refusal names the Run summary.
+    assert (named in str(refused.value)) is pinned
+    assert ("Run summary" in str(refused.value)) is not pinned
+
+
 # --- Refused: a changed file, and a model the run never fitted --------------------------------
 
 

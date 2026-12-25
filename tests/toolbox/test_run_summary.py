@@ -325,6 +325,15 @@ def test_without_threadpoolctl_the_matrix_library_is_not_known_and_the_rest_is(
         assert versions[name] == known[name]
 
 
+def test_the_requirements_say_what_they_pin_and_what_another_version_changes() -> None:
+    text = run_summary.requirements_text(dict(run_summary.software_versions()))
+    header = " ".join(line.removeprefix("#").strip() for line in text.splitlines()
+                      if line.startswith("#"))
+    for said in ("five libraries", "last sitting that ran a step",
+                 "can change the last digits of a result"):
+        assert said in header
+
+
 def test_the_software_names_no_user_path_or_computer(monkeypatch: pytest.MonkeyPatch) -> None:
     # threadpoolctl gives each library's file, whose folder can hold the user's name.
     user = "ada.lovelace"

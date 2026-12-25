@@ -36,16 +36,12 @@ from .report_pages import TopicPage, page_pattern, page_warning, render_topic
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 from .rules import sentence_of
 from .run_file import hash_of_file
-from .run_summary import requirements_text, software_versions
+from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
+                          software_versions)
 from .text import number_text
 
 
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
-
-
-# The software versions a run ran on, in its Data packet: as data, and as pins pip installs.
-VERSIONS_FILE = "versions.json"
-REQUIREMENTS_FILE = "requirements.txt"
 
 
 def _run_versions(run_folder: Path, *, rebuilt: bool) -> dict[str, str]:
@@ -83,7 +79,8 @@ def _write_packet(folder: Path, links: report.ReportLinks,
 
 
 def _write_library(topics: TopicPages, pages: list[TopicPage],
-                   links: report.ReportLinks) -> tuple[list[Evidence], str]:
+                   links: report.ReportLinks, versions: dict[str, str]
+                   ) -> tuple[list[Evidence], str]:
     """Resolve guide and ledger links only once the library has its final page breaks."""
     guides = dict.fromkeys(anchor for anchor in _LIBRARY_LINK.findall(topics.plan.opening)
                            if anchor.startswith(ANCHOR_PREFIX))
@@ -94,6 +91,7 @@ def _write_library(topics: TopicPages, pages: list[TopicPage],
                 guides[anchor] = None
     plan = topics.plan
     library, entries = library_pages(topics.inputs, links, method_entries=plan.method_entries,
+                                     versions=versions,
                                      generation_html=METRICS_SLOT,
                                      rows_dropped=plan.rows_dropped, lineage=plan.lineage,
                                      guide_keys=tuple(guides), assets=topics.assets,
@@ -273,7 +271,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
         pages.extend(topics.pages[item.key])
         entries.extend(topics.drawings.get(item.key, []))
     artifacts = {entry.key for entry in entries}
-    library, opening = _write_library(topics, pages, links)
+    library, opening = _write_library(topics, pages, links, versions)
     entries.extend(library)
     entries.extend(_finding_sections(topics, entries))
     index = EvidenceIndex(entries)

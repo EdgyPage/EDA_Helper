@@ -108,6 +108,9 @@ PART_SIZES = {TRAINING: "n_tr", VALIDATION: "n_v", CONFIRMATION: "n_c"}
 LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
 VERSION_NOT_FOUND = "not found"
 NOT_KNOWN = "not known"
+# Those versions in a run's Data packet: as data, and as pins pip installs.
+VERSIONS_FILE = "versions.json"
+REQUIREMENTS_FILE = "requirements.txt"
 NO_STATED_COST = "no stated cost"
 MILLION = 1e6
 BILLION = 1e9
@@ -980,7 +983,9 @@ def requirements_text(versions: dict[str, str]) -> str:
     (`software_versions`, by name), leaving out one whose version wasn't found."""
     pins = "".join(f"{library}=={versions[library]}\n" for library in LIBRARIES
                    if versions[library] != VERSION_NOT_FOUND)
-    return (f"# The library versions this run used, with Python {versions['Python']}.\n"
+    return ("# The five libraries the Toolbox imports, at the versions of the run's last "
+            f"sitting that ran a step,\n# with Python {versions['Python']}. Another version "
+            "can change the last digits of a result.\n"
             "# To install them where packages can be downloaded, make a new environment with "
             "that Python and run in it:\n"
-            f"# pip install -r requirements.txt\n{pins}")
+            f"# pip install -r {REQUIREMENTS_FILE}\n{pins}")

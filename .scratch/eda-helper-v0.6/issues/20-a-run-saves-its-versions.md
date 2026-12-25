@@ -69,3 +69,31 @@ needed, tests, `CHANGES.md`.
 - **For the user, as each changes a claim.** The header's "The library versions this run used" (it pins five
   libraries, at the last sitting's versions); `CHANGES.md`'s "Every run saves the versions it ran on" and "you can
   install the same ones"; and saying what the versions are for (stops 3 and 4).
+- **2026-12-25, the reader's stops and the Software list.** Fixed, with edits outside Files that the maintainer asked
+  for (`report_library.py`, `report_explore_cards.py`, `predictions.py`, `docs/main-readme.md` and their tests):
+  - The Software list no longer reads versions itself. `report_publish` reads or keeps them once and passes the same
+    ones to the packet and to `library_pages`, so a Report rebuilt after an upgrade shows the packet's own.
+  - The Model card and the Software list share `software_html`: one version to a line, with why one is "not known"
+    (stops 1 and 2). The Software list explains the three less usual names (stop 3).
+  - A run saved before 0.6 has no `requirements.txt`, so the two refusals (stop 7) name its Run summary instead.
+  - `VERSIONS_FILE` and `REQUIREMENTS_FILE` moved to `run_summary.py`, since `predictions.py` reads one too.
+
+  | Where | Before | After |
+  | --- | --- | --- |
+  | Model card | "Fitted with The Toolbox 0.5.0, ..., Threads 24, System ...." | "Fitted with this software, whose names the Run summary's Software list explains:", then one `name: version` to a line |
+  | Model card and Software list, a value not known | (no reason) | "A value reads "not known" where the threadpoolctl package isn't installed or can't read it. That changes no result." |
+  | Software list | (no explanation) | "The matrix library does the arithmetic on tables of numbers; numpy and scipy can each load their own. The processor code is the part of that library written for the type of processor the run used. The threads are how many calculations the library can run at the same time." |
+  | Refusal, a graph of a saved model | "Use the library versions in the original Run summary, or start a new Explore run." | "Install the library versions `<run>`/packet/requirements.txt lists, or start a new Explore run." |
+  | Refusal, a paired difference | "Install the library versions `<run>`'s Run summary lists, or set compare_with to null." | "Install the library versions `<run>`/packet/requirements.txt lists, or set compare_with to null." |
+  | `FittedModel.card` | "for any other model, its settings, seed, sample, the libraries' versions and how much each Predictor matters to it" | "For every model, it holds the settings, seed, sample and software versions it was fitted with and, except for cox, how much each Predictor matters to it or why that wasn't measured." |
+  | README | (neither file named) | "Two files name the software the run used: `packet/versions.json` lists every version, and `packet/requirements.txt` holds the library versions in the form `pip` installs." |
+  | `requirements.txt` header | "The library versions this run used, with Python `<version>`." | "The five libraries the Toolbox imports, at the versions of the run's last sitting that ran a step, with Python `<version>`. Another version can change the last digits of a result." |
+  | `CHANGES.md` | "Every run saves the versions it ran on." | "Every run saves the versions its last step ran on." |
+  | `CHANGES.md` | "`requirements.txt` beside it pins each library, so you can install the same ones where packages can be downloaded." | "`requirements.txt` beside it pins the five libraries the Toolbox imports, so you can install those versions where packages can be downloaded. Another version can change the last digits of a result. Where the installed libraries can't open a saved model, the refusal names this `requirements.txt`." |
+  | `CHANGES.md` | "read "not known"." | "read "not known", which changes no result." |
+- **For ticket 30** (2026-12-25). `copilot/19-a-model-card.md`, rule R3, says "`versions` names the libraries used."
+  Every card now has `versions`, those with a formula or rules too, and it also names the Toolbox, Python, "Matrix
+  library", "Processor code", "Threads" and "System", any of the middle three of which can read "not known".
+- **Checks** (2026-12-25). `run_tests.py near d4afd703`: 8,389 passed, 3 skipped, 1 failed, ruff's line length on one
+  source line. That string was then split elsewhere, its text the same, and the standard, README, Run summary, publish
+  and library test files passed.

@@ -505,6 +505,20 @@ def test_every_model_s_card_holds_the_versions_it_was_fitted_on(row: str) -> Non
     assert {"Matrix library", "Processor code", "Threads", "System"} <= set(versions)
 
 
+@pytest.mark.parametrize("known", [True, False])
+def test_a_card_lists_each_version_and_says_why_one_is_not_known(known: bool) -> None:
+    fit, rows = fitted("numeric", "ols")
+    card = model_cards.model_card_of(fit, rows)
+    matrix = "openblas 0.3.27, openblas 0.3.28" if known else run_summary.NOT_KNOWN
+    versions = {"numpy": "2.1.3", "Matrix library": matrix, "System": "Linux 6.1 x86_64"}
+    shown = replace(card, data=card.data | {"versions": versions})
+    body = report_explore_cards.card_html(shown, report_checks.links(rows.level), "numeric")
+    for name, version in versions.items():
+        assert f"<li>{name}: {version}</li>" in body
+    explained = "threadpoolctl package isn't installed" in body and "changes no result" in body
+    assert explained is not known
+
+
 def test_another_model_s_card_holds_permutation_importances_on_a_stated_validation_sample(
         ) -> None:
     fit, rows = fitted("numeric", "gradient_boosting")

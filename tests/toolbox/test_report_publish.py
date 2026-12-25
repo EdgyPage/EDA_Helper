@@ -262,6 +262,13 @@ def saved_pins(folder: Path) -> dict[str, str]:
     return pins
 
 
+def library_text(folder: Path) -> str:
+    """The words of the Evidence library of the Report at `folder`."""
+    return "\n".join(
+        report_checks.text_of(report_checks.tree_of(page.read_text(encoding="utf-8")))
+        for page in folder.glob("report-*/library*.html"))
+
+
 def with_library_version(monkeypatch: pytest.MonkeyPatch, library: str,
                          version: str | None) -> None:
     """Have `library`'s version read as `version`, or not found where it is None."""
@@ -315,10 +322,7 @@ def test_without_threadpoolctl_the_run_publishes_and_says_what_is_not_known(
     publication(folder, 1, body="<p>Orders</p>")()
     assert saved_versions(folder)["Matrix library"] == "not known"
     assert saved_pins(folder)["numpy"] == numpy.__version__
-    library = "\n".join(
-        report_checks.text_of(report_checks.tree_of(page.read_text(encoding="utf-8")))
-        for page in folder.glob("report-*/library*.html"))
-    assert "Matrix library: not known" in library
+    assert "Matrix library: not known" in library_text(folder)
 
 
 def test_the_saved_versions_name_no_user_path_or_computer(
@@ -351,3 +355,5 @@ def test_a_report_rebuilt_with_no_step_run_keeps_the_versions_its_run_ran_on(
     expected = numpy.__version__ if kept else "99.1.0"
     assert saved_versions(folder)["numpy"] == expected
     assert saved_pins(folder)["numpy"] == expected
+    # The Report's Software list is the packet's, never a second reading.
+    assert f"numpy: {expected}" in library_text(folder)
