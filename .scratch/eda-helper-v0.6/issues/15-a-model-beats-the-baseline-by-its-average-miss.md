@@ -1,7 +1,7 @@
 # 15: A model beats the baseline by its average miss, and the Target gate warns
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -185,3 +185,85 @@ number of models compared if the interval's low end is above 0.05.
     that it ranks rows better than chance, but that its chances are no better than the Target's own shares, so rank
     by them and don't read them as probabilities.
   - The gate's overrule goes, and with it what only it uses. Its correction moves to round 3 for yes/no Targets.
+
+- 2026-12-25, tests phase. Run on today's code, the new tests fail for the missing behaviour, except those that hold what
+  must stay: the measures of classes, no correction for number and several-class Targets, and no warning on good
+  chances. A throwaway patch (not in the tree) passed those on round 3's measures, correction and ties, and on the pair
+  and noise Targets. The class pick, the chances warning and the words were not tried against any code.
+  - **Round 3** (`tests/toolbox/test_steps_explore_search.py`, "Round 3's measure for each Target type", through
+    `_judged_models_of(rows, fits, level)` with planted predictions): the measure of each Target type, row weights, the
+    correction for every fit on yes/no Targets alone, and the tie guard for each type. A tie is told on a Target of any
+    scale (1e-12 and 1e9), so a fixed 1e-9 isn't enough.
+  - **The models step** (same file, through `searched`): a Target that fails the gate is searched as at `off`; a pair's
+    model is kept and noise picks the baseline, on normal and heavy-tailed misses and yes/no; each class's pick is the
+    judged fit. The pair is one only a searched fit finds (OLS or logit with one interaction), since today a plain
+    boosting fit overrules the gate. **The samples were chosen**: with the patch, the search found the normal-miss pair
+    in 5 of 15 seeds (2 to 16), so a search that runs still often misses a pair among 20 noise columns (ticket 14's
+    subject). The tests of a stop and of the overrule are gone, and kNN's tests no longer plant a passed gate.
+  - **Words**: `test_target_gate.py`, `test_report_explore.py` (the warning, and a yes/no pick's poor chances),
+    `test_run_summary.py`, `test_run_plan.py`, `test_dashboard.py`, `test_workflow_notebooks.py` and
+    `tests/repo/test_guide_and_glossary_wording.py`. Fixed phrases: "weak", "the search ran anyway", "ranks rows better
+    than chance", "own shares", "probabilities".
+  - `run_summary.py` isn't in Files but reads `stopped_searches_text`, which says that a search stopped: its caller
+    changes with it.
+- 2026-12-25, implement phase. Built as the maintainer's entry says. **Rule A or B is one line**, `JUDGED_BY_AUC` in
+  `steps_explore_search_rounds.py`: empty, yes/no Targets are judged by log loss with no correction, and the record's
+  new `measure` carries the name to the Report (its own sentences for yes/no, `guided-search.md` and `CHANGES.md`
+  would still change). Choices left open:
+  - A fit ties where every row's loss is within 1e-9 of the baseline's largest one, plus rounding at the Target's scale.
+  - For several classes each other fit of a kept model is judged too, and has no rank where it isn't shown better. So a
+    class can lead with a fit the ruled-out table doesn't name, but never with one not shown to beat the baseline.
+  - The poor-chances warning is in "What explore left out", the only Report module in Files, and not beside the
+    leaderboard.
+  - Outside Files: `run_summary.py` (the renamed `weak_evidence_text`, and "a run cut short" for "a run that stopped"
+    in its caption, which a new test needs), `dashboard.html` and `guide.html` regenerated, and the scaling test's
+    planted `predictions_of` now reaches every module that reads it.
+  - Not done in this phase: the cost of searching a Target that holds nothing on the example Study, the byte check and
+    the reader.
+- 2026-12-25, fix phase: `test_kept_fits.py`'s scaling test of later steps reading twice the fits failed once at 2.57x
+  (bound 2.5x). Nothing was changed for it: the ticket touches none of the reading code it times. Run alone five times
+  each, alternating, on a computer whose timings were noisy, this tree gave 1.87x to 2.44x (5 passes) and the base
+  commit `b7f84805` 1.98x to 2.53x (4 passes, 1 failure), so the failure is timing noise the base has too.
+- 2026-12-25, review fixes phase.
+  - **Fixed.** Round 3's gain comes from `intervals.estimates_with_unit_intervals_of`. `TargetGate.refused` is now
+    `failed`, which holds for a Target that only warns and for kNN's own check. `_judged_fit` is gone: `_why_not_shown`
+    gives a fit's reason, so no `best` names a fit that isn't. Outside Files, for that rename:
+    `steps_explore_search_neighbours.py` and `test_run_summary.py`.
+  - **The cost of searching a Target that holds nothing.** The example Study at a tenth of its orders (about 2,000
+    Training and 960 Validation rows), `order_value` and `late` each shuffled across orders, explore at its default
+    search, one run of each tree on a computer that wasn't checked to be idle. Both Targets fail the gate (p 0.08 and
+    0.43). `b7f84805` searched neither; this tree ran one cycle for each and dropped every model.
+
+    | Models step, seconds (first, second sitting) | `b7f84805` | This tree |
+    |---|---|---|
+    | `late` | 29, 42 | 85, 102 |
+    | `order_value` | 168, 148 | 153, 153 |
+    | Whole explore run | 455 | 564 |
+
+    So the search cost `late` about 2.4 to 2.9 times its models step, and `order_value` no more than the runs' own
+    noise. The full-size Study wasn't run.
+  - **Declined: a table of rules for each Target type.** `JUDGED_BY_AUC` is the one place for the measure and its
+    correction, and the maintainer's entry leaves the sentences that name the measure to change beside it.
+  - **Declined: a separate `confidence` in `_judged_models_of`.** `_loss_of` and `_why_not_shown` read the level from
+    `rows`, so a second one could disagree with it.
+  - **Not this phase's.** The byte check needs the commit, the beginner reader runs next, and the user's answer on AUC
+    for yes/no Targets (D14) still blocks the merge.
+  - **Left undone, outside Files:** `copilot/16`, `17`, `20` and `26` still say that the Target gate stops a search, and
+    ticket 30 needs a Comment that says so.
+  - **The cost of judging one more fit of a several-class Target**, on planted predictions of three classes at the
+    default resamples, best of 3: 0.17, 0.32 and 0.64 seconds at 5,000, 10,000 and 20,000 Validation rows, so it
+    grows with the rows. Each kept model adds one such comparison for each of its other fits.
+- 2026-12-25, wording phase: the beginner reader's report is
+  [reports/15-beginner-reader.md](../reports/15-beginner-reader.md) (its absolute path written as `<user folder>`, as
+  git holds none).
+  - **Fixed, wording only.** Stop 2 (the two names of the mean miss, and the median here against the mean there), 3
+    and 4 (the baseline's AUC is 0.5), 6 (whose shares, what a probability would mean, what log loss is), 7 (which part
+    of the Report has the warning), 9 (judged by the mean, and an interval that allows for every fit), 10 (predicts
+    the same as the baseline), 11 (what "there" and "this measure" are) and 12 (right about what). The guide page is
+    regenerated.
+  - **For the user, as each changes what a sentence claims or where it stands:** stop 1 (kNN's own check at `gate`),
+    3 (why only yes/no is corrected), 5 (the level, and "higher" with one fit), 7 (the warning's place, and none at
+    `gate` or `off`), 8 ("so the search went ahead"), 9 (several classes in the Report's change note), 11 ("beats"
+    against "is shown to beat"), 13, 14, and the five sentences the reader says claim too much. For 14, a baseline
+    pick doesn't always mean that no model was shown to beat it: a number Target's models are judged by the mean miss
+    and ranked by the median.

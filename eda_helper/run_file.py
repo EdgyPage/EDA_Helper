@@ -80,19 +80,19 @@ newline, so the Dashboard computes the same hash from the same content.
   choices on the Validation part. "off" asks for only the plain fit, using the Run file
   and accepted Proposals. `rounds` is how much the search rules out, in rounds that only
   remove; successive halving's own rounds are the halving rounds. "gate" checks each Target
-  first, and stops the search where neither two simple models nor a plain fit show evidence
-  of predicting it. "one", the default, also drops each model not shown to beat the
-  baseline. "shrink"
-  also takes the Predictors no kept model was shown to need out of the lists and searches
-  again, up to 3 cycles. "off" does none of these. `pin` fixes choices by model, such as
-  `{"logit": {"predictors": "pruned"}}`. A pinned model skips the search and uses the
-  plain fit's choices for anything omitted. The allowed stages and their choices are
-  in `rules.json`, under `run_file.allowed_values.pin`, and those of one model alone, such
-  as kNN's `"reduced"` Predictors, under `pin_by_model`. A `budget` like "90 minutes" sets
-  an allowance that the search spends on work. The amount sets no clock deadline.
-  Use null for the default. `fit_weights` is null for a fit without the Split's weights,
-  or "stratum" to give each group defined by the Split its original share of influence
-  in the fit. `interactions` keeps 10 by default, with 0 to turn them off and a memory
+  first, and the Report warns where two simple models show only weak evidence of predicting
+  it. The search runs anyway. "one", the default, also drops each model not shown to beat
+  the baseline. "shrink" also takes the Predictors no kept model was shown to need out of
+  the lists and searches again, up to 3 cycles. "off" does none of these. `pin`
+  fixes choices by model, such as `{"logit": {"predictors": "pruned"}}`. A pinned model
+  skips the search and uses the plain fit's choices for anything omitted. The allowed stages
+  and their choices are in `rules.json`, under `run_file.allowed_values.pin`, and those of
+  one model alone, such as kNN's `"reduced"` Predictors, under `pin_by_model`. A
+  `budget` like "90 minutes" sets an allowance that the search spends on work. The amount
+  sets no clock deadline. Use null for the default. `fit_weights` is null for
+  a fit without the Split's weights, or "stratum" to give each group defined by the Split
+  its original share of influence in the fit.
+  `interactions` keeps 10 by default, with 0 to turn them off and a memory
   warning above 25. `interaction_models`, 3 by default, is how many of the compared
   models (the leaderboard's, less the baseline, the Bayesian network and the 90th
   percentile's quantile regression) are also fitted with those interactions, those scoring

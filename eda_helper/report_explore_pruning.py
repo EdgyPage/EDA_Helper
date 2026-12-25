@@ -20,9 +20,9 @@ from .paths import PACKET_FOLDER
 from .records import ArtifactData, StepInputs
 from .report_explore_leaderboards import LISTED_PREDICTORS, _paragraphs
 from .report_explore_shared import _View
-from .run_plan import SCREEN_METHODS
-from .search import loss_name_of
+from .run_plan import BASELINE_ROW, SCREEN_METHODS
 from .steps_explore import PREDICTOR_RECORD, PROFILE, RULED_OUT, SEARCH_STAGES
+from .suite_models import CLASS_TYPES, NUMBER_TYPES
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text, p_value_text
 from .wording import count_of, joined_as_list, level_words
@@ -44,7 +44,7 @@ CLASS_ENTRIES = ("redundant-predictor", "interaction-information", "permutation-
 ROUNDS_ENTRIES = ("guided-search", "target-gate")
 # What the search does at each level of the Run file's suite.rounds that leaves anything out.
 ROUNDS_MEANINGS = {
-    "gate": "the Target gate alone",
+    "gate": "the Target gate alone, which warns and leaves nothing out",
     "one": ("the Target gate, one search, then dropping each model not shown to beat the "
             "baseline"),
     "shrink": ("the Target gate, a search, dropping each model not shown to beat the baseline, "
@@ -52,8 +52,11 @@ ROUNDS_MEANINGS = {
 # How the rounds changed the result, said where it is read.
 ROUNDS_CHANGE = (
     "This changed in version 0.5: a model not shown to beat the baseline has no rank and no "
-    "importance intervals, so the chosen model can differ from version 0.4's. Set "
-    'suite.rounds to "off" in the Run file for the search without its rounds.')
+    "importance intervals, so the chosen model can differ from version 0.4's. Version 0.6 "
+    "changed what beating it means: a model of a number Target is now judged by the mean "
+    "absolute miss, where 0.5 read the median miss, and the interval of a yes/no Target's "
+    "model now allows for every fit compared. So the chosen model can differ from 0.5's too. "
+    'Set suite.rounds to "off" in the Run file for the search without its rounds.')
 # What "shrink" changes beside it.
 SHRINK_CHANGE = (
     "At \"shrink\" a fit that reads a Predictor the search removed has no rank either, even "
@@ -111,6 +114,8 @@ def _ruled_out_html(links: report.ReportLinks, target: str, view: _View) -> str:
     shown += _paragraphs([_gate_p_text(links, target)])
     profile = links.artifacts[artifact_id_of(PROFILE, target)].data
     shown += _dropped_models_html(ruled_out, str(profile["target_type"]))
+    if profile["target_type"] == "boolean":
+        shown += _paragraphs([_poor_chances_text(links, target, view, ruled_out)])
     shown += _tried_lists_html(ruled_out)
     shown += _predictor_record_html(links, target, view, ruled_out)
     if level != "gate":
@@ -132,18 +137,36 @@ def _gate_p_text(links: report.ReportLinks, target: str) -> str:
         (gate.p_within, "for rows shuffled inside each Unit")) if p is not None]
     if not measured:
         return "Before the search, the Target gate couldn't check this Target."
-    outcome = ", so the search went ahead"
-    if gate.refused:
-        outcome = ", so the search stopped before any list was tried"
-    elif gate.overruled_by:
-        outcome = (". That alone would have stopped the search, but a plain fit, "
-                   f"{gate.overruled_by}, was shown to beat the baseline by "
-                   f"{gate.overruled_gain_text}, so the search went ahead. A plain fit can "
-                   "beat it by chance too, so that alone doesn't show a relation")
-    plain = " The plain fits are still made and scored." if gate.refused else ""
-    scores_in = "The check before the search" if gate.refused else "The search's path"
+    outcome = ", so the search went ahead."
+    if gate.failed:
+        outcome = (", weak evidence that anything predicts this Target, and the search ran "
+                   "anyway.")
     return (f"Before the search, the Target gate gave {joined_as_list(measured)}"
-            f"{outcome}.{plain} {scores_in} gives its scores.")
+            f"{outcome} The search's path gives its scores.")
+
+
+def _poor_chances_text(links: report.ReportLinks, target: str, view: _View,
+                       ruled_out: ArtifactData) -> str:
+    """For a yes/no `target`, whose models are judged by AUC, the warning that the chosen
+    model's chances are no better than the baseline's: its log loss on Validation isn't
+    smaller. Empty where it is, or where no chosen model was shown to beat the baseline."""
+    board = links.artifacts[artifact_id_of("table:leaderboard", target, view.label)].data
+    pick = str(board["model"].iloc[0])
+    if pick not in [model["fit"] for model in ruled_out.data["models"]
+                    if not model["dropped"]]:
+        return ""
+    scores = links.artifacts[artifact_id_of("table:model-scores", target)].data
+    lost = float(scores.loc[scores["model"] == pick, "log_loss"].iloc[0])
+    baseline = float(scores.loc[scores["row"] == BASELINE_ROW, "log_loss"].iloc[0])
+    if lost < baseline:
+        return ""
+    return (f"The chosen model, {pick}, ranks rows better than chance, but the chances it "
+            f"predicts are no better than {target}'s own shares, the shares of yes and no "
+            "among the Training rows, which the baseline gives every row. Use it to put rows "
+            "in order, and don't read its chances as probabilities, meaning how often such "
+            "rows come out that way. Its log loss on Validation (how far the chances are from "
+            "what happened, so lower is better) was "
+            f"{number_text(lost)}, against the baseline's {number_text(baseline)}.")
 
 
 def _dropped_models_html(ruled_out: ArtifactData, target_type: str) -> list[str]:
@@ -164,9 +187,28 @@ def _dropped_models_html(ruled_out: ArtifactData, target_type: str) -> list[str]
         "outcome": np.where(compared["dropped"].astype(bool), "dropped", "kept")})
     return [*_paragraphs([outcome]), _ruled_out_table_html(
         ruled_out, title="Each model against the baseline", table=table,
-        caption=("The gain is the baseline's Validation loss less the model's best fit's, "
-                 f"paired on the same rows. The loss is the {loss_name_of(target_type)}. A "
-                 "model stays only where the whole interval is above 0."))]
+        caption=("The gain is how much better the model's best fit is than the baseline on "
+                 "Validation, paired on the same rows. It is measured in "
+                 f"{ruled_out.data['measure']}. A model stays only where the whole interval is "
+                 f"above 0.{_judging_text(target_type, ruled_out.data['measure'])}"))]
+
+
+def _judging_text(target_type: str, measure: str) -> str:
+    """What a reader needs beside the `measure` a Target of `target_type` has its models judged
+    by, starting with a space where there is anything."""
+    if target_type in NUMBER_TYPES:
+        return (" The scores table calls the mean absolute miss the mean absolute error. The "
+                "leaderboard ranks by the median miss instead, which a few far-off rows hardly "
+                "change, so the two can put models in a different order.")
+    if measure == "AUC":
+        return (" The baseline's AUC is 0.5, so a gain of 0.1 is an AUC of 0.6. Each fit "
+                "compared is one more chance to pass by luck, so the intervals have a higher "
+                "level than the run's, to allow for all of them.")
+    if target_type in CLASS_TYPES:
+        return (" The leaderboard of each class ranks by AUC. A kept model can have more "
+                "than one fit, and on those leaderboards each other fit has a rank only where "
+                f"it beats the baseline by {measure} too.")
+    return ""
 
 
 def _ruled_out_table_html(ruled_out: ArtifactData, *, title: str, table: pd.DataFrame,

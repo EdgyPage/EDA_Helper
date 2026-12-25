@@ -74,7 +74,7 @@ from .run_file import RUN_PLAN_ID, runs_of, whole_population
 from .search import SECONDS_IN_A_MINUTE
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
-from .target_gate import stopped_searches_text
+from .target_gate import weak_evidence_text
 from .text import duration_text, number_text
 from .wording import count_of
 
@@ -534,7 +534,7 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     for a Workflow with a Run plan. `model_artifacts`, explore's models step's, say whether
     the guided search compared Predictor lists, whose rule the caption then points to, whether
     k-nearest neighbours compared its own, which is new and the caption then says, and which
-    Targets' searches the Target gate stopped, which it names."""
+    Targets the Target gate found only weak evidence for, which it names."""
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
     table = pd.DataFrame(lines, columns=COLUMNS)
@@ -549,15 +549,15 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     empty_calls = (' A row that says "no method calls recorded" has zero operations from '
                    'recorded calls.' if any(row.big_o == NO_CALLS_RECORDED for row in rows)
                    else "")
-    stopped = stopped_searches_text(model_artifacts)
-    stopped_note = f" {stopped}" if stopped else ""
+    weak = weak_evidence_text(model_artifacts)
+    weak_note = f" {weak}" if weak else ""
     return ArtifactData(
         id=ARTIFACT_ID, kind="table",
         title="The Run summary: each step's times, memory and work",
         caption="One line for each piece of each step, and for each part inside a piece, "
                 "in each sitting that ran it. A piece is named by its "
                 "Target or Batch folder, or is \"all\" where the step ran once on everything. "
-                "The sitting is the call of run.go() that ran the piece: a run that stopped "
+                "The sitting is the call of run.go() that ran the piece: a run cut short "
                 "and carried on later keeps each sitting's lines, and a piece's line from a "
                 "sitting before the latest that ran it is earlier. A line named \"<Target> · "
                 "<what> <k>/<n>\" is a part inside a piece of its step: the kth of n parts "
@@ -581,7 +581,7 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 f"not counted where a size is not known.{empty_calls} "
                 "Nothing here names the computer that ran it; the reference machine an "
                 "estimate names is the one the Toolbox's shipped rates were measured on. "
-                f"{_measured_sentence(rows, estimate)}{read_note}{list_note}{stopped_note}",
+                f"{_measured_sentence(rows, estimate)}{read_note}{list_note}{weak_note}",
         n=len(table), data=table)
 
 

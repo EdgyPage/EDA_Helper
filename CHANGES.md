@@ -3,6 +3,23 @@
 What changed in each version of the EDA Helper Toolbox, in plain words. The newest version
 comes first. The version is the one `eda_helper/version.txt` names.
 
+## 0.6.0
+
+- **A model beats the baseline by its average miss.** Explore drops a model that isn't shown to beat
+  the baseline, which reads no Predictor. For a number Target, that is now judged by the mean
+  absolute miss, where 0.5 read the median miss. The leaderboard still ranks by the median miss. A
+  yes/no Target is still judged by AUC, but each fit compared is one more chance to pass by luck, so
+  its interval now allows for all of them. For a Target of several classes, only a fit shown to beat
+  the baseline by log loss can now be a class's chosen model. A fit that predicts the same as the
+  baseline for every row never beats it. The chosen model can differ from 0.5's.
+- **A yes/no model can rank well and give poor chances.** The Report now says where the chosen
+  model's predicted chances are no better than the Target's own shares among the Training rows. Use
+  such a model to put rows in order, and don't read its chances as probabilities.
+- **The Target gate warns and stops nothing.** In 0.5, explore skipped a Target's search where two
+  simple models and the plain fits found no clear evidence. Now the search runs anyway, and the
+  Report says that the evidence was weak. A Target that nothing predicts takes as long to search as
+  any other. Set `suite.search` to `off` for the plain fits alone.
+
 ## 0.5.0
 
 - **Reading the Report.** The Run summary explains how each piece counts

@@ -10,7 +10,6 @@ import gc
 import itertools
 import json
 import re
-import sys
 import weakref
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -1281,14 +1280,15 @@ def test_an_input_changed_back_reads_back_every_stage_fit_made_before_its_change
     assert changed_back.made == 0, "each stage fit of the first budget, read back"
 
 
-# --- The Target gate: a check before the search --------------------------------------------
+# --- The Target gate: a warning before the search --------------------------------------------
 
 
 # The gate's record, one for each Target the gate looked at (`artifact_id_of(TARGET_GATE,
 # target)`), its data the fields of `target_gate.TargetGate`: `measure`, `copies`, `seed`,
 # `baseline`, `linear`, `neighbours`, `at_least_as_good`, `p` and `why_not`, and for the rows
 # shuffled inside each Unit `at_least_as_good_within`, `p_within` and `why_not_within`. A Target
-# the gate didn't look at (`suite.rounds` or `suite.search` is "off") has none.
+# the gate didn't look at (`suite.rounds` or `suite.search` is "off") has none. A failed
+# check is a warning in the Report: the Target is searched all the same.
 TARGET_GATE = "profile:target-gate"
 
 
@@ -1334,21 +1334,27 @@ def was_searched(result: StepResult, target: str = "value") -> bool:
     return path is not None
 
 
-@pytest.mark.parametrize("kind", ["numeric", "boolean"])
-def test_a_noise_target_gets_only_its_plain_fits_and_keeps_its_evidence(
-        tmp_path: Path, kind: str) -> None:
-    (tmp_path / "gated").mkdir()
-    (tmp_path / "unsearched").mkdir()
-    inputs = gate_study(tmp_path / "gated", kind=kind)
-    inputs.run_file["suite"]["rounds"] = "gate"
-    result = searched(inputs)
-    record = gate_record(result)
-    assert record is not None, "the Target stays in the record"
+def assert_both_tests_failed(record: dict[str, object]) -> None:
+    """Neither of the gate's two tests found evidence, and the record keeps both p-values."""
     assert record["p"] > shuffle_test.ALPHA
     assert record["p_within"] > shuffle_test.ALPHA
-    assert not was_searched(result)
-    unsearched = searched(gate_study(tmp_path / "unsearched", kind=kind), "off")
-    pd.testing.assert_frame_equal(board_in(result), board_in(unsearched))
+
+
+@pytest.mark.parametrize("kind", ["numeric", "boolean"])
+def test_a_target_that_fails_the_gate_is_searched_as_without_it_and_keeps_its_evidence(
+        tmp_path: Path, kind: str) -> None:
+    found = {}
+    for rounds in ("gate", "off"):
+        (tmp_path / rounds).mkdir()
+        inputs = gate_study(tmp_path / rounds, kind=kind)
+        inputs.run_file["suite"]["only"] = ["ols" if kind == "numeric" else "logit"]
+        found[rounds] = searched(at_level(inputs, rounds))
+    record = gate_record(found["gate"])
+    assert record is not None, "the check's result stays in the record"
+    assert_both_tests_failed(record)
+    assert gate_record(found["off"]) is None
+    assert path_item(found["gate"], SEARCH_PROFILE)["candidates"] > 0
+    pd.testing.assert_frame_equal(board_in(found["gate"]), board_in(found["off"]))
 
 
 def test_a_planted_relation_passes_the_gate_and_is_searched(tmp_path: Path) -> None:
@@ -1415,19 +1421,7 @@ def test_a_gated_run_repeats_exactly(tmp_path: Path) -> None:
     pd.testing.assert_frame_equal(board_in(first), board_in(second))
 
 
-def test_rounds_off_searches_a_noise_target_without_the_check(tmp_path: Path) -> None:
-    found = {}
-    for rounds in ("gate", "off"):
-        (tmp_path / rounds).mkdir()
-        inputs = gate_study(tmp_path / rounds)
-        inputs.run_file["suite"]["rounds"] = rounds
-        found[rounds] = searched(inputs)
-    assert not was_searched(found["gate"])
-    assert was_searched(found["off"])
-    assert gate_record(found["off"]) is None
-
-
-def test_the_gate_checks_nothing_where_there_is_no_search_to_stop(tmp_path: Path) -> None:
+def test_the_gate_checks_nothing_where_there_is_no_search(tmp_path: Path) -> None:
     (tmp_path / "default").mkdir()
     (tmp_path / "off").mkdir()
     assert gate_record(searched(gate_study(tmp_path / "default"))) is not None
@@ -1457,18 +1451,20 @@ def test_a_filled_predictor_and_a_category_enter_the_gate_with_no_cell_missing(
     assert np.isfinite([record["baseline"], record["linear"], record["neighbours"]]).all()
 
 
-def test_a_refused_target_still_gets_the_model_the_run_file_pins(tmp_path: Path) -> None:
+def test_a_target_that_fails_the_gate_is_searched_beside_the_model_the_run_file_pins(
+        tmp_path: Path) -> None:
     inputs = gate_study(tmp_path)
     inputs.run_file["suite"].update(only=["ols"], pin={"shallow_tree": {"interactions": 0}})
     result = searched(inputs)
     board = board_in(result)
     record = gate_record(result)
     assert record is not None and record["p"] > shuffle_test.ALPHA
-    found = board.loc[~plain_rows(board), "model"].tolist()
-    assert len(found) == 1 and found[0].startswith("shallow_tree"), found
+    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
+    assert board["model"].str.startswith("shallow_tree").sum() == 1
 
 
-def test_the_gate_decides_each_target_on_its_own(tmp_path: Path) -> None:
+def test_the_gate_checks_each_target_on_its_own_and_every_one_is_searched(
+        tmp_path: Path) -> None:
     inputs = gate_study(tmp_path)
     content = json.loads(json.dumps(inputs.run_file))
     (noise,) = content["objective"]["targets"]
@@ -1477,19 +1473,13 @@ def test_the_gate_decides_each_target_on_its_own(tmp_path: Path) -> None:
     inputs.earlier[steps_explore.STEP_TWO] = (
         steps_explore_dataset.clean_dataset_and_objective(inputs))
     result = searched(inputs)
-    assert not was_searched(result)
-    assert was_searched(result, "pay")
+    assert_both_tests_failed(gate_record(result))
+    assert gate_record(result, "pay")["p"] <= shuffle_test.ALPHA
+    for target in ("value", "pay"):
+        assert path_item(result, SEARCH_PROFILE, target)["candidates"] > 0, target
 
 
-def test_the_later_steps_read_a_refused_target_s_plain_fits(tmp_path: Path) -> None:
-    earlier = through_confirmation(gate_study(tmp_path))
-    assert not was_searched(earlier["models"])
-    gain = artifact_of(earlier["confirmation"], artifact_id_of(SEARCH_GAIN, "value"),
-                       missing_ok=True)
-    assert gain is None, "no search, so no gain from one"
-
-
-def test_the_run_summary_says_which_target_s_search_stopped(
+def test_the_run_summary_says_no_search_stopped_where_the_gate_found_nothing(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     given = []
 
@@ -1504,30 +1494,32 @@ def test_the_run_summary_says_which_target_s_search_stopped(
     with fewer_resamples():
         run.go()
     summary = artifact_of(given[-1].earlier[RUN_RECORD], run_summary.ARTIFACT_ID)
-    assert "The search stopped for value." in summary.caption
+    assert "search stopped" not in summary.caption
 
 
-# --- A plain fit that beats the baseline overrules the Target gate -------------------------
+# --- What the wider search finds, and what it doesn't ----------------------------------------
 
 
-# The gate's record says which plain fit overruled it in `overruled_by`, the fit's name on the
-# leaderboard ("" where none did), with that fit's `overruled_gain` over the baseline and the
-# paired interval of it, `overruled_low` to `overruled_high`: the comparison round 3 makes.
-BOOSTING = "gradient_boosting (full)"
-# Each kind of Target with the pair's strength, the noise columns beside the pair and the seed
-# of a sample on which both the gate's tests fail and boosting beats the baseline.
-PAIR_SAMPLES = {"numeric": (1.5, 20, 2), "boolean": (1.2, 38, 3)}
+# Each kind of Target and its misses with the pair's strength, the noise columns beside the pair
+# and the seed of a sample on which both the gate's tests fail and the search finds the pair. It
+# doesn't on every sample: of seeds 2 to 16 of the normal one, it found the pair in 5.
+PAIR_SAMPLES = {("numeric", "normal"): (1.5, 20, 16), ("numeric", "heavy-tailed"): (1.5, 20, 2),
+                ("boolean", "normal"): (1.2, 38, 3)}
+# How a number Target's misses are drawn: with a few far rows, or none.
+MISSES = {"normal": lambda rng, rows: rng.normal(size=rows),
+          "heavy-tailed": lambda rng, rows: rng.standard_t(2, size=rows)}
 
 
 def pair_study(folder: Path, kind: str, *, only: list[str], related: bool = True,
-               rounds: str = "gate") -> StepInputs:
+               misses: str = "normal") -> StepInputs:
     """A Target moved only by the product of `reading_0` and `reading_1`, among columns that
-    say nothing, or by no column where not `related`, with the plain fits `only` names."""
-    strength, noise, seed = PAIR_SAMPLES[kind]
+    say nothing, or by no column where not `related`, with the plain fits `only` names and the
+    rest of the Target drawn as `misses` says (MISSES)."""
+    strength, noise, seed = PAIR_SAMPLES[kind, misses]
     table = _rote_feature_rows(600, 0)
     rng = np.random.default_rng(seed)
     drawn = rng.normal(size=(len(table), 2 + noise))
-    number = rng.normal(size=len(table))
+    number = MISSES[misses](rng, len(table))
     if related:
         number += strength * drawn[:, 0] * drawn[:, 1]
     columns = {f"reading_{place}": drawn[:, place] for place in range(drawn.shape[1])}
@@ -1535,141 +1527,43 @@ def pair_study(folder: Path, kind: str, *, only: list[str], related: bool = True
         number if kind == "numeric" else np.where(number > 0, "true", "false")))
     inputs = _rote_feature_inputs(folder, table, list(columns), split_date=None,
                                   kinds={"value": kind})
-    inputs.run_file["suite"].update(only=only, interactions=0, rounds=rounds)
+    inputs.run_file["suite"].update(only=only, interactions=0)
     return inputs
 
 
-@contextlib.contextmanager
-def model_fits_counted() -> Iterator[list[str]]:
-    """The name of each model fitted while the block runs, one for each fit."""
-    fitted = []
-    fit_with_warnings = suite_models.fit_with_warnings
-
-    def counted(row: suite_models.ModelRow, *args: object) -> object:
-        fitted.append(row.name)
-        return fit_with_warnings(row, *args)
-
-    with pytest.MonkeyPatch.context() as patch:
-        for name, module in list(sys.modules.items()):
-            if (name.startswith("eda_helper.")
-                    and getattr(module, "fit_with_warnings", None) is fit_with_warnings):
-                patch.setattr(module, "fit_with_warnings", counted)
-        yield fitted
-
-
-def assert_both_tests_failed(record: dict[str, object]) -> None:
-    """The gate's own two tests keep their p-values, neither of which lets the search go on."""
-    assert record["p"] > shuffle_test.ALPHA
-    assert record["p_within"] > shuffle_test.ALPHA
-
-
-@pytest.fixture(scope="module")
-def overruled(tmp_path_factory: pytest.TempPathFactory) -> tuple[StepInputs, StepResult]:
-    """The models step of a yes/no `pair_study` at `rounds: gate`, whose logit finds nothing
-    and whose boosting does, with its inputs."""
-    inputs = pair_study(tmp_path_factory.mktemp("overruled"), "boolean",
-                        only=["logit", "gradient_boosting"])
+@pytest.mark.parametrize(("kind", "misses"), list(PAIR_SAMPLES))
+def test_a_target_held_only_by_a_pair_is_searched_and_its_model_kept(
+        tmp_path: Path, kind: str, misses: str) -> None:
+    # The gate misses the pair among so many columns, and so does a plain fit that adds the
+    # Predictors up. Only the search tries their product.
+    model = "ols" if kind == "numeric" else "logit"
+    inputs = pair_study(tmp_path, kind, only=[model], misses=misses)
+    inputs.run_file["suite"]["interactions"] = 1
     result = searched(inputs)
-    inputs.earlier["models"] = result
-    return inputs, result
+    assert_both_tests_failed(gate_record(result))
+    (judged,) = ruled_out_of(result)["models"]
+    assert judged["model"] == model and not judged["dropped"]
+    pick = board_in(result).iloc[0]
+    assert pick["model"] == judged["fit"] and not pick["plain_fit"]
 
 
-def test_a_plain_fit_that_beats_the_baseline_keeps_the_search_going_at_rounds_gate(
-        overruled: tuple[StepInputs, StepResult]) -> None:
-    _, result = overruled
-    record = gate_record(result)
-    assert_both_tests_failed(record)
+@pytest.mark.parametrize(("kind", "misses"), list(PAIR_SAMPLES))
+def test_a_target_of_pure_noise_is_searched_and_the_baseline_is_its_pick(
+        tmp_path: Path, kind: str, misses: str) -> None:
+    result = searched(pair_study(tmp_path, kind, only=["gradient_boosting"], related=False,
+                                 misses=misses))
+    assert_both_tests_failed(gate_record(result))
     assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
-    assert record["overruled_by"] == BOOSTING, "logit's gain isn't shown"
-    auc = board_in(result).set_index("model")["auc"]
-    assert record["overruled_gain"] == pytest.approx(auc[BOOSTING] - auc["baseline (full)"])
-    assert 0 < record["overruled_low"] < record["overruled_gain"] < record["overruled_high"]
-    # `gate` makes the check alone: it still drops no model.
-    assert path_item(result, "profile:ruled-out")["models"] == []
-
-
-def test_a_number_target_s_plain_fit_overrules_the_gate_at_rounds_one(tmp_path: Path) -> None:
-    result = searched(pair_study(tmp_path, "numeric", only=["gradient_boosting"],
-                                 rounds="one"))
-    record = gate_record(result)
-    assert_both_tests_failed(record)
-    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
-    assert record["overruled_by"] == BOOSTING
-    missed = board_in(result).set_index("model")["median_error"]
-    assert record["overruled_gain"] == pytest.approx(
-        missed["baseline (full)"] - missed[BOOSTING])
-    assert 0 < record["overruled_low"] < record["overruled_gain"] < record["overruled_high"]
-
-
-@pytest.mark.parametrize("kind", ["numeric", "boolean"])
-def test_noise_no_plain_fit_predicts_is_still_refused(tmp_path: Path, kind: str) -> None:
-    result = searched(pair_study(tmp_path, kind, only=["gradient_boosting"], related=False))
-    record = gate_record(result)
-    assert_both_tests_failed(record)
-    assert not was_searched(result)
-    assert record["overruled_by"] == ""
-
-
-def test_a_gate_that_passes_is_overruled_by_no_fit(tmp_path: Path) -> None:
-    record = gate_record(searched(gate_study(tmp_path, signal=2.0)))
-    assert record["p"] <= shuffle_test.ALPHA
-    assert record["overruled_by"] == ""
-
-
-@pytest.mark.parametrize("related", [True, False])
-def test_judging_the_plain_fits_at_the_gate_adds_no_fit(tmp_path: Path, related: bool) -> None:
-    # The same search without the check, or no search where the check refuses the Target.
-    for name in ("gated", "ungated"):
-        (tmp_path / name).mkdir()
-    only = ["gradient_boosting"]
-    with model_fits_counted() as gated:
-        result = searched(pair_study(tmp_path / "gated", "numeric", only=only,
-                                     related=related))
-    with model_fits_counted() as ungated:
-        unchecked = searched(pair_study(tmp_path / "ungated", "numeric", only=only,
-                                        related=related, rounds="off"),
-                             "default" if related else "off")
-    assert gate_record(result) is not None and gate_record(unchecked) is None
-    assert gated.count("gradient_boosting") > 0, "the plain fit is counted"
-    assert gated == ungated
-
-
-def test_an_overruled_gate_searches_beside_a_pinned_model(tmp_path: Path) -> None:
-    inputs = pair_study(tmp_path, "numeric", only=["gradient_boosting"])
-    inputs.run_file["suite"]["pin"] = {"shallow_tree": {"interactions": 0}}
-    result = searched(inputs)
-    assert gate_record(result)["overruled_by"] == BOOSTING
-    # A refused Target's pinned models are fitted with no search path.
-    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
-    models = board_in(result)["model"]
-    assert models.str.startswith("shallow_tree").sum() == 1
+    found = ruled_out_of(result)
+    assert [row["model"] for row in found["models"] if row["dropped"]] == ["gradient_boosting"]
+    assert len(found["cycles"]) == 1, "the lists the search tried, on the record"
+    assert board_in(result).dropna(subset="slot")["model"].tolist() == ["baseline (full)"]
 
 
 def test_where_every_model_is_pinned_the_gate_still_does_not_look(tmp_path: Path) -> None:
     inputs = pair_study(tmp_path, "numeric", only=["gradient_boosting"])
     inputs.run_file["suite"]["pin"] = {"gradient_boosting": {"interactions": 0}}
     assert gate_record(searched(inputs)) is None
-
-
-def test_the_report_says_which_plain_fit_overruled_the_gate(
-        overruled: tuple[StepInputs, StepResult]) -> None:
-    inputs, result = overruled
-    record = gate_record(result)
-    predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
-    sections = report_explore.model_selection(inputs, report.links_of(inputs, predictors))
-    said = {section.label: shown("".join([section.finding, section.graph,
-                                         section.how_we_know, section.detail]))
-            for section in sections}
-    (path,) = [text for text in said.values() if "The search goes ahead for value." in text]
-    evidence = path[path.index("The search goes ahead for value."):]
-    for told in (BOOSTING, number_text(record["overruled_gain"]),
-                 number_text(record["overruled_low"]), number_text(record["overruled_high"])):
-        assert told in evidence, told
-    assert "The search stopped" not in "".join(said.values())
-    # The section of what was ruled out gives the gate's p, which didn't let the search go on.
-    ruled_out = said["What explore left out"]
-    gate_text = ruled_out[ruled_out.index("the Target gate gave"):]
-    assert BOOSTING in gate_text.partition("The search's path gives its scores.")[0]
 
 
 # --- The predictors stage: every Predictor unless another list is shown better -----
@@ -2955,20 +2849,9 @@ def repeated_units_study(folder: Path) -> StepInputs:
     return inputs
 
 
-@pytest.fixture
-def gate_passed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The Target gate passes every Target, as it does by chance about 1 time in 20, so kNN's
-    own check is the one that decides."""
-    checked = steps_explore_search_gate._target_gate_of
-
-    def passed(*args: object) -> target_gate.TargetGate:
-        return dataclasses.replace(checked(*args), p=0.01, at_least_as_good=0)
-
-    patch_where_read(monkeypatch, "_target_gate_of", passed)
-
-
 def noise_past_the_gate(folder: Path, **options: object) -> StepInputs:
-    """`noise_study` with the checks before the search on, for the `gate_passed` tests."""
+    """`noise_study` with the checks before the search on: the Target gate's, which only warns,
+    and kNN's own, which decides."""
     inputs = noise_study(folder, **options)
     inputs.run_file["suite"]["rounds"] = "gate"
     return inputs
@@ -2995,7 +2878,7 @@ def assert_refused_by_shuffles(refusal: str) -> None:
     assert "contrast" not in refusal, "the contrast is no gate"
 
 
-@pytest.mark.usefixtures("without_screens", "gate_passed")
+@pytest.mark.usefixtures("without_screens")
 @pytest.mark.parametrize("kind", ["numeric", "boolean"])
 def test_knn_is_refused_on_a_noise_target_after_its_lists_are_compared(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
@@ -3047,26 +2930,6 @@ def test_knn_is_kept_where_its_nearest_rows_see_the_relation(
 
 
 @pytest.mark.usefixtures("without_screens")
-def test_a_target_the_gate_refused_is_not_tested_again_for_knn(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    inputs = noise_study(tmp_path)
-    inputs.run_file["suite"]["rounds"] = "gate"
-    tests_run = []
-    run = shuffle_test.run
-
-    def counted(*args: object, **options: object) -> shuffle_test.ShuffleTest:
-        tests_run.append(options.get("within_units", False))
-        return run(*args, **options)
-
-    monkeypatch.setattr(shuffle_test, "run", counted)
-    recorded = recorded_search(monkeypatch)
-    result = searched(inputs)
-    assert not was_searched(result)
-    assert tests_run == [False, True], "the gate's two kinds of shuffle alone"
-    assert not recorded.stages and not recorded.halved
-
-
-@pytest.mark.usefixtures("without_screens", "gate_passed")
 def test_no_confirmation_value_changes_knn_s_refusal(tmp_path: Path) -> None:
     refusals = []
     for name, signal in (("noise", 0.0), ("signal", 5.0)):
@@ -3077,7 +2940,7 @@ def test_no_confirmation_value_changes_knn_s_refusal(tmp_path: Path) -> None:
     assert refusals[0] == refusals[1]
 
 
-@pytest.mark.usefixtures("without_screens", "gate_passed")
+@pytest.mark.usefixtures("without_screens")
 def test_knn_s_shuffle_test_reads_the_gate_s_bounded_sample_and_says_so(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     limits = (200, 400, 500)
@@ -3087,7 +2950,7 @@ def test_knn_s_shuffle_test_reads_the_gate_s_bounded_sample_and_says_so(
     assert "200 of the 500 Training rows" in refusal
 
 
-@pytest.mark.usefixtures("without_screens", "gate_passed")
+@pytest.mark.usefixtures("without_screens")
 def test_knn_s_shuffles_search_for_the_nearest_rows_once(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     searches = []
@@ -3102,7 +2965,7 @@ def test_knn_s_shuffles_search_for_the_nearest_rows_once(
     assert len(searches) < shuffle_test.DEFAULT_COPIES, "no copy searches again"
 
 
-@pytest.mark.usefixtures("without_screens", "gate_passed")
+@pytest.mark.usefixtures("without_screens")
 def test_the_later_steps_leave_a_refused_knn_out(tmp_path: Path) -> None:
     inputs = noise_past_the_gate(tmp_path)
     inputs.run_file["suite"]["only"] = ["knn", "shallow_tree"]
@@ -3162,14 +3025,15 @@ def test_a_knn_card_says_class_balancing_added_rows_only_where_it_ran(tmp_path: 
 # --- The search's rounds, which only remove, and the record of every Predictor -------------
 
 
-# What the rounds ruled out, one for each searched Target (and each the gate stopped), its data:
+# What the rounds ruled out, one for each searched Target, its data:
 # - `rounds`, the Run file's level;
 # - `models`, one for each model compared with the baseline (none at "gate"): its `model`, its
-#   best fit's name `fit`, the paired Validation `gain` (the baseline's loss less that fit's)
+#   best fit's name `fit`, the paired Validation `gain` (the baseline's loss less that fit's:
+#   the mean absolute miss for a number, 1 - AUC for a yes/no and log loss for more classes)
 #   from `gain_low` to `gain_high`, and `dropped`;
-# - `cycles`, one for each time the search fitted its lists (none where the gate stopped it):
-#   its `lists`, each different list's Predictors by its first name, and `removed`, the
-#   Predictors that left every list before the next cycle, so none in the last.
+# - `cycles`, one for each time the search fitted its lists: its `lists`, each different list's
+#   Predictors by its first name, and `removed`, the Predictors that left every list before the
+#   next cycle, so none in the last.
 # A run at "off", and one with no search, has neither this nor the record.
 RULED_OUT = "profile:ruled-out"
 # The record of every Predictor: one row each, with the fields of
@@ -3284,12 +3148,11 @@ def test_a_model_no_better_than_the_baseline_keeps_its_score_but_loses_its_rank(
     assert set(compared) == {"ols", "knn"}, "the baseline isn't compared with itself"
     assert compared["ols"]["dropped"] and not compared["knn"]["dropped"]
     board = board_in(result).set_index("model")
+    missed = path_item(result, "table:model-scores").set_index("model")["mean_absolute_error"]
     for row in compared.values():
         assert row["dropped"] == (not row["gain_low"] > 0)
         assert row["gain_low"] <= row["gain"] <= row["gain_high"]
-        paired = board.loc["baseline (full)", "median_error"] - board.loc[row["fit"],
-                                                                          "median_error"]
-        assert row["gain"] == pytest.approx(paired)
+        assert row["gain"] == pytest.approx(missed["baseline (full)"] - missed[row["fit"]])
         fits = board[board.index.str.startswith(row["model"])]
         assert board.loc[row["fit"], "median_error"] == fits["median_error"].min(), "its best"
     dropped = board[board.index.str.startswith("ols")]
@@ -3310,7 +3173,6 @@ def test_a_dropped_model_s_card_says_why_its_importance_was_not_measured(
     card = card_json_of(result, "value", "ols (full)")
     assert card["importances"]["table"] == []
     assert "baseline" in card["importances"]["not_measured"]
-    # A Target whose search stopped has dropped models too, so the search isn't named.
     assert card["importances"]["not_measured"].startswith("This run dropped ols:")
     assert "refused_by_neighbour_check" not in card
     assert card["predictors"], "the rest of the card, as before"
@@ -3343,7 +3205,6 @@ def test_the_gate_level_drops_no_model_and_searches_as_off_does(
     assert ruled_out_of(result)["models"] == []
 
 
-@pytest.mark.usefixtures("gate_passed")
 def test_the_baseline_is_the_pick_where_no_model_beats_it(tmp_path: Path) -> None:
     result = searched(at_level(gate_study(tmp_path), "one"))
     (ols,) = ruled_out_of(result)["models"]
@@ -3353,22 +3214,11 @@ def test_the_baseline_is_the_pick_where_no_model_beats_it(tmp_path: Path) -> Non
     assert not record_of(result)["in_pick"].any(), "the baseline reads no Predictor"
 
 
-def test_a_target_the_gate_stopped_still_drops_its_plain_fits_no_better_than_the_baseline(
-        tmp_path: Path) -> None:
-    result = searched(at_level(gate_study(tmp_path), "one"))
-    assert not was_searched(result)
-    found = ruled_out_of(result)
-    assert [row["model"] for row in found["models"] if row["dropped"]] == ["ols"]
-    assert found["cycles"] == []
-    ranked = board_in(result).dropna(subset="slot")
-    assert ranked["model"].tolist() == ["baseline (full)"]
-
-
 @pytest.mark.parametrize("signal", [0.0, 2.0])
 @pytest.mark.parametrize("level", ["gate", "one", "shrink"])
 def test_every_predictor_is_in_the_record_at_every_level(
         tmp_path: Path, level: str, signal: float) -> None:
-    # A signal of 0 stops at the gate, so no list was tried.
+    # A signal of 0 fails the gate.
     result = searched(at_level(gate_study(tmp_path, signal=signal), level))
     record = record_of(result)
     assert {"staff", "load"} <= set(record.index)
@@ -3505,6 +3355,208 @@ def test_shrinking_that_removes_nothing_is_one_cycle_s_search(
     pd.testing.assert_frame_equal(board_in(found["one"]), board_in(found["shrink"]))
 
 
+# --- Round 3's measure for each Target type, its correction and its ties -------------------
+
+
+# A Target of each type on 200 Validation rows, 1 Training row for each, beside one column no
+# planted fit reads.
+JUDGED_ROWS = 200
+CLASS_LABELS = ["high", "low", "middle"]
+
+
+def judged_rows(kind: str, *, scale: float = 1.0) -> suite_models.ModelRows:
+    """`JUDGED_ROWS` Training rows then as many Validation rows of a Target of `kind`: normal
+    numbers times `scale`, one yes in three rows, or as many of each of CLASS_LABELS."""
+    rng = np.random.default_rng(15)
+    count = 2 * JUDGED_ROWS
+    if kind == "numeric":
+        target = pd.Series(scale * rng.normal(size=count))
+    else:
+        codes = np.arange(count) % len(CLASS_LABELS)
+        target = pd.Series(pd.Categorical.from_codes(codes, categories=CLASS_LABELS))
+        if kind == "boolean":
+            target = pd.Series(pd.Categorical(codes == 1, categories=[False, True]))
+    part = pd.Series(pd.Categorical(np.repeat(PARTS[:2], JUDGED_ROWS), categories=PARTS))
+    table = {"load": pd.Series(rng.normal(size=count)), "target": target, "part": part}
+    return suite_models.model_rows_of(table, "target", kind, {"full": ["load"]}, seed=7,
+                                      level=0.95)
+
+
+def baseline_answer(rows: suite_models.ModelRows) -> np.ndarray:
+    """What the baseline predicts for each of `rows`."""
+    fit = suite_models.fit_baseline(rows, "full")
+    return suite_models.predictions_of(fit, rows, np.arange(len(rows.values)))
+
+
+def leaning(rows: suite_models.ModelRows, share: float) -> np.ndarray:
+    """The baseline's predictions moved `share` of the way to each row's real Target."""
+    actual = rows.values
+    if len(rows.classes) > 2:
+        actual = np.eye(len(rows.classes))[actual.astype(int)]
+    return (1 - share) * baseline_answer(rows) + share * actual
+
+
+def judged_by_name(rows: suite_models.ModelRows, predictions: dict[str, np.ndarray]
+                   ) -> dict[str, steps_explore_search_rounds._JudgedModel]:
+    """Round 3's answer for each model of `predictions`, which holds what each fit predicts on
+    every row by the fit's name, such as "ols (full)"; the baseline is the real one."""
+    predictions = {"baseline (full)": baseline_answer(rows), **predictions}
+    planted = {name.partition(" ")[0] for name in predictions}
+
+    def predict(fit: SimpleNamespace, _rows: suite_models.ModelRows, positions: np.ndarray
+                ) -> np.ndarray:
+        return predictions[fit.name][positions]
+
+    models = tuple(dataclasses.replace(row, predict=predict) if row.name in planted else row
+                   for row in suite_models.MODELS)
+    fits = [SimpleNamespace(name=name, row=name.partition(" ")[0]) for name in predictions]
+    with pytest.MonkeyPatch.context() as patch, fewer_resamples():
+        patch.setattr(suite_models, "MODELS", models)
+        judged = steps_explore_search_rounds._judged_models_of(rows, fits, "one")
+    return {model.model: model for model in judged}
+
+
+def test_a_number_target_s_models_are_judged_by_their_mean_absolute_miss() -> None:
+    rows = judged_rows("numeric")
+    actual, baseline = rows.values, baseline_answer(rows)
+    limit = np.quantile(np.abs(actual - baseline), 0.7)
+    far = np.abs(actual - baseline) > limit
+    # `ols` helps only the rows the baseline misses by most, and leaves them past the median
+    # miss, which stays as it was. `robust_regression` is nearer on most rows, so its median
+    # miss is smaller, and far off on the rest.
+    helps_far = np.where(far, actual - limit * np.sign(actual - baseline), baseline)
+    hurts_far = np.where(far, baseline - 9 * np.sign(actual - baseline),
+                         (actual + baseline) / 2)
+    judged = judged_by_name(rows, {"ols (full)": helps_far,
+                                                "robust_regression (full)": hurts_far})
+    on = slice(JUDGED_ROWS, None)
+    for model, predicted in (("ols", helps_far), ("robust_regression", hurts_far)):
+        gain = np.mean(np.abs(actual - baseline)[on]) - np.mean(np.abs(actual - predicted)[on])
+        assert judged[model].gain == pytest.approx(gain), model
+        low, high = judged[model].interval
+        assert low <= gain <= high
+    assert not judged["ols"].reason
+    assert "robust_regression" in judged["robust_regression"].reason
+
+
+def test_the_mean_absolute_miss_counts_each_row_by_its_weight() -> None:
+    rows = judged_rows("numeric")
+    weights = np.where(np.arange(len(rows.values)) % 4 == 0, 5.0, 1.0)
+    rows = dataclasses.replace(rows, weights=weights)
+    predicted = np.where(weights > 1, rows.values, baseline_answer(rows))
+    judged = judged_by_name(rows, {"ols (full)": predicted})["ols"]
+    missed = np.abs(rows.values - baseline_answer(rows)) - np.abs(rows.values - predicted)
+    assert judged.gain == pytest.approx(np.average(missed[JUDGED_ROWS:],
+                                                   weights=weights[JUDGED_ROWS:]))
+
+
+def test_a_yes_no_target_s_models_are_judged_by_auc_and_more_classes_by_log_loss() -> None:
+    rows = judged_rows("boolean")
+    # Every yes above every no, at chances so low that their log loss is far worse than the
+    # baseline's.
+    ranks_well = 0.001 + 0.001 * rows.values
+    judged = judged_by_name(rows, {"logit (full)": ranks_well})["logit"]
+    assert judged.gain == pytest.approx(0.5) and not judged.reason
+    rows = judged_rows("categorical")
+    chances = leaning(rows, 0.3)
+    actual = rows.values.astype(int)
+    every = np.arange(len(actual))
+    judged = judged_by_name(rows, {"multinomial_logit (full)": chances}
+                            )["multinomial_logit"]
+    gained = np.log(chances[every, actual]) - np.log(baseline_answer(rows)[every, actual])
+    assert judged.gain == pytest.approx(gained[JUDGED_ROWS:].mean()) and not judged.reason
+
+
+@pytest.mark.parametrize("kind", ["numeric", "boolean", "categorical"])
+def test_only_a_yes_no_target_s_intervals_allow_for_every_fit_compared(
+        kind: str) -> None:
+    rows = judged_rows(kind)
+    # The best fit ranks some rows wrong, so an AUC has an interval.
+    best = leaning(rows, 0.2)
+    turned = np.arange(len(best)) % 5 == 0
+    best[turned] = 2 * baseline_answer(rows)[turned] - best[turned]
+    weaker = (best + baseline_answer(rows)) / 2
+    alone = {"gradient_boosting (full)": best}
+    # Two of the four fits are of one model: every fit counts, not every model.
+    beside = alone | {"gradient_boosting (search)": weaker, "random_forest (full)": weaker,
+                      "random_forest (search)": weaker}
+    corrected = dataclasses.replace(rows, level=1 - (1 - rows.level) / 4)
+    expected_on = corrected if kind == "boolean" else rows
+    found = judged_by_name(rows, beside)["gradient_boosting"]
+    expected = judged_by_name(expected_on, alone)["gradient_boosting"]
+    assert found.best.name == "gradient_boosting (full)"
+    assert found.gain == expected.gain
+    assert found.interval == pytest.approx(expected.interval)
+    if kind == "boolean":
+        uncorrected = judged_by_name(rows, alone)["gradient_boosting"]
+        assert found.interval[0] < uncorrected.interval[0]
+
+
+def test_a_dropped_yes_no_model_s_reason_gives_the_level_its_interval_was_made_at() -> None:
+    rows = judged_rows("boolean")
+    noise = np.random.default_rng(3).uniform(0.3, 0.7, size=(5, len(rows.values)))
+    names = ["logit", "random_forest", "gradient_boosting", "shallow_tree", "knn"]
+    judged = judged_by_name(rows, {f"{name} (full)": noise[place]
+                                                for place, name in enumerate(names)})
+    # 5% shared among five fits.
+    dropped = [model for model in judged.values() if model.reason]
+    assert dropped
+    for model in dropped:
+        assert "99%" in model.reason, model.reason
+
+
+@pytest.mark.parametrize("kind", ["numeric", "boolean", "categorical"])
+def test_a_fit_that_gives_the_baseline_s_own_answer_gains_nothing(
+        kind: str) -> None:
+    rows = judged_rows(kind)
+    # Rounding alone sets the two apart, and by luck always towards the real Target.
+    model = {"numeric": "ols", "boolean": "logit", "categorical": "multinomial_logit"}[kind]
+    judged = judged_by_name(rows, {f"{model} (full)": leaning(rows, 1e-14)})[model]
+    assert judged.gain == 0
+    assert model in judged.reason, "dropped, as it says nothing the baseline doesn't"
+
+
+@pytest.mark.parametrize("scale", [1e-12, 1e9])
+def test_a_tie_with_the_baseline_is_told_on_a_target_of_any_scale(
+        scale: float) -> None:
+    rows = judged_rows("numeric", scale=scale)
+    judged = judged_by_name(rows, {"ols (full)": leaning(rows, 1e-14),
+                                                "knn (full)": leaning(rows, 0.5)})
+    assert judged["ols"].gain == 0 and judged["ols"].reason
+    assert judged["knn"].gain > 0 and not judged["knn"].reason
+
+
+def test_each_class_s_pick_is_a_fit_that_was_shown_to_beat_the_baseline(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each class's board ranks by AUC. The plain fit gives each row's own class a higher chance
+    # than the other rows get, so it would lead every board, at chances so far off that its log
+    # loss is much worse than the baseline's. The search's fit is the one that beats it.
+    plain = suite_models.model_row("multinomial_logit")
+
+    def predict(fit: suite_models.FittedModel, rows: suite_models.ModelRows,
+                positions: np.ndarray) -> np.ndarray:
+        if fit.predictor_set != "full":
+            return plain.predict(fit, rows, positions)
+        chances = np.tile([0.97, 0.01, 0.01], (len(positions), 1))
+        chances[np.arange(len(positions)), rows.values[positions].astype(int)] += 0.01
+        return chances
+
+    monkeypatch.setattr(suite_models, "MODELS", tuple(
+        dataclasses.replace(row, predict=predict) if row.name == plain.name else row
+        for row in suite_models.MODELS))
+    inputs = at_level(class_study(tmp_path), "one")
+    inputs.run_file["suite"].update(only=["multinomial_logit"], add=[])
+    result = searched(inputs)
+    (judged,) = ruled_out_of(result)["models"]
+    assert not judged["dropped"] and judged["fit"] != "multinomial_logit (full)"
+    prefix = artifact_id_of("table:leaderboard", "value")
+    boards = [item.data for item in result.artifacts if item.id.startswith(prefix)]
+    assert len(boards) == 3, "one for each class"
+    for board in boards:
+        assert "multinomial_logit (full)" in set(board["model"]), "its score, still shown"
+        assert board.loc[board["slot"] == 1, "model"].tolist() == [judged["fit"]]
+
+
 def judged_models_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, models: int
                       ) -> Callable[[], object]:
     """The rounds' comparison of `models` models with the baseline on `validation_rows` rows,
@@ -3517,7 +3569,7 @@ def judged_models_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, mod
             return np.zeros(len(positions))
         return rows.values[positions] * 0.5
 
-    monkeypatch.setattr(steps_explore_search_fits, "predictions_of", predicted)
+    patch_where_read(monkeypatch, "predictions_of", predicted)
     names = [run_plan.BASELINE_ROW, *(f"model {place}" for place in range(models))]
     fits = [SimpleNamespace(row=name, name=name) for name in names]
 
@@ -3582,7 +3634,6 @@ def test_no_confirmation_value_changes_what_the_rounds_rule_out(tmp_path: Path) 
     pd.testing.assert_frame_equal(record_of(found[0]), record_of(found[1]))
 
 
-@pytest.mark.usefixtures("gate_passed")
 def test_the_later_steps_read_a_target_whose_every_model_was_dropped(tmp_path: Path) -> None:
     earlier = through_confirmation(at_level(gate_study(tmp_path), "one"))
     confirmed = artifact_of(earlier["confirmation"],

@@ -492,23 +492,24 @@ def test_the_caption_sends_a_reader_to_model_selection_for_the_list_rule() -> No
     assert "Model selection" in caption
 
 
-def test_the_caption_names_the_stopped_targets_and_points_to_their_evidence() -> None:
+def test_the_caption_names_the_targets_of_weak_evidence_and_points_to_it() -> None:
     # 51's reader, stop 10: a whole paragraph of evidence for each Target hid in the caption.
     rng = np.random.default_rng(3)
     design = rng.normal(size=(360, 3))
-    stopped = []
+    weak = []
     for target in ("revenue", "scrap"):
         values = rng.normal(size=360)
         gate = dataclasses.replace(target_gate.target_gate_of(
             target, "numeric", training_design=design[:240], training_values=values[:240],
             validation_design=design[240:], validation_values=values[240:], seed=41),
             p=0.8, at_least_as_good=79)
-        assert gate.refused
-        stopped.append(ArtifactData(id=f"{target_gate.TARGET_GATE}-{target}",
-                                    kind="test result", title="", caption="", n=120,
-                                    data=dataclasses.asdict(gate)))
+        assert gate.failed
+        weak.append(ArtifactData(id=f"{target_gate.TARGET_GATE}-{target}",
+                                 kind="test result", title="", caption="", n=120,
+                                 data=dataclasses.asdict(gate)))
     caption = run_summary.run_summary_artifact(lines_taking([60]), {},
-                                               model_artifacts=stopped).caption
+                                               model_artifacts=weak).caption
     assert "revenue" in caption and "scrap" in caption
+    assert "weak" in caption and "stopped" not in caption
     assert "Model selection" in caption
     assert "0.8" not in caption and "shuffle" not in caption

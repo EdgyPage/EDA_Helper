@@ -34,9 +34,7 @@ from eda_helper import (halving, shuffle_test, steps_explore, steps_explore_sear
                         suite_models)
 from eda_helper.guide import entries_of
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
-from eda_helper.records import ArtifactData
-from eda_helper.target_gate import (TARGET_GATE, TargetGate, stopped_searches_text,
-                                    target_gate_of)
+from eda_helper.target_gate import TargetGate, target_gate_of
 from eda_helper.text import number_text, p_value_text
 
 SEED = 41
@@ -146,7 +144,7 @@ def test_every_target_type_agrees_with_models_fitted_afresh_for_each_copy(
     direct = shuffle_test.run(_direct_gain(parts, target_type), parts["training_values"],
                               seed=SEED, name="Yield")
     assert result.p == pytest.approx(direct.p)
-    assert result.refused == (not direct.kept)
+    assert result.failed == (not direct.kept)
 
 
 def test_the_result_names_its_target_measure_copies_and_seed_and_is_frozen() -> None:
@@ -216,7 +214,7 @@ def test_copies_that_tie_with_the_real_rows_count_as_at_least_as_good() -> None:
     assert (result.baseline, result.neighbours) == (0, 0)
     assert result.at_least_as_good == 99
     assert result.p == 1
-    assert result.refused
+    assert result.failed
 
 
 @pytest.mark.parametrize("target_type", TARGET_TYPES)
@@ -226,8 +224,8 @@ def test_a_noise_target_is_refused_and_a_planted_one_kept(target_type: str) -> N
     planted = target_gate_of("Yield", target_type, **_as_type(_parts(_planted), target_type),
                              seed=SEED)
 
-    assert noise.ran and noise.refused
-    assert planted.ran and not planted.refused
+    assert noise.ran and noise.failed
+    assert planted.ran and not planted.failed
     assert planted.p == 0.01
 
 
@@ -236,7 +234,7 @@ def test_an_interaction_only_target_is_kept_by_the_neighbour_fit() -> None:
 
     result = target_gate_of("Yield", "numeric", **parts, seed=SEED)
 
-    assert not result.refused
+    assert not result.failed
     assert result.neighbours < 0.8 * result.baseline
     assert result.linear > 0.95 * result.baseline
 
@@ -310,7 +308,7 @@ def test_a_strong_relation_every_unit_repeats_passes_on_the_shuffle_inside_units
     assert result.p > shuffle_test.ALPHA, "swapping equal Units changes almost nothing"
     assert result.p_within == 0.01
     assert result.at_least_as_good_within == 0
-    assert result.ran and not result.refused
+    assert result.ran and not result.failed
 
 
 @pytest.mark.parametrize("target_type", ["numeric", "boolean"])
@@ -327,13 +325,13 @@ def test_both_shuffles_read_the_same_statistic_and_name(target_type: str) -> Non
     assert (result.p, result.at_least_as_good) == (swapped.p, swapped.at_least_as_good)
     assert (result.p_within, result.at_least_as_good_within) == (
         within.p, within.at_least_as_good)
-    assert result.refused == (not swapped.kept and not within.kept)
+    assert result.failed == (not swapped.kept and not within.kept)
 
 
 def test_the_second_shuffle_is_not_drawn_where_the_first_passes() -> None:
     result = target_gate_of("Yield", "numeric", **_relation_between_units_only(), seed=SEED)
 
-    assert result.p <= shuffle_test.ALPHA and not result.refused
+    assert result.p <= shuffle_test.ALPHA and not result.failed
     assert (result.p_within, result.at_least_as_good_within) == (None, None)
 
 
@@ -363,10 +361,10 @@ def test_where_units_cannot_be_swapped_the_shuffle_inside_them_decides_alone(
     assert (result.p, result.at_least_as_good) == (None, None)
     assert "Unit" in result.why_not
     assert result.ran
-    assert result.refused == (signal is _nothing) == (result.p_within > shuffle_test.ALPHA)
+    assert result.failed == (signal is _nothing) == (result.p_within > shuffle_test.ALPHA)
     assert result.why_not in result.sentences, "the evidence says only one shuffle could run"
     assert p_value_text(result.p_within) in result.sentences
-    assert ("The search stopped for Yield" in result.sentences) == result.refused
+    assert ("the search ran anyway" in result.sentences) == result.failed
 
 
 def test_where_every_unit_has_one_target_value_the_swap_of_units_decides_alone() -> None:
@@ -378,14 +376,14 @@ def test_where_every_unit_has_one_target_value_the_swap_of_units_decides_alone()
     assert result.p > shuffle_test.ALPHA
     assert (result.p_within, result.at_least_as_good_within) == (None, None)
     assert "Unit" in result.why_not_within
-    assert result.refused
+    assert result.failed
     assert result.why_not_within in result.sentences
 
 
 def test_a_pass_says_where_only_the_swap_of_units_could_run() -> None:
     result = target_gate_of("Yield", "numeric", **_relation_between_units_only(), seed=SEED)
 
-    assert result.p <= shuffle_test.ALPHA and not result.refused
+    assert result.p <= shuffle_test.ALPHA and not result.failed
     assert "same Target value" in result.why_not_within
     assert result.why_not_within in result.sentences
     assert "decides alone" in result.sentences
@@ -394,7 +392,7 @@ def test_a_pass_says_where_only_the_swap_of_units_could_run() -> None:
 def test_where_neither_shuffle_can_run_the_search_goes_ahead() -> None:
     result = target_gate_of("Yield", "numeric", **_constant_in_each_of(3), seed=SEED)
 
-    assert not result.ran and not result.refused
+    assert not result.ran and not result.failed
     assert (result.p, result.p_within) == (None, None)
     assert (result.baseline, result.linear, result.neighbours) == (None, None, None)
     assert "Unit" in result.why_not and "Unit" in result.why_not_within
@@ -405,8 +403,8 @@ def test_noise_targets_with_a_unit_key_pass_at_most_about_one_time_in_ten() -> N
     gates = [target_gate_of(f"noise {sample}", "numeric", **_noise_in_units(sample), seed=SEED)
              for sample in range(300)]
 
-    assert all(gate.p_within is not None for gate in gates if gate.refused)
-    passed = sum(not gate.refused for gate in gates)
+    assert all(gate.p_within is not None for gate in gates if gate.failed)
+    passed = sum(not gate.failed for gate in gates)
     low, _ = proportion_confint(passed, len(gates), alpha=0.05, method="wilson")
     assert low <= 0.10, passed
 
@@ -479,7 +477,7 @@ def test_a_check_that_cannot_run_says_why_and_refuses_nothing(
     result = target_gate_of("Yield", "numeric", **case(), seed=SEED)
 
     assert not result.ran
-    assert not result.refused
+    assert not result.failed
     assert reason in result.why_not
     assert (result.p, result.at_least_as_good) == (None, None)
     assert (result.baseline, result.linear, result.neighbours) == (None, None, None)
@@ -512,15 +510,16 @@ def test_the_sentences_give_the_evidence(target_type: str,
     assert f"{result.at_least_as_good} did at least as well" in said
 
 
-def test_a_refusal_says_what_it_can_miss_and_how_to_search_anyway() -> None:
-    refused = target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED).sentences
-    kept = target_gate_of("Yield", "numeric", **_parts(_planted), seed=SEED).sentences
+def test_a_failed_check_warns_that_the_evidence_was_weak_and_that_the_search_ran_anyway(
+        ) -> None:
+    failed = target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED).sentences
+    passed = target_gate_of("Yield", "numeric", **_parts(_planted), seed=SEED).sentences
 
-    assert "The search stopped for Yield" in refused
-    assert "can miss" in refused
-    assert "`rounds`" in refused and "`off`" in refused
-    assert "no relation" not in refused
-    assert "stopped" not in kept and "`rounds`" not in kept
+    assert re.search(r"\bweak\b[^.]*\bthe search ran anyway\b", failed), failed
+    assert "can miss" in failed
+    assert "stop" not in failed and "plain fit" not in failed.lower()
+    assert "no relation" not in failed
+    assert "ran anyway" not in passed and "weak" not in passed
 
 
 def test_a_pass_says_how_often_a_target_with_no_relation_passes() -> None:
@@ -548,11 +547,11 @@ def test_with_a_unit_key_the_rate_at_which_no_relation_passes_counts_the_shuffle
         assert "more often" in kept and "time" in kept
 
 
-def test_a_stop_with_a_unit_key_gives_the_evidence_of_both_shuffles() -> None:
+def test_a_failed_check_with_a_unit_key_gives_the_evidence_of_both_shuffles() -> None:
     result = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
 
     said = result.sentences
-    assert result.refused
+    assert result.failed
     assert "whole Units" in said and "inside each Unit" in said
     for p, count in ((result.p, result.at_least_as_good),
                      (result.p_within, result.at_least_as_good_within)):
@@ -585,82 +584,21 @@ def test_the_guide_entry_opens_with_the_workflow_that_runs_the_check() -> None:
     assert "explore" in when.partition(".")[0].lower()
 
 
-# A plain fit that overrules the gate
+def test_the_gate_records_its_two_checks_alone() -> None:
+    # No plain fit overrules a check that stops nothing.
+    result = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
+
+    assert result.failed and result.p is not None and result.p_within is not None
+    recorded = dataclasses.asdict(result)
+    assert not [name for name in recorded if "overrul" in name or "plain" in name]
 
 
-def _overruled(gate: TargetGate) -> TargetGate:
-    """`gate`, which failed, as the models step records it where boosting beat the baseline."""
-    assert gate.refused
-    return dataclasses.replace(gate, overruled_by="gradient_boosting (full)",
-                               overruled_gain=0.183, overruled_low=0.041,
-                               overruled_high=0.262)
-
-
-def test_a_gate_records_no_overruling_fit_of_its_own() -> None:
-    for signal in (_nothing, _planted):
-        assert target_gate_of("Yield", "numeric", **_parts(signal), seed=SEED
-                              ).overruled_by == ""
-
-
-def test_a_plain_fit_overrules_a_failed_gate_and_leaves_its_tests_as_they_were() -> None:
-    failed = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
-    result = _overruled(failed)
-
-    assert not result.refused
-    assert _evidence_of(result) == _evidence_of(failed)
-
-
-def test_an_overruled_gate_says_which_fit_kept_the_search_going_and_by_how_much() -> None:
-    failed = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
-    said = _overruled(failed).sentences
-
-    assert "The search goes ahead for Yield" in said
-    assert "stopped" not in said
-    for told in ("gradient_boosting (full)", "0.183", "0.041", "0.262", "interval",
-                 p_value_text(failed.p), p_value_text(failed.p_within)):
-        assert told in said, told
-    assert "showed predictive evidence" not in said, "the two simple models showed none"
-
-
-def test_an_overruled_sampled_gate_says_the_plain_fit_did_not_read_its_sample() -> None:
-    failed = dataclasses.replace(
-        target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED),
-        training_offered=30_000)
-
-    # Beside the sentence on the rows the check read, one on the rows the plain fit read.
-    assert _overruled(failed).sentences.count("sample") > failed.sentences.count("sample")
-
-
-def test_a_refused_sampled_gate_says_the_plain_fits_did_not_read_its_sample() -> None:
-    every_row = dataclasses.replace(
-        target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED), plain_fits=3)
-    sampled = dataclasses.replace(every_row, training_offered=30_000)
-
-    told = "Plain fits do not read the Target gate's sample"
-    assert sampled.refused and told in sampled.sentences
-    assert told not in every_row.sentences
-
-
-def test_the_run_summary_s_stopped_searches_leave_out_an_overruled_gate() -> None:
-    failed = target_gate_of("Yield", "numeric", **_parts(_nothing), seed=SEED)
-
-    def stopped(gate: TargetGate) -> str:
-        return stopped_searches_text([ArtifactData(
-            id=f"{TARGET_GATE}-Yield", kind="test result", title="", caption="",
-            n=gate.validation_rows, data=dataclasses.asdict(gate))])
-
-    assert "The search stopped for Yield" in stopped(failed)
-    assert stopped(_overruled(failed)) == ""
-
-
-def test_the_guide_entry_says_a_plain_fit_can_overrule_the_check() -> None:
+def test_the_guide_entry_says_the_check_warns_and_the_search_runs_anyway() -> None:
     [entry] = entries_of(["target-gate"])
 
-    assert "overrule" in entry
-    [paragraph, *_] = [" ".join(text.split()) for text in entry.split("</p>")
-                       if "overrule" in text]
-    for told in ("plain fit", "baseline", "interval"):
-        assert told in paragraph, told
+    assert "overrule" not in entry
+    assert re.search(r"\bsearch\b[^.]*\banyway\b", entry), entry
+    assert not re.search(r"\bsearch stops\b|\bAfter a stop\b|\bA stop\b", entry)
 
 
 # The rows the models step's check reads
@@ -738,7 +676,7 @@ def test_a_unit_too_large_for_the_sample_leaves_the_search_to_go_ahead() -> None
     # Two Units of 26,000 rows each: neither fits whole in a sample of 25,000.
     result, _ = _step_check(52_000, 900, unit_rows=26_000)
 
-    assert not result.ran and not result.refused
+    assert not result.ran and not result.failed
     assert "52,000" in result.sentences and "Unit" in result.sentences
 
 
@@ -845,7 +783,7 @@ def _neighbour_refusal(target_type: str = "numeric") -> str:
     """Why kNN's own check refuses it for a Target with no relation, on 3 columns."""
     parts = _as_type(_parts(_nothing), target_type)
     gate = target_gate_of("Yield", target_type, **parts, seed=SEED, neighbours_alone=True)
-    assert gate.refused
+    assert gate.failed
     return gate.neighbour_refusal
 
 
@@ -901,11 +839,3 @@ def test_a_sample_says_how_many_units_it_left_out() -> None:
     gate = steps_explore_search_gate._target_gate_of(inputs, offered)
     assert gate.ran
     assert re.search(r"\b1 (?:Training )?Unit\b", gate.sentences), gate.sentences
-
-
-def test_an_overruled_gate_has_its_chance_caveat_beside_its_size() -> None:
-    # 82's reader: the caveat came last, after all the shuffles' detail.
-    failed = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
-    said = _overruled(failed).sentences
-    shown_better = said[said.index("was shown to beat the baseline"):]
-    assert "chance" in " ".join(shown_better.split(". ")[:3]), "the caveat, beside the size"

@@ -47,8 +47,7 @@ from eda_helper import (intervals, model_cards, page, report, report_claims, rep
                         report_explore_pruning, report_explore_segments, report_explore_shared,
                         report_pages, run_file, screens, search, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
-                        suite_tests, target_gate, text, wording)
-from eda_helper.target_gate import TARGET_GATE
+                        suite_tests, text, wording)
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import OPENINGS_ID, RUN_RECORD, claims_of
 from eda_helper import report_publish, workflows
@@ -1492,6 +1491,8 @@ def gated_search_sections(folder: Path, **study: object) -> tuple[list[str], str
     """The Model selection sections of a searched `gate_study` made with `study`, as HTML, and
     the text they show."""
     inputs = gate_study(folder, **study)
+    if study.get("kind") == "boolean":
+        inputs.run_file["suite"]["only"] = ["logit"]
     inputs.earlier["models"] = searched(inputs)
     sections = report_explore.model_selection(inputs, report.links_of(inputs,
                                                                       ["staff", "load"]))
@@ -1501,16 +1502,17 @@ def gated_search_sections(folder: Path, **study: object) -> tuple[list[str], str
 
 @pytest.mark.parametrize(("kind", "measure"), [("numeric", "median absolute error"),
                                                ("boolean", "Brier score")])
-def test_a_stopped_search_shows_its_evidence_and_how_to_run_without_the_check(
+def test_a_search_on_weak_evidence_says_so_and_that_it_ran_anyway(
         tmp_path: Path, kind: str, measure: str) -> None:
     findings, text = gated_search_sections(tmp_path, kind=kind)
-    assert "The search stopped for value." in text
-    evidence = text[text.index("The search stopped for value."):]
+    assert "search stopped" not in text
+    evidence = text[re.search(r"[^.]*\bthe search ran anyway\b", text).start():]
     for told in (measure, "baseline", "linear fit", "nearest-neighbour fit", "99 shuffles",
-                 f"seed {steps_explore.SEED}", "p = ", "can miss", "rounds", "off"):
+                 f"seed {steps_explore.SEED}", "p = ", "can miss"):
         assert told in evidence, told
     assert ("dollars" in evidence) == (kind == "numeric"), "a number Target's own unit"
     assert 'href="#guide-target-gate"' in "".join(findings)
+    assert "Best Validation score so far by scores asked for" in text, "beside its path"
 
 
 @pytest.mark.parametrize(("study", "said"), [
@@ -1632,12 +1634,14 @@ def test_a_report_with_what_the_rounds_ruled_out_publishes(example: Written,
     assert "packet/profile/ruled-out-order_value.json" in written.text
 
 
-def test_a_stopped_target_s_section_gives_the_gate_s_p_and_every_predictor(
+def test_the_section_on_what_was_left_out_gives_a_weak_target_s_p_and_every_predictor(
         tmp_path: Path) -> None:
     inputs = gate_study(tmp_path)
     inputs.run_file["suite"]["rounds"] = "one"
     _, text = ruled_out_section(inputs)
-    assert "p = " in text
+    (gate_text,) = re.findall(r"Before the search, the Target gate(?:[^.]|\.\d)*\.", text)
+    assert "p = " in gate_text
+    assert "ran anyway" in gate_text and "stopped" not in text
     assert "staff" in text and "load" in text
 
 
@@ -2561,17 +2565,12 @@ def test_the_report_shows_how_this_run_ran(example: Written) -> None:
 # --- The beginner readers' stops on the search and its rounds (0.5 build ticket 66) ----------
 
 
-def planted_path_links(*, compared: bool = False, passed_gate: dict[str, object] | None = None
-                       ) -> report.ReportLinks:
+def planted_path_links(*, compared: bool = False) -> report.ReportLinks:
     """The links of a page with order_value's planted search path, `compared` where its search
-    compared two Predictor lists, and the Target gate's record `passed_gate`."""
+    compared two Predictor lists."""
     made = path_artifacts("order_value", None)
     if compared:
         made[-1].data["comparisons"] = ["For ols, the search kept the full list."]
-    if passed_gate is not None:
-        made.append(ArtifactData(id=artifact_id_of(TARGET_GATE, "order_value"),
-                                 kind="test result", title="The Target gate", caption="",
-                                 n=120, data=passed_gate))
     return dataclasses.replace(report_checks.links(0.95),
                                artifacts={item.id: item for item in made},
                                made_by=dict.fromkeys([item.id for item in made], "models"))
@@ -2656,25 +2655,11 @@ def test_an_interaction_only_predictor_gets_the_caution_noise_has() -> None:
     assert "only together with" not in described
 
 
-def test_an_overruled_gate_s_plain_fit_has_its_size_and_chance_caveat_beside_it() -> None:
-    # 82's reader: "was shown to beat the baseline" stood alone in this section.
-    gate = target_gate.target_gate_of(
-        "order_value", "numeric", training_design=np.zeros((60, 1)),
-        training_values=np.arange(60.0), validation_design=np.zeros((30, 1)),
-        validation_values=np.arange(30.0), seed=41)
-    gate = dataclasses.replace(gate, p=0.8, at_least_as_good=79, overruled_by="ols (full)",
-                               overruled_gain=0.183, overruled_low=0.041, overruled_high=0.262)
-    links = planted_path_links(passed_gate=dataclasses.asdict(gate))
-    said = report_explore_pruning._gate_p_text(links, "order_value")
-    assert "ols (full)" in said
-    for told in ("0.183", "0.041", "0.262", "chance"):
-        assert told in said, (told, said)
-
-
 @pytest.fixture(scope="module")
-def stopped_run(tmp_path_factory: pytest.TempPathFactory) -> StepInputs:
-    """`gate_study` after its models step, whose Target gate stopped the search."""
-    inputs = gate_study(tmp_path_factory.mktemp("stopped"))
+def weak_run(tmp_path_factory: pytest.TempPathFactory) -> StepInputs:
+    """`gate_study` after its models step, whose Target gate found weak evidence and whose
+    search kept no model."""
+    inputs = gate_study(tmp_path_factory.mktemp("weak"))
     inputs.run_file["suite"]["rounds"] = "one"
     inputs.earlier["models"] = searched(inputs)
     return inputs
@@ -2699,18 +2684,10 @@ def model_selection_parts(inputs: StepInputs) -> dict[str, str]:
                 inputs, report.links_of(inputs, predictors))}
 
 
-def test_a_stopped_target_s_section_is_not_called_the_search_s_path(
-        stopped_run: StepInputs) -> None:
-    # 51's reader, stop 8: the heading sat over a paragraph saying there was no search.
-    (label,) = [label for label, text in model_selection_parts(stopped_run).items()
-                if "The search stopped for value." in text]
-    assert "path" not in label, label
-
-
-def test_a_stopped_target_s_predictors_say_why_they_are_uncertain(stopped_run: StepInputs
-                                                                  ) -> None:
+def test_a_target_s_predictors_say_why_they_are_uncertain_where_no_model_was_kept(
+        weak_run: StepInputs) -> None:
     # 53's reader, stop 7: the reason was two paragraphs up, not in the row.
-    record = record_of(stopped_run.earlier["models"])
+    record = record_of(weak_run.earlier["models"])
     for name in ("staff", "load"):
         assert "no model was kept" in record.loc[name, "evidence"], record.loc[name, "evidence"]
 
@@ -2724,11 +2701,37 @@ def test_the_section_on_what_was_left_out_claims_no_more_in_its_heading(
 
 
 def test_a_dropped_model_s_gain_names_its_measure(dropped_run: StepInputs) -> None:
-    # 53's reader, stop 4: "loss" wasn't tied to the leaderboard's median miss.
+    # 53's reader, stop 4: "loss" wasn't tied to a measure. It is the mean absolute miss here,
+    # where the leaderboard ranks by the median miss.
     (text,) = [text for text in model_selection_parts(dropped_run).values()
                if "Each model against the baseline" in text]
     caption = text[text.index("Each model against the baseline"):]
-    assert "median miss" in caption[:700], caption[:700]
+    assert re.search(r"\bmean absolute (?:miss|error)\b", caption[:700]), caption[:700]
+
+
+@pytest.mark.parametrize("poor_chances", [True, False])
+def test_the_report_says_where_a_yes_no_pick_s_chances_are_no_better_than_the_baseline_s(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, poor_chances: bool) -> None:
+    logit = suite_models.model_row("logit")
+
+    def predict(fit: suite_models.FittedModel, rows: suite_models.ModelRows,
+                positions: np.ndarray) -> np.ndarray:
+        # The same order of the rows, so the same AUC, at chances all above 0.9.
+        return 0.9 + 0.09 * logit.predict(fit, rows, positions)
+
+    if poor_chances:
+        monkeypatch.setattr(suite_models, "MODELS", tuple(
+            dataclasses.replace(row, predict=predict) if row.name == "logit" else row
+            for row in suite_models.MODELS))
+    inputs = gate_study(tmp_path, signal=2.0, kind="boolean")
+    inputs.run_file["suite"].update(only=["logit"], rounds="one")
+    inputs.earlier["models"] = searched(inputs)
+    assert board_in(inputs.earlier["models"]).iloc[0]["model"].startswith("logit"), "by AUC"
+    said = " ".join(model_selection_parts(inputs).values())
+    warned = re.search(r"[^.]*\branks rows better than chance\b[^.]*\.[^.]*\.?", said)
+    assert (warned is not None) == poor_chances, said
+    if poor_chances:
+        assert "own shares" in warned.group() and "probabilities" in warned.group()
 
 
 def test_the_model_cards_opening_says_that_only_some_have_an_importance_table(

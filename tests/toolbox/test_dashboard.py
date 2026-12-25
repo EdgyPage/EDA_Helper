@@ -733,6 +733,8 @@ def test_the_rounds_field_explains_each_level_and_tells_them_from_halving_s() ->
     for level in ("off", "gate", "one", "shrink"):
         assert f'"{level}"' in field["help"], level
     assert "halving rounds" in field["help"]
+    # The Target gate warns and stops no search.
+    assert re.search(r"\banyway\b", field["help"]) and "skips the" not in field["help"]
 
 
 @pytest.mark.parametrize(("section", "keys"), [

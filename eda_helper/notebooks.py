@@ -153,10 +153,11 @@ RUN_FILE_LINES = {
         'or use `null` for the default. The search spends this allowance on work to try. '
         'The amount sets no clock deadline.',
         '- `suite.rounds`: how much the search rules out. `"gate"` first checks whether two '
-        'simple models show evidence of predicting each Target, and skips the search where '
-        'neither they nor a plain fit do. `"one"`, the default, also drops each model not '
-        'shown to beat the baseline. `"shrink"` also takes the Predictors no kept model was '
-        'shown to need out of the lists and searches again. `"off"` does none of these. '
+        'simple models show evidence of predicting each Target. Where they don\'t, the '
+        'Report warns that the evidence was weak, and the search runs anyway. '
+        '`"one"`, the default, also drops each model not shown to beat the baseline. '
+        '`"shrink"` also takes the Predictors no kept model was shown to need '
+        'out of the lists and searches again. `"off"` does none of these. '
         'Successive halving\'s halving rounds are separate.',
         '- `objective.costs`: give the costs of decisions for a class Target, by actual '
         'class and then by decided class. Example: `{"units": "$", "late": {"yes": '
