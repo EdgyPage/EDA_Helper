@@ -21,7 +21,7 @@ does a run do on a mismatch, given that it can't be waved through? What does pro
 
 ## Answer
 
-Resolved with the user, 2026-12-24 (D19, D20).
+Resolved with the user, 2026-12-24 (D19, D20). D26 has since replaced the proof.
 
 - **The trace:** one `trace.json` a run, an entry for each packet file: its hash, the step that made it and what that
   step read, back to the Raw data's hash.

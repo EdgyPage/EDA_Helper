@@ -43,6 +43,8 @@ from eda_helper.read import raw_chunks
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 from scaling import ROWS, check_peak_flat, check_time_scales
+from test_model_weights import (add_case, assert_same_predictions, columns_at,
+                                predicted_alone)
 from explore_walks import (
     opened_run,
     decide_warned,
@@ -646,6 +648,41 @@ def test_every_saved_model_loads_with_its_card_the_same_as_its_json_copy(
         fitted, _ = model_of(saved, target, model, predictors)
         assert fitted.card == card_copy(saved.run_folder, target, model, predictors), path
         assert fitted.card["sha256"] == sha256, path
+
+
+def test_every_saved_model_has_weights_beside_it_that_predict_without_the_toolbox(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    """Each saved model's arrays and names stay in the Study beside its file, their hashes on
+    its Model card in the packet, and alone they predict the Validation rows as it did."""
+    expected, kinds = {}, {}
+    for path in recorded_hashes(saved.run_folder):
+        target, name = path.removesuffix(".pkl").split("/")
+        model, predictors = name.rsplit("-", 1)
+        file = saved.run_folder / "models" / path
+        card = card_copy(saved.run_folder, target, model, predictors)
+        assert card["weight_files"] == {
+            beside.name: sha256_of(beside) for beside in
+            (file.with_suffix(".npz"), file.with_suffix(".json"))}, path
+        assert set(card["weights"]) == {"column", "class_balance"}, path
+        rows = predictions.read_model_rows(saved.run_folder, card)
+        positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
+        fit = model_of(saved, target, model, predictors)[0]._fit
+        case = f"{target}-{name}"
+        # The baseline reads no Predictor, so any columns tell it how many rows there are.
+        read = fit.predictors if fit.predictors else list(rows.predictors)
+        add_case(tmp_path / "cases", case, file, columns_at(rows, read, positions))
+        expected[case] = suite_models.predictions_of(fit, rows, positions)
+        kinds[case] = rows.target_type
+    alone = predicted_alone(tmp_path / "cases")
+    for case, toolbox in expected.items():
+        assert_same_predictions(alone[case], toolbox, kinds[case], case)
+
+
+def test_the_packet_holds_no_weights_file(saved: FinishedRun) -> None:
+    """A tree's threshold or a neighbour's row can be a Training value, so no file goes in."""
+    weights = {file.name for file in (saved.run_folder / "models").rglob("*.npz")}
+    assert weights
+    assert not list((saved.run_folder / "packet").rglob("*.npz"))
 
 
 def test_printing_a_model_shows_its_card_in_plain_words(saved: FinishedRun) -> None:

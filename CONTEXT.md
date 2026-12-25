@@ -338,6 +338,18 @@ _Avoid_: entity, case, record, item
 The identifier that names the same Unit in every dataset that tracks it.
 _Avoid_: ID, join key, primary key
 
+**Link**:
+One or more key columns two datasets share, matched exactly as written, that say which rows of
+one belong to a row of the other. The Run file names it; the default is the **Unit key**.
+_Avoid_: join, relationship, foreign key
+
+**Known-at**:
+The time a row's values became known, read from the column the Run file names, else the
+dataset's end time column, else its time column. A date with no hour is known at the end of its day. Only rows known
+strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
+are read for it.
+_Avoid_: as-of time, valid time, load time
+
 ### A run and what it writes
 
 **Target**:
@@ -653,6 +665,13 @@ The written record of one fitted model: its Predictors in order and how each was
 formula or rules where it has them, its settings and seed, so the model can be rebuilt and used
 on new data after the run.
 _Avoid_: model file, saved model, model summary
+
+**Model weights**:
+The numbers a fitted model predicts from, such as a regression's coefficients, a tree's splits
+and answers, or the rows k-nearest neighbours keeps. A run writes them beside the saved model as
+two files that open without the Toolbox. A row's weight is something else: how much that row
+counts in a fit or a score, such as its Stratum's weight.
+_Avoid_: weights alone, where a row's weight could be meant
 
 **Graph menu**:
 Every kind of graph the Toolbox draws, each with the column types it takes, so that only a

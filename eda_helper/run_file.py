@@ -29,6 +29,18 @@ newline, so the Dashboard computes the same hash from the same content.
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
   batch), `derived_sets` and `causal_graphs`.
+- `links`, how other Clean datasets are read for each Target row. No step reads it yet, so
+  leave it as it is: explore will read it first. It holds the `cutoff_column`, a time earlier
+  than the outcome, null for the outcome time: only rows known strictly before it are read. A
+  Target row missing either time reads nothing, and a time later than the outcome gives way to
+  the outcome's. And `datasets`, one item for each dataset not read by the defaults:
+  - `dataset`: the Clean dataset, by its exact version;
+  - `keys`: the key columns it shares with the Target's dataset, null for the Unit key;
+  - `known_at`: the column that says when each row was known, null for the dataset's end time
+    column, or its time column where it has no end time column. In a column of dates with no
+    hour, a row is known at the end of its day;
+  - `fixed`: for a dataset with no times, true to say its values never change, such as a
+    product's weight, so it can be read. It changes nothing for a dataset that has times.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call; and `fills`, how each column's missing values are
@@ -204,6 +216,8 @@ OBJECTIVE_KEYS = SECTION_KEYS["objective"]
 INPUTS_KEYS = SECTION_KEYS["inputs"]
 # The inputs themselves, without the section's notes.
 INPUT_KEYS = tuple(KEYS["input"])
+LINKS_KEYS = SECTION_KEYS["links"]
+LINK_KEYS = tuple(KEYS["link"])
 COLUMNS_KEYS = SECTION_KEYS["columns"]
 SPLIT_KEYS = SECTION_KEYS["split"]
 SUITE_KEYS = SECTION_KEYS["suite"]
@@ -951,6 +965,8 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
     objective["targets"] = [_ordered_target(target) for target in objective["targets"]]
     objective["hypotheses"] = [_keys_in_order(hypothesis, HYPOTHESIS_KEYS)
                                for hypothesis in objective["hypotheses"]]
+    ordered["links"]["datasets"] = [_keys_in_order(link, LINK_KEYS)
+                                    for link in ordered["links"]["datasets"]]
     ordered["columns"]["kinds"] = [_keys_in_order(kind, KIND_KEYS)
                                    for kind in ordered["columns"]["kinds"]]
     columns = ordered["columns"]
@@ -1084,9 +1100,10 @@ def problems_in_run_file(run_file: object) -> list[str]:
                  for key in run_file if key not in SECTIONS]
     section_problems = {
         "workflow": _workflow_problems, "objective": _objective_problems,
-        "inputs": _inputs_problems, "columns": _columns_problems, "split": _split_problems,
-        "suite": _suite_problems, "combinations": _combinations_problems,
-        "effects": _effects_problems, "periods": _periods_problems,
+        "inputs": _inputs_problems, "links": _links_problems, "columns": _columns_problems,
+        "split": _split_problems, "suite": _suite_problems,
+        "combinations": _combinations_problems, "effects": _effects_problems,
+        "periods": _periods_problems,
         "experiment": _experiment_problems, "forecast": _forecast_problems,
         "cleaning_scripts": _cleaning_scripts_problems,
         "quality_rules": _quality_rules_problems, "graphs": _graphs_problems,
@@ -1499,6 +1516,47 @@ def _inputs_problems(inputs: object) -> list[str]:
     for key, (pattern, example) in VERSION_NAMES.items():
         problems += [_sentence("not_an_exact_version", key=key, name=name, example=example)
                      for name in inputs[key] if not pattern.fullmatch(name)]
+    return problems
+
+
+def _links_problems(links: object) -> list[str]:
+    """Why `links` doesn't name a cutoff column or null, and how each dataset is linked, each
+    dataset once and by its exact version."""
+    problems = _object_problems("links", links, LINKS_KEYS)
+    if problems:
+        return problems
+    problems += _name_or_null_problems("links.cutoff_column", links["cutoff_column"])
+    label = "links.datasets"
+    listed = _items_problems(label, links["datasets"], EXAMPLES[label])
+    if listed:
+        return problems + listed
+    for number, link in enumerate(links["datasets"], start=1):
+        problems += _link_problems(f"{label} item {number}", link)
+    named = _values_under("dataset", links["datasets"])
+    return problems + [_sentence("listed_twice", label=label, name=name)
+                       for name in _repeated(named)]
+
+
+def _link_problems(label: str, link: object) -> list[str]:
+    """Why `link`, the item `label` of `links.datasets`, doesn't say how one Clean dataset is
+    linked to the Target's."""
+    problems = _object_problems(label, link, LINK_KEYS)
+    if problems:
+        return problems
+    pattern, example = VERSION_NAMES["clean_datasets"]
+    dataset = link["dataset"]
+    if not (_is_text(dataset) and pattern.fullmatch(dataset)):
+        problems.append(_sentence("link_dataset", label=f"{label}.dataset", example=example,
+                                  value=_json_of(dataset)))
+    if link["keys"] == []:
+        problems.append(_sentence("link_no_keys", label=f"{label}.keys"))
+    elif link["keys"] is not None:
+        problems += _names_problems(f"{label}.keys", link["keys"],
+                                    EXAMPLES["links.datasets.keys"])
+    problems += _name_or_null_problems(f"{label}.known_at", link["known_at"])
+    if not isinstance(link["fixed"], bool):
+        problems.append(_sentence("true_or_false", label=f"{label}.fixed",
+                                  value=_json_of(link["fixed"])))
     return problems
 
 

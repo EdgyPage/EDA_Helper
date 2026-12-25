@@ -732,16 +732,18 @@ def test_only_an_idea_s_own_quoted_mention_is_left_out(name: str, text: str,
 ORDINARY_WORDS = frozenset({
     # Statistics' own words: a log transform, x and y, a distribution's parameters, a control
     # chart's process and subgroups, a reference distribution, a variable, a prediction, an
-    # assumption, an analysis of variance, a case of a rule, a choice among values.
+    # assumption, an analysis of variance, a case of a rule, a choice among values,
+    # a relationship between two columns.
     "log", "x", "y", "parameters", "process", "subgroup", "reference", "variable",
-    "prediction", "assumption", "analysis", "case", "choice",
+    "prediction", "assumption", "analysis", "case", "choice", "relationship",
     # Words inside the glossary's own: a Cleaning script; a Segment made by a cluster; the
     # seasons a seasonal business has, which a Period may follow.
     "script", "cluster", "season",
     # Plain English: a job a column does, a project's history, a cache, a package of software,
-    # a setting of a dial, a slice of the data, a record of what ran, an entry's sources.
+    # a setting of a dial, a slice of the data, a record of what ran, an entry's sources,
+    # curves, rows or rules that join.
     "job", "project", "purpose", "history", "cache", "package", "setting", "slice", "record",
-    "source",
+    "source", "join",
 })
 
 
