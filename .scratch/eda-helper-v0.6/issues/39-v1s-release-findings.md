@@ -112,3 +112,7 @@ mended in the second commit: the file now imports `links` and the 20 other modul
 For the second commit, `run_tests.py near dev` ran to its end with 11 failures, all from one word the guide bans, "cause",
 in the percentile-contrast entry. It is reworded, and those tests then passed, with the guide's and the standard's own
 test files. `near` wasn't run again after that one sentence.
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/77b3d870-6d350526.md) finds 24 of 3,058 files different, each by
+  the words this ticket mended. No number moved. The question on Leads that may only reflect a row's size is with the
+  user.
