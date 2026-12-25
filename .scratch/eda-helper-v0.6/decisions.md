@@ -206,3 +206,13 @@ maintainer's choice, in its ticket:
 - **A Study made before 0.6** gets no Replay script until explore is run again (24).
 
 Two checked and found already done: explore's Segments by Period, and p-values in the Report's claims.
+
+## D24 - The overlay ships, and prototypes are made one way
+
+The user, 2026-12-24: "Add a ticket that standardizes my prototype asks. I think the overlay option should be a standard
+option for the report. For development, you'll read the feedback and design. For business users, the overlay gives them
+the means to make notes."
+
+By the maintainer: it is on unless the Run file turns it off, a reader's notes never change the Report's files, and
+development uses the same overlay (40). When the rest is built, the user gets an explore and a describe Report on the
+same data (41).
