@@ -146,6 +146,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
   beside the minutes asked for over all the Targets. Where the two are far apart, it names the
   setting to change. The search itself tries the same settings as before, and the budget still never
   stops it.
+- **A Replay script checks a model without EDA Helper.** An explore run now writes one for a shallow
+  tree of a number Target, in the Data packet's `replay` folder. It is one Python file that needs
+  only Python, numpy, pandas and scikit-learn. From the Raw data it cleans the columns, makes the
+  features, fits the tree and scores it, then prints each published score beside the one it made
+  and says whether they match. A changed Raw data file or another version is a warning, and the
+  script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
+  isn't found either, the script says "Not reproduced", which folder it looked in and how to name
+  another. The packet's new `README.md` says how to run it. Other models have none yet, and neither does a
+  shallow tree that needs a step the script can't make, such as a Cleaning script or a group
+  average: the Report then says why. In the packet's `rows.csv`, each row now also has `left_out`,
+  whether the Split left it out, and `weight`, how much it counts in a score. For a Study from an
+  earlier version, run prepare again, then explore.
 - **Plainer facts in the Reports and the guide.** Explore's list of the Predictors each model read
   said that no transform was offered for a column such as `distance_km`, though prepare had made
   `distance_km_log` from it. Its line now names that column and says whether the model reads it

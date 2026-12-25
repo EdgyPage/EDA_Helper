@@ -280,3 +280,15 @@ your tests show an easy ticket, add it, but, if not, add it to the .7 handoff no
   kind of feature.
 - 43 finishes its measuring. Of what it finds, only a small, safe change is built in 0.6. The rest goes to
   [0.7's notes](../eda-helper-v0.7/handoff-notes.md), with its figures.
+
+## D30 - A Replay script is two files
+
+The user, 2026-12-25, on reading the first one: "make it two separate files so the script is legible".
+
+- **The script,** about 150 lines: what it is, the imports, `make_again` with its numbered steps, and one call that runs it.
+  Nothing else.
+- **The functions file** beside it, one for each script and named for it: the functions that script calls, the published
+  numbers, the versions, and the comparison with its verdict. Its first lines say to keep it beside the script and that
+  a reader can skip it.
+- The recipe still builds both, byte for byte. If the functions file is missing, Python's own message names it, and the
+  packet's README says why. The scripts that predict new rows (26) and those of the other Workflows take the same shape.
