@@ -1614,13 +1614,17 @@ def test_a_report_with_what_the_rounds_ruled_out_publishes(example: Written,
     best = board_in(models, "order_value").iloc[0]["model"]
     for compared in ruled_out["models"]:
         compared["fit"] = best
+    # Whether two lists are compared can turn on the last digits a computer gives, so plant one.
+    ruled_out["list_comparisons"] = [
+        {"cycle": 1, "model": "ols", "alternative_list": "relief", "current_list": "full",
+         "gain": 0.5, "gain_low": -0.1, "gain_high": 1.1, "differing_predictor_count": 2}]
     added = [dataclasses.replace(item, id=artifact_id_of(RULED_OUT, "order_value"),
                                  data=ruled_out)
              if item.id == artifact_id_of(RULED_OUT, "value") else
-             dataclasses.replace(item, id=artifact_id_of(PREDICTOR_RECORD, "order_value"))
+             dataclasses.replace(item, id=item.id.replace("-value", "-order_value"))
              for item in made.artifacts
-             if item.id in (artifact_id_of(RULED_OUT, "value"),
-                            artifact_id_of(PREDICTOR_RECORD, "value"))]
+             if item.id in {artifact_id_of(prefix, "value")
+                            for prefix in (RULED_OUT, PREDICTOR_RECORD, STAGES_TABLE)}]
     planted.earlier["models"] = dataclasses.replace(models,
                                                     artifacts=[*models.artifacts, *added])
     written = publish_example(example, planted, tmp_path / "published")

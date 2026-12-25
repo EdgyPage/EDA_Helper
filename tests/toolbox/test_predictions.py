@@ -83,14 +83,15 @@ def small_orders(rows: int = 3_000, seed: int = 4) -> pd.DataFrame:
     """Small synthetic orders over a year at four sites, each order its own Unit: a value
     that grows with the items and the distance, and a yes/no of being late that grows with the
     distance. Nearly every order is in the central region, so that region alone has enough
-    Validation rows for its own interval."""
+    Validation rows for its own interval. The value is skewed well past `SKEW_LIMIT` on any
+    Split: the seed comes from the file's bytes, whose line endings differ by system."""
     rng = np.random.default_rng(seed)
     days = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, rows), "D")
     sites = rng.choice(["north", "south", "east", "west"], rows)
     channels = rng.choice(["true", "false"], rows)
     items = rng.integers(1, 10, rows)
     distance = np.exp(rng.normal(2.6, 0.85, rows))
-    value = 20 + 6 * items + 0.8 * distance + rng.normal(0, 5, rows)
+    value = 20 + 6 * items + 1.6 * distance + rng.normal(0, 5, rows)
     late = rng.random(rows) < 1 / (1 + np.exp(3 - 0.1 * distance))
     orders = pd.DataFrame({
         "order_id": [f"o{number}" for number in range(rows)],
