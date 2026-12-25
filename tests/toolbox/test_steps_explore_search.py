@@ -24,9 +24,9 @@ from sklearn.neighbors._base import KNeighborsMixin
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
-from eda_helper import (costs, halving, missing_data, model_cards, predictor_record,
-                        reduction, report, report_explore, report_explore_leaderboards,
-                        report_explore_models, run_file, run_plan,
+from eda_helper import (costs, halving, interactions, missing_data, model_cards,
+                        predictor_record, reduction, report, report_explore,
+                        report_explore_leaderboards, report_explore_models, run_file, run_plan,
                         run_summary, screens, search, shuffle_test, target_gate,
                         understanding, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
@@ -44,6 +44,7 @@ from eda_helper.model_cards import card_id_of
 from eda_helper.records import (
     ArtifactData,
     ModelToWrite,
+    Proposal,
     SearchCandidate,
     SearchStageResult,
     StageComparison,
@@ -51,9 +52,11 @@ from eda_helper.records import (
     StepInputs,
     StepResult,
 )
+from eda_helper.refusals import Refused, refuse
 from eda_helper.report import ReportPlan
 from eda_helper.report_results import RUN_RECORD
 from eda_helper.run import Run
+from eda_helper.steps_explore_interactions import INTERACTION_SCREEN, INTERACTION_TESTS
 from eda_helper.text import number_text
 from eda_helper.workflows import Step, Workflow
 
@@ -1124,8 +1127,190 @@ def noise_study(folder: Path, *, kind: str = "numeric", confirmation_signal: flo
                                            for place in range(24)}, target, kind=kind)
 
 
+# --- A pair with no main effect, of two categories, or with a filled value --------------------
+
+
+def lone_pair_study(folder: Path, kind: str = "numbers") -> StepInputs:
+    """A Target that follows two Predictors only together, the same way in each part: neither
+    has a main effect. They are two numbers ("numbers"), the same with a value missing in
+    every 17th row and filled ("filled"), or two categories ("categories"). With "nothing",
+    the Target is noise."""
+    table = _rote_feature_rows(320, 0)
+    position = np.arange(len(table))
+    table["unit_id"] = (position // 8).astype(str)
+    first = np.array([-3, -1, 1, 3])[position % 4]
+    second = np.where(position // 4 % 2 == 0, -1, 1)
+    noise = np.random.default_rng(14).normal(size=len(table))
+    if kind == "categories":
+        names = ["site", "vendor"]
+        table["site"] = np.where(first > 0, "north", "south")
+        table["vendor"] = np.where(second > 0, "acme", "bolt")
+        table["value"] = 20 + 5 * np.sign(first) * second + noise
+    else:
+        names = ["staff", "load"]
+        table["staff"] = first.astype(float)
+        table["load"] = second.astype(float)
+        table["value"] = 20 + (0 if kind == "nothing" else 5) * first * second + noise
+    if kind == "filled":
+        table.loc[position % 17 == 0, "staff"] = np.nan
+    inputs = _rote_feature_inputs(folder, table, names, split_date=None)
+    inputs.run_file["suite"].update(rounds="off", interactions=10)
+    if kind == "filled":
+        inputs.run_file["columns"]["fills"] = {"staff": "median"}
+    return inputs
+
+
+def category_pair_study(folder: Path) -> StepInputs:
+    """`lone_pair_study` of two categories."""
+    return lone_pair_study(folder, "categories")
+
+
+def filled_pair_study(folder: Path) -> StepInputs:
+    """`lone_pair_study` of two numbers, one with missing values that are filled."""
+    return lone_pair_study(folder, "filled")
+
+
+def interaction_proposals(result: StepResult) -> list[Proposal]:
+    """The Proposals of the pairs Validation kept."""
+    return [item for item in result.proposals if item.id.startswith("interaction:")]
+
+
+def accepted_filled_pair_study(folder: Path) -> StepInputs:
+    """`filled_pair_study` with each pair Validation kept accepted."""
+    inputs = filled_pair_study(folder)
+    inputs.run_file["combinations"] = [
+        interactions.saved_interaction_of(dataclasses.asdict(item))
+        for item in interaction_proposals(searched(inputs))]
+    return inputs
+
+
+def models_text(inputs: StepInputs, result: StepResult) -> str:
+    """What the Report's model selection and Predictor sections say of the models step."""
+    inputs.earlier["models"] = result
+    links = report.links_of(inputs, inputs.run_file["objective"]["targets"][0]["predictors"])
+    parts = [*report_explore.model_selection(inputs, links),
+             *report_explore.feature_engineering(inputs, links)]
+    return " ".join(" ".join(shown("".join([part.finding, part.graph, part.how_we_know,
+                                            part.detail])) for part in parts).split())
+
+
+@pytest.mark.parametrize("kind", ["numbers", "categories", "filled"])
+def test_a_pair_with_no_main_effect_is_kept_and_a_searched_model_reads_it(
+        tmp_path: Path, kind: str) -> None:
+    inputs = lone_pair_study(tmp_path, kind)
+    pair = set(inputs.run_file["objective"]["targets"][0]["predictors"])
+    result = searched(inputs)
+
+    kept = interaction_proposals(result)
+    assert kept, "the planted pair is offered, and proven on Validation"
+    assert all(set(item.columns) == pair for item in kept)
+    board = board_in(result)
+    winner = board.iloc[0]
+    assert not winner["plain_fit"], "only a model that reads the pair can predict the Target"
+    card = card_json_of(result, "value", str(winner["model"]))
+    read = [entry for entry in card["interactions"] if entry["made"]]
+    assert read, "the searched model reads the pair"
+    predictors = {entry["name"] for entry in card["predictors"]}
+    assert {name for entry in read for name in entry["made"]} <= predictors
+    plain = board[plain_rows(board)]
+    assert winner["median_error"] < plain["median_error"].min() / 2, (
+        "and the pair explains the Target")
+
+
+def models_read(result: StepResult) -> list[dict[str, object]]:
+    """Each part's rows the plain fits read, as their Model card counts them."""
+    return card_json_of(result, "value", "ols (full)")["left_out"]["parts"]
+
+
+def test_an_accepted_pair_with_a_filled_value_costs_the_models_no_rows(tmp_path: Path) -> None:
+    offered = searched(filled_pair_study(tmp_path / "offered"))
+    accepted = searched(accepted_filled_pair_study(tmp_path / "accepted"))
+    setup = path_item(accepted, steps_explore.MODELS_PROFILE)
+    assert setup["interactions"], "the models read the accepted pair"
+    assert models_read(accepted) == models_read(offered)
+
+
+def test_a_target_of_pure_noise_keeps_no_pair(tmp_path: Path) -> None:
+    result = searched(lone_pair_study(tmp_path, "nothing"))
+    tested = artifact_of(result, artifact_id_of(INTERACTION_TESTS, "value")).data
+    assert len(tested), "the pair was offered and tested"
+    assert not tested["kept"].any()
+    assert interaction_proposals(result) == []
+
+
+def refuse_every_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every interaction one that can't be fitted again."""
+    def refused(*_args: object, **_options: object) -> None:
+        refuse("The planted reason it can't be fitted.")
+
+    monkeypatch.setattr(interactions, "replay_interaction_of", refused)
+
+
+def test_a_kept_pair_no_model_could_be_fitted_with_is_named_in_the_report_with_its_reason(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    refuse_every_replay(monkeypatch)
+    inputs = lone_pair_study(tmp_path)
+    result = searched(inputs)
+    assert interaction_proposals(result), "Validation kept the pair"
+    text = models_text(inputs, result)
+    reason = "The planted reason it can't be fitted."
+    assert reason in text
+    said = text[max(0, text.index(reason) - 300):text.index(reason)]
+    assert "staff" in said and "load" in said, "the reason names the pair it is for"
+    assert "The guided search fitted its models without 1 interaction" in said
+    assert "was skipped" not in said, "and names it once"
+    after = text[text.index(reason):]
+    assert "If you accept an interaction below" in after and "If you reject it" in after
+
+
+def test_a_card_whose_interaction_can_t_be_fitted_again_says_only_why(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    result = searched(lone_pair_study(tmp_path))
+    card = card_json_of(result, "value", str(board_in(result).iloc[0]["model"]))
+    assert card["design"]["search_interactions"], "the search read the pair"
+    columns = open_clean_dataset(tmp_path / str(card["dataset"]))
+    refuse_every_replay(monkeypatch)
+    with pytest.raises(Refused, match="could not be fitted again") as refusal:
+        model_cards.design_of(card, columns)
+    said = str(refusal.value)
+    assert "The planted reason it can't be fitted." in said
+    assert "guided search" not in said and "If you accept" not in said
+
+
+@pytest.mark.parametrize(("kind", "warned"), [("categories", True), ("numbers", False)])
+def test_the_report_says_an_accepted_category_pair_s_rare_levels_are_read_as_one(
+        tmp_path: Path, kind: str, warned: bool) -> None:
+    inputs = lone_pair_study(tmp_path, kind)
+    result = searched(inputs)
+    said = "fewer than 100 Training rows as one level" in models_text(inputs, result)
+    assert said == warned
+
+
+def test_the_screen_s_caption_names_no_pair_that_did_not_qualify(tmp_path: Path) -> None:
+    result = searched(lone_pair_study(tmp_path), "off")
+    screen = artifact_of(result, artifact_id_of(INTERACTION_SCREEN, "value"))
+    assert screen.data["rank"].notna().all()
+    assert "did not qualify" not in screen.caption
+    assert "A fast_score of 0 means" in screen.caption
+
+
+@pytest.mark.parametrize("kind", ["numbers", "categories", "filled"])
+def test_a_kept_pair_asks_each_stand_in_for_one_more_choice(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    recorded = recorded_search(monkeypatch)
+    searched(lone_pair_study(tmp_path, kind))
+    (stage,) = [stage for stage in recorded.stages if stage.stage == "interactions"]
+    assert stage.options == ["0", "10"]
+    tried = [(trial.stand_in, trial.option) for trial in stage.trials]
+    stand_ins = {stand_in for stand_in, _ in tried}
+    assert sorted(tried) == sorted((stand_in, option) for stand_in in stand_ins
+                                   for option in ("0", "10")), "with the pair, and without it"
+
+
 STUDIES = {"interactions": interaction_study, "rote features": rote_feature_study,
-           "smote": smote_study, "reduced neighbours": mixed_study}
+           "smote": smote_study, "reduced neighbours": mixed_study,
+           "a pair of categories": category_pair_study, "a filled pair": filled_pair_study,
+           "an accepted filled pair": accepted_filled_pair_study}
 
 
 @pytest.mark.parametrize("study", list(STUDIES))

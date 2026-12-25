@@ -416,6 +416,7 @@ date or a category's frequency.
 **Interaction feature**:
 A Predictor made from two Predictors together so a model can represent their joint
 relationship with the Target, such as how the relationship with order size varies by site.
+Neither Predictor needs to relate to the Target on its own.
 
 **Location**:
 A place a row names by a latitude and a longitude column paired together. A Location is read

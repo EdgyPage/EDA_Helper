@@ -231,10 +231,10 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
     saved = setup.get("search", {})
     if not saved.get("candidates"):
         return rows, []
-    rows, _, kept = with_interaction_columns(rows, columns, saved["interactions"])
-    if len(kept) != len(saved["interactions"]):
-        refuse("The search's interactions could not be rebuilt.")
-    rows = _with_lists(rows, setup)
+    added = with_interaction_columns(rows, columns, saved["interactions"])
+    if added.refusals:
+        refuse(" ".join(["The search's interactions could not be rebuilt.", *added.refusals]))
+    rows = _with_lists(added.rows, setup)
     if reader is None:
         return rows, []
     training = None

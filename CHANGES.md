@@ -5,6 +5,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
 
 ## 0.6.0
 
+- **Interactions between Predictors.** Explore now tries a pair of Predictors even if neither
+  relates to the Target on its own. In 0.5 at least one had to, a rule called weak heredity.
+  The rule is gone, and so is its entry in the Statistics guide. A pair must still improve
+  predictions on Validation. At most 10 candidates are tested by default, a limit the Run
+  file's `suite.interactions` sets.
+- **Interactions in the guided search.** The guided search can now also use a pair of two
+  categories, and a pair with filled missing values. In 0.5 it left out both kinds of pair,
+  even after a pair passed on Validation. If it can't fit a model with a pair that passed, the
+  Report names the pair and says why.
+- **Accepted interactions with filled values.** Accepting a pair whose missing values were
+  filled no longer drops those rows from the models.
+- **Different results.** The interactions found, picks and scores can differ from 0.5's.
 - **Effects tests whether an effect depends on another column.** Oven temperature may raise scrap for
   one supplier grade only. For each exposure, effects now tests every other column that was settled
   before it, by your graph's arrows, the Nodes' times or the graph's mark that the column was recorded

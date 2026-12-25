@@ -11,6 +11,7 @@ from timeit import repeat
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from eda_helper import (clean_dataset, interactions, intervals, steps_explore_model_replay,
                         steps_explore_model_rows, suite_models, suite_transforms)
@@ -23,8 +24,6 @@ from scaling import (
 from test_clean_dataset import unit_key_study
 
 PREDICTORS = ["staff", "site", "noise_a", "noise_b"]
-MAIN_EFFECT_INTERVALS = {"staff": [(4.0, 6.0)], "site": [(-1.0, 1.0)],
-                         "noise_a": [(0.0, 1.0)], "noise_b": [(-1.0, 0.0)]}
 
 
 def _planted_columns() -> dict[str, pd.Series]:
@@ -37,20 +36,16 @@ def _planted_columns() -> dict[str, pd.Series]:
             "target": pd.Series(target)}
 
 
-def test_fast_ranks_the_planted_pair_and_weak_heredity_leaves_a_pair_in_the_table() -> None:
-    result = interactions.screen_of(_planted_columns(), "target", PREDICTORS,
-                                    main_effect_intervals=MAIN_EFFECT_INTERVALS, seed=7, keep=1)
+def test_fast_ranks_every_pair_and_offers_one_with_no_main_effect() -> None:
+    result = interactions.screen_of(_planted_columns(), "target", PREDICTORS, seed=7, keep=2)
 
     assert len(result.table) == 6
-    pairs = {frozenset((row.first, row.second)): row for row in result.table.itertuples()}
-    supported = pairs[frozenset(("staff", "site"))]
-    unsupported = pairs[frozenset(("noise_a", "noise_b"))]
-    assert supported.fast_score == result.table["fast_score"].max()
-    assert supported.fast_score > unsupported.fast_score > 0
-    assert not unsupported.sources
-    (candidate,) = result.kept
-    assert set(candidate.predictors) == {"staff", "site"}
-    assert tuple(candidate.sources) == ("FAST",)
+    assert sorted(result.table["rank"]) == list(range(1, 7)), "no pair is left unranked"
+    first, second = result.kept
+    assert set(first.predictors) == {"staff", "site"}, "the ranking is by FAST's score"
+    assert set(second.predictors) == {"noise_a", "noise_b"}, "neither has a main effect"
+    assert first.fast_score > second.fast_score > 0
+    assert first.sources == second.sources == ("FAST",)
 
 
 def test_the_yes_no_screen_uses_missing_values_as_a_bin_and_caps_the_training_sample() -> None:
@@ -62,9 +57,7 @@ def test_the_yes_no_screen_uses_missing_values_as_a_bin_and_caps_the_training_sa
     columns = {"staff": pd.Series(staff), "site": pd.Series(site),
                "target": pd.Series(pd.Categorical(yes, categories=[False, True]))}
 
-    result = interactions.screen_of(columns, "target", ["staff", "site"],
-                                    main_effect_intervals={"site": [(0.2, 0.6)]},
-                                    seed=7, keep=1)
+    result = interactions.screen_of(columns, "target", ["staff", "site"], seed=7, keep=1)
 
     assert result.sample.population == 200_011
     assert result.sample.size == 200_000
@@ -84,7 +77,6 @@ def test_one_pair_names_both_existing_tree_fits_and_the_screen_also_keeps_rules(
     boosted = suite_models.fit_gradient_boosting(rows, "full")
 
     result = interactions.screen_of(columns, "target", predictors,
-                                    main_effect_intervals=MAIN_EFFECT_INTERVALS,
                                     fits=[shallow, boosted], seed=7, keep=25)
 
     (pair,) = [candidate for candidate in result.kept if not candidate.conditions]
@@ -104,8 +96,7 @@ def _screen_job(rows: int, width: int) -> Callable[[], interactions.InteractionS
     columns["target"] = target
 
     def screen() -> interactions.InteractionScreen:
-        return interactions.screen_of(columns, "target", predictors,
-                                      main_effect_intervals={}, seed=7, keep=10)
+        return interactions.screen_of(columns, "target", predictors, seed=7, keep=10)
 
     return screen
 
@@ -164,7 +155,6 @@ def test_left_out_training_rows_are_excluded_from_both_fast_and_rulefit() -> Non
     is_present = (columns["staff"] > 0) | (columns["noise_a"] > 0)
     columns["staff"] = columns["staff"].where(is_present)
     baseline = interactions.screen_of(columns, "target", predictors, fits=[fit],
-                                      main_effect_intervals=MAIN_EFFECT_INTERVALS,
                                       seed=7, keep=25)
     excluded = {"staff": pd.Series([0.0, 1.0]), "site": pd.Series([1.0, 1.0]),
                 "target": pd.Series([10_000.0, -10_000.0]),
@@ -175,7 +165,6 @@ def test_left_out_training_rows_are_excluded_from_both_fast_and_rulefit() -> Non
     eligible = np.ones(len(all_rows["target"]), dtype=bool)
     eligible[-2] = False
     result = interactions.screen_of(all_rows, "target", predictors, fits=[fit],
-                                    main_effect_intervals=MAIN_EFFECT_INTERVALS,
                                     seed=7, keep=25, training_eligible=eligible)
 
     assert result.sample.population == len(columns["target"])
@@ -195,8 +184,8 @@ def test_rulefit_routes_adjacent_float32_values_like_the_fitted_boosting_tree() 
     rows = suite_models.model_rows_of(columns, "target", "numeric", {"full": ["staff"]},
                                      seed=7, level=0.95)
     fit = suite_models.fit_gradient_boosting(rows, "full")
-    result = interactions.screen_of(columns, "target", ["staff"], main_effect_intervals={},
-                                    fits=[fit], model_rows=rows, seed=7, keep=25)
+    result = interactions.screen_of(columns, "target", ["staff"], fits=[fit],
+                                    model_rows=rows, seed=7, keep=25)
 
     predicted = suite_models.predictions_of(fit, rows, np.arange(len(values)))
     below = predicted < predicted.mean()
@@ -520,6 +509,50 @@ def test_validation_keeps_a_planted_slope_and_audits_the_whole_family() -> None:
         np.testing.assert_array_equal(made.values, tested)
         assert made.change_record.proposal_id == proposal.id
         assert made.change_record.artifact_id == _CANDIDATE_ARTIFACT
+
+
+# The Studies with no interaction whose false keeps are counted, and the most of them that may
+# keep a pair: ticket 06 found 1 in 40.
+NULL_STUDIES = 40
+MOST_FALSE_KEEPS = 2
+
+
+def _study_without_interaction(seed: int, *, main_effects: bool) -> dict[str, pd.Series]:
+    """Five numbers, two categories and a Target that is noise, plus main effects if asked."""
+    rng = np.random.default_rng(seed)
+    size = 1600
+    columns = {f"reading_{place}": pd.Series(rng.normal(size=size)) for place in range(5)}
+    site = rng.integers(0, 3, size)
+    shift = rng.integers(0, 2, size)
+    columns["site"] = pd.Series(pd.Categorical(np.array(["east", "north", "south"])[site]))
+    columns["shift"] = pd.Series(pd.Categorical(np.array(["day", "night"])[shift]))
+    target = rng.normal(size=size)
+    if main_effects:
+        target += columns["reading_0"] + 0.5 * columns["reading_1"] ** 2 + site + 0.5 * shift
+    columns["target"] = pd.Series(target)
+    columns["part"] = pd.Series(pd.Categorical(
+        np.repeat(["training", "validation"], [1200, 400])))
+    return columns
+
+
+def test_studies_with_no_interaction_keep_a_pair_no_more_often_than_chance() -> None:
+    false_keeps = []
+    for seed in range(NULL_STUDIES):
+        columns = _study_without_interaction(seed, main_effects=seed % 2 == 1)
+        predictors = [name for name in columns if name not in ("target", "part")]
+        screen = interactions.screen_of(columns, "target", predictors, seed=seed, keep=10)
+        assert len(screen.kept) == 10, "the ten places are filled, so ten chances to be wrong"
+        tested = interactions.test_interactions_of(
+            columns, "target", "numeric", screen.kept, seed=seed, level=_LEVEL,
+            artifact_id=_CANDIDATE_ARTIFACT)
+        if tested.proposals:
+            false_keeps.append((seed, [item.columns for item in tested.proposals]))
+    interval = stats.binomtest(len(false_keeps), NULL_STUDIES).proportion_ci(
+        _LEVEL, method="wilson")
+    said = (f"{len(false_keeps)} of {NULL_STUDIES} kept a pair, 95% Wilson interval "
+            f"{interval.low:.3f} to {interval.high:.3f}: {false_keeps}")
+    print(said)
+    assert len(false_keeps) <= MOST_FALSE_KEEPS, said
 
 
 def test_confirmation_and_excluded_training_do_not_change_the_audit() -> None:
