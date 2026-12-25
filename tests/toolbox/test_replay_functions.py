@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from eda_helper import cache, read, replay_functions, replay_recipe
+from report_checks import links
 
 COLUMNS = {
     "key": {"type": "identifier"},
@@ -156,3 +157,12 @@ def test_a_published_score_with_no_finite_value_stays_out_of_the_recipe() -> Non
     published = replay_recipe.published_scores_of(
         {"validation": table}, {"model": "shallow_tree", "predictor_set": "full"})
     assert published == [{"part": "validation", "measure": "median_error", "value": 2.5}]
+
+
+def test_the_report_never_says_there_is_no_script_beside_one_there_is() -> None:
+    """One Clean dataset's model has a script, and another was prepared before 0.6."""
+    html = replay_recipe._replay_html({"cost-shallow_tree-full": None}, {}, ["clean-old-1"],
+                                      links())
+    assert "The Data packet has one for cost-shallow_tree-full" in html
+    assert "There is no Replay script" not in html
+    assert "No model fitted on clean-old-1 has a Replay script" in html

@@ -116,6 +116,31 @@ A module for the recipe, one that builds a script from it, the functions' source
     intervals stay in the table, as each is compared.
   - **For the user,** as each would change what a sentence claims: stops 2, 6, 7, 12 and 16, and the three sentences the
     report says claim too much. On 16: a row can also be left out because its Unit is in another part.
+- 2026-12-25, **maintainer's answers.** To the stops the wording phase left for the user:
+  - A third ending, "Not reproduced", where the script had nothing to work from: data not found, a missing column, a
+    file it can't read, or no `rows.csv`. It opens with a capital, since the reason after it is a sentence and a test
+    holds the last line to one.
+  - `PACKAGES` now comes from the script's own import lines. A test holds it to what the script imports.
+  - `DAY_OF_WEEK_ID` is written once, in `suite_transforms.py`, a file outside Files. This replaces the review's answer
+    on `_DAY_OF_WEEK`.
+  - 25's Comments hold the timestamp column that mixes zones, and what gets no script yet.
+  - Left, as it is outside Files: `test_every_python_file_of_the_toolbox_is_imported_above` in `test_public_names.py` fails
+    on this branch alone, since `links.py` isn't in its list. dev's copy already lists it, so merging dev mends it.
+  - The user's example, a made Study of 2,000 orders with its script and two outputs, is in the git-ignored
+    `Prototype/replay-script-2026-12-25/`.
+
+| Where | Before | After |
+|---|---|---|
+| No data found (stop 2) | "raw/orders.csv and the Clean dataset clean-orders-1 are gone, so the model and its scores couldn't be made again." | "Not reproduced: This script looked in the folder <Study> for raw/orders.csv, or else the Clean dataset clean-orders-1, and they were not found there. If the Study is somewhere else, run the script again with the Study's folder after its name, in quotes." |
+| No Raw data file (stop 2) | "raw/orders.csv is gone, so this starts from ..." | "raw/orders.csv was not found in the Study's folder, so this starts from ..." |
+| Any early end (stop 6) | the reason alone | "Not reproduced: " and the reason |
+| Script's opening (stop 7) | "It warns about whatever differs from the run ... and carries on to the end." | "It warns about whatever differs from the run ... and carries on. It ends early only where it has nothing to work from, such as data that isn't where it looks or a packet without rows.csv, and then says what is missing." The guide, `CONTEXT.md` and `CHANGES.md` say the same. |
+| Report, older data (stop 12) | "There is no Replay script, because clean-orders-1 was prepared before EDA Helper 0.6 ..." | "No model fitted on clean-orders-1 has a Replay script, because that data was prepared before EDA Helper 0.6 ..." |
+| Script's step 1 (stop 16) | "A row marked as left out is in none of them, since it is too close to another part." | "A row marked as left out is in none of them: its date is too close to another part's, or its Unit (what a row is about, such as one customer) has rows in another part too." |
+| Versions alike | "The Raw data and the software versions are the run's own." | "The versions of Python, numpy, pandas and scikit-learn are the run's own." and "Each Raw data file is the one the run read." |
+| README, on what it makes | "from the Raw data to the last score" | "It takes as given what the run chose (the Split, how to read each column, the list of Predictors and every setting), and works out again the cleaned values, the Predictors made from them, the fit, the predictions and the scores." Also in the script's opening. |
+| Guide, on a match | "A match means that the Report's scores follow from the data by the steps in the script." | The README's sentence, then "So a match means that the Report's scores follow from the data and those choices, not that the choices were good ones." |
+
 - Still owed: the user's reading of the script.
 
 ### Rows for the one-function table

@@ -24,10 +24,12 @@ gets one.
 ## What it assumes, and how the Toolbox checks
 
 The script compares each Raw data file's hash with the run's. A hash is a fingerprint that
-changes if one byte does. It also compares the versions of Python, numpy, pandas and
-scikit-learn. A difference is a warning, and the script carries on. If a Raw data file is gone,
-it starts from the Study's Clean dataset and says that the steps before it weren't checked. If
-both are gone, it shows the published scores and says that it couldn't make them again.
+changes if one byte does. It also compares the versions of Python and of each package it
+imports: numpy, pandas and scikit-learn. A difference is a warning, and the script carries on. If
+a Raw data file isn't found, it starts from the Study's Clean dataset and says that the steps
+before it weren't checked. It ends early only where it has nothing to work from, such as when
+neither is in the folder it looked in, or the packet has no `rows.csv`. It then shows the
+published scores and names what is missing.
 
 ## Its effect size, and how to read it
 
@@ -41,14 +43,20 @@ which the script's table calls `median_error`:
 - "doesn't match": at least one score differs by more. The line names one, and the table above it
   shows how far off each is. If a Raw data file has changed too, the line says so, but the script
   can't say which difference moved the score.
+- "Not reproduced", then what is missing: the script had nothing to work from, so it made no score
+  again. This says nothing against the Report's scores. If you moved the script, run it again with
+  the Study's folder after its name.
 
 In the script, the function `number_scores_of` says what each score is.
 
 ## What it can't tell you
 
-Whether the model is a good one, or the data are right. A match means that the Report's scores
-follow from the data by the steps in the script. It leaves out the prediction interval and the
-search that chose among models.
+Whether the model is a good one, or the data are right. The script takes as given what the run
+chose (the Split, how to read each column, the list of Predictors and every setting), and works
+out again the cleaned values, the Predictors made from them, the fit, the predictions and the
+scores. So a match means that the Report's scores follow from the data and those choices, not that
+the choices were good ones. It leaves out the prediction interval and the search that chose among
+models.
 
 ## Sources
 

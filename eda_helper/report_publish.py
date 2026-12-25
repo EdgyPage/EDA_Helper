@@ -129,7 +129,8 @@ def _clean_origins_of(inputs: StepInputs, links: report.ReportLinks,
 
 def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPlan,
                         links: report.ReportLinks, content: dict[str, object],
-                        versions: dict[str, str]) -> tuple[list[CleanOrigin], report.ReportPlan]:
+                        versions: dict[str, str]
+                        ) -> tuple[list[CleanOrigin], report.ReportPlan]:
     """Make the folder `packet` and write to it the software `versions`, the Cleaning scripts
     and rows of each Clean dataset the run made or read, and the Replay scripts of its models.
     Return what prepare saved with each Clean dataset, for the trace, and `plan` with its

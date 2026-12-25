@@ -129,8 +129,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   only Python, numpy, pandas and scikit-learn. From the Raw data it cleans the columns, makes the
   features, fits the tree and scores it, then prints each published score beside the one it made
   and says whether they match. A changed Raw data file or another version is a warning, and the
-  script still runs to the end. If a Raw data file is gone, it starts from the Clean dataset. The
-  packet's new `README.md` says how to run it. Other models have none yet, and neither does a
+  script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
+  isn't found either, the script says "Not reproduced", which folder it looked in and how to name
+  another. The packet's new `README.md` says how to run it. Other models have none yet, and neither does a
   shallow tree that needs a step the script can't make, such as a Cleaning script or a group
   average: the Report then says why. In the packet's `rows.csv`, each row now also has `left_out`,
   whether the Split left it out, and `weight`, how much it counts in a score. For a Study from an

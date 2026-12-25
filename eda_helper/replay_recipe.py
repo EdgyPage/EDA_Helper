@@ -35,6 +35,7 @@ from .run_file import SAMPLE_ROWS_SETTING
 from .steps_explore import MODELS_PROFILE, PROFILE, SEED, WITH_INTERACTIONS
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import MOST_LEVELS, RARE_LEVEL_ROWS, TREE_LEAF_ROWS, TREE_LEAF_SHARE
+from .suite_transforms import DAY_OF_WEEK_ID
 from .wording import joined_as_list
 
 # The one row of the models table that has a Replay script so far.
@@ -48,7 +49,6 @@ GUIDE_ENTRY = "replay-script"
 # are.
 _CLEANED_TYPES = ("numeric", "integer", "date", "timestamp", "boolean", "categorical",
                   "ordinal", "identifier")
-_DAY_OF_WEEK = "day_of_week:"
 # What a scores table holds before its measures.
 _LAST_LABEL = "units"
 
@@ -140,8 +140,8 @@ class ReplayedModel:
         """The date `column` is the day of the week of, or None where prepare didn't make it
         so."""
         for entry in self.origin.lineage:
-            if entry.column == column and str(entry.decision_id).startswith(_DAY_OF_WEEK):
-                return str(entry.decision_id).removeprefix(_DAY_OF_WEEK)
+            if entry.column == column and str(entry.decision_id).startswith(DAY_OF_WEEK_ID):
+                return str(entry.decision_id).removeprefix(DAY_OF_WEEK_ID)
         return None
 
     def raw_columns(self) -> list[str]:
@@ -302,10 +302,13 @@ that made it.
 
 ## Check a model with its Replay script
 
-A Replay script makes one model and its scores again, from the Raw data to the last score, and
-compares them with the ones the Report gives. It doesn't need EDA Helper. The Toolbox hasn't
-run it. A script's name gives the Target, the model and its set of Predictors: "full" is every
-Predictor explore offered the models.
+A Replay script makes one model and its scores again from the Raw data, and compares the scores
+with the ones the Report gives. It takes as given what the run chose (the Split, how to read
+each column, the list of Predictors and every setting), and works out again the cleaned values,
+the Predictors made from them, the fit, the predictions and the scores.
+
+It doesn't need EDA Helper. The Toolbox hasn't run it. A script's name gives the Target, the
+model and its set of Predictors: "full" is every Predictor explore offered the models.
 
 1. Open a terminal in this folder, with Python 3.12 or newer, numpy, pandas and scikit-learn
    installed. `requirements.txt` lists the versions the run used. The script also runs on
@@ -317,12 +320,13 @@ Predictor explore offered the models.
    If you copied this folder out of its Study, add the Study's folder at the end, in quotes,
    such as `python {REPLAY_FOLDER}/{scripts[0]} "C:/work/my study"`.
 3. Read the last line. "matches" alone means that every score is within 1 part in 1,000,000 of
-   the published one, on the same Raw data and versions. Otherwise the line says what differs.
-   The table above it gives each score both ways, and `number_scores_of` in the script says
-   what each score is.
+   the published one, on the same Raw data and the same versions of Python and the packages it
+   needs. "Not reproduced" means that the script had nothing to work from, and the line says
+   what is missing. Otherwise the line says what differs. The table above it gives each score
+   both ways, and `number_scores_of` in the script says what each score is.
 
 The script writes the same result to a `-result.json` file beside itself. It never changes your
-data. If a Raw data file is gone, it starts from the Study's Clean dataset and says so.
+data. If a Raw data file isn't found, it starts from the Study's Clean dataset and says so.
 
 The `.json` file of the same name is the script's recipe: the list of steps it was built from.
 """
@@ -349,9 +353,9 @@ def _replay_html(models: dict[str, ReplayedModel], reasons: dict[str, str],
     if older_datasets:
         named = joined_as_list(older_datasets)
         sentences.append(
-            f"There is no Replay script, because {named} was prepared before EDA Helper 0.6 "
-            "and doesn't say which Raw data rows it came from. To get a Replay script, run "
-            "prepare again and then explore again.")
+            f"No model fitted on {named} has a Replay script, because that data was "
+            "prepared before EDA Helper 0.6 and doesn't say which Raw data rows it came from. "
+            "To get a Replay script for it, run prepare again and then explore again.")
     return (f"<p>{escaped_text(' '.join(sentences))} "
             f"{guide_link(GUIDE_ENTRY, links, fallback='')}</p>")
 

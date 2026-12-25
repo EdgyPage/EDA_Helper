@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import replay_functions as functions
 from .refusals import refuse
+from .wording import joined_as_list
 
 # The recipe's shape, raised by one when a script built from an older recipe would differ.
 RECIPE_VERSION = 1
@@ -35,6 +36,8 @@ TOLERANCE = 1e-6
 # script reads, and how the name of a Report's folder starts, which a script looks for.
 ROWS_FILE = "rows.csv"
 REPORT_PREFIX = "report-"
+# The packages pip installs by another name than they are imported by.
+_PACKAGE_NAMES = {"sklearn": "scikit-learn"}
 # The widest line of a script.
 LINE_WIDTH = 96
 
@@ -44,7 +47,7 @@ class _Step:
     """How a script writes one step: the call of the function `function`, given the names in
     `reads` before its parameters, its answer named `gives` ("" for a step that adds to
     `columns`), under a comment that says `why`. `needs` lists the other functions it calls,
-    and `imports` the lines the script then imports with."""
+    and `imports` the lines the script then imports with, each of a library."""
 
     function: Callable[..., object]
     reads: str
@@ -58,13 +61,14 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.read_split, reads="packet / ROWS_FILE", gives="split",
           why="Read which part of the Split each row is in. The model was fitted on the "
               "Training rows, compared with others on the Validation rows, and checked on the "
-              "Confirmation rows. A row marked as left out is in none of them, since it is too "
-              "close to another part.",
+              "Confirmation rows. A row marked as left out is in none of them: its date is too "
+              "close to another part's, or its Unit (what a row is about, such as one "
+              "customer) has rows in another part too.",
           needs=(functions.csv_blocks_of,)),
     _Step(function=functions.read_columns, reads="study, split, differences", gives="columns",
           why="Read the columns this model needs, and clean them as the run did: each value is "
               "read as a number, a date or a level, and one that can't be is missing. Where a "
-              "Raw data file is gone, the run's Clean dataset is read instead.",
+              "Raw data file isn't found, the run's Clean dataset is read instead.",
           needs=(functions.csv_blocks_of, functions.name_order_of, functions.raw_blocks_of,
                  functions.typed_values_of, functions.starting_codes_of,
                  functions.finished_column_of, functions.cleaned_raw_columns,
@@ -117,7 +121,7 @@ _ALWAYS = (functions.tell, functions.version_differences_of, functions.compared_
 _OPENING = '''"""Make one model and its scores again, and compare them with the run's:
 {model}
 
-This file stands alone: it needs Python, numpy, pandas and scikit-learn, and no EDA Helper.
+This file stands alone: it needs {software}, and no EDA Helper.
 Open a terminal in this file's folder and run:
 
     python {model}.py
@@ -127,9 +131,18 @@ packet elsewhere, keep the packet's files together and name the Study's folder t
 
     python {model}.py "path/to/the study"
 
+It takes as given what the run chose (the Split, how to read each column, the list of
+Predictors and every setting), and works out again the cleaned values, the Predictors made from
+them, the fit, the predictions and the scores.
+
 It warns about whatever differs from the run (a Raw data file, a version, a score) and carries
-on to the end. It then prints each published score beside the one made again, with a verdict on
-the last line, and writes the same to {model}-result.json beside itself.
+on. It ends early only where it has nothing to work from, such as data that isn't where it looks
+or a packet without {rows_name}, and then says what is missing. Either way it prints each
+published score, beside the one made again where there is one. The last line is the verdict:
+"matches", "doesn't match" or "Not reproduced", with what differs or is missing. It writes the
+same to a file beside itself:
+
+    {model}-result.json
 
 Read `make_again` first: it is the whole analysis, one step after another. The functions it
 calls are below it.
@@ -163,9 +176,9 @@ ROWS_FILE = {rows_file}
 # How far a score may be from the published one, as a share of it, and still match.
 TOLERANCE = {tolerance}
 # The software the run used. Of these, the script compares Python and PACKAGES, the packages it
-# needs, with yours.
+# imports, with yours.
 VERSIONS = {versions}
-PACKAGES = ["numpy", "pandas", "scikit-learn"]
+PACKAGES = {packages}
 # What the run published. A score's _low and _high are the ends of its interval,
 # and `number_scores_of` below says what each score is.
 PUBLISHED = {published}
@@ -196,16 +209,18 @@ def main() -> None:
     differences = []
     for sentence in version_differences_of(VERSIONS, PACKAGES):
         tell(differences, sentence)
+    if not differences:
+        print("The versions of {software} are the run's own.")
     scores, stopped = {{}}, ""
     try:
         scores = make_again(study, packet, differences)
     except ValueError as error:
         stopped = str(error)
     except OSError as error:
-        stopped = f"The file {{error.filename}} couldn't be opened, so the script stopped."
+        stopped = f"The file {{error.filename}} couldn't be opened."
     compared = compared_scores_of(PUBLISHED, scores)
     if stopped:
-        verdict = stopped
+        verdict = f"Not reproduced: {{stopped}}"
         apart = [stopped]
     else:
         apart = score_differences_of(compared, TOLERANCE)
@@ -254,13 +269,23 @@ def _script_text_of(recipe: dict[str, object]) -> str:
     imports = set()
     for step in used:
         imports.update(step.imports)
+    packages = ["numpy", "pandas", *_packages_of(sorted(imports))]
     return _OPENING.format(
         model=recipe["model"], name=_literal_of(recipe["model"], 0),
         imports="".join(f"{line}\n" for line in sorted(imports)),
-        rows_file=_literal_of(ROWS_FILE, 0), report_prefix=_literal_of(REPORT_PREFIX, 0),
+        software=joined_as_list(["Python", *packages]), packages=_literal_of(packages, 0),
+        rows_name=ROWS_FILE, rows_file=_literal_of(ROWS_FILE, 0),
+        report_prefix=_literal_of(REPORT_PREFIX, 0),
         tolerance=TOLERANCE,
         versions=_literal_of(recipe["versions"], 0), published=_literal_of(published, 0),
         steps=_steps_text_of(recipe["steps"]), functions=_functions_text_of(used))
+
+
+def _packages_of(imports: list[str]) -> list[str]:
+    """The packages the import lines `imports` read from, once each, by the name pip installs
+    them by, which the run's versions are listed under."""
+    modules = [line.split()[1].partition(".")[0] for line in imports]
+    return list(dict.fromkeys(_PACKAGE_NAMES.get(module, module) for module in modules))
 
 
 def _functions_text_of(used: list[_Step]) -> str:

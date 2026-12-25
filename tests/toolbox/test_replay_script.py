@@ -10,7 +10,8 @@ and `.py`, and `README.md`, which says how to run the second.
   under its name, from that file alone, and returns the script's path. An unknown step or
   version is refused by name.
 - The **script** (`.py`) finds the Study its packet is in. It writes `<model>-result.json`
-  beside itself: `verdict`, one text, which is just "matches" only where nothing differs;
+  beside itself: `verdict`, one text, which is just "matches" only where nothing differs, and
+  starts "Not reproduced: " where the script had nothing to work from;
   `differences`, a sentence each; `largest_difference`, relative to the published number; and
   `scores`, each a `part`, `measure`, `published` and `reproduced`, None where it wasn't made
   again.
@@ -21,6 +22,7 @@ small, and has a site whose name a Windows code page can't hold.
 
 from __future__ import annotations
 
+import ast
 import csv
 import json
 import os
@@ -30,6 +32,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -200,11 +203,12 @@ def fresh_python(code: str, arguments: list[str], folder: Path,
                           encoding="utf-8", errors="replace", check=False)
 
 
-def replayed(script: Path, folder: Path) -> Replayed:
-    """Run the Replay script at `script` from the new folder `folder`, with no Toolbox."""
+def replayed(script: Path, folder: Path, *arguments: str) -> Replayed:
+    """Run the Replay script at `script` on `arguments` from the new folder `folder`, with no
+    Toolbox."""
     assert script.is_file(), "The packet has no such Replay script."
     folder.mkdir()
-    ran = fresh_python(WITHOUT_THE_TOOLBOX, [str(script)], folder)
+    ran = fresh_python(WITHOUT_THE_TOOLBOX, [str(script), *arguments], folder)
     printed = ran.stdout + ran.stderr
     assert "Traceback" not in printed, printed
     path = script.with_name(f"{script.stem}-result.json")
@@ -212,9 +216,9 @@ def replayed(script: Path, folder: Path) -> Replayed:
     return Replayed(result=result, printed=printed)
 
 
-def finished(script: Path, folder: Path) -> Replayed:
+def finished(script: Path, folder: Path, *arguments: str) -> Replayed:
     """`replayed`, for a script that must run to its end and say its verdict last."""
-    ran = replayed(script, folder)
+    ran = replayed(script, folder, *arguments)
     assert ran.result is not None, ran.printed
     assert ran.result["verdict"] in " ".join(ran.printed.split()), ran.printed
     return ran
@@ -360,6 +364,28 @@ def test_the_script_matches_without_the_toolbox(explored: Explored, tmp_path: Pa
     assert published == pytest.approx(published_scores_of(packet), rel=1e-12)
     assert all(measure in ran.printed for _, measure in published)
     assert "matches" in ran.printed.strip().splitlines()[-1]
+    assert "Each Raw data file is the one the run read." in ran.printed
+
+
+def test_the_script_compares_every_library_it_imports_and_names_them(
+        explored: Explored, tmp_path: Path) -> None:
+    script = explored.recipe.with_suffix(".py")
+    imported = set()
+    constants = {}
+    for line in ast.parse(script.read_text(encoding="utf-8")).body:
+        if isinstance(line, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in line.names)
+        elif isinstance(line, ast.ImportFrom):
+            imported.add(line.module.split(".")[0])
+        elif isinstance(line, ast.Assign) and line.targets[0].id in ("PACKAGES", "VERSIONS"):
+            constants[line.targets[0].id] = ast.literal_eval(line.value)
+    installed = metadata.packages_distributions()
+    packages = {installed[name][0] for name in imported - sys.stdlib_module_names}
+    assert set(constants["PACKAGES"]) == packages
+    assert packages <= set(constants["VERSIONS"])
+    ran = finished(script, tmp_path / "away")
+    assert ("The versions of Python, numpy, pandas and scikit-learn are the run's own."
+            in ran.printed)
 
 
 # --- The script, where something differs ------------------------------------------------------
@@ -430,6 +456,16 @@ def test_a_missing_column_ends_the_script_with_one_plain_sentence(explored: Expl
     assert ". " not in last
     assert "matches" not in ran.printed
     assert ran.result is None or "matches" not in ran.result["verdict"]
+    assert last.startswith("Not reproduced: ")
+    assert ran.result["verdict"] == last
+
+
+def test_without_the_packet_s_rows_file_it_says_so_and_ends(explored: Explored,
+                                                            tmp_path: Path) -> None:
+    (explored.run_folder / "packet" / "rows.csv").unlink()
+    ran = finished(explored.recipe.with_suffix(".py"), tmp_path / "away")
+    assert ran.result["verdict"].startswith("Not reproduced: rows.csv ")
+    assert all(score["reproduced"] is None for score in ran.result["scores"])
 
 
 # --- The script, where the data are gone ------------------------------------------------------
@@ -445,6 +481,8 @@ def test_without_the_raw_data_it_starts_from_the_clean_dataset(explored: Explore
     for text in (sentence, ran.result["verdict"]):
         assert RAW_FILE in text
         assert "cleaning wasn't checked" in text
+        assert "not found" in text
+    assert "gone" not in ran.printed
 
 
 def test_without_the_clean_dataset_too_it_claims_no_match(explored: Explored,
@@ -462,6 +500,24 @@ def test_without_the_clean_dataset_too_it_claims_no_match(explored: Explored,
             for score in ran.result["scores"]} == pytest.approx(
                 published_scores_of(explored.run_folder / "packet"), rel=1e-12)
     assert all(score["reproduced"] is None for score in ran.result["scores"])
+    assert_it_names_the_folder_it_looked_in(ran, explored.study_folder)
+
+
+def assert_it_names_the_folder_it_looked_in(ran: Replayed, folder: Path) -> None:
+    """The script found no data in `folder`: it says so, and how to name another, and never
+    that the data are gone."""
+    assert ran.result["verdict"].startswith("Not reproduced: ")
+    assert str(folder.resolve()) in ran.result["verdict"]
+    assert "not found there" in ran.result["verdict"]
+    assert "run the script again with the Study's folder" in ran.result["verdict"]
+    assert "gone" not in ran.printed
+
+
+def test_a_wrong_study_folder_is_named_and_not_called_lost_data(explored: Explored,
+                                                                tmp_path: Path) -> None:
+    wrong = tmp_path / "elsewhere"
+    ran = finished(explored.recipe.with_suffix(".py"), tmp_path / "away", str(wrong))
+    assert_it_names_the_folder_it_looked_in(ran, wrong)
 
 
 # --- Around the script ------------------------------------------------------------------------

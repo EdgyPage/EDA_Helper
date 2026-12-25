@@ -244,8 +244,8 @@ def clean_dataset_columns(folder: Path, columns: dict[str, dict[str, object]], r
     except (OSError, EOFError, KeyError, ValueError):
         is_whole = False
     if not is_whole:
-        raise ValueError(f"The Clean dataset {folder.name} isn't as the run left it, so the "
-                         "model and its scores couldn't be made again.")
+        raise ValueError(f"The Clean dataset {folder.name} isn't as the run left it, so this "
+                         "script has no data to work from.")
     return found
 
 
@@ -272,23 +272,26 @@ def read_columns(study: Path, split: dict[str, np.ndarray], differences: list[st
                  sources: dict[str, dict[str, str]], clean_dataset: str,
                  columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
     """Read and clean `columns` from the Raw data, and name each file that isn't as the run
-    read it, by its hash in `sources`. Where a file is gone, start from the Clean dataset
+    read it, by its hash in `sources`. Where a file isn't found, start from the Clean dataset
     instead."""
-    for sentence in raw_differences_of(study, sources):
+    changed = raw_differences_of(study, sources)
+    for sentence in changed:
         tell(differences, sentence)
     listed = []
     for files in sources.values():
         listed += files
-    gone = ", ".join(file for file in listed if not (study / file).is_file())
-    if gone:
+    absent = ", ".join(file for file in listed if not (study / file).is_file())
+    if absent:
         if not (study / clean_dataset).is_dir():
-            raise ValueError(f"{gone} and the Clean dataset {clean_dataset} are gone, so the "
-                             "model and its scores couldn't be made again.")
-        tell(differences, f"{gone} is gone, so this starts from the Clean dataset "
-                          f"{clean_dataset} and the cleaning wasn't checked.")
+            raise ValueError(f"This script looked in the folder {study.resolve()} for "
+                             f"{absent}, or else the Clean dataset {clean_dataset}, and they "
+                             "were not found there. If the Study is somewhere else, run the "
+                             "script again with the Study's folder after its name, in quotes.")
+        tell(differences, f"{absent} was not found in the Study's folder, so this starts from "
+                          f"the Clean dataset {clean_dataset} and the cleaning wasn't checked.")
         return clean_dataset_columns(study / clean_dataset, columns, len(split["row"]))
-    if not differences:
-        print("The Raw data and the software versions are the run's own.")
+    if not changed:
+        print("Each Raw data file is the one the run read.")
     return cleaned_raw_columns(study, split, sources, columns)
 
 
@@ -546,7 +549,7 @@ def number_scores_of(facts: dict[str, np.ndarray], times: np.ndarray) -> dict[st
                 "skill_against_baseline": 1 - summed / (weights @ facts["baseline_size"]),
                 "mean_absolute_error": summed / total,
                 "root_mean_squared_error": np.sqrt(squared / total),
-                  "r_squared": 1 - squared / spread}
+                "r_squared": 1 - squared / spread}
 
 
 def score_number_target(rows: dict[str, object], predictions: np.ndarray, *, seed: int,
