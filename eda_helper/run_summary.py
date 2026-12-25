@@ -30,7 +30,8 @@ again is earlier.
 Each Checkpoint keeps its pieces' lines; `run_summary_artifact` gathers every line into the
 `table:run-summary` Artifact, which the Report shows with the software that ran
 (`software_versions`), and beside the time its steps took, the Run plan's estimate
-(`estimate_text`).
+(`estimate_text`). `requirements_text` writes that software's libraries as the exact pins the
+Data packet holds.
 
 **The time per operation.** Once a run finishes, its Run summary stays in its Data packet.
 `earlier_rates` reads those of a Workflow's last finished runs in the Study, each step's
@@ -105,6 +106,8 @@ COLUMNS = ["step", "title", *[field.name for field in dataclasses.fields(RunSumm
 PART_SIZES = {TRAINING: "n_tr", VALIDATION: "n_v", CONFIRMATION: "n_c"}
 # The libraries whose versions the Run summary shows, by the names pip installs them by.
 LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
+VERSION_NOT_FOUND = "not found"
+NOT_KNOWN = "not known"
 NO_STATED_COST = "no stated cost"
 MILLION = 1e6
 BILLION = 1e9
@@ -934,13 +937,50 @@ def component_estimate(measured: list[tuple[EarlierRun, dict[str, object]]],
 
 
 def software_versions() -> list[tuple[str, str]]:
-    """The software that ran: the Toolbox, Python and each library, each with its version;
-    "not found" for a library whose version can't be read."""
+    """The software that ran: the Toolbox, Python and each library, each with its version
+    ("not found" for a library whose version can't be read), then the matrix library they
+    compute with, the processor code it chose and its threads (`_matrix_libraries`), and the
+    system. It names no user, path or computer."""
     versions = [("The Toolbox", toolbox_version()), ("Python", platform.python_version())]
     for library in LIBRARIES:
         try:
             version = importlib.metadata.version(library)
         except importlib.metadata.PackageNotFoundError:
-            version = "not found"
+            version = VERSION_NOT_FOUND
         versions.append((library, version))
+    system = f"{platform.system()} {platform.release()} {platform.machine()}"
+    return [*versions, *_matrix_libraries(), ("System", system)]
+
+
+def _matrix_libraries() -> list[tuple[str, str]]:
+    """The matrix library numpy and scipy compute with, the processor code it chose and its
+    threads. Each of the two can load its own, so every different value is named. A value is
+    "not known" where threadpoolctl isn't installed or doesn't give it."""
+    try:
+        from threadpoolctl import threadpool_info
+    except ImportError:
+        matrix_libraries = []
+    else:
+        # Its other fields include each library's file, whose path can hold a user's name.
+        matrix_libraries = [each for each in threadpool_info() if each["user_api"] == "blas"]
+    values_by_name = {
+        "Matrix library": [" ".join(filter(None, (each["internal_api"], each["version"])))
+                           for each in matrix_libraries],
+        "Processor code": [each.get("architecture") for each in matrix_libraries],
+        "Threads": [str(each["num_threads"]) for each in matrix_libraries]}
+    versions = []
+    for name, values in values_by_name.items():
+        different = list(dict.fromkeys(value for value in values if value))
+        versions.append((name, ", ".join(different) if different else NOT_KNOWN))
     return versions
+
+
+def requirements_text(versions: dict[str, str]) -> str:
+    """A pip requirements file that pins each library at its version in `versions`
+    (`software_versions`, by name), leaving out one whose version wasn't found."""
+    pins = "".join(f"{library}=={versions[library]}\n" for library in LIBRARIES
+                   if versions[library] != VERSION_NOT_FOUND)
+    return (f"# The library versions this run used, with Python {versions['Python']}.\n"
+            "# To install them where packages can be downloaded, make a new environment with "
+            "that Python and run in it:\n"
+            f"# pip install -r requirements.txt\n{pins}")

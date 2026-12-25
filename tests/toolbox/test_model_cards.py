@@ -49,7 +49,7 @@ from scipy import special
 import build_guide
 import report_checks
 from eda_helper import (artifacts, bayesian_network, intervals, model_cards,
-                        report_explore_cards, suite_models, understanding)
+                        report_explore_cards, run_summary, suite_models, understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.records import ArtifactData
 from eda_helper.text import number_text
@@ -494,11 +494,15 @@ def test_each_rule_reads_in_words_naming_its_columns() -> None:
 # --- Every other model: versions and permutation importances ----------------------------------
 
 
-def test_another_model_s_card_holds_the_library_versions() -> None:
-    fit, rows = fitted("numeric", "gradient_boosting")
+@pytest.mark.parametrize("row", ["ols", "shallow_tree", "gradient_boosting"])
+def test_every_model_s_card_holds_the_versions_it_was_fitted_on(row: str) -> None:
+    # One with a formula or rules too: its coefficients came from these libraries.
+    fit, rows = fitted("numeric", row)
     versions = card_of(fit, rows)["versions"]
+    assert versions == dict(run_summary.software_versions())
     for library in ("numpy", "scikit-learn"):
         assert versions[library] == importlib.metadata.version(library)
+    assert {"Matrix library", "Processor code", "Threads", "System"} <= set(versions)
 
 
 def test_another_model_s_card_holds_permutation_importances_on_a_stated_validation_sample(

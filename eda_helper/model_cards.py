@@ -6,9 +6,10 @@ Data packet holds, and the one a Report's section shows in plain words. It holds
 Every card holds the Predictors in the model's order, each with its Lineage, its transform's
 setting (such as a Box–Cox λ), the levels pooled into "Other" for the models and its fill; every
 setting the Run file may set for its model, with its default beside it, the seed, the stated
-sample of real Training rows and whether the Run file's `suite.only` chose it. A model that
-fits by iterating also has `convergence`: how each of its fits ended, its iterations where the
-library counts them, and its limit. Beyond that:
+sample of real Training rows, whether the Run file's `suite.only` chose it and the software
+versions it was fitted on (`run_summary.software_versions`). A model that fits by iterating
+also has `convergence`: how each of its fits ended, its iterations where the library counts
+them, and its limit. Beyond that:
 
 - **a closed-form model** (CLOSED_FORMS) holds its formula written out, its link function
   and every coefficient with its interval at the run's confidence level, with each category
@@ -17,8 +18,7 @@ library counts them, and its limit. Beyond that:
 - **the shallow tree** holds its rules (`suite_models.tree_rules_of`);
 - **the approximate kernel SVM** for classes also gives the number of rows it used after
   class balancing and sampling, its kernel columns and each calibration fold's iterations;
-- **a Bayesian network** holds each Node column's formula on its parents (`nodes`);
-- **any other model** holds the libraries' versions.
+- **a Bayesian network** holds each Node column's formula on its parents (`nodes`).
 
 A time-to-event Target's cox fit has its own card (`cox_card_of`): its log hazard ratio's
 formula, each coefficient with its interval and the Training mean its term is centred on, and
@@ -238,7 +238,7 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
     elif fit.row == TREE_ROW:
         card["rules"] = tree_rules_of(fit, rows)
     else:
-        card |= _estimator_json(fit, settings)
+        card |= _fit_details_json(fit, settings)
     if network is not None:
         card["nodes"] = [_node_json(column, node) for column, node in network.fits.items()]
     if refusal is not None:
@@ -298,12 +298,12 @@ def _neighbour_space_json(space: NeighbourSpace) -> dict[str, object]:
             "reduced_contrast": json_number_of(space.reduced_contrast)}
 
 
-def _estimator_json(fit: FittedModel, settings: dict[str, int | float | str]
-                    ) -> dict[str, object]:
-    """Software versions for a model without a formula or rules. For kNN, include the space
-    it reads its rows through. For the kernel SVM on classes, include the rows and columns
-    used and the iterations per fold."""
-    evidence = {"versions": dict(software_versions())}
+def _fit_details_json(fit: FittedModel, settings: dict[str, int | float | str]
+                      ) -> dict[str, object]:
+    """What a model without a formula or rules records of its fit: for kNN, the space it reads
+    its rows through; for the kernel SVM on classes, the rows and columns used and the
+    iterations per fold; for any other, nothing."""
+    evidence = {}
     if fit.neighbour_space is not None:
         evidence["neighbour_space"] = _neighbour_space_json(fit.neighbour_space)
     if fit.row != KERNEL_SVM or not fit.estimator.fold_iterations:
@@ -417,11 +417,12 @@ def _card_head_of(fit: FittedModel, *, target: str, seed: int, level: float,
                   predictors: list[dict[str, object]]) -> dict[str, object]:
     """What every card holds first: its Target, model, list, seed, confidence level, sample,
     whether `suite.only` chose it, its `settings` beside their defaults, its Predictors in
-    order (`_predictor_json`), and for a model that fits by iterating how each of its fits
-    ended (`suite_models.SolverStop`)."""
+    order (`_predictor_json`), the software versions it was fitted on, and for a model that
+    fits by iterating how each of its fits ended (`suite_models.SolverStop`)."""
     head = {"target": target, "model": fit.row, "predictor_set": fit.predictor_set,
             "seed": seed, "level": level, "sample": _sample_json(fit.sample),
-            "chosen_by_only": chosen_by_only, "settings": settings, "predictors": predictors}
+            "chosen_by_only": chosen_by_only, "settings": settings, "predictors": predictors,
+            "versions": dict(software_versions())}
     if fit.convergence:
         head["convergence"] = [asdict(stop) for stop in fit.convergence]
     return head

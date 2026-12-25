@@ -250,9 +250,13 @@ LIBRARIES = {"numpy": "numpy", "pandas": "pandas", "scipy": "scipy",
 
 
 # The libraries the work computer may not have (ticket 01): a Toolbox file may import one only
-# inside a `try` that catches ImportError, so the Toolbox runs without it. Neither is installed
-# on dev or in CI, nor in requirements.txt, so the tests run as a work computer without them.
-OPTIONAL_LIBRARIES = {"pyarrow": "pyarrow", "matplotlib": "matplotlib"}
+# inside a `try` that catches ImportError, so the Toolbox runs without it. pyarrow and
+# matplotlib aren't installed on dev or in CI, nor in requirements.txt, so the tests run as a
+# work computer without them. threadpoolctl comes with scikit-learn, so the requirements files
+# pin it; the user approved it for one use, recording the matrix library a run computed with
+# (`run_summary.py`).
+OPTIONAL_LIBRARIES = {"pyarrow": "pyarrow", "matplotlib": "matplotlib",
+                      "threadpoolctl": "threadpoolctl"}
 # The exceptions that catch a missing library: ImportError, or the ModuleNotFoundError under it.
 CATCHES_A_MISSING_LIBRARY = frozenset({"ImportError", "ModuleNotFoundError"})
 
