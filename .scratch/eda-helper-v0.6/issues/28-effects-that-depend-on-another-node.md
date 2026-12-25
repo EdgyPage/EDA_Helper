@@ -81,6 +81,53 @@ entry, `CONTEXT.md`, `CHANGES.md`.
   while other builds' tests loaded the machine. This ticket changes neither function they time. Run alone, three times each
   in turn with the base commit, both passed: 1.98 to 2.38 and 1.83 to 2.16 here, 2.02 to 2.19 and 1.57 to 2.22 at the
   base. No code or test changed.
+- **2026-12-24, finish phase, the reader's stops left open.** `report.py`, `intervals.py` and the effects Report files were
+  opened for it by the maintainer's word.
+  - R2: `report._adjustment_group` counts each pairs table and each table of finds made again as a family of its own. Tests
+    read the count from the page and match it with the ledger's own adjusted p-values.
+  - R1: a find is a `Finding`, as the estimates are, right after the average effect it splits and within the overview's 5.
+    It gives the Training and Validation figure, then what the rows set aside gave, as every finding does, with the
+    limitation that a picked find looks too large. The average effect points to the find on the overview and on both pages.
+    The line on few findings no longer shows in the reader's run, which now has 3.
+  - R7: a find takes the average effects' own rule (`verdict_of`: the interval of the change from the earlier figure holds
+    0) and words. The rule applies because both figures compare the same two groups over the same step on different Units.
+    Its table gains `change_from_earlier`, `change_low`, `change_high` and `verdict`.
+  - R5: naming the columns held fixed inside the claim broke `test_modifiers_that_go_together_are_listed_as_one_find`, so
+    the claim says "the columns the graph calls for" and the Report names them in the line under it.
+  - `_detectable_difference_of` is gone: `intervals.detectable_difference_of` takes `days`. `standard_error_of`, now public
+    there, also replaces `effects_models._standard_error_from`.
+  - The size test on the Report modules asked for a split: `report_effects_dependences.py` holds the words on dependences,
+    `report_effects_findings.py` what leads the Report, and four small readers of a table's cells moved to
+    `report_effects_read.py`. Outside Files: their two rows in `tools/toolbox_registry.py`, and three references in
+    `test_report_effects.py` to `_dependences_html` and `PAIRS_SHOWN` at their new place.
+  - Tests: `near ecea56e1` ran through once with 2 failures, both `test_standard.py`'s style rules on this phase's lines (a
+    comprehension with two loops, two lines a character too long). Both were fixed, and that file, the registry's and the
+    dependence tests of `test_report_effects.py` then passed; `near` wasn't run whole again. The beginner reader hasn't read
+    the new wording.
+  - Left, a limit: `detectable` is for a test of the two groups alone. The pair's own test asks about every group at once,
+    so with 4 pairs it would find that difference about 64% of the time for a number modifier (3 directions) and 80% for a
+    two-level one. The Report and the guide now say which test the 80% is of; the figure itself is unchanged.
+  - Left, not this ticket's: `few_findings_text` ("Only 2 of this run's results came with both a number and its interval")
+    is every Workflow's line. It still shows on an effects run with 1 or 2 findings, though its tables hold more figures
+    with intervals (pairs without a find, named Segments).
+
+  | Stop | Before | After |
+  |---|---|---|
+  | R1, average effect | (nothing) | This is one figure for every Unit. On the Training and Validation parts, the change was found to differ by grade: see "Where an effect depends on another column", on the Effect estimation page. |
+  | R1, overview | (nothing) | ... the change in scrap with temperature (Node "oven") from −0.6704 to 0.6578, its 25th to 75th percentile, with grade = B minus with grade = A (1.321 minus −0.068), on the Training and Validation parts: higher, at 1.388 (95% interval 1.303 to 1.474). Held up on the rows set aside for checking: 1.372 (95% interval 1.194 to 1.551). |
+  | R2 | over 5 tests; over 2 tests | over 1 test; over 1 test |
+  | R3 | In the pair with the least precise estimate, a difference between two groups smaller than 0.3166 could have been missed, so not finding one doesn't mean there is none. | The least precise estimate was for temperature by moisture. There, a test of only the two groups compared would find a true difference of 0.3166 (in scrap's own units) 80% of the time. One smaller than 0.3166 could have been missed more often, so not finding one doesn't mean there is none. |
+  | R3, table caption | A true difference smaller than the one in the column detectable could have been missed. | A test of those two groups alone would find a true difference of the size in the column detectable 80% of the time, and a smaller one less often. |
+  | R4 | (the pairs without a find weren't named) | No dependence was found for temperature by moisture, temperature by speed and wrap by temperature. |
+  | R4, not tried | (Under causal-graph-1.) | (Under causal-graph-1.) The other way round, wrap by temperature, was tried. |
+  | R5 | on the Confirmation part, moving temperature from −0.6704 to 0.6578, its 25th to 75th percentile in the earlier estimate, with its adjustment set held fixed, changes scrap by 1.11 with grade = B and by −0.26 with grade = A, a difference of 1.37 (...) | on the Confirmation part, scrap changes by 1.11 with grade = B and by −0.26 with grade = A, a difference of 1.37 (...), as temperature goes from −0.6704 to 0.6578, its 25th to 75th percentile on the Training and Validation parts, with the columns the graph calls for held fixed. Under it: Held fixed for temperature by grade: grade and moisture. |
+  | R7 | (no verdict) | It is consistent with the earlier estimate on the Confirmation part: the two differ by −0.02 (95% interval −0.21 to 0.18), within what chance alone gives with this many Units in each part. |
+  | F4 | Does grade act on scrap itself, or go with something not drawn? | The same, then: For the first, draw an arrow from "supplier" to "inspection" in the next version of the graph. For the second, add what it goes with as a Node, even one that can't be measured. |
+  | G5, Report | (nothing) | A find can be a look-alike. Where an exposure goes with two columns and its effect depends on one of them, the other can be found too. |
+  | G5, guide | among the assumptions | under "What it can't tell you" |
+  | Over-claim 1 | This says that the change differs between these groups. It doesn't say that changing grade would change it | This doesn't say that changing grade would change these figures |
+  | Over-claim 5 | Of the 4 pairs tried on scrap, 1 showed a dependence | If the drawn graph is right and complete, 1 of the 4 pairs tried on scrap showed a dependence (its size is in the claim below) |
+  | Over-claim 6, guide | Two groups' effects differ with about twice the standard error of the one figure for every Unit | For two groups of about the same size and spread, the difference between their effects has about twice the standard error of the one figure for every Unit ... Where one group is much smaller, it takes more. |
 
 ### Rows for the one-function table
 
@@ -93,3 +140,5 @@ entry, `CONTEXT.md`, `CHANGES.md`.
 | Whether a graph draws a path from one Node to another | `graph.comes_before` (0.6's 28) |
 | Whether a Node reaches the Target's without passing through another Node | `graph.reaches_target_without` (0.6's 28) |
 | What a model holds fixed to test an exposure's effect by a modifier | `graph.adjustment_set_with` (0.6's 28) |
+| Whether an estimate made again agrees with the earlier one | `effects_models.verdict_of` (0.6's 28) |
+| The standard error behind an interval, normal or clustered by day | `intervals.standard_error_of` (0.6's 28) |

@@ -44,9 +44,9 @@ import test_steps_effects_segments as segments_study
 from test_report_describe import (headlines_not_drawn_in, sections_of, stated_numbers,
                                   topic_pages_without_a_figure)
 from test_report_explore import findings_section_of
-from eda_helper import (report, report_claims, report_effects, report_effects_read,
-                        report_effects_targets, report_overview, run_file,
-                        steps_effects, units, wording, workflows)
+from eda_helper import (report, report_claims, report_effects, report_effects_dependences,
+                        report_effects_findings, report_effects_read, report_overview,
+                        run_file, steps_effects, units, wording, workflows)
 from eda_helper.report_figures import effect_ledger_id_of, requested_graphs
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import proposals_of
@@ -56,6 +56,7 @@ from eda_helper.report_publish import publish
 from eda_helper.page import number_text
 from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS, NodeEffect
 from eda_helper.graph import CausalGraph, Node, write_causal_graph
+from eda_helper.intervals import benjamini_hochberg_adjusted
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.text import percent_text
@@ -564,11 +565,11 @@ def test_a_long_list_of_pairs_not_tried_is_cut_and_says_where_the_rest_is(
     many = pd.concat([pairs[pairs["note"] != ""]] * 30, ignore_index=True)
     artifacts = {**read.artifacts,
                  table_id: dataclasses.replace(read.artifacts[table_id], data=many)}
-    shown = report_effects_targets._dependences_html(
+    shown = report_effects_dependences._dependences_html(
         dataclasses.replace(read, artifacts=artifacts), "scrap", links)
     section = shown_text("".join(shown))
-    assert section.count("wasn't split by") == report_effects_targets.PAIRS_SHOWN
-    assert f"the first {report_effects_targets.PAIRS_SHOWN} of 30 pairs." in section
+    assert section.count("wasn't split by") == report_effects_dependences.PAIRS_SHOWN
+    assert f"the first {report_effects_dependences.PAIRS_SHOWN} of 30 pairs." in section
 
 
 def test_the_report_with_a_dependence_links_its_entry_and_passes_the_report_s_checks(
@@ -1239,3 +1240,164 @@ def test_the_report_shows_how_this_run_ran(finished: Finished) -> None:
     """D12: effects's small walk publishes "How this run ran", its numbers the Run
     summary's."""
     assert how_this_run_ran_problems(finished.run_folder, "effects") == []
+
+
+# --- What the beginner reader stopped on in the dependences (0.6's ticket 28) -----------------
+
+
+def _tests_counted(finished: Finished, key: str, words: str) -> int:
+    """How many tests the claim holding `words` says it is adjusted over, on `key`'s page."""
+    root = report_checks.tree_of(topic(finished, key))
+    said = {int(count) for block in claim_blocks_of(root, words) for count in
+            re.findall(r"after Benjamini-Hochberg over ([\d,]+) tests?",
+                       report_checks.text_of(block))}
+    (count,) = said
+    return count
+
+
+@pytest.mark.parametrize(("step", "key", "table_id"), [
+    ("node_effects", "effect_estimation", f"{steps_effects.NODE_EFFECTS_ID}-scrap"),
+    ("confirmation", "confirmation", f"{steps_effects.CONFIRMATION_ID}-scrap"),
+    ("confirmation", "effect_estimation", f"{steps_effects.DEPENDENCE_CONFIRMATION_ID}-scrap")])
+def test_a_claim_counts_only_the_tests_its_p_value_was_adjusted_over(
+        finished_with_dependence: Finished, step: str, key: str, table_id: str) -> None:
+    result = finished_with_dependence.inputs.earlier[step]
+    family = [entry for entry in result.ledger_entries if entry.artifact_id == table_id]
+    adjusted = benjamini_hochberg_adjusted([entry.p_value for entry in family])
+    assert [entry.adjusted_p_value for entry in family] == pytest.approx(adjusted)
+    (claim,) = [claim for claim in result.claims if table_id in claim.citations]
+    assert _tests_counted(finished_with_dependence, key, claim.text) == len(family)
+
+
+def test_the_pairs_tried_are_counted_as_a_family_of_their_own(
+        finished_with_dependence: Finished) -> None:
+    entries = [entry for entry in
+               finished_with_dependence.inputs.earlier["node_effects"].ledger_entries
+               if entry.target == "scrap"]
+    groups = {entry.artifact_id: report._adjustment_group(entry) for entry in entries}
+    assert len(set(groups.values())) == len(groups) == 2
+
+
+def dependence_findings_of(finished: Finished) -> list[Finding]:
+    """The Principal findings that say an effect differs between two groups."""
+    return [finding for finding in findings_of(finished)
+            if finding.evidence.startswith(steps_effects.DEPENDENCE_ID)]
+
+
+def test_the_overview_carries_a_find_with_both_figures(
+        finished_with_dependence: Finished) -> None:
+    (finding,) = dependence_findings_of(finished_with_dependence)
+    again = effects_study.artifact_of(finished_with_dependence.inputs.earlier["confirmation"],
+                                      f"{steps_effects.DEPENDENCE_CONFIRMATION_ID}-scrap"
+                                      ).iloc[0]
+    assert finding.number == again["earlier_difference"]
+    assert finding.how_sure == report_claims.held(again["difference"],
+                                                  (again["low"], again["high"]))
+    shown = findings_section_of(overview_of(finished_with_dependence))
+    assert finding.text in shown
+    for words in ("grade = B", "grade = A", "temperature", "scrap"):
+        assert words in finding.what
+    assert "Only 2 of this run's results" not in shown
+
+
+def test_the_overview_s_average_points_to_what_it_depends_on(
+        finished_with_dependence: Finished) -> None:
+    averages = {finding.targets[0]: finding for finding in findings_of(finished_with_dependence)
+                if finding.evidence.startswith(steps_effects.NODE_EFFECTS_ID)}
+    assert any("grade" in warning for warning in averages["scrap"].warnings)
+    assert not any("grade" in warning for warning in averages["weight"].warnings)
+
+
+def test_a_find_is_in_the_overview_however_many_averages_there_are(
+        finished_with_dependence: Finished) -> None:
+    findings = findings_of(finished_with_dependence)
+    assert findings[0].targets == findings[1].targets == ("scrap",)
+    assert findings[1] == dependence_findings_of(finished_with_dependence)[0]
+
+
+@pytest.mark.parametrize("key", ["effect_estimation", "confirmation"])
+def test_an_average_on_its_page_points_to_what_it_depends_on(
+        finished_with_dependence: Finished, key: str) -> None:
+    pointed = "one figure for every Unit"
+    scrap = shown_text(target_section(finished_with_dependence, key, "scrap"))
+    assert pointed in scrap
+    assert "Where an effect depends on another column" in scrap
+    assert pointed not in shown_text(target_section(finished_with_dependence, key, "weight"))
+
+
+def _read_with(finished: Finished, changes: dict[str, dict[str, object]]
+               ) -> tuple[report_effects_read._Read, report.ReportLinks]:
+    """What the Report reads, with the columns `changes` names set in the first row of each
+    of its tables, by the table's id."""
+    links = report.links_of(finished.inputs, [])
+    read = report_effects_read._read_of(finished.inputs, links)
+    artifacts = dict(read.artifacts)
+    for table_id, values in changes.items():
+        data = artifacts[table_id].data.copy()
+        for name, value in values.items():
+            data[name] = data[name].astype(object)
+            data.loc[data.index[0], name] = value
+        artifacts[table_id] = dataclasses.replace(artifacts[table_id], data=data)
+    return dataclasses.replace(read, artifacts=artifacts), links
+
+
+@pytest.mark.parametrize(("changes", "kind"), [
+    ({"verdict": "not consistent with the earlier estimate"}, "did not hold"),
+    ({"verdict": "", "difference": math.nan, "low": math.nan, "high": math.nan,
+      "note": "temperature's effect wasn't split by grade: too few Units."}, "not checked")])
+def test_the_overview_says_whether_a_find_held_up(
+        finished_with_dependence: Finished, changes: dict[str, object], kind: str) -> None:
+    table_id = f"{steps_effects.DEPENDENCE_CONFIRMATION_ID}-scrap"
+    read, links = _read_with(finished_with_dependence, {table_id: changes})
+    findings = report_effects_findings._principal_findings(read, links)
+    (finding,) = [finding for finding in findings
+                  if finding.evidence.startswith(steps_effects.DEPENDENCE_ID)]
+    assert finding.how_sure.kind == kind
+
+
+def test_the_report_names_the_pairs_with_no_find(finished_with_dependence: Finished) -> None:
+    scrap = shown_text(target_section(finished_with_dependence, "effect_estimation", "scrap"))
+    listed = re.search(r"No dependence was found for ([^.]*)\.", scrap)
+    assert listed is not None
+    for exposure, modifier in dependence_study.PAIRS_TESTED:
+        assert (f"{exposure} by {modifier}" in listed[1]) == (modifier != "grade")
+
+
+def test_the_missed_difference_names_its_pair_and_the_80_percent(
+        finished_with_dependence: Finished) -> None:
+    tables = finished_with_dependence.inputs.earlier["node_effects"]
+    for target in dependence_study.TARGETS:
+        pairs = effects_study.artifact_of(tables, f"{steps_effects.DEPENDENCE_ID}-{target}")
+        least = pairs.loc[pairs["detectable"].idxmax()]
+        section = shown_text(target_section(finished_with_dependence, "effect_estimation",
+                                            target))
+        (said,) = re.findall(r"The least precise estimate.*?doesn't mean there is none\.",
+                             section)
+        assert f"{least['exposure']} by {least['modifier']}" in said
+        assert "80% of the time" in said
+        assert f"{target}'s own units" in said
+
+
+def test_the_report_names_what_a_find_held_fixed(finished_with_dependence: Finished) -> None:
+    section = shown_text(target_section(finished_with_dependence, "effect_estimation", "scrap"))
+    assert "Held fixed for temperature by grade: grade and moisture." in section
+
+
+def test_a_pair_tried_the_other_way_round_says_so(finished_with_dependence: Finished) -> None:
+    section = shown_text(target_section(finished_with_dependence, "effect_estimation", "scrap"))
+    assert "The other way round, wrap by temperature, was tried." in section
+
+
+def test_the_report_says_beside_a_find_that_it_may_be_a_look_alike(
+        finished_with_dependence: Finished) -> None:
+    words = "the other can be found too"
+    assert words in shown_text(
+        target_section(finished_with_dependence, "effect_estimation", "scrap"))
+    assert words not in shown_text(
+        target_section(finished_with_dependence, "effect_estimation", "weight"))
+
+
+def test_the_count_of_finds_rests_on_the_drawn_graph(
+        finished_with_dependence: Finished) -> None:
+    section = shown_text(target_section(finished_with_dependence, "effect_estimation", "scrap"))
+    assert "If the drawn graph is right and complete, 1 of the 4 pairs tried" in section

@@ -109,8 +109,9 @@ from .graph import (
     order_not_drawn_note,
     reaches_target_without,
 )
-from .intervals import (benjamini_hochberg_adjusted, holds_zero, interval_ends_of, level_text,
-                        normal_reach_of, significance_level_of)
+from .intervals import (benjamini_hochberg_adjusted, detectable_difference_of, holds_zero,
+                        interval_ends_of, level_text, normal_reach_of, significance_level_of,
+                        standard_error_of)
 from .refusals import Refused, refuse
 
 from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
@@ -118,8 +119,7 @@ from .suite_transforms import is_yes_no
 from .units import (EDGE_TOLERANCE, REACHED_THE_END, SHARE_AGAINST_WARNED,
                     without_end_text)
 from .wording import (
-    DETECTABLE_POWER, count_of, graph_conditional_sentence, joined_as_list,
-    level_against_best_text,
+    count_of, graph_conditional_sentence, joined_as_list, level_against_best_text,
 )
 
 # The percentiles a numeric exposure moves between, and how a claim names them.
@@ -127,6 +127,12 @@ CONTRAST_PERCENTILES = [0.25, 0.75]
 PERCENTILES_TEXT = "its 25th to 75th percentile"
 # How a claim names a contrast `earlier_contrasts` gave, read on the earlier estimate's rows.
 EARLIER_CONTRAST_TEXT = "in the earlier estimate"
+# How the effects table names a yes/no exposure's contrast.
+YES_NO_CONTRAST = "yes rather than no"
+# Whether an estimate made again on the Confirmation part agrees with the one before it.
+CONSISTENT = "consistent with the earlier estimate"
+NOT_CONSISTENT = "not consistent with the earlier estimate"
+CHANCE_TEXT = "chance alone gives with this many Units in each part"
 # What an exposure made from a Node's events moves by, for a caption that says how the others
 # move.
 EVENT_CONTRASTS_TEXT = ("Where an exposure is made from a Node's events, a count moves by one "
@@ -744,7 +750,7 @@ def _contrast_text(model: _Model, claim_wording: _Wording) -> str:
         return _event_step_of(model, claim_wording.event_column)
     is_earlier_contrast = claim_wording.is_earlier_contrast
     if model.is_yes_no_exposure:
-        return "yes rather than no"
+        return YES_NO_CONTRAST
     low, high = model.contrast
     return (f"from {number_text(low)} to {number_text(high)}, "
             f"{_percentiles_text(PERCENTILES_TEXT, is_earlier_contrast)}")
@@ -1212,21 +1218,39 @@ def difference_from_earlier_of(estimate: float, interval: tuple[float, float],
     difference's standard error is the square root of the sum of their squares. Where
     the interval holds 0, the two differ by no more than chance gives at these sizes."""
     difference = estimate - earlier_estimate
-    standard_error = math.hypot(_standard_error_from(interval, days, level),
-                                _standard_error_from(earlier_interval, earlier_days, level))
+    standard_error = math.hypot(
+        standard_error_of(_half_width_of(interval), level, days),
+        standard_error_of(_half_width_of(earlier_interval), level, earlier_days))
     reach = normal_reach_of(level) * standard_error
     return difference, (difference - reach, difference + reach)
 
 
-def _standard_error_from(interval: tuple[float, float], days: int | None,
-                         level: float) -> float:
-    """The standard error behind an interval at confidence `level`: its half-width over the
-    normal's critical value, or the t distribution's on `days` less one where clustered by
-    day."""
-    distribution = stats.norm
-    if days is not None:
-        distribution = stats.t(days - 1)
-    return (interval[1] - interval[0]) / 2 / distribution.ppf(interval_ends_of(level)[1])
+def _half_width_of(interval: tuple[float, float]) -> float:
+    """Half of `interval`'s width."""
+    return (interval[1] - interval[0]) / 2
+
+
+def verdict_of(difference_interval: tuple[float, float]) -> str:
+    """Whether an estimate on the Confirmation part is consistent with the earlier one:
+    CONSISTENT where the interval of its difference from the earlier estimate holds 0,
+    NOT_CONSISTENT where it leaves out 0, and "" where there is no earlier estimate (the
+    interval is NaN)."""
+    if math.isnan(difference_interval[0]):
+        return ""
+    if holds_zero(difference_interval):
+        return CONSISTENT
+    return NOT_CONSISTENT
+
+
+def differs_text(difference: float, interval: tuple[float, float], *, level: float,
+                 units: str = "") -> str:
+    """By how much an estimate made again and the earlier one differ, `difference` with its
+    `interval` at confidence `level`, and whether that is within what chance alone gives."""
+    within = f"more than {CHANCE_TEXT}"
+    if holds_zero(interval):
+        within = f"within what {CHANCE_TEXT}"
+    amount = difference_text(difference, interval, level=level, units=units)
+    return f"the two differ by {amount}, {within}"
 
 
 def _decimals_for(interval: tuple[float, float]) -> int:
@@ -1466,9 +1490,9 @@ class EffectDependence:
     - `p_value` of the one test of whether the effect changes with the modifier at all, and
       `adjusted_p_value` after Benjamini-Hochberg over every pair tried on the Target;
       `is_found` where that is no larger than the run's level allows;
-    - `detectable`: the smallest true difference between the two groups that would be found 80%
-      of the time, were its p-value the smallest of the family's, which Benjamini-Hochberg
-      holds to the strictest level;
+    - `detectable`: the smallest true difference between the two groups that a test of that
+      difference alone would find 80% of the time, were its p-value the smallest of the
+      family's, which Benjamini-Hochberg holds to the strictest level;
     - `standard_error_kind`, `days` and `n`, as in `NodeEffect`; `adjustment`, the columns held
       fixed, the modifier among them;
     - `listed_with`: for a find whose modifier goes closely with a stronger find's, that
@@ -2112,7 +2136,8 @@ def _joint_p_value(estimates: np.ndarray, covariance: np.ndarray, t_df: int | No
 
 def _with_finds_marked(family: list[EffectDependence], level: float) -> list[EffectDependence]:
     """`family`, in its order, each tested pair with its adjusted p-value over the family,
-    whether it is found, and the difference it could have detected."""
+    whether it is found, and the difference it could have detected at the hardest bar the
+    family sets, its smallest p-value's."""
     tested = [each for each in family if not each.why_not_tested]
     adjusted = iter(benjamini_hochberg_adjusted([each.p_value for each in tested]))
     bar = significance_level_of(level)
@@ -2122,19 +2147,20 @@ def _with_finds_marked(family: list[EffectDependence], level: float) -> list[Eff
             adjusted_p_value = next(adjusted)
             each = replace(each, adjusted_p_value=adjusted_p_value,
                            is_found=adjusted_p_value <= bar,
-                           detectable=_detectable_difference_of(each, len(tested), level))
+                           detectable=detectable_difference_of(
+                               _half_width_of(each.interval), level=level, days=each.days,
+                               judged_at=bar / len(tested)))
         marked.append(each)
     return marked
 
 
-def _detectable_difference_of(dependence: EffectDependence, tested: int, level: float) -> float:
-    """The smallest true difference between the two groups compared that would be found
-    DETECTABLE_POWER of the time at the hardest bar a family of `tested` pairs sets, its
-    smallest p-value's."""
-    distribution = stats.norm if dependence.days is None else stats.t(dependence.days - 1)
-    bar = distribution.isf(significance_level_of(level) / (2 * tested))
-    return float((bar + distribution.ppf(DETECTABLE_POWER))
-                 * _standard_error_from(dependence.interval, dependence.days, level))
+def change_from_earlier_of(again: EffectDependence, earlier: EffectDependence,
+                           level: float) -> tuple[float, tuple[float, float]]:
+    """A find's difference made `again` less the `earlier` one, with the interval at confidence
+    `level` of that change (`difference_from_earlier_of`); NaN where it wasn't made again."""
+    return difference_from_earlier_of(
+        again.difference, again.interval, again.days, earlier_estimate=earlier.difference,
+        earlier_interval=earlier.interval, earlier_days=earlier.days, level=level)
 
 
 def _with_finds_listed(table: pd.DataFrame, family: list[EffectDependence],
@@ -2199,9 +2225,10 @@ def _dependence_claim(dependence: EffectDependence, graph: CausalGraph, level: f
                       others: list[str], earlier: EffectDependence | None = None) -> str:
     """What a Report says of a find: the two groups' effects and the difference between them,
     inside "If the drawn graph is right and complete, …"; then, for one made again on the
-    Confirmation part, the `earlier` difference; what it doesn't say; any modifiers in `others`
-    that go with this one; and what to ask of the graph where it draws no path from the
-    modifier to the Target but through the exposure."""
+    Confirmation part, the `earlier` difference and whether the two are consistent, by the rule
+    the effects themselves are read by; what it doesn't say; any modifiers in `others` that go
+    with this one; and what to ask of the graph where it draws no path from the modifier to the
+    Target but through the exposure, and what to do with the answer."""
     modifier = column_text(graph, dependence.modifier)
     sentences = []
     if dependence.why_not_tested:
@@ -2219,9 +2246,13 @@ def _dependence_claim(dependence: EffectDependence, graph: CausalGraph, level: f
         first, second = earlier.compared
         sentences.append("On the Training and Validation parts, where it was found, the change "
                          f"with {first} minus the change with {second} was {amount}.")
-    sentences.append("This says that the change differs between these groups. It doesn't say "
-                     f"that changing {modifier} would change it: {modifier} may only go with "
-                     "something else that does.")
+        if not dependence.why_not_tested:
+            change, interval = change_from_earlier_of(dependence, earlier, level)
+            differs = differs_text(change, interval, level=level, units=earlier.units)
+            sentences.append(f"It is {verdict_of(interval)} on the Confirmation part: "
+                             f"{differs}.")
+    sentences.append(f"This doesn't say that changing {modifier} would change these figures: "
+                     f"{modifier} may only go with something else that does.")
     if others:
         sentences.append(f"Listed with {modifier} as one find, since they go closely "
                          f"together: {joined_as_list(others)}.")
@@ -2232,15 +2263,19 @@ def _dependence_claim(dependence: EffectDependence, graph: CausalGraph, level: f
         sentences.append(f'A question about {graph.version}: it draws no path from "'
                          f'{dependence.modifier_node}" to the Target but through '
                          f'"{dependence.node}". Does {modifier} act on {dependence.target} '
-                         "itself, or go with something not drawn?")
+                         "itself, or go with something not drawn? For the first, draw an "
+                         f'arrow from "{dependence.modifier_node}" to "{graph.nodes[-1].name}" '
+                         "in the next version of the graph. For the second, add what it goes "
+                         "with as a Node, even one that can't be measured.")
     return " ".join(sentences)
 
 
 def _difference_sentence(dependence: EffectDependence, graph: CausalGraph, level: float,
                          part: str) -> str:
-    """The sentence giving the two groups' effects and their difference, `part` saying which
-    part of the Split it was read on, "" for none. Under a graph with no path from the exposure
-    to the Target, it says the difference is a check of the graph."""
+    """The sentence giving the two groups' effects and their difference, then how the exposure
+    moves and what is held fixed, `part` saying which part of the Split it was read on, "" for
+    none. Under a graph with no path from the exposure to the Target, it says the difference is
+    a check of the graph."""
     claim_wording = _dependence_wording(graph, dependence, is_earlier_contrast=bool(part))
     target = dependence.target
     if dependence.units == YES_NO_UNITS:
@@ -2252,20 +2287,33 @@ def _difference_sentence(dependence: EffectDependence, graph: CausalGraph, level
     units = f" {dependence.units}" if dependence.units else ""
     amount = estimate_text(dependence.difference, dependence.interval, n=dependence.n,
                            level=level, units=dependence.units, days=dependence.days)
-    if claim_wording.event_column is not None:
-        moved = event_step_text(claim_wording.event_column)
-    elif claim_wording.is_keyless_exposure:
-        moved = f"passing on a day with {dependence.exposure} {dependence.contrast}"
-    else:
-        moved = f"moving {dependence.exposure} {dependence.contrast}"
-    changes = (f"{moved}, with its adjustment set held fixed, changes {target} by "
-               f"{effects[0]}{units} with {first} and by {effects[1]}{units} with {second}, a "
-               f"difference of {amount}")
+    changes = (f"{target} changes by {effects[0]}{units} with {first} and by "
+               f"{effects[1]}{units} with {second}, a difference of {amount}, "
+               f"{_dependence_moved_text(dependence, claim_wording)}, with the columns the "
+               "graph calls for held fixed")
     if not claim_wording.reaches_target:
         changes = (f'{target} stays as it is whatever {dependence.exposure} is, since '
                    f'{graph.version} draws no path from "{dependence.node}" to the Target; as '
                    f"a check of that graph, {changes}")
     return graph_conditional_sentence(f"{part}{changes}")
+
+
+def _dependence_moved_text(dependence: EffectDependence, claim_wording: _Wording) -> str:
+    """How `dependence`'s exposure moves, after what it changes: "as temperature goes from 195
+    to 209, its 25th to 75th percentile"."""
+    if claim_wording.event_column is not None:
+        return f"with {event_step_text(claim_wording.event_column)}"
+    when = "as"
+    if claim_wording.is_keyless_exposure:
+        when = "between days as"
+    if dependence.contrast == YES_NO_CONTRAST:
+        return f"{when} {dependence.exposure} goes from no to yes"
+    low, high = dependence.contrast_values
+    percentiles = PERCENTILES_TEXT
+    if claim_wording.is_earlier_contrast:
+        percentiles += " on the Training and Validation parts"
+    return (f"{when} {dependence.exposure} goes from {number_text(low)} to "
+            f"{number_text(high)}, {percentiles}")
 
 
 def dependences_table_of(dependences: list[EffectDependence]) -> pd.DataFrame:

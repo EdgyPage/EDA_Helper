@@ -70,20 +70,24 @@ from .cache import DATE_TYPES, read_column_index, read_levels
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
                             open_clean_dataset)
 from .effects_models import (
+    CONSISTENT,
     EVENT_CONTRASTS_TEXT,
     EVERY_UNIT,
+    NOT_CONSISTENT,
     SENSITIVITY_FORMULAS_CHECKED,
     EffectDependence,
     NodeEffect,
+    change_from_earlier_of,
     dependences_again_of,
     dependences_found_in,
     dependences_table_of,
     difference_from_earlier_of,
-    difference_text,
+    differs_text,
     effect_dependences_of,
     effects_table_of,
     estimate_text,
     node_effects_of,
+    verdict_of,
 )
 from .graph import (
     COUNT,
@@ -161,9 +165,6 @@ DRAWN_GRAPH_ID = "graph:causal-graph"
 # The confirmation table's verdict on each estimate made again with an earlier one beside it:
 # consistent where the interval of their difference, at the run's confidence level, holds 0;
 # and what the verdict's sentence says chance gives.
-CONSISTENT = "consistent with the earlier estimate"
-NOT_CONSISTENT = "not consistent with the earlier estimate"
-CHANCE_TEXT = "chance alone gives with this many Units in each part"
 # What the effects tables' captions say of an estimate under a graph with no path to the Target.
 NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the estimate under "
                    "it is not an effect but a check of that graph: if the graph is right, the "
@@ -203,7 +204,10 @@ DEPENDENCE_CONFIRMATION_CAPTION = (
     "of the exposure, beside the difference on the Training and Validation "
     "parts (earlier_difference). The Confirmation part's figure is the one to "
     "read: a find picked from many pairs tends to look too large where it was "
-    "picked.")
+    "picked. The verdict is the one the estimates themselves are given: "
+    f"\"{CONSISTENT}\" where the interval of the change between the two differences "
+    "(change_from_earlier, change_low to change_high) holds 0, and "
+    f"\"{NOT_CONSISTENT}\" where it leaves out 0.")
 CHECK_METHOD = "graph check (binned partial correlation)"
 SEARCH_METHOD = "PC-stable search"
 
@@ -553,8 +557,8 @@ def _add_dependences(result: StepResult, inputs: StepInputs, graphs: list[Causal
                "test of whether the effect changes at all, adjusted by Benjamini-Hochberg over "
                "every pair tried on this Target. The difference is between the two "
                "groups whose effects differ by the most of their difference's standard "
-               "errors. A true difference smaller than the one in the column detectable could "
-               "have been missed.")
+               "errors. A test of those two groups alone would find a true difference of the "
+               "size in the column detectable 80% of the time, and a smaller one less often.")
     for target in targets:
         on_target = [each for each in dependences if each.target == target]
         table_id = artifact_id_of(DEPENDENCE_ID, target)
@@ -858,6 +862,7 @@ def _add_dependences_again(result: StepResult, inputs: StepInputs, graphs: list[
     finds listed as one, this part's figure first."""
     tables = {artifact.id: artifact.data
               for artifact in inputs.earlier["node_effects"].artifacts}
+    level = intervals.confidence_of(inputs.run_file)
     modelled = _modelled_graphs_of(inputs.study_folder, graphs)
     for target in targets:
         found = tables.get(artifact_id_of(DEPENDENCE_ID, target))
@@ -866,12 +871,18 @@ def _add_dependences_again(result: StepResult, inputs: StepInputs, graphs: list[
             continue
         again = _with_graph_named(dependences_again_of(
             _rows_table_of(built, [target], rows, []), modelled, finds,
-            day_columns=built.day_columns, level=intervals.confidence_of(inputs.run_file)))
+            day_columns=built.day_columns, level=level))
         table = dependences_table_of(again)
         table["earlier_difference"] = [find.difference for find in finds]
         table["earlier_low"] = [find.interval[0] for find in finds]
         table["earlier_high"] = [find.interval[1] for find in finds]
         table["earlier_n"] = [find.n for find in finds]
+        changes = [change_from_earlier_of(each, find, level)
+                   for each, find in zip(again, finds)]
+        table["change_from_earlier"] = [change for change, _ in changes]
+        table["change_low"] = [interval[0] for _, interval in changes]
+        table["change_high"] = [interval[1] for _, interval in changes]
+        table["verdict"] = [verdict_of(interval) for _, interval in changes]
         table_id = artifact_id_of(DEPENDENCE_CONFIRMATION_ID, target)
         result.artifacts.append(ArtifactData(
             id=table_id, kind="table",
@@ -936,7 +947,7 @@ def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
     table["difference"] = [difference for difference, _ in differences]
     table["difference_low"] = [interval[0] for _, interval in differences]
     table["difference_high"] = [interval[1] for _, interval in differences]
-    table["verdict"] = [_verdict_of(interval) for _, interval in differences]
+    table["verdict"] = [verdict_of(interval) for _, interval in differences]
     table["sentence"] = [sentence for _, sentence in on_target]
     return table
 
@@ -1860,16 +1871,12 @@ def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, flo
     own interval holds 0 and the earlier one doesn't, that the Confirmation part alone can't
     tell it from 0."""
     amount, interval = difference
-    differs = (f"the two differ by "
-               f"{difference_text(amount, interval, level=level, units=effect.units)}")
-    verdict = _verdict_of(interval)
+    differs = differs_text(amount, interval, level=level, units=effect.units)
+    verdict = verdict_of(interval)
     consistent = verdict == CONSISTENT
-    within = f"more than {CHANCE_TEXT}"
-    if consistent:
-        within = f"within what {CHANCE_TEXT}"
     if not effect.reaches_target:
-        return _check_consistency_sentence(effect, consistent, f"{differs}, {within}")
-    sentence = f"It is {verdict} on the Confirmation part: {differs}, {within}."
+        return _check_consistency_sentence(effect, consistent, differs)
+    sentence = f"It is {verdict} on the Confirmation part: {differs}."
     if (consistent and intervals.holds_zero(effect.interval)
             and not intervals.holds_zero(earlier_interval)):
         sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "
@@ -1912,16 +1919,3 @@ def _clustered_days_of(row: dict[str, object]) -> int | None:
     if row["standard_error_kind"] != "clustered":
         return None
     return int(row["days"])
-
-
-def _verdict_of(difference_interval: tuple[float, float]) -> str:
-    """Whether an estimate on the Confirmation part is consistent with the earlier one:
-    CONSISTENT where the interval of its difference from the earlier estimate holds 0,
-    NOT_CONSISTENT where it leaves out 0, and "" where there is no earlier estimate (the
-    interval is NaN)."""
-    low, high = difference_interval
-    if math.isnan(low):
-        return ""
-    if intervals.holds_zero(difference_interval):
-        return CONSISTENT
-    return NOT_CONSISTENT

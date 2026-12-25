@@ -680,6 +680,14 @@ def test_the_detectable_difference_reads_an_interval_made_at_the_run_s_level() -
     assert intervals.detectable_difference_of(1.0, level=0.99) == pytest.approx(expected)
 
 
+def test_the_detectable_difference_reads_an_interval_clustered_by_day() -> None:
+    # Clustered on 30 days, the interval and the test both read the t distribution on 29.
+    t = stats.t(29)
+    expected = (t.ppf(1 - 0.01 / 2) + t.ppf(0.80)) / t.ppf(0.975)
+    assert intervals.detectable_difference_of(1.0, judged_at=0.01, days=30) == pytest.approx(
+        expected)
+
+
 def _two_group_draws(rng: np.random.Generator, difference: float, draws: int,
                      rows: int) -> tuple[np.ndarray, np.ndarray]:
     """`draws` pairs of groups of `rows` each, standard deviation 1, the second's mean

@@ -415,6 +415,48 @@ def test_a_find_s_claim_says_the_effect_differs_not_that_the_modifier_changes_it
     assert wording.banned_phrases_in(claim, is_effects=True, inside_conditional=False) == []
 
 
+def _made_again(slope_there: float) -> tuple[effects_models.EffectDependence, ...]:
+    """The find of temperature by grade, and the same made again on other orders whose grade B
+    has `slope_there` of the first ones' extra change."""
+    graph = drawn()
+    (find,) = [each for each in dependences_of(orders_by_grade(), graph)
+               if (each.exposure, each.modifier) == ("temperature", "grade")]
+    first, there = orders_by_grade(seed=29), orders(seed=29)
+    there["scrap"] += slope_there * (first["scrap"] - there["scrap"])
+    (again,) = effects_models.dependences_again_of(there, [graph], [find], day_columns={},
+                                                   level=0.95)
+    return find, again
+
+
+def test_a_find_that_shrinks_on_other_rows_is_said_not_to_be_consistent() -> None:
+    _, held = _made_again(1.0)
+    assert "It is consistent with the earlier estimate on the Confirmation part" in held.claim
+    _, shrunk = _made_again(0.0)
+    assert ("It is not consistent with the earlier estimate on the Confirmation part"
+            in shrunk.claim)
+    assert "That interval holds 0" in shrunk.claim
+
+
+def test_a_find_s_claim_states_no_difference_its_figures_do_not_show() -> None:
+    for each in _made_again(0.0):
+        assert "This says that the change differs" not in each.claim
+
+
+def test_a_find_s_claim_gives_its_result_before_how_the_exposure_moves() -> None:
+    find, again = _made_again(1.0)
+    for each in (find, again):
+        first_sentence = each.claim.partition("held fixed.")[0]
+        assert "adjustment set" not in each.claim
+        assert "earlier estimate" not in first_sentence
+        assert first_sentence.index("a difference of") < first_sentence.index("percentile")
+
+
+def test_a_question_about_the_graph_says_what_to_do_with_the_answer() -> None:
+    graph = drawn(edges=[edge for edge in EDGES if edge != ("supplier", "inspection")])
+    claim = pair(dependences_of(orders_by_grade(), graph), "temperature", "grade").claim
+    assert "in the next version of the graph" in claim
+
+
 def test_a_pair_with_nothing_found_claims_nothing() -> None:
     each = pair(dependences_of(orders(), drawn()), "temperature", "grade")
     assert not each.is_found

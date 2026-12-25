@@ -182,3 +182,15 @@ def test_every_word_on_dependence_passes_the_banned_wording_check(
         texts += [artifact.caption for artifact in dependence.results[step].artifacts]
     for text in texts:
         assert wording.banned_phrases_in(text, is_effects=True, inside_conditional=False) == []
+
+
+def test_a_find_made_again_says_whether_it_held_up_as_the_averages_do(
+        dependence: Dependence) -> None:
+    again = dependence.confirmed.iloc[0]
+    assert again["verdict"] == steps_effects.CONSISTENT
+    assert again["change_low"] <= 0 <= again["change_high"]
+    assert again["change_from_earlier"] == pytest.approx(
+        again["difference"] - again["earlier_difference"])
+    assert (f"It is {steps_effects.CONSISTENT} on the Confirmation part: the two differ by "
+            in again["claim"])
+    assert "within what chance alone gives with this many Units in each part." in again["claim"]

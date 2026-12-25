@@ -568,16 +568,20 @@ def _adjusted(p_values: list[float], method: str) -> list[float]:
 
 
 def detectable_difference_of(half_width: float, *, level: float = 0.95,
-                             judged_at: float | None = None) -> float:
+                             judged_at: float | None = None,
+                             days: int | None = None) -> float:
     """The difference, in the claim's own units, that a two-sided test of it finds
     `DETECTABLE_POWER` (80%) of the time, read from the `half_width` of its interval at
     confidence `level`: that half-width over the level's z is the claim's standard error,
     times (the two-sided z of `judged_at`, z(1 - judged_at / 2), plus the z of 80%). The
     claim is judged at 1 minus `level` unless `judged_at` says otherwise, such as Holm's
     level for a declared hypothesis, so a 95% interval judged at 5% gives
-    half-width x 2.80 / 1.96."""
-    reach = _two_sided_reach_of(level, judged_at) + float(stats.norm.ppf(DETECTABLE_POWER))
-    return _standard_error_of(half_width, level) * reach
+    half-width x 2.80 / 1.96. Where the claim's standard errors were clustered on `days`
+    days, the t distribution on the days less one takes the normal's place throughout."""
+    distribution = stats.norm if days is None else stats.t(days - 1)
+    reach = (_two_sided_reach_of(level, judged_at, days)
+             + float(distribution.ppf(DETECTABLE_POWER)))
+    return standard_error_of(half_width, level, days) * reach
 
 
 def power_to_find(difference: float, half_width: float, *, level: float = 0.95,
@@ -588,20 +592,26 @@ def power_to_find(difference: float, half_width: float, *, level: float = 0.95,
     `judged_at` itself, and at the detectable difference it is 80%. Given only for a
     difference the person stated, never for the estimate."""
     reach = _two_sided_reach_of(level, judged_at)
-    shift = abs(difference) / _standard_error_of(half_width, level)
+    shift = abs(difference) / standard_error_of(half_width, level)
     return float(stats.norm.sf(reach - shift) + stats.norm.cdf(-reach - shift))
 
 
-def _standard_error_of(half_width: float, level: float) -> float:
-    """The standard error behind an interval's `half_width` at confidence `level`."""
-    return half_width / normal_reach_of(level)
+def standard_error_of(half_width: float, level: float, days: int | None = None) -> float:
+    """The standard error behind an interval's `half_width` at confidence `level`: over the
+    normal's critical value, or the t distribution's on `days` less one where its standard
+    errors were clustered by day."""
+    if days is None:
+        return half_width / normal_reach_of(level)
+    return half_width / float(stats.t(days - 1).ppf(interval_ends_of(level)[1]))
 
 
-def _two_sided_reach_of(level: float, judged_at: float | None) -> float:
-    """The z a two-sided test judged at `judged_at` (1 minus `level` unless given) must
-    pass."""
+def _two_sided_reach_of(level: float, judged_at: float | None,
+                        days: int | None = None) -> float:
+    """The z, or the t on `days` less one, that a two-sided test judged at `judged_at` (1 minus
+    `level` unless given) must pass."""
+    distribution = stats.norm if days is None else stats.t(days - 1)
     bar = significance_level_of(level) if judged_at is None else judged_at
-    return float(stats.norm.isf(bar / 2))
+    return float(distribution.isf(bar / 2))
 
 
 def holds_zero(interval: tuple[float, float]) -> bool:

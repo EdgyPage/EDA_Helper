@@ -44,8 +44,7 @@ compared.
   modifier. Where that opens a route, it holds instead every measured Node that leads to the exposure, the
   Target or the modifier and that the exposure doesn't change. If that leaves one open too, the pair isn't
   tried.
-- That the other columns' effects add up. If the exposure goes with two columns and its effect depends on
-  one, the other can be found too.
+- That the other columns' effects add up.
 - Enough Units. A group needs 30, and with standard errors clustered by day the Units need 30 days.
   A category with more than 8 levels keeps its 7 largest, and the rest count as one group that isn't
   compared.
@@ -60,20 +59,25 @@ estimates' own family.
 ## Its effect size, and how to read it
 
 The difference between two groups' effects, in the Target's units, or in percentage points for a yes/no
-Target. For example: "If the drawn graph is right and complete, on the Confirmation part, moving temperature
-from 195 to 209, with its adjustment set held fixed, changes scrap by 0.67 with grade = B and by 0.00 with
-grade = A, a difference of 0.67 (95% interval 0.58 to 0.76; n = 1,600 Units)."
+Target. For example: "If the drawn graph is right and complete, on the Confirmation part, scrap changes by
+0.67 with grade = B and by 0.00 with grade = A, a difference of 0.67 (95% interval 0.58 to 0.76; n = 1,600
+Units), as temperature goes from 195 to 209, its 25th to 75th percentile on the Training and Validation
+parts, with the columns the graph calls for held fixed." The Report names those columns under it.
 
 A category is compared by its levels and a number by its thirds. The groups named are the two whose
 effects differ by the most of their difference's standard errors. Both effects and the difference come from one model, so they
 add up.
 
 Each find is estimated again on the Confirmation part, and that figure comes first. A find picked from
-many tends to look too large where it was picked.
+many tends to look too large where it was picked. The find is then called consistent with the earlier
+estimate, or not, by the rule the effects themselves are read by: consistent where the interval of the change
+between the two figures holds 0. The overview gives both figures and says "Held up" or "Did not hold up".
 
-The Report also says how small a difference could have been missed: a true difference of that size would be
-found 80% of the time if its pair had the smallest p-value of all those tried. The more pairs, the larger
-it gets.
+The Report also says what could have been missed, for the pair with the least precise estimate. It gives the
+true difference between the two groups compared that a test of those two alone would find 80% of the time, if
+its pair had the smallest p-value of all those tried. A smaller difference is missed more often. The more
+pairs, the larger the figure gets. The pair's own test asks about every group at once, so for a number, or a
+category of three levels or more, it can find a difference of that size less than 80% of the time.
 
 Columns that go closely together, such as a supplier's grade and its certificate, are listed as one find
 under the stronger. Closely means that their groups correlate at 0.5 or more.
@@ -83,7 +87,8 @@ under the stronger. Closely means that their groups correlate at 0.5 or more.
 - That changing the modifier would change anything. Grade may only go with something else that does. The
   method says which groups differ, not why.
 - That a pair not found has none. The Report says what could have been missed.
-- Which of two columns that go together is the one that matters.
+- Which of two columns that go together is the one that matters. If the exposure goes with two columns and
+  its effect depends on one, the other can be found too.
 - Whether three columns act together. Only pairs are tried.
 
 ## Going further
@@ -99,8 +104,9 @@ where grade alone makes scrap common, the same step on the Logit's own scale is 
 in points can be there with none on the Logit's scale. Points are what the Report states, so points are what is
 tested.
 
-Two groups' effects differ with about twice the standard error of the one figure for every Unit, so finding a
-difference of the same size takes about 4 times the Units.
+For two groups of about the same size and spread, the difference between their effects has about twice the
+standard error of the one figure for every Unit, so finding a difference of the same size takes about 4 times
+the Units. Where one group is much smaller, it takes more.
 
 Two finds go closely together where some score of one's groups and some score of the other's correlate at 0.5
 or more (the first canonical correlation).
