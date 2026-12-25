@@ -37,6 +37,9 @@ YES_NO_TYPES = ("boolean",)
 TYPE_WORDS = {"numeric": "a number", "integer": "a whole number", "boolean": "a yes/no",
               "categorical": "a category", "ordinal": "an ordered category",
               "date": "a date", "timestamp": "a date and time"}
+# The Report warns of narrow intervals where, on average, at least this many Target rows share
+# one row of a linked dataset.
+MANY_SHARING = 2
 # The model no view compares: the 90th-percentile quantile regression aims above the middle
 # on purpose (`steps_explore`).
 NOT_COMPARED_ROWS = ("quantile_p90",)
@@ -112,6 +115,12 @@ def how_computed(tables: list[ArtifactData]) -> str:
     """The calculation's tables in order under a collapsed "How this was computed"."""
     body = "".join(artifact_table_html(table) for table in tables)
     return page.collapsed(HOW_COMPUTED, body)
+
+
+def _is_shared_by_many(link: dict[str, object]) -> bool:
+    """Whether many Target rows read each row of a linked dataset, given what the run's record
+    says of the `link`."""
+    return link["rows_that_read"] >= MANY_SHARING * link["distinct_rows_read"] > 0
 
 
 def _escaped_with_code(text: str) -> str:

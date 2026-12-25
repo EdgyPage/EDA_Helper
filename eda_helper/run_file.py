@@ -40,11 +40,14 @@ newline, so the Dashboard computes the same hash from the same content.
   the outcome's. And `datasets`, one item for each dataset not read by the defaults:
   - `dataset`: the Clean dataset, by its exact version;
   - `keys`: the key columns it shares with the Target's dataset, null for the Unit key;
-  - `known_at`: the column that says when each row was known, null for the dataset's end time
-    column, or its time column where it has no end time column. In a column of dates with no
-    hour, a row is known at the end of its day;
+  - `known_at`: the column that says when each row was known. With null, it is the dataset's
+    end time where a Causal graph in `inputs.causal_graphs` names one (the later of the two
+    dates of a Node that has the hours between them), else the date that prepare split the
+    dataset on, else its first date column. The run warns where another of its dates is later
+    on some rows. In a column of dates with no hour, a row is known at the end of its day;
   - `fixed`: for a dataset with no times, true to say its values never change, such as a
-    product's weight, so it can be read. It changes nothing for a dataset that has times.
+    product's weight, so it can be read. With false, the run goes on without its columns and
+    warns. It changes nothing for a dataset that has times.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call; and `fills`, how each column's missing values are

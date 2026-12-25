@@ -27,10 +27,13 @@ from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .records import ArtifactData, Claim, StepInputs, UndirectedEdge
 from .report_claims import Pointer, not_checked, one_sided_text
 from .report_topics import TOPICS
-from .report_explore_shared import TESTED, YES_NO_TYPES, _number_of, _stated_estimate_of
+from .report_explore_shared import (
+    TESTED, YES_NO_TYPES, _escaped_with_code, _is_shared_by_many, _number_of,
+    _stated_estimate_of,
+)
 from .run_plan import BLANKET_SOURCE, BLANKET_TABLE
 from .steps_explore import _event_words_of
-from .steps_explore_dataset import NUMBER_GRAPH_FIT
+from .steps_explore_dataset import LINKS_RECORD, NUMBER_GRAPH_FIT
 from .steps_explore_grid import CURVES, FOLLOW_UP, LEVELS
 from .suite_tests import TESTS
 from .text import number_text
@@ -85,6 +88,7 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
              "opens to its claim: its tests, the assumptions checked and its "
              f"{level_words(links.level, 'interval')}. "
              f"{odds_interval}{report.guide_links(entries, links)}</p>"]
+    shown += _shared_rows_html(links, profile)
     effects = _effects_figure(inputs, links, rankings, profile)
     if effects:
         shown.append(effects)
@@ -107,6 +111,26 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
                      "ranking's tests.</p>")
         shown.append(claims_html(missing, links))
     return "\n".join(shown)
+
+
+def _shared_rows_html(links: report.ReportLinks, profile: dict[str, object]) -> list[str]:
+    """A warning that names each Predictor read from another dataset where many rows share one
+    of its rows: the intervals and p-values count them as separate."""
+    record = links.artifacts.get(artifact_id_of(LINKS_RECORD, str(profile["dataset"])))
+    if record is None:
+        return []
+    columns = []
+    for link in record.data["links"]:
+        if _is_shared_by_many(link):
+            columns += [f"`{name}`" for name in link["columns"].values()
+                        if name in profile["predictors"]]
+    if not columns:
+        return []
+    its = "its" if len(columns) == 1 else "their"
+    named = _escaped_with_code(joined_as_list(columns))
+    return [f'<p class="warning">{named}: many rows share one row of another dataset, so '
+            f"{its} intervals may be too narrow, and for the "
+            f"same reason {its} p-values can be too small.</p>"]
 
 
 def _ranking_as_shown(ranking: ArtifactData) -> ArtifactData:

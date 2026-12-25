@@ -13,7 +13,8 @@ from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .records import StepInputs
 from .report_explore_shared import (
-    CONFIRMATION, RUN_PLAN_STEP, TESTED, TYPE_WORDS, _escaped_with_code, _openings_count_of,
+    CONFIRMATION, RUN_PLAN_STEP, TESTED, TYPE_WORDS, _escaped_with_code, _is_shared_by_many,
+    _openings_count_of,
 )
 from .run_file import out_model_warnings
 from .run_plan import models_offered_for
@@ -27,9 +28,6 @@ from .wording import count_of, joined_as_list
 RUN_PLAN_TABLES = ("table:run-plan", "table:run-plan-groups")
 # The Statistics guide's entry on columns read from linked datasets.
 LINKED_ENTRY = "columns-from-linked-datasets"
-# The Report warns of narrow intervals where, on average, at least this many Target rows share
-# one row of a linked dataset.
-MANY_SHARING = 2
 
 
 # --- The Summary's opening and the Run plan ---------------------------------------------------
@@ -148,16 +146,25 @@ def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 
 def _linked_columns_html(links: report.ReportLinks, dataset: str) -> str:
     """The account of the columns read onto the rows of `dataset` from other datasets: what
-    each row's cutoff was, each link with what it read and what shows it can be trusted, and
-    what no check covers. Empty where the run read none."""
+    each row's cutoff was, each link with what it read and what was checked about it, each
+    dataset left out, and what no check covers. Empty where the run read none."""
     record = links.artifacts.get(artifact_id_of(LINKS_RECORD, dataset))
     if record is None:
         return ""
+    left_out = [f'<p class="warning">{_escaped_with_code(warning)}</p>'
+                for warning in record.data["left_out"]]
+    cited = (f"<p>{report.citation_chips([record.id], links)} "
+             f"{report.guide_links([LINKED_ENTRY], links)}</p>")
+    if not record.data["links"]:
+        return "\n".join([_code_paragraph(
+            f"No one Clean dataset holds every Predictor offered with its Target, and explore "
+            f"read none of the ones that {dataset} lacks from other datasets."),
+            *left_out, cited])
     shown = [_code_paragraph(
         f"No one Clean dataset holds every Predictor offered with its Target, so explore read "
         f"the ones that {dataset} lacks from other datasets onto its rows, as the Derived set "
         f"{record.data['derived_set']}. The rows, their order and their Split parts didn't "
-        "change.")]
+        "change."), *left_out]
     if record.data["cutoff"]:
         shown.append(_code_paragraph(
             "Each row has a cutoff, and reads only what was known before it. The cutoff is "
@@ -176,9 +183,9 @@ def _linked_columns_html(links: report.ReportLinks, dataset: str) -> str:
         "recorded only after it."))
     shown.append(_code_paragraph(
         "The Run plan's check for a Predictor that gives the Target away didn't measure the "
-        "columns read from other datasets, so check those yourself."))
-    shown.append(f"<p>{report.citation_chips([record.id], links)} "
-                 f"{report.guide_links([LINKED_ENTRY], links)}</p>")
+        "columns read from other datasets, so check yourself that nothing recorded after the "
+        "outcome is in them."))
+    shown.append(cited)
     return "\n".join(shown)
 
 
@@ -192,17 +199,15 @@ def _link_html(link: dict[str, object], dataset: str) -> str:
     rule = "The value is read with no time to check, since the Run file says it never changes."
     if link["known_at"] is not None:
         rule = ("The value is the last one known before the row's cutoff, by "
-                f"`{link['known_at']}`.")
-    if link["other_times"]:
-        others = joined_as_list([f"`{column}`" for column in link["other_times"]])
-        rule += (f" {name} also holds {others}: if its values were known only then, name that "
-                 "column as known_at in the Run file's links.datasets.")
+                f"{link['known_at_text']}.")
     shown = [f"<h4>From {page.escaped_text(name)}</h4>",
              f"<p>The columns read: {columns}.</p>",
              _code_paragraph(f"The two are linked by {keys}. {rule} "
                              f"{_unread_text(link, dataset)}"),
+             *(f'<p class="warning">{_escaped_with_code(text)}</p>'
+               for text in link["later_dates"]),
              _code_paragraph(_sharing_text(link)),
-             _code_paragraph(f"What shows that the link can be trusted: {link['evidence']}")]
+             _code_paragraph(f"What was checked about this link: {link['evidence']}")]
     if link["marks"]:
         marks = "".join(f"<li>{_escaped_with_code(mark)}</li>" for mark in link["marks"])
         shown.append(f'<p class="warning">Check this link before you use its columns.</p>'
@@ -217,14 +222,14 @@ def _unread_text(link: dict[str, object], dataset: str) -> str:
     if link["known_at"] is not None:
         reasons.append(f"{number_text(link['only_after_cutoff'])} had a match only after the "
                        "cutoff")
+    if link["no_known_time"]:
+        reasons.append(f"{number_text(link['no_known_time'])} had only matches with no time")
     if link["no_cutoff"]:
         reasons.append(f"{number_text(link['no_cutoff'])} had a match but no cutoff")
     text = (f"Of the {count_of(link['target_rows'], 'row')} of {dataset}, "
             f"{joined_as_list(reasons)}.")
     if link["rows_that_read"] < link["target_rows"]:
         text += " Those rows keep their place, with the value missing."
-    if link["only_after_cutoff"]:
-        text += " A row whose match has no time is counted with those after the cutoff."
     return text
 
 
@@ -234,9 +239,10 @@ def _sharing_text(link: dict[str, object]) -> str:
     reading, distinct = link["rows_that_read"], link["distinct_rows_read"]
     text = (f"{count_of(reading, 'row')} could read a value, from "
             f"{count_of(distinct, 'different row')} of {link['dataset']}.")
-    if reading >= MANY_SHARING * distinct > 0:
+    if _is_shared_by_many(link):
         text += (" Many rows share one, so the data holds fewer separate values of these "
-                 "columns than it has rows, and the intervals on them may be too narrow.")
+                 "columns than it has rows. The intervals on them may be too narrow, and for "
+                 "the same reason their p-values can be too small.")
     return text
 
 

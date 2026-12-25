@@ -56,7 +56,9 @@ def _distributions_of(inputs: StepInputs, target: str) -> StepResult:
         result.artifacts.append(_levels_artifact(target, columns, categories))
     for name in measures:
         fits = fits_of(numbers_of(columns[name]), profile["types"][name], SEED)
-        result.artifacts.append(_fits_artifact(target, name, fits))
+        result.artifacts.append(_fits_artifact(
+            target, name, fits,
+            is_linked=name in profile.get("linked_columns", {}).values()))
         result.samples.append(fits.sample)
     result.artifacts.extend(_box_artifacts(profile, columns))
     charts, sizes = _charts_and_capabilities(inputs.run_file["suite"]["add"], profile, columns,
@@ -98,16 +100,23 @@ def _levels_artifact(target: str, columns: dict[str, pd.Series],
         data=levels_table_of((name, columns[name]) for name in categories))
 
 
-def _fits_artifact(target: str, name: str, fits: DistributionFits) -> ArtifactData:
+def _fits_artifact(target: str, name: str, fits: DistributionFits, *, is_linked: bool
+                   ) -> ArtifactData:
     """One measure's distribution fits, each with its AIC and Anderson-Darling misfit, and
-    why each distribution not fitted wasn't."""
+    why each distribution not fitted wasn't. `is_linked` is whether it was read from another
+    dataset, where a row with no match has no value."""
+    without_value = ""
+    if is_linked:
+        without_value = (" Each fit leaves out the rows that read no value from the linked "
+                         "dataset: its own n counts the rows it used.")
     return ArtifactData(
         id=artifact_id_of("table:fits", target, name), kind="table",
         title=f"Distributions fitted to {name}",
         caption=(f"Each distribution fitted to {name} by maximum likelihood, on "
                  f"{sample_size_text(fits.sample)}; its skew is {number_text(fits.skew)}. "
                  "The lower a fit's AIC, the better it fits among fits of its kind; a column "
-                 "and its transform are fitted on the same rows."),
+                 "and its transform are fitted on the same rows."
+                 f"{without_value}"),
         n=fits.sample.size, data=fits_table_of(fits))
 
 

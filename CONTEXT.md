@@ -346,7 +346,8 @@ _Avoid_: join, relationship, foreign key
 
 **Known-at**:
 The time a row's values became known, read from the column the Run file names, else the
-dataset's end time column, else its time column. A date with no hour is known at the end of its day. Only rows known
+dataset's end time where a **Causal graph** names one, else the date prepare split it on, else
+its first date column. A date with no hour is known at the end of its day. Only rows known
 strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
 are read for it.
 _Avoid_: as-of time, valid time, load time

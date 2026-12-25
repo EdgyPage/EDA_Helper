@@ -71,7 +71,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   from the dataset that holds it: the last value known before the row's outcome. The datasets are
   linked by the Unit key unless the Run file's `links` names other key columns, and `links` can also
   set an earlier cutoff. A dataset with no dates is read only once `links` says that its values never
-  change. The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows
+  change; until then the run goes on without its columns and warns you. The Run plan says which
+  Predictors come from which dataset, and that the leakage check didn't measure them. It warns
+  where a value could be read before it was known, because another date in its dataset is later. The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows
   that read nothing and why, and shows what each link's evidence says. To predict new rows with a
   model that reads such a column, give the new data a column of the name the Report gives it,
   holding the last value known before each new row's cutoff. Where one dataset holds everything,

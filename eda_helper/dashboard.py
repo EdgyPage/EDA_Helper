@@ -278,15 +278,17 @@ LINKS_FIELD = field("links", "Links between datasets", "object", fields=[
                         names_help="One column name per line."),
                   field("known_at", "Known at", "name_or_null",
                         "The column that says when each row's values became known, such as "
-                        "posted. Leave it empty to use the dataset's end time column, or its "
-                        "time column where it has no end time column. If the column holds "
+                        "posted. Leave it empty to use the dataset's end time where a Causal "
+                        "graph the run reads names one, else the date that prepare split the "
+                        "dataset on, else its first date column. If the column holds "
                         "dates with no hour, each row is known at the end of its day, so a row "
                         "dated the day of the outcome isn't read."),
                   field("fixed", "Its values never change", "flag",
                         "Tick this only for a dataset with no times whose values stay the "
-                        "same, such as a product's weight. Unticked, a dataset with no times "
-                        "is left out. For a dataset that has times, this changes nothing: only "
-                        "rows known in time are read."),
+                        "same, such as a product's weight. Unticked, the run goes on without "
+                        "the columns of a dataset with no times, and warns you. For a dataset "
+                        "that has times, this changes nothing: only rows known in time are "
+                        "read."),
                   notes_field()]),
     notes_field(),
 ])
@@ -703,7 +705,9 @@ PANELS: list[dict[str, object]] = [
     {"section": "links", "title": "Links between datasets",
      "intro": "How the run finds the rows of other Clean datasets that belong to each Target "
               "row and were known before its outcome. A dataset not listed here is linked by "
-              "the Unit key and read by its own times; one with no times is left out.",
+              "the Unit key and read by its own times. The run goes on without the columns of "
+              "one with no times, and warns you, unless you say here that its values never "
+              "change.",
      "field": LINKS_FIELD},
     {"section": "columns", "title": "Columns",
      "intro": "Column names and their roles only: never a row of data.",

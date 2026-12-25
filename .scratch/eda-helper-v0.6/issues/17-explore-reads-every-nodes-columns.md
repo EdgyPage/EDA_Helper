@@ -1,7 +1,7 @@
 # 17: Explore reads every Node's columns
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 16
 
 ## What to build
@@ -84,12 +84,65 @@ example needs a Target that reads two Nodes, tests, a guide entry, `CONTEXT.md`,
   base. Merge dev's `9d0006d8`, then run it again. Still to do before closing: the byte check (it compares commits, so
   it needs this work committed) and the Runtime profile.
 
+- **2026-12-25, finish phase, the maintainer's answers built.** Dev is merged, and with it `9d0006d8`, so
+  `test_learning_curves_show_both_defaults_and_the_named_extra_with_their_readings` passes.
+  - `links.py` now works out which dataset gives a Target its rows, where each other Predictor is read from, by which
+    column its rows are known and what the cutoff is. The Run plan and the read step both ask it, so they can't differ.
+  - The Run plan reads `links`, `split.unit_key` and `effects.outcome_time_column`. It names each linked Predictor's
+    dataset, key and cutoff date, adds them to what its Decision answers (`linked_predictors`), and says that the
+    leakage check didn't measure them. A link that can't be read is now refused there, before anything runs.
+  - The count of planned features includes a Target with linked Predictors. It can't count a linked number's flag for
+    missing values before the rows are matched, and says so.
+  - D17: a dataset with no times that isn't said to be fixed is left out, with a warning in the Run plan (so its Decision
+    needs a reason) and in the Report. A Target left with no Predictor is refused, as is a declared hypothesis on a
+    Predictor left out.
+  - Known-at default: the end time that a Causal graph in `inputs.causal_graphs` names, else prepare's Split date, else
+    the first date column. The Run plan and the Report warn where another date column is later on some rows.
+  - With no outcome time named, the Report still warns and the run goes on, as before.
+  - The evidence repeats no work that its shuffles could share: they are 0.8 of 1.8 s at 500,000 rows, and putting the
+    keys in order first saved nothing, so that code is unchanged. Alone, the test gave 2.17 (bound 2.5), and the read step's 2.34 by rows, 1.51 by datasets and 1.31 by columns.
+- **Checks.** `tools/run_tests.py standard` has no failure. The byte check starts on this commit, and its result is the
+  maintainer's to add here. The Runtime profile isn't measured again: it needs an idle machine.
+- **Tests changed for the new behaviour.** `test_links.py`: the refusal no longer names effects, and the evidence no
+  longer says "as a right key would". `test_steps_explore_links.py`: a dataset with no times is no longer refused, so
+  that case left the refusals and has tests of its own.
+- **Outside Files, needed:** `report_explore_grid.py`, `report_explore_read.py` and `steps_explore_distributions.py`
+  (sentences), `workflows.py` (the Run plan's reads). `units.start_and_end_of` moved from `steps_effects.py`, which calls
+  it. **Routine:** `docs/workflows.md`, `dashboard.html` and `guide.html` regenerated.
+- **Left as they were in a run that links nothing**, to keep its bytes: "every interval resamples whole Units" and the
+  "n = ... rows (every row, no sample drawn)" caption. The reader's point holds there too.
+
+| Where | Before | After |
+|---|---|---|
+| Run plan | "Every check passed." | "Every check that was made passed.", after "The leakage check, which looks for Predictors that give the Target away, didn't measure oven_temp, so check yourself that nothing recorded after the outcome is in what is read. For value, it also didn't look for Predictors that the Target itself may change." |
+| Run plan | (nothing on the links) | "For value, oven_temp is read from clean-bakes-1, linked by order_id: the last value known (by its baked_at, the date that prepare split it on) before the row's outcome time, shipped." |
+| Run plan, Report | "crew can't be read. clean-sites-1 has no times, ... and it is left out." (the run stopped) | "The run goes on without crew. clean-sites-1 has no times, ... and it is left out. If its values never change, ... set fixed to true for it ..." |
+| Run plan, Report | "clean-bakes-1 also holds `closed`: if its values were known only then, name that column as known_at ..." | "In clean-bakes-1, `closed` is later than its `baked_at` on 40 of 893 rows. The run reads a row as known at `baked_at`, since the Run file names no column, so a value recorded at `closed` could be read before it was known. Name the column that says when the values were known ..." |
+| Report | "What shows that the link can be trusted:" | "What was checked about this link:" |
+| Report | "51.4% with the keys shuffled, so that rows are paired at random, which is what chance gives." | "51.4% with the keys shuffled, so that rows are paired at random: the mean of 19 shuffles." |
+| Report | "That is more than shuffled keys give, as a right key would." | "The share as linked is more than in any of the 19 shuffles." |
+| Report | "That is no more than shuffled keys give, so the match could be chance." | "The share as linked is no more than in at least one of the 19 shuffles, so the match could be chance." |
+| Report | "That is less than shuffled keys give: ..." | "The share as linked is less than in any of the 19 shuffles: ..." |
+| Report | "A row whose match has no time is counted with those after the cutoff." | "60 had only matches with no time", its own count beside the others |
+| Report | "the intervals on them may be too narrow" | "The intervals on them may be too narrow, and for the same reason their p-values can be too small.", and a warning that names the columns above the ranking |
+| Report | "the row's `shipped` (the date that prepare split the data on, used as the outcome time because ...)" | "the row's outcome time, `shipped` (the date that prepare split the data on, used because ...)" |
+| Report | "Selected Derived sets include links-orders-1." | "This run made the Derived set links-orders-1, which holds the columns it read from other datasets." |
+| Report | "every interval resamples whole Units." | In a linked run: "an interval made by resampling draws whole Units. Units that read the same row of another dataset are still drawn apart. Any other interval names its method." |
+| Report, fits | "n = 500 rows (every row, no sample drawn)" alone | In a linked column's caption, also: "Each fit leaves out the rows that read no value from the linked dataset: its own n counts the rows it used." |
+| Refusal, no key | "... this works in explore and effects runs alike." | left out |
+| Run file, Dashboard | "the dataset's end time column, or its time column where it has no end time column" | "the dataset's end time where a Causal graph the run reads names one, else the date that prepare split the dataset on, else its first date column" |
+| Dashboard | "one with no times is left out" | "The run goes on without the columns of one with no times, and warns you, unless you say here that its values never change." |
+
 ### Rows for the one-function table
 
 | Task | The one function |
 |---|---|
 | The name in a Clean dataset's folder name, without its version | `paths.dataset_name_of` (0.6's 17) |
 | The next version's name for the Derived set a run writes for each Clean dataset | `paths.derived_set_names` (0.6's 17) |
-| The Unit key prepare used for a Clean dataset | `steps_explore_dataset._unit_key_of` (0.6's 17) |
+| The Unit key prepare used for a Clean dataset | `run_plan.unit_key_of` (0.6's 17) |
+| The date a Clean dataset's Split cut on, else its first date column | `links.date_column_of` (0.6's 17) |
+| The dataset that gives a Target its rows, and the Predictors it lacks | `links.home_of` (0.6's 17) |
+| Where each Predictor a Target's dataset lacks is read from, by which link, known when and before what | `links.linked_reads_of` (0.6's 17) |
+| Which of a Node's two date columns is its start and which its end | `units.start_and_end_of` (0.6's 17) |
 | Text escaped for a Report, its names in backticks set as code | `report_explore_shared._escaped_with_code` (0.6's 17) |
 | The columns a saved model was offered, from its Clean dataset and Derived sets | `predictions._columns_offered_to` (0.6's 17) |

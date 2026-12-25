@@ -49,6 +49,7 @@ from .run_plan import BLANKET_SOURCE
 from .segments import SEGMENT_TEST_METHOD, ranked_rows_of
 from .run_file import fits_models, target_name
 from .steps_explore import MODELS_PROFILE, _target_columns_of
+from .steps_explore_dataset import LINKS_RECORD
 from .steps_explore_grid import MISSINGNESS, MISSINGNESS_ENTRY
 from .suite_tests import STANDARD_TESTS, TESTS
 from .wording import count_of
@@ -245,7 +246,8 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     for profile in _profiles_of(inputs):
         target = str(profile["target"])
         dataset = profile["dataset"]
-        if "linked_columns" in profile and dataset not in accounted:
+        if (dataset not in accounted
+                and artifact_id_of(LINKS_RECORD, dataset) in links.artifacts):
             accounted.add(dataset)
             parts.append(_part(dataset, "links", "Columns read from other datasets",
                                _linked_columns_html(links, dataset)))

@@ -28,14 +28,18 @@ of that name, holding the last value known before each row's cutoff.
 - **The cutoff isn't later than the outcome.** Where the Run file names no outcome time, explore
   reads the date that prepare split the data on, and the Report asks you to check it.
 - **The key names the same thing in both datasets.** No check settles this. The Toolbox shows how
-  many rows match. It also shows how often a match was known in time, beside the same share with
-  the keys shuffled. It marks keys that do no better than shuffled ones, keys that look written
+  many rows match. It also shows how often a match was known in time, beside the mean of the
+  same share over 19 shuffles of the keys. It marks keys that do no better than shuffled ones, keys that look written
   two ways and keys that look used again for something else. Where it marks a link, check the
   key before you use the link's columns.
-- **The time column says when the values became known.** The Report names the column it read.
-  Where the dataset has other dates, the Report lists them, so you can name the right one.
-- **A dataset with no times never changes.** The Toolbox won't read such a dataset until the Run
-  file's `links` sets `fixed` to true for it.
+- **The time column says when the values became known.** Unless the Run file's `links` names it as
+  `known_at`, explore reads the dataset's end time where a Causal graph names one, else the date
+  that prepare split it on, else its first date column. Where another of its dates is later on
+  some rows, the Run plan and the Report warn you and count those rows: name the right column.
+- **A dataset with no times never changes.** The run goes on without such a dataset's columns, and
+  warns you, until the Run file's `links` sets `fixed` to true for it.
+- **No linked column gives the Target away.** The leakage check doesn't measure these columns, and
+  the Run plan names them. Check yourself that nothing recorded after the outcome is in them.
 - **The Target's own columns were known before the outcome.** They have no time of their own, so
   nothing checks this.
 
@@ -45,7 +49,7 @@ It gives counts, not an effect size. Suppose the Report says that, of 900 orders
 11 had no match and 13 had a match only after the cutoff. Then 869 orders have an oven
 temperature, and the other 31 keep their place with it missing. Suppose too that the orders read
 6 distinct rows of the sites. Then the data holds 6 separate values of each site column, not 900,
-and an interval on such a column may be too narrow.
+so an interval on such a column may be too narrow and its p-value too small.
 
 ## What it can't tell you
 

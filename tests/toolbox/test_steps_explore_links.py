@@ -23,8 +23,9 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import (cache, clean_dataset, dashboard, predictions, report_explore_opening,
-                        run_file, run_plan, steps_explore_dataset)
+from eda_helper import (cache, clean_dataset, dashboard, graph, predictions,
+                        report_explore_opening, run_file, run_plan, steps_explore_dataset,
+                        workflows)
 from eda_helper.lineage import lineage_of, read_lineage
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
@@ -305,6 +306,14 @@ def test_the_run_plan_counts_a_target_whose_predictors_are_in_two_datasets(
 # --- What the read step takes and refuses -----------------------------------------------------
 
 
+def shown_links_of(result: StepResult) -> str:
+    """The Report's account of the columns that the read step's `result` read onto the
+    orders."""
+    links = dataclasses.replace(report_checks.links(),
+                                artifacts={item.id: item for item in result.artifacts})
+    return report_explore_opening._linked_columns_html(links, ORDERS)
+
+
 def read_step_result(study: Path, predictors: list[str], *, datasets: list[str],
                      change: Callable[[dict[str, object]], None] = lambda content: None
                      ) -> StepResult:
@@ -356,8 +365,7 @@ def test_a_linked_category_flag_and_count_keep_their_types(tmp_path: Path) -> No
 
 @pytest.mark.parametrize(("predictor", "datasets", "said"), [
     ("oven_heat", [ORDERS, BAKES], "No Clean dataset named .* holds the Predictor oven_heat"),
-    ("oven_temp", [ORDERS, BAKES, "clean-bakes-2"], "isn't clear"),
-    ("crew", [ORDERS, SITES], "has no times")])
+    ("oven_temp", [ORDERS, BAKES, "clean-bakes-2"], "isn't clear")])
 def test_a_predictor_no_link_can_give_is_refused_saying_why(
         tmp_path: Path, predictor: str, datasets: list[str], said: str) -> None:
     study = write_planted_study(tmp_path / "study")
@@ -365,14 +373,8 @@ def test_a_predictor_no_link_can_give_is_refused_saying_why(
     write_clean(study, "clean-bakes-2", bakes,
                 {"order_id": IDENTIFIER, "baked_at": TIMESTAMP, "oven_temp": NUMBER},
                 unit_key="order_id", date_column="baked_at")
-
-    def take_nothing_as_fixed(content: dict[str, object]) -> None:
-        content["links"]["datasets"] = [{"dataset": SITES, "keys": ["site"], "known_at": None,
-                                         "fixed": False, "notes": ""}]
-
     with pytest.raises(Refused, match=said):
-        read_step_result(study, ["amount", predictor], datasets=datasets,
-                         change=take_nothing_as_fixed)
+        read_step_result(study, ["amount", predictor], datasets=datasets)
 
 
 @pytest.mark.parametrize("names_outcome", [True, False])
@@ -386,10 +388,235 @@ def test_a_cutoff_read_from_the_split_date_asks_the_reader_to_check_it(
 
     result = read_step_result(study, ["amount", "oven_temp"], datasets=[ORDERS, BAKES],
                               change=leave_out_the_outcome_time)
-    links = dataclasses.replace(report_checks.links(),
-                                artifacts={item.id: item for item in result.artifacts})
-    shown = report_explore_opening._linked_columns_html(links, ORDERS)
+    shown = shown_links_of(result)
     assert ("never later than the outcome" in shown) != names_outcome
+
+
+# --- What the Run plan says of the links ------------------------------------------------------
+
+
+def run_plan_of(study: Path, predictors: list[str], *, datasets: list[str], scope: str = "eda",
+                change: Callable[[dict[str, object]], None] = lambda content: None
+                ) -> StepResult:
+    """The Run plan over the planted Study, given only what the runner gives it."""
+    run = linked_explore_run(study, predictors, datasets=datasets, scope=scope,
+                             name=f"plan{len(list(study.glob('run-*')))}")
+    content = read_content(run._folder)
+    change(content)
+    reads = workflows.workflow_of(content).steps[0].reads
+    return run_plan.run_plan_result(
+        StepInputs(run_file=workflows.run_file_sections(reads, content), study_folder=study),
+        "explore")
+
+
+@pytest.mark.parametrize("scope", ["eda", "full"])
+def test_the_run_plan_says_which_predictors_are_read_from_where_and_what_it_didn_t_check(
+        tmp_path: Path, scope: str) -> None:
+    study = write_planted_study(tmp_path / "study")
+    [plan, *_] = run_plan_of(study, ["amount", "oven_temp", "crew"],
+                             datasets=[ORDERS, BAKES, SITES], scope=scope).proposals
+    assert plan.warn == [] and plan.refuse == []
+    assert re.search(r"oven_temp is read from clean-bakes-1, linked by order_id[^.]*last value"
+                     r"[^.]* before [^.]*shipped", plan.evidence)
+    assert re.search(r"crew is read from clean-sites-1, linked by site", plan.evidence)
+    assert re.search(r"leakage check[^.]*didn't measure[^.]*oven_temp and crew", plan.evidence)
+    assert "Every check passed" not in plan.evidence
+    assert plan.change["linked_predictors"] == {"oven_temp": BAKES, "crew": SITES}
+
+
+@pytest.mark.parametrize("scope", ["eda", "full"])
+def test_a_plan_that_links_nothing_says_nothing_of_links(tmp_path: Path, scope: str) -> None:
+    study = write_planted_study(tmp_path / "study")
+    [plan, *_] = run_plan_of(study, ["amount", "site"], datasets=[ORDERS, BAKES],
+                             scope=scope).proposals
+    assert "Every check passed." in plan.evidence
+    assert "linked_predictors" not in plan.change and "is read from" not in plan.evidence
+
+
+def test_the_planned_features_count_a_target_with_linked_predictors(tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+    write_clean(study, "clean-places-1", pd.DataFrame(
+        {"site": SITE_NAMES, "region": ["south", "north"] * 3}),
+        {"site": CATEGORY, "region": CATEGORY}, unit_key=None, date_column=None)
+
+    def link_by_site(content: dict[str, object]) -> None:
+        content["links"]["datasets"] = [{"dataset": "clean-places-1", "keys": ["site"],
+                                         "known_at": None, "fixed": True, "notes": ""}]
+
+    counts = []
+    for predictors in (["amount", "site"], ["amount", "site", "region"]):
+        result = run_plan_of(study, predictors, datasets=[ORDERS, "clean-places-1"],
+                             scope="full", change=link_by_site)
+        [table] = [item.data for item in result.artifacts
+                   if item.id == run_plan.FEATURE_COUNTS_ID]
+        [row] = table.to_dict("records")
+        assert (row["target"], row["dataset"]) == ("value", ORDERS)
+        counts.append(row["features"])
+    assert counts[1] == counts[0] + 1, "a category adds the share of rows each level has"
+
+
+# --- A dataset with no times (D17) ------------------------------------------------------------
+
+
+def take_no_dataset_as_fixed(content: dict[str, object]) -> None:
+    content["links"]["datasets"] = []
+
+
+def test_a_dataset_with_no_times_is_left_out_with_a_warning_and_the_run_goes_on(
+        tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+    predictors, datasets = ["amount", "oven_temp", "crew"], [ORDERS, BAKES, SITES]
+    [plan, *_] = run_plan_of(study, predictors, datasets=datasets,
+                             change=take_no_dataset_as_fixed).proposals
+    assert plan.refuse == []
+    [warning] = plan.warn
+    result = read_step_result(study, predictors, datasets=datasets,
+                              change=take_no_dataset_as_fixed)
+    for said in (warning, shown_links_of(result)):
+        assert SITES in said and "crew" in said and "no times" in said
+        assert "fixed" in said and "links.datasets" in said
+    [profile] = [item.data for item in result.artifacts if item.id == "profile:explore-value"]
+    assert profile["predictors"] == ["amount", "bakes_oven_temp_last_by_order_id"]
+    [item] = result.study_items
+    assert list(item.linked_columns) == ["bakes_oven_temp_last_by_order_id"]
+
+
+def test_a_run_whose_only_linked_dataset_is_left_out_writes_no_derived_set(
+        tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+    run = linked_explore_run(study, ["amount", "crew"], datasets=[ORDERS, SITES])
+    edit_run_file(run._folder, take_no_dataset_as_fixed)
+    run = opened_run(study, "linked")
+    finish(run)
+    assert derived_sets_of(study) == []
+    assert re.search(r"without [^.]*crew", report_words(run))
+    assert report_checks.problems_in_report(report_checks.report_path(run._folder),
+                                            is_effects=False) == []
+
+
+def test_a_target_left_with_no_predictor_is_refused(tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+    [plan, *_] = run_plan_of(study, ["crew"], datasets=[ORDERS, SITES],
+                             change=take_no_dataset_as_fixed).proposals
+    assert any("has no times" in refusal and "value" in refusal for refusal in plan.refuse)
+    with pytest.raises(Refused, match="has no times"):
+        read_step_result(study, ["crew"], datasets=[ORDERS, SITES],
+                         change=take_no_dataset_as_fixed)
+
+
+def test_a_hypothesis_on_a_predictor_left_out_is_refused_saying_why(tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+
+    def declare(content: dict[str, object]) -> None:
+        take_no_dataset_as_fixed(content)
+        content["objective"]["hypotheses"] = [
+            {"claim": "A bigger crew goes with a higher value", "target": "value",
+             "predictors": ["crew"], "direction": "greater", "notes": ""}]
+
+    with pytest.raises(Refused, match="has no times"):
+        read_step_result(study, ["amount", "crew"], datasets=[ORDERS, SITES], change=declare)
+
+
+# --- When a value became known ----------------------------------------------------------------
+
+
+def write_timed_bakes(study: Path, *, split_date: str | None) -> pd.DataFrame:
+    """The Clean dataset clean-timed-1: a bake of each order, with the date it was `booked`,
+    then when it `began` and `ended`; every tenth ended after the order was shipped."""
+    orders, _, _ = planted_tables()
+    keyed = orders[orders["order_id"].notna()].reset_index(drop=True)
+    shipped = keyed["shipped"].to_numpy()
+    ended = shipped - 2 * HOUR
+    ended[::10] = shipped[::10] + 4 * HOUR
+    bakes = pd.DataFrame({"order_id": keyed["order_id"], "booked": shipped - 48 * HOUR,
+                          "began": shipped - 6 * HOUR, "ended": ended,
+                          "heat": np.arange(len(keyed), dtype=float)})
+    write_clean(study, "clean-timed-1", bakes,
+                {"order_id": IDENTIFIER, "booked": TIMESTAMP, "began": TIMESTAMP,
+                 "ended": TIMESTAMP, "heat": NUMBER},
+                unit_key="order_id", date_column=split_date)
+    return bakes
+
+
+@pytest.mark.parametrize(("split_date", "has_graph", "known_at", "said"), [
+    (None, False, "booked", "its first date column"),
+    ("began", False, "began", "the date that prepare split it on"),
+    ("began", True, "ended", "the end time that causal-graph-1 names")])
+def test_by_default_a_row_is_known_at_its_end_time_else_its_split_date_else_its_first_date(
+        tmp_path: Path, split_date: str | None, has_graph: bool, known_at: str, said: str
+        ) -> None:
+    study = write_planted_study(tmp_path / "study")
+    write_timed_bakes(study, split_date=split_date)
+    graph.write_causal_graph(graph.CausalGraph(version="causal-graph-1", nodes=[
+        graph.Node(name="Baking", datasets=[graph.AttachedDataset(
+            dataset="clean-timed-1", unit_key="order_id",
+            columns=["ended", "began", "heat", "Baking: duration in hours"])]),
+        graph.Node(name="Order", datasets=[graph.AttachedDataset(
+            dataset=ORDERS, columns=["value"], unit_key="order_id")])],
+        edges=[("Baking", "Order")]), study)
+
+    def name_the_graph(content: dict[str, object]) -> None:
+        if has_graph:
+            content["inputs"]["causal_graphs"] = ["causal-graph-1"]
+
+    datasets = [ORDERS, "clean-timed-1"]
+    [plan, *_] = run_plan_of(study, ["amount", "heat"], datasets=datasets,
+                             change=name_the_graph).proposals
+    result = read_step_result(study, ["amount", "heat"], datasets=datasets,
+                              change=name_the_graph)
+    [record] = [item.data for item in result.artifacts
+                if item.id.startswith(steps_explore_dataset.LINKS_RECORD)]
+    assert record["links"][0]["known_at"] == known_at
+    assert said in plan.evidence and said in shown_links_of(result)
+
+
+@pytest.mark.parametrize("known_at", [None, "ended"])
+def test_a_later_date_than_the_default_is_warned_of_with_its_rows(
+        tmp_path: Path, known_at: str | None) -> None:
+    study = write_planted_study(tmp_path / "study")
+    bakes = write_timed_bakes(study, split_date="ended")
+    write_timed = bakes.assign(audited=bakes["ended"] + pd.to_timedelta(
+        np.where(np.arange(len(bakes)) < 40, 1, -1), "h"))
+    write_clean(study, "clean-checked-1", write_timed,
+                {"order_id": IDENTIFIER, "booked": TIMESTAMP, "began": TIMESTAMP,
+                 "ended": TIMESTAMP, "heat": NUMBER, "audited": TIMESTAMP},
+                unit_key="order_id", date_column="ended")
+
+    def name_known_at(content: dict[str, object]) -> None:
+        content["links"]["datasets"] = [{"dataset": "clean-checked-1", "keys": None,
+                                         "known_at": known_at, "fixed": False, "notes": ""}]
+
+    datasets = [ORDERS, "clean-checked-1"]
+    [plan, *_] = run_plan_of(study, ["amount", "heat"], datasets=datasets,
+                             change=name_known_at).proposals
+    shown = re.sub(r"</?code>", "", shown_links_of(read_step_result(
+        study, ["amount", "heat"], datasets=datasets, change=name_known_at)))
+    if known_at is not None:
+        assert plan.warn == [] and "audited" not in shown
+        return
+    [warning] = plan.warn
+    for said in (warning, shown):
+        assert re.search(r"audited is later than its ended on 40 of", said)
+        assert "before it was known" in said and "known_at" in said
+        assert "booked is later" not in said and "began is later" not in said
+
+
+def test_a_row_whose_matches_have_no_time_is_counted_apart(tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+    _, bakes, _ = planted_tables()
+    timed = bakes["baked_at"].where(~bakes["order_id"].isin(order_ids(ORDER_COUNT)[-60:]))
+    write_clean(study, "clean-untimed-1", bakes.assign(baked_at=timed),
+                {"order_id": IDENTIFIER, "baked_at": TIMESTAMP, "oven_temp": NUMBER},
+                unit_key="order_id", date_column="baked_at")
+    orders, _, _ = planted_tables()
+    untimed = orders["order_id"].isin(set(bakes["order_id"][timed.isna()])).sum()
+    result = read_step_result(study, ["amount", "oven_temp"],
+                              datasets=[ORDERS, "clean-untimed-1"])
+    assert untimed > 40
+    assert f"{untimed} had only matches with no time" in shown_links_of(result)
+
+
+# --- The models' costs ------------------------------------------------------------------------
 
 
 def test_the_models_costs_count_the_columns_of_linked_datasets(tmp_path: Path) -> None:
@@ -437,6 +664,33 @@ def test_the_report_warns_where_many_rows_share_one_upstream_row(joined_run: Joi
     words = report_words(run)
     assert re.search(rf"\b{len(SITE_NAMES)} (distinct|different)\b", words)
     assert "may be too narrow" in words
+
+
+def test_the_narrow_intervals_are_warned_of_beside_the_ranking_too(
+        joined_run: JoinedRun) -> None:
+    study, run, _ = joined_run
+    words = report_words(run)
+    ranked = words.index("ranked by how large a difference")
+    [warned] = re.findall(r"[^.]*many rows share one row of another dataset[^.]*\.",
+                          words[ranked:])
+    assert joined(study, "crew").name in warned and "too small" in warned
+    assert joined(study, "oven_temp").name not in warned
+
+
+def test_the_report_says_the_run_made_the_derived_set(joined_run: JoinedRun) -> None:
+    study, run, _ = joined_run
+    words = report_words(run)
+    assert f"This run made the Derived set {derived_sets_of(study)[-1].name}" in words
+    assert "Selected Derived sets" not in words
+
+
+def test_the_report_claims_no_more_of_a_link_than_was_checked(joined_run: JoinedRun) -> None:
+    _, run, _ = joined_run
+    words = report_words(run)
+    assert "What was checked about this link" in words
+    for too_much in ("can be trusted", "a right key would.", "which is what chance gives",
+                     "every interval resamples whole Units", "Every check passed."):
+        assert too_much not in words
 
 
 def test_the_report_says_the_target_s_own_columns_have_no_time_to_check(

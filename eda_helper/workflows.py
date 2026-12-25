@@ -236,7 +236,8 @@ EXPLORE = Workflow(
     steps=(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=(*RUN_PLAN_READS, "columns.features", *FIT_COUNT_READS),
+             reads=(*RUN_PLAN_READS, "links", "split.unit_key", "effects.outcome_time_column",
+                    "columns.features", *FIT_COUNT_READS),
              decision=True, own_reads=FIT_COUNT_READS),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",

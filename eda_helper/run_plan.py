@@ -49,6 +49,12 @@ Derived set a periods run wrote); a column the named Clean datasets don't hold. 
 Decision needs a reason: a number column used as a Grouping column; one with more than 50
 levels; groups below the floors; one level holding over 95% of the rows.
 
+**The links.** Where an explore run's Target is in a dataset that lacks some of its Predictors,
+the plan says which dataset each is read from, by which key and known before which date
+(`links.linked_reads_of`, as the next step reads them). It refuses a link that can't be read,
+and warns of a dataset left out for having no times, and of one with a later date than the one
+its rows are read as known at.
+
 **The leakage audit** (`leakage.py`), on the Predictors that give their Target away. An effects
 plan refuses a date Predictor later than the Run file's `effects.outcome_time_column` on any
 Training row of a dataset holding both, and a Predictor measured by a child of the Target's
@@ -120,6 +126,8 @@ from .intervals import confidence_of, detectable_difference_of, level_text, norm
 from .intervals import resamples_of
 from .leakage import (POSSIBLE_CHILD, TOO_GOOD, Finding, after_outcome_findings,
                       child_of_target_findings, one_column_findings, possible_child_findings)
+from .links import (Home, LinkableDataset, LinkedRead, LinkedReads, home_of, lacking_by_home,
+                    linked_reads_of, no_predictor_left_text)
 from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
@@ -204,6 +212,8 @@ COUNTS = tuple(RUN_PLAN_RULES["counts"])
 DETECTABLE_COLUMNS = ("detectable_difference", "smallest_segment_detectable_difference")
 # The Target types whose spread the detectable difference is read from: numbers and yes/no.
 SPREAD_TYPES = (*MEASURE_TYPES, "boolean")
+# The Predictor types that a default feature gives each level's share of the Training rows.
+FREQUENCY_TYPES = ("categorical", "ordinal", "boolean")
 # What each kind of section makes, by Workflow; a Workflow plans no other kind of section.
 MAKES: dict[str, dict[str, str]] = RUN_PLAN_RULES["makes"]
 # When each of `graph.ruled_out_by`'s rules keeps an effects run from estimating an exposure
@@ -310,6 +320,37 @@ class _Dataset:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _PlannedLinks:
+    """What the plan says of the Predictors read from other datasets by their links.
+
+    - `roles`: the Run file's, less each Predictor whose dataset is left out;
+    - `homes`: the dataset that gives each Target its rows, by Target, for those that some
+      dataset holds;
+    - `sources`: the dataset each Predictor is read from, by its name, where that isn't its
+      Target's own;
+    - `sentences`: which Predictors come from where, and that no leakage check measured them;
+    - `refusals`, `warnings`: why the links can't be read, or what to check first.
+    """
+
+    roles: _Roles
+    homes: dict[str, str]
+    sources: dict[str, str]
+    sentences: list[str]
+    refusals: list[str]
+    warnings: list[str]
+
+    @property
+    def change(self) -> dict[str, object]:
+        """What the links add to the plan's Decision: a changed one is asked again."""
+        return {"linked_predictors": self.sources} if self.sources else {}
+
+    @property
+    def every_check(self) -> str:
+        """The checks made, for the sentence that says they all passed."""
+        return "Every check that was made" if self.sources else "Every check"
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Groups:
     """Each group of a column, or of two crossed: its name, and the rows and Units it holds
     among the rows counted, in all and in the Validation part. The Units are None when the
@@ -341,7 +382,7 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
                "the Study's folder, and no folder was given. Run the Workflow from its Run, "
                "which knows its Study.")
     if workflow == "explore" and not fits_models(inputs.run_file):
-        return _eda_plan(roles, inputs.study_folder)
+        return _eda_plan(roles, inputs.run_file, inputs.study_folder)
     return _plan_with_estimates(inputs, workflow, roles)
 
 
@@ -349,6 +390,12 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     """Count the selected datasets and estimate the work for a full run."""
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
+    links = None
+    if workflow == "explore":
+        links = _planned_links_of(inputs.run_file, inputs.study_folder, roles,
+                                  [_linkable(dataset.name, dataset.columns, dataset.types,
+                                             dataset.prepare) for dataset in datasets])
+        roles = links.roles
     sizes = sizes_of(inputs.run_file, dataset_sizes_of(inputs.run_file, inputs.study_folder))
     estimate, comparison = _estimate_artifact(sizes, inputs.study_folder, workflow,
                                               inputs.run_file.get("suite", {}),
@@ -370,10 +417,10 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
             target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate, comparison,
-                           leakage_refusals, memory_warnings, segment_exposures,
+                           leakage_refusals, memory_warnings, segment_exposures, links=links,
                            level=confidence_of(inputs.run_file))
     if workflow == "explore":
-        _add_feature_plan(result, inputs, roles, datasets)
+        _add_feature_plan(result, inputs, roles, datasets, links)
     suite = inputs.run_file.get("suite", {})
     best = None
     if workflow in BEST_WORKFLOWS and suite.get("only") == BEST:
@@ -391,58 +438,146 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     return result
 
 
-def _eda_plan(roles: _Roles, study: Path) -> StepResult:
+def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path) -> StepResult:
     """Check the observed columns without predictive budgets or leakage fits."""
     refusals, warnings = _checks_from_the_run_file(roles)
-    rows = []
+    datasets = []
     total = 0
-    planned = set()
-    columns_by_dataset = {}
     for name in roles.clean_datasets:
-        columns, _, _, _ = _columns_and_types(study, name, roles.derived_sets)
-        columns_by_dataset[name] = set(columns)
+        columns, types, _, _ = _columns_and_types(study, name, roles.derived_sets)
         total += int(eligible_part_rows(columns, TRAINING_PART).sum())
-        for target, predictors in roles.predictors.items():
-            required = [*roles.time_to_event.get(target, [target]), *predictors]
-            if target in planned or not all(key in columns for key in required):
-                continue
-            rows.append(_eda_row(target, name))
-            planned.add(target)
-    in_any = set(chain.from_iterable(columns_by_dataset.values()))
-    for target, predictors in roles.predictors.items():
-        if target in planned:
-            continue
-        # The next step reads the Predictors its dataset lacks from the others, by their links.
-        home = _dataset_holding(roles.time_to_event.get(target, [target]), columns_by_dataset)
-        absent = [name for name in predictors if name not in in_any]
-        if home is None or absent:
-            refusals.append(f"No named Clean dataset holds {joined_as_list(absent or [target])}"
-                            ". Check the column names and selected Derived sets.")
-        else:
-            rows.append(_eda_row(target, home))
+        datasets.append(_linkable(name, columns, types,
+                                  read_run_file(study / name / RUN_FILE)))
+    links = _planned_links_of(run_file, study, roles, datasets)
+    refusals += [f"No named Clean dataset holds {target}. Check the column names and selected "
+                 "Derived sets." for target in roles.predictors if target not in links.homes]
+    refusals += links.refusals
+    warnings += links.warnings
+    rows = []
+    for dataset in datasets:
+        rows += [_section_row(_Section(target=target), "explore", home) | {
+            "makes": "Distributions, associations and Predictor overlap"}
+                 for target, home in links.homes.items() if home == dataset.name]
     caption = ("Explore will describe eligible Training rows and measure Predictor overlap. "
                "It stops before pruning, feature engineering and predictive modelling.")
     plan = _plan_artifact(rows, total, caption)
-    checks = _checks_sentence(refusals, warnings, "Every check")
+    checks = _checks_sentence(refusals, warnings, links.every_check)
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
-                        change=_change_of(roles) | {"explore": "eda"},
-                        evidence=f"{caption} {checks}",
+                        change=_change_of(roles) | {"explore": "eda"} | links.change,
+                        evidence=" ".join([caption, *links.sentences, checks]),
                         artifact_ids=[plan.id], refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=[plan])
 
 
-def _eda_row(target: str, dataset: str) -> dict[str, object]:
-    """The row of a run that stops after EDA for `target`, read from `dataset`."""
-    return _section_row(_Section(target=target), "explore", dataset) | {
-        "makes": "Distributions, associations and Predictor overlap"}
+# --- The Predictors read from other datasets --------------------------------------------------
 
 
-def _dataset_holding(names: list[str], columns_by_dataset: dict[str, set[str]]) -> str | None:
-    """The first dataset of `columns_by_dataset` that holds every one of `names`."""
-    for dataset, columns in columns_by_dataset.items():
-        if columns.issuperset(names):
-            return dataset
-    return None
+def _linkable(name: str, columns: dict[str, pd.Series], types: dict[str, str],
+              prepare: dict[str, object]) -> LinkableDataset:
+    """The Clean dataset `name`, with its `columns` and their `types`, as its links are
+    read."""
+    return LinkableDataset(name=name, columns=columns, types=types, prepare=prepare,
+                           unit_key=unit_key_of(prepare, types))
+
+
+def _planned_links_of(run_file: dict[str, object], study_folder: Path, roles: _Roles,
+                      datasets: list[LinkableDataset]) -> _PlannedLinks:
+    """What the plan says of the Predictors that explore's next step reads from other datasets,
+    worked out as that step does (`links.linked_reads_of`): nothing where each Target's own
+    dataset holds them all."""
+    homes = _homes_of(roles, {dataset.name: dataset.types for dataset in datasets})
+    reads, refusals = _linked_reads_by_home(run_file, study_folder, datasets,
+                                            lacking_by_home(list(homes.values())))
+    warnings = []
+    for each in reads.values():
+        warnings += [left_out.warning for left_out in each.left_out]
+        for read in each.reads:
+            warnings += read.later_dates
+    predictors_read = dict(roles.predictors)
+    sources: dict[str, str] = {}
+    targets_by_link: dict[str, list[str]] = {}
+    for target, home in homes.items():
+        if not home.lacking or home.dataset not in reads:
+            continue
+        linked = reads[home.dataset]
+        without = linked.columns_left_out
+        predictors_read[target] = [name for name in roles.predictors[target]
+                                   if name not in without]
+        if not predictors_read[target]:
+            refusals.append(no_predictor_left_text(target, linked.left_out))
+        for read in linked.reads:
+            columns = [name for name in read.columns if name in home.lacking]
+            if columns:
+                sources |= dict.fromkeys(columns, read.link.dataset)
+                targets_by_link.setdefault(
+                    _link_text(read, columns, linked.cutoff_text), []).append(target)
+    return _PlannedLinks(
+        roles=dataclasses.replace(roles, predictors=predictors_read),
+        homes={target: home.dataset for target, home in homes.items()}, sources=sources,
+        sentences=_links_sentences(targets_by_link, list(sources)), refusals=refusals,
+        warnings=[_without_backticks(text) for text in warnings])
+
+
+def _homes_of(roles: _Roles, types_by_dataset: dict[str, dict[str, str]]) -> dict[str, Home]:
+    """The dataset that gives each Target its rows and the Predictors it lacks, by Target, for
+    those that one of `types_by_dataset` holds."""
+    homes = {}
+    for target, predictors in roles.predictors.items():
+        home = home_of(types_by_dataset, roles.time_to_event.get(target, [target]), predictors)
+        if home is not None:
+            homes[target] = home
+    return homes
+
+
+def _linked_reads_by_home(run_file: dict[str, object], study_folder: Path,
+                          datasets: list[LinkableDataset], lacking: dict[str, list[str]]
+                          ) -> tuple[dict[str, LinkedReads], list[str]]:
+    """How the Predictors each dataset of `lacking` lacks are read onto its rows, by that
+    dataset's name, and why those of the others can't be."""
+    by_name = {dataset.name: dataset for dataset in datasets}
+    reads = {}
+    refusals = []
+    for name, offered in lacking.items():
+        try:
+            graphs = [read_causal_graph(study_folder, version)
+                      for version in run_file["inputs"]["causal_graphs"]]
+            reads[name] = linked_reads_of(run_file, by_name[name], datasets, offered, graphs)
+        except Refused as problem:
+            refusals.append(_without_backticks(str(problem)))
+    return reads, refusals
+
+
+def _link_text(read: LinkedRead, columns: list[str], cutoff_text: str) -> str:
+    """Where `columns` are read from, by which key and known before which date, for a sentence
+    that opens with the Targets they are read for."""
+    are = "is" if len(columns) == 1 else "are"
+    text = (f"{joined_as_list(columns)} {are} read from {read.link.dataset}, linked by "
+            f"{joined_as_list(read.link.keys)}: ")
+    if read.known_at is None:
+        return (f"{text}no time is checked, since the Run file says that its values never "
+                "change.")
+    return _without_backticks(f"{text}the last value known (by its {read.known_at_text}) "
+                              f"before {cutoff_text}.")
+
+
+def _links_sentences(targets_by_link: dict[str, list[str]], columns: list[str]) -> list[str]:
+    """The plan's sentences on the `columns` read from other datasets: each link's text after
+    the Targets it is for, then what the leakage check didn't measure. None with no column."""
+    if not columns:
+        return []
+    sentences = [f"For {joined_as_list(targets)}, {text}"
+                 for text, targets in targets_by_link.items()]
+    targets = dict.fromkeys(chain.from_iterable(targets_by_link.values()))
+    return [*sentences,
+            f"The leakage check, which looks for Predictors that give the Target away, didn't "
+            f"measure {joined_as_list(columns)}, so check yourself that nothing recorded after "
+            f"the outcome is in what is read. For {joined_as_list(list(targets))}, it also "
+            f"didn't look for Predictors that the Target itself may change."]
+
+
+def _without_backticks(text: str) -> str:
+    """`text` as a Proposal shows it, in plain words, where the Report sets names as code."""
+    return text.replace("`", "")
 
 
 def memory_warnings_of(run_file: dict[str, object], sizes: dict[str, float], *,
@@ -497,6 +632,13 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
     sizes = sizes_of(run_file, dataset_sizes_of(run_file, study_folder))
     held = [_model_library_dataset(study_folder, name, roles.derived_sets, sizes)
             for name in roles.clean_datasets if is_column_folder(study_folder / name)]
+    homes = _homes_of(roles, {dataset.name: dataset.types for dataset in held})
+    if any(home.lacking for home in homes.values()):
+        # A Predictor whose dataset is left out is fitted by no model.
+        roles = _planned_links_of(run_file, study_folder, roles, [
+            _linkable(dataset.name, dataset.columns, dataset.types,
+                      read_run_file(study_folder / dataset.name / RUN_FILE))
+            for dataset in held]).roles
     for target, predictors in roles.predictors.items():
         holding = [dataset for dataset in held if target in dataset.columns]
         if not holding:
@@ -520,6 +662,7 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
 class _ModelLibraryDataset:
     """A Clean dataset and the estimates for the latest eligible Causal graph."""
 
+    name: str
     columns: dict[str, pd.Series]
     types: dict[str, str]
     graph_columns: list[str]
@@ -545,7 +688,8 @@ def _model_library_dataset(study_folder: Path, name: str, derived: list[str],
         fit = model_cost_of(model, sizes | dimensions, {})
         operations += fit.operations
         memory += fit.memory_bytes
-    return _ModelLibraryDataset(columns=columns, types=types, graph_columns=list(parents),
+    return _ModelLibraryDataset(name=name, columns=columns, types=types,
+                                graph_columns=list(parents),
                                 network_sizes={"node_operations": operations,
                                                "node_memory_bytes": memory})
 
@@ -899,6 +1043,16 @@ def prepared_split_unit(prepare: dict[str, object]) -> tuple[str | None, bool]:
     return None, not keys
 
 
+def unit_key_of(prepare_run_file: dict[str, object], types: dict[str, str]) -> str | None:
+    """The Unit key of the Clean dataset, whose columns are of `types`: the one its Split used,
+    else the first prepare accepted; None where it holds neither."""
+    split_unit, is_known = prepared_split_unit(prepare_run_file)
+    if is_known and split_unit in types:
+        return split_unit
+    unit_keys = [key for key in unit_keys_of(prepare_run_file) if key in types]
+    return unit_keys[0] if unit_keys else None
+
+
 def may_have_kept_copies(prepare: dict[str, object]) -> bool:
     """Whether Prepare offered to drop exact copies and kept them in the Split."""
     offered = any(item["id"] == DUPLICATES_ID for item in prepare["proposals"])
@@ -919,12 +1073,13 @@ def add_result(result: StepResult, other: StepResult) -> None:
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                   estimate: ArtifactData, comparison: str, leakage_refusals: list[str],
                   memory_warnings: list[str], segment_exposures: list[_SegmentExposure], *,
-                  level: float) -> StepResult:
+                  links: _PlannedLinks | None, level: float) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, with each Target's detectable differences at confidence `level`, each
     Grouping column's groups, the time estimate `estimate` and its `comparison` with earlier
     measured runs, and every check, the leakage audit's refusals `leakage_refusals` and the
-    fits' `memory_warnings` among them; and which Segments an effects run won't estimate, from
+    fits' `memory_warnings` among them; what `links`, given for an explore run, says of the
+    Predictors read from other datasets; and which Segments an effects run won't estimate, from
     `segment_exposures`."""
     never_estimated_within = _columns_never_estimated_within(segment_exposures)
     rows = []
@@ -937,6 +1092,13 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage_refusals
     warnings += memory_warnings
+    change, link_sentences, every_check = _change_of(roles), "", "Every check"
+    if links is not None:
+        refusals += links.refusals
+        warnings += links.warnings
+        change |= links.change
+        link_sentences = "".join(f" {sentence}" for sentence in links.sentences)
+        every_check = links.every_check
     total_rows = sum(dataset.rows for dataset in datasets)
     caption = counted_caption(workflow)
     if workflow == "explore" and any(row["period_column"] is not None for row in rows):
@@ -950,36 +1112,41 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     evidence = (f"This run's Report will have {_sections_words(len(rows), roles, workflow)} "
                 f"from {names} "
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
-                f"makes and its counts.{_added_target_sentence(workflow)} "
+                f"makes and its counts.{_added_target_sentence(workflow)}{link_sentences} "
                 f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)}"
                 f"{_not_estimated_within_sentences(segment_exposures)} "
                 f"{comparison}"
                 f"{_estimate_sentence(estimate.data)}"
-                f"{_checks_sentence(refusals, warnings, 'Every check')}")
+                f"{_checks_sentence(refusals, warnings, every_check)}")
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
-                        change=_change_of(roles), evidence=evidence,
+                        change=change, evidence=evidence,
                         artifact_ids=[artifact.id for artifact in artifacts],
                         refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=artifacts)
 
 
 def _add_feature_plan(result: StepResult, inputs: StepInputs, roles: _Roles,
-                      datasets: list[_Dataset]) -> None:
-    """Count planned feature columns for each Target's first suitable Clean dataset."""
+                      datasets: list[_Dataset], links: _PlannedLinks) -> None:
+    """Count planned feature columns for each Target in the Clean dataset that gives its rows,
+    those of the Predictors that `links` reads from other datasets among them."""
     requests = inputs.run_file["columns"].get("features", {})
     prepare_files = {}
+    types_by_dataset = {dataset.name: dataset.types for dataset in datasets}
     untraced = _untraced_feature_sources(inputs.study_folder, roles)
     rows = []
     for target, predictors in roles.predictors.items():
-        needed = [target, *predictors]
         for dataset in datasets:
-            if all(name in dataset.columns for name in needed):
+            lacking = [name for name in predictors if name not in dataset.columns]
+            if (dataset.name == links.homes.get(target) and target in dataset.columns
+                    and links.sources.keys() >= set(lacking)):
                 if dataset.name not in prepare_files:
                     folder = inputs.study_folder / dataset.name
                     prepare_files[dataset.name] = read_run_file(folder / RUN_FILE)
                 count = _planned_feature_count(
                     dataset, prepare_files[dataset.name], roles, requests, target,
                     untraced=untraced.get(dataset.name, frozenset()),
+                    linked_types={name: types_by_dataset[links.sources[name]][name]
+                                  for name in lacking},
                 )
                 rows.append({"target": target, "dataset": dataset.name, "features": count})
                 break
@@ -988,6 +1155,9 @@ def _add_feature_plan(result: StepResult, inputs: StepInputs, roles: _Roles,
     caption = ("These counts estimate the new model columns from defaults and requests in "
                "columns.features. The counts exclude features awaiting a Decision. Date and "
                "history checks and your Decisions can change what Explore adds.")
+    if links.sources:
+        caption += (" A number column read from another dataset can also add a flag for the "
+                    "rows where it is missing, which isn't counted here.")
     artifact = ArtifactData(id=FEATURE_COUNTS_ID, kind="table", title="Planned features",
                             caption=caption, n=len(rows), data=pd.DataFrame(rows))
     counts = ", ".join(f"{count_of(row['features'], 'planned feature')} for {row['target']}"
@@ -1017,15 +1187,18 @@ def _untraced_feature_sources(study: Path, roles: _Roles) -> dict[str, set[str]]
 
 def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles: _Roles,
                            requests: dict[str, object], target: str, *,
-                           untraced: set[str] | frozenset[str] = frozenset()) -> int:
-    """Count available default and named outputs without materializing model columns."""
+                           untraced: set[str] | frozenset[str] = frozenset(),
+                           linked_types: dict[str, str]) -> int:
+    """Count available default and named outputs without materializing model columns.
+    `linked_types` are the types of the Predictors read from other datasets, by name."""
     training = dataset.in_training
     if LEFT_OUT_COLUMN in dataset.columns:
         training = training & ~dataset.columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
     if not training.any():
         return 0
     date = prepare["split"]["date_column"]
-    predictors = [name for name in roles.predictors[target] if name not in untraced]
+    predictors = [name for name in roles.predictors[target]
+                  if name not in untraced and name not in linked_types]
     groups = ((f"{name}_count",) for name in roles.grouping_columns
               if name != target and name in dataset.columns
               and name not in untraced
@@ -1034,6 +1207,7 @@ def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles:
         _calendar_feature_names(dataset, date, roles.period_columns, requests, training,
                                 untraced),
         _predictor_feature_names(dataset, predictors, training),
+        _linked_feature_names(linked_types),
         groups,
         _history_feature_names(dataset, _planned_history_unit(prepare), date, target,
                                requests.get("lags", []), training, untraced),
@@ -1084,9 +1258,19 @@ def _predictor_feature_names(dataset: _Dataset, predictors: list[str], training:
                     {name: dataset.columns[name].to_numpy()}, dataset.types, training,
                     missing_share=WAS_MISSING_SHARE):
                 yield (f"{name}_was_missing",)
-        if kind in ("categorical", "ordinal", "boolean"):
+        if kind in FREQUENCY_TYPES:
             yield (f"{name}_frequency",)
         if kind == "ordinal" and _observed_on_training(dataset.columns[name], training):
+            yield (f"{name}_ordered_code",)
+
+
+def _linked_feature_names(linked_types: dict[str, str]) -> Iterator[tuple[str, ...]]:
+    """List the defaults of each Predictor read from another dataset, by its type alone: its
+    values aren't on the Target's rows yet, so a flag for missing ones isn't listed."""
+    for name, kind in linked_types.items():
+        if kind in FREQUENCY_TYPES:
+            yield (f"{name}_frequency",)
+        if kind == "ordinal":
             yield (f"{name}_ordered_code",)
 
 
