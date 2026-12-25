@@ -1,7 +1,7 @@
 # 43: The search, measured again on data shaped like real data
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -318,3 +318,9 @@ the guide's interaction entries, tests, `CONTEXT.md`, `CHANGES.md`.
   feature; the 2 is one named constant.
 - Tests: each of the nine kinds of column above, both fallbacks, the same answer in other units, and new rows floored
   by Training's floor. The guide says in plain words what the floor is and why.
+
+- 2026-12-25, maintainer. **Nothing is built here: the ratio waits for 0.7.** Asked whether the rule had to be settled now,
+  and told that it could move, the user said "sure". The guard, both ways round and the floor are in
+  [0.7's notes](../../eda-helper-v0.7/handoff-notes.md), ready to build. 0.6 keeps 0.5's ratio: none is made where either
+  column holds a zero or a negative value in Training. What stays is the generator, `tests/toolbox/shaped_studies.py`,
+  and the finding that 14's and 15's rules hold on shaped data. The tests begun for the build are not kept.
