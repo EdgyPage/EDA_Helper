@@ -137,6 +137,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
   gives no interval and applies no decision rule. The two files' hashes are on the Model card,
   under `weight_files`. The files stay out of the Data packet since they can hold Training values,
   such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
+- **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
+  number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
+  Run plan's Search plan could promise more fits or fewer than that: it shared one budget between
+  all the Targets, and after a finished run it turned the minutes into work at that run's speed. Now
+  it counts the fits it expects by the search's own rules, and says why the search can make more or
+  fewer. After a finished run, it also gives a rough time for that work, read from that one run,
+  beside the minutes asked for over all the Targets. Where the two are far apart, it names the
+  setting to change. The search itself tries the same settings as before, and the budget still never
+  stops it.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for a shallow
   tree of a number Target, in the Data packet's `replay` folder. It is one Python file that needs
   only Python, numpy, pandas and scikit-learn. From the Raw data it cleans the columns, makes the

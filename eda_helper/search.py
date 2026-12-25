@@ -32,9 +32,9 @@ STAND_IN_TREES = 100
 STAND_IN_DEPTH = 6
 # The number of best models that check their runner-up interactions.
 RUNNER_UP_CHECK_MODELS = 3
-# The fallback allowance in fits for a first run without a seconds-per-operation estimate, at
-# the default budget; a larger budget reads as more fits in proportion.
-FIRST_RUN_FITS = 60
+# The fits the default budget reads as, in every run and on every computer; a larger budget
+# reads as more in proportion.
+DEFAULT_BUDGET_FITS = 60
 # The budget a Run file that gives no `suite.budget` searches within: the minutes meant to keep
 # explore within its 30 minutes at 1,000,000 rows by 40 columns, by stated cost.
 DEFAULT_BUDGET_MINUTES = 20.0
@@ -101,12 +101,10 @@ FamilyComparison = Callable[[str, StageTrial, StageTrial], PairedGain]
 
 @dataclass(frozen=True, kw_only=True)
 class Allowance:
-    """A budget of `minutes` as the search spends it: `operations` at a finished run's seconds
-    per operation, or, with none yet, `fits`. Exactly one of the two is given."""
+    """A budget of `minutes` and the `fits` the search reads it as."""
 
     minutes: float
-    operations: float | None
-    fits: int | None
+    fits: int
 
 
 def stage_options_of(target_type: str) -> dict[str, list[str]]:
@@ -137,17 +135,25 @@ def budget_text(minutes: float) -> str:
     return f"{text} ({duration_text(minutes / MINUTES_IN_AN_HOUR, 'hour')})"
 
 
-def allowance_of(budget: str | None, seconds_per_operation: float | None) -> Allowance:
-    """The allowance of the budget `budget` (`budget_minutes_of`): its seconds over
-    `seconds_per_operation`, a finished run's measured seconds against its stated operations;
-    or, where there is no such rate, `FIRST_RUN_FITS` fits at the default budget and as many
-    more, in proportion, as its minutes are more."""
+def allowance_of(budget: str | None) -> Allowance:
+    """The allowance of the budget `budget` (`budget_minutes_of`): `DEFAULT_BUDGET_FITS` fits at
+    the default budget, and more or fewer in proportion to its minutes. No measured speed is
+    read, so the same rows and settings try the same candidates on any
+    computer."""
     minutes = budget_minutes_of(budget)
-    if seconds_per_operation is None:
-        fits = round(FIRST_RUN_FITS * minutes / DEFAULT_BUDGET_MINUTES)
-        return Allowance(minutes=minutes, operations=None, fits=fits)
-    return Allowance(minutes=minutes, operations=minutes * SECONDS_IN_A_MINUTE
-                     / seconds_per_operation, fits=None)
+    return Allowance(minutes=minutes,
+                     fits=round(DEFAULT_BUDGET_FITS * minutes / DEFAULT_BUDGET_MINUTES))
+
+
+def candidates_bought(budget: str | None, stage_options: int, fits_per_candidate: float,
+                      model_count: int) -> float:
+    """How many candidates, each at its model's defaults, `budget` buys one Target's halving,
+    at `fits_per_candidate` fits each: what is left after both stand-ins' fits of the stages'
+    `stage_options` options, and at least one for each of the `model_count` models. kNN's own
+    few list fits are not taken off, so they leave every other model's candidates as they
+    were."""
+    left = allowance_of(budget).fits - 2 * stage_options
+    return max(left / fits_per_candidate, model_count)
 
 
 def split_allowance(allowance: float, costs: Mapping[str, float]) -> dict[str, float]:
