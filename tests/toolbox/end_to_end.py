@@ -194,11 +194,11 @@ ESTIMATE_TABLE = re.compile(
 ESTIMATE_CELLS = re.compile(
     r'(?:<td class="num">[\d.,e+-]+</td>){3}'
     r"<td>(?:the reference machine|this Study&#x27;s finished runs)</td>")
-# The Search plan's allowance and the fits it plans, read at the seconds per operation of the
+# The Search plan's sentences on how long its work should take, at the speed measured in the
 # Study's latest finished run of the Workflow.
-SEARCH_ALLOWANCE = re.compile(
-    r"At the seconds per operation of this Workflow&#x27;s latest finished run in the Study, "
-    r"it allows about [^<]*? model fits\.")
+SEARCH_TIME = re.compile(
+    r"At the speed measured in this Workflow&#x27;s latest finished run in the Study, "
+    r"[^<]*?(?=One row for each stage)")
 
 
 WORKFLOWS_WITH_EXPOSURE = {"explore", "effects", "forecast", "periods"}
@@ -235,7 +235,7 @@ def comparable_text_of(done: Ran) -> str:
     assert how_this_run_ran_problems(done.folder, done.workflow) == []
     text = _publication_text_of(done)
     text = ESTIMATE_SENTENCE.sub("<estimate>", text)
-    text = SEARCH_ALLOWANCE.sub("<allowance>", text)
+    text = SEARCH_TIME.sub("<search time> ", text)
     text = ESTIMATE_TABLE.sub(lambda table: ESTIMATE_CELLS.sub("<rates>", table[0]), text)
     text = TOPIC_ESTIMATE.sub(r"The Run plan estimated <time>\1\2.", text)
     text = re.sub(rf"The Run plan estimated {ESTIMATED_TIME}", "The Run plan estimated <time>",

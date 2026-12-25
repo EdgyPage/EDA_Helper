@@ -18,23 +18,34 @@ skips work: a search that takes longer still runs every stage to the end, then w
 The explore Workflow reads the budget whenever `suite.search` is `"default"`. Before anything
 runs, the Run plan shows the Search plan: one row for each stage of the search, with its
 options and its fits, then one for successive halving over the models. Each row has its
-relative cost, its share of the search's work, never a clock time. The stages make
+relative cost, its share of the search's work, never a clock time. Above the table, it says how
+many fits the budget reads as. The stages make
 the same fits whatever the budget, at most the number shown, since lists that come out the same are
 fitted once. Successive halving tries as many settings of the models as the budget leaves, and at
-least each model's default. A later round that reads the same rows as an earlier one needs no
+least each model's default. Settings that make a fit cost more than the model's default count as more
+than one fit, and cheaper ones as less. K-nearest neighbours compares the Predictor lists itself, and
+those few fits are not taken off the budget. A later round that reads the same rows as an earlier one needs no
 new fit, so the budget counts none for it. With up to 25,000 Training rows that is every round
 after the first, except that the last still counts where there are more than 50,000 Validation
 rows.
 
 The search reads the minutes as a number of fits: 60 for the default 20 minutes, and more in
 proportion, so 120 for 40 minutes. It reads them the same way in every run, so the same rows and
-settings try the same candidates on a fast computer and a slow one.
+settings try the same candidates on a fast computer and a slow one. Each Target's search has the
+whole budget, so two Targets can take twice as long as one.
 
-The Search plan, shown before the run, reads the budget the same way on a first run. After a run of
-this Workflow has finished in the Study, the plan uses its measured speed instead: seconds per
-operation, the seconds a step took divided by the operations its stated cost counts (the stated cost
-is the Toolbox's own formula for a step's work). The Search plan says which way it read the budget.
-The search itself still counts fits, so it can make more fits or fewer than such a plan says.
+The Search plan, shown before the run, counts the fits the same way, whatever has run before. The
+search's own fits can still differ a little, for example where two Predictor lists come out the same
+or a model can't be fitted. After a run of this Workflow has finished in the Study, the plan also
+says how long its work should take, over every Target, beside the minutes you asked for. It uses that
+run's measured speed: seconds per operation, the seconds a step took divided by the operations its
+stated cost counts (the stated cost is the Toolbox's own formula for a step's work). Where one time is
+more than twice the other, the plan says so and names the setting to change. For example, if you
+asked for 20 minutes and the plan expects 200, give a smaller `suite.budget`. If the plan already
+tries only each model's default, a smaller budget changes nothing, so name fewer models in
+`suite.only`. If none of the models has a setting to vary, such as ordinary least squares, a larger
+budget changes nothing either, so add a model that has settings, such as `gradient_boosting`, to
+`suite.add`.
 
 ## What it assumes, and how the Toolbox checks
 

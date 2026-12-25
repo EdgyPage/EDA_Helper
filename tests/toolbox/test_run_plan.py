@@ -939,8 +939,9 @@ def test_a_step_with_no_earlier_rate_prevents_a_total(
 
 # --- The Search plan (D25 Q5, D23 Q21, as the user's G3 answer changed them) ---------------
 # Before anything runs, the Run plan shows each search stage's options, its fits and its
-# relative cost (its share of the stated operations), never a clock estimate, with the budget
-# in minutes and hours. With no seconds per operation yet, the budget reads as fits.
+# relative cost (its share of the stated operations), with the budget in minutes and hours. The
+# budget always reads as fits, as the search reads it (0.6's D23). A finished run's speed says
+# only how long those fits should take here, in the caption.
 
 
 def search_plan_of(study: Path, *, search_setting: str = "default",
@@ -1006,29 +1007,35 @@ def test_a_first_run_s_search_plan_reads_the_budget_as_fits_and_says_so(
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     plan = search_plan_of(tmp_path)
     assert plan is not None
-    assert f"{search.FIRST_RUN_FITS} fits" in plan.caption
+    assert f"{search.DEFAULT_BUDGET_FITS} fits" in plan.caption
     assert search.budget_text(search.DEFAULT_BUDGET_MINUTES) in plan.caption
 
 
-def test_with_a_finished_run_the_search_plan_spends_a_planted_budget_as_operations(
-        tmp_path: Path) -> None:
+@pytest.mark.parametrize("seconds", [0.01, 1e7])
+def test_a_finished_run_s_speed_changes_no_count_in_the_search_plan(
+        tmp_path: Path, seconds: float) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
-    plant_runs(tmp_path, [600.0])
-    plan = search_plan_of(tmp_path, budget="90 minutes")
-    assert plan is not None
-    assert search.budget_text(90) in plan.caption
-    assert f"{search.FIRST_RUN_FITS} fits" not in plan.caption
+    first = search_plan_of(tmp_path, budget="90 minutes")
+    plant_runs(tmp_path, [seconds])
+    later = search_plan_of(tmp_path, budget="90 minutes")
+    assert first is not None and later is not None
+    pd.testing.assert_frame_equal(later.data, first.data)
+    for plan in (first, later):
+        assert search.budget_text(90) in plan.caption
+        assert "270 fits" in plan.caption
 
 
 def search_plan_at(training_rows: int, validation_rows: int, *, target_type: str = "numeric",
-                   model: str = "ols", pin: dict[str, object] | None = None
-                   ) -> ArtifactData:
-    """The Search plan of `model` alone, fixed at `pin` where given, over nine Targets of
-    `target_type`, the sizes given as counts. Its
-    rate is so slow that the budget buys only the halving's one default per Target."""
+                   model: str = "ols", pin: dict[str, object] | None = None,
+                   seconds_per_operation: float | None = None,
+                   targets: int = 9) -> ArtifactData:
+    """The Search plan of `model` alone, fixed at `pin` where given, over `targets` Targets of
+    `target_type`, the sizes given as counts, at the Study's measured `seconds_per_operation`
+    where given. Neither ols nor logit has a setting to draw, so the halving has one
+    candidate per Target whatever the budget."""
     values = pd.Series(np.arange(10, dtype=float))
     predictors = [f"measure_{index}" for index in range(4)]
-    names = [f"target_{index}" for index in range(9)]
+    names = [f"target_{index}" for index in range(targets)]
     columns = dict.fromkeys([*predictors, *names], values)
     types = dict.fromkeys(predictors, "numeric") | dict.fromkeys(names, target_type)
     dataset = SimpleNamespace(columns=columns, types=types)
@@ -1040,15 +1047,15 @@ def search_plan_at(training_rows: int, validation_rows: int, *, target_type: str
     sizes = {"n": float(training_rows + validation_rows), "n_tr": float(training_rows),
              "n_v": float(validation_rows)}
     return run_plan.search_plan_artifact(content["suite"], sizes, run_plan._roles_of(content),
-                                         [dataset], 1e9)
+                                         [dataset], seconds_per_operation)
 
 
 @pytest.mark.parametrize(("training_rows", "validation_rows", "expected"), [
-    (25_000, 50_000, 9), (25_000, 50_001, 10), (25_001, 50_000, 13),
+    (25_000, 50_000, 9), (25_000, 50_001, 18), (25_001, 50_000, 27),
 ])
 def test_the_search_plan_counts_no_fit_for_a_halving_round_that_repeats_its_rows(
         training_rows: int, validation_rows: int, expected: int) -> None:
-    # Nine defaults: a third reach round two and a ninth round three.
+    # Each Target has its own halving, whose one candidate reaches every round.
     table = search_plan_at(training_rows, validation_rows).data.set_index("stage")
     assert table.at["models", "fits"] == expected
 
@@ -1100,6 +1107,77 @@ def test_the_search_plan_s_relative_cost_prices_only_the_first_round_where_rows_
     assert table.at["models", "relative_cost"] / table.at["interactions", "relative_cost"] == (
         pytest.approx(9 * ols / stage))
     assert "fits a candidate again at each round it reaches" not in plan.caption
+
+
+def test_the_search_plan_gives_each_target_s_search_the_whole_budget() -> None:
+    one, nine = (search_plan_at(25_000, 50_000, model="gradient_boosting", targets=targets)
+                 .data.set_index("stage").at["models", "fits"] for targets in (1, 9))
+    assert one > 1, "settings drawn beside the default"
+    assert nine == 9 * one
+
+
+def minutes_in(text: str) -> list[float]:
+    """Every duration `text` gives in seconds, minutes or hours, in minutes."""
+    in_minutes = {"second": 1 / 60, "minute": 1.0, "hour": 60.0}
+    return [float(number.replace(",", "")) * in_minutes[unit] for number, unit in
+            re.findall(r"(\d[\d,]*(?:\.\d+)?) (second|minute|hour)", text)]
+
+
+def search_plan_taking(minutes: float) -> ArtifactData:
+    """`search_plan_at`'s plan, its budget the default 20 minutes, in a Study whose measured
+    speed makes its planned work take `minutes`."""
+    row = search_plan_at(25_000, 50_000).data.set_index("stage").loc["interactions"]
+    sizes = {"n": 75_000.0, "n_tr": 25_000.0, "n_v": 50_000.0, "p": 4, "q": 5, "K": 1}
+    pair = (model_cost_of("ols", sizes, {}).operations
+            + model_cost_of(search.TREE_STAND_IN, sizes,
+                            search.TREE_STAND_IN_SETTINGS).operations)
+    planned = row["fits"] / 2 * pair / row["relative_cost"]
+    return search_plan_at(25_000, 50_000, seconds_per_operation=minutes * 60 / planned)
+
+
+@pytest.mark.parametrize("minutes", [2.0, 200.0])
+def test_the_search_plan_says_where_its_fits_should_take_far_from_the_minutes_asked_for(
+        minutes: float) -> None:
+    caption = search_plan_taking(minutes).caption
+    assert search.budget_text(search.DEFAULT_BUDGET_MINUTES) in caption
+    # The tolerance leaves room for rounding, and for the screens, which are no fits.
+    assert any(stated == pytest.approx(minutes, rel=0.1) for stated in minutes_in(caption)
+               ), caption
+    assert "suite.budget" in caption, "the setting to change"
+
+
+def test_the_search_plan_offers_a_larger_budget_only_where_a_model_has_settings_to_vary(
+        ) -> None:
+    captions = {model: search_plan_at(25_000, 50_000, model=model,
+                                      seconds_per_operation=1e-15).caption
+                for model in ("ols", "gradient_boosting")}
+    assert "Give a larger suite.budget" in captions["gradient_boosting"]
+    assert "Give a larger suite.budget" not in captions["ols"]
+    assert "suite.add" in captions["ols"], "the setting to change"
+
+
+@pytest.mark.parametrize("seconds_per_operation", [1e-15, 1e3])
+def test_the_search_plan_offers_no_budget_where_every_model_is_pinned(
+        seconds_per_operation: float) -> None:
+    caption = search_plan_at(25_000, 50_000, pin={"predictors": "relief"},
+                             seconds_per_operation=seconds_per_operation).caption
+    assert "A different suite.budget wouldn't change it" in caption
+    assert "suite.pin" in caption, "the setting to change"
+
+
+def test_the_search_plan_names_no_setting_where_its_fits_should_take_the_minutes_asked_for(
+        ) -> None:
+    caption = search_plan_taking(search.DEFAULT_BUDGET_MINUTES).caption
+    stated = [minutes for minutes in minutes_in(caption)
+              if minutes == pytest.approx(search.DEFAULT_BUDGET_MINUTES, rel=0.1)]
+    assert len(stated) >= 2, f"the minutes asked for and the time expected: {caption}"
+    assert "suite.budget" not in caption
+
+
+def test_a_first_run_s_search_plan_gives_no_time_but_the_minutes_asked_for() -> None:
+    caption = search_plan_at(25_000, 50_000).caption
+    assert set(minutes_in(caption)) == {search.DEFAULT_BUDGET_MINUTES}, caption
+    assert "suite.budget" not in caption
 
 
 @pytest.mark.parametrize("count", [1, 4])
@@ -1462,7 +1540,7 @@ def test_the_plan_a_run_makes_counts_the_models_suite_only_and_suite_add_name(
     options = plan.data.set_index("stage")["options"]
     assert set(options["models"].split(", ")) == {"ols", "knn"}
     assert "knn_predictors" in options.index
-    assert "the plan makes at most" in plan.caption
+    assert "the stages make fewer fits" in plan.caption, "where two lists come out the same"
     assert "counts a pinned model as searched" in plan.caption, "the run gives it no pin"
 
 

@@ -137,17 +137,18 @@ from .report_history import report_metrics
 from .wording import DETECTABLE_POWER, count_of, joined_as_list
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
-from .costs import method_cost_of, model_cost_of, settings_to_lower
-from .halving import RUNG_TRAINING_ROWS, round_charges
+from .costs import StatedCost, method_cost_of, model_cost_of, settings_to_lower
+from .halving import (RUNG_TRAINING_ROWS, round_charges, round_fits_of,
+                      search_candidates_of)
 from .interactions import DEFAULT_INTERACTIONS, EXPANDED_INTERACTIONS
-from .run_file import (LATER_KEYS, OUT, RUN_PLAN_ID, SHRINK_CYCLES, fits_models,
+from .run_file import (LATER_KEYS, OUT, RUN_PLAN_ID, SETTINGS, SHRINK_CYCLES, fits_models,
                        is_time_to_event, models_fitted_by, read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RATES_FROM,
                           REFERENCE_MACHINE, STUDY_RUNS, EarlierRun, component_estimate,
                           dataset_dimensions_of, dataset_sizes_of, earlier_rates,
                           estimate_has_range, estimate_text, gathered_sizes,
-                          is_from_shipped_rates, operations_text, projected_work_of,
+                          is_from_shipped_rates, projected_work_of,
                           shipped_rates, sizes_of, step_operations_of)
 from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
@@ -173,6 +174,9 @@ SEARCH_PLAN_ID = "table:run-plan-search"
 # The leakage audit's findings, which each leave-out Proposal cites.
 LEAKAGE_ARTIFACT_ID = "table:run-plan-leakage"
 SEARCH_OFF = "off"
+# How many times the minutes asked for the search's planned work may take, or they it, before
+# the Search plan says that the two are far apart.
+FAR_FROM_BUDGET = 2
 # The Search plan's row for successive halving over the models, after the stages.
 MODELS_STAGE = "models"
 # Elastic net's Predictor list, which only a number Target has.
@@ -1403,6 +1407,7 @@ def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[s
     artifact = search_plan_artifact(
         suite, sizes, roles, datasets, _latest_step_rate(study_folder, workflow),
         planned_features=planned_features, best_models=best_models,
+        part_rows=_part_rows_of(roles, datasets),
         shuffles_units=any(dataset.unit_keys for dataset in datasets))
     result.artifacts.append(artifact)
     plan = result.proposals[0]
@@ -1412,11 +1417,26 @@ def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[s
                  "within its budget.")
 
 
+def _part_rows_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, dict[str, float]]:
+    """The Training and Validation rows that hold each Target of `roles`, by their names in the
+    stated costs, in the first dataset holding it: the rows its search reads."""
+    part_rows = {}
+    for target in roles.predictors:
+        holding = _holding(datasets, target)
+        if holding:
+            dataset = holding[0]
+            has_target = dataset.columns[target].notna().to_numpy()
+            part_rows[target] = {
+                "n_tr": int(np.count_nonzero(has_target & dataset.in_training)),
+                "n_v": int(np.count_nonzero(has_target & dataset.in_validation))}
+    return part_rows
+
+
 def _latest_step_rate(study_folder: Path, workflow: str) -> float | None:
     """The median of the steps' seconds per operation in `workflow`'s latest finished run in
-    the Study `study_folder` (`earlier_rates`), the rate the Search plan spends its budget at
-    before this run has counted any; None with no such run or no step's rate. This run's own
-    rate, once it has lines, is `run_summary.seconds_per_operation_of`."""
+    the Study `study_folder` (`earlier_rates`), the speed at which the Search plan says how
+    long its fits should take; None with no such run or no step's rate. It changes no count.
+    This run's own rate, once it has lines, is `run_summary.seconds_per_operation_of`."""
     rates = earlier_rates(study_folder, workflow, 1)
     if not rates:
         return None
@@ -1455,25 +1475,26 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                          datasets: list[_Dataset], seconds_per_operation: float | None, *,
                          planned_features: dict[str, int] | None = None,
                          best_models: dict[str, list[str]] | None = None,
+                         part_rows: dict[str, dict[str, float]] | None = None,
                          shuffles_units: bool = False) -> ArtifactData:
     """The Search plan, before anything runs: a row for each stage the search can try (its
     options over every Target, two stand-in fits each, or kNN's own fit of each of its lists)
     and one for successive halving over the models `suite` fits and doesn't pin, each with its
     fits and its relative cost, its share of the search's stated operations at the run's
-    `sizes`, never a clock estimate. The budget
-    (`search.allowance_of`) is spent as operations at `seconds_per_operation`, the latest
-    finished run's, or, with none, read as fits; the stages' fits are fixed, and halving gets
-    what is left, at least one fit per model and Target. `planned_features` counts the
+    `sizes`, never a clock estimate. Each Target's search has the whole budget, read as fits
+    (`search.allowance_of`): the stages' fits are fixed, and halving tries the settings that
+    what is left buys, drawn as the search draws them. `seconds_per_operation`, the latest
+    finished run's, says only how long the work should take. `part_rows` gives the Training
+    and Validation rows that hold each Target, the run's `sizes` where it isn't given.
+    `planned_features` counts the
     Predictors each Target's rote features add, none where it isn't given; `best_models`
     names, where `suite.only` is "best", the models it fits for each Target beside those added;
     and `shuffles_units` says whether a shuffle test moves whole Units."""
-    allowance = search.allowance_of(suite.get("budget"), seconds_per_operation)
     pinned = suite.get("pin", {})
     models = [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
               if name not in pinned]
     work = _SearchWork()
-    default_fits = 0
-    candidate_costs = []
+    halvings = []
     searched: set[str] = set()
     for target, predictors in roles.predictors.items():
         holding = _holding(datasets, target)
@@ -1481,7 +1502,8 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
             continue
         target_type = holding[0].types[target]
         columns, column_types = _with_linked_predictors(holding[0], datasets, predictors)
-        target_sizes = sizes | _target_model_sizes(columns, column_types, target, predictors)
+        target_sizes = (sizes | (part_rows or {}).get(target, {})
+                        | _target_model_sizes(columns, column_types, target, predictors))
         fitted = [name for name in models if target_type in model_row(name).target_types
                   and (best_models is None or name in best_models[target]
                        or name in suite.get("add", []))]
@@ -1496,43 +1518,88 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
             if search.NEIGHBOUR_MODEL in fitted:
                 _add_neighbour_stage(work, target_sizes,
                                      stage_options[search.PREDICTORS_STAGE], made_features)
+            halvings.append(_planned_halving(
+                fitted, target_type, target_sizes, suite.get("budget"),
+                sum(len(options) for options in stage_options.values())))
         else:
             _add_screens(work, _pinned_screens_of(pinned, target_type), target_sizes, types,
                          shuffles_units=shuffles_units)
         searched |= set(fitted)
-        default_fits += len(fitted)
-        candidate_costs += [_candidate_cost(name, target_sizes, suite.get("settings", {}))
-                            for name in fitted]
-    charges = _round_charges_at(sizes)
-    model_fits, model_operations, spent = _halving_plan(
-        allowance, sum(work.fits.values()), sum(work.operations.values()), default_fits,
-        candidate_costs, sum(charges))
-    work.add(MODELS_STAGE, [name for name in models if name in searched], fits=model_fits,
-             operations=model_operations)
+    work.add(MODELS_STAGE, [name for name in models if name in searched],
+             fits=sum(each.fits for each in halvings),
+             operations=sum(each.operations for each in halvings))
     table = work.table()
     return ArtifactData(
         id=SEARCH_PLAN_ID, kind="table", title="The Search plan",
-        caption=_search_plan_caption(suite, work, allowance.minutes, spent, charges),
+        caption=_search_plan_caption(suite, work, halvings, seconds_per_operation),
         n=len(table), data=table)
 
 
-def _search_plan_caption(suite: dict[str, object], work: _SearchWork, minutes: float,
-                         spent: str, charges: tuple[float, ...]) -> str:
-    """The Search plan's caption: its budget of `minutes` and how it was read (`spent`), what
-    the rows of `work` are, and how halving's rounds are charged (`charges`)."""
-    at_most = "at most " if work.fits.get(search.PREDICTORS_STAGE) else ""
-    return (f"The search's budget is {search.budget_text(minutes)}. {spent} "
+def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
+                         halvings: list[_PlannedHalving],
+                         seconds_per_operation: float | None) -> str:
+    """The Search plan's caption: the budget of `suite` and the fits it reads as, how long the
+    planned work should take at `seconds_per_operation`, what the rows of `work` are, and which
+    rounds of the Targets' `halvings` make fits."""
+    allowance = search.allowance_of(suite.get("budget"))
+    time_sentences = ""
+    planned = sum(work.operations.values())
+    if seconds_per_operation is not None and planned > 0:
+        time_sentences = _search_time_text(
+            allowance.minutes, planned * seconds_per_operation / search.SECONDS_IN_A_MINUTE,
+            halvings)
+    return (f"The search's budget is {search.budget_text(allowance.minutes)}. The search reads "
+            f"it as {number_text(allowance.fits)} fits for each Target, in every run and on "
+            f"every computer. {time_sentences}"
             "One row for each stage the search can try, whose options two stand-in models "
             "try for each Target (the Target's explanatory model and a gradient "
             "boosting model), then one for successive halving over the models. Each "
             "row gives its options, its fits and its relative cost: its share of the "
             f"planned operations, as the stated costs count them. {_lists_text(work)}In "
-            f"all, the plan makes {at_most}{number_text(sum(work.fits.values()))} model fits. "
+            f"all, the plan makes {number_text(sum(work.fits.values()))} model fits. "
             "Halving tries as many settings of the models as the budget leaves after the "
-            f"stages, at least each model's default. {_rounds_text(charges)} "
+            "stages, at least each model's default. Settings that make a fit cost more than "
+            "the model's default count as more than one fit, and cheaper ones as less. "
+            f"{_halving_rounds_text(halvings)}"
             "The Statistics guide's \"The search budget\" "
             "entry says how the budget is read and what happens past it."
             f"{_later_keys_note(suite)}{_search_rounds_note(suite)}")
+
+
+def _search_time_text(asked: float, expected: float, halvings: list[_PlannedHalving]) -> str:
+    """The Search plan caption's sentences on how many minutes its work is `expected` to take
+    beside the minutes `asked` for, ending with a space. Where the two are far apart they name
+    the setting to change, which depends on what the Targets' `halvings` try: none where every
+    model is pinned."""
+    expected_text = "less than a minute"
+    if expected >= 1:
+        expected_text = f"about {search.budget_text(expected)}"
+    text = ("At the speed measured in this Workflow's latest finished run in the Study, the "
+            f"work planned here, over every Target, should take {expected_text}. ")
+    is_far_more = expected > FAR_FROM_BUDGET * asked
+    if not is_far_more and expected * FAR_FROM_BUDGET >= asked:
+        return text
+    if is_far_more:
+        text = (f"{text}That is far more than the minutes asked for, and nothing stops it "
+                "early. ")
+    else:
+        text = f"{text}That is far less than the minutes asked for. "
+    if not halvings:
+        return (f"{text}A different suite.budget wouldn't change it, since every model is "
+                "pinned: the time is for the lists that suite.pin names. ")
+    if is_far_more:
+        if all(each.only_defaults for each in halvings):
+            return (f"{text}A smaller suite.budget wouldn't shorten it, since halving "
+                    "already tries only each model's default: name fewer models in "
+                    "suite.only. ")
+        return (f"{text}Give a smaller suite.budget to try fewer settings. The stages' fits "
+                "and each model's default are made whatever the budget. ")
+    if any(each.has_settings for each in halvings):
+        return (f"{text}Give a larger suite.budget to try more settings of the models that "
+                "have any left to try. ")
+    return (f"{text}A larger suite.budget wouldn't add to it, since none of the models "
+            "searched has a setting to vary: add a model that has settings, such as "
+            "gradient_boosting, to suite.add. ")
 
 
 def _later_keys_note(suite: dict[str, object]) -> str:
@@ -1584,9 +1651,10 @@ def _lists_text(work: _SearchWork) -> str:
         neighbour_sentence = (f" The {search.NEIGHBOUR_STAGE} row is k-nearest neighbours' own "
                               "comparison of the lists, not the stand-ins', one fit each.")
     return ("The plan counts as if no two Predictor lists came out the same, each for the "
-            "Targets it applies to. The run makes fewer fits where a list turns out empty or "
-            "the same as another. The predictors row's cost also "
-            f"holds the work of the four screens that make lists.{neighbour_sentence} ")
+            "Targets it applies to. Where a list turns out empty or the same as another, "
+            "the stages make fewer fits and halving can try more settings. The predictors "
+            "row's cost also holds the work of the four screens that make "
+            f"lists.{neighbour_sentence} ")
 
 
 def interaction_options_of(count: int) -> list[str]:
@@ -1690,56 +1758,74 @@ def _add_target_stages(work: _SearchWork, target_type: str, target_sizes: dict[s
                  operations=len(stage_options) * option_cost)
 
 
-def _halving_plan(allowance: search.Allowance, stage_fits: int, stage_operations: float,
-                  default_fits: int, candidate_costs: list[float],
-                  fits_per_candidate: float) -> tuple[int, float, str]:
-    """Successive halving's fits and stated operations within `allowance`, after the stages'
-    `stage_fits` and `stage_operations`, at least its `default_fits`, each candidate's stated
-    operations among `candidate_costs` and its fits `fits_per_candidate`, over the rounds it
-    reaches; and the sentence saying how the budget was read."""
-    candidate_cost = float(np.mean(candidate_costs)) if candidate_costs else 0.0
-    if allowance.fits is not None:
-        model_fits = max(allowance.fits - stage_fits, default_fits)
-        return (model_fits, model_fits / fits_per_candidate * candidate_cost,
-                "The Study holds no finished run of this Workflow yet, so there is no "
-                "seconds per operation to turn the budget's minutes into operations: the "
-                f"plan reads it as {number_text(allowance.fits)} fits instead.")
-    model_operations = max(allowance.operations - stage_operations,
-                           default_fits * candidate_cost)
-    model_fits = default_fits
-    if candidate_cost:
-        model_fits = round(model_operations / candidate_cost * fits_per_candidate)
-    return (model_fits, model_operations,
-            "At the seconds per operation of this Workflow's latest finished run in the "
-            f"Study, it allows about {operations_text(allowance.operations)} operations.")
+@dataclass(frozen=True, kw_only=True)
+class _PlannedHalving:
+    """One Target's successive halving as the Search plan counts it: its `fits` and stated
+    `operations` over the rounds, what each round is charged (`halving.round_charges`),
+    whether its candidates are `only_defaults`, one for each model, and whether any of its
+    models `has_settings` to vary."""
+
+    fits: int
+    operations: float
+    charges: tuple[float, ...]
+    only_defaults: bool
+    has_settings: bool
 
 
-def _round_charges_at(sizes: dict[str, float]) -> tuple[float, ...]:
-    """The fits one halving candidate is charged in each round (`halving.round_charges`) at
-    the run's `sizes`."""
-    return round_charges(sizes.get("n_tr", 0), sizes.get("n_v", 0))
+def _planned_halving(models: list[str], target_type: str, target_sizes: dict[str, float],
+                     budget: str | None, stage_options: int) -> _PlannedHalving:
+    """The halving of one Target of `target_type` over `models`, at its `target_sizes`: the
+    candidates `budget` buys after the stages' `stage_options` options, as the search draws
+    them (`halving.search_candidates_of`), and the fits their rounds make. Which candidates go
+    on isn't known yet, so a later round's fits cost the candidates' average."""
+    # A run with no Split yet has no count of Training rows, and a fit on none has no cost.
+    training = max(1, int(target_sizes.get("n_tr", 0)))
+    validation = target_sizes.get("n_v", 0)
+
+    def stated_cost(model: str, settings: dict[str, int | float | str],
+                    rows: int) -> StatedCost:
+        return model_cost_of(model, target_sizes | {"n_tr": rows}, {model: settings})
+    charges = round_charges(training, validation)
+    round_rows = [min(training, rows) for rows in RUNG_TRAINING_ROWS]
+    candidates = search_candidates_of(
+        models, {}, stated_cost=stated_cost,
+        bought=search.candidates_bought(budget, stage_options, sum(charges), len(models)),
+        first_rows=round_rows[0], kernel_rows=training,
+        kernel_first_rows=round_rows[0] if target_type in CHANCE_TYPES else None)
+    fits = round_fits_of(len(candidates), training, validation)
+    operations = 0.0
+    for made, rows in zip(fits, round_rows, strict=True):
+        if made:
+            operations += made * float(np.mean([
+                stated_cost(each.model, each.settings, rows).operations
+                for each in candidates]))
+    return _PlannedHalving(fits=sum(fits), operations=operations, charges=charges,
+                           only_defaults=len(candidates) <= len(models),
+                           has_settings=any(SETTINGS[model] for model in models))
+
+
+def _halving_rounds_text(halvings: list[_PlannedHalving]) -> str:
+    """The Search plan caption's sentence on how the rounds of the Targets' `halvings` count
+    fits (`_rounds_text`), ending with a space; "" where every model is pinned."""
+    if not halvings:
+        return ""
+    if len({_rounds_text(each.charges) for each in halvings}) > 1:
+        return ("Halving goes in rounds, each keeping the best candidates of the one before. "
+                "For some Targets a later round uses the same rows as round 1, so the plan "
+                "counts no fit there. ")
+    return f"{_rounds_text(halvings[0].charges)} "
 
 
 def _rounds_text(charges: tuple[float, ...]) -> str:
     """The Search plan caption's sentence on how halving's rounds count fits, by each round's
     `charges`: a round charged nothing reads an earlier round's rows again."""
     if all(charges):
-        return "It fits a candidate again at each round it reaches."
+        return "Halving fits a candidate again at each round it reaches."
     free = [number_text(number) for number, charge in enumerate(charges, start=1) if not charge]
     rounds = f"round {free[0]}" if len(free) == 1 else f"rounds {joined_as_list(free)}"
     return (f"Halving goes in rounds, each keeping the best candidates of the one before. Here "
             f"{rounds} {'uses' if len(free) == 1 else 'use'} the same rows as round 1, so the "
             "plan counts no fit there.")
-
-
-def _candidate_cost(model: str, sizes: dict[str, float], settings: dict[str, object]) -> float:
-    """The stated operations of one halving candidate of `model` at the run's `sizes`: a fit
-    at each round's Training rows, weighted by what the round is charged."""
-    return sum(charge
-               * model_cost_of(model, sizes | {"n_tr": min(sizes.get("n_tr", 0), rows)},
-                               settings).operations
-               for charge, rows in zip(_round_charges_at(sizes), RUNG_TRAINING_ROWS,
-                                       strict=True))
 
 
 def _estimate_sentence(estimate: pd.DataFrame) -> str:
