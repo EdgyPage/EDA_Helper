@@ -14,6 +14,9 @@ means little until it is set against how far staff hours move; over the middle h
 
 ## When the Toolbox runs or proposes it
 
+explore gives it for each number Predictor against a number or yes/no Target, from a straight line
+through that one Predictor, which adjusts for nothing else: it describes how the two go together.
+
 effects gives it for each Node's numeric Predictor. effects fits one model per Node, which
 adjusts for what the Causal graph says must be held fixed and reads that Node's Predictor's
 slope; this contrast turns the slope into the Target's units, so Predictors in different units

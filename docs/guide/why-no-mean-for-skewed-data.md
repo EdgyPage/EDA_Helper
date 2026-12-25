@@ -23,9 +23,10 @@ the Report says "median" or "mean", whichever it means.
 ## When the Toolbox runs or proposes it
 
 Everywhere a measure is summed up. explore measures each column's skew on a stated sample and
-shows its distribution whole. Where a difference between groups is reported, the difference in
-medians and the percentile contrast sit beside the difference in means. Segments and Leads are
-ranked by their median and 90th-percentile errors, never by a mean error.
+shows its distribution whole. Between two groups, explore gives the difference in medians beside
+the difference in means. Among three or more, it gives the largest gap between two groups' means,
+and runs a rank test beside it (Kruskal-Wallis), which a few very large values can't sway much.
+Segments and Leads are ranked by their median and 90th-percentile errors, never by a mean error.
 
 ## What it assumes, and how the Toolbox checks
 

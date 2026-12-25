@@ -687,6 +687,11 @@ def test_a_column_prepare_transformed_is_listed_as_transformed(run_folder: Path)
     listed = model_predictors_html([entry.column], [entry], links)
     assert f"{report.predictor_link(entry.column)} (transformed)" in listed
     assert "no transform was offered" not in listed
+    # The raw column stays as it was read, and its line names the column its transform made.
+    raw = model_predictors_html(["distance_km"], [entry], links)
+    assert f"{report.predictor_link('distance_km')} (used as it was read)" in raw
+    assert "no transform was offered" not in raw
+    assert entry.column in raw
 
 
 def test_a_transform_proposal_is_named_as_the_report_reads_it() -> None:

@@ -7,7 +7,7 @@ Source checked: yes
 
 ## What it is
 
-Before any Analysis, a Clean dataset is divided into three parts, once, and the same Split
+Before any run studies it, a Clean dataset is divided into three parts, once, and the same Split
 serves every Target of every later run:
 
 - the **Training part**, about 60% of the rows, which models are fitted on;
@@ -22,12 +22,12 @@ expose findings from Validation and Confirmation. A later warning about potentia
 means those findings were available. If they guided your choices, use fresh data to confirm
 them independently.
 
-A model judged on the rows it was fitted on, or chosen on, looks better than it is. Holding
-rows out is the plainest way to keep a score honest, and it also covers the choices made by eye
-while exploring, as long as those choices never looked at the held-out rows. How the rows are held out decides what the score means, so the Split is never
-cut at plain random: neighbouring days are alike, so a model scored on random days scores well
-on days much like the ones it was fitted on, and worse on next year's (by about 30% in the
-research below).
+A model judged on the rows it was fitted on, or chosen on, looks better than it is. Holding rows
+out is the plainest way to keep a score honest, and it also covers the choices made by eye while
+exploring, as long as those choices never looked at the held-out rows. How the rows are held out
+decides what the score means, so the Split is never cut at plain random: neighbouring days are
+alike, so a model scored on random days scores well on days much like the ones it was fitted on,
+and worse on next year's (by about 30% on the one made-up business in the research below).
 
 ## When the Toolbox runs or proposes it
 
@@ -81,14 +81,15 @@ show next year: the Report says how far its score stretches, and no further.
 
 ## Going further
 
-Each row carries its stratum's weight, its stratum's share of all kept rows over its share of
-its part, so an overall score weighted by it estimates the real mix even where the floors gave small
+Each row carries its stratum's weight, its stratum's share of all kept rows over its share of its
+part, so an overall score weighted by it estimates the real mix even where the floors gave small
 strata more than their share (see the stratum weights entry). The rule for drawing again (until
-every floor is met, every standardized mean difference is at most 0.1 and every stratum's share
-is within 0.01 of the whole's) is written before any draw is seen, so redrawing can't be steered
-toward a split that flatters a model. Methods that pick "the most representative" rows took
-hours to days at a million rows in the research, handled neither Units nor time, and their
-better scores didn't mean better models.
+every floor is met, every standardized mean difference is at most 0.1 and every stratum's share is
+within 0.01 of the whole's) is written before any draw is seen, so redrawing can't be steered
+toward a split that flatters a model. Methods that pick "the most representative" rows took hours
+to days at a million rows in the research, handled neither Units nor time, and on its made-up
+business scored about 30% better on their held-out part than on the next year, as random splits
+did.
 
 ## Sources
 

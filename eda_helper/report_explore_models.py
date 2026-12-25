@@ -419,7 +419,9 @@ def model_predictors_html(predictors: list[str], lineage: list[LineageEntry],
 
 def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str]:
     """Whether `predictor` was "transformed", "left as it was" when a transform was offered,
-    or never offered one, with the reason its Lineage gives."""
+    or read as it was, with the reason its Lineage gives. A transform's column is made beside
+    the column it was offered for, which stays: that column's reason names the one made."""
+    offered = f"{TRANSFORM_PROPOSAL_PREFIX}{predictor}"
     for entry in reversed(lineage):
         on_a_transform = (entry.decision_id is not None
                           and entry.decision_id.startswith(TRANSFORM_PROPOSAL_PREFIX))
@@ -427,6 +429,9 @@ def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str
             if entry.left_as_it_was:
                 return "left as it was", entry.reason
             return "transformed", entry.reason
+        if entry.decision_id == offered and not entry.left_as_it_was:
+            return ("used as it was read",
+                    f"its transform is a column of its own, {entry.column}")
     return "used as it was read", "no transform was offered for it"
 
 

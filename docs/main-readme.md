@@ -288,7 +288,8 @@ run.go()
 
 You get: each of the Workflow's steps as it starts, from `Step 1 of 8`, then
 `Step 3 of 8: Propose each column's type`, then `the run waits here for your Decision` and 15
-Proposals. Each shows its id, such as `type:order_date`, the change it proposes, and its
+Proposals: a type for each of the 14 columns, and `missing:late`, that `N/A` means missing in
+`late`. Each shows its id, such as `type:order_date`, the change it proposes, and its
 evidence: how many values read as that type, and which didn't. The notebook's list of the
 Workflow's steps marks with ◆ each step that waits like this, until every Proposal it makes
 has a Decision.
@@ -369,14 +370,14 @@ cell, as below, before you run the step 3 cell once more.
 run.go()
 ```
 
-At the third stop, `Step 7 of 8`, the step 4 cell leaves the Split for you. Among the 14
-Proposals step 9 accepted, `grouping:supplier` marked `supplier` as a column to group by, and
-the Split balances its parts by such a column: the Run file's `split.floors`, 100 rows unless
-you change it, asks for at least that many rows of each supplier in every part. Here
-six small suppliers fall a few rows short in the Validation or Confirmation part, with 74 to 99
-rows each, so the Split carries a warning, and only you can say whether that is close enough.
-It is close enough here: a few rows short, for a few small suppliers. Accept it, with your
-reason, in the notebook's step 5 cell:
+At the third stop, `Step 7 of 8`, the step 4 cell leaves the Split for you. At the first of these
+stops you accepted `grouping:supplier`: it marks `supplier` as a column to group by, and the Split
+balances its parts by such a column: the Run file's `split.floors`, 100 rows unless you change it,
+asks for at least that many rows of each supplier in every part. Here six small suppliers fall a
+few rows short in the Validation or Confirmation part, with 74 to 99 rows each, so the Split
+carries a warning, and only you can say whether that is close enough. It is close enough here: a
+few rows short, for a few small suppliers. Accept it, with your reason, in the notebook's step 5
+cell:
 
 ```python
 # In run-prepare-orders-1.ipynb, its step 5 cell, filled in
@@ -390,12 +391,15 @@ Then run the notebook's step 3 cell once more:
 run.go()
 ```
 
-You get: three more stops. A step done before isn't run again: it is read back from its
-**Checkpoint**, what a step saves of its work so that a run carries on after the last step it
-finished. The stops are:
+You get: three more stops. A step's **Checkpoint** is what it saves of its work, so that a run
+carries on after the last step it finished. Steps 1 to 3 aren't run again: each prints
+`done before, kept from its Checkpoint`. A step does run again when something it reads has
+changed. Steps 4 to 7 read your Decisions, so after each stop those done so far run again, in a
+few seconds. The stops are:
 
-- `Step 4 of 8`: which values mean missing, a "was missing" column beside each column with
-  gaps, `currency` to drop since it never changes, and `order_id` as the **Unit key**. A
+- `Step 4 of 8`: a "was missing" column beside `distance_km` and `late`, each with at least 1%
+  of its rows missing; `currency` to drop, since it never changes; `supplier` as a column
+  to group by, and which suppliers the models keep apart; and `order_id` as the **Unit key**. A
   **Unit** is one thing the data follows, here an order; its Unit key is the identifier that
   names the same Unit in every dataset that tracks it. The step 4 cell accepts them.
 - `Step 6 of 8`: transforms, each a new column beside its raw one, such as `distance_km_log`,

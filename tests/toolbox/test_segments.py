@@ -522,7 +522,8 @@ def test_the_worst_looking_segment_carries_a_winner_s_curse_caution() -> None:
     table = planted_site_table()
     sentence = segments.winners_curse_sentence(table)
     assert "site = harbour" in sentence
-    assert "Confirmation part" in sentence
+    # The Confirmation part may hold none of the Segment's rows, so no score there is promised.
+    assert "Where the Confirmation part holds rows of it" in sentence
 
 
 def large_misses(rows: pd.DataFrame) -> np.ndarray:

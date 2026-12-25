@@ -124,6 +124,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
   gives no interval and applies no decision rule. The two files' hashes are on the Model card,
   under `weight_files`. The files stay out of the Data packet since they can hold Training values,
   such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
+- **Plainer facts in the Reports and the guide.** Explore's list of the Predictors each model read
+  said that no transform was offered for a column such as `distance_km`, though prepare had made
+  `distance_km_log` from it. Its line now names that column. The caution beside the worst-looking
+  Segment no longer promises a score on the Confirmation part, which may hold none of its rows.
+  The Proposal to group by a column now says that the Split will balance its parts by that column.
+  The README's Step 11 now says which steps run again after a Decision, and seven Statistics guide
+  entries are corrected. No number changes.
 
 ## 0.5.0
 

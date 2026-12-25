@@ -1128,7 +1128,9 @@ def _grouping_evidence(profile: ColumnProfile) -> str:
     rows_each = profile.values / max(profile.distinct, 1)
     return (f"It has {_distinct_words(profile)}, over {MANY_LEVELS} levels, about "
             f"{number_text(round(rows_each))} values each. As a Grouping column each level "
-            "makes one Segment, analysed apart from the rest. This is a Decision of its own: "
+            "makes one Segment, analysed apart from the rest, and the Split balances its three "
+            "parts by it, unless split.strata in the Run file names other columns. This is a "
+            "Decision of its own: "
             f"top_levels:{profile.column} decides how models use the column.")
 
 
