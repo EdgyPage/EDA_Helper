@@ -97,3 +97,6 @@ needed, tests, `CHANGES.md`.
 - **Checks** (2026-12-25). `run_tests.py near d4afd703`: 8,389 passed, 3 skipped, 1 failed, ruff's line length on one
   source line. That string was then split elsewhere, its text the same, and the standard, README, Run summary, publish
   and library test files passed.
+- 2026-12-25, maintainer. The [byte check](../../byte-check/d4afd703-c23d347b.md) finds 162 of 3,002 files different: the
+  two new files, the Software list, the publication record, and 54 Model cards. Compared field by field, those cards
+  differ in `versions` alone.
