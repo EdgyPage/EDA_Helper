@@ -29,3 +29,6 @@ tries.
 - The byte check shows no changed model, pick or score. The beginner reader has read the change.
 
 ## Comments
+
+- 2026-12-25, maintainer. 19 is being built beside this one and adds one line to `run_plan.py` that counts its
+  fits. Leave that part of the plan alone.
