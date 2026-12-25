@@ -113,3 +113,7 @@ Blocked by: 28
 - **2026-12-25, checks.** `tools/run_tests.py near 9787d9c4`: every test passed but the two style checks of this phase's own
   code (`test_one_way.py`, `test_standard.py`), fixed since, with the tests near that fix passing. The beginner reader wasn't
   run again on the new words.
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/9787d9c4-c7ca19ed.md) finds 6 of 3,022 files different, all of
+  the effects run and each by the new questions table. The example's graph fits its data, so it asks nothing. The wider
+  exception, a column held fixed that came after the exposure, stays: it is the same fault.
