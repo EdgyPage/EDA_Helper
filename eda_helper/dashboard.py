@@ -255,6 +255,37 @@ INPUTS_FIELD = field("inputs", "Inputs", "object", fields=[
     notes_field(),
 ])
 
+LINKS_FIELD = field("links", "Links between datasets", "object", fields=[
+    field("cutoff_column", "Read only what was known before", "name_or_null",
+          "A time column of the Target's dataset, earlier than the outcome, such as "
+          "order_date: only rows known before it are read. Leave it empty for the outcome's "
+          "own time."),
+    field("datasets", "Linked datasets", "rows",
+          "List a Clean dataset here if any of these is true: it isn't linked by the Unit key, "
+          "a column of its own says when each row was known, or it has no times.",
+          add_label="Add a linked dataset", remove_label="Remove this linked dataset",
+          new={"dataset": "", "keys": None, "known_at": None, "fixed": False, "notes": ""},
+          fields=[field("dataset", "Clean dataset", "text",
+                        "By its exact version, such as clean-staffing-2."),
+                  field("keys", "Key columns", "names_or_null",
+                        "The columns that say which of its rows belong to a Target row. They "
+                        "have the same names in both datasets, and their values are matched "
+                        "exactly as written.",
+                        toggle_label="Link by the Unit key (untick to name other columns)",
+                        names_label="Columns both datasets share",
+                        names_help="One column name per line."),
+                  field("known_at", "Known at", "name_or_null",
+                        "The column that says when each row's values became known, such as "
+                        "posted. Leave it empty to use the dataset's end time column, or its "
+                        "time column where it has no end time column."),
+                  field("fixed", "Its values never change", "flag",
+                        "Tick this only for a dataset with no times whose values stay the "
+                        "same, such as a product's weight. Unticked, a dataset with no times "
+                        "is left out."),
+                  notes_field()]),
+    notes_field(),
+])
+
 COLUMNS_FIELD = field("columns", "Columns", "object", fields=[
     field("grouping_columns", "Grouping columns", "names",
           "Category columns, each of whose values makes one Segment, such as site. One per "
@@ -659,6 +690,11 @@ PANELS: list[dict[str, object]] = [
     {"section": "inputs", "title": "Inputs",
      "intro": 'What the run reads, each Study item by its exact version, never "latest".',
      "field": INPUTS_FIELD},
+    {"section": "links", "title": "Links between datasets",
+     "intro": "How the run finds the rows of other Clean datasets that belong to each Target "
+              "row and were known before its outcome. A dataset not listed here is linked by "
+              "the Unit key.",
+     "field": LINKS_FIELD},
     {"section": "columns", "title": "Columns",
      "intro": "Column names and their roles only: never a row of data.",
      "field": COLUMNS_FIELD},
@@ -1320,8 +1356,9 @@ function problemsInRunFile(runFile) {
     key => checkSentence('not_a_section', {key, sections})));
   const sectionProblems = {
     workflow: workflowProblems, objective: objectiveProblems, inputs: inputsProblems,
-    columns: columnsProblems, split: splitProblems, suite: suiteProblems,
-    combinations: combinationsProblems, effects: effectsProblems, periods: periodsProblems,
+    links: linksProblems, columns: columnsProblems, split: splitProblems,
+    suite: suiteProblems, combinations: combinationsProblems, effects: effectsProblems,
+    periods: periodsProblems,
     experiment: experimentProblems, forecast: forecastProblems,
     cleaning_scripts: cleaningScriptsProblems, quality_rules: qualityRulesProblems,
     graphs: graphsProblems, compare_with: compareWithProblems, analysis: analysisProblems,
@@ -1796,6 +1833,50 @@ function inputsProblems(inputs) {
   for (const [key, [pattern, example]] of Object.entries(RUN_FILE.version_names)) {
     problems.push(...inputs[key].filter(name => !matchesWhole(pattern, name)).map(
       name => checkSentence('not_an_exact_version', {key, name, example})));
+  }
+  return problems;
+}
+
+function linksProblems(links) {
+  const problems = objectProblems('links', links, ORDERS.section_keys.links);
+  if (problems.length > 0) {
+    return problems;
+  }
+  problems.push(...nameOrNullProblems('links.cutoff_column', links.cutoff_column));
+  const label = 'links.datasets';
+  const listed = itemsProblems(label, links.datasets, EXAMPLES[label]);
+  if (listed.length > 0) {
+    return [...problems, ...listed];
+  }
+  links.datasets.forEach((link, index) => {
+    problems.push(...linkProblems(`${label} item ${index + 1}`, link));
+  });
+  return [...problems, ...repeated(valuesUnder('dataset', links.datasets)).map(
+    name => checkSentence('listed_twice', {label, name}))];
+}
+
+// Why `link`, the item `label` of links.datasets, doesn't say how one Clean dataset is linked
+// to the Target's.
+function linkProblems(label, link) {
+  const problems = objectProblems(label, link, ORDERS.link);
+  if (problems.length > 0) {
+    return problems;
+  }
+  const [pattern, example] = RUN_FILE.version_names.clean_datasets;
+  if (!isText(link.dataset) || !matchesWhole(pattern, link.dataset)) {
+    problems.push(checkSentence('link_dataset',
+      {label: `${label}.dataset`, example, value: jsonOf(link.dataset)}));
+  }
+  if (Array.isArray(link.keys) && link.keys.length === 0) {
+    problems.push(checkSentence('link_no_keys', {label: `${label}.keys`}));
+  } else if (link.keys !== null) {
+    problems.push(...namesProblems(`${label}.keys`, link.keys,
+      EXAMPLES['links.datasets.keys']));
+  }
+  problems.push(...nameOrNullProblems(`${label}.known_at`, link.known_at));
+  if (typeof link.fixed !== 'boolean') {
+    problems.push(checkSentence('true_or_false',
+      {label: `${label}.fixed`, value: jsonOf(link.fixed)}));
   }
   return problems;
 }
@@ -2938,6 +3019,8 @@ function inFixedOrder(runFile) {
   });
   objective.hypotheses = objective.hypotheses.map(
     hypothesis => keysInOrder(hypothesis, ORDERS.hypothesis));
+  ordered.links.datasets = ordered.links.datasets.map(
+    link => keysInOrder(link, ORDERS.link));
   ordered.columns.kinds = ordered.columns.kinds.map(kind => keysInOrder(kind, ORDERS.kind));
   ordered.columns.features = keysInOrder(ordered.columns.features, ORDERS.features);
   ordered.columns.locations = ordered.columns.locations.map(

@@ -76,6 +76,9 @@ EVENTS_COUNTED = "events that count"
 # What to do about keys written two ways, as the warning and the Report say it.
 MAKE_KEYS_ALIKE = ("make the keys alike in a Cleaning script, prepare the dataset it changes "
                    "again, and run effects with the new version")
+# What two spellings of one key may differ in, as every sentence about them says it.
+SPELLING_SET_ASIDE = ("case, spaces, separators, leading zeros and whether a key is a number "
+                      "or text")
 # How many Unit keys are respelled at once, so their text is never held for every Unit.
 KEYS_RESPELLED_AT_ONCE = 50_000
 # Every time here is held at one-second resolution, as a Clean dataset holds it.
@@ -190,13 +193,24 @@ class _NodeSpelling:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _KeysWrittenTwoWays:
+class KeysWrittenTwoWays:
     """Two Nodes whose Unit keys match more often once their spelling is set aside, and how
     many more Units they would then have in common."""
 
     first: _NodeSpelling
     second: _NodeSpelling
     more_units: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class SecondSpelling:
+    """One Node's keys that differ only in spelling from a key every Node holds: how many
+    (`keys`), and one of them (`example`) beside the key they all hold (`matched_example`)."""
+
+    node: str
+    keys: int
+    example: str
+    matched_example: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -326,11 +340,11 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     """
     _check_nodes(nodes, edges, target_node, targets, outcome_time_column)
     keyed_events = [node for node in nodes if node.unit_key is not None]
-    codes, keys = _event_codes_and_keys_of(keyed_events)
+    codes, keys = event_codes_and_keys_of(keyed_events)
     units_count = len(keys)
-    present = {name: _codes_present(node_codes, units_count)
+    present = {name: codes_present(node_codes, units_count)
                for name, node_codes in codes.items()}
-    written_two_ways = _keys_written_two_ways_of(present, keys)
+    written_two_ways = keys_written_two_ways_of(present, keys)
     del keys
     keyed = {node.node: _keyed_node_of(node, codes[node.node], units_count)
              for node in keyed_events}
@@ -460,8 +474,8 @@ def _check_columns(node: NodeEvents, targets: list[str], outcome_time_column: st
 # --- Reading each Node once -------------------------------------------------------------------
 
 
-def _event_codes_and_keys_of(keyed_events: list[NodeEvents]
-                             ) -> tuple[dict[str, np.ndarray], np.ndarray]:
+def event_codes_and_keys_of(keyed_events: list[NodeEvents]
+                            ) -> tuple[dict[str, np.ndarray], np.ndarray]:
     """Each Node's event codes in one shared numbering, and each code's Unit key. Each
     dataset contributes its keys once, in the order events first name them."""
     by_dataset: dict[tuple[Path, str], int] = {}
@@ -522,7 +536,7 @@ def _used_levels_of(codes: np.ndarray, levels: np.ndarray) -> tuple[np.ndarray, 
     return lookup[codes], values
 
 
-def _codes_present(codes: np.ndarray, count: int) -> np.ndarray:
+def codes_present(codes: np.ndarray, count: int) -> np.ndarray:
     """Whether each code below `count` is among `codes`, where -1 stands for no code."""
     # The extra place at -1 takes the events that name no Unit.
     present = np.zeros(count + 1, dtype=bool)
@@ -530,20 +544,22 @@ def _codes_present(codes: np.ndarray, count: int) -> np.ndarray:
     return present[:count]
 
 
-def _keys_written_two_ways_of(present: dict[str, np.ndarray], keys: np.ndarray
-                              ) -> list[_KeysWrittenTwoWays]:
+def keys_written_two_ways_of(present: dict[str, np.ndarray], keys: np.ndarray,
+                             spellings: list[np.ndarray] | None = None
+                             ) -> list[KeysWrittenTwoWays]:
     """Each pair of Nodes with Unit keys that differ only in spelling. `present` holds, for
     each Node, whether each Unit is there. A key both Nodes write alike is already matched,
-    so only the others are compared, and none is read unless both Nodes have some."""
-    respelled: list[np.ndarray] = []
+    so only the others are compared, and none is read unless both Nodes have some.
+    `spellings` is what `spelling_codes_of` gives, where the caller has it already."""
+    respelled = spellings
     found = []
     for first, second in combinations(present, 2):
         only_first = present[first] & ~present[second]
         only_second = present[second] & ~present[first]
         if not (only_first.any() and only_second.any()):
             continue
-        if not respelled:
-            respelled = _spelling_codes_of(keys)
+        if respelled is None:
+            respelled = spelling_codes_of(keys)
         # The Nodes' keys are read in the one way that matches more of them.
         shared_spellings = [_shared_codes_of(codes[only_first], codes[only_second])
                             for codes in respelled]
@@ -555,12 +571,38 @@ def _keys_written_two_ways_of(present: dict[str, np.ndarray], keys: np.ndarray
         first_key = keys[(only_first & has_example_spelling).argmax()]
         second_key = keys[(only_second & has_example_spelling).argmax()]
         say_type = isinstance(first_key, str) != isinstance(second_key, str)
-        found.append(_KeysWrittenTwoWays(
+        found.append(KeysWrittenTwoWays(
             first=_node_spelling_of(first, _example_text(first_key, say_type),
                                     codes, present[first], keys),
             second=_node_spelling_of(second, _example_text(second_key, say_type),
                                      codes, present[second], keys),
             more_units=len(shared)))
+    return found
+
+
+def second_spellings_of(present: dict[str, np.ndarray], keys: np.ndarray,
+                        spellings: list[np.ndarray]) -> list[SecondSpelling]:
+    """Each Node with keys of its own that differ only in spelling from a key every Node
+    holds, as `keys_written_two_ways_of` takes `present` and `keys`. A way of reading them
+    that makes two of the keys every Node holds one tells nothing: 1-23 and 12-3 are two."""
+    in_all = np.logical_and.reduce(list(present.values()))
+    found = []
+    for node, is_there in present.items():
+        most = 0
+        for codes in spellings:
+            matched = np.bincount(codes[in_all], minlength=len(keys))
+            is_second = is_there & ~in_all & (matched[codes] > 0)
+            count = int(is_second.sum())
+            if matched.max(initial=0) > 1 or count <= most:
+                continue
+            most = count
+            place = is_second.argmax()
+            own, shared = keys[place], keys[(in_all & (codes == codes[place])).argmax()]
+            say_type = isinstance(own, str) != isinstance(shared, str)
+            best = SecondSpelling(node=node, keys=count, example=_example_text(own, say_type),
+                                  matched_example=_example_text(shared, say_type))
+        if most:
+            found.append(best)
     return found
 
 
@@ -587,10 +629,10 @@ def _node_spelling_of(node: str, example: str, codes: np.ndarray, is_there: np.n
 def _shared_codes_of(first: np.ndarray, second: np.ndarray) -> np.ndarray:
     """The codes in both `first` and `second`, neither of them empty."""
     count = int(max(first.max(), second.max())) + 1
-    return np.flatnonzero(_codes_present(first, count) & _codes_present(second, count))
+    return np.flatnonzero(codes_present(first, count) & codes_present(second, count))
 
 
-def _spelling_codes_of(keys: np.ndarray) -> list[np.ndarray]:
+def spelling_codes_of(keys: np.ndarray) -> list[np.ndarray]:
     """Each Unit key's code for its spelling with case, spaces, separators and leading zeros
     set aside, read in two ways: 2024-001 as 2024-1, and as 2024001. Keys are respelled in
     blocks and kept only as hashes, so their text is never held for every Unit."""
@@ -801,7 +843,7 @@ def _add_node_summary(parts: _UnitTableParts, node: _KeyedNode, counted: _Counte
 
 
 def _add_key_matches(parts: _UnitTableParts, present: dict[str, np.ndarray],
-                     written_two_ways: list[_KeysWrittenTwoWays], target_node: str) -> None:
+                     written_two_ways: list[KeysWrittenTwoWays], target_node: str) -> None:
     """Add to each Node's row the Units it shares with the Target's Node and, where any two
     Nodes' keys are written two ways, those written another way there; and warn of each such
     pair of Nodes."""
@@ -1222,13 +1264,19 @@ def _example_text(key: object, say_type: bool) -> str:
     return f"the number {str(key).removesuffix('.0')}"
 
 
-def _written_two_ways_text(pair: _KeysWrittenTwoWays) -> str:
+def merged_keys_texts(pair: KeysWrittenTwoWays) -> list[str]:
+    """For each side of `pair` with different keys of its own that would become one, how many
+    and two such; none where neither has any."""
+    return [f"{count_of(side.keys_merged, 'different key')} at {side.node}, such as "
+            f"{side.merged_example},"
+            for side in (pair.first, pair.second) if side.keys_merged]
+
+
+def _written_two_ways_text(pair: KeysWrittenTwoWays) -> str:
     """The warning that two Nodes seem to write the same Units' keys two ways, with whether
     either has different keys of its own that would become one."""
     first, second = pair.first, pair.second
-    merged = [f"{count_of(side.keys_merged, 'different key')} at {side.node}, such as "
-              f"{side.merged_example},"
-              for side in (first, second) if side.keys_merged]
+    merged = merged_keys_texts(pair)
     if merged:
         advice = (f"But {' and '.join(merged)} would then no longer be told apart, "
                   f"a sign that these spellings can be different Units. Check them. "
@@ -1237,11 +1285,11 @@ def _written_two_ways_text(pair: _KeysWrittenTwoWays) -> str:
         advice = (f"Neither dataset has two keys of its own that differ only in these ways. "
                   f"If they are the same Units, {MAKE_KEYS_ALIKE}.")
     return (f"Unit keys may be written two ways at {first.node} and {second.node}. Ignoring "
-            f"case, spaces, separators, leading zeros and whether a key is a number or text, "
-            f"they would have {count_of(pair.more_units, 'more Unit')} in common than as "
-            f"written, such as {first.example} at {first.node} and {second.example} at "
-            f"{second.node}. Keys written differently are never joined, so if they are the "
-            f"same Unit, it would count as two. {advice}")
+            f"{SPELLING_SET_ASIDE}, they would have "
+            f"{count_of(pair.more_units, 'more Unit')} in common than as written, such as "
+            f"{first.example} at {first.node} and {second.example} at {second.node}. Keys "
+            f"written differently are never joined, so if they are the same Unit, it would "
+            f"count as two. {advice}")
 
 
 def without_end_text(has_unmatched_units: bool) -> str:
