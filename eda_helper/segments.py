@@ -103,6 +103,8 @@ CLUSTER_NOTE = ("A Segment of rows alike in their Predictors, found by clusterin
 FOUND_NOTE = ("Searching these same Validation rows for large misses can make the p-value "
               "look too small. The adjustment counts only the Segments kept. Confirmation "
               "scores the Segment on rows the search never saw.")
+# The share of the largest actual value below which two misses differ by rounding alone.
+MISS_ROUNDING = 64 * np.finfo(np.float64).eps
 # The level a missing value of a Grouping column or a scanned column is shown as.
 MISSING_LEVEL = "missing"
 # A lower bound's sign read from the column's side, as a rule writes it: "3.5 < staff" is
@@ -343,8 +345,10 @@ def _resampled_number_measures_of(actual: np.ndarray, predictions: Mapping[str, 
     from the resamples' Unit counts (`intervals.unit_resampled_intervals_of`), each the same
     as the measure's own statistic on the resample's rows, weighted by `weights` where given.
     A sum over a resample's rows is the sum over its Units of each Unit's own sum times the
-    times it was drawn."""
+    times it was drawn. A miss that rounding alone could make counts as 0, so two models that
+    both predict every row tie."""
     unit_rows = np.bincount(unit_codes, weights=weights)
+    rounding = MISS_ROUNDING * max(float(actual.max()), -float(actual.min()))
     actual_quantiles_of = resampled_quantiles_of(actual, unit_codes, [0.5], row_weights=weights)
 
     def model_measures_of(predicted: np.ndarray, overall_p90: float
@@ -352,6 +356,7 @@ def _resampled_number_measures_of(actual: np.ndarray, predictions: Mapping[str, 
         """One model's measures of a batch, given also each resample's summed distance of the
         actual values from their median."""
         misses = actual - predicted
+        misses[np.abs(misses) <= rounding] = 0.0
         sizes = np.abs(misses)
         unit_large_misses = np.bincount(unit_codes,
                                         weights=_weighted(sizes > overall_p90, weights))

@@ -29,6 +29,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   classes, only a fit shown to beat the baseline by log loss can now be a class's chosen model. A
   fit that predicts the same as the baseline for every row never beats it. The chosen model can
   differ from 0.5's.
+- **Models that predict every row exactly now tie.** Where a Target is worked out exactly from its
+  Predictors, such as a total, several models can miss by nothing but rounding in the last digit.
+  In 0.5 that rounding could decide which of them was best. Such a miss now counts as 0 in the
+  median and 90th-percentile misses the leaderboard ranks by, and a tie on both goes to the model
+  listed first.
 - **A yes/no model can rank well and give poor chances.** The Report now warns where the chosen
   model's predicted chances scored no better on Validation than the Target's own shares among the
   Training rows. The warning is beside the leaderboard and on the Model card, and gives both log
