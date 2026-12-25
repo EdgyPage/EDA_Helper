@@ -1,7 +1,8 @@
 # EDA Helper 0.5 handoff · 24 December 2026
 
 **Every ticket of the [map](map.md) is resolved and merged into `dev`.** What is left is any fix that
-CI asks for after the push, the user's export to `main`, and speed measurements on an idle machine.
+CI asks for after the push, and speed measurements on an idle machine. The user isn't exporting 0.5 to
+`main` (2026-12-24: "I'm not exporting to main. Just keep trying to push to dev").
 Nothing here is waiting on a decision: the user makes no changes to the changed sentences or the
 Reports (D41).
 
@@ -15,18 +16,18 @@ work. The version is 0.5.0 (D30).
    review of their own.
 2. **Read CI** (`gh run list -b dev -L 1`) and fix a red job before anything else. The push before this
    one, `019785c`, failed on GitHub's account name, on pandas 3 and on two Describe tests. All are fixed.
-3. **The user exports to `main`** from a commit whose jobs passed, by `tools/export_main.py`, with the CI
-   record written first (AGENTS.md, Checks). The export keeps the Copilot rates, which no export has kept
-   yet, so the check has nothing to compare with this time ([88](issues/88-the-copilot-testing-session.md)).
-4. **Tell the 0.6 session** that `dev` is free. It builds nothing until then, by the user's word.
+3. **0.5 is done once CI passes on `dev`.** An export, if the user asks for one later, is by
+   `tools/export_main.py` from a commit whose jobs passed, with the CI record written first (AGENTS.md,
+   Checks). It would keep the Copilot rates, which no export has kept yet, so its check has nothing to
+   compare with the first time ([88](issues/88-the-copilot-testing-session.md)).
 
 An edit to a Copilot file, a task of `tools/copilot_tasks/`, a public name or the Run file's shape makes
-the Copilot sweep stale, and the export refuses until it is run again.
+the Copilot sweep stale, and an export would refuse until it is run again.
 
 ## Sharing dev with 0.6
 
-The user, 2026-12-24: 0.6 holds off until 0.5 is done. The 0.6 session builds nothing, and merges
-nothing to `dev`, until 0.5 is exported to `main`. Message it before a Runtime profile
+The user, 2026-12-24: 0.6 holds off until 0.5 is done. That was first read as until 0.5's export, which
+isn't happening, so 0.5 is done when CI passes on `dev`. Message the 0.6 session before a Runtime profile
 starts and when it ends.
 
 ## What 0.5 holds

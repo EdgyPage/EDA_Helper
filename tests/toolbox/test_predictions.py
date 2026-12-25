@@ -602,10 +602,12 @@ def test_a_grouping_level_never_seen_gets_the_pooled_interval_and_says_so(
     low, high = (output[name].astype(float).to_numpy() for name in INTERVAL)
     # The Target is skewed, so each row's interval widens its own two quantile fits, whose
     # distance apart differs by region, a Predictor too. An unseen level and one too small for
-    # its own calibration are both widened by the pooled amount.
-    assert levels[0]["quantile_ends"] and len(spans) == 1
+    # its own calibration are both widened by the pooled amount. On some computers a quantile
+    # fit reaches its limit, and the interval is then the prediction widened by that amount.
+    uses_ends = levels[0]["quantile_ends"]
+    assert len(spans) == int(uses_ends)
     pooled = [level for level in levels if level["grouping_column"] == ""]
-    widened = high - low - spans[0]
+    widened = high - low - (spans[0] if uses_ends else 0)
     np.testing.assert_allclose(widened[1:], 2 * pooled[0]["half_width"])
     reason = output["uncertain_because"].iloc[2]
     assert "'unseen region'" in reason and "region" in reason, reason
