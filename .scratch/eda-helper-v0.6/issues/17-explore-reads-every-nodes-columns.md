@@ -32,3 +32,8 @@ example needs a Target that reads two Nodes, tests, a guide entry, `CONTEXT.md`,
 - The beginner reader has read the Report's account of the links.
 
 ## Comments
+
+- 2026-12-25, maintainer, from 16's close. `eda_helper/links.py` is the reader. This ticket removes the Run file text that
+  says no step reads `links` yet, and "(not read yet)" in `copilot/02-writing-a-run-file.md`, and shows the Dashboard's
+  hidden "Links between datasets" panel. The Report shows each link's evidence and marks, which 16 makes and nothing
+  shows yet. Use the example Study at its tests' small size; the full size is CI's.
