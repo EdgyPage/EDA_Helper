@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 25, 33
+Blocked by: 25, 33, 43
 
 ## What to build
 
@@ -26,7 +26,8 @@ gain from **normalized**, and a tree from none of them. No fit is spent on an op
 **2. Features are made from scaled and normalized columns in the sweep.** For each engineered feature that its inputs' scale
 can change, the sweep offers it made from the raw columns and from the prepared ones: products, splines, distances and
 clusters, components, and group aggregates of a skewed column. One that can't change (a date part, a count, a bin by
-rank) is offered once. A ratio is made from raw columns only, as a scaled column crosses 0: say so where it's listed.
+rank) is offered once. A ratio's forms are
+43's to settle; this stage offers those it keeps, beside the scaled forms of the rest.
 
 **3. Each model that depends on scale chooses for itself** whether to read the rote features, and which form, in place of
 taking the regression stand-in's answer.
@@ -36,7 +37,7 @@ Each option is judged on Validation with today's rule for that stage, and Confir
 file still fixes any of them. The Model card and the Report say which preparation each model took, what the others scored,
 and give effects in the column's own units.
 
-**Measure while building.** On synthetic Studies with skewed columns, extreme values, very different scales, products of
+**Measure while building.** On 43's generator, with skewed columns, extreme values, very different scales, products of
 skewed columns, and none of these: what each part gains on Confirmation, what it costs in fits and time, and how often it
 picks other than **standard** where nothing is planted. If picking by the smallest loss does harm on noise, use the rule
 for Predictor lists: today's preparation stays unless another is shown better.

@@ -257,3 +257,12 @@ want feature engineering to use scaled and normalized features in the engineered
 
 By the maintainer (42): the choices are today's scaling, one that resists extreme values, and normalizing skewed columns
 first. Each is judged on Validation, and a model that scale can't change spends no fit on it.
+
+## D28 - Ratios, and the test data behind 0.6
+
+The user, 2026-12-25: "We may be missing something by creating ratios between raw numbers sampled from different
+distributions. This may be l have been missed in the testing so far because of naive choices of models to sample from."
+
+Checked the same day, and so: 06, 14 and 15 drew every number Predictor from one bell curve around 0, which offers no
+ratio at all. 43 builds data with real shapes, measures the forms a ratio can take, and measures 0.6's rules again. A rule
+that doesn't hold comes back to the user.
