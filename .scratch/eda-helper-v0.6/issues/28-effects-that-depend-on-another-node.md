@@ -151,6 +151,9 @@ entry, `CONTEXT.md`, `CHANGES.md`.
   | Table caption | A test of those two groups alone would find a true difference of the size in the column detectable 80% of the time, and a smaller one less often. | The column detectable is the true difference between those two groups that the pair's test would find at least 80% of the time, and a smaller one could be missed more often. |
   | Guide | The pair's own test asks about every group at once, so ... it can find a difference of that size less than 80% of the time. | With three groups or more, the figure assumes the pattern hardest to find: the other groups' effects lie about halfway between the two, and the effect is the same all through each group. |
 
+- 2026-12-25, maintainer. The [byte check](../../byte-check/ecea56e1-b7bb2133.md) finds 7 of 2,966 files different, all of
+  the effects run and each from the new tables and their section. No published number moved.
+
 ### Rows for the one-function table
 
 | Task | The one function |
