@@ -1,0 +1,195 @@
+# EDA Helper 0.6: decision log
+
+Append only: a changed decision is a new entry that says what it supersedes. D01 to D08 are the
+user's answers of 2026-12-23. "As recommended" means the user took the recommendation put to them.
+
+## D01 - Where the map ends
+
+A settled design for both ideas, then build tickets ready to start. Nothing is built from this map.
+(As recommended.)
+
+## D02 - Three kinds of finding across Nodes
+
+(As recommended.) With supplier grade recorded at Receiving and oven temperature at Baking:
+
+- **Prediction:** the two together predict the Target better than each adds alone. Explore's.
+- **Effect:** one Node's effect on the Target depends on a column at another Node. Effects'.
+- **Missing link:** the data shows a relation the graph has no edge for. Reported as a question.
+
+## D03 - The graph is a guideline, and timestamps are true
+
+The user: "The graph is a guidline not a rule. I do not want to assume however the data is colated
+necessarily cleanly maps to the prescribed processes. Timestamps are true. This was the case I was
+anticipating when I wanted column key id tractability between datasets."
+
+- The graph may set what is tried first. It never silently rules out a pair or a relation.
+- A dataset attached to a Node isn't proof that its rows came from that process alone. The data is
+  checked.
+- Timestamps decide order. A value recorded after the outcome is never a Predictor of it.
+- A Unit is traced between datasets by its keys, and the tracing is evidence a Report shows. This
+  reopens v1's ticket 21, which assumed that datasets share the Unit key and that the user aligns
+  identifiers beforehand.
+- The Toolbox never edits the user's graph.
+- For an effect, the graph still says what to adjust for. (As recommended; the user's words above
+  apply to it too, so the design says what happens where data and graph disagree.)
+
+## D04 - What a replay shows
+
+Predictions and scores match within a stated tolerance. One script retrains and checks, another
+loads the weights and predicts new rows. The weights open without the Toolbox. (As recommended.)
+
+## D05 - The data stays in the Study, and is hashed
+
+The user: "hash the data". The script reads Raw data from the Study and first checks its hash. The
+packet gains the hash, the cleaning scripts and each row's Split part, and holds no business data.
+
+## D06 - Which models
+
+Every model on the shown Leaderboard or scored on Confirmation, and any other by name. A model with
+the Toolbox's own fitting carries a short copy of that code. Weights that hold Training values, such
+as kNN's, stay in the Study. (As recommended.)
+
+## D07 - The name
+
+**Replay script**: a standalone file that makes one model and its scores again without the Toolbox.
+(As recommended.) It enters `CONTEXT.md` with the first build ticket, so the glossary doesn't name
+what the Toolbox can't do yet.
+
+## D08 - Reproduction has no failure option
+
+The user: "there is no failure option fr reproduction. integrity in reporting and where and how
+numbers are created is essential."
+
+- Every model D06 names must replay. A script that says it couldn't isn't an answer, which
+  supersedes the recommendation put in Q8. A feature or model that can't be replayed is fixed.
+- A mismatch still stops the script, loudly. It is a fault to fix, never a caveat to print.
+- A published number can be traced to where and how it was made.
+- A script holds only its own model's steps and reads from top to bottom. (As recommended.)
+
+## D09 - A replay matches on any computer
+
+The user, 2026-12-23: "any computer. need to fix seeds."
+
+- Every random draw has a fixed, recorded seed.
+- [05](research/05-replayable-exports.md) and [07](research/07-can-every-model-replay.md) show that a
+  seed alone doesn't reach this: a library can draw or fit another way from the same seed, and a loose
+  solver stops elsewhere on another processor. So a run also records what was drawn, or draws by a rule
+  of the Toolbox's own, and the four fits and features 07 names are mended.
+- What is still to be shown: the newest libraries, Linux and a real other processor.
+
+## D10 - Published numbers may change once for it
+
+The user, 2026-12-23: "sure", to changing them once, all in 0.6, each named in `CHANGES.md`: exact
+quantile fits, no TF-IDF component that is only rounding noise, a tighter linear SVM solver, made
+features rounded, and interval draws that a new numpy can't change.
+
+## D11 - A run saves the versions it ran on, and a replay uses them
+
+The user, 2026-12-23: "save the runtime versions somehow to preserve and replicate the numbers".
+
+- Every run saves, for every model, the versions it ran on: Python, each library, the matrix library and
+  the processor code it chose, the threads, and the system. Today only some Model cards name versions.
+- The packet holds them twice: in the trace, for the script to check, and as a `requirements` file of
+  exact pins, for a person to build the same environment where packages can be had.
+- A Replay script compares its versions with the run's before it fits, and names each difference.
+- Saved versions don't replace D09's recorded choices. The work computer is offline and managed, so an
+  old version may not be there to go back to. The saved weights and recorded choices are what hold then.
+- How much a refit must match under other versions is [13](issues/13-tracing-every-number.md)'s.
+
+## D12 - `threadpoolctl` is approved
+
+The user, 2026-12-23: "yes, add threadpoolctl". The Toolbox may import it for one purpose: to record the
+matrix library, the processor code it chose and the threads (D11). scikit-learn already installs it. It
+is optional: where it is missing, the run says so and carries on. The build ticket for D11 adds it to
+`tools/toolbox_registry.py` and settles its pins in the requirements files.
+
+## D13 - The Toolbox marks suspicious data and never repairs it
+
+The user, 2026-12-24: "I would prefer that level of data cleaning to be out of the toolbox because there are so
+many rules eg when it's safe to lowercase. Don't let assumptions make their way in to data integrity, but you're
+free to Mark suspicious activity for the user."
+
+- Keys match exactly as written. The Toolbox marks keys that look written two ways, datasets that look like two
+  processes mixed, and keys that look reused, with the evidence. It proposes no repair and no split.
+- The repair is the user's, in a cleaning script. This replaces 03's advice to propose one.
+
+## D14 - The baseline is the Target's own shares
+
+The user, 2026-12-24: "Two options for a target that's split 70/30 means the baseline for the first option is 70
+because that's a random guess."
+
+- `fit_baseline` does this today: each class's share of Training. For a number Target it is Training's median.
+- A model beats it by its average miss, or log loss for classes, in place of the median miss (06). The build
+  ticket first measures false finds on small data, and corrects for how many models are compared.
+
+## D15 - What the search may refuse
+
+The user, 2026-12-24: "All else as you said", to these three.
+
+- **Interactions.** The main-effect rule goes. A pair still needs proof on Validation, and a pair that has it
+  always reaches the models.
+- **The Target gate** is a warning, and the search runs anyway.
+- **Predictor lists** keep today's rule: a switch only where the new list is shown to be better.
+
+## D16 - Models read every Node's raw columns
+
+The user, 2026-12-24, "all else as you said" to: join each Node's raw columns onto the Target's rows, and show in the
+Report how much each Node adds in turn. The relay the user pictured, a Node's prediction as the next Node's
+Predictor, is what the Report's view keeps; as a model input it lost the pairs raw columns kept (06).
+
+## D17 - A table with no dates stays out until its values are said to be fixed
+
+As recommended, 2026-12-24. Its values could have changed after the outcome.
+
+## D18 - Effects tests every pair the timing allows, and leads with the user's graph
+
+As recommended, 2026-12-24. Every pair tried is counted in the correction. Where data and graph disagree, the graph's
+estimate comes first, the data's beside it, with a question. The Toolbox never edits the graph.
+
+## D19 - Another environment is a warning, and close enough is good enough there
+
+The user, 2026-12-24: "provide a warning and move on. I don't want to break a verification script because a version is
+inaccessibe because of safety issues. If the code is correct, it should be close enough. don't plan for everything, the
+code is to et an anayst verify and communicate findings in a confirmed environment without reading the entire toolbox
+code. Close enough in that case is good enough."
+
+This supersedes parts of D08, D09 and D10:
+
+- **In the run's own environment** a Replay script must match within the tolerance, and a mismatch stops it (D08).
+- **In any other**, it names the versions that differ, carries on to the end, and prints published and reproduced
+  numbers side by side with the largest difference. A difference is a warning, never an error. The same goes for the
+  script that predicts from saved weights.
+- A changed Raw data file isn't a version difference: the script still stops on its hash.
+- D09's "any computer" is met by close enough. A run records seeds and versions, not what a library chose inside
+  itself: no bin numbers, no SMOTE draws. No tests on other processors.
+- D10 shrinks to the two that are faults on any computer: quantile fits that stop short of the answer, and a
+  TF-IDF component that is only rounding noise. The solver's tighter stop, rounding of made features and new
+  interval draws are dropped, so intervals keep their published numbers.
+
+## D20 - Every run proves its scripts before it publishes
+
+As recommended, 2026-12-24. The run executes each Replay script in its own environment. Where one doesn't match,
+that model's numbers aren't published. The cost is measured by its build ticket.
+
+## D21 - A Replay script reports and never refuses
+
+The user, 2026-12-24: "warn on different data too. be honest but don't demand compliance in the replication script".
+
+This supersedes what D05, D08 and D19 say about a script stopping. A changed Raw data file, other versions and a
+number outside the tolerance are each a warning. The script runs to the end and says plainly what differed.
+
+- **Honest:** it opens with what differs from the run (data, versions) and closes with every published number beside the
+  reproduced one, the largest difference, and one verdict: matches, or doesn't match, with what differed. It never says
+  "matches" of other data without saying that the data differ, and never guesses which difference caused a gap.
+- It ends early only where it can't go on, such as a column that isn't there, and says which.
+- **The Toolbox's own check stays strict** (D20): the run reads the script's result, and a mismatch there keeps that
+  model's numbers out of the Report. That holds the Toolbox to its numbers, not the analyst.
+
+## D22 - A lost Raw data file
+
+The user, 2026-12-24: "I may lose a csv file, after all". By the maintainer, under D21:
+
+- The script starts from the Study's Clean dataset instead, whose `.npy` columns numpy opens without the Toolbox. It
+  still makes the features, fits and scores, and says that the file is gone and that the cleaning wasn't checked.
+- With the Clean dataset gone too, it can't rebuild the model. It names what is missing and what it couldn't check,
+  shows the published numbers as published and not reproduced, and gives no verdict of a match.
