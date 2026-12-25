@@ -1,7 +1,7 @@
 # 43: The search, measured again on data shaped like real data
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -265,7 +265,62 @@ the guide's interaction entries, tests, `CONTEXT.md`, `CHANGES.md`.
     zero below the line gets a stand-in learned from Training and saved with the feature; 0 over 0 is 0; a negative value
     is divided as it is. No pair is left out for a zero or a negative value, so `positive_training` goes.
   - **The stand-in** is one named constant, a share of the column's smallest size other than 0 in Training. The user said "a
-    number very close to 0"; the measurements favour half, so they are asked. Build it at a half, and so that another
+    number very close to 0"; the later entry on the stand-in gives the rule to build, a floor, and so that another
     share is a change of that constant alone.
   - A saved combination from 0.5 with `positive_training` still replays as it did.
   - Everything else goes to 0.7's notes, with the figures above.
+
+- 2026-12-25, maintainer. **The stand-in, tested again,** after the user asked: "how are we sure that half the closest value is
+  valid among numbers of different scales?" 40 Studies, 8 for each of five low columns (two amounts, hours, items,
+  a pressure, a temperature), a planted rate, 1% zeros, 1,200 Training rows, gains on 4,000 fresh rows in points of the
+  baseline's loss, averaged over OLS, elastic net, kNN and the linear SVR:
+
+  | Below the line | Gain | With one stray tiny value in Training |
+  |---|---|---|
+  | Half the smallest size, for zeros alone | +0.93 | +0.25 |
+  | A thousandth of it, or 1e-9, for zeros alone | +0.26 | +0.25 |
+  | Half the 1st percentile of the sizes, for zeros alone | +1.26 | 0.00 |
+  | Half the 1st percentile, for anything nearer 0 than it | +1.26 | +1.24 |
+  | **The 1st percentile, for anything nearer 0 than it** | **+1.74** | **+1.72** |
+
+  - **Units:** every share of a column's own values gives the same gain with the column multiplied by 1,000 or divided by it.
+  - **Shape:** half the smallest rests on one value. One stray tiny value takes most of the gain away, and any rule for
+    zeros alone fails there, since the stray row's own ratio runs off.
+  - The 1st percentile's floor over half the smallest: +0.81 (0.55 to 1.11), and +1.47 (1.20 to 1.74) with the stray value. It
+    is best on each of the five columns. Its worst case is no better: -2.8 against -2.6.
+  - **Not shown:** columns with many zeros, a low column that crosses 0, yes/no Targets. The floor's share was picked on these
+    same runs.
+- 2026-12-25, maintainer. **The floor is set by standard deviations,** the user's idea: "instead of percents, can we retrofit
+  that using standard deviations from the data? I'm trying to delop some sort of robust rule that doesn't break on edge
+  cases of column distributions". 351 made Studies: nine kinds of low column, with none, 1 in 1,000 or 3% of its values
+  made a millionth of themselves; a planted rate; 1,200 Training rows, gains on 4,000 fresh rows. For number Targets, the
+  mean over OLS, elastic net, kNN and the linear SVR; for yes/no, over Logit, kNN and the linear SVM:
+
+  | Floor | Number: no stray | 0.1% stray | 3% stray | Yes/no: none | 3% stray | Worst Study, number |
+  |---|---|---|---|---|---|---|
+  | The lowest 1% | 1.57 | 1.52 | 0.43 | 1.10 | 0.16 | -0.34 |
+  | 0.1 plain SD | 1.97 | 1.95 | 1.43 | 1.28 | 0.88 | -0.26 |
+  | 0.5 plain SD | 1.61 | 1.60 | 1.50 | 0.98 | 0.93 | -0.15 |
+  | Log mean less 2.33 SD | 1.87 | 1.66 | 0.42 | 1.23 | 0.16 | -0.30 |
+  | **Log median less 2 robust SD** | **2.23** | **2.21** | **1.66** | **1.40** | **0.93** | **0.00** |
+  | 1e-9 | 0.47 | -176 | 0.46 | 0.32 | 0.18 | -7,919 |
+
+  - Over the lowest 1%, on number Targets: +0.86 (0.66 to 1.07). It is ahead on 8 of the 9 columns: counts with 25% and 55%
+    zeros, two long tails, a column that crosses 0, two humps, one far from 0 and one with outliers.
+  - **Where it isn't:** a column of a few values, half of them the smallest (0.68 against 1.50).
+  - A plain SD is close behind, but shrinks to nothing useful on a column that is far from 0 or has far outliers.
+  - The 2 was picked on these same runs, from 2 and 2.33.
+- **So build this, in place of the half and of the lowest 1%.** Take the sizes other than 0 of the column below the line, in
+  Training, and their logs. The floor is `exp(median - 2 x s)`, where `s` is 1.4826 times the median distance of the logs from
+  their median: a standard deviation that outliers don't move. Where `s` is 0, as when over half the values are one, use the
+  logs' plain standard deviation; where that is 0 too, the floor is that one size. A size below the floor is raised to it,
+  keeping its sign, and a zero counts as positive. 0 over 0 is 0. The floor is learned from Training and saved with the
+  feature; the 2 is one named constant.
+- Tests: each of the nine kinds of column above, both fallbacks, the same answer in other units, and new rows floored
+  by Training's floor. The guide says in plain words what the floor is and why.
+
+- 2026-12-25, maintainer. **Nothing is built here: the ratio waits for 0.7.** Asked whether the rule had to be settled now,
+  and told that it could move, the user said "sure". The guard, both ways round and the floor are in
+  [0.7's notes](../../eda-helper-v0.7/handoff-notes.md), ready to build. 0.6 keeps 0.5's ratio: none is made where either
+  column holds a zero or a negative value in Training. What stays is the generator, `tests/toolbox/shaped_studies.py`,
+  and the finding that 14's and 15's rules hold on shaped data. The tests begun for the build are not kept.
