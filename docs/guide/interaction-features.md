@@ -15,6 +15,10 @@ the two Predictors on their own. The other fit also includes the interaction.
 ## When the Toolbox runs or proposes it
 
 The interaction checker tests candidates from the Training screen on Validation.
+Neither Predictor needs to relate to the Target on its own. For example, more staff might
+shorten packing on busy days and lengthen it on quiet days, so that staff shows little
+relation to packing time over all days.
+
 For two numbers, a centered product might be
 `(items − median_items) × (weight − median_weight)`. Both medians come from Training
 and are also used on Validation. The checker tries a ratio when both numbers are present
@@ -39,6 +43,13 @@ outside 1 to 10. A number at or past the count of compared models fits every one
 interaction fit stays on the leaderboard only when it outranks the same model without
 interactions on Validation, by any margin. The leaderboard and the Report name the models
 that were not tried with interactions.
+
+The guided search is a second route. It can use any interaction that passes its Validation
+test, including one you haven't answered yet, unless you rejected it. If a missing value was
+filled for the models, the interaction reads the filled value too. Its Validation test reads
+only complete rows, as the next section says. When no model can be fitted with an interaction
+that passed, the Report names it and says why. For example, a ratio has no value on a
+Validation row where its denominator is zero.
 
 ## What it assumes, and how the Toolbox checks
 

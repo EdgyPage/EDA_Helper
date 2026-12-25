@@ -61,6 +61,7 @@ from .bayesian_network import NetworkFit
 from .clean_dataset import (
     LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows, open_clean_dataset,
 )
+from .missing_data import SearchFill
 from .records import ArtifactData, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import SETTINGS
@@ -70,11 +71,11 @@ from .search import CLASS_BALANCE_STAGE, reads_reduced
 from .split import unit_codes_for
 from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM,
                            TRAINING, CoxCategory, CoxModel, CoxTerms, FittedModel, ModelRows,
-                           fit_with_warnings, fitting_rows_of,
+                           _pooled_predictors_of, fit_with_warnings, fitting_rows_of,
                            log_ols_smearing_of, model_name_of, model_row, model_rows_of,
                            settings_of, target_numbers_of, tree_rules_of)
 from .text import number_text
-from .wording import count_of
+from .wording import count_of, joined_as_list
 from .understanding import Importances, permutation_importances_of
 
 # The prefix of a Model card's id.
@@ -620,13 +621,12 @@ def design_of(card: dict[str, object], columns: dict[str, pd.Series]) -> ModelRo
     columns, generated = _with_named_interactions(card, columns, generated)
     rows = _design_rows_of(card, columns, design["predictor_sets"], generated)
     searched = design["search_interactions"]
-    rows, _, rebuilt = with_interaction_columns(rows, columns, searched)
-    if len(rebuilt) != len(searched):
-        refuse(f"{len(searched) - len(rebuilt)} of the {len(searched)} interactions the "
-               "search fitted could not be fitted again: on these columns, each makes a "
-               "category or is missing on a row the models read. Check that the Clean "
+    added = with_interaction_columns(rows, columns, searched)
+    if added.refusals:
+        refuse(f"{len(added.refusals)} of the {len(searched)} interactions the search fitted "
+               f"could not be fitted again. {' '.join(added.refusals)} Check that the Clean "
                f"dataset the Model card names, {card['dataset']}, is as the run left it.")
-    return replace(rows, predictor_sets={**rows.predictor_sets, **design["lists"]})
+    return replace(added.rows, predictor_sets={**rows.predictor_sets, **design["lists"]})
 
 
 def refit_of(card: dict[str, object], rows: ModelRows) -> FittedModel:
@@ -725,7 +725,9 @@ def interaction_columns_of(columns: dict[str, pd.Series], rows: ModelRows,
                                       list[str]]:
     """Each saved interaction of `named` (Run file combinations) fitted again on the Training
     rows `rows` read, as the models step fitted it, with its columns by name, in order; and a
-    warning for each skipped, which can no longer be fitted."""
+    warning for each skipped, which can no longer be fitted. A missing value the models read
+    filled is read filled here too."""
+    columns = _filled_columns_of(rows, columns, named)
     training = eligible_part_rows(columns, PARTS[TRAINING]) & np.isfinite(rows.values)
     target = np.where(training, rows.values, np.nan)
     units = interactions.interaction_units_of(len(target), rows.units)
@@ -756,32 +758,78 @@ def interaction_columns_of(columns: dict[str, pd.Series], rows: ModelRows,
     return made, warnings
 
 
+@dataclass(frozen=True, kw_only=True)
+class RowsWithInteractions:
+    """`rows` with each interaction of `items` added as a generated Predictor, `made` naming
+    each one's columns, in order; and `refusals`, a sentence for each that can't join the rows
+    the plain fit was fitted on, with why."""
+
+    rows: ModelRows
+    items: list[dict[str, object]]
+    made: list[list[str]]
+    refusals: list[str]
+
+
 def with_interaction_columns(rows: ModelRows, columns: dict[str, pd.Series],
-                             items: list[dict[str, object]]
-                             ) -> tuple[ModelRows, list[list[str]], list[dict[str, object]]]:
-    """`rows` with each interaction of `items` (Run file combinations) fitted on Training as
-    the plain fit's are, and added as a generated Predictor (a term repeating others is left
-    out of a fit, not refused); with each one's columns, in order, and the items kept: one
-    making a category, or a value missing on a row the models read, is left out, as it can't
-    join the rows the plain fit was fitted on."""
-    predictors = dict(rows.predictors)
+                             items: list[dict[str, object]]) -> RowsWithInteractions:
+    """`rows` with each interaction of `items` (Run file combinations that Validation kept)
+    fitted on Training and added (a term repeating others is left out of a fit, not refused).
+    A category keeps each level its test read."""
+    predictors, levels = dict(rows.predictors), dict(rows.levels)
     made = []
     kept = []
+    refusals = []
     for item in items:
-        replayed, _ = interaction_columns_of(columns, rows, [item])
-        made_columns = replayed[0][1] if replayed else {}
-        values = {name: series.to_numpy(dtype=float, na_value=np.nan)
-                  for name, series in made_columns.items()
-                  if not isinstance(series.dtype, pd.CategoricalDtype)
-                  and series.dtype != object}
-        if not values or len(values) != len(made_columns) or not all(
-                np.isfinite(column[rows.part >= 0]).all() for column in values.values()):
+        try:
+            values, item_levels = _interaction_predictors_of(rows, columns, item)
+        except Refused as failure:
+            refusals.append(f"Validation kept the {item['operation']} interaction between "
+                            f"{joined_as_list(item['columns'])}, but no model could be fitted "
+                            f"with it. {failure}")
             continue
-        predictors.update(values)
+        predictors |= values
+        levels |= item_levels
         made.append(list(values))
         kept.append(item)
-    generated = rows.generated.union(*made)
-    return replace(rows, predictors=predictors, generated=generated), made, kept
+    return RowsWithInteractions(
+        rows=replace(rows, predictors=predictors, levels=levels,
+                     generated=rows.generated.union(*made)),
+        items=kept, made=made, refusals=refusals)
+
+
+def _filled_columns_of(rows: ModelRows, columns: dict[str, pd.Series],
+                       items: list[dict[str, object]]) -> dict[str, pd.Series]:
+    """`columns` with each column the interactions `items` are made from filled as `rows`'
+    models read it."""
+    sources = set().union(*(item["columns"] for item in items))
+    fills = [fill for fill in rows.fills if fill.column in sources]
+    training = int((rows.part == TRAINING).sum())
+    return SearchFill(fills=fills, training_rows=training,
+                      training_population=training).apply(columns).columns
+
+
+def _interaction_predictors_of(rows: ModelRows, columns: dict[str, pd.Series],
+                               item: dict[str, object]
+                               ) -> tuple[dict[str, np.ndarray], dict[str, list[str]]]:
+    """The interaction `item`'s Predictors as the models of `rows` read them, and the levels
+    of those that are categories: each level it was fitted with that a Training row holds.
+    Refused where it can't be fitted, or misses a value on a row the models read."""
+    replayed, warnings = interaction_columns_of(columns, rows, [item])
+    if not replayed:
+        refuse(" ".join(warnings))
+    made_columns = replayed[0][1]
+    values, levels, _ = _pooled_predictors_of(
+        made_columns, list(made_columns), rows.part == TRAINING, frozenset(made_columns),
+        keep_missing=True)
+    read_rows = rows.part >= 0
+    absent = np.zeros(int(read_rows.sum()), dtype=bool)
+    for name, column in values.items():
+        absent |= (column[read_rows] < 0 if name in levels
+                   else ~np.isfinite(column[read_rows]))
+    if absent.any():
+        refuse(f"It has no value on {number_text(int(absent.sum()))} of the "
+               f"{count_of(len(absent), 'row')} the models read.")
+    return values, levels
 
 
 def fitted_on_list(rows: ModelRows, model: str, set_name: str, listed: list[str], method: str,

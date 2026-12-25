@@ -1,7 +1,7 @@
 # 14: A pair needs no main effect to be tried
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -31,3 +31,54 @@ tests, the interaction guide entries, `CONTEXT.md`, `CHANGES.md`.
 - The byte check's differences are each a pair now offered, or wording. The beginner reader has read the change.
 
 ## Comments
+
+- **Tests phase.** `test_interactions.py`, through `interactions.screen_of` (called without
+  `main_effect_intervals`, which has no use left) and `test_interactions_of`: every pair ranked, one with no main
+  effect offered, and the false keeps of 40 Studies counted. `test_steps_explore_search.py`, through the models step
+  and the Report's sections (`lone_pair_study`): a pair of numbers, of categories and with a filled value kept and
+  read by the winner, noise keeping nothing, a kept pair that can't be fitted named with its reason, the screen's
+  caption, the search's choices, and two Studies added to the Model card refit test, which already pass and guard
+  the refit once those pairs join.
+- **Open: "one more fit a search at most" doesn't hold for every search.** In a throwaway trial, a Study whose only
+  kept pair opens the interactions stage asked for 2 to 4 more distinct fits, since each of the 2 stand-ins tries the
+  stage. 06's figure is an average, 21.0 to 21.8. The test pins one more choice for each stand-in; the average is
+  still to be counted.
+- **Implement phase.** The main-effect rule and its Training grid are gone, so every candidate is ranked.
+  `with_interaction_columns` reads the fills the models read, joins a combined category at every level its Validation
+  test read (rare levels aren't pooled again, or a small Study's pair would vanish), and also returns why an item
+  can't join. The Report says that reason beside the interaction tests, through
+  `tried_with_interactions_sentence`. An accepted pair the models with interactions read already is no longer
+  offered to the search again: it was refused as a repeated column, which the Report would now have called unfitted.
+  False keeps: 1 of 40 (95% Wilson interval 0.004 to 0.129).
+- **Outside Files, routine.** Callers of `with_interaction_columns`: `steps_explore_search_lists.py`,
+  `steps_explore_model_replay.py`. `eda_helper/guide.html` regenerated. `docs/guide/weak-heredity.md` deleted, as its rule is gone.
+- **Left open.** `CHANGES.md` has a 0.6.0 section; `version.txt` is the user's. An accepted combined category still has
+  its rare levels pooled by `model_rows_of`. The byte check is still to be run.
+- **Fits counted.** 24 synthetic Studies (960 rows, 6 Predictors, 6 seeds of each: no interaction, a pair of numbers
+  with no main effect, a pair with one, a pair of categories), search `default` at the tests' SMALL_BUDGET, rounds
+  off, 10 places, at the base and with this change. Distinct fits a search: 9.08 before, 9.67 after, so 0.58 more on
+  average, under one. One search varies: 18 asked for no more, and the 6 with a planted pair
+  of numbers with no main effect, each now kept, asked for 2 or 3 more. Pairs kept in the 6 Studies with no interaction: 0 before, 0 after.
+- **Review fixes.** An accepted pair now reads its filled values (`interaction_columns_of`), so it costs no rows, in
+  the models step, its replay and its Model card; a test and the card refit's new Study hold it.
+  `with_interaction_columns` returns a record, the Report's notes have their own function
+  (`interaction_notes_of`), and the screen's caption writes its count with `count_of`.
+  `report_explore_settings.py`, a caller, reads it.
+- **Review, declined or left.**
+  - `_filled_columns_of` replaying through `SearchFill`: a replay function belongs in `missing_data.py`, outside Files.
+  - An accepted category pair's rare levels are pooled, as any category's are: keeping them needs the same change in
+    `steps_explore_model_replay.py`, or the replay would differ from the fit. With few rows a level, it can read less than the search did.
+  - `suite.search` "off" names no unfitted pair: no search then reads one, and an accepted pair that can't be
+    fitted already gives the models step's warning with its reason.
+  - The scaling run and byte check: the byte check reads commits, so it, the scaling run and the beginner reader
+    wait for the finish phase.
+- **Wording phase.** The beginner reader's report is [reports/14-beginner-reader.md](../reports/14-beginner-reader.md)
+  (its absolute path written as `<user folder>`, as git holds no local path). Fixed: stop 2 (the guide's ratio example),
+  3 (the test reads only complete rows), 4 (an unanswered pair is allowed), 8 (the change note in four bullets), 9 (an
+  example), 10 (the first estimate is subtracted), and in part 5 (the limit and its setting) and 6 (a candidate can have
+  several forms). `eda_helper/guide.html` regenerated.
+- **For the user, as each changes a claim.** Stops 1 and 7: "no model could be fitted with it" should mean the guided
+  search's models, say what to do next, and not be repeated where a Model card is refitted. Stop 5: "Every pair can go
+  forward" would become "can be ranked". Stop 6: say what a rank with a `fast_score` of 0 means.
+- **Fix phase, outside Files, routine.** `test_steps_explore.py`'s stop-and-resume test stubs `grid_of` in the grid
+  step alone: the interactions step no longer imports it, as its Training grid is gone. What the test asserts is unchanged.

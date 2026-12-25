@@ -20,7 +20,7 @@ from .run_plan import FITTED_MODEL_NAME
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_interactions import (
     ACCEPTED_INTERACTIONS, INTERACTION_SCREEN, INTERACTION_TESTS,
-    tried_with_interactions_sentence,
+    interaction_notes_of,
 )
 from .suite_models import model_row
 from .wording import count_of, joined_as_list
@@ -31,11 +31,9 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
     tested = artifact_id_of(INTERACTION_TESTS, target)
     screen = artifact_id_of(INTERACTION_SCREEN, target)
     saved = artifact_id_of(ACCEPTED_INTERACTIONS, target)
-    history = []
     setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, target))
-    tried = "" if setup is None else tried_with_interactions_sentence(setup.data)
-    if tried:
-        history.append(f"<p>{page.escaped_text(tried)}</p>")
+    notes = [] if setup is None else interaction_notes_of(setup.data)
+    history = [f"<p>{page.escaped_text(note)}</p>" for note in notes]
     if saved in links.artifacts:
         citation = report.citation_chips([saved], links)
         history.append(f"<p>Original evidence for accepted interactions. {citation}</p>")

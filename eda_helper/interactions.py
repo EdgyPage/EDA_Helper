@@ -108,8 +108,8 @@ class InteractionCandidate:
 class InteractionScreen:
     """The Training sample, candidates kept for testing, and the screen's table.
 
-    A rank orders eligible candidates by FAST score, then by tree or rule weight.
-    Candidates with FAST scores come first. An empty rank means the row is ineligible.
+    A rank orders every candidate by FAST score, then by tree or rule weight.
+    Candidates with FAST scores come first.
     `kept` contains the highest-ranked candidates up to the caller's limit.
     """
 
@@ -1098,7 +1098,6 @@ def interaction_operation_of(operation: str) -> str:
 
 
 def screen_of(columns: Mapping[str, pd.Series], target: str, predictors: Sequence[str], *,
-              main_effect_intervals: Mapping[str, Sequence[tuple[float, float]]],
               fits: Sequence[FittedModel] = (), seed: int, keep: int,
               model_rows: ModelRows | None = None,
               training_eligible: np.ndarray | None = None) -> InteractionScreen:
@@ -1110,9 +1109,7 @@ def screen_of(columns: Mapping[str, pd.Series], target: str, predictors: Sequenc
     The screen still reads eligible rows with missing Predictor values. For rules using
     prepared inputs, pass the `model_rows` used by the fitted trees, aligned with `columns`.
 
-    `main_effect_intervals` takes each Predictor's already measured main-effect intervals.
-    For example, pass `{"items": [(1.0, 3.0)], "site": [(-2.0, 1.0)]}` if those are
-    the intervals for items and site. The items interval makes the pair eligible.
+    Every pair is ranked, whether or not either Predictor relates to the Target on its own.
     `keep=10` sends up to ten ranked candidates forward.
     """
     warnings = []
@@ -1125,25 +1122,24 @@ def screen_of(columns: Mapping[str, pd.Series], target: str, predictors: Sequenc
     values, is_binary = _target_values_of(columns[target].iloc[positions])
     if values is None:
         warnings.append("The interaction screen needs a number or two-class Target.")
-        return _screen_result(stated_sample(0, SCREEN_ROWS, seed), [], [], keep, warnings)
+        return _screen_result(stated_sample(0, SCREEN_ROWS, seed), [], keep, warnings)
     present = np.isfinite(values)
     positions = positions[present]
     values = values[present]
     sample = stated_sample(len(positions), SCREEN_ROWS, seed)
     if sample.size == 0:
         warnings.append("The interaction screen has no Training rows with a Target.")
-        return _screen_result(sample, [], [], keep, warnings)
+        return _screen_result(sample, [], keep, warnings)
     positions = positions[sample.rows]
     target_sample = values[sample.rows]
     bins = {name: _bins_of(columns[name].iloc[positions]) for name in dict.fromkeys(predictors)}
     residuals = _residuals_of(target_sample, bins, is_binary)
-    supported = _supported_predictors_of(main_effect_intervals)
     tree_pairs, paths = _tree_findings_of(fits, model_rows, warnings)
-    screened, pairs = _screened_pairs_of(bins, residuals, supported, tree_pairs)
-    scores = {pair.predictors: pair.fast_score for pair in screened}
+    pairs = _screened_pairs_of(bins, residuals, tree_pairs)
+    scores = {pair.predictors: pair.fast_score for pair in pairs}
     rules = _strongest_rules_of(paths, columns, model_rows, positions, target_sample,
                                 scores, warnings)
-    return _screen_result(sample, screened + rules, pairs + rules, keep, warnings, model_rows)
+    return _screen_result(sample, pairs + rules, keep, warnings, model_rows)
 
 
 def _target_values_of(series: pd.Series) -> tuple[np.ndarray | None, bool]:
@@ -1243,45 +1239,26 @@ def _quadrants_of(grid: np.ndarray) -> np.ndarray:
     return np.stack((top_left, top_right, bottom_left, bottom_right))
 
 
-def _supported_predictors_of(
-    intervals: Mapping[str, Sequence[tuple[float, float]]],
-) -> set[str]:
-    supported = set()
-    for name, effects in intervals.items():
-        if any(low > 0 or high < 0 for low, high in effects):
-            supported.add(name)
-    return supported
-
-
 def _screened_pairs_of(
-    bins: dict[str, np.ndarray], residuals: np.ndarray, supported: set[str],
+    bins: dict[str, np.ndarray], residuals: np.ndarray,
     tree_pairs: dict[tuple[str, str], dict[str, float]],
-) -> tuple[list[InteractionCandidate], list[InteractionCandidate]]:
+) -> list[InteractionCandidate]:
     screened = []
-    candidates = []
     for pair in combinations(sorted(bins), 2):
         first, second = pair
         score = _fast_score_of(bins[first], bins[second], residuals)
         weights = tree_pairs.get(pair, {})
-        sources = tuple(weights)
-        has_main_effect = first in supported or second in supported
-        if has_main_effect:
-            sources = ("FAST", *sources)
-        item = InteractionCandidate(predictors=pair, sources=sources, fast_score=score,
-                                    weight=sum(weights.values()))
-        screened.append(item)
-        if has_main_effect:
-            candidates.append(item)
+        screened.append(InteractionCandidate(
+            predictors=pair, sources=("FAST", *weights), fast_score=score,
+            weight=sum(weights.values())))
     for pair in sorted(tree_pairs):
         if pair[0] in bins and pair[1] in bins:
             continue
         weights = tree_pairs[pair]
-        item = InteractionCandidate(predictors=pair, sources=tuple(weights), fast_score=None,
-                                    weight=sum(weights.values()))
-        screened.append(item)
-        if supported.intersection(pair):
-            candidates.append(item)
-    return screened, candidates
+        screened.append(InteractionCandidate(
+            predictors=pair, sources=tuple(weights), fast_score=None,
+            weight=sum(weights.values())))
+    return screened
 
 
 def _rank_sort_key(candidate: InteractionCandidate) -> tuple[bool, float, float]:
@@ -1289,11 +1266,10 @@ def _rank_sort_key(candidate: InteractionCandidate) -> tuple[bool, float, float]
     return score is None, -(score if score is not None else 0.0), -candidate.weight
 
 
-def _screen_result(sample: Sample, screened: list[InteractionCandidate],
-                   candidates: list[InteractionCandidate], keep: int,
+def _screen_result(sample: Sample, screened: list[InteractionCandidate], keep: int,
                    warnings: list[str], model_rows: ModelRows | None = None
                    ) -> InteractionScreen:
-    ranked = sorted(candidates, key=_rank_sort_key)
+    ranked = sorted(screened, key=_rank_sort_key)
     ranks = {id(candidate): rank for rank, candidate in enumerate(ranked, start=1)}
     levels_by_name = model_rows.levels if model_rows is not None else {}
     rows = []
@@ -1303,7 +1279,7 @@ def _screen_result(sample: Sample, screened: list[InteractionCandidate],
         conditions = tuple(_condition_text(condition, levels_by_name)
                            for condition in candidate.conditions)
         rows.append((first, second, conditions, candidate.fast_score,
-                     candidate.sources, candidate.weight, ranks.get(id(candidate))))
+                     candidate.sources, candidate.weight, ranks[id(candidate)]))
     table = pd.DataFrame(rows, columns=_TABLE_COLUMNS)
     return InteractionScreen(sample=sample, kept=tuple(ranked[:max(0, keep)]),
                              table=table, warnings=tuple(warnings))

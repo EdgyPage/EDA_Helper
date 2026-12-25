@@ -44,7 +44,7 @@ import eda_helper as eh
 from eda_helper import augmentation
 from eda_helper import cache as column_cache
 from eda_helper import (clean_dataset, collinearity, graph_data, intervals, leads, model_cards,
-                        predictions, run_file, steps_explore_interactions,
+                        predictions, run_file,
                         steps_explore_model_details, steps_explore_model_intervals,
                         steps_explore_model_leaderboards)
 from eda_helper import (conformal, report, report_explore, report_explore_confirmation,
@@ -2488,8 +2488,7 @@ def test_a_stop_inside_a_step_resumes_at_the_target_it_stopped_on(explored: Expl
         with pytest.raises(RuntimeError, match="stopped while showing"):
             printed_by(run.go)
         patch.setattr(steps_explore_distributions, "_distributions_of", real_distributions_of)
-        for module in (steps_explore_grid, steps_explore_interactions):
-            patch.setattr(module, "grid_of", stop_here)
+        patch.setattr(steps_explore_grid, "grid_of", stop_here)
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed), pytest.raises(RuntimeError, match="stop"):
             run.go()
