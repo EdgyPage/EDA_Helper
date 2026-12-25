@@ -307,3 +307,8 @@ trace files in to their own submodule".
 - **One record, not two.** The recipe (D26) is made from the log, so the two can't disagree. `Decision` keeps its meaning,
   the person's answer to a Proposal; the log holds those and the Toolbox's own choices, and says who made each.
 - 25's first part finishes as it is. Its second part, and 26, 27, 34 and 35, are built on the log.
+
+## D32 - The ratio's guard moves to 0.7 too
+
+The user, 2026-12-25, asked whether its rule had to be settled now: "does this rule need to be settled now or can we shift
+it to .7?", and to moving it, "sure". 43 closes with its measurements and its generator. 42 leaves ratios as they are.
