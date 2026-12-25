@@ -151,3 +151,8 @@ A module for the recipe, one that builds a script from it, the functions' source
 | Each Target explore modelled, with its profile and models record | `replay_recipe.modelled_targets` (0.6's 24) |
 | The recipes and Replay scripts of a run, in its Data packet | `replay_recipe.write_replay_scripts` (0.6's 24) |
 | A Replay script from its recipe | `replay_script.write_script` (0.6's 24) |
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/a2af29e5-7a45a434.md) finds 21 of 3,058 files different:
+  `rows.csv`'s two new columns, and the Report's lines on Replay scripts. No number moved. The user has the made
+  example, its script (910 lines, the analysis itself about 115) and what it printed with one value changed. Run again
+  by the maintainer without the Toolbox: "matches", in 5 seconds.
