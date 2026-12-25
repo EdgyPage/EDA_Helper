@@ -60,8 +60,8 @@ def a_run_file() -> dict[str, object]:
 # Every section the v1 Answers name for a Run file, and every input in it, by Answer: v1-19
 # Q57-Q59, v1-14 Q93 and Q96, v1-23 Q45 and Q46, v1-16 Q106, v1-17 Q85 and Q87, v1-20 Q63,
 # v1-21 Q70, Q71 and Q108, v1-31 Q126 and Q127, gap G2.
-SECTIONS = ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations",
-            "effects", "periods", "experiment", "forecast", "cleaning_scripts",
+SECTIONS = ["workflow", "objective", "inputs", "links", "columns", "split", "suite",
+            "combinations", "effects", "periods", "experiment", "forecast", "cleaning_scripts",
             "quality_rules", "graphs", "compare_with", "analysis", "report", "proposals",
             "decisions"]
 # Each section's keys, where it is an object; `notes` wherever a comment would go.
@@ -69,6 +69,7 @@ SECTION_KEYS = {
     "objective": ["question", "targets", "hypotheses", "confidence", "notes"],
     "inputs": ["clean_datasets", "raw_data_sources", "batch_folders", "derived_sets",
                "causal_graphs", "notes"],
+    "links": ["cutoff_column", "datasets", "notes"],
     "columns": ["grouping_columns", "period_columns", "kinds", "fills", "notes"],
     "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block",
               "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata",
@@ -85,6 +86,7 @@ SECTION_KEYS = {
 INPUTS = [("objective", "targets"), ("objective", "hypotheses"),
           ("inputs", "clean_datasets"), ("inputs", "raw_data_sources"),
           ("inputs", "batch_folders"), ("inputs", "derived_sets"), ("inputs", "causal_graphs"),
+          ("links", "datasets"),
           ("columns", "grouping_columns"), ("columns", "period_columns"),
           ("columns", "kinds"), ("suite", "add")]
 LIST_SECTIONS = ["combinations", "cleaning_scripts", "quality_rules", "graphs", "proposals"]
@@ -516,6 +518,7 @@ def broken_run_file() -> dict[str, object]:
     broken["workflow"] = "explor"
     broken["objective"]["targets"][0]["predictors"].insert(0, "revenue")
     broken["inputs"]["clean_datasets"] = ["clean-orders-latest"]
+    broken["links"] = {"cutoff_column": None, "datasets": ["clean-staffing-2"], "notes": ""}
     broken["columns"]["kinds"] = [{"column": "site", "kind": "text"}]
     broken["split"]["method"] = "random"
     broken["suite"]["add"] = ["naive_bayes", "naive_bayes"]
@@ -1090,6 +1093,7 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
 
 # Each key a Run file gained after the first release, by where it sits, with its default.
 LATER_SECTIONS = {
+    "links": {"cutoff_column": None, "datasets": [], "notes": ""},
     "quality_rules": [], "graphs": [], "compare_with": None,
     "analysis": {"explore": "full", "describe": "training", "compare_preparation": False},
     "report": {"topics": None, "export_topics": None, "preferred_page_mib": 5,
@@ -1493,6 +1497,61 @@ def test_a_data_quality_rule_of_the_wrong_shape_is_refused(rule: dict[str, objec
     written = a_prepare_run_file()
     written["quality_rules"] = [rule]
     assert run_file.problems_in_run_file(written) == [problem]
+
+
+# --- Links between datasets ---------------------------------------------------------------
+
+
+def a_named_link(**changes: object) -> dict[str, object]:
+    return {"dataset": "clean-staffing-2", "keys": ["site", "day"], "known_at": "posted",
+            "fixed": False, "notes": "", **changes}
+
+
+def a_run_file_with_links(*named: object) -> dict[str, object]:
+    written = a_run_file()
+    written["links"] = {"cutoff_column": "promised", "datasets": list(named), "notes": ""}
+    return written
+
+
+def test_a_run_file_names_its_links_and_they_are_written_in_order(tmp_path: Path) -> None:
+    # Named or left null: the Unit key, and the dataset's end time, else its time.
+    named = [a_named_link(),
+             a_named_link(dataset="clean-products-1", keys=None, known_at=None, fixed=True)]
+    written = a_run_file_with_links(*(dict(reversed(link.items())) for link in named))
+    assert run_file.problems_in_run_file(written) == []
+    path = tmp_path / "run.json"
+    run_file.write_run_file(written, path)
+    read = run_file.read_run_file(path)["links"]
+    assert read == {"cutoff_column": "promised", "datasets": named, "notes": ""}
+    assert [list(link) for link in read["datasets"]] == [list(a_named_link())] * 2
+
+
+@pytest.mark.parametrize(("change", "label"), [
+    ({"dataset": "staffing"}, "links.datasets item 1.dataset"),
+    ({"dataset": "clean-staffing-latest"}, "links.datasets item 1.dataset"),
+    ({"keys": "site"}, "links.datasets item 1.keys"),
+    ({"keys": []}, "links.datasets item 1.keys"),
+    ({"known_at": 7}, "links.datasets item 1.known_at"),
+    ({"fixed": "yes"}, "links.datasets item 1.fixed"),
+    ({"how": "nearest"}, "links.datasets item 1"),
+])
+def test_a_link_of_the_wrong_shape_is_refused(change: dict[str, object], label: str) -> None:
+    [problem] = run_file.problems_in_run_file(a_run_file_with_links(a_named_link(**change)))
+    assert problem.startswith(f"{label}: ")
+
+
+def test_a_cutoff_that_isn_t_a_column_name_is_refused() -> None:
+    written = a_run_file_with_links()
+    written["links"]["cutoff_column"] = 7
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith("links.cutoff_column: ")
+
+
+def test_a_prepare_run_reads_no_links() -> None:
+    written = a_prepare_run_file()
+    written["links"]["datasets"] = [a_named_link()]
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith("links: only ")
 
 
 @pytest.mark.parametrize(("workflow", "section", "key", "value", "problem"), [

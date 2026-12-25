@@ -168,7 +168,8 @@ FILES: tuple[str, ...] = (
     "steps_explore_search_halving.py", "steps_explore_search_lists.py",
     "steps_explore_search_neighbours.py", "steps_explore_search_path.py",
     "steps_explore_search_rounds.py",
-    # 0.6's rows (`.scratch/eda-helper-v0.6/`).
+    # 0.6's rows (`.scratch/eda-helper-v0.6/`), each with the ticket that writes it.
+    "links.py",                                         # 16 links between datasets
     "model_weights.py",                                 # 23 weights without the Toolbox
 )
 
@@ -184,7 +185,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "paths", "read", "cache", "clean_dataset", "run_file", "lineage", "artifacts",
         "checkpoints", "column_types", "cleaning", "guide", "rules", "costs")),
     ("L2 statistics", (
-        "intervals", "effect_sizes", "associations", "collinearity", "units", "graph",
+        "intervals", "effect_sizes", "associations", "collinearity", "units", "links", "graph",
         "graph_data", "streamed_fits", "suite_distributions", "suite_control_charts",
         "suite_transforms", "suite_tests", "suite_models", "split", "segments",
         "period_search", "period_tests", "effects_models", "leads", "run_summary",

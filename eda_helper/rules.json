@@ -4,6 +4,7 @@
    "workflow",
    "objective",
    "inputs",
+   "links",
    "columns",
    "split",
    "suite",
@@ -48,6 +49,11 @@
     "batch_folders",
     "derived_sets",
     "causal_graphs",
+    "notes"
+   ],
+   "links": [
+    "cutoff_column",
+    "datasets",
     "notes"
    ],
    "columns": [
@@ -130,6 +136,13 @@
    ]
   },
   "keys": {
+   "link": [
+    "dataset",
+    "keys",
+    "known_at",
+    "fixed",
+    "notes"
+   ],
    "input": [
     "clean_datasets",
     "raw_data_sources",
@@ -606,6 +619,11 @@
   },
   "later_keys": {
    "sections": {
+    "links": {
+     "cutoff_column": null,
+     "datasets": [],
+     "notes": ""
+    },
     "quality_rules": [],
     "graphs": [],
     "compare_with": null,
@@ -704,6 +722,10 @@
     "periods",
     "describe"
    ],
+   "links": [
+    "explore",
+    "effects"
+   ],
    "quality_rules": [
     "prepare"
    ],
@@ -745,6 +767,8 @@
    "objective.targets.predictors": "[\"site\", \"staff\"]",
    "objective.hypotheses.predictors": "[\"staff\"]",
    "inputs": "[\"orders.zip\"]",
+   "links.datasets": "[{\"dataset\": \"clean-staffing-2\", \"keys\": [\"site\"], \"known_at\": null, \"fixed\": false, \"notes\": \"\"}]",
+   "links.datasets.keys": "[\"site\", \"day\"]",
    "columns.grouping_columns": "[\"site\"]",
    "columns.period_columns": "[\"order_date\"]",
    "columns.kinds": "[{\"column\": \"site\", \"kind\": \"category\"}]",
@@ -810,6 +834,8 @@
    "hypothesis_target": "{label}: target {value} isn't one of the Objective's Targets; a declared hypothesis is about one of them.",
    "predictor_not_offered": "{label}.predictors: \"{name}\" isn't offered as a Predictor for \"{target}\"; offer it in objective.targets, or take it out of the hypothesis.",
    "not_an_exact_version": "inputs.{key}: \"{name}\" doesn't name an exact version; name it as the Study does, such as \"{example}\", never \"latest\".",
+   "link_dataset": "{label}: needs a Clean dataset by its exact version, such as \"{example}\", never \"latest\". Found {value}.",
+   "link_no_keys": "{label}: names no key column; name at least one, or use null for the Unit key.",
    "kind_column": "{label}: column needs a column name, not {value}.",
    "tagged_twice": "columns.kinds: \"{name}\" is tagged more than once; give each column one kind.",
    "true_or_false": "{label}: needs true or false, not {value}.",

@@ -7,7 +7,7 @@ Objective: write changed Run file sections as one JSON object. Load it alone in 
 ## Terms
 
 - **Run file**: `run.json` in the run folder. Includes `quality_rules`,
-  `graphs`, `compare_with`, `experiment` and `forecast`.
+  `links` (not read yet), `graphs`, `compare_with`, `experiment` and `forecast`.
 - **Study**: one business problem's folder; `raw/` holds each **Raw data source**.
 - **Workflow**: `"prepare"` (Raw data to a **Clean dataset**, such as `"clean-orders-1"`),
   then `"explore"`, `"effects"`, `"periods"` or `"describe"`, on it.
@@ -54,7 +54,7 @@ Objective: write changed Run file sections as one JSON object. Load it alone in 
 - **R7** Use exact versions, such as `"clean-orders-3"`, and Raw data file names.
 - **R8** prepare reads `inputs.raw_data_sources`. explore reads `inputs.clean_datasets`
   and `inputs.derived_sets`. effects reads Clean datasets and `inputs.causal_graphs`.
-- **R9** `split`, `combinations`: file `14-a-split-and-combinations.md`, beside this one.
+- **R9** `split`, `combinations`: file `14-a-split-and-combinations.md`.
 - **R10** `smallest_difference` uses Target units. For yes/no use the share of
   yes: `0.05` is 5 percentage points. `spread_by`, a column, groups rows into
   periods, such as a batch or a shift. For yes/no read spread only across groups.
@@ -68,7 +68,7 @@ Objective: write changed Run file sections as one JSON object. Load it alone in 
   file `06-the-causal-graph.md`.
 - **R13** `cleaning_scripts` (not in `inputs`) lists names in `cleaning/`, as `"orders-1.py"` for
   `orders.csv`, one per Raw data source at most.
-- **R14** periods: file `22-a-periods-run-file.md`, beside this one.
+- **R14** periods: file `22-a-periods-run-file.md`.
 - **R15** Ask for `run.json` and column names; never rows of data.
 - **R16** `objective.costs`, for a class Target: by Target, actual class, then decided
   class, a number or column name, with `"units"`. A gain is a negative cost.
