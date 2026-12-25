@@ -447,6 +447,18 @@ nearest; used as a category.
 A file a run writes that holds one result: a table, a plot, or a test's output.
 _Avoid_: output, result file
 
+**Replay script**:
+A Python file in the Data packet that makes one model and its scores again without the Toolbox,
+from the Raw data and the run's choices, and compares them with what the run published. Its
+verdict is one of three: matches, doesn't match, or not reproduced, where it had nothing to work
+from. It carries on past anything that differs. The Toolbox writes it and never runs it.
+_Avoid_: export script, verification script
+
+**Recipe**:
+The JSON file a Replay script is built from: the model's steps in order, the published scores
+and the versions the run used. It holds no row of the data, and the same recipe always gives the
+same script.
+
 **Report**:
 The findings of one run, organized into Topics. Every claim cites an Artifact.
 _Avoid_: notebook output, dashboard (that word means the Dashboard)

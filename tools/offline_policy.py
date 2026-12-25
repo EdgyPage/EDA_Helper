@@ -276,6 +276,11 @@ ALLOWED: tuple[Allowed, ...] = (
             "subprocess.run",
             "runs this same Python, isolated, on the test's own script, so saved weights are "
             "shown to predict with numpy alone"),
+    Allowed("tests/toolbox/test_replay_script.py", "<module>", "process", "subprocess",
+            IMPORTS_PYTHON),
+    Allowed("tests/toolbox/test_replay_script.py", "fresh_python", "process", "subprocess.run",
+            "runs this same Python on the Replay script a test's run wrote, isolated and with "
+            "the Toolbox refused, and on the test's own script, which builds one again"),
     # Approved by the user, 2026-12-03 (build ticket 02): "Add them all".
     Allowed("eda_helper/read.py", "_chunks_of_one_csv", "library fetcher", "pandas.read_csv",
             "reads one CSV file or one zip member that read.py has already opened from a path "

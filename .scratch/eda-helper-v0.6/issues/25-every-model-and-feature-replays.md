@@ -35,3 +35,15 @@ examples, on its research branch.
 
 - 2026-12-25, from 21. This ticket saves the rows that a time-to-event model or a Bayesian network read, which
   21's `rows.csv` doesn't mark: a time to event has no `models_read:` column, and a Bayesian network may read other rows.
+- 2026-12-25, from 24. **A timestamp column that mixes times with and without a zone:** pandas gives a time without a zone
+  the zone of the row before it, in prepare too. A Replay script reads each different text once, in another order, so
+  its times can differ from prepare's. This ticket reads such a column as prepare does, with a test that mixes the two.
+- 2026-12-25, from 24. **What gets no script yet,** by `replay_recipe.reason_without_script_of`:
+  - Models: every kind but the shallow tree. Of shallow trees, one of a Target that isn't a number, one whose settings
+    the search chose, one that reads interactions, and any where missing numbers were filled.
+  - Data: Raw data that went through a Cleaning script, and a Clean dataset prepared before 0.6.
+  - Columns: free text, and any column prepare changed or made in another way than reading it as its type (a transform,
+    days since the first date, a group average, one joined from another Node), or whose levels explore cut to the
+    largest. A date's day of the week is made.
+  - Features: every kind but those in `_FEATURE_STEPS`: month, quarter, week of year, weekend, frequency encoding,
+    ordered codes, threshold indicators and quantile bins; and any of these made from a filled column.
