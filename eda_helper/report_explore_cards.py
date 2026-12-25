@@ -15,6 +15,7 @@ from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .reduction import CONTRAST_ROWS
+from .report_explore_leaderboards import _poor_chances_text
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
@@ -84,7 +85,8 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, why the search refused it or ruled it
-    out where it did, whether `suite.only` chose it (or, for the baseline, what it predicts),
+    out where it did, the warning where it is the chosen model and its chances scored no better
+    than the baseline's, whether `suite.only` chose it (or, for the baseline, what it predicts),
     its Predictors, how the search chose their list where it
     compared lists, what kNN reads of them, its settings, seed and sample, any fit that
     stopped without converging, the decision from your stated costs where it uses this model,
@@ -96,6 +98,7 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
              f"{page.packet_link(data_file)}</p>"]
     if "not_saved" in data:
         parts.append(_not_saved_html(data, links))
+    parts.append(_poor_chances_html(card, links))
     if data["chosen_by_only"]:
         parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
                      "the models fitted.</p>")
@@ -133,6 +136,13 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
     return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _poor_chances_html(card: ArtifactData, links: report.ReportLinks) -> str:
+    """The warning on the chosen model's card where its chances scored no better than the
+    baseline's; empty on any other card."""
+    warning = _poor_chances_text(str(card.data["target"]), links, card.id)
+    return f'<p class="warning">{page.escaped_text(warning)}</p>' if warning else ""
 
 
 def _not_saved_html(data: dict[str, object], links: report.ReportLinks) -> str:

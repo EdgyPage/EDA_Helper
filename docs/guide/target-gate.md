@@ -90,12 +90,17 @@ The baseline scores 4.1 and the nearest-neighbour fit 1.2, a gain of 2.9. Swappi
 each value to a row with the same settings, so the relation is still there after the swap: 40 of 99
 swaps did at least as well, and p = 0.41. Shuffling the rows inside each Unit gives the values to
 rows with other settings, which breaks the relation: no shuffle did as well, and p = 0.01. Within a
-machine, the settings help predict the Target, so the check passes.
+machine, the settings show evidence of predicting the Target, so the check passes.
 
-After a warning, look at what the search kept. Each model it ranks was still shown to beat the
-baseline on Validation, unless `rounds` is `gate` ("Guided search" says how). That step reads a
-number Target by the mean absolute miss, not by the median this check reads. Then read the chosen
-model's score on Confirmation, whose rows helped choose nothing.
+After a warning, look at what the search kept. With `rounds` at `one` or `shrink`, each model it
+ranks was shown to beat the baseline on Validation ("Guided search" says how). A model can still
+pass that by luck, so read the chosen model's score on Confirmation, whose rows helped choose
+nothing.
+
+Where the chosen model is the baseline, no kept model ranked above it. For a number Target that
+doesn't always mean that none was kept. Models are kept by the mean absolute miss (the mean absolute
+error), but ranked by the median miss, the measure this check reads. So a kept model can still rank
+below the baseline.
 
 ## What it can't tell you
 

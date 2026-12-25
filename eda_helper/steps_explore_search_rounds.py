@@ -44,11 +44,6 @@ from .text import number_text
 from .wording import level_words
 
 
-# Round 3's rule for each Target type. A fit's gain over the baseline is its smaller mean
-# absolute miss, or log loss for classes. For the types here it is the higher AUC instead, with
-# the intervals corrected for every fit compared: a noise fit's AUC falls either side of 0.5, so
-# it passes by luck far more often than its average miss does.
-JUDGED_BY_AUC = ("boolean",)
 # The share of the baseline's largest loss on a row within which a fit's loss is the same one.
 _SAME_LOSS = 1e-9
 
@@ -56,16 +51,17 @@ _SAME_LOSS = 1e-9
 @dataclass(frozen=True, kw_only=True)
 class _JudgedModel:
     """One `model`'s best fit on Validation, `best`, and round 3's answer: the paired `gain` of
-    the baseline's loss less its own, with its `interval`, both None where the two weren't or
-    couldn't be compared, and the `reason` it was dropped, empty where it wasn't. For a Target
-    of several classes, `not_shown` says why each other fit of a kept model has no rank, by the
-    fit's name, where it wasn't shown to beat the baseline: each class's leaderboard ranks by
-    AUC, so it could lead one."""
+    the baseline's loss less its own, with its `interval` at the confidence `level`, all None
+    where the two weren't or couldn't be compared, and the `reason` it was dropped, empty
+    where it wasn't. For a Target of several classes, `not_shown` says why each other fit of a
+    kept model has no rank, by the fit's name, where it wasn't shown to beat the baseline: each
+    class's leaderboard ranks by AUC, so it could lead one."""
 
     model: str
     best: FittedModel
     gain: float | None = None
     interval: tuple[float, float] | None = None
+    level: float | None = None
     reason: str = ""
     not_shown: dict[str, str] = field(default_factory=dict)
 
@@ -229,16 +225,19 @@ def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
     """Each compared model's best of `fits` on Validation, by the search's ranking measure. At
     a `level` past "gate" this is round 3 too: a model is dropped unless the interval of its
     best fit's gain over the baseline (`_gain_over_baseline`), paired on the same rows, lies
-    wholly above 0. For a Target of several classes each other fit of a kept model is judged
-    too. A fit with no usable chances isn't compared."""
+    wholly above 0. For a yes/no Target those intervals allow for every fit compared. For a
+    Target of several classes each other fit of a kept model is judged too. A fit with no
+    usable chances isn't compared."""
     positions = _part_positions_of(rows, VALIDATION)
     losses = _losses_by_model(rows, positions, fits)
     best = {model: min(scored, key=lambda one: one[0])[1] for model, scored in losses.items()}
     if level == "gate":
         return [_JudgedModel(model=model, best=fit) for model, fit in best.items()]
-    if rows.target_type in JUDGED_BY_AUC:
-        # Each fit compared is one more chance to pass by luck, so the intervals share the
-        # run's 1 minus level among them (Bonferroni's correction).
+    if rows.target_type == "boolean":
+        # A noise fit's AUC falls either side of 0.5, so it passes by luck far more often than
+        # a noise fit's average miss or log loss does, and each fit compared is one more
+        # chance. The intervals share the run's 1 minus level among them (Bonferroni's
+        # correction).
         compared = sum(len(scored) for scored in losses.values())
         rows = replace(rows, level=1 - (1 - rows.level) / max(compared, 1))
     baseline = next(fit for fit in fits if fit.row == BASELINE_ROW)
@@ -256,7 +255,8 @@ def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
                         rows, _gain_over_baseline(rows, positions, baseline, other),
                         opening=f"This run left {other.name} without a rank: it")
         judged.append(_JudgedModel(
-            model=model, best=fit, gain=gain, interval=interval, reason=reason,
+            model=model, best=fit, gain=gain, interval=interval,
+            level=None if measured is None else rows.level, reason=reason,
             not_shown={name: why for name, why in not_shown.items() if why}))
     return judged
 
@@ -290,16 +290,17 @@ def _why_not_shown(rows: ModelRows, measured: tuple[float, tuple[float, float]] 
                 "The baseline reads no Predictor.")
     if low > 0:
         return ""
+    also_called = " (the mean absolute error)" if rows.target_type in NUMBER_TYPES else ""
     return (f"{opening} wasn't shown to beat the baseline, which reads no Predictor. Its gain "
-            f"in {_judged_by(rows.target_type)} on Validation was {number_text(gain)} "
-            f"({level_words(rows.level, 'interval')} {number_text(low)} to "
+            f"in {_judged_by(rows.target_type)}{also_called} on Validation was "
+            f"{number_text(gain)} ({level_words(rows.level, 'interval')} {number_text(low)} to "
             f"{number_text(high)}), and a model stays only where the whole interval is above "
             "0.")
 
 
 def _judged_by(target_type: str) -> str:
     """The measure round 3 judges a fit of a Target of `target_type` by, in words."""
-    if target_type in JUDGED_BY_AUC:
+    if target_type == "boolean":
         return "AUC"
     return "mean absolute miss" if target_type in NUMBER_TYPES else "log loss"
 
@@ -320,7 +321,7 @@ def _gain_over_baseline(rows: ModelRows, positions: np.ndarray, baseline: Fitted
             + 64 * np.finfo(np.float64).eps * np.max(np.abs(actual)))
     if (np.abs(gained) <= same).all():
         return 0.0, (0.0, 0.0)
-    if rows.target_type in JUDGED_BY_AUC:
+    if rows.target_type == "boolean":
         measured = _loss_of(rows, positions, [baseline, fit])
         return measured if isinstance(measured, tuple) else None
     if not np.isfinite(gained).all():
@@ -483,7 +484,7 @@ def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
             id=artifact_id_of(RULED_OUT, target), kind="test result",
             title=f"What the search's rounds left out for {target}",
             caption=("Each model compared with the baseline on Validation, its best fit's gain "
-                     f"with its {level_words(rows.level, 'interval')}, and whether the search "
+                     "with its interval and that interval's level, and whether the search "
                      "dropped it; then the lists of each cycle, one pass of the search over "
                      "its lists, and the Predictors it removed after that cycle."),
             n=len(_part_positions_of(rows, VALIDATION)),
@@ -500,7 +501,8 @@ def _compared_record_of(judged: _JudgedModel) -> dict[str, object]:
     """One model compared with the baseline, as the Data packet holds it."""
     low, high = (None, None) if judged.interval is None else judged.interval
     return {"model": judged.model, "fit": judged.best.name, "gain": judged.gain,
-            "gain_low": low, "gain_high": high, "dropped": bool(judged.reason)}
+            "gain_low": low, "gain_high": high, "gain_level": judged.level,
+            "dropped": bool(judged.reason)}
 
 
 def _saved_comparisons_of(comparisons: list[ListComparison]) -> list[dict[str, object]]:

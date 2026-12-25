@@ -1516,7 +1516,7 @@ def test_a_search_on_weak_evidence_says_so_and_that_it_ran_anyway(
 
 
 @pytest.mark.parametrize(("study", "said"), [
-    ({"signal": 2.0}, "The search goes ahead for value."),
+    ({"signal": 2.0}, "The Target gate found evidence that something predicts value."),
     ({"unit_rows": 160, "one_value_a_unit": True}, "The Target gate could not check value.")])
 def test_a_search_that_goes_ahead_says_what_the_gate_found_beside_its_path(
         tmp_path: Path, study: dict[str, object], said: str) -> None:
@@ -2709,9 +2709,10 @@ def test_a_dropped_model_s_gain_names_its_measure(dropped_run: StepInputs) -> No
     assert re.search(r"\bmean absolute (?:miss|error)\b", caption[:700]), caption[:700]
 
 
-@pytest.mark.parametrize("poor_chances", [True, False])
-def test_the_report_says_where_a_yes_no_pick_s_chances_are_no_better_than_the_baseline_s(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, poor_chances: bool) -> None:
+def yes_no_pick_study(folder: Path, monkeypatch: pytest.MonkeyPatch, *, poor_chances: bool,
+                      rounds: str = "one") -> StepInputs:
+    """A yes/no `gate_study` after its models step at `rounds`, whose chosen model is a logit
+    that ranks rows well, with `poor_chances` where asked for."""
     logit = suite_models.model_row("logit")
 
     def predict(fit: suite_models.FittedModel, rows: suite_models.ModelRows,
@@ -2723,15 +2724,83 @@ def test_the_report_says_where_a_yes_no_pick_s_chances_are_no_better_than_the_ba
         monkeypatch.setattr(suite_models, "MODELS", tuple(
             dataclasses.replace(row, predict=predict) if row.name == "logit" else row
             for row in suite_models.MODELS))
-    inputs = gate_study(tmp_path, signal=2.0, kind="boolean")
-    inputs.run_file["suite"].update(only=["logit"], rounds="one")
+    inputs = gate_study(folder, signal=2.0, kind="boolean")
+    inputs.run_file["suite"].update(only=["logit"], rounds=rounds)
     inputs.earlier["models"] = searched(inputs)
     assert board_in(inputs.earlier["models"]).iloc[0]["model"].startswith("logit"), "by AUC"
+    return inputs
+
+
+@pytest.mark.parametrize("poor_chances", [True, False])
+def test_the_report_says_where_a_yes_no_pick_s_chances_are_no_better_than_the_baseline_s(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, poor_chances: bool) -> None:
+    inputs = yes_no_pick_study(tmp_path, monkeypatch, poor_chances=poor_chances)
     said = " ".join(model_selection_parts(inputs).values())
     warned = re.search(r"[^.]*\branks rows better than chance\b[^.]*\.[^.]*\.?", said)
     assert (warned is not None) == poor_chances, said
     if poor_chances:
         assert "own shares" in warned.group() and "probabilities" in warned.group()
+
+
+@pytest.mark.parametrize("rounds", ["one", "gate", "off"])
+def test_a_pick_s_poor_chances_are_said_beside_the_leaderboard_and_on_its_card_alone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rounds: str) -> None:
+    inputs = yes_no_pick_study(tmp_path, monkeypatch, poor_chances=True, rounds=rounds)
+    models = inputs.earlier["models"]
+    pick = board_in(models).iloc[0]["model"]
+    links = report.links_of(inputs, ["staff", "load"])
+    scores = links.artifacts[artifact_id_of("table:model-scores", "value")].data
+    losses = scores.set_index("model")["log_loss"]
+    prefix = model_cards.card_id_of("value")
+    cards = {item.id: flat_text_of(report_explore_cards.card_html(item, links, "boolean"))
+             for item in models.artifacts if item.id.startswith(prefix)}
+    chosen = cards.pop(card_id_of("value", pick))
+    parts = model_selection_parts(inputs)
+    places = [parts[next(label for label in parts if "Candidate comparison" in label)], chosen]
+    if rounds != "off":
+        places.append(parts["What explore left out"])
+    for said in places:
+        warning = said[said.index(f"{pick}, the chosen model,"):][:900]
+        for told in ("on Validation", "own shares", "probabilities",
+                     text.number_text(losses[pick]),
+                     text.number_text(losses["baseline (full)"])):
+            assert told in warning, told
+        # At "gate" and "off" no interval has shown that its order beats chance.
+        assert ("ranks rows better than chance" in warning) == (rounds == "one")
+    assert cards and not [said for said in cards.values() if "the chosen model" in said]
+
+
+def test_a_baseline_pick_has_no_warning_about_its_chances(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = yes_no_pick_study(tmp_path, monkeypatch, poor_chances=True)
+    links = report.links_of(inputs, ["staff", "load"])
+    board = links.artifacts[artifact_id_of("table:leaderboard", "value")]
+    baseline_first = board.data.sort_values(
+        "model", key=lambda names: ~names.str.startswith("baseline"), kind="stable")
+    links.artifacts[board.id] = dataclasses.replace(board, data=baseline_first)
+    assert report_explore_leaderboards._winner_warnings_of("value", links, {}) == []
+
+
+def test_each_model_s_gain_shows_the_level_of_its_interval(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = yes_no_pick_study(tmp_path, monkeypatch, poor_chances=False)
+    (logit,) = path_item(inputs.earlier["models"], RULED_OUT)["models"]
+    links = report.links_of(inputs, ["staff", "load"])
+    fits = links.artifacts[artifact_id_of("table:model-scores", "value")].data["row"]
+    compared = int((fits == "logit").sum())
+    assert logit["gain_level"] == pytest.approx(1 - 0.05 / compared)
+    said = model_selection_parts(inputs)["What explore left out"]
+    assert "interval level" in said
+    assert intervals.level_text(logit["gain_level"]) in said
+
+
+def test_the_gate_level_says_that_knn_s_own_check_can_still_leave_it_out(
+        tmp_path: Path) -> None:
+    inputs = gate_study(tmp_path, signal=2.0)
+    inputs.run_file["suite"].update(only=["ols"], rounds="gate")
+    _, said = ruled_out_section(inputs)
+    assert "leaves nothing out" not in said
+    assert re.search(r"k-nearest neighbours[^.]*\bits own check\b", said), said
 
 
 def test_the_model_cards_opening_says_that_only_some_have_an_importance_table(

@@ -20,6 +20,7 @@ from .charts_models import search_path_chart
 from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tables
 from .collinearity import PRUNE_VIF
 from .halving import RUNG_TRAINING_ROWS
+from .model_cards import card_id_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_explore_settings import _with_setting_links
@@ -27,7 +28,8 @@ from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View, _measure_wo
 from .run_summary import SEARCH_PROFILE
 from .segments import (leaderboard_slots_of, ranked_rows_of, ranking_rule_of,
                        shown_rows_of)
-from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
+from .run_plan import BASELINE_ROW
+from .steps_explore import PROFILE, RULED_OUT, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
 from .steps_explore_model_sizes import SIZE_GROUPS_TEXT
 from .steps_explore_search_path import EMPTIED_LISTS, MISSING_LISTS, NEIGHBOUR_REASON
 from .target_gate import TARGET_GATE, TargetGate
@@ -442,12 +444,50 @@ def _winner_warnings_of(target: str, links: report.ReportLinks,
                         suite: dict[str, object]) -> list[str]:
     """`target`'s selection warnings, each naming it, since the overview shows every Target's
     together; kept visible even if the comparison page is omitted."""
+    poor_chances = _poor_chances_text(target, links)
+    warnings = [poor_chances] if poor_chances else []
     observed = links.artifacts.get(artifact_id_of("test:winner-check-facts", target))
     if observed is None:
-        return []
+        return warnings
     lead = links.artifacts[artifact_id_of("table:winner-lead", target)]
     facts = WarningFacts(**observed.data)
-    return [f"For {target}, {warning}" for warning in warnings_of(facts, lead.data, suite)]
+    return warnings + [f"For {target}, {warning}"
+                       for warning in warnings_of(facts, lead.data, suite)]
+
+
+def _poor_chances_text(target: str, links: report.ReportLinks, card_id: str = "") -> str:
+    """For a yes/no `target`, whose models are ranked by AUC, the warning that the chosen
+    model's chances scored no better than the baseline's: its log loss on Validation isn't
+    smaller. Empty where it is, where the baseline is the chosen model, for any other Target,
+    and where `card_id` is given and isn't the chosen model's Model card."""
+    board = links.artifacts.get(artifact_id_of("table:leaderboard", target))
+    scored = links.artifacts.get(artifact_id_of("table:model-scores", target))
+    if board is None or scored is None or "log_loss" not in scored.data:
+        return ""
+    pick = str(board.data["model"].iloc[0])
+    if card_id and card_id != card_id_of(target, pick):
+        return ""
+    scores = scored.data.set_index("model")
+    lost = float(scores.loc[pick, "log_loss"])
+    baseline = float(scores.loc[scores["row"] == BASELINE_ROW, "log_loss"].iloc[0])
+    if scores.loc[pick, "row"] == BASELINE_ROW or not lost >= baseline:
+        return ""
+    ruled_out = links.artifacts.get(artifact_id_of(RULED_OUT, target))
+    kept = [] if ruled_out is None else [
+        model["fit"] for model in ruled_out.data["models"] if not model["dropped"]]
+    ranks = ("ranks rows better than chance on Validation, but the chances it predicts "
+             "scored no better there")
+    use = "Use it to put rows in order, and don't read"
+    if pick not in kept:
+        ranks = "predicts chances that scored no better on Validation"
+        use = ("This run didn't test whether the order it puts rows in beats chance either. "
+               "Don't read")
+    return (f"For {target}, {pick}, the chosen model, {ranks} than {target}'s own shares, the "
+            "shares of yes and no among the Training rows, which the baseline gives every "
+            f"row. {use} its chances as probabilities, meaning how often such rows come out "
+            "that way. Its log loss on Validation (how far the chances are from what "
+            f"happened, so lower is better) was {number_text(lost)}, against the baseline's "
+            f"{number_text(baseline)}.")
 
 
 def _winner_warnings_html(warnings: list[str], links: report.ReportLinks) -> list[str]:

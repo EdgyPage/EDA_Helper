@@ -3487,6 +3487,7 @@ def test_only_a_yes_no_target_s_intervals_allow_for_every_fit_compared(
     assert found.best.name == "gradient_boosting (full)"
     assert found.gain == expected.gain
     assert found.interval == pytest.approx(expected.interval)
+    assert found.level == pytest.approx(expected_on.level)
     if kind == "boolean":
         uncorrected = judged_by_name(rows, alone)["gradient_boosting"]
         assert found.interval[0] < uncorrected.interval[0]

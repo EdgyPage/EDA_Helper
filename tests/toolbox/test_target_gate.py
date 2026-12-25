@@ -541,7 +541,7 @@ def test_with_a_unit_key_the_rate_at_which_no_relation_passes_counts_the_shuffle
                         (_relation_between_units_only(), "1 Target in 20")):
         kept = target_gate_of("Yield", "numeric", **parts, seed=SEED).sentences
 
-        assert "The search goes ahead for Yield" in kept
+        assert "found evidence that something predicts Yield" in kept
         assert rate in kept
         assert kept.count("1 Target in") == 1
         assert "more often" in kept and "time" in kept

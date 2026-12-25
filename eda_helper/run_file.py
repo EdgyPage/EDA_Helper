@@ -78,10 +78,10 @@ newline, so the Dashboard computes the same hash from the same content.
   `leaderboard` is how many models a Report's leaderboard shows, 10 (from 5 to 50 with no
   warning). `search` is "default" to ask for a guided search that tries and scores model
   choices on the Validation part. "off" asks for only the plain fit, using the Run file
-  and accepted Proposals. `rounds` is how much the search rules out, in rounds that only
-  remove; successive halving's own rounds are the halving rounds. "gate" checks each Target
-  first, and the Report warns where two simple models show only weak evidence of predicting
-  it. The search runs anyway. "one", the default, also drops each model not shown to beat
+  and accepted Proposals. `rounds` is how much the search checks and rules out;
+  successive halving's own rounds are the halving rounds. "gate" only checks: the Report warns
+  where two simple models show only weak evidence of predicting a Target, and the search runs
+  anyway. "one", the default, also drops each model not shown to beat
   the baseline. "shrink" also takes the Predictors no kept model was shown to need out of
   the lists and searches again, up to 3 cycles. "off" does none of these. `pin`
   fixes choices by model, such as `{"logit": {"predictors": "pruned"}}`. A pinned model

@@ -249,8 +249,8 @@ class TargetGate:
                     "Predictors together moves the Target and the rows are few. It can also be "
                     f"right, and nothing here predicts {self.target}. So read any model the "
                     "search found with more care, and check its score on Confirmation.")
-        return (f"The search goes ahead for {self.target}. The better of two simple models "
-                f"showed predictive evidence on these rows, a gain of "
+        return (f"The Target gate found evidence that something predicts {self.target}. The "
+                "search runs whatever it finds. The better of two simple models gained "
                 f"{number_text(self.gain)} over the baseline's score. {self._evidence} The "
                 f"check passes where p is at most {self._threshold}. "
                 f"{self._chance_pass_text}.")

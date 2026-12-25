@@ -267,3 +267,55 @@ number of models compared if the interval's low end is above 0.05.
     against "is shown to beat"), 13, 14, and the five sentences the reader says claim too much. For 14, a baseline
     pick doesn't always mean that no model was shown to beat it: a number Target's models are judged by the mean miss
     and ranked by the median.
+- 2026-12-25, finish phase.
+  - **The user said yes** to judging yes/no Targets by AUC, each interval corrected for every fit compared (D25). It is
+    no longer provisional, and nothing the user must answer blocks the merge. `JUDGED_BY_AUC`, the way back to rule A,
+    is gone.
+  - **The poor-chances warning** now comes with the chosen model's other warnings (`_winner_warnings_of`), so it stands
+    under the leaderboard on Model selection and in the Report's opening. It is also on the chosen model's Model card,
+    and still in "What explore left out". At `gate`, `off` and with no search the scores are there anyway, so it is
+    given, without the claim that the model ranks rows better than chance, which no interval tested there.
+  - **Each interval's level** is saved with the gain (`gain_level` in `profile:ruled-out`) and shown in the table, since
+    a yes/no Target's differs from the run's. The Artifact's caption had named the run's level for every Target.
+  - **Outside Files, as the maintainer's hand:** `report_explore_leaderboards.py` and `report_explore_cards.py` (the
+    warning), `docs/guide/checking-the-winner.md` (it lists the chosen model's warnings), and `guide.html` and
+    `dashboard.html` regenerated. Two older tests that looked for "The search goes ahead for" now look for the new
+    words (stop 8).
+  - **The reader's stops and claims, before and after** (stops 4, 6, 10 and 12 were done in the wording phase):
+
+    | Stop | Before | After |
+    |---|---|---|
+    | 1, Report | "the Target gate alone, which warns and leaves nothing out" | "the Target gate alone, which only warns and drops no model, though k-nearest neighbours still has no rank where its own check finds no evidence" |
+    | 1, guide | "the Target gate alone, which rules nothing out" | "the Target gate alone, which drops no model. kNN still has no rank where its own check finds no evidence" |
+    | 2, Report | "It is measured in mean absolute miss." | "It is measured in mean absolute miss (the scores table's mean absolute error)." A dropped model's reason, `CHANGES.md` and the Target gate entry tie the two names as well |
+    | 3, guide | Only that each fit compared is one more chance | "A fit of noise moves its predictions away from the baseline's for no reason. That usually makes the mean absolute miss or the log loss worse, so noise rarely passes on those. AUC reads only the order of the rows, so noise passes on it more often.", with this ticket's counts |
+    | 5, Report | "the intervals have a higher level than the run's, to allow for all of them" | "with one fit the interval has the run's level, and with more, a higher one", beside a column "interval level" |
+    | 5, guide | "with 4 fits compared in a run at 95%, each has a 98.75% interval" | "with 5 fits compared in a run at 95%, each has a 99% interval ... With one fit, the interval stays at 95%" (the Report would round 98.75%) |
+    | 7, guide | "the Report says so in "What explore left out"" | "the Report warns beside the leaderboard, on the model's Model card and in "What explore left out"", and what it says at `gate` and `off` |
+    | 8, Report | "so the search went ahead" | "evidence that something predicts this Target. The search runs whatever the gate finds." |
+    | 8, gate | "The search goes ahead for value. The better of two simple models showed predictive evidence on these rows, a gain of" | "The Target gate found evidence that something predicts value. The search runs whatever it finds. The better of two simple models gained" |
+    | 9, Report | One change note for every Target: "a model of a number Target must have a smaller mean absolute miss", then "now judged by the mean absolute miss" | A note for each Target type, several classes too, each saying that the whole interval must be above 0 |
+    | 11, Report | "each other fit has a rank only where it beats the baseline by log loss too" | "any other fit of that model has a rank only where it too is shown to beat the baseline by log loss" |
+    | 11, guide | "must beat the baseline by log loss" | "must be shown to beat the baseline by log loss" |
+    | 13, Report, guide | "The search works in rounds that only remove" | "The search can start with a check, the Target gate, which only warns. Each round after it only removes." |
+    | 13, Run file, Dashboard, notebook | "how much the search rules out" (the first two: "in rounds that only remove") | "how much the search checks and rules out", and `gate` "only checks" |
+    | 14, guide | Nothing on a baseline pick | "Where the chosen model is the baseline, no kept model ranked above it. For a number Target that doesn't always mean that none was kept. Models are kept by the mean absolute miss (the mean absolute error), but ranked by the median miss" |
+    | Claim 1 | "ranks rows better than chance, but the chances it predicts are no better than" | "ranks rows better than chance on Validation, but the chances it predicts scored no better there than" |
+    | Claim 2 | The same sentence, a near tie and a large loss reading alike | The two log losses end the warning everywhere it stands, and the guide says that they tell a near tie from a large gap |
+    | Claim 3 | "Each model it ranks was still shown to beat the baseline on Validation" | "each model it ranks was shown to beat the baseline on Validation ... A model can still pass that by luck, so read the chosen model's score on Confirmation" |
+    | Claim 4 | "the settings help predict the Target" | "the settings show evidence of predicting the Target" |
+    | Claim 5 | "A Target that nothing predicts takes as long to search as any other" | "is now searched too, so a run can take longer. On a small example with two such Targets, fitting and searching the models took about 2 to 3 times as long for one, and no longer for the other" |
+
+  - **For ticket 30**, the Copilot lines this ticket makes stale (`copilot/` is untouched):
+    - `00-start-here.md:76`, `05-reading-a-report.md:66` and `24-when-two-index-lines-fit.md:98`: route "the search
+      stopped", which no 0.6 Report says. Weak evidence and the poor-chances warning need a route.
+    - `16-a-model-warning.md:53-56` (R11): "The search stopped for", and `rounds` at `"off"` "to search it anyway".
+    - `17-what-a-word-means.md:52-54`: the Target gate's "its search stops".
+    - `20-the-guided-search.md:21` (rounds take out "Targets"), `:37` (P4's "search it anyway"), `:61-62` (R5's `"gate"`
+      "stops the search") and `:120-128` (W3, "the search stopped for returned").
+    - `26-what-explore-left-out.md:22-23` (rounds "only take things out", yet the first checks), `:47` (P1), `:57-62`
+      (R1, R2) and `:98-107` (W1, which quotes a sentence that is gone). R3 (`:63-66`) is still true but doesn't name the
+      measure, the level or `gain_level`, and nothing covers the poor-chances warning.
+  - **Tests.** `tools/run_tests.py near b7f84805` passed but for one: the guided search entry held "average", a word the
+    guide bans. It now says "mean absolute miss", and the guide's own tests pass. Not run: the byte check, which compares
+    commits, and the beginner reader again on the new words.

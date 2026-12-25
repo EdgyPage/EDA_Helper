@@ -19,11 +19,12 @@ The explore Workflow runs the search where `suite.search` is `"default"`.
 Set it to `"off"` for the plain fit. A model listed in `suite.pin` is fitted once
 with its pinned choices and skips the search stages.
 
-The search works in rounds that only remove, and `suite.rounds` says how much it rules
-out:
+The search can start with a check, the Target gate, which only warns. Each round after it only
+removes. `suite.rounds` says which of these run:
 
 - `"off"`: none. Every Target is searched, and every model is ranked.
-- `"gate"`: the Target gate alone, which rules nothing out. It checks whether two simple models show
+- `"gate"`: the Target gate alone, which drops no model. kNN still has no rank where its own check
+  finds no evidence (see "kNN: k nearest neighbours"). The gate checks whether two simple models show
   evidence of predicting a Target. Where they don't, the Report warns that the evidence was weak,
   and the search runs anyway (see "Target gate").
 - `"one"`, the default: the gate, then one search. A model is then dropped unless its best
@@ -43,18 +44,31 @@ What a model is judged by depends on the Target:
 
 - **A number:** the mean absolute miss, which the scores table calls the mean absolute error. The
   leaderboard ranks by the median miss, so the two can differ. A model that helps only on the rows
-  the baseline misses by most can lower the mean and leave the median alone.
+  the baseline misses by most can lower the mean and leave the median alone. So the baseline can
+  rank first even where a model was kept.
 - **A yes/no:** AUC, which the leaderboard ranks by too. The baseline's AUC is 0.5. A fit of noise
   can land on either side of it, and each fit compared is one more chance to land well above. So
-  with 4 fits compared in a run at 95%, each has a 98.75% interval: the 5% is shared among the 4.
+  with 5 fits compared in a run at 95%, each has a 99% interval: the 5% is shared among the 5. With
+  one fit, the interval stays at 95%.
 - **Several classes:** log loss over every class. Each class's leaderboard ranks by AUC, so there
-  every fit of a kept model must beat the baseline by log loss to have a rank.
+  every fit of a kept model must be shown to beat the baseline by log loss to have a rank.
+
+Only a yes/no Target's intervals allow for the number of fits. A fit of noise moves its predictions
+away from the baseline's for no reason. That usually makes the mean absolute miss or the log loss
+worse, so noise rarely passes on those. AUC reads only the order of the rows, so noise passes on it
+more often. We tried this on made-up data where nothing predicted the Target. With no allowance, a
+model ranked first for 5 of 510 number Targets, none of 510 Targets of three classes and 115 of 810
+yes/no Targets. With the allowance, it was 29 of 810 yes/no Targets. So a model can still pass by
+luck: check its score on Confirmation.
 
 A model whose best fit predicts the same as the baseline for every row has a gain of 0 and is
 dropped. AUC reads only the order a model puts the rows in, so a yes/no model can rank rows well and
 still predict poor chances. Where the chosen model's log loss on Validation is no better than the
-baseline's, the Report says so in "What explore left out": use it to put rows in order, and don't
-read its chances as probabilities (see "Log loss").
+baseline's, the Report warns beside the leaderboard, on the model's Model card and in "What explore
+left out". It gives both log losses, so you can tell a near tie from a large gap. Use such a model
+to put rows in order, and don't read its chances as probabilities (see "Log loss"). The warning is
+given at every level of `suite.rounds`. At `"gate"` and `"off"`, where no model is compared with the
+baseline, it adds that the order wasn't tested either.
 
 No Predictor leaves the Report. Its part "What explore left out" gives each one the chosen model
 leaves out a class, with the evidence: noise, redundant (see "Redundant Predictor"),
