@@ -369,9 +369,8 @@ _Avoid_: randomization test
 The check made on a Target before the guided search: a shuffle test of whether a linear fit or the
 nearest-neighbour fit beats the baseline on the Validation part. With a Unit key it is made twice,
 with whole Units swapped and with the rows shuffled inside each Unit. Where neither shows clear
-evidence, a plain fit shown to beat the baseline overrules the gate and the search goes ahead.
-Without one the search stops for that Target, which stays in the record with its scores and p. A
-stop can still be wrong, above all for a relation held by a pair of Predictors on few rows.
+evidence, the Report warns that the evidence was weak, and the search runs anyway. The gate can miss
+a relation, above all one held by a pair of Predictors on few rows.
 _Avoid_: noise filter, screening test
 
 **Predictor screen**:
@@ -620,7 +619,7 @@ In the guided search, one comparison of options for a fitting choice, such as wh
 Predictors to offer. It starts from the choices made in earlier stages.
 
 **Round**:
-In the guided search, a step that only takes something out: a Target, a model or a Predictor. The
+In the guided search, a step that only takes something out: a model or a Predictor. The
 Run file's `suite.rounds` says how far they go. Successive halving, which drops options as it gives
 the rest more rows, also has rounds: call those "halving rounds".
 
@@ -633,8 +632,8 @@ A model used to compare a stage's options on the Validation part. For example, a
 can compare two ways to fill missing values, and another model can use the chosen method.
 
 **Plain fit**:
-A fit using the run's ordinary settings, made before any guided search. On the Validation part it
-can overrule the Target gate, and on the Confirmation part it is scored beside the search's winner.
+A fit using the run's ordinary settings, made before any guided search. On the Confirmation part it
+is scored beside the search's winner.
 
 **Variant**:
 A fit made with a different choice from the plain fit, such as a different way to fill

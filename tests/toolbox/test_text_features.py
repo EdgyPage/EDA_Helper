@@ -294,6 +294,30 @@ def test_tf_idf_is_reduced_to_20_components_in_the_reductions_shape(
     pd.testing.assert_frame_equal(scores, again)
 
 
+@pytest.mark.parametrize("notes", [2, 5, 12])
+def test_text_with_few_words_gives_no_tf_idf_component_that_is_rounding_noise(
+        notes: int) -> None:
+    # Each row holds one of a few fixed notes of five words of their own and one they share:
+    # the text varies in as many directions as there are notes, fewer than its words or 20.
+    # Every further component is rounding noise, about 1e-16 of the first.
+    rows = 3_000
+    phrases = [" ".join([*BASE_WORDS[5 * note:5 * note + 5], "shared"])
+               for note in range(notes)]
+    picks = np.random.default_rng(SEED).choice(notes, size=rows,
+                                               p=np.arange(1, notes + 1) / (
+                                                   notes * (notes + 1) / 2))
+    text = pd.Series(np.asarray(phrases)[picks], name="comment")
+    units = np.char.add("u", (np.arange(rows) % UNITS).astype(str))
+    fit = text_features.fit_tfidf(text, units, np.arange(rows))
+
+    assert fit.components == tuple(f"tfidf_{number}" for number in range(1, notes + 1))
+    assert tuple(fit.loadings["component"].unique()) == fit.components
+    scores = fit.transform({"comment": text}, np.arange(rows))
+    assert tuple(scores.columns) == fit.components
+    size = np.linalg.norm(scores.to_numpy(), axis=0)
+    assert (size > 1e-9 * size[0]).all()
+
+
 # --- The top terms by group ----------------------------------------------------------------
 
 

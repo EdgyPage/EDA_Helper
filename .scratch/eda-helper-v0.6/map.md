@@ -61,7 +61,7 @@ built from this map.
 - [What effects says when Nodes interact or the graph is wrong](issues/11-effects-and-the-graph-s-questions.md): every pair the timing allows, counted; the
   graph's estimate first.
 - [What a Replay script looks like](issues/12-the-replay-script-s-shape.md): the user's draft, one file a model, and one that predicts.
-- [How a published number is traced](issues/13-tracing-every-number.md): one trace a run, and a run proves its scripts before it publishes;
+- [How a published number is traced](issues/13-tracing-every-number.md): one trace a run. D26 later replaced the run's own proof of its scripts;
   a script itself only reports what differs.
 
 ## The build
@@ -73,7 +73,7 @@ Written 2026-12-24, tickets 14 to 30, with 31 to 39 added the same day by [D23](
 |---|---|
 | The search | [14](issues/14-pairs-need-no-main-effect.md), [15](issues/15-a-model-beats-the-baseline-by-its-average-miss.md) |
 | Nodes in explore | [16](issues/16-links-between-datasets-and-their-evidence.md), [17](issues/17-explore-reads-every-nodes-columns.md), then [18](issues/18-summaries-compete-with-the-last-value.md) and [19](issues/19-what-each-node-adds.md) |
-| Replay | [20](issues/20-a-run-saves-its-versions.md), [21](issues/21-raw-data-is-hashed-and-every-file-traced.md), [22](issues/22-two-fits-that-stop-short.md), [23](issues/23-weights-anyone-can-open.md), [24](issues/24-the-first-replay-script.md), [25](issues/25-every-model-and-feature-replays.md), [26](issues/26-a-script-that-predicts-new-rows.md), [27](issues/27-a-run-proves-its-scripts.md) |
+| Replay | [20](issues/20-a-run-saves-its-versions.md), [21](issues/21-raw-data-is-hashed-and-every-file-traced.md), [22](issues/22-two-fits-that-stop-short.md), [23](issues/23-weights-anyone-can-open.md), [24](issues/24-the-first-replay-script.md), [25](issues/25-every-model-and-feature-replays.md), [26](issues/26-a-script-that-predicts-new-rows.md), [27](issues/27-every-run-writes-its-scripts.md) |
 | Effects | [28](issues/28-effects-that-depend-on-another-node.md), [29](issues/29-when-data-and-graph-disagree.md) |
 | Added by D23 | [31](issues/31-the-search-plan-reads-its-budget-as-the-search-does.md), [32](issues/32-effects-reads-its-nodes-through-links.md), [33](issues/33-what-a-units-history-adds.md), [34](issues/34-effects-and-experiments-replay.md), [35](issues/35-the-other-workflows-replay.md), [36](issues/36-when-each-predictor-became-known.md), [37](issues/37-faster-tests-on-github.md), [39](issues/39-v1s-release-findings.md) |
 | Added by D24 | [40](issues/40-the-overlay-is-an-option-of-every-report.md), [41](issues/41-two-reports-on-the-same-data-for-the-user.md) |
@@ -97,7 +97,7 @@ on dev: the user isn't exporting 0.5 to `main`. The build then starts from dev a
 | 4 | 18, 24, 29 | 18 needs 15 and 17; 24 needs 20, 21 and 23; 29 needs 28 |
 | 5 | 19, 25, 31 | 19 shares the Report's explore pages with 18; 25 needs 17, 22 and 24; 31 shares `run_plan.py` with 15 and 17 |
 | 6 | 26, 32, 37 | 26 shares its module with 25; 32 needs 16 and 29; 37 can fill any earlier gap |
-| 7 | 27, 33 | 27 needs 25 and 26; 33 needs 18, 25 and 26 |
+| 7 | 27, 33 | 27 needs 25 and 26, and starts no process (D26); 33 needs 18, 25 and 26 |
 | 8 | 34, 36, 39 | 34 needs 27 and 32; 36 shares `run_file.py` with 32 and `run_plan.py` with 27; 39 can fill any earlier gap |
 | 9 | 35, 40 | 35 needs 34; 40 shares `run_file.py` with 36 |
 | 10 | 30 | needs all but 38 and 41 |

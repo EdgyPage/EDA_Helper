@@ -975,13 +975,15 @@ def test_the_search_plan_shows_each_stage_s_options_fits_and_relative_cost(
                 if "second" in column or "minute" in column]
 
 
-def test_the_search_plan_says_the_target_gate_can_stop_a_target_s_search_unless_it_is_off(
+def test_the_search_plan_says_the_target_gate_warns_and_stops_no_search_unless_it_is_off(
         tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     gated = search_plan_of(tmp_path)
     ungated = search_plan_of(tmp_path, rounds="off")
     assert gated is not None and ungated is not None
     assert "Target gate" in gated.caption
+    assert re.search(r"\banyway\b", gated.caption), gated.caption
+    assert "search stops" not in gated.caption and "aren't made" not in gated.caption
     assert "Target gate" not in ungated.caption
     pd.testing.assert_frame_equal(gated.data, ungated.data)
 

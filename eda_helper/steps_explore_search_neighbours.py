@@ -98,7 +98,7 @@ def _without_refused_neighbours(inputs: StepInputs, found: _SearchRows,
     if inputs.run_file["suite"]["rounds"] == "off":
         return planned
     check = _neighbour_check_of(inputs, found, choices[search.NEIGHBOUR_MODEL])
-    if not check.refused:
+    if not check.failed:
         return planned
     found.neighbour_refusals.append(check.neighbour_refusal)
     return [candidate for candidate in planned if candidate.model != search.NEIGHBOUR_MODEL]

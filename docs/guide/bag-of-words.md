@@ -15,9 +15,10 @@ late" hold the same terms. A column of complaints might become a `late` column, 
 
 TF-IDF (term frequency, inverse document frequency) is a second way to read the same terms. It
 weights each term by how often a row's text uses it, and down-weights terms that most rows
-hold. Those weights are then combined into 20 components (fewer when there are 20 terms or
-fewer), each a weighted mix of terms, the way the other Predictor reductions combine many
-columns into a few.
+hold. Those weights are then combined into 20 components, each a weighted mix of terms, the way
+the other Predictor reductions combine many columns into a few. There are fewer components when
+there are 20 terms or fewer, or when the rows hold only a few different texts, since a few texts
+can only differ in a few ways.
 
 ## When the Toolbox runs or proposes it
 

@@ -46,8 +46,11 @@ Change only the ticket's \`## Files\`, plus these routine edits outside them, ea
 line under the ticket's \`## Comments\`: updating a caller, in any file, to a signature or return
 type the ticket changed; updating an expectation in another test that the ticket's new behaviour
 makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`) or \`eda_helper/guide.html\` (\`tools/build_guide.py\`); setting \`docs/copilot-eval.md\`'s task counts to the tasks the ticket added; measuring a new test file's time for CI's shards (run it with \`--full --durations=0 > <scratch file>\`, then \`tools/run_tests.py measure <that file>\`, which updates \`tests/file_seconds.json\`); shrinking
-a \`LEFT_FOR_THEIR_TICKETS\` counter in \`tests/repo/\` for a break the ticket fixed. Leave any
-other outside edit undone and list it in your reply. After creating a new file, run
+a \`LEFT_FOR_THEIR_TICKETS\` counter in \`tests/repo/\` for a break the ticket fixed. An outside edit without
+which the ticket can't work (a step that must save what the ticket reads, a Run file section's data, its
+Dashboard panel) is allowed too: make it, as small as it can be, and note it with why, unless the ticket's
+Comments say that another ticket being built owns the file. Leave any other outside edit undone and list
+it in your reply. After creating a new file, run
 \`git add -N <file>\` so diffs show it. Never commit (unless told), push, merge or switch branches.`
 
 const SUITE = {
