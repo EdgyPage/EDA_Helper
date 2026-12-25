@@ -29,6 +29,7 @@ import pytest
 import scaling
 import statsmodels.api as sm
 from scipy import special
+from scipy.optimize import linprog
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.exceptions import ConvergenceWarning
@@ -669,14 +670,152 @@ def test_the_ordered_logit_s_gradient_is_its_likelihood_s() -> None:
 
 @pytest.mark.parametrize(("row", "quantile"), [("quantile_median", 0.5),
                                                ("quantile_p90", 0.9)])
-def test_quantile_regression_matches_statsmodels_on_its_sample(row: str,
-                                                               quantile: float) -> None:
+def test_quantile_regression_s_coefficients_give_the_least_loss_on_its_sample(
+        row: str, quantile: float) -> None:
     columns = planted_columns("numeric")
     fit = fit_named("numeric", row)
     rows = training_rows(columns)[fit.sample.rows]
-    direct = QuantReg(columns["target"].to_numpy()[rows], design_of(columns, rows)).fit(
-        q=quantile)
-    np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
+    target, design = columns["target"].to_numpy()[rows], design_of(columns, rows)
+    loss = quantile_loss_of(target, design @ fit.coefficients["coefficient"].to_numpy(),
+                            quantile)
+    assert loss == pytest.approx(least_quantile_loss_of(target, design, quantile),
+                                 rel=EXACT_LOSS)
+
+
+# The least loss is known to about 1e-14 of itself. statsmodels' solver stops up to 1e-6 above.
+EXACT_LOSS = 1e-12
+
+
+def quantile_loss_of(target: np.ndarray, predicted: np.ndarray, quantile: float) -> float:
+    """The loss a quantile regression at `quantile` makes least: each row's miss, weighted by
+    `quantile` where the Target is above its prediction and by the rest of 1 where below."""
+    misses = target - predicted
+    return float(np.maximum(quantile * misses, (quantile - 1) * misses).sum())
+
+
+def least_quantile_loss_of(target: np.ndarray, design: np.ndarray, quantile: float) -> float:
+    """The least loss any line on `design` reaches, from the linear program's dual, whose
+    answer no line can go below. Each column is solved at a largest size of 1."""
+    unit = np.abs(target).max()
+    scaled = design / np.abs(design).max(axis=0)
+    solved = linprog(-target / unit, A_eq=scaled.T, b_eq=(1 - quantile) * scaled.sum(axis=0),
+                     bounds=(0, 1), method="highs")
+    assert solved.status == 0, solved.message
+    return float(unit * -solved.fun - (1 - quantile) * target.sum())
+
+
+def hard_quantile_columns(kind: str, rows: int = ROWS) -> dict[str, pd.Series]:
+    """The planted columns with a Target whose quantiles are hard to settle: `skewed` has a
+    long right tail; `tied` is that rounded to whole numbers, on a rounded x1 and x2, so many
+    rows are alike; `mostly zero` is 0 on over half its rows."""
+    columns = planted_columns("numeric", rows=rows)
+    rng = np.random.default_rng(22)
+    if kind == "tied":
+        columns |= {name: columns[name].round() for name in ("x1", "x2")}
+    target = np.exp(1 + 0.5 * columns["x1"].to_numpy() + 1.2 * rng.normal(size=rows))
+    if kind == "tied":
+        target = np.round(target)
+    if kind == "mostly zero":
+        target = np.where(rng.random(rows) < 0.55, 0.0, np.round(target, 1))
+    columns["target"] = pd.Series(target, name="target")
+    return columns
+
+
+def quantile_fit_on(columns: dict[str, pd.Series], row: str,
+                    sets: dict[str, list[str]] = SETS) -> tuple[suite_models.FittedModel,
+                                                               np.ndarray]:
+    """The quantile regression `row` fitted on `columns`, and its prediction of every row."""
+    rows = suite_models.model_rows_of(columns, "target", "numeric", sets, unit_key="unit",
+                                      seed=7, level=0.95)
+    fit = suite_models.model_row(row).fit(rows, "full")
+    return fit, suite_models.predictions_of(fit, rows, np.arange(len(columns["target"])))
+
+
+@pytest.mark.parametrize(("row", "quantile"), [("quantile_median", 0.5),
+                                               ("quantile_p90", 0.9)])
+@pytest.mark.parametrize("kind", ["skewed", "tied", "mostly zero"])
+def test_a_quantile_fit_reaches_the_least_loss_and_never_more_than_statsmodels(
+        kind: str, row: str, quantile: float) -> None:
+    columns = hard_quantile_columns(kind)
+    training = training_rows(columns)
+    target, design = columns["target"].to_numpy()[training], design_of(columns, training)
+    _, predicted = quantile_fit_on(columns, row)
+    loss = quantile_loss_of(target, predicted[training], quantile)
+
+    stopped_short = design @ QuantReg(target, design).fit(q=quantile, max_iter=100_000).params
+    assert loss <= quantile_loss_of(target, stopped_short, quantile) * (1 + EXACT_LOSS)
+    least = least_quantile_loss_of(target, design, quantile)
+    assert loss == pytest.approx(least, rel=EXACT_LOSS)
+
+
+@pytest.mark.parametrize("row", suite_models.QUANTILE_ROWS)
+@pytest.mark.parametrize("kind", ["skewed", "tied", "mostly zero"])
+def test_a_quantile_fit_is_the_same_whatever_the_order_of_its_rows(kind: str, row: str) -> None:
+    columns = hard_quantile_columns(kind)
+    order = np.random.default_rng(5).permutation(ROWS)
+    turned = {name: column.iloc[order].reset_index(drop=True)
+              for name, column in columns.items()}
+    _, predicted = quantile_fit_on(columns, row)
+    _, after = quantile_fit_on(turned, row)
+    np.testing.assert_allclose(after, predicted[order], rtol=1e-10, atol=1e-10)
+
+
+@pytest.mark.parametrize("row", suite_models.QUANTILE_ROWS)
+@pytest.mark.parametrize("unit", [1e-6, 1e6])
+def test_a_quantile_fit_is_the_same_in_any_unit_of_the_target_or_a_predictor(
+        unit: float, row: str) -> None:
+    # A solver's stopping rule is a fixed size, so a Target in millionths can end it early.
+    columns = hard_quantile_columns("skewed")
+    _, predicted = quantile_fit_on(columns, row)
+    for name, scale in (("target", unit), ("x1", 1.0)):
+        _, in_unit = quantile_fit_on({**columns, name: columns[name] * unit}, row)
+        np.testing.assert_allclose(in_unit / scale, predicted, rtol=1e-9, atol=1e-9)
+
+
+def test_a_tied_quantile_fit_takes_the_same_end_of_the_tie_at_every_level() -> None:
+    # With an even number of rows at a site, every value from one middle row to the other is a
+    # median with the same loss. One rule settles it: the same end at each site, and the same
+    # one whatever the order of the rows.
+    per_site = 200  # Past the size under which a level is pooled into "Other".
+    values = np.random.default_rng(8).exponential(size=(len(SITES), per_site))
+    target = values.ravel()
+    site = np.repeat(np.arange(len(SITES)), per_site)
+    middle = np.sort(values, axis=1)[:, [per_site // 2 - 1, per_site // 2]]
+    ends = set()
+    for seed in range(4):
+        order = np.random.default_rng(seed).permutation(len(target))
+        columns = {
+            "site": _categories(site[order], SITES, "site"),
+            "unit": _categories(order, list(range(len(target))), "unit"),
+            "part": _categories(np.zeros(len(target), dtype=int), PARTS, "part"),
+            "target": pd.Series(target[order], name="target"),
+        }
+        _, predicted = quantile_fit_on(columns, "quantile_median", {"full": ["site"]})
+        by_site = np.array([predicted[site[order] == code][0] for code in range(len(SITES))])
+        at_end = np.isclose(by_site[:, None], middle, rtol=1e-10, atol=0)
+        assert at_end.any(axis=1).all(), (by_site, middle)
+        ends |= set(at_end.argmax(axis=1).tolist())
+    assert len(ends) == 1, "The tie went to the lower end at one site and the upper at another."
+
+
+@pytest.mark.parametrize("quantile", [0.1, 0.5, 0.9])
+def test_lines_tied_on_loss_and_summed_predictions_give_one_answer_in_any_row_order(
+        quantile: float) -> None:
+    # Of 5 rows at (0, 0), one at (-1, 1) and one at (1, 1), every median line through (0, 0)
+    # with a slope from -1 to 1 has the same loss and the same sum of predictions.
+    rng = np.random.default_rng(22)
+    cases = [(np.array([0, 0, 0, 0, 0, 1, 1]), np.array([[0, 0, 0, 0, 0, -1, 1]]).T)]
+    cases += [(rng.integers(0, 4, size=40), rng.integers(-1, 2, size=(40, 3)))
+              for _ in range(30)]
+    for target, predictors in cases:
+        design = np.column_stack([np.ones(len(target)), predictors])
+        lines = []
+        for _ in range(8):
+            order = rng.permutation(len(target))
+            line = suite_models.least_loss_line_of(target[order].astype(float), design[order],
+                                                   quantile=quantile)
+            lines.append(line.results.params)
+        np.testing.assert_allclose(lines, np.tile(lines[0], (8, 1)), atol=1e-10)
 
 
 @pytest.mark.parametrize("quantile", [0.05, 0.5, 0.95])
@@ -793,9 +932,11 @@ def test_quantile_models_report_at_most_fifty_thousand_training_rows(
     assert fit.rows_used == fit.sample.size == 50_000
     positions = training_rows(columns)[fit.sample.rows]
     quantile = 0.5 if name == "quantile_median" else 0.9
-    direct = QuantReg(columns["target"].to_numpy()[positions],
-                      design_of(columns, positions)).fit(q=quantile)
-    np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
+    target, design = columns["target"].to_numpy()[positions], design_of(columns, positions)
+    loss = quantile_loss_of(target, design @ fit.coefficients["coefficient"].to_numpy(),
+                            quantile)
+    assert loss == pytest.approx(least_quantile_loss_of(target, design, quantile),
+                                 rel=EXACT_LOSS)
     monkeypatch.setattr(suite_models, "rows_for", lambda *_: [model])
     reused = suite_models.fitted_models_of(
         rows, [], quantile_coefficients={fit.name: fit.coefficients})
@@ -1048,13 +1189,13 @@ def test_a_quantile_model_given_its_coefficients_is_not_fitted_again_and_predict
     tables = quantile_tables_of(first)
     assert set(tables) == {"quantile_median (full)", "quantile_p90 (full)"}
     calls = []
-    real_fit = QuantReg.fit
+    real_fit = suite_models.least_loss_line_of
 
-    def counted_fit(model: QuantReg, *args: object, **kwargs: object) -> object:
-        calls.append(kwargs.get("q"))
-        return real_fit(model, *args, **kwargs)
+    def counted_fit(*args: object, **kwargs: object) -> object:
+        calls.append(kwargs["quantile"])
+        return real_fit(*args, **kwargs)
 
-    monkeypatch.setattr(QuantReg, "fit", counted_fit)
+    monkeypatch.setattr(suite_models, "least_loss_line_of", counted_fit)
     again = suite_models.fitted_models_of(rows, quantile_coefficients=tables)
     assert calls == []
     assert [fit.name for fit in again.fits] == [fit.name for fit in first.fits]
@@ -1069,7 +1210,7 @@ def test_a_quantile_model_given_its_coefficients_is_not_fitted_again_and_predict
         pd.testing.assert_frame_equal(rebuilt.coefficients, table)
 
 
-def refused_fit(model: QuantReg, *args: object, **kwargs: object) -> NoReturn:
+def refused_fit(*args: object, **kwargs: object) -> NoReturn:
     """A quantile fit a test says must not run."""
     pytest.fail("A quantile model was fitted again.")
 
@@ -1081,7 +1222,7 @@ def test_a_quantile_model_that_failed_its_fit_is_not_fitted_again_when_reused(
     rows = model_rows("numeric")
     tables = quantile_tables_of(fits("numeric"))
     del tables["quantile_p90 (full)"]
-    monkeypatch.setattr(QuantReg, "fit", refused_fit)
+    monkeypatch.setattr(suite_models, "least_loss_line_of", refused_fit)
     names = [fit.name for fit in
              suite_models.fitted_models_of(rows, quantile_coefficients=tables).fits]
     assert "quantile_median (full)" in names
@@ -1699,8 +1840,23 @@ def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_rows() -> None
 @pytest.mark.scaling
 @pytest.mark.slow
 def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_predictors() -> None:
-    # Measured at 1.9 s with 4 Predictors and 2.9 s with 8.
+    # Measured at 0.24 s with 4 Predictors and 0.50 s with 8. The solver takes more steps with
+    # more Predictors, so the ratio, 2.1 to 2.4, is close to the bound.
     scaling.check_time_scales(quantile_path_at_predictors, (4, 8))
+
+
+def wide_quantile_fit_at(rows: int) -> Callable[[], object]:
+    """The median fit on `rows` rows of 40 Predictors."""
+    model = many_predictor_rows(rows, 40)
+    return lambda: suite_models.model_row("quantile_median").fit(model, "full")
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_a_wide_quantile_fit_at_most_2_5_times_as_long_doubling_the_rows_it_reads() -> None:
+    # 60% of the rows are Training ones, so both sizes are under the fit's 50,000-row sample.
+    # Measured at 1.8 to 2.4 times.
+    scaling.check_time_scales(wide_quantile_fit_at, (40_000, 80_000))
 
 
 @pytest.mark.scaling
@@ -2320,18 +2476,19 @@ def test_the_kernel_svm_s_folds_converge_on_a_sample_of_75_rows() -> None:
 
 def stopped_by_its_solver(monkeypatch: pytest.MonkeyPatch, row: str) -> None:
     """Make the library of `row` report a stop of its own, far below its iteration limit:
-    BFGS's loss of precision, or quantile regression's repeating cycle."""
-    library = OrderedModel if row == "ordered_logit" else QuantReg
-    fit = library.fit
+    BFGS's loss of precision, or a quantile regression step that rounding hides."""
+    library, name = ((OrderedModel, "fit") if row == "ordered_logit"
+                     else (suite_models, "least_loss_line_of"))
+    fit = getattr(library, name)
 
-    def stopped(model: OrderedModel | QuantReg, *args: object, **kwargs: object) -> object:
-        results = fit(model, *args, **kwargs)
+    def stopped(*args: object, **kwargs: object) -> object:
+        results = fit(*args, **kwargs)
         if row == "ordered_logit":
             results.mle_retvals.update(converged=False, warnflag=2)
         warnings.warn("The solver stopped.", StatsmodelsConvergenceWarning, stacklevel=2)
         return results
 
-    monkeypatch.setattr(library, "fit", stopped)
+    monkeypatch.setattr(library, name, stopped)
 
 
 @pytest.mark.parametrize(("row", "kind"), [("ordered_logit", "ordinal"),

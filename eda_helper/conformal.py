@@ -30,10 +30,9 @@ _MIN_COVERAGE_UNITS = 10
 _QUANTILE_REPLAY_BYTES = 32 * 2**20
 _QUANTILE_FIT_BYTES = 128 * 2**20
 _FLOAT_BYTES = np.dtype(np.float64).itemsize
-# The quantile solver can hold its design, reweighted designs and work arrays together.
+# The quantile solver can hold its design and four arrays of its size together.
 _FIT_ROW_ARRAYS = 5
 _FIT_SQUARE_ARRAYS = 8
-_FIT_HISTORY_VECTORS = 1_000
 
 _MIN_LEVEL_TEXT = number_text(MIN_LEVEL_VALIDATION_ROWS)
 _SMALL_LEVEL = (f"Used pooled Validation rows for a level with fewer than "
@@ -287,7 +286,7 @@ def quantile_ends_of(rows: ModelRows, set_name: str, *,
 def _quantile_fit_rows(rows: ModelRows, set_name: str) -> ModelRows:
     """Reduce the stated Training sample if a wide design would use too much fit memory."""
     width = len(_terms_of(rows, rows.predictor_sets[set_name]))
-    fixed_cells = _FIT_SQUARE_ARRAYS * width**2 + _FIT_HISTORY_VECTORS * width
+    fixed_cells = _FIT_SQUARE_ARRAYS * width**2
     bytes_left = _QUANTILE_FIT_BYTES - _FLOAT_BYTES * fixed_cells
     bytes_per_row = _FLOAT_BYTES * (_FIT_ROW_ARRAYS * width + 8)
     max_rows = bytes_left // bytes_per_row

@@ -11,11 +11,10 @@ import json
 
 import pandas as pd
 import pytest
-from statsmodels.regression.quantile_regression import QuantReg
 
 from eda_helper import (steps_explore, steps_explore_confirmation,
                         steps_explore_model_intervals, steps_explore_models,
-                        steps_explore_segments)
+                        steps_explore_segments, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.records import (
     ArtifactData,
@@ -43,34 +42,30 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
     inputs = StepInputs(run_file=read_content(explored_full.run_folder),
                         earlier=explored_full.results, study_folder=explored_full.study_folder)
     quantiles = []
-    real_fit = QuantReg.fit
+    real_fit = suite_models.least_loss_line_of
 
-    def counted_fit(model: QuantReg, *args: object, **kwargs: object) -> object:
-        quantiles.append(kwargs["q"])
-        return real_fit(model, *args, **kwargs)
+    def counted_fit(*args: object, **kwargs: object) -> object:
+        quantiles.append(kwargs["quantile"])
+        return real_fit(*args, **kwargs)
 
     plain = json.loads(json.dumps(inputs.run_file))
     plain["suite"]["search"] = "off"
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
-        patch.setattr(QuantReg, "fit", counted_fit)
+        patch.setattr(suite_models, "least_loss_line_of", counted_fit)
         result = steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
         # order_value is the one number Target, each quantile model fitted on the full and
         # pruned Predictors; the median's is compared, so it is fitted once more where it
         # ranks among the `suite.interaction_models` best tried with interactions, as the
         # step's setup records (the 90th percentile's is never compared, so never tried).
-        # The skewed Target's CQR ends at 90% coverage, the low end (0.05) first and the high
-        # end (0.95) only where the low one converged. Whether it converges within its
-        # iteration limit differs from one platform's maths libraries to another's, so the
-        # high end is fitted once where the intervals use the ends, at most once where they
-        # don't, and never twice.
+        # The skewed Target's CQR ends at 90% coverage (0.05 and 0.95) are each fitted once:
+        # an exact fit converges on every platform.
         setup = artifact_of(result, artifact_id_of(
             steps_explore.MODELS_PROFILE, "order_value")).data
         medians = [0.5] * (2 + ("quantile_median" in setup.get("tried_with_interactions", [])))
         intervals = artifact_of(result, artifact_id_of(
             steps_explore_model_intervals.PREDICTION_INTERVALS, "order_value")).data
-        high_ends = (1,) if intervals["quantile_ends"].any() else (0, 1)
-        assert quantiles.count(0.95) in high_ends
-        assert sorted(q for q in quantiles if q != 0.95) == [0.05, *medians, 0.9, 0.9]
+        assert intervals["quantile_ends"].any()
+        assert sorted(quantiles) == [0.05, *medians, 0.9, 0.9, 0.95]
         quantiles.clear()
         later = {step.__name__: step(inputs)
                  for step in (steps_explore_segments.segments_and_leads,

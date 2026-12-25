@@ -42,6 +42,8 @@ PRIVACY_UNITS = 5
 TERMS_PER_LEVEL = 15
 # The TF-IDF components a model reads.
 TFIDF_COMPONENTS = 20
+# A component under this share of the first's size is rounding noise, so it is left out.
+_NOISE_SHARE = 1e-9
 
 # The seed of the random sample a text column is read from.
 _SAMPLE_SEED = 0
@@ -173,15 +175,17 @@ class TfidfFit:
         for start in range(0, len(rows), _BATCH_ROWS):
             batch = masked_text_of(values.iloc[rows[start:start + _BATCH_ROWS]])
             weighted = self._weighting.transform(vectorizer.transform(batch))
-            scores[start:start + len(batch)] = self._svd.transform(weighted)
+            components = self._svd.transform(weighted)[:, :len(self.components)]
+            scores[start:start + len(batch)] = components
         return pd.DataFrame(scores, columns=list(self.components))
 
 
 def fit_tfidf(text: pd.Series, units: np.ndarray, training: np.ndarray, *,
               stop_words: tuple[str, ...] = (), sample_rows: int = SAMPLE_ROWS) -> TfidfFit:
     """`text`'s TF-IDF weights of the single words past the privacy floor, reduced to 20
-    components by truncated SVD, all fitted on a seeded random sample of at most
-    `sample_rows` of its Training positions `training`; each row's Unit is in `units`."""
+    components by truncated SVD, or fewer where the text varies in fewer ways, all
+    fitted on a seeded random sample of at most `sample_rows` of its Training positions
+    `training`; each row's Unit is in `units`."""
     sample = _sample_of(training, sample_rows)
     counts = _counts_of(text, units, sample, stop_words=stop_words, pairs=False,
                         least_rows=PRIVACY_ROWS, least_units=PRIVACY_UNITS)
@@ -190,15 +194,17 @@ def fit_tfidf(text: pd.Series, units: np.ndarray, training: np.ndarray, *,
                f"{PRIVACY_ROWS} Training rows of {PRIVACY_UNITS} Units, so TF-IDF has nothing "
                "to reduce. Leave TF-IDF out for this column.")
     weighting = TfidfTransformer().fit(counts.matrix)
-    components = min(TFIDF_COMPONENTS, len(counts.terms) - 1)
-    svd = TruncatedSVD(n_components=components, random_state=_SAMPLE_SEED)
+    svd = TruncatedSVD(n_components=min(TFIDF_COMPONENTS, len(counts.terms) - 1),
+                       random_state=_SAMPLE_SEED)
     svd.fit(weighting.transform(counts.matrix))
+    sizes = svd.singular_values_
+    components = int(np.count_nonzero(sizes >= _NOISE_SHARE * sizes[0]))
     names = tuple(f"tfidf_{number}" for number in range(1, components + 1))
     loadings = pd.DataFrame({
         "component": np.repeat(names, len(counts.terms)),
         "predictor": str(text.name),
         "level": np.tile(counts.terms, components),
-        "loading": svd.components_.ravel(),
+        "loading": svd.components_[:components].ravel(),
     })
     return TfidfFit(method="tfidf", components=names, loadings=loadings, _name=str(text.name),
                     _terms=tuple(counts.terms), _stop_words=tuple(stop_words),
