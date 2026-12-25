@@ -77,6 +77,7 @@ Written 2026-12-24, tickets 14 to 30, with 31 to 39 added the same day by [D23](
 | Effects | [28](issues/28-effects-that-depend-on-another-node.md), [29](issues/29-when-data-and-graph-disagree.md) |
 | Added by D23 | [31](issues/31-the-search-plan-reads-its-budget-as-the-search-does.md), [32](issues/32-effects-reads-its-nodes-through-links.md), [33](issues/33-what-a-units-history-adds.md), [34](issues/34-effects-and-experiments-replay.md), [35](issues/35-the-other-workflows-replay.md), [36](issues/36-when-each-predictor-became-known.md), [37](issues/37-faster-tests-on-github.md), [39](issues/39-v1s-release-findings.md) |
 | Added by D24 | [40](issues/40-the-overlay-is-an-option-of-every-report.md), [41](issues/41-two-reports-on-the-same-data-for-the-user.md) |
+| Added by D27 | [42](issues/42-models-pick-their-scaling.md) |
 | Close | [30](issues/30-the-guides-and-copilot-files-for-0.6.md), then [38](issues/38-speeds-measured-on-an-idle-computer.md) |
 
 ### The order they are built in
@@ -98,7 +99,7 @@ on dev: the user isn't exporting 0.5 to `main`. The build then starts from dev a
 | 5 | 19, 25, 31 | 19 shares the Report's explore pages with 18; 25 needs 17, 22 and 24; 31 shares `run_plan.py` with 15 and 17 |
 | 6 | 26, 32, 37 | 26 shares its module with 25; 32 needs 16 and 29; 37 can fill any earlier gap |
 | 7 | 27, 33 | 27 needs 25 and 26, and starts no process (D26); 33 needs 18, 25 and 26 |
-| 8 | 34, 36, 39 | 34 needs 27 and 32; 36 shares `run_file.py` with 32 and `run_plan.py` with 27; 39 can fill any earlier gap |
+| 8 | 34, 36, 42 | 34 needs 27 and 32; 36 shares `run_file.py` with 32 and `run_plan.py` with 27; 42 needs 25 and shares the search's files with 33 |
 | 9 | 35, 40 | 35 needs 34; 40 shares `run_file.py` with 36 |
 | 10 | 30 | needs all but 38 and 41 |
 | 11 | 41 | the finished code, for the user to read |

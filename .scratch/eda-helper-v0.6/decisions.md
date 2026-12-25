@@ -249,3 +249,11 @@ This replaces D20, and what D21 says of the Toolbox's own check.
 - **What a run says.** It never claims that a script matched. The Report says that the script is how to check the
   number, and the script gives its own verdict when the analyst runs it (D21).
 - The approval for a separate Python process is for the repo's tests alone.
+
+## D27 - Models pick their scaling, and features are made from scaled columns
+
+The user, 2026-12-25: "Add the ticket to .6 to let the models pick their scaling and normalization based on needs. I also
+want feature engineering to use scaled and normalized features in the engineered features sweep."
+
+By the maintainer (42): the choices are today's scaling, one that resists extreme values, and normalizing skewed columns
+first. Each is judged on Validation, and a model that scale can't change spends no fit on it.
