@@ -208,8 +208,9 @@ next to the ones it learned from.
 _Avoid_: padding, cushion
 
 **Derived set**:
-A versioned set of columns one run made from a Clean dataset, row for row, such as a Period
-column, that later runs read beside it.
+A versioned set of columns that one run made for a Clean dataset, row for row, and that is read
+beside it. It holds, for example, a Period column, or the columns explore read from other datasets
+by their **Links**.
 _Avoid_: added columns, features
 
 **Cleaning script**:
@@ -345,7 +346,8 @@ _Avoid_: join, relationship, foreign key
 
 **Known-at**:
 The time a row's values became known, read from the column the Run file names, else the
-dataset's end time column, else its time column. A date with no hour is known at the end of its day. Only rows known
+dataset's end time where a **Causal graph** names one, else the date prepare split it on, else
+its first date column. A date with no hour is known at the end of its day. Only rows known
 strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
 are read for it.
 _Avoid_: as-of time, valid time, load time
@@ -444,6 +446,18 @@ nearest; used as a category.
 **Artifact**:
 A file a run writes that holds one result: a table, a plot, or a test's output.
 _Avoid_: output, result file
+
+**Replay script**:
+A Python file in the Data packet that makes one model and its scores again without the Toolbox,
+from the Raw data and the run's choices, and compares them with what the run published. Its
+verdict is one of three: matches, doesn't match, or not reproduced, where it had nothing to work
+from. It carries on past anything that differs. The Toolbox writes it and never runs it.
+_Avoid_: export script, verification script
+
+**Recipe**:
+The JSON file a Replay script is built from: the model's steps in order, the published scores
+and the versions the run used. It holds no row of the data, and the same recipe always gives the
+same script.
 
 **Report**:
 The findings of one run, organized into Topics. Every claim cites an Artifact.
@@ -662,8 +676,8 @@ The part of the Run plan that shows each search stage's options, planned fits an
 of the planned operations.
 
 **Budget**:
-The number of minutes used to plan the guided search. The run compares its earlier work's
-measured time with its stated cost to convert the minutes to an allowance of operations.
+The number of minutes used to plan the guided search. Each Target's search has all of it, read
+as a number of fits: 60 for the default 20 minutes, in proportion for others, on every computer.
 The search warns if it exceeds the budget and continues.
 
 **Model card**:

@@ -11,10 +11,11 @@ A Report never calls a result "significant" or "statistically significant". It g
 hides instead: the estimate in business units, its interval at the run's confidence level (95%
 unless the Objective sets another), the effect size, the exact p-value, the degrees of freedom and
 n. The word mixes up two questions. "Is there a difference the data can detect?" is what a p-value
-below 1 minus the level (0.05 at 95%) answers. "Is the difference big enough to matter?" is what the
-estimate and its interval answer. At the sizes the Toolbox works at, hundreds of thousands of rows,
-the first answer is almost always yes: a gap of a few cents in order value gives a p-value far below
-0.05. So the word would be true of nearly everything, and say nothing about what matters.
+below 1 minus the level (0.05 at 95%) answers. "Is the difference big enough to matter?" is what
+the estimate and its interval answer. With hundreds of thousands of rows, the first answer is
+often yes for a gap too small to matter. Take 300,000 orders whose values have a standard
+deviation of $200: a gap of $3 between the means of two equal halves gives a p-value far below
+0.05. So the word would be true of many small gaps, and say nothing about what matters.
 
 ## When the Toolbox runs or proposes it
 

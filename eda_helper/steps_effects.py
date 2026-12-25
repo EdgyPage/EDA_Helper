@@ -140,7 +140,7 @@ from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text, texts_at_one_precision
 from .units import (
     EDGES_ARTIFACT_ID, REACHED_THE_END, SHARE_AGAINST_WARNED, NodeEvents, UnitTable,
-    unit_table_of, without_end_text,
+    start_and_end_of, unit_table_of, without_end_text,
 )
 from .wording import (
     count_of,
@@ -1273,7 +1273,7 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: 
         folders = [study_folder / dataset.dataset for dataset in node.datasets]
     start_column, end_column = None, None
     if has_duration:
-        start_column, end_column = _start_and_end_of(events, attached_dates)
+        start_column, end_column = start_and_end_of(events, attached_dates)
     return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
                       time_column=time_column, columns=[] if is_target else named,
                       start_column=start_column, end_column=end_column, key_folders=folders,
@@ -1289,16 +1289,6 @@ def _check_start_and_end(node_name: str, duration: str, attached_dates: list[str
     if attached_dates:
         held = ", ".join(attached_dates)
     refuse(DURATION_DATES.format(name=node_name, duration=duration, held=held))
-
-
-def _start_and_end_of(events: pd.DataFrame, attached_dates: list[str]) -> tuple[str, str]:
-    """Which of a Node's two date columns is the start and which the end: the start is the
-    one that comes first on more of the events, since a dataset may list its end first."""
-    first, second = attached_dates
-    backward = int((events[second] < events[first]).sum())
-    if backward > int((events[first] < events[second]).sum()):
-        return second, first
-    return first, second
 
 
 def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDataset,

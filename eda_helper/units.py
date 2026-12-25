@@ -447,6 +447,16 @@ def _check_node_names(nodes: list[NodeEvents], edges: list[tuple[str, str]],
                f"{', '.join(names)}.")
 
 
+def start_and_end_of(events: pd.DataFrame, attached_dates: list[str]) -> tuple[str, str]:
+    """Which of a Node's two date columns is the start and which the end: the start is the
+    one that comes first on more of the events, since a dataset may list its end first."""
+    first, second = attached_dates
+    backward = int((events[second] < events[first]).sum())
+    if backward > int((events[first] < events[second]).sum()):
+        return second, first
+    return first, second
+
+
 def _check_columns(node: NodeEvents, targets: list[str], outcome_time_column: str | None
                    ) -> None:
     """Refuse a column `node` names that its dataset lacks, the Node holding the Target's

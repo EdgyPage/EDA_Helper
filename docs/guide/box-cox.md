@@ -22,8 +22,11 @@ whose skew is beyond ±1 (see the "Skew and the Q–Q correlation" entry), when 
 changes something and straightens the column's normal Q–Q plot. It reads that Predictor alone,
 never a Target. Accepted, it makes a new column beside the old one, which stays: `revenue_log`,
 `revenue_sqrt`, `revenue_reciprocal`, or `revenue_box_cox` for any other λ. Your Decision may
-change λ, or reject the Proposal and keep the column as it was; either way the Lineage records
-it. explore shows both columns and uses what the Decision kept.
+change λ, or reject the Proposal and keep the column as it was; either way the Lineage records it.
+explore reads the columns you offer as Predictors in the Objective. Offer the new column where a
+long tail pulls on a straight-line model, or the raw one where you want an effect per unit.
+Offering both is seldom useful: they say nearly the same thing, so a straight-line model can't
+tell their effects apart, and neither coefficient can be read by itself (see the VIF entry).
 
 ## What it assumes, and how the Toolbox checks
 

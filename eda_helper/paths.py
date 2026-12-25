@@ -63,3 +63,24 @@ def next_version_name(study_folder: Path, stem: str) -> str:
         if found is not None:
             highest = max(highest, int(found.group(1)))
     return f"{stem}-{highest + 1}"
+
+
+def dataset_name_of(clean_dataset: str) -> str:
+    """The name in a Clean dataset's folder name, without its version: "orders" for
+    "clean-orders-3"."""
+    return re.sub(r"-[0-9]+$", "", clean_dataset.removeprefix("clean-"))
+
+
+def derived_set_names(study_folder: Path, kind: str, datasets: list[str]) -> dict[str, str]:
+    """The Derived set of `kind` that a run writes for each Clean dataset of `datasets`, with
+    its next version, such as `periods-orders-2` for `clean-orders-3`; two datasets of one name
+    take versions one after the other."""
+    names = {}
+    taken: dict[str, int] = {}
+    for dataset in datasets:
+        stem = f"{kind}-{dataset_name_of(dataset)}"
+        version = int(next_version_name(study_folder, stem).rsplit("-", 1)[1])
+        version = max(version, taken.get(stem, 0) + 1)
+        taken[stem] = version
+        names[dataset] = f"{stem}-{version}"
+    return names

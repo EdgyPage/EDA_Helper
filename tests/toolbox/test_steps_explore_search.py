@@ -65,7 +65,7 @@ from explore_walks import ACCEPTED, RESAMPLES, fewer_resamples
 from test_comparing import shown
 from test_model_cards import lists_in, shown_card
 from test_run import stub_report
-from test_run_plan import plan_of
+from test_run_plan import plan_of, plant_finished_run
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN, through_segments)
 from test_steps_explore_features import STAFF_BY_SITE
@@ -262,7 +262,7 @@ def search_with_fits_at(inputs: StepInputs, fits: int) -> Callable[[], object]:
     """The models step of `inputs` with an allowance of `fits` fits: a first run's budget,
     read as fits in proportion to the default's."""
     content = json.loads(json.dumps(inputs.run_file))
-    minutes = search.DEFAULT_BUDGET_MINUTES * fits / search.FIRST_RUN_FITS
+    minutes = search.DEFAULT_BUDGET_MINUTES * fits / search.DEFAULT_BUDGET_FITS
     content["suite"]["budget"] = f"{minutes:g} minutes"
     content["suite"]["search"] = "default"
     changed = dataclasses.replace(inputs, run_file=content)
@@ -2489,6 +2489,12 @@ def test_each_stand_in_fits_once_the_lists_its_rote_features_choice_makes_alike(
     assert path_item(result, PATH_TABLE)["fits_spent"].max() == counted.made + halved
 
 
+# What each screen keeps in `seven_lists_study`, no two the same.
+SEVEN_LISTS_SCREENS = {
+    "grid": ["signal_0", "signal_1"], "mutual_information": ["signal_0", "signal_2"],
+    "relief": ["signal_0"], "stability": ["signal_1"]}
+
+
 def seven_lists_study(folder: Path) -> StepInputs:
     """`predictor_list_study` with no rote feature and no interaction, whose accepted pruning
     drops the copies and whose elastic net drops some of the noise."""
@@ -2504,9 +2510,7 @@ def seven_lists_study(folder: Path) -> StepInputs:
 def test_the_run_plan_counts_the_stage_fits_a_small_search_makes(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, only: list[str], stage_fits: int
         ) -> None:
-    planted_screens(monkeypatch, {
-        "grid": ["signal_0", "signal_1"], "mutual_information": ["signal_0", "signal_2"],
-        "relief": ["signal_0"], "stability": ["signal_1"]})
+    planted_screens(monkeypatch, SEVEN_LISTS_SCREENS)
     inputs = with_test_grid(seven_lists_study(tmp_path))
     inputs.run_file["suite"].update(only=only, search="default", budget=SMALL_BUDGET)
     planned = artifact_of(plan_of(tmp_path, inputs.run_file), run_plan.SEARCH_PLAN_ID).data
@@ -2516,6 +2520,41 @@ def test_the_run_plan_counts_the_stage_fits_a_small_search_makes(
     fits = planned.set_index("stage")["fits"]
     assert fits["predictors"] == 14
     assert fits.drop("models").sum() == counted.made
+
+
+def halving_fits_of(result: StepResult, target: str) -> int:
+    """The halving fits the search of `target` made where every round reads the same rows, so
+    each candidate is fitted once and its score read again."""
+    rungs = path_item(result, RUNGS_TABLE, target)
+    fits = int(rungs.loc[rungs["rung"] == 1, "entered"].sum())
+    assert fits == path_item(result, SEARCH_PROFILE, target)["candidates"]
+    return fits
+
+
+@pytest.mark.parametrize("only", [
+    # ols has no setting to draw, and a boosted fit's settings change what one costs.
+    ["ols", "gradient_boosting"],
+    # kNN's own list fits are not taken off what the budget leaves the halving.
+    ["gradient_boosting", "knn"]])
+def test_the_run_plan_counts_the_halving_fits_the_search_makes_whatever_ran_before(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, only: list[str]) -> None:
+    # Every list is different, so the stages make every fit the plan counts for them.
+    planted_screens(monkeypatch, SEVEN_LISTS_SCREENS)
+    inputs = with_test_grid(seven_lists_study(tmp_path))
+    minutes = search.DEFAULT_BUDGET_MINUTES * 30 / search.DEFAULT_BUDGET_FITS
+    inputs.run_file["suite"].update(only=only, search="default", budget=f"{minutes:g} minutes")
+
+    def planned_fits() -> int:
+        plan = artifact_of(plan_of(tmp_path, inputs.run_file), run_plan.SEARCH_PLAN_ID).data
+        return int(plan.set_index("stage").at["models", "fits"])
+    planned = {"no earlier run": planned_fits()}
+    plant_finished_run(tmp_path, 1, 1.0, {"models": 1e9})
+    planned["a slow run"] = planned_fits()
+    plant_finished_run(tmp_path, 2, 1e-12, {"models": 1e9})
+    planned["a fast run"] = planned_fits()
+    with fewer_resamples():
+        made = halving_fits_of(steps_explore_models.models(inputs), "value")
+    assert planned == dict.fromkeys(planned, made)
 
 
 def model_warnings_of(result: StepResult) -> str:

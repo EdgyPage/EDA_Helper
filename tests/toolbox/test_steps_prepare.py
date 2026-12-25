@@ -76,7 +76,7 @@ FUEL_PER_KM = {"name": "fuel_cost_per_km", "operation": "ratio",
                "columns": ["fuel_cost", "distance_km"], "notes": ""}
 # Each Decision step's stop line, in order.
 STOPS = ["Step 3 of 8: Propose each column's type: the run waits here",
-         "Step 4 of 8: Propose which values mean missing",
+         "Step 4 of 8: Propose a \"was missing\" column",
          "Step 6 of 8: Propose transforms",
          "Step 7 of 8: Propose the Split"]
 

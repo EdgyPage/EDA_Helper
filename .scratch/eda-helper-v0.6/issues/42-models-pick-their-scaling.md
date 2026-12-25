@@ -26,8 +26,9 @@ gain from **normalized**, and a tree from none of them. No fit is spent on an op
 **2. Features are made from scaled and normalized columns in the sweep.** For each engineered feature that its inputs' scale
 can change, the sweep offers it made from the raw columns and from the prepared ones: products, splines, distances and
 clusters, components, and group aggregates of a skewed column. One that can't change (a date part, a count, a bin by
-rank) is offered once. A ratio's forms are
-43's to settle; this stage offers those it keeps, beside the scaled forms of the rest.
+rank) is offered once. Only
+features the sweep makes today: no new kind is added here, and the rest of the transform funnel is
+0.7's ([D29](../decisions.md#d29---the-transform-funnel-waits-for-07)). A ratio stays as 43 leaves it.
 
 **3. Each model that depends on scale chooses for itself** whether to read the rote features, and which form, in place of
 taking the regression stand-in's answer.

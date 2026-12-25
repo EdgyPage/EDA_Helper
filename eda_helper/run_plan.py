@@ -49,6 +49,12 @@ Derived set a periods run wrote); a column the named Clean datasets don't hold. 
 Decision needs a reason: a number column used as a Grouping column; one with more than 50
 levels; groups below the floors; one level holding over 95% of the rows.
 
+**The links.** Where an explore run's Target is in a dataset that lacks some of its Predictors,
+the plan says which dataset each is read from, by which key and known before which date
+(`links.linked_reads_of`, as the next step reads them). It refuses a link that can't be read,
+and warns of a dataset left out for having no times, and of one with a later date than the one
+its rows are read as known at.
+
 **The leakage audit** (`leakage.py`), on the Predictors that give their Target away. An effects
 plan refuses a date Predictor later than the Run file's `effects.outcome_time_column` on any
 Training row of a dataset holding both, and a Predictor measured by a child of the Target's
@@ -120,6 +126,8 @@ from .intervals import confidence_of, detectable_difference_of, level_text, norm
 from .intervals import resamples_of
 from .leakage import (POSSIBLE_CHILD, TOO_GOOD, Finding, after_outcome_findings,
                       child_of_target_findings, one_column_findings, possible_child_findings)
+from .links import (Home, LinkableDataset, LinkedRead, LinkedReads, home_of, lacking_by_home,
+                    linked_reads_of, no_predictor_left_text)
 from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
@@ -129,17 +137,18 @@ from .report_history import report_metrics
 from .wording import DETECTABLE_POWER, count_of, joined_as_list
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
-from .costs import method_cost_of, model_cost_of, settings_to_lower
-from .halving import RUNG_TRAINING_ROWS, round_charges
+from .costs import StatedCost, method_cost_of, model_cost_of, settings_to_lower
+from .halving import (RUNG_TRAINING_ROWS, round_charges, round_fits_of,
+                      search_candidates_of)
 from .interactions import DEFAULT_INTERACTIONS, EXPANDED_INTERACTIONS
-from .run_file import (LATER_KEYS, OUT, RUN_PLAN_ID, SHRINK_CYCLES, fits_models,
+from .run_file import (LATER_KEYS, OUT, RUN_PLAN_ID, SETTINGS, SHRINK_CYCLES, fits_models,
                        is_time_to_event, models_fitted_by, read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RATES_FROM,
                           REFERENCE_MACHINE, STUDY_RUNS, EarlierRun, component_estimate,
                           dataset_dimensions_of, dataset_sizes_of, earlier_rates,
                           estimate_has_range, estimate_text, gathered_sizes,
-                          is_from_shipped_rates, operations_text, projected_work_of,
+                          is_from_shipped_rates, projected_work_of,
                           shipped_rates, sizes_of, step_operations_of)
 from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
@@ -147,7 +156,7 @@ from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, 
 from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, NUMBER_TYPES,
                            TARGET_TYPES, model_row)
 from .suite_transforms import numbers_of
-from .text import number_text, percent_text
+from .text import duration_text, number_text, percent_text
 from .units import REACHED_THE_END
 
 # The Run plan's rule data, from the shared rule data (`rules.py`), which the Dashboard's Run
@@ -165,6 +174,14 @@ SEARCH_PLAN_ID = "table:run-plan-search"
 # The leakage audit's findings, which each leave-out Proposal cites.
 LEAKAGE_ARTIFACT_ID = "table:run-plan-leakage"
 SEARCH_OFF = "off"
+# How many times the minutes asked for the search's planned work may take, or they it, before
+# the Search plan says that the two are far apart.
+FAR_FROM_BUDGET = 2
+# How the Search plan's caption opens a sentence on a time, and where it sends its reader.
+MEASURED_SPEED_TEXT = ("At the speed measured in this Workflow's latest finished run in the "
+                       "Study,")
+SEARCH_BUDGET_ENTRY_TEXT = ("The Statistics guide's \"The search budget\" entry says how the "
+                            "budget is read and what happens past it.")
 # The Search plan's row for successive halving over the models, after the stages.
 MODELS_STAGE = "models"
 # Elastic net's Predictor list, which only a number Target has.
@@ -204,6 +221,8 @@ COUNTS = tuple(RUN_PLAN_RULES["counts"])
 DETECTABLE_COLUMNS = ("detectable_difference", "smallest_segment_detectable_difference")
 # The Target types whose spread the detectable difference is read from: numbers and yes/no.
 SPREAD_TYPES = (*MEASURE_TYPES, "boolean")
+# The Predictor types that a default feature gives each level's share of the Training rows.
+FREQUENCY_TYPES = ("categorical", "ordinal", "boolean")
 # What each kind of section makes, by Workflow; a Workflow plans no other kind of section.
 MAKES: dict[str, dict[str, str]] = RUN_PLAN_RULES["makes"]
 # When each of `graph.ruled_out_by`'s rules keeps an effects run from estimating an exposure
@@ -310,6 +329,37 @@ class _Dataset:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _PlannedLinks:
+    """What the plan says of the Predictors read from other datasets by their links.
+
+    - `roles`: the Run file's, less each Predictor whose dataset is left out;
+    - `homes`: the dataset that gives each Target its rows, by Target, for those that some
+      dataset holds;
+    - `sources`: the dataset each Predictor is read from, by its name, where that isn't its
+      Target's own;
+    - `sentences`: which Predictors come from where, and that no leakage check measured them;
+    - `refusals`, `warnings`: why the links can't be read, or what to check first.
+    """
+
+    roles: _Roles
+    homes: dict[str, str]
+    sources: dict[str, str]
+    sentences: list[str]
+    refusals: list[str]
+    warnings: list[str]
+
+    @property
+    def change(self) -> dict[str, object]:
+        """What the links add to the plan's Decision: a changed one is asked again."""
+        return {"linked_predictors": self.sources} if self.sources else {}
+
+    @property
+    def every_check(self) -> str:
+        """The checks made, for the sentence that says they all passed."""
+        return "Every check that was made" if self.sources else "Every check"
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Groups:
     """Each group of a column, or of two crossed: its name, and the rows and Units it holds
     among the rows counted, in all and in the Validation part. The Units are None when the
@@ -341,7 +391,7 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
                "the Study's folder, and no folder was given. Run the Workflow from its Run, "
                "which knows its Study.")
     if workflow == "explore" and not fits_models(inputs.run_file):
-        return _eda_plan(roles, inputs.study_folder)
+        return _eda_plan(roles, inputs.run_file, inputs.study_folder)
     return _plan_with_estimates(inputs, workflow, roles)
 
 
@@ -349,6 +399,12 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     """Count the selected datasets and estimate the work for a full run."""
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
+    links = None
+    if workflow == "explore":
+        links = _planned_links_of(inputs.run_file, inputs.study_folder, roles,
+                                  [_linkable(dataset.name, dataset.columns, dataset.types,
+                                             dataset.prepare) for dataset in datasets])
+        roles = links.roles
     sizes = sizes_of(inputs.run_file, dataset_sizes_of(inputs.run_file, inputs.study_folder))
     estimate, comparison = _estimate_artifact(sizes, inputs.study_folder, workflow,
                                               inputs.run_file.get("suite", {}),
@@ -370,10 +426,10 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
             target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate, comparison,
-                           leakage_refusals, memory_warnings, segment_exposures,
+                           leakage_refusals, memory_warnings, segment_exposures, links=links,
                            level=confidence_of(inputs.run_file))
     if workflow == "explore":
-        _add_feature_plan(result, inputs, roles, datasets)
+        _add_feature_plan(result, inputs, roles, datasets, links)
     suite = inputs.run_file.get("suite", {})
     best = None
     if workflow in BEST_WORKFLOWS and suite.get("only") == BEST:
@@ -391,36 +447,146 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     return result
 
 
-def _eda_plan(roles: _Roles, study: Path) -> StepResult:
+def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path) -> StepResult:
     """Check the observed columns without predictive budgets or leakage fits."""
     refusals, warnings = _checks_from_the_run_file(roles)
-    rows = []
+    datasets = []
     total = 0
-    planned = set()
     for name in roles.clean_datasets:
-        columns, _, _, _ = _columns_and_types(study, name, roles.derived_sets)
+        columns, types, _, _ = _columns_and_types(study, name, roles.derived_sets)
         total += int(eligible_part_rows(columns, TRAINING_PART).sum())
-        for target, predictors in roles.predictors.items():
-            required = [*roles.time_to_event.get(target, [target]), *predictors]
-            if target in planned or not all(key in columns for key in required):
-                continue
-            row = _section_row(_Section(target=target), "explore", name)
-            row["makes"] = "Distributions, associations and Predictor overlap"
-            rows.append(row)
-            planned.add(target)
-    for target in roles.predictors:
-        if target not in planned:
-            refusals.append(f"No named Clean dataset holds {target} and all its Predictors. "
-                            "Check the column names and selected Derived sets.")
+        datasets.append(_linkable(name, columns, types,
+                                  read_run_file(study / name / RUN_FILE)))
+    links = _planned_links_of(run_file, study, roles, datasets)
+    refusals += [f"No named Clean dataset holds {target}. Check the column names and selected "
+                 "Derived sets." for target in roles.predictors if target not in links.homes]
+    refusals += links.refusals
+    warnings += links.warnings
+    rows = []
+    for dataset in datasets:
+        rows += [_section_row(_Section(target=target), "explore", home) | {
+            "makes": "Distributions, associations and Predictor overlap"}
+                 for target, home in links.homes.items() if home == dataset.name]
     caption = ("Explore will describe eligible Training rows and measure Predictor overlap. "
                "It stops before pruning, feature engineering and predictive modelling.")
     plan = _plan_artifact(rows, total, caption)
-    checks = _checks_sentence(refusals, warnings, "Every check")
+    checks = _checks_sentence(refusals, warnings, links.every_check)
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
-                        change=_change_of(roles) | {"explore": "eda"},
-                        evidence=f"{caption}{checks}",
+                        change=_change_of(roles) | {"explore": "eda"} | links.change,
+                        evidence=" ".join([caption, *links.sentences, checks]),
                         artifact_ids=[plan.id], refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=[plan])
+
+
+# --- The Predictors read from other datasets --------------------------------------------------
+
+
+def _linkable(name: str, columns: dict[str, pd.Series], types: dict[str, str],
+              prepare: dict[str, object]) -> LinkableDataset:
+    """The Clean dataset `name`, with its `columns` and their `types`, as its links are
+    read."""
+    return LinkableDataset(name=name, columns=columns, types=types, prepare=prepare,
+                           unit_key=unit_key_of(prepare, types))
+
+
+def _planned_links_of(run_file: dict[str, object], study_folder: Path, roles: _Roles,
+                      datasets: list[LinkableDataset]) -> _PlannedLinks:
+    """What the plan says of the Predictors that explore's next step reads from other datasets,
+    worked out as that step does (`links.linked_reads_of`): nothing where each Target's own
+    dataset holds them all."""
+    homes = _homes_of(roles, {dataset.name: dataset.types for dataset in datasets})
+    reads, refusals = _linked_reads_by_home(run_file, study_folder, datasets,
+                                            lacking_by_home(list(homes.values())))
+    warnings = []
+    for each in reads.values():
+        warnings += [left_out.warning for left_out in each.left_out]
+        for read in each.reads:
+            warnings += read.later_dates
+    predictors_read = dict(roles.predictors)
+    sources: dict[str, str] = {}
+    targets_by_link: dict[str, list[str]] = {}
+    for target, home in homes.items():
+        if not home.lacking or home.dataset not in reads:
+            continue
+        linked = reads[home.dataset]
+        without = linked.columns_left_out
+        predictors_read[target] = [name for name in roles.predictors[target]
+                                   if name not in without]
+        if not predictors_read[target]:
+            refusals.append(no_predictor_left_text(target, linked.left_out))
+        for read in linked.reads:
+            columns = [name for name in read.columns if name in home.lacking]
+            if columns:
+                sources |= dict.fromkeys(columns, read.link.dataset)
+                targets_by_link.setdefault(
+                    _link_text(read, columns, linked.cutoff_text), []).append(target)
+    return _PlannedLinks(
+        roles=dataclasses.replace(roles, predictors=predictors_read),
+        homes={target: home.dataset for target, home in homes.items()}, sources=sources,
+        sentences=_links_sentences(targets_by_link, list(sources)), refusals=refusals,
+        warnings=[_without_backticks(text) for text in warnings])
+
+
+def _homes_of(roles: _Roles, types_by_dataset: dict[str, dict[str, str]]) -> dict[str, Home]:
+    """The dataset that gives each Target its rows and the Predictors it lacks, by Target, for
+    those that one of `types_by_dataset` holds."""
+    homes = {}
+    for target, predictors in roles.predictors.items():
+        home = home_of(types_by_dataset, roles.time_to_event.get(target, [target]), predictors)
+        if home is not None:
+            homes[target] = home
+    return homes
+
+
+def _linked_reads_by_home(run_file: dict[str, object], study_folder: Path,
+                          datasets: list[LinkableDataset], lacking: dict[str, list[str]]
+                          ) -> tuple[dict[str, LinkedReads], list[str]]:
+    """How the Predictors each dataset of `lacking` lacks are read onto its rows, by that
+    dataset's name, and why those of the others can't be."""
+    by_name = {dataset.name: dataset for dataset in datasets}
+    reads = {}
+    refusals = []
+    for name, offered in lacking.items():
+        try:
+            graphs = [read_causal_graph(study_folder, version)
+                      for version in run_file["inputs"]["causal_graphs"]]
+            reads[name] = linked_reads_of(run_file, by_name[name], datasets, offered, graphs)
+        except Refused as problem:
+            refusals.append(_without_backticks(str(problem)))
+    return reads, refusals
+
+
+def _link_text(read: LinkedRead, columns: list[str], cutoff_text: str) -> str:
+    """Where `columns` are read from, by which key and known before which date, for a sentence
+    that opens with the Targets they are read for."""
+    are = "is" if len(columns) == 1 else "are"
+    text = (f"{joined_as_list(columns)} {are} read from {read.link.dataset}, linked by "
+            f"{joined_as_list(read.link.keys)}: ")
+    if read.known_at is None:
+        return (f"{text}no time is checked, since the Run file says that its values never "
+                "change.")
+    return _without_backticks(f"{text}the last value known (by its {read.known_at_text}) "
+                              f"before {cutoff_text}.")
+
+
+def _links_sentences(targets_by_link: dict[str, list[str]], columns: list[str]) -> list[str]:
+    """The plan's sentences on the `columns` read from other datasets: each link's text after
+    the Targets it is for, then what the leakage check didn't measure. None with no column."""
+    if not columns:
+        return []
+    sentences = [f"For {joined_as_list(targets)}, {text}"
+                 for text, targets in targets_by_link.items()]
+    targets = dict.fromkeys(chain.from_iterable(targets_by_link.values()))
+    return [*sentences,
+            f"The leakage check, which looks for Predictors that give the Target away, didn't "
+            f"measure {joined_as_list(columns)}, so check yourself that nothing recorded after "
+            f"the outcome is in what is read. For {joined_as_list(list(targets))}, it also "
+            f"didn't look for Predictors that the Target itself may change."]
+
+
+def _without_backticks(text: str) -> str:
+    """`text` as a Proposal shows it, in plain words, where the Report sets names as code."""
+    return text.replace("`", "")
 
 
 def memory_warnings_of(run_file: dict[str, object], sizes: dict[str, float], *,
@@ -475,13 +641,20 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
     sizes = sizes_of(run_file, dataset_sizes_of(run_file, study_folder))
     held = [_model_library_dataset(study_folder, name, roles.derived_sets, sizes)
             for name in roles.clean_datasets if is_column_folder(study_folder / name)]
+    homes = _homes_of(roles, {dataset.name: dataset.types for dataset in held})
+    if any(home.lacking for home in homes.values()):
+        # A Predictor whose dataset is left out is fitted by no model.
+        roles = _planned_links_of(run_file, study_folder, roles, [
+            _linkable(dataset.name, dataset.columns, dataset.types,
+                      read_run_file(study_folder / dataset.name / RUN_FILE))
+            for dataset in held]).roles
     for target, predictors in roles.predictors.items():
         holding = [dataset for dataset in held if target in dataset.columns]
         if not holding:
             continue
         dataset = holding[0]
-        target_sizes = sizes | _target_model_sizes(dataset.columns, dataset.types,
-                                                  target, predictors)
+        columns, types = _with_linked_predictors(dataset, held, predictors)
+        target_sizes = sizes | _target_model_sizes(columns, types, target, predictors)
         if target in dataset.graph_columns:
             target_sizes.update(dataset.network_sizes)
         models = {}
@@ -498,6 +671,7 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
 class _ModelLibraryDataset:
     """A Clean dataset and the estimates for the latest eligible Causal graph."""
 
+    name: str
     columns: dict[str, pd.Series]
     types: dict[str, str]
     graph_columns: list[str]
@@ -523,7 +697,8 @@ def _model_library_dataset(study_folder: Path, name: str, derived: list[str],
         fit = model_cost_of(model, sizes | dimensions, {})
         operations += fit.operations
         memory += fit.memory_bytes
-    return _ModelLibraryDataset(columns=columns, types=types, graph_columns=list(parents),
+    return _ModelLibraryDataset(name=name, columns=columns, types=types,
+                                graph_columns=list(parents),
                                 network_sizes={"node_operations": operations,
                                                "node_memory_bytes": memory})
 
@@ -536,11 +711,25 @@ def _model_sizes_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, float]
     for target, predictors in roles.predictors.items():
         holding = _holding(datasets, target)
         if holding:
-            each = _target_model_sizes(holding[0].columns, holding[0].types, target,
-                                       predictors)
+            columns, types = _with_linked_predictors(holding[0], datasets, predictors)
+            each = _target_model_sizes(columns, types, target, predictors)
             terms.append(each["q"])
             classes.append(each["K"])
     return {"q": max(terms), "K": max(classes)}
+
+
+def _with_linked_predictors[Opened: (_Dataset, _ModelLibraryDataset)](
+        dataset: Opened, datasets: list[Opened], predictors: list[str]
+        ) -> tuple[dict[str, pd.Series], dict[str, str]]:
+    """The columns of `dataset`, which holds a Target, and their types, with each of its
+    `predictors` that it lacks as the first of `datasets` to hold it does: explore reads
+    those onto the Target's rows by their links, so the models' costs count them."""
+    columns, types = dict(dataset.columns), dict(dataset.types)
+    for name in predictors:
+        for other in datasets:
+            if name not in columns and name in other.columns:
+                columns[name], types[name] = other.columns[name], other.types[name]
+    return columns, types
 
 
 def _target_model_sizes(columns: dict[str, pd.Series], types: dict[str, str], target: str,
@@ -863,6 +1052,16 @@ def prepared_split_unit(prepare: dict[str, object]) -> tuple[str | None, bool]:
     return None, not keys
 
 
+def unit_key_of(prepare_run_file: dict[str, object], types: dict[str, str]) -> str | None:
+    """The Unit key of the Clean dataset, whose columns are of `types`: the one its Split used,
+    else the first prepare accepted; None where it holds neither."""
+    split_unit, is_known = prepared_split_unit(prepare_run_file)
+    if is_known and split_unit in types:
+        return split_unit
+    unit_keys = [key for key in unit_keys_of(prepare_run_file) if key in types]
+    return unit_keys[0] if unit_keys else None
+
+
 def may_have_kept_copies(prepare: dict[str, object]) -> bool:
     """Whether Prepare offered to drop exact copies and kept them in the Split."""
     offered = any(item["id"] == DUPLICATES_ID for item in prepare["proposals"])
@@ -883,12 +1082,13 @@ def add_result(result: StepResult, other: StepResult) -> None:
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                   estimate: ArtifactData, comparison: str, leakage_refusals: list[str],
                   memory_warnings: list[str], segment_exposures: list[_SegmentExposure], *,
-                  level: float) -> StepResult:
+                  links: _PlannedLinks | None, level: float) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, with each Target's detectable differences at confidence `level`, each
     Grouping column's groups, the time estimate `estimate` and its `comparison` with earlier
     measured runs, and every check, the leakage audit's refusals `leakage_refusals` and the
-    fits' `memory_warnings` among them; and which Segments an effects run won't estimate, from
+    fits' `memory_warnings` among them; what `links`, given for an explore run, says of the
+    Predictors read from other datasets; and which Segments an effects run won't estimate, from
     `segment_exposures`."""
     never_estimated_within = _columns_never_estimated_within(segment_exposures)
     rows = []
@@ -901,6 +1101,13 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage_refusals
     warnings += memory_warnings
+    change, link_sentences, every_check = _change_of(roles), "", "Every check"
+    if links is not None:
+        refusals += links.refusals
+        warnings += links.warnings
+        change |= links.change
+        link_sentences = "".join(f" {sentence}" for sentence in links.sentences)
+        every_check = links.every_check
     total_rows = sum(dataset.rows for dataset in datasets)
     caption = counted_caption(workflow)
     if workflow == "explore" and any(row["period_column"] is not None for row in rows):
@@ -914,36 +1121,41 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     evidence = (f"This run's Report will have {_sections_words(len(rows), roles, workflow)} "
                 f"from {names} "
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
-                f"makes and its counts.{_added_target_sentence(workflow)} "
+                f"makes and its counts.{_added_target_sentence(workflow)}{link_sentences} "
                 f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)}"
                 f"{_not_estimated_within_sentences(segment_exposures)} "
                 f"{comparison}"
                 f"{_estimate_sentence(estimate.data)}"
-                f"{_checks_sentence(refusals, warnings, 'Every check')}")
+                f"{_checks_sentence(refusals, warnings, every_check)}")
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
-                        change=_change_of(roles), evidence=evidence,
+                        change=change, evidence=evidence,
                         artifact_ids=[artifact.id for artifact in artifacts],
                         refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=artifacts)
 
 
 def _add_feature_plan(result: StepResult, inputs: StepInputs, roles: _Roles,
-                      datasets: list[_Dataset]) -> None:
-    """Count planned feature columns for each Target's first suitable Clean dataset."""
+                      datasets: list[_Dataset], links: _PlannedLinks) -> None:
+    """Count planned feature columns for each Target in the Clean dataset that gives its rows,
+    those of the Predictors that `links` reads from other datasets among them."""
     requests = inputs.run_file["columns"].get("features", {})
     prepare_files = {}
+    types_by_dataset = {dataset.name: dataset.types for dataset in datasets}
     untraced = _untraced_feature_sources(inputs.study_folder, roles)
     rows = []
     for target, predictors in roles.predictors.items():
-        needed = [target, *predictors]
         for dataset in datasets:
-            if all(name in dataset.columns for name in needed):
+            lacking = [name for name in predictors if name not in dataset.columns]
+            if (dataset.name == links.homes.get(target) and target in dataset.columns
+                    and links.sources.keys() >= set(lacking)):
                 if dataset.name not in prepare_files:
                     folder = inputs.study_folder / dataset.name
                     prepare_files[dataset.name] = read_run_file(folder / RUN_FILE)
                 count = _planned_feature_count(
                     dataset, prepare_files[dataset.name], roles, requests, target,
                     untraced=untraced.get(dataset.name, frozenset()),
+                    linked_types={name: types_by_dataset[links.sources[name]][name]
+                                  for name in lacking},
                 )
                 rows.append({"target": target, "dataset": dataset.name, "features": count})
                 break
@@ -952,6 +1164,9 @@ def _add_feature_plan(result: StepResult, inputs: StepInputs, roles: _Roles,
     caption = ("These counts estimate the new model columns from defaults and requests in "
                "columns.features. The counts exclude features awaiting a Decision. Date and "
                "history checks and your Decisions can change what Explore adds.")
+    if links.sources:
+        caption += (" A number column read from another dataset can also add a flag for the "
+                    "rows where it is missing, which isn't counted here.")
     artifact = ArtifactData(id=FEATURE_COUNTS_ID, kind="table", title="Planned features",
                             caption=caption, n=len(rows), data=pd.DataFrame(rows))
     counts = ", ".join(f"{count_of(row['features'], 'planned feature')} for {row['target']}"
@@ -981,15 +1196,18 @@ def _untraced_feature_sources(study: Path, roles: _Roles) -> dict[str, set[str]]
 
 def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles: _Roles,
                            requests: dict[str, object], target: str, *,
-                           untraced: set[str] | frozenset[str] = frozenset()) -> int:
-    """Count available default and named outputs without materializing model columns."""
+                           untraced: set[str] | frozenset[str] = frozenset(),
+                           linked_types: dict[str, str]) -> int:
+    """Count available default and named outputs without materializing model columns.
+    `linked_types` are the types of the Predictors read from other datasets, by name."""
     training = dataset.in_training
     if LEFT_OUT_COLUMN in dataset.columns:
         training = training & ~dataset.columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
     if not training.any():
         return 0
     date = prepare["split"]["date_column"]
-    predictors = [name for name in roles.predictors[target] if name not in untraced]
+    predictors = [name for name in roles.predictors[target]
+                  if name not in untraced and name not in linked_types]
     groups = ((f"{name}_count",) for name in roles.grouping_columns
               if name != target and name in dataset.columns
               and name not in untraced
@@ -998,6 +1216,7 @@ def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles:
         _calendar_feature_names(dataset, date, roles.period_columns, requests, training,
                                 untraced),
         _predictor_feature_names(dataset, predictors, training),
+        _linked_feature_names(linked_types),
         groups,
         _history_feature_names(dataset, _planned_history_unit(prepare), date, target,
                                requests.get("lags", []), training, untraced),
@@ -1048,9 +1267,19 @@ def _predictor_feature_names(dataset: _Dataset, predictors: list[str], training:
                     {name: dataset.columns[name].to_numpy()}, dataset.types, training,
                     missing_share=WAS_MISSING_SHARE):
                 yield (f"{name}_was_missing",)
-        if kind in ("categorical", "ordinal", "boolean"):
+        if kind in FREQUENCY_TYPES:
             yield (f"{name}_frequency",)
         if kind == "ordinal" and _observed_on_training(dataset.columns[name], training):
+            yield (f"{name}_ordered_code",)
+
+
+def _linked_feature_names(linked_types: dict[str, str]) -> Iterator[tuple[str, ...]]:
+    """List the defaults of each Predictor read from another dataset, by its type alone: its
+    values aren't on the Target's rows yet, so a flag for missing ones isn't listed."""
+    for name, kind in linked_types.items():
+        if kind in FREQUENCY_TYPES:
+            yield (f"{name}_frequency",)
+        if kind == "ordinal":
             yield (f"{name}_ordered_code",)
 
 
@@ -1183,6 +1412,7 @@ def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[s
     artifact = search_plan_artifact(
         suite, sizes, roles, datasets, _latest_step_rate(study_folder, workflow),
         planned_features=planned_features, best_models=best_models,
+        part_rows=_part_rows_of(roles, datasets),
         shuffles_units=any(dataset.unit_keys for dataset in datasets))
     result.artifacts.append(artifact)
     plan = result.proposals[0]
@@ -1192,11 +1422,26 @@ def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[s
                  "within its budget.")
 
 
+def _part_rows_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, dict[str, float]]:
+    """The Training and Validation rows that hold each Target of `roles`, by their names in the
+    stated costs, in the first dataset holding it: the rows its search reads."""
+    part_rows = {}
+    for target in roles.predictors:
+        holding = _holding(datasets, target)
+        if holding:
+            dataset = holding[0]
+            has_target = dataset.columns[target].notna().to_numpy()
+            part_rows[target] = {
+                "n_tr": int(np.count_nonzero(has_target & dataset.in_training)),
+                "n_v": int(np.count_nonzero(has_target & dataset.in_validation))}
+    return part_rows
+
+
 def _latest_step_rate(study_folder: Path, workflow: str) -> float | None:
     """The median of the steps' seconds per operation in `workflow`'s latest finished run in
-    the Study `study_folder` (`earlier_rates`), the rate the Search plan spends its budget at
-    before this run has counted any; None with no such run or no step's rate. This run's own
-    rate, once it has lines, is `run_summary.seconds_per_operation_of`."""
+    the Study `study_folder` (`earlier_rates`), the speed at which the Search plan says how
+    long its fits should take; None with no such run or no step's rate. It changes no count.
+    This run's own rate, once it has lines, is `run_summary.seconds_per_operation_of`."""
     rates = earlier_rates(study_folder, workflow, 1)
     if not rates:
         return None
@@ -1235,37 +1480,39 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                          datasets: list[_Dataset], seconds_per_operation: float | None, *,
                          planned_features: dict[str, int] | None = None,
                          best_models: dict[str, list[str]] | None = None,
+                         part_rows: dict[str, dict[str, float]] | None = None,
                          shuffles_units: bool = False) -> ArtifactData:
     """The Search plan, before anything runs: a row for each stage the search can try (its
     options over every Target, two stand-in fits each, or kNN's own fit of each of its lists)
     and one for successive halving over the models `suite` fits and doesn't pin, each with its
     fits and its relative cost, its share of the search's stated operations at the run's
-    `sizes`, never a clock estimate. The budget
-    (`search.allowance_of`) is spent as operations at `seconds_per_operation`, the latest
-    finished run's, or, with none, read as fits; the stages' fits are fixed, and halving gets
-    what is left, at least one fit per model and Target. `planned_features` counts the
+    `sizes`, never a clock estimate. Each Target's search has the whole budget, read as fits
+    (`search.allowance_of`): the stages' fits are fixed, and halving tries the settings that
+    what is left buys, drawn as the search draws them. `seconds_per_operation`, the latest
+    finished run's, says only how long the work should take. `part_rows` gives the Training
+    and Validation rows that hold each Target, the run's `sizes` where it isn't given.
+    `planned_features` counts the
     Predictors each Target's rote features add, none where it isn't given; `best_models`
     names, where `suite.only` is "best", the models it fits for each Target beside those added;
     and `shuffles_units` says whether a shuffle test moves whole Units."""
-    allowance = search.allowance_of(suite.get("budget"), seconds_per_operation)
     pinned = suite.get("pin", {})
     models = [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
               if name not in pinned]
     work = _SearchWork()
-    default_fits = 0
-    candidate_costs = []
+    halvings = []
     searched: set[str] = set()
     for target, predictors in roles.predictors.items():
         holding = _holding(datasets, target)
         if not holding:
             continue
         target_type = holding[0].types[target]
-        target_sizes = sizes | _target_model_sizes(holding[0].columns, holding[0].types,
-                                                  target, predictors)
+        columns, column_types = _with_linked_predictors(holding[0], datasets, predictors)
+        target_sizes = (sizes | (part_rows or {}).get(target, {})
+                        | _target_model_sizes(columns, column_types, target, predictors))
         fitted = [name for name in models if target_type in model_row(name).target_types
                   and (best_models is None or name in best_models[target]
                        or name in suite.get("add", []))]
-        types = [holding[0].types.get(name) for name in predictors]
+        types = [column_types.get(name) for name in predictors]
         if fitted:
             made_features = (planned_features or {}).get(target, 0)
             stage_options = _stage_options_of(suite, target_type, holding[0].columns[target],
@@ -1276,43 +1523,130 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
             if search.NEIGHBOUR_MODEL in fitted:
                 _add_neighbour_stage(work, target_sizes,
                                      stage_options[search.PREDICTORS_STAGE], made_features)
+            halvings.append(_planned_halving(
+                fitted, target_type, target_sizes, suite.get("budget"),
+                sum(len(options) for options in stage_options.values())))
         else:
             _add_screens(work, _pinned_screens_of(pinned, target_type), target_sizes, types,
                          shuffles_units=shuffles_units)
         searched |= set(fitted)
-        default_fits += len(fitted)
-        candidate_costs += [_candidate_cost(name, target_sizes, suite.get("settings", {}))
-                            for name in fitted]
-    charges = _round_charges_at(sizes)
-    model_fits, model_operations, spent = _halving_plan(
-        allowance, sum(work.fits.values()), sum(work.operations.values()), default_fits,
-        candidate_costs, sum(charges))
-    work.add(MODELS_STAGE, [name for name in models if name in searched], fits=model_fits,
-             operations=model_operations)
+    work.add(MODELS_STAGE, [name for name in models if name in searched],
+             fits=sum(each.fits for each in halvings),
+             operations=sum(each.operations for each in halvings))
     table = work.table()
     return ArtifactData(
         id=SEARCH_PLAN_ID, kind="table", title="The Search plan",
-        caption=_search_plan_caption(suite, work, allowance.minutes, spent, charges),
+        caption=_search_plan_caption(suite, work, halvings, seconds_per_operation),
         n=len(table), data=table)
 
 
-def _search_plan_caption(suite: dict[str, object], work: _SearchWork, minutes: float,
-                         spent: str, charges: tuple[float, ...]) -> str:
-    """The Search plan's caption: its budget of `minutes` and how it was read (`spent`), what
-    the rows of `work` are, and how halving's rounds are charged (`charges`)."""
-    at_most = "at most " if work.fits.get(search.PREDICTORS_STAGE) else ""
-    return (f"The search's budget is {search.budget_text(minutes)}. {spent} "
+def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
+                         halvings: list[_PlannedHalving],
+                         seconds_per_operation: float | None) -> str:
+    """The Search plan's caption: the budget of `suite` and the fits it reads as, how long the
+    planned work should take at `seconds_per_operation`, what the rows of `work` are, and which
+    rounds of the Targets' `halvings` make fits. Where every model is pinned, it says only that
+    nothing is searched (`_pinned_caption`)."""
+    minutes = None
+    if seconds_per_operation is not None:
+        minutes = (sum(work.operations.values()) * seconds_per_operation
+                   / search.SECONDS_IN_A_MINUTE)
+    if suite.get("pin") and not halvings:
+        return _pinned_caption(suite, work, minutes)
+    allowance = search.allowance_of(suite.get("budget"))
+    time_sentences = ""
+    if minutes:
+        time_sentences = _search_time_text(allowance.minutes, minutes, work, halvings)
+    fits = number_text(allowance.fits)
+    return (f"The search's budget is {search.budget_text(allowance.minutes)} for each Target. "
+            f"The search reads it as {fits} fits, in every run and on "
+            f"every computer. {time_sentences}"
             "One row for each stage the search can try, whose options two stand-in models "
             "try for each Target (the Target's explanatory model and a gradient "
             "boosting model), then one for successive halving over the models. Each "
             "row gives its options, its fits and its relative cost: its share of the "
             f"planned operations, as the stated costs count them. {_lists_text(work)}In "
-            f"all, the plan makes {at_most}{number_text(sum(work.fits.values()))} model fits. "
+            f"all, the plan makes {number_text(sum(work.fits.values()))} model fits. "
+            "These are the fits the plan expects, and the search can make more or fewer. "
+            "Where Predictor lists come out the same or empty, the stages make fewer fits and "
+            "halving can try more settings. The count can also change where class balancing "
+            "adds rows, where k-nearest neighbours fails its own check, or where a model can't "
+            "be fitted. "
             "Halving tries as many settings of the models as the budget leaves after the "
-            f"stages, at least each model's default. {_rounds_text(charges)} "
-            "The Statistics guide's \"The search budget\" "
-            "entry says how the budget is read and what happens past it."
-            f"{_later_keys_note(suite)}{_search_rounds_note(suite)}")
+            "stages, at least each model's default. The plan can make fewer fits than the "
+            f"budget's {fits} for a Target, since a setting that makes a fit cost more than "
+            "the model's default counts as more than one; a cheaper one counts as less. "
+            f"{_halving_rounds_text(halvings)}"
+            f"{SEARCH_BUDGET_ENTRY_TEXT}{_later_keys_note(suite)}{_search_rounds_note(suite)}")
+
+
+def _pinned_caption(suite: dict[str, object], work: _SearchWork, minutes: float | None) -> str:
+    """The Search plan's caption where `suite` pins every model: that nothing is searched, and
+    how many `minutes` the screens in `work` should take, where that is known."""
+    text = ("Every model is pinned, so nothing is searched: each is fitted with the choices "
+            "that suite.pin gives it. A different suite.budget wouldn't change it. ")
+    if search.PREDICTORS_STAGE in work.options:
+        text = (f"{text}The predictors row is the work of the screens whose lists the pins "
+                "name. ")
+        if minutes:
+            text = (f"{text}{MEASURED_SPEED_TEXT} that work should take "
+                    f"{_expected_text(minutes)}, a rough figure read from one earlier run. ")
+    return f"{text}{SEARCH_BUDGET_ENTRY_TEXT}{_later_keys_note(suite)}"
+
+
+def _expected_text(minutes: float) -> str:
+    """An expected time as a person reads it, to the nearest minute, or to the nearest hour
+    from an hour up."""
+    if minutes < 1:
+        return "less than a minute"
+    if round(minutes) < search.MINUTES_IN_AN_HOUR:
+        return f"about {duration_text(round(minutes), 'minute')}"
+    return f"about {duration_text(round(minutes / search.MINUTES_IN_AN_HOUR), 'hour')}"
+
+
+def _search_time_text(budget: float, expected: float, work: _SearchWork,
+                      halvings: list[_PlannedHalving]) -> str:
+    """The Search plan caption's sentences on how many minutes `work` is `expected` to take,
+    ending with a space, beside the minutes asked for: the `budget` of each Target searched,
+    one for each of `halvings`. Where the two are far apart they name the setting to change."""
+    asked = budget * len(halvings)
+    asked_text = f"the {search.budget_text(budget)} asked for"
+    if len(halvings) > 1:
+        asked_text = (f"{search.budget_text(asked)} asked for: {search.budget_text(budget)} "
+                      f"for each of the {number_text(len(halvings))} Targets searched")
+    text = (f"{MEASURED_SPEED_TEXT} the work planned here should take "
+            f"{_expected_text(expected)}, against {asked_text}. The time is a rough figure "
+            "read from one earlier run. ")
+    if expected > FAR_FROM_BUDGET * asked:
+        return (f"{text}That is far more than the minutes asked for, and nothing stops it "
+                f"early. {_shorter_search_text(work, halvings)}")
+    if expected * FAR_FROM_BUDGET >= asked:
+        return text
+    text = f"{text}That is far less than the minutes asked for. "
+    if any(each.has_settings for each in halvings):
+        return (f"{text}Give a larger suite.budget to try more settings of the models that "
+                "have any left to try. ")
+    return (f"{text}A larger suite.budget wouldn't add to it, since none of the models "
+            "searched has a setting to vary: add a model that has settings, such as "
+            "gradient_boosting, to suite.add. ")
+
+
+def _shorter_search_text(work: _SearchWork, halvings: list[_PlannedHalving]) -> str:
+    """The Search plan caption's sentences on the setting that shortens the search most, ending
+    with a space: one that skips the stages where they hold most of `work`, else one that
+    leaves the `halvings` fewer candidates."""
+    total = sum(work.operations.values())
+    stages = total - work.operations[MODELS_STAGE]
+    if stages > total / 2:
+        return (f"The stages before halving hold {percent_text(stages / total)} of the work, "
+                "and a smaller suite.budget wouldn't shorten them. To skip them, set "
+                'suite.search to "off", which makes only the plain fits, or pin every model in '
+                "suite.pin. ")
+    if all(each.only_defaults for each in halvings):
+        return ("A smaller suite.budget wouldn't shorten it, since halving already tries only "
+                "each model's default: name fewer models in suite.only. ")
+    return ("Give a smaller suite.budget to try fewer settings. That doesn't promise the time: "
+            "the stages' fits and each model's default are made whatever the budget. ")
 
 
 def _later_keys_note(suite: dict[str, object]) -> str:
@@ -1356,17 +1690,14 @@ def _lists_text(work: _SearchWork) -> str:
     holds; "" where there is none."""
     if search.PREDICTORS_STAGE not in work.options:
         return ""
-    if not work.fits[search.PREDICTORS_STAGE]:
-        return ("Every model is pinned, so no stage compares Predictor lists: the predictors "
-                "row is the work of the screens whose lists the pins name. ")
     neighbour_sentence = ""
     if search.NEIGHBOUR_STAGE in work.options:
         neighbour_sentence = (f" The {search.NEIGHBOUR_STAGE} row is k-nearest neighbours' own "
                               "comparison of the lists, not the stand-ins', one fit each.")
     return ("The plan counts as if no two Predictor lists came out the same, each for the "
-            "Targets it applies to. The run makes fewer fits where a list turns out empty or "
-            "the same as another. The predictors row's cost also "
-            f"holds the work of the four screens that make lists.{neighbour_sentence} ")
+            "Targets it applies to. The predictors row's cost also holds the work of the four "
+            "screens that make "
+            f"lists.{neighbour_sentence} ")
 
 
 def interaction_options_of(count: int) -> list[str]:
@@ -1470,56 +1801,74 @@ def _add_target_stages(work: _SearchWork, target_type: str, target_sizes: dict[s
                  operations=len(stage_options) * option_cost)
 
 
-def _halving_plan(allowance: search.Allowance, stage_fits: int, stage_operations: float,
-                  default_fits: int, candidate_costs: list[float],
-                  fits_per_candidate: float) -> tuple[int, float, str]:
-    """Successive halving's fits and stated operations within `allowance`, after the stages'
-    `stage_fits` and `stage_operations`, at least its `default_fits`, each candidate's stated
-    operations among `candidate_costs` and its fits `fits_per_candidate`, over the rounds it
-    reaches; and the sentence saying how the budget was read."""
-    candidate_cost = float(np.mean(candidate_costs)) if candidate_costs else 0.0
-    if allowance.fits is not None:
-        model_fits = max(allowance.fits - stage_fits, default_fits)
-        return (model_fits, model_fits / fits_per_candidate * candidate_cost,
-                "The Study holds no finished run of this Workflow yet, so there is no "
-                "seconds per operation to turn the budget's minutes into operations: the "
-                f"plan reads it as {number_text(allowance.fits)} fits instead.")
-    model_operations = max(allowance.operations - stage_operations,
-                           default_fits * candidate_cost)
-    model_fits = default_fits
-    if candidate_cost:
-        model_fits = round(model_operations / candidate_cost * fits_per_candidate)
-    return (model_fits, model_operations,
-            "At the seconds per operation of this Workflow's latest finished run in the "
-            f"Study, it allows about {operations_text(allowance.operations)} operations.")
+@dataclass(frozen=True, kw_only=True)
+class _PlannedHalving:
+    """One Target's successive halving as the Search plan counts it: its `fits` and stated
+    `operations` over the rounds, what each round is charged (`halving.round_charges`),
+    whether its candidates are `only_defaults`, one for each model, and whether any of its
+    models `has_settings` to vary."""
+
+    fits: int
+    operations: float
+    charges: tuple[float, ...]
+    only_defaults: bool
+    has_settings: bool
 
 
-def _round_charges_at(sizes: dict[str, float]) -> tuple[float, ...]:
-    """The fits one halving candidate is charged in each round (`halving.round_charges`) at
-    the run's `sizes`."""
-    return round_charges(sizes.get("n_tr", 0), sizes.get("n_v", 0))
+def _planned_halving(models: list[str], target_type: str, target_sizes: dict[str, float],
+                     budget: str | None, stage_options: int) -> _PlannedHalving:
+    """The halving of one Target of `target_type` over `models`, at its `target_sizes`: the
+    candidates `budget` buys after the stages' `stage_options` options, as the search draws
+    them (`halving.search_candidates_of`), and the fits their rounds make. Which candidates go
+    on isn't known yet, so a later round's fits cost the candidates' average."""
+    # A run with no Split yet has no count of Training rows, and a fit on none has no cost.
+    training = max(1, int(target_sizes.get("n_tr", 0)))
+    validation = target_sizes.get("n_v", 0)
+
+    def stated_cost(model: str, settings: dict[str, int | float | str],
+                    rows: int) -> StatedCost:
+        return model_cost_of(model, target_sizes | {"n_tr": rows}, {model: settings})
+    charges = round_charges(training, validation)
+    round_rows = [min(training, rows) for rows in RUNG_TRAINING_ROWS]
+    candidates = search_candidates_of(
+        models, {}, stated_cost=stated_cost,
+        bought=search.candidates_bought(budget, stage_options, sum(charges), len(models)),
+        first_rows=round_rows[0], kernel_rows=training,
+        kernel_first_rows=round_rows[0] if target_type in CHANCE_TYPES else None)
+    fits = round_fits_of(len(candidates), training, validation)
+    operations = 0.0
+    for made, rows in zip(fits, round_rows, strict=True):
+        if made:
+            operations += made * float(np.mean([
+                stated_cost(each.model, each.settings, rows).operations
+                for each in candidates]))
+    return _PlannedHalving(fits=sum(fits), operations=operations, charges=charges,
+                           only_defaults=len(candidates) <= len(models),
+                           has_settings=any(SETTINGS[model] for model in models))
+
+
+def _halving_rounds_text(halvings: list[_PlannedHalving]) -> str:
+    """The Search plan caption's sentence on how the rounds of the Targets' `halvings` count
+    fits (`_rounds_text`), ending with a space; "" where there is none."""
+    if not halvings:
+        return ""
+    if len({_rounds_text(each.charges) for each in halvings}) > 1:
+        return ("Halving goes in rounds, each keeping the best candidates of the one before. "
+                "For some Targets a later round uses the same rows as round 1, so the plan "
+                "counts no fit there. ")
+    return f"{_rounds_text(halvings[0].charges)} "
 
 
 def _rounds_text(charges: tuple[float, ...]) -> str:
     """The Search plan caption's sentence on how halving's rounds count fits, by each round's
     `charges`: a round charged nothing reads an earlier round's rows again."""
     if all(charges):
-        return "It fits a candidate again at each round it reaches."
+        return "Halving fits a candidate again at each round it reaches."
     free = [number_text(number) for number, charge in enumerate(charges, start=1) if not charge]
     rounds = f"round {free[0]}" if len(free) == 1 else f"rounds {joined_as_list(free)}"
     return (f"Halving goes in rounds, each keeping the best candidates of the one before. Here "
             f"{rounds} {'uses' if len(free) == 1 else 'use'} the same rows as round 1, so the "
             "plan counts no fit there.")
-
-
-def _candidate_cost(model: str, sizes: dict[str, float], settings: dict[str, object]) -> float:
-    """The stated operations of one halving candidate of `model` at the run's `sizes`: a fit
-    at each round's Training rows, weighted by what the round is charged."""
-    return sum(charge
-               * model_cost_of(model, sizes | {"n_tr": min(sizes.get("n_tr", 0), rows)},
-                               settings).operations
-               for charge, rows in zip(_round_charges_at(sizes), RUNG_TRAINING_ROWS,
-                                       strict=True))
 
 
 def _estimate_sentence(estimate: pd.DataFrame) -> str:

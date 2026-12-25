@@ -110,8 +110,10 @@ class FittedModel:
 
         Saved target-encoding means apply to Units absent from Training. Choose a model
         without group ranks or lag and rolling features for a new Raw file. Those features
-        need reference rows. When the Toolbox rebuilds a saved fit, it uses the original
-        Clean dataset.
+        need reference rows. A Predictor that explore read from another dataset must be a
+        column of the new data, under the name the Report gives it, holding the last value
+        known before each new row's cutoff. When the Toolbox rebuilds a saved fit, it uses the
+        original Clean dataset.
 
         Each chunk's columns get the types, transforms, pooled levels and fills the run gave
         its own, and are then predicted. The predictions are written as they are made, never
@@ -421,11 +423,24 @@ def _is_without_design(card: dict[str, object]) -> bool:
 
 def _trained_rows_of(run_folder: Path, card: dict[str, object]) -> ModelRows:
     """The rows `card`'s model was fitted on: rebuilt by the card alone
-    (`model_cards.design_of`) from the run's Clean dataset, or, for a card without its design,
-    from the models step's record in the Data packet."""
+    (`model_cards.design_of`) from the columns the run read (`_columns_offered_to`), or, for a
+    card without its design, from the models step's record in the Data packet."""
     if _is_without_design(card):
         return read_model_rows(run_folder, card)
-    return design_of(card, open_clean_dataset(run_folder.parent / str(card["dataset"])))
+    return design_of(card, _columns_offered_to(run_folder, card))
+
+
+def _columns_offered_to(run_folder: Path, card: dict[str, object]) -> dict[str, pd.Series]:
+    """The columns of the Clean dataset `card` names, and of each Derived set that gave the
+    run one of the Predictors offered, such as those read from linked datasets."""
+    study_folder = run_folder.parent
+    columns = open_clean_dataset(study_folder / str(card["dataset"]))
+    profile = _read_packet_json(run_folder, artifact_id_of(PROFILE, card["target"]))
+    sources = set(profile.get("column_sources", {}).values())
+    for derived in profile["derived_sets"]:
+        if derived in sources:
+            columns |= open_clean_dataset(study_folder / derived)
+    return columns
 
 
 # --- The paired difference between two runs --------------------------------------------------
@@ -690,8 +705,9 @@ def _reading_of(model: FittedModel, profile: dict[str, object], names: list[str]
     prepare = read_run_file(clean_folder / RUN_FILE)
     lineage, scripts = read_lineage(clean_folder)
     raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage, names)
+    open_columns = partial(_columns_offered_to, model._run_folder, model._card)
     return _Reading(raw_types=raw_types, transforms=transforms,
-                    features=replay_fits_of(model._card, model._run_folder, features),
+                    features=replay_fits_of(model._card, open_columns, features),
                     top_levels=profile["top_levels"], unit_key=profile["unit_key"],
                     sources=prepare["inputs"]["raw_data_sources"], scripts=scripts)
 
@@ -1000,7 +1016,10 @@ def _prepared_chunk(raw: pd.DataFrame, replay: _Reading,
     for name, kind in replay.raw_types.items():
         if name not in raw:
             refuse(f"The new Raw data has no {name!r} column. Supply the columns the "
-                   "Model card's Predictors were made from, and any named Derived columns.")
+                   "Model card's Predictors were made from, and any named Derived columns. A "
+                   "column that explore read from another dataset goes in under the name the "
+                   "Report gives it, holding the last value known before each new row's "
+                   "cutoff.")
         columns[name] = typed_column(raw[name], kind)
     for transform in replay.transforms:
         name = transform.name

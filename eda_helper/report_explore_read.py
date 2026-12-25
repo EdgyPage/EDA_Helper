@@ -27,6 +27,12 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
     if profile["unit_key"] is not None:
         unit = (f"Its Unit key is <code>{page.escaped_text(str(profile['unit_key']))}</code>: "
                 "every interval resamples whole Units.")
+        if "linked_columns" in profile:
+            unit = (f"Its Unit key is "
+                    f"<code>{page.escaped_text(str(profile['unit_key']))}</code>: an interval "
+                    "made by resampling draws whole Units. Units that read the same row of "
+                    "another dataset are still drawn apart. Any other interval names its "
+                    "method.")
     dated = "It has no date, so no control chart is drawn."
     if profile["date_column"] is not None:
         dated = (f"Its date is <code>{page.escaped_text(str(profile['date_column']))}</code>, "
@@ -47,8 +53,13 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
              f"{eligibility} {unit} {dated}</p>",
              f"<p>Its Predictors, each linking its Lineage: {predictors}.</p>",
              _transforms_html(profile)]
-    if profile.get("derived_sets"):
-        names = joined_as_list(profile["derived_sets"])
+    selected = list(profile.get("derived_sets", []))
+    if "linked_columns" in profile:
+        # The read step names the one it made last.
+        shown.append(f"<p>This run made the Derived set {page.escaped_text(selected.pop())}, "
+                     "which holds the columns it read from other datasets.</p>")
+    if selected:
+        names = joined_as_list(selected)
         shown.append(f"<p>Selected Derived sets include {page.escaped_text(names)}.</p>")
     shown += _top_levels_html(profile)
     by_part = links.artifacts.get(artifact_id_of("table:target-by-part", target))

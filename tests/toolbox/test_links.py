@@ -84,14 +84,13 @@ def test_a_link_takes_what_the_run_file_names() -> None:
 # --- Each Target row's cutoff -----------------------------------------------------------------
 
 
-def test_with_no_link_named_the_refusal_names_what_any_workflow_can_fill_in() -> None:
+def test_with_no_link_named_the_refusal_names_what_to_fill_in() -> None:
     written = run_file.starting_run_file("effects")
     with pytest.raises(Refused) as refused:
         links.link_of(written, BAKES)
     text = str(refused.value)
-    # An effects run names each Node's Unit key in the Causal graph, so the key columns, which
-    # serve every Workflow, come first.
-    assert "explore and effects" in text
+    # Only explore reads the links until 0.6's ticket 32, so no other Workflow is named.
+    assert "effects" not in text
     assert 0 < text.index("links.datasets") < text.index("split.unit_key")
 
 
@@ -325,7 +324,8 @@ def test_a_right_key_beats_shuffled_keys_and_is_not_marked(seed: int, late: int)
     evidence = evidence_of(orders, bakes)
     assert evidence.order_sign == links.ABOVE_SHUFFLED
     assert marked(evidence) == []
-    assert "as a right key would" in evidence.text
+    assert f"more than in any of the {links.SHUFFLES} shuffles" in evidence.text
+    assert "as a right key would" not in evidence.text
 
 
 def bakes_before_every_order(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
@@ -395,7 +395,7 @@ def test_the_evidence_says_that_coverage_doesn_t_prove_a_key() -> None:
     assert "order_id" in evidence.text
     assert "1,500" in evidence.text
     assert "2,000" in evidence.text
-    assert "doesn't prove" in evidence.text
+    assert "doesn't show that a key is right" in evidence.text
     assert "shuffled" in evidence.text
 
 

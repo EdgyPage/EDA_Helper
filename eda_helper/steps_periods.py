@@ -47,7 +47,7 @@ from .charts_distributions import left_out_sentence
 from .checkpoints import inner_part
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .lineage import decision_in, stands
-from .paths import RUN_FILE, next_version_name
+from .paths import RUN_FILE, derived_set_names
 from .records import (
     ArtifactData,
     ChangeRecord,
@@ -290,7 +290,7 @@ def period_column_proposal(inputs: StepInputs) -> StepResult:
                 result.artifacts.append(_targets_artifact(inputs.study_folder, search, column))
                 accepted.setdefault(search.clean_dataset, []).append(column.name)
         summary_rows.append(_summary_row(inputs.earlier, search, proposed))
-    names = _derived_set_names(inputs.study_folder, list(accepted))
+    names = derived_set_names(inputs.study_folder, PERIOD_SET_KIND, list(accepted))
     result.study_items.extend(DerivedSetToWrite(name=names[dataset], clean_dataset=dataset,
                                                 columns=columns)
                               for dataset, columns in accepted.items())
@@ -1350,18 +1350,3 @@ def _summary_artifact(rows: list[dict[str, object]]) -> ArtifactData:
         n=sum(row["rows"] for row in rows if row["segment"] is None),
         data=pd.DataFrame(rows, columns=["search", "clean_dataset", "date_column", "target",
                                          "segment", "rows", "sentence", "proposed"]))
-
-
-def _derived_set_names(study_folder: Path, datasets: list[str]) -> dict[str, str]:
-    """The Derived set each Clean dataset's accepted Period columns are written as, with its
-    next version, such as `periods-orders-2` for `clean-orders-3`; two datasets of one name
-    take versions one after the other."""
-    names = {}
-    taken: dict[str, int] = {}
-    for dataset in datasets:
-        stem = f"{PERIOD_SET_KIND}-{re.sub(r'-[0-9]+$', '', dataset.removeprefix('clean-'))}"
-        version = int(next_version_name(study_folder, stem).rsplit("-", 1)[1])
-        version = max(version, taken.get(stem, 0) + 1)
-        taken[stem] = version
-        names[dataset] = f"{stem}-{version}"
-    return names

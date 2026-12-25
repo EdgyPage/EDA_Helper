@@ -29,18 +29,25 @@ newline, so the Dashboard computes the same hash from the same content.
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
   batch), `derived_sets` and `causal_graphs`.
-- `links`, how other Clean datasets are read for each Target row. No step reads it yet, so
-  leave it as it is: explore will read it first. It holds the `cutoff_column`, a time earlier
+- `links`, how other Clean datasets are read for each Target row. Only explore reads it, where
+  no one Clean dataset holds a Target and every Predictor offered for it. Offer such a
+  Predictor by its own name, such as "oven_temp". The run reads it onto the Target's rows as a
+  column named for its dataset and link, such as "bakes_oven_temp_last_by_order_id", or
+  "sites_crew_by_site" from a dataset with no times. In `objective`, use its own name, and in
+  every other section that long name. `links` holds the `cutoff_column`, a time earlier
   than the outcome, null for the outcome time: only rows known strictly before it are read. A
   Target row missing either time reads nothing, and a time later than the outcome gives way to
   the outcome's. And `datasets`, one item for each dataset not read by the defaults:
   - `dataset`: the Clean dataset, by its exact version;
   - `keys`: the key columns it shares with the Target's dataset, null for the Unit key;
-  - `known_at`: the column that says when each row was known, null for the dataset's end time
-    column, or its time column where it has no end time column. In a column of dates with no
-    hour, a row is known at the end of its day;
+  - `known_at`: the column that says when each row was known. With null, it is the dataset's
+    end time where a Causal graph in `inputs.causal_graphs` names one (the later of the two
+    dates of a Node that has the hours between them), else the date that prepare split the
+    dataset on, else its first date column. The run warns where another of its dates is later
+    on some rows. In a column of dates with no hour, a row is known at the end of its day;
   - `fixed`: for a dataset with no times, true to say its values never change, such as a
-    product's weight, so it can be read. It changes nothing for a dataset that has times.
+    product's weight, so it can be read. With false, the run goes on without its columns and
+    warns. It changes nothing for a dataset that has times.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call; and `fills`, how each column's missing values are
