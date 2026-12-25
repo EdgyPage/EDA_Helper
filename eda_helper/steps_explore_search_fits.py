@@ -289,8 +289,8 @@ def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str]
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
     after. `keep` is given what tells the fit apart and the fit, one just made or a plain
-    fit; a fit whose loss is measured here has its loss on each resample held in
-    `found.loss_draws` too, and a plain fit, whose loss was measured before, has not."""
+    fit; with `keep` given, a fit whose loss is measured here has its loss on each resample held
+    in `found.loss_draws` too, and a plain fit, whose loss was measured before, has not."""
     key = _fit_key(found, model, choices, settings, training, validation)
     fit = found.plain_fits.get(key)
     if key not in found.losses:
