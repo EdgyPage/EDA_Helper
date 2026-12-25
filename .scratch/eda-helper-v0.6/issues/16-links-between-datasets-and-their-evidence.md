@@ -1,7 +1,7 @@
 # 16: Links between datasets, and what each one's evidence shows
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -57,6 +57,62 @@ where its spelling check is shared; tests; `CONTEXT.md` for link and known-at.
   the evidence, the help half of 4, the column-or-row half of 6, and 7 in `run_file.py`. Left for the user, since each
   would add to or change what a sentence claims: stops 1, 5 and 8, the panel intro in 4, the end-of-day rule in 6, what
   `fixed` does for a dataset with times in 7, and that no step reads `links` yet. `dashboard.html` is remade.
+- 2026-12-25, maintainer's finish. **Stop 1:** a key whose share of pairs known before the cutoff isn't above shuffled
+  keys' is marked, `NO_BETTER_THAN_SHUFFLED`, with both figures. The figures 50.2% and 51.2% are that share, not the
+  share of Target rows matched, which no shuffle can change, so the mark compares that share. One shuffle was drawn
+  before and one can't give a p, so 19 are: the fewest whose plus-one p can reach `shuffle_test.ALPHA`, 0.05. A wrong key
+  so passes with no mark about 1 time in 20. The shuffled figure is now the 19's average.
+- 2026-12-25, when the shares can't tell: where the best pairing of the same keys and cutoffs beats the shuffles by less
+  than 25 points (`LEAST_ROOM`), a right key could hardly do better either, so the text says so and nothing is marked.
+  That covers datasets whose rows nearly all come before every outcome, and keys whose rows run all through the dates,
+  such as a site's daily staffing. That every key exists on both sides can't be the test: it holds for the planted
+  wrong key too. The 25 points only choose between a mark and "can't tell", never whether a share is above the shuffles.
+  A wrong key with several rows scattered over the year is so called "can't tell", as it looks like a customer's.
+- 2026-12-25, two cases that aren't chance: a share significantly below the shuffles' is marked with words of its own,
+  since its rows come after the cutoff, and kinds of row that run opposite ways keep the two-processes mark alone.
+- 2026-12-25, stops 4 to 8 settled, as in the table. `run_file.py` already spoke of `links`, so it now says that no step
+  reads it yet: **ticket 17 takes that sentence out**, and "(not read yet)" in Copilot file 02. The panel stays hidden.
+- 2026-12-25, outside Files: `copilot/02-writing-a-run-file.md` names `links` where it lists the sections, 8,983
+  characters. R9 and R14 lost "beside this one", which no other rule that names a file says.
+- 2026-12-25, scaling, `-m scaling --full -n 0 -rP`: the reader 2.41 times the time and 150 bytes a Target row, the
+  evidence 2.08 times and 180 bytes; the evidence's columns 1.26, 1.19 and 1.02 times, peak flat. The reader's gave 2.51
+  against 2.5 in one run beside other tests, and its work is unchanged.
+- 2026-12-25, `tools/run_tests.py standard -n 6`: one failure, `test_ruff_passes_with_the_standard_s_rules`, on two lines
+  of `links.py` two characters too long. They were wrapped, with no word changed, and that test, `test_links.py` and
+  the repo's Copilot and ticket tests were run again and pass. The sentences changed for a reader:
+
+| Where | Before | After |
+|---|---|---|
+| Evidence, after the two shares | "... in 51.2% with the keys shuffled." | "... in 50.4% with the keys shuffled, which is what chance gives." and one of the five sentences below |
+| A right key | nothing | "That is more than shuffled keys give, as a right key would." |
+| A key like chance | nothing | "That is no more than shuffled keys give, so the match could be chance." |
+| Rows after the cutoff | nothing | "That is less than shuffled keys give: more of its rows come after the cutoff than shuffled keys would put there." |
+| Kinds that run opposite ways | nothing | "Some kinds of its rows were known in time far more often than others, so the two shares can't tell whether the key is right." |
+| No room to tell | nothing | "With these times, even a right key might do little better than shuffled keys, so the two shares can't tell whether the key is right." |
+| Mark, a key like chance | no mark | "Linked by `order_id`, the matching rows of clean-bakes-1 were known before the cutoff in 50.2% of the pairs, and in 50.4% with the keys shuffled. That is no more than shuffled keys give, so the match could be chance. Check `order_id` at its source: does it name the same thing in both datasets? If not, put the right key in with a Cleaning script." |
+| Mark, rows after the cutoff | no mark | The same two shares, then "That is less than shuffled keys give: more of its rows come after the cutoff than shuffled keys would put there. Check `order_id` at its source, and that the column read as when each row was known is the right one. If either is wrong, put it right in a Cleaning script." |
+| Panel intro (4) | "A dataset not listed here is linked by the Unit key." | "A dataset not listed here is linked by the Unit key and read by its own times; one with no times is left out." |
+| Linked datasets, help (4) | "..., or it has no times." | "..., or it has no times and its values never change." |
+| Cutoff column, help (5) | ended at "Leave it empty for the outcome's own time." | adds "A Target row with no time here, or no outcome time, reads nothing. Where the time here is later than the outcome, the outcome's time is used instead." |
+| Known at, help (6) | ended at "where it has no end time column." | adds "If the column holds dates with no hour, each row is known at the end of its day, so a row dated the day of the outcome isn't read." |
+| `fixed`, help (7) | ended at "is left out." | adds "For a dataset that has times, this changes nothing: only rows known in time are read." |
+| Refusal with no link (8) | "Name the Unit key in the Run file's split.unit_key, or this dataset's key columns in links.datasets." | "In the Run file's links.datasets, name the key columns the two share: this works in explore and effects runs alike. If one Unit key links every dataset, you can name it once instead, in split.unit_key." |
+| `run_file.py`, `links` (3, 5, 6, 7) | "`links`, for explore and effects runs, how other Clean datasets are read for each Target row" | "`links`, how other Clean datasets are read for each Target row. No step reads it yet, so leave it as it is: explore will read it first.", and the rules of 5, 6 and 7 |
+| `CONTEXT.md`, Known-at (6) | "else the row's end time, else its time" | "else the dataset's end time column, else its time column" |
+
+### For ticket 30
+
+Copilot file 02 only names `links`. Its full teaching, in a file of its own or one with room, should cover:
+
+- when to list a dataset: another key than the Unit key, a known-at column of its own, or no times and values that never
+  change; any other is linked by the Unit key;
+- the section's keys, each with an example: `cutoff_column`, `datasets` (`dataset`, `keys`, `known_at`, `fixed`, `notes`)
+  and `notes`, a worked JSON pattern, and a Patterns row such as "link the staffing by site and day";
+- keys: the same column names in both datasets, matched exactly as written, all of them needed;
+- the cutoff: strictly before; a row missing either time reads nothing; one later than the outcome gives way to it;
+- known-at: a date with no hour is known at the end of its day; `fixed` changes nothing for a dataset that has times;
+- reading the evidence: a match proves no key; the share known before the cutoff beside shuffled keys', and its five
+  readings; the four marks, each checked at its source and put right in a Cleaning script, never in the Run file.
 
 ### Rows for the one-function table
 

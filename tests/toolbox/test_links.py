@@ -16,6 +16,8 @@ import pytest
 
 import scaling
 from eda_helper import links, run_file
+from eda_helper.refusals import Refused
+from eda_helper.text import percent_text
 
 BAKES = "clean-bakes-1"
 DAY = np.timedelta64(24 * 3600, "s")
@@ -80,6 +82,17 @@ def test_a_link_takes_what_the_run_file_names() -> None:
 
 
 # --- Each Target row's cutoff -----------------------------------------------------------------
+
+
+def test_with_no_link_named_the_refusal_names_what_any_workflow_can_fill_in() -> None:
+    written = run_file.starting_run_file("effects")
+    with pytest.raises(Refused) as refused:
+        links.link_of(written, BAKES)
+    text = str(refused.value)
+    # An effects run names each Node's Unit key in the Causal graph, so the key columns, which
+    # serve every Workflow, come first.
+    assert "explore and effects" in text
+    assert 0 < text.index("links.datasets") < text.index("split.unit_key")
 
 
 def test_the_cutoff_is_the_outcome_time() -> None:
@@ -281,6 +294,97 @@ def test_a_key_that_traces_nothing_matches_every_row_and_looks_like_shuffled_key
     evidence = evidence_of(orders, bakes)
     assert evidence.rows_matched == ORDERS
     assert evidence.in_order_share == pytest.approx(evidence.shuffled_in_order_share, abs=0.06)
+
+
+def shuffled_keys(bakes: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """`bakes` with a key that traces nothing: every order's key, on another order's bake."""
+    return bakes.assign(order_id=rng.permutation(bakes["order_id"].to_numpy()))
+
+
+@pytest.mark.parametrize("seed", [20, 21, 22])
+def test_a_key_that_does_no_better_than_shuffled_keys_is_marked(seed: int) -> None:
+    rng = np.random.default_rng(seed)
+    orders = orders_over_a_year(rng)
+    evidence = evidence_of(orders, shuffled_keys(bakes_of(orders, rng), rng))
+    assert evidence.order_sign == links.LIKE_SHUFFLED
+    text = the_mark(evidence, links.NO_BETTER_THAN_SHUFFLED)
+    for share in (evidence.in_order_share, evidence.shuffled_in_order_share):
+        assert percent_text(share, whole_bare=True) in text
+    assert "could be chance" in text
+    assert "at its source" in text
+    assert "could be chance" in evidence.text
+
+
+@pytest.mark.parametrize("seed", [20, 21, 22])
+@pytest.mark.parametrize("late", [0, 800], ids=["all in order", "some after the outcome"])
+def test_a_right_key_beats_shuffled_keys_and_is_not_marked(seed: int, late: int) -> None:
+    rng = np.random.default_rng(seed)
+    orders = orders_over_a_year(rng)
+    bakes = bakes_of(orders, rng)
+    bakes.loc[:late, "baked"] += 3 * DAY
+    evidence = evidence_of(orders, bakes)
+    assert evidence.order_sign == links.ABOVE_SHUFFLED
+    assert marked(evidence) == []
+    assert "as a right key would" in evidence.text
+
+
+def bakes_before_every_order(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """Bakes a year early, all but three, so nearly any key finds one known in time."""
+    bakes = bakes_of(orders, rng)
+    baked = bakes["baked"] - 366 * DAY
+    baked.iloc[:3] = orders["shipped"].iloc[:3] + 400 * DAY
+    return bakes.assign(baked=baked)
+
+
+def staffing_of_every_site(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """A row a day for each of the orders' `order_id`s, here two sites, all through the year."""
+    days = np.datetime64("2025-01-01T06:00:00", "s") + np.arange(365) * DAY
+    return pd.DataFrame({"order_id": np.repeat(["Leeds", "York"], 365),
+                         "baked": np.tile(days, 2)})
+
+
+@pytest.mark.parametrize("seed", [20, 21, 22])
+@pytest.mark.parametrize("is_right", [True, False], ids=["right key", "wrong key"])
+def test_where_shuffled_keys_do_as_well_as_a_right_key_the_share_can_t_tell(
+        seed: int, is_right: bool) -> None:
+    rng = np.random.default_rng(seed)
+    orders = orders_over_a_year(rng)
+    bakes = bakes_before_every_order(orders, rng)
+    evidence = evidence_of(orders, bakes if is_right else shuffled_keys(bakes, rng))
+    assert evidence.rows_matched == ORDERS
+    assert evidence.order_sign == links.CANNOT_TELL
+    assert marked(evidence) == []
+    assert "can't tell" in evidence.text
+
+
+def test_a_key_whose_rows_run_all_year_can_t_be_told_by_its_times() -> None:
+    rng = np.random.default_rng(23)
+    orders = orders_over_a_year(rng).assign(order_id=rng.choice(["Leeds", "York"], ORDERS))
+    evidence = evidence_of(orders, staffing_of_every_site(orders, rng))
+    assert evidence.order_sign in (links.CANNOT_TELL, links.ABOVE_SHUFFLED)
+    assert marked(evidence) == []
+
+
+def test_a_key_whose_rows_come_after_the_outcome_is_marked_but_not_as_chance() -> None:
+    rng = np.random.default_rng(24)
+    orders = orders_over_a_year(rng)
+    bakes = bakes_of(orders, rng)
+    evidence = evidence_of(orders, bakes.assign(baked=bakes["baked"] + 3 * DAY))
+    assert evidence.order_sign == links.BELOW_SHUFFLED
+    text = the_mark(evidence, links.NO_BETTER_THAN_SHUFFLED)
+    assert "chance" not in text
+    assert "after the cutoff" in text
+
+
+def test_kinds_of_row_that_run_opposite_ways_are_not_called_chance() -> None:
+    rng = np.random.default_rng(25)
+    orders = orders_over_a_year(rng)
+    bakes = bakes_of(orders, rng)
+    is_rework = (bakes["line"] == "B").to_numpy()
+    bakes.loc[is_rework, "baked"] += 3 * DAY
+    evidence = evidence_of(orders, bakes)
+    assert evidence.order_sign == links.KINDS_DIFFER
+    assert marked(evidence) == [links.TWO_PROCESSES]
 
 
 def test_the_evidence_says_that_coverage_doesn_t_prove_a_key() -> None:

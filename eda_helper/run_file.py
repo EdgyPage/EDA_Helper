@@ -29,16 +29,18 @@ newline, so the Dashboard computes the same hash from the same content.
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
   batch), `derived_sets` and `causal_graphs`.
-- `links`, for explore and effects runs, how other Clean datasets are read for each Target
-  row: the `cutoff_column`, a time earlier than the outcome, null for the outcome time: only
-  rows known strictly before it are read; and `datasets`, one item for each dataset not read by
-  the defaults:
+- `links`, how other Clean datasets are read for each Target row. No step reads it yet, so
+  leave it as it is: explore will read it first. It holds the `cutoff_column`, a time earlier
+  than the outcome, null for the outcome time: only rows known strictly before it are read. A
+  Target row missing either time reads nothing, and a time later than the outcome gives way to
+  the outcome's. And `datasets`, one item for each dataset not read by the defaults:
   - `dataset`: the Clean dataset, by its exact version;
   - `keys`: the key columns it shares with the Target's dataset, null for the Unit key;
   - `known_at`: the column that says when each row was known, null for the dataset's end time
-    column, or its time column where it has no end time column;
+    column, or its time column where it has no end time column. In a column of dates with no
+    hour, a row is known at the end of its day;
   - `fixed`: for a dataset with no times, true to say its values never change, such as a
-    product's weight, so it can be read.
+    product's weight, so it can be read. It changes nothing for a dataset that has times.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call; and `fills`, how each column's missing values are

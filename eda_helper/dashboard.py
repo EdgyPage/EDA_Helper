@@ -259,10 +259,12 @@ LINKS_FIELD = field("links", "Links between datasets", "object", fields=[
     field("cutoff_column", "Read only what was known before", "name_or_null",
           "A time column of the Target's dataset, earlier than the outcome, such as "
           "order_date: only rows known before it are read. Leave it empty for the outcome's "
-          "own time."),
+          "own time. A Target row with no time here, or no outcome time, reads nothing. Where "
+          "the time here is later than the outcome, the outcome's time is used instead."),
     field("datasets", "Linked datasets", "rows",
           "List a Clean dataset here if any of these is true: it isn't linked by the Unit key, "
-          "a column of its own says when each row was known, or it has no times.",
+          "a column of its own says when each row was known, or it has no times and its values "
+          "never change.",
           add_label="Add a linked dataset", remove_label="Remove this linked dataset",
           new={"dataset": "", "keys": None, "known_at": None, "fixed": False, "notes": ""},
           fields=[field("dataset", "Clean dataset", "text",
@@ -277,11 +279,14 @@ LINKS_FIELD = field("links", "Links between datasets", "object", fields=[
                   field("known_at", "Known at", "name_or_null",
                         "The column that says when each row's values became known, such as "
                         "posted. Leave it empty to use the dataset's end time column, or its "
-                        "time column where it has no end time column."),
+                        "time column where it has no end time column. If the column holds "
+                        "dates with no hour, each row is known at the end of its day, so a row "
+                        "dated the day of the outcome isn't read."),
                   field("fixed", "Its values never change", "flag",
                         "Tick this only for a dataset with no times whose values stay the "
                         "same, such as a product's weight. Unticked, a dataset with no times "
-                        "is left out."),
+                        "is left out. For a dataset that has times, this changes nothing: only "
+                        "rows known in time are read."),
                   notes_field()]),
     notes_field(),
 ])
@@ -693,7 +698,7 @@ PANELS: list[dict[str, object]] = [
     {"section": "links", "title": "Links between datasets",
      "intro": "How the run finds the rows of other Clean datasets that belong to each Target "
               "row and were known before its outcome. A dataset not listed here is linked by "
-              "the Unit key.",
+              "the Unit key and read by its own times; one with no times is left out.",
      "field": LINKS_FIELD},
     {"section": "columns", "title": "Columns",
      "intro": "Column names and their roles only: never a row of data.",
