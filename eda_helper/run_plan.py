@@ -156,7 +156,7 @@ from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, 
 from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, NUMBER_TYPES,
                            TARGET_TYPES, model_row)
 from .suite_transforms import numbers_of
-from .text import number_text, percent_text
+from .text import duration_text, number_text, percent_text
 from .units import REACHED_THE_END
 
 # The Run plan's rule data, from the shared rule data (`rules.py`), which the Dashboard's Run
@@ -177,6 +177,11 @@ SEARCH_OFF = "off"
 # How many times the minutes asked for the search's planned work may take, or they it, before
 # the Search plan says that the two are far apart.
 FAR_FROM_BUDGET = 2
+# How the Search plan's caption opens a sentence on a time, and where it sends its reader.
+MEASURED_SPEED_TEXT = ("At the speed measured in this Workflow's latest finished run in the "
+                       "Study,")
+SEARCH_BUDGET_ENTRY_TEXT = ("The Statistics guide's \"The search budget\" entry says how the "
+                            "budget is read and what happens past it.")
 # The Search plan's row for successive halving over the models, after the stages.
 MODELS_STAGE = "models"
 # Elastic net's Predictor list, which only a number Target has.
@@ -1540,16 +1545,21 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
                          seconds_per_operation: float | None) -> str:
     """The Search plan's caption: the budget of `suite` and the fits it reads as, how long the
     planned work should take at `seconds_per_operation`, what the rows of `work` are, and which
-    rounds of the Targets' `halvings` make fits."""
+    rounds of the Targets' `halvings` make fits. Where every model is pinned, it says only that
+    nothing is searched (`_pinned_caption`)."""
+    minutes = None
+    if seconds_per_operation is not None:
+        minutes = (sum(work.operations.values()) * seconds_per_operation
+                   / search.SECONDS_IN_A_MINUTE)
+    if suite.get("pin") and not halvings:
+        return _pinned_caption(suite, work, minutes)
     allowance = search.allowance_of(suite.get("budget"))
     time_sentences = ""
-    planned = sum(work.operations.values())
-    if seconds_per_operation is not None and planned > 0:
-        time_sentences = _search_time_text(
-            allowance.minutes, planned * seconds_per_operation / search.SECONDS_IN_A_MINUTE,
-            halvings)
-    return (f"The search's budget is {search.budget_text(allowance.minutes)}. The search reads "
-            f"it as {number_text(allowance.fits)} fits for each Target, in every run and on "
+    if minutes:
+        time_sentences = _search_time_text(allowance.minutes, minutes, work, halvings)
+    fits = number_text(allowance.fits)
+    return (f"The search's budget is {search.budget_text(allowance.minutes)} for each Target. "
+            f"The search reads it as {fits} fits, in every run and on "
             f"every computer. {time_sentences}"
             "One row for each stage the search can try, whose options two stand-in models "
             "try for each Target (the Target's explanatory model and a gradient "
@@ -1557,49 +1567,85 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
             "row gives its options, its fits and its relative cost: its share of the "
             f"planned operations, as the stated costs count them. {_lists_text(work)}In "
             f"all, the plan makes {number_text(sum(work.fits.values()))} model fits. "
+            "These are the fits the plan expects, and the search can make more or fewer: "
+            "where two Predictor lists come out the same or one is empty, where class "
+            "balancing adds rows, where k-nearest neighbours fails its own check, or where a "
+            "model can't be fitted. "
             "Halving tries as many settings of the models as the budget leaves after the "
-            "stages, at least each model's default. Settings that make a fit cost more than "
-            "the model's default count as more than one fit, and cheaper ones as less. "
+            "stages, at least each model's default. The plan can make fewer fits than the "
+            f"budget's {fits} for a Target, since a setting that makes a fit cost more than "
+            "the model's default counts as more than one; a cheaper one counts as less. "
             f"{_halving_rounds_text(halvings)}"
-            "The Statistics guide's \"The search budget\" "
-            "entry says how the budget is read and what happens past it."
-            f"{_later_keys_note(suite)}{_search_rounds_note(suite)}")
+            f"{SEARCH_BUDGET_ENTRY_TEXT}{_later_keys_note(suite)}{_search_rounds_note(suite)}")
 
 
-def _search_time_text(asked: float, expected: float, halvings: list[_PlannedHalving]) -> str:
-    """The Search plan caption's sentences on how many minutes its work is `expected` to take
-    beside the minutes `asked` for, ending with a space. Where the two are far apart they name
-    the setting to change, which depends on what the Targets' `halvings` try: none where every
-    model is pinned."""
-    expected_text = "less than a minute"
-    if expected >= 1:
-        expected_text = f"about {search.budget_text(expected)}"
-    text = ("At the speed measured in this Workflow's latest finished run in the Study, the "
-            f"work planned here, over every Target, should take {expected_text}. ")
-    is_far_more = expected > FAR_FROM_BUDGET * asked
-    if not is_far_more and expected * FAR_FROM_BUDGET >= asked:
+def _pinned_caption(suite: dict[str, object], work: _SearchWork, minutes: float | None) -> str:
+    """The Search plan's caption where `suite` pins every model: that nothing is searched, and
+    how many `minutes` the screens in `work` should take, where that is known."""
+    text = ("Every model is pinned, so nothing is searched: each is fitted with the choices "
+            "that suite.pin gives it. A different suite.budget wouldn't change it. ")
+    if search.PREDICTORS_STAGE in work.options:
+        text = (f"{text}The predictors row is the work of the screens whose lists the pins "
+                "name. ")
+        if minutes:
+            text = (f"{text}{MEASURED_SPEED_TEXT} that work should take "
+                    f"{_expected_text(minutes)}, a rough figure read from one earlier run. ")
+    return f"{text}{SEARCH_BUDGET_ENTRY_TEXT}{_later_keys_note(suite)}"
+
+
+def _expected_text(minutes: float) -> str:
+    """An expected time as a person reads it, to the nearest minute, or to the nearest hour
+    from an hour up."""
+    if minutes < 1:
+        return "less than a minute"
+    if round(minutes) < search.MINUTES_IN_AN_HOUR:
+        return f"about {duration_text(round(minutes), 'minute')}"
+    return f"about {duration_text(round(minutes / search.MINUTES_IN_AN_HOUR), 'hour')}"
+
+
+def _search_time_text(budget: float, expected: float, work: _SearchWork,
+                      halvings: list[_PlannedHalving]) -> str:
+    """The Search plan caption's sentences on how many minutes `work` is `expected` to take,
+    ending with a space, beside the minutes asked for: the `budget` of each Target searched,
+    one for each of `halvings`. Where the two are far apart they name the setting to change."""
+    asked = budget * len(halvings)
+    asked_text = f"the {search.budget_text(budget)} asked for"
+    if len(halvings) > 1:
+        asked_text = (f"{search.budget_text(asked)} asked for: {search.budget_text(budget)} "
+                      f"for each of the {number_text(len(halvings))} Targets searched")
+    text = (f"{MEASURED_SPEED_TEXT} the work planned here should take "
+            f"{_expected_text(expected)}, against {asked_text}. The time is a rough figure "
+            "read from one earlier run. ")
+    if expected > FAR_FROM_BUDGET * asked:
+        return (f"{text}That is far more than the minutes asked for, and nothing stops it "
+                f"early. {_shorter_search_text(work, halvings)}")
+    if expected * FAR_FROM_BUDGET >= asked:
         return text
-    if is_far_more:
-        text = (f"{text}That is far more than the minutes asked for, and nothing stops it "
-                "early. ")
-    else:
-        text = f"{text}That is far less than the minutes asked for. "
-    if not halvings:
-        return (f"{text}A different suite.budget wouldn't change it, since every model is "
-                "pinned: the time is for the lists that suite.pin names. ")
-    if is_far_more:
-        if all(each.only_defaults for each in halvings):
-            return (f"{text}A smaller suite.budget wouldn't shorten it, since halving "
-                    "already tries only each model's default: name fewer models in "
-                    "suite.only. ")
-        return (f"{text}Give a smaller suite.budget to try fewer settings. The stages' fits "
-                "and each model's default are made whatever the budget. ")
+    text = f"{text}That is far less than the minutes asked for. "
     if any(each.has_settings for each in halvings):
         return (f"{text}Give a larger suite.budget to try more settings of the models that "
                 "have any left to try. ")
     return (f"{text}A larger suite.budget wouldn't add to it, since none of the models "
             "searched has a setting to vary: add a model that has settings, such as "
             "gradient_boosting, to suite.add. ")
+
+
+def _shorter_search_text(work: _SearchWork, halvings: list[_PlannedHalving]) -> str:
+    """The Search plan caption's sentences on the setting that shortens the search most, ending
+    with a space: one that skips the stages where they hold most of `work`, else one that
+    leaves the `halvings` fewer candidates."""
+    total = sum(work.operations.values())
+    stages = total - work.operations[MODELS_STAGE]
+    if stages > total / 2:
+        return (f"The stages before halving hold {percent_text(stages / total)} of the work, "
+                "and a smaller suite.budget wouldn't shorten them. To skip them, set "
+                'suite.search to "off", which makes only the plain fits, or pin every model in '
+                "suite.pin. ")
+    if all(each.only_defaults for each in halvings):
+        return ("A smaller suite.budget wouldn't shorten it, since halving already tries only "
+                "each model's default: name fewer models in suite.only. ")
+    return ("Give a smaller suite.budget to try fewer settings. That doesn't promise the time: "
+            "the stages' fits and each model's default are made whatever the budget. ")
 
 
 def _later_keys_note(suite: dict[str, object]) -> str:
@@ -1643,17 +1689,13 @@ def _lists_text(work: _SearchWork) -> str:
     holds; "" where there is none."""
     if search.PREDICTORS_STAGE not in work.options:
         return ""
-    if not work.fits[search.PREDICTORS_STAGE]:
-        return ("Every model is pinned, so no stage compares Predictor lists: the predictors "
-                "row is the work of the screens whose lists the pins name. ")
     neighbour_sentence = ""
     if search.NEIGHBOUR_STAGE in work.options:
         neighbour_sentence = (f" The {search.NEIGHBOUR_STAGE} row is k-nearest neighbours' own "
                               "comparison of the lists, not the stand-ins', one fit each.")
     return ("The plan counts as if no two Predictor lists came out the same, each for the "
-            "Targets it applies to. Where a list turns out empty or the same as another, "
-            "the stages make fewer fits and halving can try more settings. The predictors "
-            "row's cost also holds the work of the four screens that make "
+            "Targets it applies to. The predictors row's cost also holds the work of the four "
+            "screens that make "
             f"lists.{neighbour_sentence} ")
 
 
@@ -1806,7 +1848,7 @@ def _planned_halving(models: list[str], target_type: str, target_sizes: dict[str
 
 def _halving_rounds_text(halvings: list[_PlannedHalving]) -> str:
     """The Search plan caption's sentence on how the rounds of the Targets' `halvings` count
-    fits (`_rounds_text`), ending with a space; "" where every model is pinned."""
+    fits (`_rounds_text`), ending with a space; "" where there is none."""
     if not halvings:
         return ""
     if len({_rounds_text(each.charges) for each in halvings}) > 1:

@@ -13,6 +13,7 @@ import json
 import math
 import re
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1123,16 +1124,20 @@ def minutes_in(text: str) -> list[float]:
             re.findall(r"(\d[\d,]*(?:\.\d+)?) (second|minute|hour)", text)]
 
 
-def search_plan_taking(minutes: float) -> ArtifactData:
-    """`search_plan_at`'s plan, its budget the default 20 minutes, in a Study whose measured
-    speed makes its planned work take `minutes`."""
-    row = search_plan_at(25_000, 50_000).data.set_index("stage").loc["interactions"]
-    sizes = {"n": 75_000.0, "n_tr": 25_000.0, "n_v": 50_000.0, "p": 4, "q": 5, "K": 1}
+def search_plan_taking(minutes: float, *, targets: int = 1, model: str = "ols",
+                       training_rows: int = 25_000) -> ArtifactData:
+    """`search_plan_at`'s plan of `model` over `targets` Targets, its budget the default 20
+    minutes, in a Study whose measured speed makes its planned work take `minutes`."""
+    plan_at = partial(search_plan_at, training_rows, 50_000, model=model, targets=targets)
+    row = plan_at().data.set_index("stage").loc["interactions"]
+    sizes = {"n": training_rows + 50_000.0,
+             "n_tr": float(min(training_rows, search.STAGE_TRAINING_ROWS)), "n_v": 50_000.0,
+             "p": 4, "q": 5, "K": 1}
     pair = (model_cost_of("ols", sizes, {}).operations
             + model_cost_of(search.TREE_STAND_IN, sizes,
                             search.TREE_STAND_IN_SETTINGS).operations)
     planned = row["fits"] / 2 * pair / row["relative_cost"]
-    return search_plan_at(25_000, 50_000, seconds_per_operation=minutes * 60 / planned)
+    return plan_at(seconds_per_operation=minutes * 60 / planned)
 
 
 @pytest.mark.parametrize("minutes", [2.0, 200.0])
@@ -1144,6 +1149,81 @@ def test_the_search_plan_says_where_its_fits_should_take_far_from_the_minutes_as
     assert any(stated == pytest.approx(minutes, rel=0.1) for stated in minutes_in(caption)
                ), caption
     assert "suite.budget" in caption, "the setting to change"
+
+
+FAR_WORDS = re.compile(r"far (?:more|less) than the")
+
+
+@pytest.mark.parametrize(("targets", "minutes", "far"), [
+    (1, 45.0, "far more than the"), (3, 45.0, None), (3, 25.0, "far less than the"),
+    (3, 150.0, "far more than the"),
+])
+def test_the_search_plan_compares_every_target_s_time_with_every_target_s_minutes(
+        targets: int, minutes: float, far: str | None) -> None:
+    # Each Target's search has the whole budget, so 45 minutes over 3 Targets is no overrun.
+    caption = search_plan_taking(minutes, targets=targets).caption
+    found = FAR_WORDS.search(caption)
+    assert (found and found[0]) == far, caption
+    assert minutes_in(caption).count(20) >= 1, "the budget of one Target"
+    if targets == 3:
+        assert "3 Targets" in caption
+        assert 60 in minutes_in(caption), "the minutes of the 3 Targets together"
+    else:
+        assert "Targets" not in caption[:caption.index("One row for each stage")], caption
+
+
+@pytest.mark.parametrize(("minutes", "stated"), [
+    (0.4, "less than a minute"), (1.2, "about 1 minute,"), (45.4, "about 45 minutes,"),
+    (59.8, "about 1 hour,"), (105.0, "about 2 hours,"), (46_697.0, "about 778 hours,"),
+])
+def test_the_search_plan_gives_its_time_to_the_nearest_minute_or_hour_from_one_earlier_run(
+        minutes: float, stated: str) -> None:
+    caption = search_plan_taking(minutes).caption
+    assert stated in caption, caption
+    assert "one earlier run" in caption
+
+
+def test_a_search_plan_whose_stages_cost_most_names_the_settings_that_skip_them() -> None:
+    plan = search_plan_taking(200.0, model="gradient_boosting", training_rows=1_000_000)
+    share = plan.data.set_index("stage").at["models", "relative_cost"]
+    assert share < 0.5, "the stages hold most of the cost"
+    assert 'suite.search to "off"' in plan.caption
+    assert "suite.pin" in plan.caption[:plan.caption.index("One row for each stage")]
+    assert "Give a smaller suite.budget" not in plan.caption
+
+
+def test_a_search_plan_whose_halving_costs_most_offers_a_smaller_budget_and_no_promise(
+        ) -> None:
+    plan = search_plan_taking(200.0, model="gradient_boosting")
+    share = plan.data.set_index("stage").at["models", "relative_cost"]
+    assert share > 0.5, "halving holds most of the cost"
+    assert "Give a smaller suite.budget" in plan.caption
+    assert "doesn't promise" in plan.caption
+    assert 'suite.search to "off"' not in plan.caption
+
+
+def test_the_search_plan_says_why_a_budget_of_60_fits_can_plan_fewer() -> None:
+    plan = search_plan_at(25_000, 50_000, model="gradient_boosting", targets=1)
+    assert plan.data["fits"].sum() < search.DEFAULT_BUDGET_FITS
+    why = r"fewer fits than the budget's 60[^.]*counts as more than one"
+    assert re.search(why, plan.caption), plan.caption
+
+
+def test_the_search_plan_says_once_that_the_search_can_make_other_fits_than_it_expects(
+        ) -> None:
+    caption = search_plan_at(25_000, 50_000).caption
+    assert caption.count("fits the plan expects") == 1
+    for reason in ("come out the same", "class balancing", "k-nearest neighbours",
+                   "can't be fitted"):
+        assert reason in caption, reason
+
+
+def test_a_search_plan_with_every_model_pinned_says_that_nothing_is_searched() -> None:
+    for seconds in (None, 1e-15, 1e3):
+        caption = search_plan_at(25_000, 50_000, pin={"predictors": "relief"},
+                                 seconds_per_operation=seconds).caption
+        assert "nothing is searched" in caption
+        assert not re.search(r"\bhalving\b|\bfits\b", caption, re.IGNORECASE), caption
 
 
 def test_the_search_plan_offers_a_larger_budget_only_where_a_model_has_settings_to_vary(

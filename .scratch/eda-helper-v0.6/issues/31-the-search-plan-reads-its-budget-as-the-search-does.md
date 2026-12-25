@@ -78,3 +78,29 @@ tries.
     or score" is unchecked until its result is added here.
   - Left undone, outside Files: `CONTEXT.md`'s **Budget** entry (the reader's stop 4) still says the run turns the
     minutes into operations at its measured speed, which this ticket made untrue.
+- 2026-12-25, reader fixes, decided by the maintainer. The reader's stops 1 to 4 and 7 and its strong claims are
+  fixed, each sentence below. "Most of the cost" is more than half of the planned operations. Tests are in
+  `test_run_plan.py`.
+  - `search_plan_taking` now plans one Target, not nine: its two callers set one Target's 20 minutes against nine
+    Targets' time, which was stop 1's fault. What they assert is unchanged.
+  - Pinning one model skips no stage while another is searched, so the plan names `suite.search` "off", or every model
+    pinned in `suite.pin`, never a pin for one stage.
+  - The Run plan step doesn't read `suite.pin` (`workflows.FIT_COUNT_READS`), so in a run it still counts a pinned
+    model as searched, and says so. The pinned caption shows only where the plan is given the pins, as in the tests.
+    Showing it in a run would make a change of pin rerun explore from its start: left for the user.
+
+  | Where | Before | After |
+  | --- | --- | --- |
+  | Plan, budget | The search's budget is 20 minutes. The search reads it as 60 fits for each Target, in every run and on every computer. | The search's budget is 20 minutes for each Target. The search reads it as 60 fits, in every run and on every computer. |
+  | Plan, time | ... the work planned here, over every Target, should take about 105 minutes (1.8 hours). | ... the work planned here should take about 2 hours, against 60 minutes (1 hour) asked for: 20 minutes for each of the 3 Targets searched. The time is a rough figure read from one earlier run. |
+  | Plan, stages cost most | A smaller suite.budget wouldn't shorten it ...: name fewer models in suite.only. (or) Give a smaller suite.budget to try fewer settings. | The stages before halving hold 62.0% of the work, and a smaller suite.budget wouldn't shorten them. To skip them, set suite.search to "off", which makes only the plain fits, or pin every model in suite.pin. |
+  | Plan, halving costs most | Give a smaller suite.budget to try fewer settings. The stages' fits and each model's default are made whatever the budget. | Give a smaller suite.budget to try fewer settings. That doesn't promise the time: the stages' fits and each model's default are made whatever the budget. |
+  | Plan, 60 fits | Settings that make a fit cost more than the model's default count as more than one fit, and cheaper ones as less. | The plan can make fewer fits than the budget's 60 for a Target, since a setting that makes a fit cost more than the model's default counts as more than one; a cheaper one counts as less. |
+  | Plan, fits expected | Where a list turns out empty or the same as another, the stages make fewer fits and halving can try more settings. | These are the fits the plan expects, and the search can make more or fewer: where two Predictor lists come out the same or one is empty, where class balancing adds rows, where k-nearest neighbours fails its own check, or where a model can't be fitted. |
+  | Plan, all pinned | The whole caption, with "Every model is pinned, so no stage compares Predictor lists". | Every model is pinned, so nothing is searched: each is fitted with the choices that suite.pin gives it. A different suite.budget wouldn't change it. (No sentence on halving, fits or rounds.) |
+  | `CHANGES.md` | The Search plan counts the fits the search will make. ... Now it counts as the search does. ... how long that work should take on your computer | The Search plan counts fits as the search does. ... Now it counts the fits it expects by the search's own rules, and says why the search can make more or fewer. ... a rough time for that work, read from that one run |
+  | Guide, "The search budget" | The search's own fits can still differ a little ... give a smaller `suite.budget`. | The plan's reasons above, the minutes over all the Targets searched, and which setting to change by where the work is. |
+  | `CONTEXT.md`, Budget | The run compares its earlier work's measured time with its stated cost to convert the minutes to an allowance of operations. | Each Target's search has all of it, read as a number of fits: 60 for the default 20 minutes, in proportion for others, on every computer. |
+- 2026-12-25. For ticket 30: `copilot/16-a-model-warning.md`'s R6 answers `past its budget` with a larger
+  `suite.budget`, and its W5 is titled so. A larger budget only moves the warning: the search then tries more and takes
+  longer. `tools/copilot_tasks/08-choosing-models.toml`'s T0816 quotes the plan's old "at most 95 model fits".
