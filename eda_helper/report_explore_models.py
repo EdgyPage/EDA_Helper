@@ -32,6 +32,7 @@ from .report_explore_features import _features_html
 from .report_explore_leaderboards import (
     _add_winner_graphs, _leaderboards_html, _winner_warnings_html, _winner_warnings_of,
 )
+from .report_explore_node_gains import _node_gains_html
 from .report_explore_settings import (
     _changed_settings_of, _interactions_html, _setting_marks_of, _settings_lines,
     _with_setting_links,
@@ -100,6 +101,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown += _leaderboards_html(inputs, links, target, views, marks)
         shown += [_size_groups_html(links, target, view) for view in views]
         shown.append(_smallest_lists_html(links, target))
+        shown.append(_node_gains_html(inputs, links, profile))
     _add_winner_graphs(profile, links)
     warnings = _winner_warnings_of(target, links, inputs.run_file.get("suite", {}))
     shown += _winner_warnings_html(warnings, links)

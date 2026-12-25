@@ -35,7 +35,7 @@ import pandas as pd
 from pandas.api.types import is_bool_dtype, is_datetime64_any_dtype, is_numeric_dtype
 
 from .cache import DATE_TYPES, holds_only_dates
-from .graph import DURATION, CausalGraph, event_columns_of
+from .graph import DURATION, CausalGraph, comes_before, event_columns_of
 from .refusals import refuse
 from .shuffle_test import ALPHA, p_value
 from .text import duration_text, number_text, percent_text
@@ -62,7 +62,8 @@ CANNOT_TELL = "can't tell"
 TARGET_DATASET = "the Target's dataset"
 
 # A date with no hour is known at the last second of its day.
-LAST_SECOND_OF_DAY = np.timedelta64(24 * 3600 - 1, "s")
+SECONDS_AN_HOUR = 3600
+LAST_SECOND_OF_DAY = np.timedelta64(24 * SECONDS_AN_HOUR - 1, "s")
 
 # The gaps between one key's rows show what is usual only when there are this many.
 LEAST_GAPS = 30
@@ -583,6 +584,85 @@ def _known_at_of(named: str | None, dataset: LinkableDataset, graphs: list[Causa
     return column, f"`{column}`, its first date column"
 
 
+def typical_lead_of(known_at: pd.Series, rows: np.ndarray, cutoffs: np.ndarray
+                    ) -> float | None:
+    """How long before its cutoff a Target row's value was typically known: the median hours
+    from the time in `known_at` of the linked row each one reads (`rows`, -1 for none) to its
+    cutoff in `cutoffs`. None where no row reads one."""
+    reads = rows >= 0
+    if not reads.any():
+        return None
+    leads = cutoffs[reads] - _seconds_known_of(known_at)[rows[reads]]
+    return float(np.median(leads.astype(np.int64))) / SECONDS_AN_HOUR
+
+
+def node_orders_of(home: str, links: list[dict[str, object]], graphs: list[CausalGraph]
+                   ) -> list[dict[str, object]]:
+    """The orders in which the datasets linked to `home`, the Target's own, can be added with it
+    as Nodes, for what each adds. Each holds its `datasets` and the `graph` that sets it: one
+    for each of `graphs`, of the datasets it has a Node for, then time's, of them all, whose
+    `graph` is None. `links` are the records of the links, each with its `known_at` and
+    `typical_lead_hours`.
+
+    In a graph's order a dataset stands where the last of its Nodes does, and two that the
+    graph doesn't order keep time's order. Time's order puts those whose values never change
+    first, then those known the longest before the cutoff, and `home` last."""
+    leads = {}
+    for link in links:
+        lead = link["typical_lead_hours"]
+        if link["known_at"] is None:
+            lead = np.inf
+        elif lead is None:
+            # No row reads a value, so nothing says when: just before the Target's own.
+            lead = -np.inf
+        leads[link["dataset"]] = lead
+    in_time = [*sorted(leads, key=lambda name: -leads[name]), home]
+    orders = []
+    for graph in graphs:
+        places = {name: _last_node_in(graph, name) for name in in_time}
+        placed = [name for name in in_time if places[name] is not None]
+        orders.append({"datasets": _in_graph_order(graph, placed, places),
+                       "graph": graph.version})
+    return [*orders, {"datasets": in_time, "graph": None}]
+
+
+def node_order_of(orders: list[dict[str, object]], read: set[str]
+                  ) -> tuple[list[str], str | None]:
+    """The order in which the datasets a model reads, `read`, are added as Nodes, and the
+    Causal graph that sets it, None where time does: the first of `orders` (`node_orders_of`)
+    that holds every one of them. Time's comes last and holds them all."""
+    order = next(order for order in orders if read.issubset(order["datasets"]))
+    return [name for name in order["datasets"] if name in read], order["graph"]
+
+
+def _last_node_in(graph: CausalGraph, dataset: str) -> str | None:
+    """The last of the Nodes of `graph` that `dataset` measures; None where it measures none."""
+    last = None
+    for node in graph.nodes:
+        measured = [attached.dataset for attached in node.datasets]
+        if dataset in measured and (last is None or comes_before(graph, last, node.name)):
+            last = node.name
+    return last
+
+
+def _in_graph_order(graph: CausalGraph, datasets: list[str], places: dict[str, str | None]
+                    ) -> list[str]:
+    """`datasets` in the order of `graph`, where `places` gives each one's Node; those it
+    doesn't order keep the order they are given in."""
+    left = list(datasets)
+    ordered = []
+    while left:
+        first = left[0]
+        # One pass ends at a dataset that nothing left comes before, since each move goes back
+        # along the graph's arrows.
+        for name in left:
+            if comes_before(graph, places[name], places[first]):
+                first = name
+        ordered.append(first)
+        left.remove(first)
+    return ordered
+
+
 def _end_column_in(graph: CausalGraph, dataset: LinkableDataset) -> str | None:
     """The end time `graph` names for `dataset`: the later of the two dates of a Node that has
     the hours between them; None where it names none."""
@@ -1046,7 +1126,7 @@ def _second_spelling_text(link: Link, column: str, second: SecondSpelling) -> st
 
 def _time_text(seconds: float) -> str:
     """A stretch of time in days, or in hours under two days."""
-    hours = seconds / 3600
+    hours = seconds / SECONDS_AN_HOUR
     if hours < 48:
         return duration_text(hours, "hour")
     return duration_text(hours / 24, "day")

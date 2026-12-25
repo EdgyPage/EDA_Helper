@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 import scaling
-from eda_helper import links, run_file
+from eda_helper import graph, links, run_file
 from eda_helper.refusals import Refused
 from eda_helper.text import percent_text
 
@@ -650,3 +650,53 @@ def test_a_link_s_evidence_scales_with_its_columns(count_of: str, counts: tuple[
 
     scaling.check_time_scales(job_at, counts)
     scaling.check_peak_flat(job_at, counts)
+
+
+# --- The order in which the datasets are added as Nodes ---------------------------------------
+
+
+def a_graph(places: dict[str, list[str]], edges: list[tuple[str, str]]) -> graph.CausalGraph:
+    """A graph whose Nodes, by name, each measure the datasets listed."""
+    nodes = [graph.Node(name=name, datasets=[
+        graph.AttachedDataset(dataset=dataset, unit_key="order_id", columns=[f"{name}_value"])
+        for dataset in datasets]) for name, datasets in places.items()]
+    return graph.CausalGraph(version="causal-graph-1", nodes=nodes, edges=edges)
+
+
+# Mixes are typically known 6 hours before the cutoff and bakes 48; sites never change.
+LINK_RECORDS = [{"dataset": "mixes", "known_at": "mixed_at", "typical_lead_hours": 6.0},
+                {"dataset": "sites", "known_at": None, "typical_lead_hours": None},
+                {"dataset": "bakes", "known_at": "baked_at", "typical_lead_hours": 48.0}]
+
+
+ALL_READ = {"sites", "bakes", "mixes", "orders"}
+
+
+@pytest.mark.parametrize(("graphs", "read", "expected", "set_by"), [
+    ([], ALL_READ, ["sites", "bakes", "mixes", "orders"], None),
+    # The bakes have a second Node after the mixes, so they stand after them; nothing is drawn
+    # to or from the sites, which keep time's place.
+    ([a_graph({"Bake": ["bakes"], "Mix": ["mixes"], "Cool": ["bakes"], "Site": ["sites"],
+               "Order": ["orders"]},
+              [("Bake", "Mix"), ("Mix", "Cool"), ("Cool", "Order")])],
+     ALL_READ, ["sites", "mixes", "bakes", "orders"], "causal-graph-1"),
+    # A graph with no Node for the sites doesn't say where they stand, which matters only to a
+    # model that reads them.
+    ([a_graph({"Mix": ["mixes"], "Bake": ["bakes"], "Order": ["orders"]},
+              [("Mix", "Bake"), ("Bake", "Order")])],
+     ALL_READ, ["sites", "bakes", "mixes", "orders"], None),
+    ([a_graph({"Mix": ["mixes"], "Bake": ["bakes"], "Order": ["orders"]},
+              [("Mix", "Bake"), ("Bake", "Order")])],
+     {"bakes", "mixes", "orders"}, ["mixes", "bakes", "orders"], "causal-graph-1")])
+def test_the_nodes_order_is_the_graph_s_that_names_all_a_model_reads_else_time_s(
+        graphs: list[graph.CausalGraph], read: set[str], expected: list[str],
+        set_by: str | None) -> None:
+    orders = links.node_orders_of("orders", LINK_RECORDS, graphs)
+    assert links.node_order_of(orders, read) == (expected, set_by)
+
+
+def test_a_typical_lead_is_the_median_over_the_rows_that_read_a_value() -> None:
+    known = times_of("2024-01-01 00:00:00", "2024-01-01 12:00:00")
+    cutoffs = cutoffs_at("2024-01-02 00:00:00", "2024-01-02 00:00:00", "2024-01-09 00:00:00")
+    assert links.typical_lead_of(known, np.array([0, 1, -1]), cutoffs) == 18.0
+    assert links.typical_lead_of(known, np.array([-1, -1, -1]), cutoffs) is None

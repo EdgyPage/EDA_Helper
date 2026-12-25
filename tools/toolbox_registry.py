@@ -171,6 +171,7 @@ FILES: tuple[str, ...] = (
     # 0.6's rows (`.scratch/eda-helper-v0.6/`), each with the ticket that writes it.
     "links.py",                                         # 16 links between datasets
     "model_weights.py",                                 # 23 weights without the Toolbox
+    "steps_explore_node_gains.py", "report_explore_node_gains.py",  # 19 what each Node adds
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -214,7 +215,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_model_intervals", "steps_explore_model_leaderboards",
         "steps_explore_model_replay", "steps_explore_model_rows",
         "steps_explore_model_sizes", "steps_explore_model_time_to_event",
-        "steps_explore_models", "steps_explore_pruning", "steps_explore_run_plan",
+        "steps_explore_models", "steps_explore_node_gains", "steps_explore_pruning",
+        "steps_explore_run_plan",
         "steps_explore_search", "steps_explore_search_candidates",
         "steps_explore_search_families", "steps_explore_search_fits",
         "steps_explore_search_gate", "steps_explore_search_halving",
@@ -229,7 +231,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_cards", "report_explore_confirmation",
         "report_explore_control_charts", "report_explore_distributions",
         "report_explore_drift", "report_explore_features", "report_explore_grid",
-        "report_explore_models", "report_explore_opening", "report_explore_pruning",
+        "report_explore_models", "report_explore_node_gains", "report_explore_opening",
+        "report_explore_pruning",
         "report_explore_read", "report_explore_segments", "report_explore_shared",
         "report_experiment", "report_experiment_checks", "report_forecast", "report_library",
         "report_prepare_shared",

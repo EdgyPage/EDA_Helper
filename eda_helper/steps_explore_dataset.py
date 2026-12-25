@@ -31,10 +31,11 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, T
 from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .lineage import decision_in, read_lineage, stands
-from .graph import read_causal_graph
+from .graph import CausalGraph, read_causal_graph
 from .links import (DatasetLeftOut, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
                     LinkEvidence, cutoffs_of, date_column_of, evidence_of, home_of,
-                    lacking_by_home, linked_reads_of, matches_of, no_predictor_left_text)
+                    lacking_by_home, linked_reads_of, matches_of, no_predictor_left_text,
+                    node_orders_of, typical_lead_of)
 from .model_cards import with_top_levels
 from .paths import RUN_FILE, dataset_name_of, derived_set_names
 from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, Proposal, StepInputs,
@@ -320,7 +321,8 @@ def _linked_by_dataset(inputs: StepInputs, homes: list[Home],
     for name, offered in lacking.items():
         reads = linked_reads_of(inputs.run_file, linkable[name], list(linkable.values()),
                                 offered, graphs)
-        linked[name] = _linked_onto(inputs, linkable, linkable[name], reads, names[name])
+        linked[name] = _linked_onto(inputs, linkable, linkable[name], reads, names[name],
+                                    graphs)
     return linked
 
 
@@ -334,9 +336,11 @@ def _linkable(inputs: StepInputs, clean: _CleanDataset) -> LinkableDataset:
 
 
 def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
-                 home: LinkableDataset, reads: LinkedReads, derived_set: str) -> _LinkedColumns:
+                 home: LinkableDataset, reads: LinkedReads, derived_set: str,
+                 graphs: list[CausalGraph]) -> _LinkedColumns:
     """The columns `reads` gives the rows of `home`, each its last value known before the row's
-    cutoff. Every link's evidence is kept in the record, with each dataset left out."""
+    cutoff. Every link's evidence is kept in the record, with each dataset left out and the
+    orders in which the datasets can be added as Nodes, by each of `graphs` and by time."""
     outcome, cutoff_column = reads.outcome, reads.cutoff_column
     keys = chain.from_iterable(read.link.keys for read in reads.reads)
     targets = _table_of(home, [name for name in (*keys, outcome, cutoff_column)
@@ -358,8 +362,11 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
                 "outcome_time_column"] is None),
             "links": [], "left_out": [each.warning for each in reads.left_out]})
     linked = _LinkedColumns(derived_set=derived_set, record=record, left_out=reads.left_out)
+    # The order of the Nodes is read on the Training rows, as every choice but a score's is.
+    training = np.asarray(home.columns[PART_COLUMN] == TRAINING)
     for read in reads.reads:
-        _read_link(datasets[read.link.dataset], read, targets, cutoffs, linked)
+        _read_link(datasets[read.link.dataset], read, targets, cutoffs, training, linked)
+    record.data["node_orders"] = node_orders_of(home.name, record.data["links"], graphs)
     already_there = sorted(home.types.keys() & linked.types.keys())
     if already_there:
         refuse(f"{home.name} or a Derived set named with it already has the columns that "
@@ -370,9 +377,10 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
 
 
 def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame,
-               cutoffs: np.ndarray, linked: _LinkedColumns) -> None:
+               cutoffs: np.ndarray, training: np.ndarray, linked: _LinkedColumns) -> None:
     """Read the columns `read` names from `dataset` onto the rows of `targets`, by their
-    `cutoffs`, and add to `linked` each column, its Lineage and what the link shows."""
+    `cutoffs`, and add to `linked` each column, its Lineage and what the link shows, with how
+    long before the cutoff its values were typically known, on the rows `training` marks."""
     link, known_at = read.link, read.known_at
     # The Split's columns say how prepare divided the rows, nothing of what the rows hold.
     table = _table_of(dataset, [name for name in dataset.types if name not in (
@@ -391,7 +399,11 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
         linked.lineage.append(LineageEntry(
             column=column, step=STEP_TWO, raw_columns=[name], artifact_id=linked.record.id,
             reason=_linked_reason(link, name, known_at, evidence, top_levels.get(name))))
-    linked.record.data["links"].append(_link_record_of(read, new_names, evidence, rows))
+    lead = None
+    if known_at is not None:
+        lead = typical_lead_of(table[known_at], rows[training], cutoffs[training])
+    linked.record.data["links"].append(
+        _link_record_of(read, new_names, evidence, rows) | {"typical_lead_hours": lead})
 
 
 def _linked_name(link: Link, column: str, *, is_timed: bool) -> str:
