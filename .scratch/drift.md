@@ -94,6 +94,7 @@ any item is open.
 - [x] D76 | 59a903d | docstring | `eda_helper/steps_explore.py` lines 68–69 and `eda_helper/steps_explore_confirmation.py` line 222 still say the later steps fit the models again. `eda_helper/run_summary.py` line 549 quotes the old Progress line. Describe reuse of verified fits, rebuilding from quantile coefficients where possible and refitting as needed. Fixed in e253ced.
 - [x] D77 | 460c8d0 | glossary | The search's "rounds" (`suite.rounds`: off, gate, one, shrink) and a "cycle" (one pass of the whole search, as the ruled-out table's caption, the Guided search guide entry and Copilot file 20 use it) have no entry in CONTEXT.md, which also needs to keep them apart from successive halving's rounds; add the terms beside **Guided search** and **Stage** (from line 594). Fixed in b6918cf.
 - [x] D78 | 2c3ffa5 | glossary | "smallest list" and "size group" (the leaderboard's `size group` column, `table:size-groups`, `table:smallest-lists`, the guide's one-standard-error entry, Copilot file 26) have no entry in CONTEXT.md; add them near **Leaderboard** (line 587). Fixed in b6918cf.
+- [x] D79 | 69f621f | docstring | `eda_helper/steps_explore_search_fits.py` lines 292-293 (`_score_on_validation`) now say a fit whose loss is measured here has its loss on each resample held in `found.loss_draws`. The code holds them only where `keep` is given (`if keep is not None and draws`, line 303); the halving's fits (`steps_explore_search_halving.py` line 179) pass none. Say it holds them for a fit measured here where `keep` is given. Fixed in 7178a6b.
 
 ## Reviewed commits
 
@@ -938,3 +939,6 @@ any item is open.
 - faa0e08: clean
 - c92d211: clean
 - 35c38d5: clean
+- b6918cf: clean
+- 69f621f: D79
+- 7178a6b: clean
