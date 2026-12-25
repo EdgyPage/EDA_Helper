@@ -39,7 +39,9 @@ number of models compared if the interval's low end is above 0.05.
 ## Comments
 
 - 2026-12-24, measure first. **The rule that follows: no correction for the number of models compared, for any
-  Target type.** Nothing in the Toolbox was changed.
+  Target type.** Nothing in the Toolbox was changed. *Corrected 2026-12-25: this stands for number and several-class
+  Targets, and for yes/no only while log loss is the measure. The next entry recommends AUC with a correction for
+  yes/no, which needs the user's yes, as it changes D14.*
 
   **What was run.** 1,890 synthetic Studies at `ecea56e1`, one Target each, one row a Unit, 8 Predictors (5
   numbers, 2 categories, a yes/no), default Run file: read, test grid, pruning, then the models step with its
@@ -99,7 +101,73 @@ number of models compared if the interval's low end is above 0.05.
   **What weakens this.**
   - Yes/no at 133 Validation rows, about what the default Split leaves beside 400 Training rows, is unsettled: 3.1%
     to 13.8% holds 5%. The rule as written still says no correction. I added this size as a check before the full
-    run, and more Studies there would settle it.
+    run, and more Studies there would settle it. *Settled in the next entry: 12 of 390, 3.1% (1.8 to 5.3).*
   - Not run: rows that share Units, more or wider Predictors, models added by `suite.add` (more chances to pass),
     `rounds: shrink`, a rare class, or 0.6's other changes to which pairs reach the search.
   - The planted cells have 30 Studies each, so read the totals rather than one cell.
+
+- 2026-12-25, yes/no Targets: which rule for round 3. **Recommended: judge a yes/no Target by AUC, with each interval
+  corrected for every fit compared, as today's code corrects a plain fit that overrules the gate. This changes
+  D14, which says log loss for classes, so it is the user's to decide.** Until then rule A is what D14 asks for.
+  Number and several-class Targets keep the first entry's rule.
+
+  **What was run.** 1,110 yes/no Studies made as in the first entry, half split 50/50 and half 70/30, each rule read
+  from the same fits, with the tie guard in all. 630 repeat the first entry's seeds, and rule A gave the same models,
+  picks and gains in every one. The rules, each at 5% in total:
+  - **A**: the log loss gain's 95% paired interval is above 0. Not corrected.
+  - **B**: the AUC gain's interval is above 0, at 1 - 0.05 / fits compared. This is what
+    `_gate_after_plain_fits` (`steps_explore_search_rounds.py`) does through `_judged_models_of`. It counts every
+    fit handed to it, not every model, so here the plain and searched fits: 3 to 6 a Study.
+  - **B, by model**: the same, counting each model once (3 a Study), so a looser interval.
+  - **C**: A or B by model, half the 5% to each: log loss at 97.5%, or AUC at 1 - 0.025 / models.
+
+  Studies with a model picked (95% Wilson intervals):
+
+  | Cell (Training, Validation rows) | A | B | B, by model | C |
+  |---|---|---|---|---|
+  | Noise 400, 400 | 0/300, 0.0% (0.0 to 1.3) | 8/300, 2.7% (1.4 to 5.2) | 14/300, 4.7% (2.8 to 7.7) | 7/300, 2.3% (1.1 to 4.7) |
+  | Noise 1,200, 400 | 1/120, 0.8% (0.1 to 4.6) | 6/120, 5.0% (2.3 to 10.5) | 6/120, 5.0% (2.3 to 10.5) | 5/120, 4.2% (1.8 to 9.4) |
+  | Noise 400, 133 | 12/390, 3.1% (1.8 to 5.3) | 15/390, 3.8% (2.3 to 6.2) | 29/390, 7.4% (5.2 to 10.5) | 13/390, 3.3% (2.0 to 5.6) |
+  | **All noise** | 13/810, 1.6% (0.9 to 2.7) | 29/810, 3.6% (2.5 to 5.1) | 49/810, 6.0% (4.6 to 7.9) | 25/810, 3.1% (2.1 to 4.5) |
+  | Main effects 400, 400 | 8/60, 13.3% (6.9 to 24.2) | 43/60, 71.7% (59.2 to 81.5) | 46/60, 76.7% (64.6 to 85.6) | 42/60, 70.0% (57.5 to 80.1) |
+  | Main effects 1,200, 400 | 29/60, 48.3% (36.2 to 60.7) | 50/60, 83.3% (72.0 to 90.7) | 53/60, 88.3% (77.8 to 94.2) | 50/60, 83.3% (72.0 to 90.7) |
+  | Main effects 400, 133 | 5/60, 8.3% (3.6 to 18.1) | 10/60, 16.7% (9.3 to 28.0) | 15/60, 25.0% (15.8 to 37.2) | 8/60, 13.3% (6.9 to 24.2) |
+  | Pair 400, 400 | 46/60, 76.7% (64.6 to 85.6) | 58/60, 96.7% (88.6 to 99.1) | 58/60, 96.7% (88.6 to 99.1) | 58/60, 96.7% (88.6 to 99.1) |
+  | Pair 1,200, 400 | 49/60, 81.7% (70.1 to 89.4) | 59/60, 98.3% (91.1 to 99.7) | 59/60, 98.3% (91.1 to 99.7) | 59/60, 98.3% (91.1 to 99.7) |
+  | **All planted** | 137/300, 45.7% (40.1 to 51.3) | 220/300, 73.3% (68.1 to 78.0) | 231/300, 77.0% (71.9 to 81.4) | 217/300, 72.3% (67.0 to 77.1) |
+
+  So of 300 planted Studies A misses 163, B 80, B by model 69 and C 83. AUC with no correction misses 44, but picks
+  a model in 115 of 810 noise Studies (14.2%, 12.0 to 16.8).
+
+  **A model can rank well and still give poor chances.** Picks with a worse log loss than the baseline on the 400
+  Confirmation rows, and in brackets those clearly worse (a 95% interval wholly below 0):
+
+  | | A | B | B, by model | C |
+  |---|---|---|---|---|
+  | Planted | 10/137, 7.3% (4.0 to 12.9) [0] | 47/220, 21.4% (16.5 to 27.2) [10] | 54/231, 23.4% (18.4 to 29.2) [14] | 46/217, 21.2% (16.3 to 27.1) [10] |
+  | Noise | 11/13 [3] | 26/29 [13] | 43/49 [22] | 22/25 [12] |
+
+  Counting every kept model, not only the pick, B kept 103 worse of 518 on planted Studies (25 clearly), and A 14 of
+  281 (1 clearly). Under B, 29 of the 47 worse picks were boosting. The published pick was the judged
+  fit in every Study under every rule, as for yes/no both are chosen by AUC.
+
+  **Why B.**
+  - B by model fails this ticket's own test at 400 and 133 rows: its low end, 5.2%, is above 5%.
+  - B and C can't be told apart here: they differ in 5 planted and 6 noise Studies. No model C kept
+    was missed by AUC corrected by model, so its log loss half showed nothing of its own. B needs one interval, on the
+    measure the board ranks by, and its code exists.
+  - A has the fewest false finds and the best chances, but misses twice as many real Targets.
+
+  **What B costs.** False finds go from 1.6% to 3.6%, and about 1 real pick in 5 gives chances no better than the
+  baseline's. So if B is built, **the Report should say when the picked model's log loss isn't better than the
+  baseline's on Validation**: its ranking can be used and its chances can't. That sign was there for 8 of B's 10
+  clearly worse planted picks, and for 12 of its 13 clearly worse noise picks. Of its 20 planted picks with the sign,
+  19 were worse on Confirmation too.
+
+  **What weakens this.**
+  - B's intervals reach past 5% in each noise cell (5.2%, 10.5%, 6.2%), and over all noise (5.1%). The low ends don't.
+  - B is shown both ways, as the request said "models" and today's code counts fits. The recommendation was
+    chosen from the same runs that measure it.
+  - 400 Confirmation rows are few, so "worse" includes some chance; "clearly worse" is the safer count.
+  - A correction by fits grows stricter as more fits are compared. Only the default 3 models were run. The limits
+    in the first entry (shared Units, more Predictors, `suite.add`, `shrink`, a rare class) still hold.
