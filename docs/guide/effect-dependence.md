@@ -73,11 +73,12 @@ many tends to look too large where it was picked. The find is then called consis
 estimate, or not, by the rule the effects themselves are read by: consistent where the interval of the change
 between the two figures holds 0. The overview gives both figures and says "Held up" or "Did not hold up".
 
-The Report also says what could have been missed, for the pair with the least precise estimate. It gives the
-true difference between the two groups compared that a test of those two alone would find 80% of the time, if
-its pair had the smallest p-value of all those tried. A smaller difference is missed more often. The more
-pairs, the larger the figure gets. The pair's own test asks about every group at once, so for a number, or a
-category of three levels or more, it can find a difference of that size less than 80% of the time.
+The Report also says what could have been missed, for the pair that needs the largest difference to be found. It
+gives the true difference between the two groups compared that the pair's test would find at least 80% of the
+time, judged at the strictest level the adjustment sets, the smallest p-value's. A smaller difference is missed
+more often. The more pairs, the larger the figure gets. With three groups or more, the figure assumes the
+pattern hardest to find: the other groups' effects lie about halfway between the two, and the effect is the
+same all through each group.
 
 Columns that go closely together, such as a supplier's grade and its certificate, are listed as one find
 under the stronger. Closely means that their groups correlate at 0.5 or more.

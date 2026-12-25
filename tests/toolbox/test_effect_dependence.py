@@ -17,7 +17,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import special
+from scipy import special, stats
 from statsmodels.stats.proportion import proportion_confint
 
 from eda_helper import effects_models, wording
@@ -221,6 +221,39 @@ def test_false_claims_are_as_rare_as_the_level_says_over_many_studies() -> None:
     print(f"False claims: {claimed} of {STUDIES} Studies, {claimed / STUDIES:.3f} "
           f"(95% interval {low:.3f} to {high:.3f})")
     assert low <= 0.05
+
+
+# The Studies each modifier's detectable difference is planted in, and those it is read from.
+PLANTED_STUDIES = 400
+PILOT_STUDIES = 20
+
+
+def _planted(seed: int, modifier: str, slope: float) -> pd.DataFrame:
+    """Orders whose temperature changes scrap by `slope` more for grade B than for A, or for the
+    top third of moisture than for the bottom one: in equal steps from third to third and flat
+    within each, the pattern a test of the thirds and the steady change finds least often."""
+    table = orders(seed=seed, rows=2_000)
+    if modifier == "grade":
+        share = (table["grade"] == "B").to_numpy(dtype=float)
+    else:
+        share = np.searchsorted(stats.norm.ppf([1 / 3, 2 / 3]), table["moisture"]) / 2
+    table["scrap"] += slope * share * table["temperature"]
+    return table
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("modifier", ["grade", "moisture"])
+def test_the_detectable_difference_is_found_80_percent_of_the_time(modifier: str) -> None:
+    pilots = [pair(dependences_of(_planted(5_000 + study, modifier, 0.3), drawn()),
+                   "temperature", modifier) for study in range(PILOT_STUDIES)]
+    slope = float(np.mean([each.detectable / np.ptp(each.contrast_values) for each in pilots]))
+    found = sum(pair(dependences_of(_planted(6_000 + study, modifier, slope), drawn()),
+                     "temperature", modifier).is_found for study in range(PLANTED_STUDIES))
+    low, high = proportion_confint(found, PLANTED_STUDIES, alpha=0.05, method="wilson")
+    print(f"Detectable by {modifier}: {slope:.3f} a unit, found in {found} of "
+          f"{PLANTED_STUDIES} Studies, {found / PLANTED_STUDIES:.3f} "
+          f"(95% interval {low:.3f} to {high:.3f})")
+    assert low <= 0.80 <= high
 
 
 # --- Which columns may be a modifier ---------------------------------------------------------

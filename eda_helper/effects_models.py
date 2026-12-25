@@ -1490,9 +1490,10 @@ class EffectDependence:
     - `p_value` of the one test of whether the effect changes with the modifier at all, and
       `adjusted_p_value` after Benjamini-Hochberg over every pair tried on the Target;
       `is_found` where that is no larger than the run's level allows;
-    - `detectable`: the smallest true difference between the two groups that a test of that
-      difference alone would find 80% of the time, were its p-value the smallest of the
-      family's, which Benjamini-Hochberg holds to the strictest level;
+    - `directions`: how many differences that test asks about at once, 1 for two groups;
+    - `detectable`: the true difference between the two groups that the pair's test would find
+      at least 80% of the time, were its p-value the smallest of the family's, which
+      Benjamini-Hochberg holds to the strictest level, and whatever the other groups' effects;
     - `standard_error_kind`, `days` and `n`, as in `NodeEffect`; `adjustment`, the columns held
       fixed, the modifier among them;
     - `listed_with`: for a find whose modifier goes closely with a stronger find's, that
@@ -1518,6 +1519,7 @@ class EffectDependence:
     p_value: float = math.nan
     adjusted_p_value: float = math.nan
     is_found: bool = False
+    directions: int = 1
     detectable: float = math.nan
     standard_error_kind: str = ""
     days: int | None = None
@@ -1814,6 +1816,8 @@ def _tested_dependence_of(table: pd.DataFrame, graph: CausalGraph, untested: Eff
     tests = _contrasts_of(len(names), len(by_group.effects))
     if earlier is not None:
         tests = contrast[np.newaxis]
+    p_value, directions = _joint_test_of(
+        tests @ by_group.effects, tests @ by_group.covariance @ tests.T, fit.t_df)
     claim_wording = _dependence_wording(graph, untested,
                                         is_earlier_contrast=earlier is not None)
     return replace(
@@ -1821,8 +1825,7 @@ def _tested_dependence_of(table: pd.DataFrame, graph: CausalGraph, untested: Eff
         cuts=groups.cuts, group_effects=dict(zip(names, by_group.effects.tolist())),
         compared=(names[first], names[second]), difference=difference,
         interval=(difference - reach, difference + reach),
-        p_value=_joint_p_value(tests @ by_group.effects, tests @ by_group.covariance @ tests.T,
-                               fit.t_df),
+        p_value=p_value, directions=directions,
         standard_error_kind=fit.standard_error_kind, days=fit.clusters, n=fit.rows_used,
         adjustment=list(adjustment.columns))
 
@@ -2112,10 +2115,12 @@ def _furthest_apart(by_group: _GroupEffects, groups_count: int) -> tuple[int, in
     return int(first), int(second)
 
 
-def _joint_p_value(estimates: np.ndarray, covariance: np.ndarray, t_df: int | None) -> float:
+def _joint_test_of(estimates: np.ndarray, covariance: np.ndarray,
+                   t_df: int | None) -> tuple[float, int]:
     """The p-value of one test that every one of `estimates` is 0 (Wald's), from the F
-    distribution with `t_df` degrees of freedom below, or the chi-square where it is None. A
-    direction the model leaves no spread in, such as a dropped term's, isn't counted."""
+    distribution with `t_df` degrees of freedom below, or the chi-square where it is None; and
+    how many directions it counts. A direction the model leaves no spread in, such as a dropped
+    term's, isn't counted."""
     spreads = np.sqrt(np.diag(covariance))
     varies = spreads > 0
     if not varies.any():
@@ -2128,8 +2133,8 @@ def _joint_p_value(estimates: np.ndarray, covariance: np.ndarray, t_df: int | No
     statistic = float(np.sum((directions[:, counted].T @ scaled) ** 2 / sizes[counted]))
     degrees = int(counted.sum())
     if t_df is None:
-        return float(stats.chi2.sf(statistic, degrees))
-    return float(stats.f.sf(statistic / degrees, degrees, t_df))
+        return float(stats.chi2.sf(statistic, degrees)), degrees
+    return float(stats.f.sf(statistic / degrees, degrees, t_df)), degrees
 
 
 # --- The finds, and what is said of them ------------------------------------------------------
@@ -2149,7 +2154,7 @@ def _with_finds_marked(family: list[EffectDependence], level: float) -> list[Eff
                            is_found=adjusted_p_value <= bar,
                            detectable=detectable_difference_of(
                                _half_width_of(each.interval), level=level, days=each.days,
-                               judged_at=bar / len(tested)))
+                               judged_at=bar / len(tested), directions=each.directions))
         marked.append(each)
     return marked
 

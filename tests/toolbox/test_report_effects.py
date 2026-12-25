@@ -1371,8 +1371,8 @@ def test_the_missed_difference_names_its_pair_and_the_80_percent(
         least = pairs.loc[pairs["detectable"].idxmax()]
         section = shown_text(target_section(finished_with_dependence, "effect_estimation",
                                             target))
-        (said,) = re.findall(r"The least precise estimate.*?doesn't mean there is none\.",
-                             section)
+        (said,) = re.findall(r"The pair that needs the largest difference.*?"
+                             r"doesn't mean there is none\.", section)
         assert f"{least['exposure']} by {least['modifier']}" in said
         assert "80% of the time" in said
         assert f"{target}'s own units" in said

@@ -84,9 +84,10 @@ def _pairs_tried_html(read: _Read, tried: pd.DataFrame, target: str, table_id: s
     least = tried.loc[tried["detectable"].astype(float).idxmax()].to_dict()
     units = _unit_of(least) or f"{target}'s own units"
     missed = number_text(float(least["detectable"]))
-    missable = (f"The least precise estimate was for {_pair_text(read, least)}. There, a test "
-                f"of only the two groups compared would find a true difference of {missed} (in "
-                f"{units}) {percent_text(DETECTABLE_POWER, whole_bare=True)} of the time. One "
+    missable = (f"The pair that needs the largest difference to be found is "
+                f"{_pair_text(read, least)}. A true difference of {missed} (in {units}) "
+                "between the two groups compared would be found at least "
+                f"{percent_text(DETECTABLE_POWER, whole_bare=True)} of the time. One "
                 f"smaller than {missed} could have been missed more often, so not finding one "
                 "doesn't mean there is none.")
     return (f"<p>Each pair asks whether an exposure's effect is larger for some Units than for "

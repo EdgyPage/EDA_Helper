@@ -557,8 +557,9 @@ def _add_dependences(result: StepResult, inputs: StepInputs, graphs: list[Causal
                "test of whether the effect changes at all, adjusted by Benjamini-Hochberg over "
                "every pair tried on this Target. The difference is between the two "
                "groups whose effects differ by the most of their difference's standard "
-               "errors. A test of those two groups alone would find a true difference of the "
-               "size in the column detectable 80% of the time, and a smaller one less often.")
+               "errors. The column detectable is the true difference between those two "
+               "groups that the pair's test would find at least 80% of the time, and a smaller "
+               "one could be missed more often.")
     for target in targets:
         on_target = [each for each in dependences if each.target == target]
         table_id = artifact_id_of(DEPENDENCE_ID, target)
