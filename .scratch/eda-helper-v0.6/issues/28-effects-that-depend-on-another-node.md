@@ -128,6 +128,28 @@ entry, `CONTEXT.md`, `CHANGES.md`.
   | Over-claim 1 | This says that the change differs between these groups. It doesn't say that changing grade would change it | This doesn't say that changing grade would change these figures |
   | Over-claim 5 | Of the 4 pairs tried on scrap, 1 showed a dependence | If the drawn graph is right and complete, 1 of the 4 pairs tried on scrap showed a dependence (its size is in the claim below) |
   | Over-claim 6, guide | Two groups' effects differ with about twice the standard error of the one figure for every Unit | For two groups of about the same size and spread, the difference between their effects has about twice the standard error of the one figure for every Unit ... Where one group is much smaller, it takes more. |
+- **2026-12-25, the maintainer's answers to the finish phase's open points.** The overview's order of figures and the "Only N
+  of this run's results" line stay as they are. The detectable difference is worked out anew, which replaces the limit and
+  the R3 wording above.
+  - `detectable` is now read from the pair's own test: the difference its joint test, judged at 5% over the number of pairs
+    (the strictest level Benjamini-Hochberg sets), finds at least 80% of the time. `intervals.detectable_difference_of`
+    takes `directions` and reads the noncentral chi-square, or the F by day. The other groups are taken where the test sees
+    them least: about halfway between the two, with the effect the same all through each group. The guide says so.
+  - Simulation, `test_the_detectable_difference_is_found_80_percent_of_the_time` (slow): 400 Studies of 2,000 orders for each
+    modifier, 3 pairs tried in each, with the stated difference planted. Found by grade (two levels) in
+    326, 0.815 (95% interval 0.774 to 0.850); by moisture (a number, by thirds) in 325, 0.812 (0.771 to 0.848). On the old
+    figure the moisture case failed, its interval's upper end at 0.683.
+  - Tests at 1cc99ea7: `standard` whole passed, with 3 skips for what this machine can't do or wasn't asked to. With
+    `--full -n 0`, all passed at the first run: `test_effect_dependence.py`'s slow tests (false claims 5 of 120, 0.042,
+    interval 0.018 to 0.094; growth 2.11 times as the pairs double and 1.97 as the rows do, bound 2.5; peak memory flat),
+    `test_effects_models.py`'s scaling test (1.57 times), `test_steps_effects.py::test_memory_stays_flat_as_the_rows_grow`
+    and `test_end_to_end_effects.py`. `test_memory_budget.py` can't run on Windows, so it is CI's.
+
+  | Where | Before | After |
+  |---|---|---|
+  | Report | The least precise estimate was for temperature by moisture. There, a test of only the two groups compared would find a true difference of 0.3166 (in scrap's own units) 80% of the time. One smaller than 0.3166 could have been missed more often, ... | The pair that needs the largest difference to be found is temperature by moisture. A true difference of 0.3652 (in scrap's own units) between the two groups compared would be found at least 80% of the time. One smaller than 0.3652 could have been missed more often, so not finding one doesn't mean there is none. |
+  | Table caption | A test of those two groups alone would find a true difference of the size in the column detectable 80% of the time, and a smaller one less often. | The column detectable is the true difference between those two groups that the pair's test would find at least 80% of the time, and a smaller one could be missed more often. |
+  | Guide | The pair's own test asks about every group at once, so ... it can find a difference of that size less than 80% of the time. | With three groups or more, the figure assumes the pattern hardest to find: the other groups' effects lie about halfway between the two, and the effect is the same all through each group. |
 
 ### Rows for the one-function table
 
