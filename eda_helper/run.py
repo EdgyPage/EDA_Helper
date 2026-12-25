@@ -106,7 +106,7 @@ from .report_figures import MODEL_CURVE_SECTION
 from .report_results import OPENINGS_ID, RUN_RECORD
 from .notes import NOTES_FILE, read_notes
 from .artifacts import artifact_of, packet_files_of, write_artifact
-from .cache import is_column_folder, read_column_index, write_column_cache
+from .cache import is_column_folder, read_column_index, read_raw_files, write_column_cache
 from .checkpoints import (
     fingerprint_of,
     lines_inside,
@@ -118,7 +118,8 @@ from .checkpoints import (
     write_checkpoint,
     write_piece_checkpoint,
 )
-from .clean_dataset import CLEAN_NAME, write_clean_dataset, write_derived_set
+from .clean_dataset import (CLEAN_NAME, raw_files_changed_text, write_clean_dataset,
+                            write_derived_set)
 from .graph import (GRAPH_VERSION_STEM, CausalGraph, causal_graph_files, causal_graph_text,
                     read_causal_graph, version_number_of, write_causal_graph)
 from .graph_menu import (ModelCurveDrawing, datasets_requests_read, model_curve_alternatives,
@@ -137,6 +138,7 @@ from .lineage import (
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .model_cards import card_id_of
+from .model_weights import WEIGHT_ENDINGS, has_weights, write_weights
 from .interactions import saved_interaction_of
 from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_model_file,
                           model_path_of, model_target_folder_of, open_saved_model,
@@ -665,21 +667,27 @@ def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path]
 def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
                       hashes: dict[str, str],
                       on_disk: dict[str, _FileOfFit]) -> None:
-    """Write one model file, unless `on_disk` holds this fit's file already, and record its
-    hash on the Model card and in the index."""
+    """Write one model file, unless `on_disk` holds this fit's file already, and its weights
+    beside it. Record the file's hash on the Model card and in the index, and the weights'
+    hashes on the card."""
     fit = item.fit
     if not isinstance(fit, ModelFit):
         raise ValueError("The models step handed the runner a value other than a fitted model.")
     relative = model_path_of(item.target, fit.row, fit.predictor_set)
+    path = _model_file_path(run_folder, relative)
     file = on_disk.get(relative.as_posix())
     if file is not None and file.holds(fit):
         sha256 = file.sha256
     else:
-        sha256 = write_model_file(_model_file_path(run_folder, relative), fit)
+        sha256 = write_model_file(path, fit)
     hashes[relative.as_posix()] = sha256
+    weight_files = {}
+    if has_weights(fit.row):
+        weight_files = write_weights(path, fit, item.rows)
     card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
     if card is not None:
         card.data["sha256"] = sha256
+        card.data["weight_files"] = weight_files
 
 
 def _model_file_path(run_folder: Path, relative: Path) -> Path:
@@ -708,14 +716,16 @@ def _keep_models_of_targets(run_folder: Path, content: dict[str, object]) -> Non
 
 
 def _remove_unlisted_model_files(run_folder: Path, dropped: set[str]) -> None:
-    """Delete the model files of `dropped`, paths the index no longer lists, so the models
-    folder holds exactly the index's models: a rerun's models may be named differently from
-    the ones they replace. Leave any path outside the models folder alone."""
+    """Delete the model files of `dropped`, paths the index no longer lists, and the weights
+    beside each, so the models folder holds exactly the index's models: a rerun's models may be
+    named differently from the ones they replace. Leave any path outside the models folder
+    alone."""
     models = (run_folder / MODELS_FOLDER).resolve()
     for relative in dropped:
         path = (models / relative).resolve()
         if path.is_relative_to(models):
-            path.unlink(missing_ok=True)
+            for file in (path, *(path.with_suffix(ending) for ending in WEIGHT_ENDINGS)):
+                file.unlink(missing_ok=True)
 
 
 def _record_piece(run_folder: Path, step: Step, line: RunSummaryRow) -> None:
@@ -1114,6 +1124,9 @@ def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, 
                 part=item.part, lineage=lineage_json, profile=item.profile,
                 run_file=run_folder / RUN_FILE, split_units=item.split_units)
             print(f"  Wrote the Clean dataset {item.name}: {folder}")
+            changed = item.profile.get("preparation", {}).get("raw_files_changed", [])
+            if changed:
+                print(f"  Warning: {raw_files_changed_text(changed)}")
             _delete_superseded_caches(study_folder, item.cache_name)
         elif isinstance(item, DerivedSetToWrite):
             write_derived_set(folder, study_folder / item.clean_dataset,
@@ -1140,13 +1153,14 @@ def _delete_superseded_caches(study_folder: Path, cache_name: str) -> None:
 
 
 def _write_column_cache_item(folder: Path, item: ColumnCacheToWrite) -> None:
-    """Write the column cache `item` into `folder`, unless one is written there already: its
-    name says what it is made from, so it is the same. Print which."""
-    if is_column_folder(folder):
+    """Write the column cache `item` into `folder`, unless one read from the same Raw data
+    bytes is written there already: its name says what else it is made from, so it is the
+    same. Print which."""
+    if is_column_folder(folder) and read_raw_files(folder) == item.raw_files:
         print(f"  Every column was read as its decided type before, into {folder.name}; "
               "reused it.")
         return
-    write_column_cache(item.chunks, item.column_types, folder)
+    write_column_cache(item.chunks, item.column_types, folder, item.sources)
     print(f"  Read every column as its decided type, into {folder.name} in the Study.")
 
 

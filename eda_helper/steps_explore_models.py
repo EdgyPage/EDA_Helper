@@ -56,8 +56,8 @@ from .steps_explore_model_time_to_event import _time_to_event_models_of
 from .steps_explore_search import _with_search
 from .steps_explore_search_rounds import _Rounds, _ruled_out_artifacts
 from .suite_models import (
-    MODELS, MODEL_PROPOSAL_PREFIX, TIME_TO_EVENT, ModelFits, ModelRows, model_row,
-    validation_scores_of,
+    MODELS, MODEL_PROPOSAL_PREFIX, TIME_TO_EVENT, FittedModel, ModelFits, ModelRows,
+    model_row, validation_scores_of,
 )
 
 
@@ -256,19 +256,33 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
         pick = str(leaderboards[0].data["model"].iloc[0])
         result.artifacts.extend(_ruled_out_artifacts(
             inputs, rows, rounds, scored, scores, clusters, pick=pick))
+    searched = {item["name"]: item["settings"] for item in setup["search"]["candidates"]}
     result.artifacts.extend(_measure_model_evidence(
         inputs, profile, rows, fits, refusals=ruled_out | refusals, chosen=setup["only"],
         entries=result.lineage_entries, leaderboard=leaderboards[0], clusters=clusters,
         shown=_models_shown_of(inputs, leaderboards), importances=importances,
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
-        searched={item["name"]: item["settings"] for item in setup["search"]["candidates"]},
+        searched=searched,
         network=network,
         measured_then_dropped=set() if rounds is None else rounds.measured_then_dropped,
         refused_by_neighbour_check=refused_by_neighbour_check))
     result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, scored_plain, network))
-    result.study_items.extend(ModelToWrite(target=target, fit=fit)
-                              for fit in _without_refusals(scored, ruled_out).fits)
+    result.study_items.extend(_models_to_write_of(
+        _without_refusals(scored, ruled_out).fits, rows, searched))
     return result
+
+
+def _models_to_write_of(fits: list[FittedModel], rows: ModelRows,
+                        searched: dict[str, dict[str, object]]) -> list[ModelToWrite]:
+    """Each of `fits` with the rows it was fitted on, for the runner to save. A searched fit's
+    rows hold its own settings, which `searched` gives by its name."""
+    written = []
+    for fit in fits:
+        fitted_rows = rows
+        if fit.name in searched:
+            fitted_rows = replace(rows, settings={**rows.settings, fit.row: searched[fit.name]})
+        written.append(ModelToWrite(target=rows.target, fit=fit, rows=fitted_rows))
+    return written
 
 
 def _with_refusals_recorded(fits: ModelFits, refusals: dict[str, str],

@@ -29,6 +29,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   classes, only a fit shown to beat the baseline by log loss can now be a class's chosen model. A
   fit that predicts the same as the baseline for every row never beats it. The chosen model can
   differ from 0.5's.
+- **Models that predict every row exactly now tie.** Where a Target is worked out exactly from its
+  Predictors, such as a total, several models can miss by nothing but rounding in the last digit.
+  In 0.5 that rounding could decide which of them was best. Such a miss now counts as 0 in the
+  median and 90th-percentile misses the leaderboard ranks by, and a tie on both goes to the model
+  listed first.
 - **A yes/no model can rank well and give poor chances.** The Report now warns where the chosen
   model's predicted chances scored no better on Validation than the Target's own shares among the
   Training rows. The warning is beside the leaderboard and on the Model card, and gives both log
@@ -71,6 +76,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   model that reads such a column, give the new data a column of the name the Report gives it,
   holding the last value known before each new row's cutoff. Where one dataset holds everything,
   nothing changes.
+- **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
+  between them, times can run against an arrow, or an effect can differ by a column with no path to
+  the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your
+  graph's estimate comes first. Beside it, where the column was settled before the exposure, is the
+  estimate that also holds that column fixed. Until you answer, use your graph's estimate and give the
+  other beside it, unless the times leave neither usable, which the question then says. The Effect
+  estimation page says the same beside each estimate. The Toolbox never changes your graph. For a
+  graph that is "not contradicted", the Report now says what was looked for.
 - **Every run saves the versions its last step ran on.** The Data packet now holds them in
   `versions.json`: the Toolbox, Python, each library, the matrix library that does the
   arithmetic, its processor code (which of its versions, each written for a type of processor,
@@ -83,6 +96,45 @@ comes first. The version is the one `eda_helper/version.txt` names.
   one, go by its Model card. If the threadpoolctl package isn't installed, the matrix library,
   its processor code and its threads read "not known", which changes no result. No user name,
   path or computer name is saved.
+- **The Data packet shows which step made each file, and which Raw data that step could have
+  read.** Prepare saves the size and SHA-256 hash of each Raw data file. A hash is a fingerprint
+  that changes if one byte does, so you can check that a file is the one the run read. In the Data
+  packet, `trace.json` gives each file's hash, the step that made it and what that step was given,
+  which can be more than it used, back to those hashes. `rows.csv` gives each row's Raw data
+  source, its number there from 0 and its Split part. In explore, it has a `models_read:` column
+  for each Target: True means the Target's models were fitted on the row or scored on it, and False
+  means the Split left the row out, or the row lacks a value the models need. A time to event has
+  no such column, and a Bayesian network may read other rows than the ones marked. `cleaning/`
+  holds each Cleaning script as prepare ran it. `trace.json` and `rows.csv` hold no value from your
+  data. To get all of this, run prepare again with this version, then run explore on the Clean
+  dataset it exports.
+- **Prepare warns when a Raw data file changes while the run is under way.** The run and its Report
+  name the file, since the Clean dataset may mix two versions of it: start a new prepare run. That
+  run now reads a file you edited under its old name again, where it could reuse the columns an
+  earlier run had read.
+- **How much memory is free no longer changes what a Cleaning script returns.** The Toolbox reads
+  Raw data in chunks, and cut them smaller where less memory was free, so a script that used its
+  chunk's mean, say, could give another answer. A source with a Cleaning script is now always cut
+  into the same chunks. Those can differ from the chunks 0.5 cut, so a script that uses its chunk's
+  mean may answer differently than in 0.5. That mean is still of one chunk's rows, not of the whole
+  source. A script that draws random numbers can still differ from run to run, unless it sets its
+  seed. A script must be saved as UTF-8, so the run can keep a copy of it.
+- **A model's weights open without the Toolbox.** Explore now writes two more files beside each
+  saved model in the run's `models/` folder. Together they are the model's weights, the numbers
+  it predicts from. The saved model itself, the `.pkl` file, still needs the Toolbox. The `.npz`
+  file holds the weights' numbers, which numpy opens with `allow_pickle=False`, so opening it runs
+  no code. The `.json` file holds the model's names, settings and category levels. From the two,
+  numpy alone can predict what the Toolbox's model predicts: in our tests, numbers agreed within
+  1 part in 1,000,000 and classes exactly. K-nearest neighbours can differ on another computer
+  when it reads more than 15 columns, counting a category as one for each level after the first:
+  where several rows are equally near, it could pick another of them. The rows you predict must
+  already be prepared as the model's were: missing numbers filled, rare levels pooled and
+  Predictors transformed, as the Model card lists for each Predictor. To get the code for it, call
+  `predicting_code_of` in `eda_helper/model_weights.py`. It returns the code as text, which you
+  can save and run where there is no Toolbox. An example is at the top of that file. The code
+  gives no interval and applies no decision rule. The two files' hashes are on the Model card,
+  under `weight_files`. The files stay out of the Data packet since they can hold Training values,
+  such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
 
 ## 0.5.0
 

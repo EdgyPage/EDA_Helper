@@ -579,6 +579,12 @@ The `packet/` folder of supporting evidence, including the Artifacts a Report ci
 and the data behind graphs. A shared Report also needs its overview and linked pages.
 _Avoid_: artifacts folder, output folder, bundle
 
+**Trace**:
+The Data packet's `trace.json`: each of its files' hash and the step that made it, and what
+each step was given, which can be more than it used, back to the hash of each Raw data file.
+The Lineage says how a column was made; the trace says where a file came from.
+_Avoid_: provenance, audit trail, manifest
+
 **Article**:
 The layout every page the Toolbox writes shares: a contents rail beside the page's sections.
 _Avoid_: template, theme
@@ -666,6 +672,13 @@ The written record of one fitted model: its Predictors in order and how each was
 formula or rules where it has them, its settings and seed, so the model can be rebuilt and used
 on new data after the run.
 _Avoid_: model file, saved model, model summary
+
+**Model weights**:
+The numbers a fitted model predicts from, such as a regression's coefficients, a tree's splits
+and answers, or the rows k-nearest neighbours keeps. A run writes them beside the saved model as
+two files that open without the Toolbox. A row's weight is something else: how much that row
+counts in a fit or a score, such as its Stratum's weight.
+_Avoid_: weights alone, where a row's weight could be meant
 
 **Graph menu**:
 Every kind of graph the Toolbox draws, each with the column types it takes, so that only a

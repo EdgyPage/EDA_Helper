@@ -18,6 +18,7 @@ from .intervals import level_text
 from .records import ArtifactData, Claim
 from .report import ReportLinks, citation_chips, guide_link, predictor_link, target_anchor_of
 from .report_claims import NumberClaim
+from .report_effects_checks import _open_questions_text
 from .report_effects_dependences import _dependences_html, _depends_on_html
 from .report_effects_read import (
     _Read, _event_contrasts_text, _graph_version_id_of, _reason_text, _unit_of,
@@ -278,8 +279,10 @@ def _contradicted_html(read: _Read, version: str, links: ReportLinks) -> list[st
     if not read.artifacts[check_id].data["contradicted"]:
         return []
     return [f'<p class="muted">The data contradict {page.escaped_text(version)} '
-            f"{citation_chips([check_id], links)}, so each estimate under it rests "
-            "on a graph the data disagree with: read it as a check of the graph.</p>"]
+            f"{citation_chips([check_id], links)}, so each estimate under it rests on a graph "
+            "the data disagree with. Where a question about an estimate is open, the Effect "
+            "estimation page says beside it which one to use until you answer. Where none is, "
+            "use the estimate, and say beside it that the data contradict its graph.</p>"]
 
 
 def _effects_figure_html(read: _Read, every_unit: pd.DataFrame, target: str,
@@ -354,6 +357,9 @@ def _estimates_under(read: _Read, rows: pd.DataFrame, links: ReportLinks) -> lis
         claim = _effect_claim_of(read, row, row["claim"], links)
         shown.append(claim_html(claim, links))
         shown += _depends_on_html(read, row)
+        open_questions = _open_questions_text(read, row)
+        if open_questions and row["segment"] == EVERY_UNIT:
+            shown.append(f"<p>{page.escaped_text(open_questions)}</p>")
         if row["sentences"]:
             shown.append(f'<p class="muted">{page.escaped_text(row["sentences"])}</p>')
     return shown

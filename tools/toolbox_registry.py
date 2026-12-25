@@ -170,6 +170,7 @@ FILES: tuple[str, ...] = (
     "steps_explore_search_rounds.py",
     # 0.6's rows (`.scratch/eda-helper-v0.6/`), each with the ticket that writes it.
     "links.py",                                         # 16 links between datasets
+    "model_weights.py",                                 # 23 weights without the Toolbox
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -194,7 +195,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "outliers", "drift", "understanding", "conformal", "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
-        "shuffle_test", "target_gate", "screens", "predictor_record")),
+        "shuffle_test", "target_gate", "screens", "predictor_record",
+        "model_weights")),
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",

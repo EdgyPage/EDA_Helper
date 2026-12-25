@@ -107,7 +107,6 @@ from .graph import (
     event_step_text,
     node_named,
     order_not_drawn_note,
-    reaches_target_without,
 )
 from .intervals import (benjamini_hochberg_adjusted, detectable_difference_of, holds_zero,
                         interval_ends_of, level_text, normal_reach_of, significance_level_of,
@@ -152,6 +151,9 @@ FEWEST_DAYS = 30
 SENSITIVITY_FORMULAS_CHECKED = True
 # The Segment name of an effect on every Unit, before any named Segment.
 EVERY_UNIT = "every Unit"
+# What is asked where Units' times run against an arrow.
+TIMES_AGAINST_ARROW = ("Is the arrow drawn the wrong way round, are rows matched to the wrong "
+                       "Unit by their key, or is a dataset attached to the wrong Node?")
 # The two models, and the sensitivity measure each carries.
 OLS = "OLS"
 LOGIT = "Logit"
@@ -877,7 +879,7 @@ def _level_clause_of(row: dict[str, object], comparison: BestLevelComparison, *,
     elif difference < 0:
         direction = "lower"
         difference, interval = -difference, (-interval[1], -interval[0])
-    decimals = _decimals_for(interval)
+    decimals = decimals_for(interval)
     amount = number_text(difference, decimals=decimals)
     if units:
         amount = f"{amount} {units}"
@@ -1192,7 +1194,7 @@ def _with_interval_text(value: float, interval: tuple[float, float], units: str,
     """`value` rounded to two significant figures of its interval's width, in `units` where
     given, then its interval at confidence `level` in brackets, with `after` (such as its n)
     where given."""
-    decimals = _decimals_for(interval)
+    decimals = decimals_for(interval)
     amount = number_text(value, decimals=decimals)
     if units:
         amount = f"{amount} {units}"
@@ -1253,7 +1255,7 @@ def differs_text(difference: float, interval: tuple[float, float], *, level: flo
     return f"the two differ by {amount}, {within}"
 
 
-def _decimals_for(interval: tuple[float, float]) -> int:
+def decimals_for(interval: tuple[float, float]) -> int:
     """The interval-width precision, increased only to keep a displayed bound off zero."""
     width = interval[1] - interval[0]
     decimals = max(0, 1 - math.floor(math.log10(width)))
@@ -1726,14 +1728,13 @@ def _why_not_by_times(graph: CausalGraph, node_times: pd.DataFrame, pair: _Pair)
     node, modifier_node = pair.node, pair.modifier_node
     exposure = column_text(graph, pair.exposure)
     modifier = column_text(graph, pair.modifier)
-    timed = _units_by_order(node_times, modifier_node.name, node.name)
+    timed = units_by_order(node_times, modifier_node.name, node.name)
     if comes_before(graph, modifier_node.name, node.name):
         if timed is None or timed[1] <= SHARE_AGAINST_WARNED * timed[2]:
             return ""
         return (f"{graph.version} draws {modifier} before {exposure}, but "
                 f"{number_text(timed[1])} of the {number_text(timed[2])} Units with both times "
-                f'were at "{modifier_node.name}" after "{node.name}". Is the arrow, the key or '
-                "the attachment wrong?")
+                f'were at "{modifier_node.name}" after "{node.name}". {TIMES_AGAINST_ARROW}')
     undrawn = f"{graph.version} draws no path between {modifier} and {exposure}, "
     if timed is None:
         return f"{undrawn}and they have no times that say which came first."
@@ -1743,7 +1744,7 @@ def _why_not_by_times(graph: CausalGraph, node_times: pd.DataFrame, pair: _Pair)
     return ""
 
 
-def _units_by_order(node_times: pd.DataFrame, first: str, second: str
+def units_by_order(node_times: pd.DataFrame, first: str, second: str
                     ) -> tuple[int, int, int] | None:
     """How many Units were at the Node `first` before the Node `second`, how many after it by
     more than clocks disagree, and how many have both times; None where none has. Where either
@@ -2231,9 +2232,8 @@ def _dependence_claim(dependence: EffectDependence, graph: CausalGraph, level: f
     """What a Report says of a find: the two groups' effects and the difference between them,
     inside "If the drawn graph is right and complete, …"; then, for one made again on the
     Confirmation part, the `earlier` difference and whether the two are consistent, by the rule
-    the effects themselves are read by; what it doesn't say; any modifiers in `others` that go
-    with this one; and what to ask of the graph where it draws no path from the modifier to the
-    Target but through the exposure, and what to do with the answer."""
+    the effects themselves are read by; what it doesn't say; and any modifiers in `others` that
+    go with this one. What a find asks of the graph is `steps_effects`' to say."""
     modifier = column_text(graph, dependence.modifier)
     sentences = []
     if dependence.why_not_tested:
@@ -2264,14 +2264,6 @@ def _dependence_claim(dependence: EffectDependence, graph: CausalGraph, level: f
     if dependence.listed_with:
         sentences.append(f"{modifier} goes closely with {dependence.listed_with}, a stronger "
                          "find, so the two are listed as one.")
-    if not reaches_target_without(graph, dependence.modifier_node, dependence.node):
-        sentences.append(f'A question about {graph.version}: it draws no path from "'
-                         f'{dependence.modifier_node}" to the Target but through '
-                         f'"{dependence.node}". Does {modifier} act on {dependence.target} '
-                         "itself, or go with something not drawn? For the first, draw an "
-                         f'arrow from "{dependence.modifier_node}" to "{graph.nodes[-1].name}" '
-                         "in the next version of the graph. For the second, add what it goes "
-                         "with as a Node, even one that can't be measured.")
     return " ".join(sentences)
 
 
@@ -2286,7 +2278,7 @@ def _difference_sentence(dependence: EffectDependence, graph: CausalGraph, level
     if dependence.units == YES_NO_UNITS:
         target = f"the share of Units where {target} is yes"
     first, second = dependence.compared
-    decimals = _decimals_for(dependence.interval)
+    decimals = decimals_for(dependence.interval)
     effects = [number_text(dependence.group_effects[name], decimals=decimals)
                for name in dependence.compared]
     units = f" {dependence.units}" if dependence.units else ""

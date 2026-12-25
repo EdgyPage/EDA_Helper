@@ -36,6 +36,7 @@ from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore
                         steps_explore_search_halving, steps_explore_search_lists,
                         steps_explore_search_neighbours, steps_explore_search_path,
                         steps_explore_search_rounds, suite_models)
+from eda_helper import run as run_module
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import PARTS, open_clean_dataset
 from eda_helper.guide import entries_of
@@ -3205,6 +3206,26 @@ def test_a_knn_card_says_class_balancing_added_rows_only_where_it_ran(tmp_path: 
     for name, balanced in ((fit.name, True), (PLAIN_KNN, False)):
         _, words = shown_card(artifact_of(result, card_id_of("value", name)), tmp_path)
         assert ("class balancing added" in words) == balanced, name
+
+
+def test_a_saved_knn_s_card_still_says_class_balancing_added_rows(tmp_path: Path) -> None:
+    """The runner puts the hashes of a saved model's files on its card, beside what the card
+    says of its rows' weights."""
+    inputs = rare_class_inputs(tmp_path)
+    inputs.run_file["suite"].update(only=["knn"], add=["smote"], interactions=0,
+                                    pin={"knn": {"weights": "smote"}})
+    result = searched(inputs)
+    name = searched_knn_of(result).name
+    card = artifact_of(result, card_id_of("value", name))
+    weights = dict(card.data["weights"])
+    assert weights["class_balance"] == "smote"
+    run_folder = tmp_path / "run-explore-saved-1"
+    (run_folder / "models").mkdir(parents=True)
+    run_module._write_step_models(run_folder, result, set())
+    saved, words = shown_card(card, tmp_path)
+    assert saved["weights"] == weights
+    assert {Path(file).suffix for file in saved["weight_files"]} == {".npz", ".json"}
+    assert "class balancing added" in words
 
 
 # --- The search's rounds, which only remove, and the record of every Predictor -------------
