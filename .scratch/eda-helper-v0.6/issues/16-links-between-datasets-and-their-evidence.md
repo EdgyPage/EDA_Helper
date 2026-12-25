@@ -125,3 +125,6 @@ Copilot file 02 only names `links`. Its full teaching, in a file of its own or o
 | Keys numbered alike across datasets | `units.event_codes_and_keys_of` (0.6's 16) |
 | Keys two datasets write two ways | `units.keys_written_two_ways_of` (0.6's 16) |
 | Keys one dataset writes a second way, beside one that matches | `units.second_spellings_of` (0.6's 16) |
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/4f0b1122-0182e3ce.md) finds 18 of 3,018 files different: each
+  run's Run file and its Dashboard, by the new `links` section. No Report or packet file moved.
