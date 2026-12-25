@@ -290,6 +290,31 @@ the guide's interaction entries, tests, `CONTEXT.md`, `CHANGES.md`.
     is best on each of the five columns. Its worst case is no better: -2.8 against -2.6.
   - **Not shown:** columns with many zeros, a low column that crosses 0, yes/no Targets. The floor's share was picked on these
     same runs.
-- **So build this in place of the half:** a size below the line that is smaller than the 1st percentile of the column's sizes
-  other than 0 in Training is raised to it, keeping its sign, with a zero taken as positive. 0 over 0 is 0. The floor is
-  learned from Training, saved with the feature, and one named share. Test the three cases not shown.
+- 2026-12-25, maintainer. **The floor is set by standard deviations,** the user's idea: "instead of percents, can we retrofit
+  that using standard deviations from the data? I'm trying to delop some sort of robust rule that doesn't break on edge
+  cases of column distributions". 351 made Studies: nine kinds of low column, with none, 1 in 1,000 or 3% of its values
+  made a millionth of themselves; a planted rate; 1,200 Training rows, gains on 4,000 fresh rows. For number Targets, the
+  mean over OLS, elastic net, kNN and the linear SVR; for yes/no, over Logit, kNN and the linear SVM:
+
+  | Floor | Number: no stray | 0.1% stray | 3% stray | Yes/no: none | 3% stray | Worst Study, number |
+  |---|---|---|---|---|---|---|
+  | The lowest 1% | 1.57 | 1.52 | 0.43 | 1.10 | 0.16 | -0.34 |
+  | 0.1 plain SD | 1.97 | 1.95 | 1.43 | 1.28 | 0.88 | -0.26 |
+  | 0.5 plain SD | 1.61 | 1.60 | 1.50 | 0.98 | 0.93 | -0.15 |
+  | Log mean less 2.33 SD | 1.87 | 1.66 | 0.42 | 1.23 | 0.16 | -0.30 |
+  | **Log median less 2 robust SD** | **2.23** | **2.21** | **1.66** | **1.40** | **0.93** | **0.00** |
+  | 1e-9 | 0.47 | -176 | 0.46 | 0.32 | 0.18 | -7,919 |
+
+  - Over the lowest 1%, on number Targets: +0.86 (0.66 to 1.07). It is ahead on 8 of the 9 columns: counts with 25% and 55%
+    zeros, two long tails, a column that crosses 0, two humps, one far from 0 and one with outliers.
+  - **Where it isn't:** a column of a few values, half of them the smallest (0.68 against 1.50).
+  - A plain SD is close behind, but shrinks to nothing useful on a column that is far from 0 or has far outliers.
+  - The 2 was picked on these same runs, from 2 and 2.33.
+- **So build this, in place of the half and of the lowest 1%.** Take the sizes other than 0 of the column below the line, in
+  Training, and their logs. The floor is `exp(median - 2 x s)`, where `s` is 1.4826 times the median distance of the logs from
+  their median: a standard deviation that outliers don't move. Where `s` is 0, as when over half the values are one, use the
+  logs' plain standard deviation; where that is 0 too, the floor is that one size. A size below the floor is raised to it,
+  keeping its sign, and a zero counts as positive. 0 over 0 is 0. The floor is learned from Training and saved with the
+  feature; the 2 is one named constant.
+- Tests: each of the nine kinds of column above, both fallbacks, the same answer in other units, and new rows floored
+  by Training's floor. The guide says in plain words what the floor is and why.
