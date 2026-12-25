@@ -120,6 +120,7 @@ def test_the_page_orders_keys_as_the_run_file_does() -> None:
     for name, keys in [("input", run_file.INPUT_KEYS), ("target", run_file.TARGET_KEYS),
                        ("optional_target", run_file.OPTIONAL_TARGET_KEYS),
                        ("hypothesis", run_file.HYPOTHESIS_KEYS), ("kind", run_file.KIND_KEYS),
+                       ("link", run_file.LINK_KEYS),
                        ("combination", run_file.COMBINATION_KEYS),
                        ("floors", run_file.FLOORS_KEYS), ("rebalance", run_file.REBALANCE_KEYS),
                        ("cluster_strata", run_file.CLUSTER_STRATA_KEYS),
@@ -235,6 +236,7 @@ OPTIONAL_KEYS = {"targets": run_file.OPTIONAL_TARGET_KEYS}
 NESTED_KEYS = [
     ("objective", "targets", "rows", run_file.TARGET_KEYS),
     ("objective", "hypotheses", "rows", run_file.HYPOTHESIS_KEYS),
+    ("links", "datasets", "rows", run_file.LINK_KEYS),
     ("columns", "kinds", "rows", run_file.KIND_KEYS),
     ("split", "floors", "object_or_null", run_file.FLOORS_KEYS),
     ("split", "rebalance", "object_or_null", run_file.REBALANCE_KEYS),
@@ -352,8 +354,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "f77808e4ae9bd7caa273446794382c5df22968685615b38946dec42855a2ffd7"
-NODE_PROPOSED_HASH = "dda55a720caf4da4df38b61c4a8621a9e83ee064f7b87b4c4dbe78a2dca0779f"
+NODE_BASE_HASH = "d58c4029ec0dd014ab706aaf2e61077dd025b5e8a1e40558d1a0c39a86e2b8d4"
+NODE_PROPOSED_HASH = "8a9c2320d5d819ddd1c2f2957b2954dd3dd1571988bd78e913b0db6ef7ea0ad1"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -378,7 +380,7 @@ def test_describe_explains_exposure_before_the_researcher_chooses_more_rows() ->
 
 def test_describe_reopens_the_dashboard_edit_even_with_no_topics(tmp_path: Path) -> None:
     # Node 22 saved a new Describe Run file, then a whole-population edit.
-    base_hash = "a5dadfc283824d375c3fbf3485ac57af54bb2d42b6523c6a58c0a502bf93f7be"
+    base_hash = "75786a8df500f70402d291df1ac760d8a64a12aa41624e02ff8a786c014a4132"
     run_path = tmp_path / "run.json"
     run_file.write_run_file(run_file.starting_run_file("describe"), run_path)
     chosen = run_file.read_run_file(run_path)
@@ -395,7 +397,7 @@ def test_describe_reopens_the_dashboard_edit_even_with_no_topics(tmp_path: Path)
     assert reopened == chosen
     assert what_the_run_reads(reopened) == inputs
     assert run_file.hash_of(reopened) == (
-        "5875e4e025a6f3fcd86af7976a357e694651b35c8096ab65e3a4733807f2ead8")
+        "1250f37a90c5a8805bba7abff3d42f9d14406e987afd5368ac55870b5966cae3")
 
 
 def test_the_page_hashes_explicit_analysis_and_report_choices_as_the_toolbox_does() -> None:
@@ -405,7 +407,7 @@ def test_the_page_hashes_explicit_analysis_and_report_choices_as_the_toolbox_doe
                         "memory_share": 1}
     assert run_file.problems_in_run_file(chosen) == []
     assert run_file.hash_of(chosen) == (
-        "d9857f10c9b4befdb17dd4daba313ad23f09c23a940c39e993423c7bb663dc0b")
+        "792f13c54d03e25c26a036f86cb3d782308978a18ded0eef898d592fb2d84136")
 
 
 def test_the_page_and_toolbox_accept_whole_mib_written_as_decimals() -> None:
@@ -459,7 +461,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "2ecbedebac298c50240998a861d6245423b45bb744b07182ae238c540f0077cc"
+NODE_UNITS_HASH = "840819a8428666435ab21fbe6016ced9b2617da937d62d265a03a070354003e1"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -621,8 +623,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "dda55a720caf4da4df38b61c4a8621a9e83ee064f7b87b4c4dbe78a2dca0779f"
-NODE_NEW_KEYS_HASH = "c73e872707773189982baea7570b9e0884f87236c1e7e11ba5c285bc50c2987d"
+NODE_EARLIER_HASH = "8a9c2320d5d819ddd1c2f2957b2954dd3dd1571988bd78e913b0db6ef7ea0ad1"
+NODE_NEW_KEYS_HASH = "02857eaf1e08547fafc3ba6157e4523904803ea3414ff10d047ff052b347b41f"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -733,6 +735,8 @@ def test_the_rounds_field_explains_each_level_and_tells_them_from_halving_s() ->
     for level in ("off", "gate", "one", "shrink"):
         assert f'"{level}"' in field["help"], level
     assert "halving rounds" in field["help"]
+    # The Target gate warns and stops no search.
+    assert re.search(r"\banyway\b", field["help"]) and "skips the" not in field["help"]
 
 
 @pytest.mark.parametrize(("section", "keys"), [
@@ -1011,7 +1015,7 @@ def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> Non
 # move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
 # script of 2026-12-05, before the take-away, printed
 # 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
-NODE_DIGITS_KEY_HASH = "3034e9c2811d0521c791fe96ed5b84dc29c55887548b8985e2b9faea9f9cd9a6"
+NODE_DIGITS_KEY_HASH = "d20f5a57cc74b723186d49cce83590bb5c11a330a0f3276b59fed7281bb440b3"
 
 
 def with_a_digits_key() -> dict[str, object]:
@@ -1634,7 +1638,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "columns.features.location_clusters: \"depot\" isn't a location named in "
             "columns.locations, so the run makes no clusters for it.",
         ],
-        "hash": "8ed6b9f579f70554ab1efe96b73efded9998e9c6497cc9fc84a339ab2f7c9bfe",
+        "hash": "b10b50a9cfcbf689d453e6be4873af7f178e4c8acf0109d07f65c9a6ced20b36",
     },
     {
         "problems": [],
@@ -1642,7 +1646,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "experiment.planned_shares: the planned shares don't add to 1. The run checks "
             "each group's share against them as written.",
         ],
-        "hash": "8e234f6786daaa6c2ead9536281a3240857bda8a4bd2e61ee06db2276be77aac",
+        "hash": "82a90841984f49a2afeb631c1c241c86abcd5592b490ca4bfd200d57de190f1a",
     },
     {
         "problems": [],
@@ -1650,22 +1654,22 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "forecast.horizon: 60 is outside 4 to 52, the range it is made for. The run uses "
             "it as written.",
         ],
-        "hash": "b9b9acea7d480324fd99597e888e23784f9fefb1a276d2c8972bca99bf67904d",
+        "hash": "e0161a16e759031cd7c995617955bc3504d20ee65b21a1096636088fb42ab2fb",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "dda55a720caf4da4df38b61c4a8621a9e83ee064f7b87b4c4dbe78a2dca0779f",
+        "hash": "8a9c2320d5d819ddd1c2f2957b2954dd3dd1571988bd78e913b0db6ef7ea0ad1",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "649f9c2bdc1123030b0076e06574b263424eef25cf321562005b86d3ac62c048",
+        "hash": "7a1712e83ff0b2970499bebe204d5cacddcb3e3247286a691ec363c34bf0583b",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "a867de03468579a559e8d132fc138d2d8f844442277707d92aee03a57c3817bd",
+        "hash": "8e07f7774c973faa54e76ef05423122b1b5da30c78ee8bc4e14970ab68830623",
     },
 ]
 NODE_0_4_PROBLEMS: list[dict[str, object]] = [
@@ -1955,3 +1959,100 @@ def test_the_rounds_help_claims_no_predictor_is_needed_by_no_model() -> None:
                  if option["key"] == "rounds"]
     assert "no model needs" not in option["help"]
     assert "shown to need" in option["help"]
+
+
+# --- Links between datasets (0.6 build ticket 16) ---------------------------------------------
+
+def with_links() -> dict[str, object]:
+    """`edited_run_file` naming a cutoff and two linked datasets, their keys out of order."""
+    linked = edited_run_file()
+    linked["links"] = {"notes": "", "cutoff_column": "promised", "datasets": [
+        {"notes": "", "fixed": False, "known_at": "posted", "keys": ["site", "day"],
+         "dataset": "clean-staffing-2"},
+        {"fixed": True, "known_at": None, "keys": None, "dataset": "clean-products-1",
+         "notes": ""}]}
+    return linked
+
+
+def with_links_broken() -> list[dict[str, object]]:
+    """Run files breaking `links` in each way both checks must name alike."""
+    whole = edited_run_file()
+    whole["links"] = []
+    listed = edited_run_file()
+    listed["links"] = {"cutoff_column": 7, "datasets": "clean-staffing-2", "notes": ""}
+    items = edited_run_file()
+    link = {"dataset": "clean-staffing-2", "keys": ["site"], "known_at": None, "fixed": False,
+            "notes": ""}
+    items["links"] = {"cutoff_column": None, "notes": "", "datasets": [
+        link, {**link, "keys": [], "known_at": 7, "fixed": "yes"},
+        {**link, "dataset": "clean-staffing-latest", "keys": "site"},
+        {**link, "dataset": 7, "keys": ["day", "day", " "]}, {**link, "how": "nearest"},
+        "clean-staffing-2"]}
+    prepare = run_file.starting_run_file("prepare")
+    prepare["links"]["datasets"] = [link]
+    return [whole, listed, items, prepare]
+
+
+# What the page's script printed in Node 22 for `with_links`, then each of `with_links_broken`.
+NODE_LINKS: list[dict[str, object]] = [
+    {
+        "problems": [],
+        "warnings": [],
+        "hash": "b21c8f60324b73297cff6b75188331541cf03476bf92f3dffd1743e0d9896b2b",
+    },
+    {
+        "problems": [
+            'links: needs an object holding "cutoff_column", "datasets" and "notes", not '
+            '[].',
+        ],
+        "warnings": [],
+        "hash": None,
+    },
+    {
+        "problems": [
+            'links.cutoff_column: needs a column name in quotes, or null, not 7.',
+            'links.datasets: needs a list, even of one, such as [{"dataset": '
+            '"clean-staffing-2", "keys": ["site"], "known_at": null, "fixed": false, '
+            '"notes": ""}], not "clean-staffing-2".',
+        ],
+        "warnings": [],
+        "hash": None,
+    },
+    {
+        "problems": [
+            'links.datasets item 2.keys: names no key column; name at least one, or use '
+            'null for the Unit key.',
+            'links.datasets item 2.known_at: needs a column name in quotes, or null, not '
+            '7.',
+            'links.datasets item 2.fixed: needs true or false, not "yes".',
+            'links.datasets item 3.dataset: needs a Clean dataset by its exact version, '
+            'such as "clean-orders-3", never "latest". Found "clean-staffing-latest".',
+            'links.datasets item 3.keys: needs a list, even of one, such as ["site", '
+            '"day"], not "site".',
+            'links.datasets item 4.dataset: needs a Clean dataset by its exact version, '
+            'such as "clean-orders-3", never "latest". Found 7.',
+            'links.datasets item 4.keys: " " isn\'t a name; each item is a name in quotes.',
+            'links.datasets item 4.keys: "day" is listed more than once.',
+            'links.datasets item 5: "how" isn\'t part of it; it holds only "dataset", '
+            '"keys", "known_at", "fixed" and "notes".',
+            'links.datasets item 6: needs an object holding "dataset", "keys", '
+            '"known_at", "fixed" and "notes", not "clean-staffing-2".',
+            'links.datasets: "clean-staffing-2" is listed more than once.',
+        ],
+        "warnings": [],
+        "hash": None,
+    },
+    {
+        "problems": [
+            'links: only "explore" and "effects" runs read it, so leave it '
+            '{"cutoff_column": null, "datasets": [], "notes": ""} in this prepare run\'s '
+            'Run file.',
+        ],
+        "warnings": [],
+        "hash": None,
+    },
+]
+
+
+def test_the_page_checks_and_hashes_links_as_the_toolbox_does() -> None:
+    assert checked_in_python([with_links(), *with_links_broken()]) == NODE_LINKS

@@ -138,6 +138,7 @@ from .lineage import (
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .model_cards import card_id_of
+from .model_weights import WEIGHT_ENDINGS, has_weights, write_weights
 from .interactions import saved_interaction_of
 from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_model_file,
                           model_path_of, model_target_folder_of, open_saved_model,
@@ -662,21 +663,27 @@ def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path]
 def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
                       hashes: dict[str, str],
                       on_disk: dict[str, _FileOfFit]) -> None:
-    """Write one model file, unless `on_disk` holds this fit's file already, and record its
-    hash on the Model card and in the index."""
+    """Write one model file, unless `on_disk` holds this fit's file already, and its weights
+    beside it. Record the file's hash on the Model card and in the index, and the weights'
+    hashes on the card."""
     fit = item.fit
     if not isinstance(fit, ModelFit):
         raise ValueError("The models step handed the runner a value other than a fitted model.")
     relative = model_path_of(item.target, fit.row, fit.predictor_set)
+    path = _model_file_path(run_folder, relative)
     file = on_disk.get(relative.as_posix())
     if file is not None and file.holds(fit):
         sha256 = file.sha256
     else:
-        sha256 = write_model_file(_model_file_path(run_folder, relative), fit)
+        sha256 = write_model_file(path, fit)
     hashes[relative.as_posix()] = sha256
+    weight_files = {}
+    if has_weights(fit.row):
+        weight_files = write_weights(path, fit, item.rows)
     card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
     if card is not None:
         card.data["sha256"] = sha256
+        card.data["weight_files"] = weight_files
 
 
 def _model_file_path(run_folder: Path, relative: Path) -> Path:
@@ -705,14 +712,16 @@ def _keep_models_of_targets(run_folder: Path, content: dict[str, object]) -> Non
 
 
 def _remove_unlisted_model_files(run_folder: Path, dropped: set[str]) -> None:
-    """Delete the model files of `dropped`, paths the index no longer lists, so the models
-    folder holds exactly the index's models: a rerun's models may be named differently from
-    the ones they replace. Leave any path outside the models folder alone."""
+    """Delete the model files of `dropped`, paths the index no longer lists, and the weights
+    beside each, so the models folder holds exactly the index's models: a rerun's models may be
+    named differently from the ones they replace. Leave any path outside the models folder
+    alone."""
     models = (run_folder / MODELS_FOLDER).resolve()
     for relative in dropped:
         path = (models / relative).resolve()
         if path.is_relative_to(models):
-            path.unlink(missing_ok=True)
+            for file in (path, *(path.with_suffix(ending) for ending in WEIGHT_ENDINGS)):
+                file.unlink(missing_ok=True)
 
 
 def _record_piece(run_folder: Path, step: Step, line: RunSummaryRow) -> None:

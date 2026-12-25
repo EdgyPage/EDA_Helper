@@ -48,7 +48,7 @@ FIELDS = {
     "CleanDatasetToWrite": ["name", "cache_name", "cached_columns", "new_columns", "part",
                             "profile", "split_units"],
     "DerivedSetToWrite": ["name", "clean_dataset", "columns"],
-    "ModelToWrite": ["target", "fit"],
+    "ModelToWrite": ["target", "fit", "rows"],
     "StepInputs": ["columns", "run_file", "earlier", "study_folder"],
     "StepResult": ["proposals", "artifacts", "change_records", "lineage_entries",
                    "ledger_entries", "claims", "cleaning_scripts", "samples", "study_items",

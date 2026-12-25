@@ -168,6 +168,9 @@ FILES: tuple[str, ...] = (
     "steps_explore_search_halving.py", "steps_explore_search_lists.py",
     "steps_explore_search_neighbours.py", "steps_explore_search_path.py",
     "steps_explore_search_rounds.py",
+    # 0.6's rows (`.scratch/eda-helper-v0.6/`), each with the ticket that writes it.
+    "links.py",                                         # 16 links between datasets
+    "model_weights.py",                                 # 23 weights without the Toolbox
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -182,7 +185,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "paths", "read", "cache", "clean_dataset", "run_file", "lineage", "artifacts",
         "checkpoints", "column_types", "cleaning", "guide", "rules", "costs")),
     ("L2 statistics", (
-        "intervals", "effect_sizes", "associations", "collinearity", "units", "graph",
+        "intervals", "effect_sizes", "associations", "collinearity", "units", "links", "graph",
         "graph_data", "streamed_fits", "suite_distributions", "suite_control_charts",
         "suite_transforms", "suite_tests", "suite_models", "split", "segments",
         "period_search", "period_tests", "effects_models", "leads", "run_summary",
@@ -192,7 +195,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "outliers", "drift", "understanding", "conformal", "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
-        "shuffle_test", "target_gate", "screens", "predictor_record")),
+        "shuffle_test", "target_gate", "screens", "predictor_record",
+        "model_weights")),
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",

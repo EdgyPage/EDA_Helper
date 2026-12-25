@@ -12,11 +12,10 @@ baseline's score less the better model's.
 With a Unit key the check makes two shuffle tests of that one statistic: whole Units swapped,
 which shows a relation between Units, then the rows shuffled inside each Unit, which shows one
 within them. The first to pass settles it, so the second is drawn only where the first fails
-or can't run. A Target is refused only where every test that could run failed.
+or can't run. A Target fails only where every test that could run failed.
 
-Two simple models can miss what a richer one finds, so the models step lets a plain fit shown to
-beat the baseline overrule a failed check. That compares fits already made. The check's own
-scores and p-values stay as they were.
+Two simple models can miss what a richer one finds, so a failed check stops nothing: it warns
+that the evidence was weak, and the search runs anyway.
 
 Each model is fitted once. A copy changes only the Training Target, so it reads the linear
 fit's solved design and the table of nearest rows again and refits nothing. The copies are
@@ -46,20 +45,12 @@ from .intervals import unit_codes_of
 from .records import ArtifactData
 from .suite_models import KNN_NEIGHBOURS, KNN_WORKING_MEGABYTES, NUMBER_TYPES
 from .text import number_text, p_value_text
-from .wording import count_of, joined_as_list, level_words, sentence_start
+from .wording import count_of, joined_as_list, sentence_start
 
 # A Target's gate as a run records it, a `TargetGate`'s fields, by the Target's name.
 TARGET_GATE = "profile:target-gate"
 # The measure a Target of numbers is scored in. Classes are scored by the Brier score.
 NUMBER_MEASURE = "median absolute error"
-# The measure the search ranks a class Target's models by, with what it means in plain words.
-RANKING_MEASURE_MEANINGS = {
-    "AUC": ("how often a yes gets a higher predicted chance than a no, where 0.5 is no better "
-            "than guessing"),
-    "log loss": "a penalty for giving the class that happened a low chance",
-}
-# What a plain fit is, as the Report's sentences say it.
-_PLAIN_FIT_MEANING = "a model fitted before any search, at its usual settings"
 # The most bytes one block of copies' shuffled Targets or predictions holds.
 _BLOCK_BYTES = 16 * 2**20
 # The share of the design's largest variance below which a direction is a repeat of others.
@@ -91,14 +82,7 @@ class TargetGate:
     a number Target is measured in, where the Run file says. `column_count` counts what the
     design holds: the Predictors as columns or, with `reads_components`, their principal
     components. `predictor_list` names the search's list it was made from, empty where that is
-    every Predictor offered.
-
-    `plain_fits` counts the plain fits compared with the baseline, 0 where this check didn't
-    fail, each by an interval at `plain_fit_level`. `overruled_by` names the one that beat the
-    baseline by most, empty where none was shown to. `overruled_gain` is its gain on every
-    Validation row, with its paired interval from `overruled_low` to `overruled_high`. All three
-    are in the measure the search ranks models by. `overruled_measure` names it, as a key of
-    `RANKING_MEASURE_MEANINGS`, or is empty where it is the gate's own `measure`."""
+    every Predictor offered."""
 
     target: str
     measure: str
@@ -123,13 +107,6 @@ class TargetGate:
     p_within: float | None = None
     why_not_within: str = ""
     unit: str = ""
-    plain_fits: int = 0
-    plain_fit_level: float = 0.95
-    overruled_by: str = ""
-    overruled_gain: float | None = None
-    overruled_low: float | None = None
-    overruled_high: float | None = None
-    overruled_measure: str = ""
 
     @property
     def ran(self) -> bool:
@@ -137,10 +114,10 @@ class TargetGate:
         return self.p is not None or self.p_within is not None
 
     @property
-    def refused(self) -> bool:
-        """Whether the check ran, every p it gave is above alpha and no plain fit overruled
-        it."""
-        return self.ran and not self.overruled_by and all(
+    def failed(self) -> bool:
+        """Whether the check ran and every p it gave is above alpha. For a Target that only
+        warns; k-nearest neighbours' own check leaves that model out."""
+        return self.ran and all(
             p is None or p > shuffle_test.ALPHA for p in (self.p, self.p_within))
 
     @property
@@ -233,7 +210,7 @@ class TargetGate:
             shuffle_sentences.append(f"{why_not} The other kind of shuffle decides alone.")
         elif self.by_unit and not both:
             shuffle_sentences.append("The rows inside each Unit were not shuffled, since the "
-                                     "swap of whole Units was enough to go ahead.")
+                                     "swap of whole Units was enough to pass.")
         return " ".join(shuffle_sentences)
 
     @property
@@ -255,93 +232,34 @@ class TargetGate:
         return f"{about} 1 Target in {round(1 / (tries * shuffle_test.ALPHA))}"
 
     @property
-    def _overruled_sentences(self) -> str:
-        """Which plain fit overruled the two simple models, and by how much."""
-        measure = f"{self.measure} in {self.unit}" if self.unit else self.measure
-        if self.overruled_measure:
-            measure = (f"{self.overruled_measure} "
-                       f"({RANKING_MEASURE_MEANINGS[self.overruled_measure]})")
-        not_compared = (
-            "" if not self.overruled_measure else
-            f" The two simple models' gain, given next, is in the {self.measure} instead, so "
-            "don't compare the two.")
-        return (f"The search goes ahead for {self.target}. Two simple models did not show "
-                f"clear predictive evidence on these rows, but a plain fit "
-                f"({_PLAIN_FIT_MEANING}), {self.overruled_by}, was shown to beat the "
-                "baseline, and that overrules them. A plain fit can also beat the baseline by "
-                "chance, so this doesn't prove a relation. Its gain over the baseline on "
-                f"Validation was {self.overruled_gain_text}, "
-                f"all of the interval above 0.{self._level_sentence} The gain is in "
-                f"{measure}, which the search ranks models by. A gain above 0 means a better "
-                f"score than the baseline's.{not_compared}")
-
-    @property
-    def overruled_gain_text(self) -> str:
-        """The gain over the baseline of the plain fit that overruled the check, with its
-        interval."""
-        return (f"{number_text(self.overruled_gain)} "
-                f"({level_words(self.plain_fit_level, 'interval')} "
-                f"{number_text(self.overruled_low)} to {number_text(self.overruled_high)})")
-
-    @property
-    def _level_sentence(self) -> str:
-        """Why the plain fits' intervals have a higher level than the run's, empty where one
-        fit was compared."""
-        if self.plain_fits < 2:
-            return ""
-        return (f" That level allows for the {number_text(self.plain_fits)} plain fits "
-                "compared, since each is another chance to pass by luck.")
-
-    @property
-    def _plain_fit_rows_sentence(self) -> str:
-        """Which rows the plain fits read, empty where the check read no sample."""
-        if not self._sample_sentences:
-            return ""
-        return (" Plain fits do not read the Target gate's sample: each is fitted on as many "
-                "Training rows as its own settings allow, and scored on every Validation row.")
-
-    @property
     def sentences(self) -> str:
         """The Target gate's decision and its evidence, as the Report and the Run summary say
-        them. Where it is `refused`, the search stops for the Target."""
+        them. Where it is `failed`, they warn that the evidence was weak."""
         if not self.ran:
             return " ".join(filter(None, [
                 f"The Target gate could not check {self.target}.", self._sample_sentences,
                 self.why_not, self.why_not_within,
                 "The search goes ahead without this check."]))
-        if self.overruled_by:
-            return (f"{self._overruled_sentences} The two simple models' own evidence follows. "
-                    f"{self._evidence}{self._plain_fit_rows_sentence} The two simple models "
-                    "let the search go ahead by themselves only where p is at most "
-                    f"{self._threshold}.")
-        if self.refused:
-            plain_fits = ("" if not self.plain_fits else
-                          " No plain fit was shown to beat the baseline either "
-                          f"({number_text(self.plain_fits)} compared; a plain fit is "
-                          f"{_PLAIN_FIT_MEANING}). Where a model has more than one, its best "
-                          "was read, and none had a "
-                          f"{level_words(self.plain_fit_level, 'interval')} of its gain wholly "
-                          f"above 0.{self._level_sentence}{self._plain_fit_rows_sentence}")
-            return (f"The search stopped for {self.target}. Two simple models did not show "
-                    f"clear predictive evidence on these rows. {self._evidence}{plain_fits} "
-                    f"The search goes ahead only where p is at most {self._threshold}, or "
-                    "where a plain fit is shown to beat the baseline. The Target still gets "
-                    "its plain fits and any model `suite.pin` names. This check can miss a "
-                    "weak relation, or one that neither simple model can use, above all where "
-                    "only a pair of Predictors together moves the Target and the rows are few. "
-                    "To search anyway, set `rounds` to `off` in the Run file's `suite`. That "
-                    "skips this check for every Target in the run.")
-        return (f"The search goes ahead for {self.target}. The better of two simple models "
-                f"showed predictive evidence on these rows, a gain of "
+        if self.failed:
+            return (f"The evidence that anything predicts {self.target} was weak, and the "
+                    "search ran anyway. Two simple models did not show clear predictive "
+                    f"evidence on these rows. {self._evidence} The check passes only where p "
+                    f"is at most {self._threshold}. It can miss a weak relation, or one "
+                    "that neither simple model can use, above all where only a pair of "
+                    "Predictors together moves the Target and the rows are few. It can also be "
+                    f"right, and nothing here predicts {self.target}. So read any model the "
+                    "search found with more care, and check its score on Confirmation.")
+        return (f"The Target gate found evidence that something predicts {self.target}. The "
+                "search runs whatever it finds. The better of two simple models gained "
                 f"{number_text(self.gain)} over the baseline's score. {self._evidence} The "
-                f"search goes ahead where p is at most {self._threshold}. "
+                f"check passes where p is at most {self._threshold}. "
                 f"{self._chance_pass_text}.")
 
     @property
     def neighbour_refusal(self) -> str:
         """Why k-nearest neighbours' own check refuses that model for the Target, as its Model
         card and the leaderboard say it; empty where the model is kept."""
-        if not self.refused:
+        if not self.failed:
             return ""
         how_well = "no better than chance often does"
         if self.gain < 0:
@@ -386,17 +304,18 @@ class TargetGate:
             self.why_not, self.why_not_within]))
 
 
-def stopped_searches_text(artifacts: Sequence[ArtifactData]) -> str:
-    """The Targets whose search a gate among `artifacts` stopped, and where its evidence is,
-    empty where none did."""
+def weak_evidence_text(artifacts: Sequence[ArtifactData]) -> str:
+    """The Targets whose gate among `artifacts` found only weak evidence, and where that
+    evidence is, empty where none did."""
     gates = [TargetGate(**artifact.data) for artifact in artifacts
              if artifact.id.startswith(f"{TARGET_GATE}-")]
-    stopped = [gate.target for gate in gates if gate.refused]
-    if not stopped:
+    weak = [gate.target for gate in gates if gate.failed]
+    if not weak:
         return ""
-    return (f"The search stopped for {joined_as_list(stopped)}. The Target gate found no clear "
-            "predictive evidence on these rows. Model selection in the Report gives that "
-            "evidence, and the Statistics guide's Target gate entry explains the check.")
+    return (f"The Target gate found only weak evidence that anything predicts "
+            f"{joined_as_list(weak)}, and the search ran anyway. Model selection in the Report "
+            "gives that evidence, and the Statistics guide's Target gate entry explains the "
+            "check.")
 
 
 def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray,

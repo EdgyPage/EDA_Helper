@@ -13,36 +13,29 @@ rows beside the baseline, which predicts without any Predictor. The first is a l
 second, the nearest-neighbour fit, reads the 25 Training rows most similar in their Predictors. It
 predicts their mean Target, or for a Target of classes the share of each class among them. A shuffle
 test then asks whether the better of the two beats the baseline by more than it does when the
-Training Target is shuffled. If it doesn't, the search stops for that Target, unless a plain fit
-(below) is shown to beat the baseline on these rows.
+Training Target is shuffled. If it doesn't, the Report warns that the evidence was weak, and the
+search runs anyway.
 
 Where the rows have a Unit key (each customer is a Unit, say), the Target is shuffled in two ways:
 whole Units are swapped, then the rows are shuffled inside each Unit. The check fails only if
 neither way shows evidence.
 
-A plain fit can overrule a failed check. Plain fits are the models explore fits before any search,
-at their usual settings. Where one is shown to beat the baseline on the Validation rows, the search
-goes ahead. "Shown" means that the whole paired interval of its gain over the baseline is above 0.
-"Paired" means that both are scored on the same rows. Where several plain fits are compared, the
-interval has a higher level than the run's ("Its effect size, and how to read it" says why).
-
 ## When the Toolbox runs or proposes it
 
 The explore Workflow makes it in its models step, before each Target's search. It reads the
-Training and Validation rows, never the Confirmation rows. The Target stays in the record with its
-scores and p whether or not the search goes ahead. After a stop, the Target still gets its plain
-fits and any model `suite.pin` names.
+Training and Validation rows, never the Confirmation rows. The Report gives its scores and p for
+every Target it looked at. It rules nothing out.
 
 It reads at most 25,000 Training rows and 50,000 Validation rows, the rows the search's own first
 round reads. Beyond that it takes a random sample, keeping each Unit's rows together, and says how
 many rows it read. A Unit too large for the sample is left out, and the Report says how many were.
 The check on a sample makes the same assumptions as on every row (see the next part), but a very
-weak relation is easier to miss. The plain fits don't use this sample: each reads as many Training
-rows as its own settings allow, and is scored on every Validation row.
+weak relation is easier to miss.
 
-To search without the check, set `rounds` to `off` in the Run file's `suite`. That skips it for
-every Target in the run. The check isn't made where `suite.search` is `off` or every model is
-pinned, as there is then no search to stop. A time-to-event Target has no search, so no check.
+To search without the check, set `rounds` to `off` in the Run file's `suite`. That skips it
+for every Target in the run, with every other round of the search (see "Guided search"). The check
+isn't made where `suite.search` is `off` or every model is pinned, as there is then no search. A
+time-to-event Target has no search, so no check.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -61,7 +54,7 @@ Rows that follow each other in time break this assumption, and the check doesn't
 slow drift can make a Target look related to any Predictor that also drifts, so a Target with no
 relation passes more often. If your rows are in time order, read a pass with care: it can be the
 drift alone. Look at the Target and the Predictors over time. Where both drift, check whether the
-relation also shows within one Period, such as a month. Setting `rounds` to `off` only leaves out the
+relation also shows within one Period, such as a month. Setting `rounds` to `off` leaves out the
 check. It doesn't answer the drift.
 
 One of the two shuffles may not be able to run. Whole Units can't be swapped where the Units that
@@ -82,49 +75,46 @@ classes is scored by the Brier score, the squared distance between the predicted
 happened, summed over the classes, then the mean over the rows. It is 0 for a perfect prediction.
 
 The gain is the baseline's score less the better model's. It is measured again on 99 shuffles.
-p = (1 + shuffles that did at least as well) / 100, so the smallest p is 0.01. The search goes
-ahead where p is at most 0.05. With a Unit key each kind of shuffle has its own 99 shuffles and its
-own p, and the search goes ahead where either p is at most 0.05.
+p = (1 + shuffles that did at least as well) / 100, so the smallest p is 0.01. The check passes
+where p is at most 0.05. With a Unit key each kind of shuffle has its own 99 shuffles and its own p,
+and the check passes where either p is at most 0.05.
 
 For example, say the median absolute error is 4.1 for the baseline, 4.0 for the linear fit and 4.2
 for the nearest-neighbour fit, so the gain is 0.1. If 30 of 99 shuffles did at least as well, then p
 = 0.31. Shuffles of these rows often gain 0.1 or more by chance, so these two models show no clear
-evidence. If no plain fit is shown to beat the baseline either, the search stops. If instead no
-shuffle had done as well, p would be 0.01 and the search would go ahead.
+evidence. The Report warns that it was weak, and the search runs anyway. If instead no shuffle had
+done as well, p would be 0.01 and there would be no warning.
 
 Now say the rows come from 12 machines, each run at the same 20 settings, so each machine is a Unit.
 The baseline scores 4.1 and the nearest-neighbour fit 1.2, a gain of 2.9. Swapping whole Units gives
 each value to a row with the same settings, so the relation is still there after the swap: 40 of 99
 swaps did at least as well, and p = 0.41. Shuffling the rows inside each Unit gives the values to
 rows with other settings, which breaks the relation: no shuffle did as well, and p = 0.01. Within a
-machine, the settings help predict the Target, so the search goes ahead.
+machine, the settings show evidence of predicting the Target, so the check passes.
 
-Where a plain fit overrules the check, read its gain over the baseline and the interval beside it.
-The gain is in the score the search ranks models by: the median absolute error for a number, the AUC
-for a yes/no Target, and the log loss for a Target of more classes. That isn't the Brier score the
-two simple models are read by, so don't compare the two gains for a Target of classes. The interval
-has a higher level than the run's, because each plain fit compared is one more chance to pass by
-luck. With 3 of them in a run at 95%, each has a 98.3% interval: the 5% is shared among the 3.
+After a warning, look at what the search kept. With `rounds` at `one` or `shrink`, each model it
+ranks was shown to beat the baseline on Validation ("Guided search" says how). A model can still
+pass that by luck, so read the chosen model's score on Confirmation, whose rows helped choose
+nothing.
+
+Where the chosen model is the baseline, no kept model ranked above it. For a number Target that
+doesn't always mean that none was kept. Models are kept by the mean absolute miss (the mean absolute
+error), but ranked by the median miss, the measure this check reads. So a kept model can still rank
+below the baseline.
 
 ## What it can't tell you
 
 That a Target is unrelated to its Predictors. The check can miss a weak relation, above all on few
-rows, and it can miss one that neither simple model can use. A plain fit that overrules the check
-makes up for some of these misses, but not all. A stop can still be wrong, above all where only a
-pair of Predictors together moves the Target and the rows are few.
+rows, and it can miss one that neither simple model can use, above all where only a pair of
+Predictors together moves the Target. That is why the search runs anyway.
 
-A stop means that these two models did not show clear evidence on these rows, and that no plain fit
-was shown to beat the baseline. It doesn't rule out every model. When you have a reason to expect a
-relation, collect more rows or search without the check.
+A warning means that these two models did not show clear evidence on these rows. It doesn't rule out
+every model. If the search keeps none either and you have a reason to expect a relation, collect
+more rows.
 
 A Target that passes may still have no useful model. With no relation at all, about 1 Target in 20
 passes by chance. With a Unit key two shuffles can each have a try, so up to about 1 Target in 10
-passes, and more often where a Unit's rows follow each other in time. The plain fits can add to
-this. On 630 made-up Targets with no relation, no shared Units and 400 Training rows, the two simple
-models let 29 through (4.6%), and the plain fits 3 more (32 in all, 5.1%, 95% interval 3.6% to
-7.1%). How much they add where rows share Units wasn't measured. The check leans this way on
-purpose: a wrong pass spends time on a search and shows you models of a Target with no relation, but
-a wrong stop hides a real relation.
+passes, and more often where a Unit's rows follow each other in time.
 
 ## Going further
 
@@ -132,14 +122,13 @@ Two models are used because each sees what the other can miss. A linear fit find
 fall. It is blind to a pure interaction, where a Predictor raises the Target at one level of another
 Predictor and lowers it at the other level. The nearest-neighbour fit can find that pattern, but it
 weakens as Predictors that don't matter are added, since they blur which rows are similar. With many
-such Predictors a pure interaction can defeat both models. A plain fit such as boosting can still
-find it, which is why a plain fit can overrule the check. The better of the two models is taken
-again in every shuffle, so having two models gives the real rows no advantage, as long as the rows,
+such Predictors a pure interaction can defeat both models, though the search can still find it. The
+better of the two models is taken again in every shuffle, so having two models gives the real rows no advantage, as long as the rows,
 or their Units, can be swapped. Having two kinds of shuffle does give them an advantage, since each
 kind has its own p and either can pass. That is why the rate of chance passes is higher with a Unit
 key. Rows that follow their neighbours in time can't be swapped this way, so p isn't valid for them.
 
-Each of the two models is fitted once, and comparing the plain fits adds no fit. A shuffle changes
+Each of the two models is fitted once. A shuffle changes
 only the Training Target, so the solved linear fit and the list of nearest rows are used again for
 each one. Every Predictor column is first put on the same scale (its mean taken away, then divided
 by its standard deviation), so no Predictor counts for more because of its unit. For a Target of

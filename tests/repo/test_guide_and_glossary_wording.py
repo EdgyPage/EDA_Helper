@@ -374,9 +374,21 @@ def paragraph_with(name: str, words: str) -> str:
     return found
 
 
-def test_the_target_gate_entry_s_example_of_a_stop_mentions_the_plain_fits() -> None:
-    # 82's reader, stop 3: with no plain fit shown better either, the search stops.
-    assert "plain fit" in paragraph_with("target-gate", "30 of 99 shuffles")
+def test_the_target_gate_entry_s_example_of_weak_evidence_is_searched_anyway() -> None:
+    assert "anyway" in paragraph_with("target-gate", "30 of 99 shuffles")
+
+
+def test_the_guide_and_the_glossary_say_the_target_gate_stops_no_search() -> None:
+    for said in (entry_text("target-gate"), entry_text("guided-search"),
+                 glossary_entry("Target gate"), glossary_entry("Plain fit")):
+        assert not re.search(r"\bsearch stops|stops that Target's search|\boverrul", said), said
+    assert "anyway" in glossary_entry("Target gate")
+
+
+def test_the_guided_search_entry_names_what_each_target_type_is_judged_by() -> None:
+    text = entry_text("guided-search")
+    for measure in ("mean absolute", "AUC", "log loss"):
+        assert measure in text, measure
 
 
 def test_the_target_gate_entry_says_what_to_do_about_drift() -> None:

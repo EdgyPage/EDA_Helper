@@ -11,17 +11,19 @@ from itertools import chain
 import numpy as np
 import pandas as pd
 
-from . import screens, search, understanding
+from . import intervals, screens, search, understanding
 from .artifacts import artifact_id_of
 from .clean_dataset import TRAINING, VALIDATION
 from .predictor_record import ListComparison, ModelReliance, PredictorRow, predictor_record_of
 from .records import ArtifactData, SearchStageResult, StepInputs
 from .run_plan import BASELINE_ROW
 from .steps_explore import (
-    NOT_COMPARED_ROWS, PREDICTOR_RECORD, RULED_OUT, _profile_of, _whose_of,
+    NOT_COMPARED_ROWS, PREDICTOR_RECORD, RULED_OUT, SEED, _profile_of, _whose_of,
 )
 from .steps_explore_model_cards import _measure_importance
-from .steps_explore_model_rows import FitCheckpoints, _columns_read_by, _part_positions_of
+from .steps_explore_model_rows import (
+    FitCheckpoints, _columns_read_by, _part_positions_of, _units_at, _weights_at,
+)
 from .steps_explore_model_sizes import _smallest_lists_of
 from .steps_explore_search_candidates import (
     _best_of_each_model, _searched_fits_of, _searched_with_budget,
@@ -35,24 +37,33 @@ from .steps_explore_search_fits import (
 )
 from .steps_explore_search_lists import _screen_lists_of, _shortened
 from .suite_models import (
-    CLASS_TYPES, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
+    CLASS_TYPES, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
+    predictions_of, row_losses_of,
 )
-from .target_gate import TargetGate
 from .text import number_text
 from .wording import level_words
+
+
+# The share of the baseline's largest loss on a row within which a fit's loss is the same one.
+_SAME_LOSS = 1e-9
 
 
 @dataclass(frozen=True, kw_only=True)
 class _JudgedModel:
     """One `model`'s best fit on Validation, `best`, and round 3's answer: the paired `gain` of
-    the baseline's loss less its own, with its `interval`, both None where the two weren't or
-    couldn't be compared, and the `reason` it was dropped, empty where it wasn't."""
+    the baseline's loss less its own, with its `interval` at the confidence `level`, all None
+    where the two weren't or couldn't be compared, and the `reason` it was dropped, empty
+    where it wasn't. For a Target of several classes, `not_shown` says why each other fit of a
+    kept model has no rank, by the fit's name, where it wasn't shown to beat the baseline: each
+    class's leaderboard ranks by AUC, so it could lead one."""
 
     model: str
     best: FittedModel
     gain: float | None = None
     interval: tuple[float, float] | None = None
+    level: float | None = None
     reason: str = ""
+    not_shown: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -85,7 +96,7 @@ class _Rounds:
     so far by the fit's name, what the screens found (`screened`), the paired `comparisons` of
     lists, and the columns each interaction is made from (`interaction_sources`).
     `measured_then_dropped` names the fits whose importance an earlier cycle measured before
-    the search dropped their model."""
+    the search dropped them."""
 
     level: str
     compared: list[_JudgedModel]
@@ -211,12 +222,50 @@ def _keep_last_fits(saved: dict[str, object], cycles: list[_SearchCycle]
 
 def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
                       ) -> list[_JudgedModel]:
-    """Each compared model's best of `fits` on Validation. At a `level` past "gate" this is
-    round 3 too: a model is dropped unless the interval of its best fit's gain over the
-    baseline, paired on the same rows, lies wholly above 0. A fit with no usable chances isn't
-    compared."""
+    """Each compared model's best of `fits` on Validation, by the search's ranking measure. At
+    a `level` past "gate" this is round 3 too: a model is dropped unless the interval of its
+    best fit's gain over the baseline (`_gain_over_baseline`), paired on the same rows, lies
+    wholly above 0. For a yes/no Target those intervals allow for every fit compared. For a
+    Target of several classes each other fit of a kept model is judged too. A fit with no
+    usable chances isn't compared."""
     positions = _part_positions_of(rows, VALIDATION)
-    best: dict[str, tuple[float, FittedModel]] = {}
+    losses = _losses_by_model(rows, positions, fits)
+    best = {model: min(scored, key=lambda one: one[0])[1] for model, scored in losses.items()}
+    if level == "gate":
+        return [_JudgedModel(model=model, best=fit) for model, fit in best.items()]
+    if rows.target_type == "boolean":
+        # A noise fit's AUC falls either side of 0.5, so it passes by luck far more often than
+        # a noise fit's average miss or log loss does, and each fit compared is one more
+        # chance. The intervals share the run's 1 minus level among them (Bonferroni's
+        # correction).
+        compared = sum(len(scored) for scored in losses.values())
+        rows = replace(rows, level=1 - (1 - rows.level) / max(compared, 1))
+    baseline = next(fit for fit in fits if fit.row == BASELINE_ROW)
+    judged = []
+    for model, fit in best.items():
+        measured = _gain_over_baseline(rows, positions, baseline, fit)
+        gain, interval = (None, None) if measured is None else measured
+        reason = _why_not_shown(rows, measured, opening=(
+            f"This run dropped {model}: its best fit, {fit.name},"))
+        not_shown = {}
+        if not reason and rows.target_type in CLASS_TYPES:
+            for _, other in losses[model]:
+                if other is not fit:
+                    not_shown[other.name] = _why_not_shown(
+                        rows, _gain_over_baseline(rows, positions, baseline, other),
+                        opening=f"This run left {other.name} without a rank: it")
+        judged.append(_JudgedModel(
+            model=model, best=fit, gain=gain, interval=interval,
+            level=None if measured is None else rows.level, reason=reason,
+            not_shown={name: why for name, why in not_shown.items() if why}))
+    return judged
+
+
+def _losses_by_model(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
+                     ) -> dict[str, list[tuple[float, FittedModel]]]:
+    """Each compared model's `fits` with usable chances, by its name, each beside its loss by
+    the search's ranking measure on the rows at `positions`."""
+    losses = {}
     for fit in fits:
         if fit.row in (BASELINE_ROW, *NOT_COMPARED_ROWS):
             continue
@@ -225,58 +274,71 @@ def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
             continue
         # A score that isn't finite is the worst, and round 3 can't compare it.
         loss = float(np.nan_to_num(_loss_on_every_unit(rows, positions, keys), nan=np.inf))
-        if fit.row not in best or loss < best[fit.row][0]:
-            best[fit.row] = loss, fit
-    if level == "gate":
-        return [_JudgedModel(model=model, best=fit) for model, (_, fit) in best.items()]
-    baseline = next(fit for fit in fits if fit.row == BASELINE_ROW)
-    judged = []
-    for model, (_, fit) in best.items():
+        losses.setdefault(fit.row, []).append((loss, fit))
+    return losses
+
+
+def _why_not_shown(rows: ModelRows, measured: tuple[float, tuple[float, float]] | None, *,
+                   opening: str) -> str:
+    """Why a fit wasn't shown to beat the baseline, as a sentence with this `opening`, from its
+    `measured` gain (`_gain_over_baseline`); empty where its whole interval is above 0."""
+    if measured is None:
+        return f"{opening} couldn't be compared with the baseline on Validation."
+    gain, (low, high) = measured
+    if gain == low == high == 0:
+        return (f"{opening} predicts the same as the baseline on Validation, so its gain is 0. "
+                "The baseline reads no Predictor.")
+    if low > 0:
+        return ""
+    also_called = " (the mean absolute error)" if rows.target_type in NUMBER_TYPES else ""
+    return (f"{opening} wasn't shown to beat the baseline, which reads no Predictor. Its gain "
+            f"in {_judged_by(rows.target_type)}{also_called} on Validation was "
+            f"{number_text(gain)} ({level_words(rows.level, 'interval')} {number_text(low)} to "
+            f"{number_text(high)}), and a model stays only where the whole interval is above "
+            "0.")
+
+
+def _judged_by(target_type: str) -> str:
+    """The measure round 3 judges a fit of a Target of `target_type` by, in words."""
+    if target_type == "boolean":
+        return "AUC"
+    return "mean absolute miss" if target_type in NUMBER_TYPES else "log loss"
+
+
+def _gain_over_baseline(rows: ModelRows, positions: np.ndarray, baseline: FittedModel,
+                        fit: FittedModel) -> tuple[float, tuple[float, float]] | None:
+    """How much better `fit` predicts the rows at `positions` than the `baseline`, by the
+    measure of the Target's type (`_judged_by`), with its paired interval resampling whole
+    Units at the level of `rows`; None where either isn't finite. A fit that gives the
+    baseline's own answer gains 0, since rounding alone could put its interval above 0."""
+    actual = rows.values[positions]
+    baseline_losses, fit_losses = (
+        row_losses_of(actual, predictions_of(each, rows, positions), rows.target_type)
+        for each in (baseline, fit))
+    gained = baseline_losses - fit_losses
+    # The second term is what rounding alone moves a prediction by, for a Target far from 0.
+    same = (_SAME_LOSS * np.max(baseline_losses)
+            + 64 * np.finfo(np.float64).eps * np.max(np.abs(actual)))
+    if (np.abs(gained) <= same).all():
+        return 0.0, (0.0, 0.0)
+    if rows.target_type == "boolean":
         measured = _loss_of(rows, positions, [baseline, fit])
-        if not isinstance(measured, tuple):
-            judged.append(_JudgedModel(model=model, best=fit, reason=(
-                f"This run dropped {model}: its best fit, {fit.name}, couldn't be "
-                "compared with the baseline on Validation.")))
-            continue
-        gain, (low, high) = measured
-        reason = ""
-        if not low > 0:
-            reason = (
-                f"This run dropped {model}: its best fit, {fit.name}, wasn't "
-                "shown to beat the baseline, which reads no Predictor. Its gain on Validation "
-                f"was {number_text(gain)} ({level_words(rows.level, 'interval')} "
-                f"{number_text(low)} to {number_text(high)}), and a model stays only where the "
-                "whole interval is above 0.")
-        judged.append(_JudgedModel(model=model, best=fit, gain=gain, interval=(low, high),
-                                   reason=reason))
-    return judged
+        return measured if isinstance(measured, tuple) else None
+    if not np.isfinite(gained).all():
+        return None
+    weights = _weights_at(rows, positions)
+    weights = np.ones(len(gained)) if weights is None else weights
+    units = _units_at(rows, positions)
+    codes = intervals.unit_codes_of(units)
+    unit_gains = np.bincount(codes, weights=weights * gained)
+    unit_weights = np.bincount(codes, weights=weights)
 
+    def mean_gain(counts: np.ndarray) -> dict[str, np.ndarray]:
+        return {"gain": (counts @ unit_gains) / (counts @ unit_weights)}
 
-def _gate_after_plain_fits(gate: TargetGate, rows: ModelRows, plain_fits: list[FittedModel]
-                           ) -> TargetGate:
-    """The Target `gate` as it was where it passed or couldn't run. Where it failed, its record
-    says how many of `plain_fits` were compared with the baseline, and the one with the largest
-    gain among those shown to beat it overrules the gate. The comparison is round 3's, made
-    whatever the Run file's rounds. Each fit compared is one more chance to pass on noise,
-    so the intervals share the run's 1 minus level among them (Bonferroni's correction)."""
-    if not gate.refused:
-        return gate
-    compared = sum(fit.row not in (BASELINE_ROW, *NOT_COMPARED_ROWS) for fit in plain_fits)
-    if not compared:
-        return gate
-    level = 1 - (1 - rows.level) / compared
-    gate = replace(gate, plain_fits=compared, plain_fit_level=level)
-    beat_baseline = [
-        judged for judged in _judged_models_of(replace(rows, level=level), plain_fits, "one")
-        if not judged.reason]
-    if not beat_baseline:
-        return gate
-    best = max(beat_baseline, key=lambda judged: judged.gain)
-    low, high = best.interval
-    measures = {"boolean": "AUC"} | dict.fromkeys(CLASS_TYPES, "log loss")
-    return replace(gate, overruled_by=best.best.name, overruled_gain=best.gain,
-                   overruled_low=low, overruled_high=high,
-                   overruled_measure=measures.get(rows.target_type, ""))
+    gain, low, high = intervals.estimates_with_unit_intervals_of(
+        mean_gain, units, SEED, rows.level)["gain"]
+    return (gain, (low, high)) if np.isfinite([gain, low, high]).all() else None
 
 
 def _unneeded_predictors_of(found: _SearchRows, fits: list[FittedModel],
@@ -299,51 +361,58 @@ def _unneeded_predictors_of(found: _SearchRows, fits: list[FittedModel],
     return [] if len(unneeded) == len(offered) else unneeded
 
 
-def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_JudgedModel]],
-               cycles: list[_SearchCycle],
-               importances: dict[str, understanding.Importances], *,
-               stopped: bool = False) -> _Rounds:
+def _rounds_of(level: str, fits: list[FittedModel], cycles: list[_SearchCycle],
+               importances: dict[str, understanding.Importances]) -> _Rounds:
     """What the rounds found of `fits`, every fit the search didn't refuse, from the models
-    judged in each cycle and the `cycles` themselves, none where the Target gate `stopped` the
-    search and only its pinned models were fitted. A dropped model's every fit is ruled out, as
-    is each fit that reads a Predictor round 4 removed: the shorter lists replaced it."""
-    last = judged_by_cycle[-1]
-    dropped = {judged.model: judged for judged in chain.from_iterable(judged_by_cycle)
-               if judged.reason}
+    judged in each of the `cycles`. A dropped model's every fit is ruled out, as is each fit of
+    a kept model that wasn't shown to beat the baseline (`_JudgedModel.not_shown`) and each that
+    reads a Predictor round 4 removed: the shorter lists replaced it."""
+    last = cycles[-1].judged
+    dropped = {}
+    for cycle in cycles:
+        dropped |= {judged.model: judged for judged in cycle.judged if judged.reason}
     judged_by_model = {judged.model: judged for judged in last} | dropped
-    sources = {} if not cycles else cycles[0].found.interaction_sources
+    not_beating = {fit.name: dropped[fit.row].reason for fit in fits if fit.row in dropped}
+    for judged in last:
+        not_beating |= judged.not_shown
+    sources = cycles[0].found.interaction_sources
     removed = set(chain.from_iterable(cycle.removed for cycle in cycles))
     ruled_out = {}
     for fit in fits:
         if fit.row in (BASELINE_ROW, *NOT_COMPARED_ROWS):
             continue
-        if fit.row in dropped:
-            why = (f"{dropped[fit.row].reason} It has no importance intervals and no Segment "
-                   "tables.")
-            # At "shrink" an earlier cycle can have measured a fit of a model dropped later.
-            if fit.name in importances:
-                why = (f"{why} An earlier cycle measured its importance to decide which "
-                       "Predictors to remove (a cycle is one pass of the search). The search "
-                       "dropped it after that, so this card shows no importance table.")
-            ruled_out[fit.name] = why
+        if fit.name in not_beating:
+            ruled_out[fit.name] = _why_no_rank(not_beating[fit.name],
+                                               was_measured=fit.name in importances)
         elif removed & _columns_read_by(fit.predictors, sources):
             ruled_out[fit.name] = (
                 "This fit reads Predictors the search removed from every list, so "
                 "fits on the shorter lists are ranked in its place.")
     return _Rounds(
         level=level, compared=[] if level == "gate" else list(judged_by_model.values()),
-        cycles=[] if stopped else [{"lists": _different_lists_of(cycle.found),
-                                    "removed": cycle.removed} for cycle in cycles],
+        cycles=[{"lists": _different_lists_of(cycle.found), "removed": cycle.removed}
+                for cycle in cycles],
         ruled_out=ruled_out, best_fits=[judged.best for judged in last if not judged.reason],
         importances={fit.name: importances[fit.name] for fit in fits
-                     if fit.name in importances and fit.row not in dropped},
-        screened={} if not cycles else cycles[0].found.screened,
+                     if fit.name in importances and fit.name not in not_beating},
+        screened=cycles[0].found.screened,
         comparisons=list(chain.from_iterable(
             _list_comparisons_of(cycle.found, cycle.stages, number)
             for number, cycle in enumerate(cycles, start=1))),
         interaction_sources=sources,
         measured_then_dropped={fit.name for fit in fits
-                               if fit.name in importances and fit.row in dropped})
+                               if fit.name in importances and fit.name in not_beating})
+
+
+def _why_no_rank(reason: str, *, was_measured: bool) -> str:
+    """The `reason` a fit wasn't shown to beat the baseline, with what it goes without. At
+    "shrink" an earlier cycle can have measured its importance (`was_measured`)."""
+    why = f"{reason} It has no importance intervals and no Segment tables."
+    if was_measured:
+        why = (f"{why} An earlier cycle measured its importance to decide which Predictors to "
+               "remove (a cycle is one pass of the search). The search dropped it after that, "
+               "so this card shows no importance table.")
+    return why
 
 
 def _different_lists_of(found: _SearchRows) -> dict[str, list[str]]:
@@ -384,11 +453,7 @@ def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
     whose = _whose_of(target, classes[0] if classes else "")
     for fit in rounds.best_fits:
         _measure_importance(fit, rows, clusters, rounds.importances)
-    models = []
-    for judged in rounds.compared:
-        low, high = (None, None) if judged.interval is None else judged.interval
-        models.append({"model": judged.model, "fit": judged.best.name, "gain": judged.gain,
-                       "gain_low": low, "gain_high": high, "dropped": bool(judged.reason)})
+    models = [_compared_record_of(judged) for judged in rounds.compared]
     chosen = next(fit for fit in fits.fits if fit.name == pick)
     grid, mutual_information = _association_screens_of(inputs, rows, rounds.screened)
     record = predictor_record_of(
@@ -419,16 +484,25 @@ def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
             id=artifact_id_of(RULED_OUT, target), kind="test result",
             title=f"What the search's rounds left out for {target}",
             caption=("Each model compared with the baseline on Validation, its best fit's gain "
-                     f"with its {level_words(rows.level, 'interval')}, and whether the search "
+                     "with its interval and that interval's level, and whether the search "
                      "dropped it; then the lists of each cycle, one pass of the search over "
                      "its lists, and the Predictors it removed after that cycle."),
             n=len(_part_positions_of(rows, VALIDATION)),
-            data={"rounds": rounds.level, "models": models, "cycles": rounds.cycles,
+            data={"rounds": rounds.level, "measure": _judged_by(rows.target_type),
+                  "models": models, "cycles": rounds.cycles,
                   "list_comparisons": _saved_comparisons_of(rounds.comparisons)}),
         ArtifactData(
             id=artifact_id_of(PREDICTOR_RECORD, target), kind="table",
             title=f"The record of every Predictor of {target}", caption=caption,
             n=len(_part_positions_of(rows, TRAINING)), data=table)]
+
+
+def _compared_record_of(judged: _JudgedModel) -> dict[str, object]:
+    """One model compared with the baseline, as the Data packet holds it."""
+    low, high = (None, None) if judged.interval is None else judged.interval
+    return {"model": judged.model, "fit": judged.best.name, "gain": judged.gain,
+            "gain_low": low, "gain_high": high, "gain_level": judged.level,
+            "dropped": bool(judged.reason)}
 
 
 def _saved_comparisons_of(comparisons: list[ListComparison]) -> list[dict[str, object]]:

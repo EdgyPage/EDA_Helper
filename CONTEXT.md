@@ -338,6 +338,18 @@ _Avoid_: entity, case, record, item
 The identifier that names the same Unit in every dataset that tracks it.
 _Avoid_: ID, join key, primary key
 
+**Link**:
+One or more key columns two datasets share, matched exactly as written, that say which rows of
+one belong to a row of the other. The Run file names it; the default is the **Unit key**.
+_Avoid_: join, relationship, foreign key
+
+**Known-at**:
+The time a row's values became known, read from the column the Run file names, else the
+dataset's end time column, else its time column. A date with no hour is known at the end of its day. Only rows known
+strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
+are read for it.
+_Avoid_: as-of time, valid time, load time
+
 ### A run and what it writes
 
 **Target**:
@@ -369,9 +381,8 @@ _Avoid_: randomization test
 The check made on a Target before the guided search: a shuffle test of whether a linear fit or the
 nearest-neighbour fit beats the baseline on the Validation part. With a Unit key it is made twice,
 with whole Units swapped and with the rows shuffled inside each Unit. Where neither shows clear
-evidence, a plain fit shown to beat the baseline overrules the gate and the search goes ahead.
-Without one the search stops for that Target, which stays in the record with its scores and p. A
-stop can still be wrong, above all for a relation held by a pair of Predictors on few rows.
+evidence, the Report warns that the evidence was weak, and the search runs anyway. The gate can miss
+a relation, above all one held by a pair of Predictors on few rows.
 _Avoid_: noise filter, screening test
 
 **Predictor screen**:
@@ -626,7 +637,7 @@ In the guided search, one comparison of options for a fitting choice, such as wh
 Predictors to offer. It starts from the choices made in earlier stages.
 
 **Round**:
-In the guided search, a step that only takes something out: a Target, a model or a Predictor. The
+In the guided search, a step that only takes something out: a model or a Predictor. The
 Run file's `suite.rounds` says how far they go. Successive halving, which drops options as it gives
 the rest more rows, also has rounds: call those "halving rounds".
 
@@ -639,8 +650,8 @@ A model used to compare a stage's options on the Validation part. For example, a
 can compare two ways to fill missing values, and another model can use the chosen method.
 
 **Plain fit**:
-A fit using the run's ordinary settings, made before any guided search. On the Validation part it
-can overrule the Target gate, and on the Confirmation part it is scored beside the search's winner.
+A fit using the run's ordinary settings, made before any guided search. On the Confirmation part it
+is scored beside the search's winner.
 
 **Variant**:
 A fit made with a different choice from the plain fit, such as a different way to fill
@@ -660,6 +671,13 @@ The written record of one fitted model: its Predictors in order and how each was
 formula or rules where it has them, its settings and seed, so the model can be rebuilt and used
 on new data after the run.
 _Avoid_: model file, saved model, model summary
+
+**Model weights**:
+The numbers a fitted model predicts from, such as a regression's coefficients, a tree's splits
+and answers, or the rows k-nearest neighbours keeps. A run writes them beside the saved model as
+two files that open without the Toolbox. A row's weight is something else: how much that row
+counts in a fit or a score, such as its Stratum's weight.
+_Avoid_: weights alone, where a row's weight could be meant
 
 **Graph menu**:
 Every kind of graph the Toolbox draws, each with the column types it takes, so that only a

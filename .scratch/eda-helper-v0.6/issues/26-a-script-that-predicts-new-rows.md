@@ -17,7 +17,7 @@ Blocked by: 23, 24
 
 ## Files
 
-24's module and templates, 23's module, tests, the guide, `CHANGES.md`.
+24's modules and functions, 23's module, tests, the guide, `CHANGES.md`.
 
 ## Done when
 

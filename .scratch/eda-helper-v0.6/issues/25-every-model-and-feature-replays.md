@@ -10,6 +10,7 @@ Blocked by: 17, 22, 24
 [07](../research/07-can-every-model-replay.md) replayed all 25 models and 30 feature kinds; its scripts are the worked
 examples, on its research branch.
 
+- Each kind of model, feature, fill and join is one more function that a recipe can name ([D26](../decisions.md#d26---a-script-is-built-from-a-recipe-and-checked-here)).
 - Every model on a shown Leaderboard or scored on Confirmation gets one, and any other by name.
 - Models with the Toolbox's own fitting carry a short copy of that code. A test holds the copy to the original.
 - Features, fills, interactions, class balance and columns joined from another Node are written only where the model
@@ -20,12 +21,15 @@ examples, on its research branch.
 
 ## Files
 
-24's module and templates, tests.
+24's modules and functions, tests.
 
 ## Done when
 
 - A test replays every model and every feature kind on the example Study, without the Toolbox, and passes.
-- A model or feature with no template fails the test, so none can be added without one.
+- A model or feature with no function fails the test, so none can be added without one.
+- **Made to break it, since no run checks a script later:** the same on at least 40 synthetic Studies that vary the Target's
+  type, missing values, odd column names and levels (quotes, accents, line breaks), dates, constant columns, few rows and
+  settings drawn from the search. Every script matches, on Windows and Linux, at both library sets.
 
 ## Comments
 

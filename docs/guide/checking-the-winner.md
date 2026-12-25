@@ -67,6 +67,9 @@ if a resample draws none of its Units.
 - `suite.winner_min_distinct` defaults to 5. Fewer distinct predictions for a number Target
   fires a warning. The plain fit deliberately uses one prediction for a number Target,
   so it can trigger this warning by design.
+- For a yes/no Target, a chosen model whose log loss on Validation is no better than the
+  baseline's fires a warning, which gives both. It is also on that model's Model card. Use the
+  model to put rows in order, and don't read its chances as probabilities (see "Log loss").
 
 Each warning goes in that Target's Models section. If you edit a warning limit and run
 `go()` again, the Report uses the scores already in the Checkpoint. Use the warning to

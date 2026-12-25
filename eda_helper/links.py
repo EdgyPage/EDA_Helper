@@ -1,0 +1,791 @@
+"""Links between datasets: which rows of another dataset belong to a Target row and were known
+before its outcome, and what shows that a link can be trusted.
+
+A link is one or more key columns two datasets share, under the same names in both, matched
+exactly as written. The Run file names it, and the default is the Unit key.
+
+- `cutoffs_of` gives each Target row's cutoff: its outcome time, or an earlier time the Run
+  file names.
+- `matches_of` gives, for each Target row, the other dataset's rows with its key that were
+  known strictly before its cutoff. A row is known at the column the link names, else the
+  dataset's end time column, else its time column. Where that column
+  holds only dates, with no hour, a row is known at the end of its day. A dataset with no
+  times is left out unless the Run file says its values are fixed.
+- `evidence_of` shows how many Target rows match, how many rows each key has, and whether the
+  times run the right way, beside what shuffled keys give. It marks a key that does no better
+  than shuffled keys, keys that look written two ways, keys that look reused and a dataset
+  that looks like two processes.
+
+A mark says what was seen. Nothing here repairs, respells or splits anything: that belongs in a
+Cleaning script.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+
+import numpy as np
+import pandas as pd
+from pandas.api.types import is_bool_dtype, is_datetime64_any_dtype, is_numeric_dtype
+
+from .cache import holds_only_dates
+from .refusals import refuse
+from .shuffle_test import ALPHA, p_value
+from .text import duration_text, number_text, percent_text
+from .units import (
+    SECONDS, SPELLING_SET_ASIDE, KeysWrittenTwoWays, NodeEvents, SecondSpelling,
+    codes_present, event_codes_and_keys_of, keys_written_two_ways_of, merged_keys_texts,
+    second_spellings_of, spelling_codes_of)
+from .wording import count_of, joined_as_list
+
+# The kinds of mark.
+WRITTEN_TWO_WAYS = "keys written two ways"
+REUSED = "keys reused"
+TWO_PROCESSES = "two processes"
+NO_BETTER_THAN_SHUFFLED = "no better than shuffled keys"
+
+# What the share of matches known before the cutoff says of a key, beside shuffled keys'.
+ABOVE_SHUFFLED = "above shuffled keys"
+LIKE_SHUFFLED = "like shuffled keys"
+BELOW_SHUFFLED = "below shuffled keys"
+KINDS_DIFFER = "kinds of row differ"
+CANNOT_TELL = "can't tell"
+
+# How the marks name the dataset that holds the Target.
+TARGET_DATASET = "the Target's dataset"
+
+# A date with no hour is known at the last second of its day.
+LAST_SECOND_OF_DAY = np.timedelta64(24 * 3600 - 1, "s")
+
+# The gaps between one key's rows show what is usual only when there are this many.
+LEAST_GAPS = 30
+# A gap is far beyond the usual when it is this many times the median gap, and an empty
+# stretch this many times wide parts it from the ordinary ones.
+FAR_FROM_MEDIAN = 20
+FAR_FROM_NEXT = 5
+
+# A column tells kinds of row apart when it has from two to this many levels, and a level says
+# something only from this many rows.
+MOST_KINDS = 20
+LEAST_ROWS_OF_A_KIND = 30
+# A column is filled for some kinds alone when it is empty in nearly every row of one, and
+# filled in at least half of another's.
+NEARLY_NEVER_FILLED = 0.01
+OFTEN_FILLED = 0.5
+# Two kinds run differently in time when their shares in time order differ by this much more
+# than shuffled keys make them differ.
+ORDER_APART = 0.5
+
+# How many times the keys are shuffled: the fewest whose shuffle test can reach p at `ALPHA`,
+# 1 / (copies + 1), since each reads every Target row again.
+SHUFFLES = round(1 / ALPHA) - 1
+# Where a key does no better than shuffled ones, that says something only if a right key could
+# have done better by at least this share.
+LEAST_ROOM = 0.25
+
+
+@dataclass(frozen=True, kw_only=True)
+class Link:
+    """How the Clean dataset `dataset` is linked to the Target's.
+
+    - `keys`: the key columns, by the name both datasets give them;
+    - `known_at`: the column that says when each row was known, None for the dataset's end
+      time column, else its time column;
+    - `fixed`: whether the person said its values never change, so it is read with no times.
+    """
+
+    dataset: str
+    keys: list[str]
+    known_at: str | None
+    fixed: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Matches:
+    """The rows of a linked dataset read for each Target row, in the Target rows' order.
+
+    - `rows`: the linked dataset's row positions, by key and then by when they were known;
+    - `starts`, `counts`: Target row i reads `rows[starts[i]:starts[i] + counts[i]]`;
+    - `left_out`: why the dataset isn't read at all, "" where it is.
+    """
+
+    rows: np.ndarray
+    starts: np.ndarray
+    counts: np.ndarray
+    left_out: str
+
+    @property
+    def last_rows(self) -> np.ndarray:
+        """The row last known before each Target row's cutoff, -1 where it reads none."""
+        last = np.full(len(self.starts), -1, dtype=np.int64)
+        has_rows = self.counts > 0
+        last[has_rows] = self.rows[self.starts[has_rows] + self.counts[has_rows] - 1]
+        return last
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkMark:
+    """Something about a link that looks wrong: its `kind`, and `text`, what was seen."""
+
+    kind: str
+    text: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkEvidence:
+    """What one link shows.
+
+    - `target_rows`, `rows_matched`, `rows_known_before`: the Target rows, those whose key the
+      linked dataset has, and those with at least one row to read: one known before their
+      cutoff, or any with their key where values are fixed;
+    - `rows_per_key_median`, `rows_per_key_most`: how many rows each of its keys has;
+    - `in_order_share`: of the pairs of a Target row and a row with its key that both have a
+      time, the share known before the cutoff, and `shuffled_in_order_share`, the average of the
+      same over `SHUFFLES` shuffles of the keys; None where there is no such pair;
+    - `order_sign`: what the first share says of the key beside the shuffles', such as
+      `ABOVE_SHUFFLED`; None where there is no share;
+    - `marks`: what looks wrong;
+    - `text`: the evidence in words.
+    """
+
+    target_rows: int
+    rows_matched: int
+    rows_known_before: int
+    rows_per_key_median: float
+    rows_per_key_most: int
+    in_order_share: float | None
+    shuffled_in_order_share: float | None
+    order_sign: str | None
+    marks: list[LinkMark]
+    text: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class _KeyCodes:
+    """Each row's key as a whole number from 0 to `count` - 1, one numbering for the Target's
+    dataset (`targets`) and the linked one (`linked`), -1 where the key is missing."""
+
+    targets: np.ndarray
+    linked: np.ndarray
+    count: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _KeyColumn:
+    """One key column of a link: its `codes` in both datasets, and `keys`, each code's key."""
+
+    column: str
+    codes: _KeyCodes
+    keys: np.ndarray
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Kinds:
+    """A column of the linked dataset that may tell kinds of row apart: each row's level as a
+    code (-1 for none), and the `levels` the codes stand for."""
+
+    column: str
+    codes: np.ndarray
+    levels: list[str]
+
+    def totals_of(self, amounts: np.ndarray, rows: np.ndarray | None = None) -> np.ndarray:
+        """The sum of `amounts` over each level's rows: every row, or those at `rows`."""
+        codes = self.codes if rows is None else self.codes[rows]
+        # The place before the first takes the rows with no level.
+        return np.bincount(codes + 1, weights=amounts, minlength=len(self.levels) + 1)[1:]
+
+    def level_text(self, level: int) -> str:
+        return f'"{self.levels[level]}"'
+
+
+@dataclass(frozen=True, kw_only=True)
+class _KeyedRows:
+    """The linked dataset's rows that have a key and, unless its values are fixed, a time, in
+    order of key and then time.
+
+    - `rows`: their positions in the dataset;
+    - `places`: each one's place on one line of whole numbers that holds every key's times
+      apart from the next key's, None for fixed values;
+    - `firsts`, `sizes`: where each key's rows start among them, and how many it has;
+    - `earliest`, `span`: the first time, and the length of one key's stretch of the line.
+    """
+
+    rows: np.ndarray
+    places: np.ndarray | None
+    firsts: np.ndarray
+    sizes: np.ndarray
+    earliest: np.datetime64
+    span: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _RowOrder:
+    """How often each row with a key and a time was known before a cutoff.
+
+    - `rows`: the rows' positions in the linked dataset;
+    - `pairs`: how many Target rows with a cutoff have each one's key;
+    - `reads`, `shuffled_reads`: how many of those read it, as linked and with keys shuffled
+      once;
+    - `shuffled_totals`: all the rows' reads together, for each shuffle of the keys;
+    - `most_in_order`: the largest share of the matching Target rows that some pairing of keys
+      and cutoffs gives every row of their key in time.
+    """
+
+    rows: np.ndarray
+    pairs: np.ndarray
+    reads: np.ndarray
+    shuffled_reads: np.ndarray
+    shuffled_totals: np.ndarray
+    most_in_order: float
+
+    def shares(self) -> tuple[float, np.ndarray] | None:
+        """The share of all pairs known before the cutoff, as linked and for each shuffle of
+        the keys; None where there is no pair."""
+        pairs = self.pairs.sum()
+        if pairs == 0:
+            return None
+        return float(self.reads.sum() / pairs), self.shuffled_totals / pairs
+
+
+def link_of(run_file: dict[str, object], dataset: str) -> Link:
+    """The link of the Clean dataset `dataset`, as `run_file` names it, else the Unit key."""
+    named = {"keys": None, "known_at": None, "fixed": False}
+    for entry in run_file["links"]["datasets"]:
+        if entry["dataset"] == dataset:
+            named = entry
+    keys = named["keys"]
+    if keys is None:
+        unit_key = run_file["split"]["unit_key"]
+        if unit_key is None:
+            refuse(f"Nothing links {dataset} to the Target's dataset. In the Run file's "
+                   "links.datasets, name the key columns the two share: this works in explore "
+                   "and effects runs alike. If one Unit key links every dataset, you can name "
+                   "it once instead, in split.unit_key.")
+        keys = [unit_key]
+    return Link(dataset=dataset, keys=list(keys), known_at=named["known_at"],
+                fixed=named["fixed"])
+
+
+def cutoffs_of(targets: pd.DataFrame, outcome_time_column: str, cutoff_column: str | None
+               ) -> np.ndarray:
+    """Each row of `targets`' cutoff: its outcome time or, where `cutoff_column` is named, the
+    earlier of the two. It is NaT, and the row reads nothing, where either time is missing."""
+    cutoffs = targets[outcome_time_column].to_numpy(dtype=SECONDS)
+    if cutoff_column is None:
+        return cutoffs
+    # A missing time on either side stays missing.
+    return np.minimum(cutoffs, targets[cutoff_column].to_numpy(dtype=SECONDS))
+
+
+def matches_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs: np.ndarray, *,
+               time_column: str | None = None, end_column: str | None = None) -> Matches:
+    """The rows of `linked`, the dataset `link` names, read for each row of `targets`: those
+    with its keys, known strictly before its cutoff in `cutoffs`. `time_column` and
+    `end_column` are when each row happened and ended, None where the dataset has none."""
+    known = _known_times_of(link, linked, time_column, end_column)
+    if known is None and not link.fixed:
+        nothing = np.zeros(len(targets), dtype=np.int64)
+        return Matches(rows=nothing[:0], starts=nothing, counts=nothing,
+                       left_out=_left_out_text(link))
+    codes = None
+    for key_column in _key_columns_of(link, targets, linked):
+        codes = _joint_codes_of(codes, key_column.codes)
+    del key_column
+    return _matches_among(_keyed_rows_of(codes, known), codes.targets, cutoffs)
+
+
+def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs: np.ndarray, *,
+                seed: int, time_column: str | None = None, end_column: str | None = None
+                ) -> LinkEvidence:
+    """What `link` shows, given what `matches_of` takes. `seed` shuffles the keys."""
+    codes = None
+    marks = []
+    for key_column in _key_columns_of(link, targets, linked):
+        marks += _written_two_ways_marks(link, key_column)
+        codes = _joint_codes_of(codes, key_column.codes)
+    del key_column
+    rows_per_key = np.bincount(codes.linked[codes.linked >= 0], minlength=codes.count)
+    rows_matched = int((rows_per_key[codes.targets[codes.targets >= 0]] > 0).sum())
+    rows_per_key = rows_per_key[rows_per_key > 0]
+
+    known = _known_times_of(link, linked, time_column, end_column)
+    rows_known_before = 0
+    order = None
+    if known is not None or link.fixed:
+        keyed = _keyed_rows_of(codes, known)
+        matches = _matches_among(keyed, codes.targets, cutoffs)
+        rows_known_before = int((matches.counts > 0).sum())
+        if known is not None:
+            reads = _reads_by_row(matches)
+            del matches
+            order = _row_order_of(keyed, reads, codes.targets, cutoffs, seed)
+            marks += _reused_marks(link, linked, keyed)
+    filled_signs, order_signs = _signs_of_two_processes(
+        linked, {*link.keys, link.known_at, time_column, end_column}, order)
+    marks += _two_processes_marks(link, filled_signs + order_signs)
+    in_order_share = shuffled_share = order_sign = None
+    shares = None if order is None else order.shares()
+    if shares is not None:
+        in_order_share, shuffled_share = shares[0], float(shares[1].mean())
+        order_sign = _order_sign_of(*shares, order.most_in_order,
+                                    kinds_differ=bool(order_signs))
+        marks += _no_better_marks(link, in_order_share, shuffled_share, order_sign)
+
+    evidence = LinkEvidence(
+        target_rows=len(targets), rows_matched=rows_matched,
+        rows_known_before=rows_known_before,
+        rows_per_key_median=float(np.median(rows_per_key)) if len(rows_per_key) else 0.0,
+        rows_per_key_most=int(rows_per_key.max(initial=0)),
+        in_order_share=in_order_share, shuffled_in_order_share=shuffled_share,
+        order_sign=order_sign, marks=marks, text="")
+    return replace(evidence, text=_evidence_text(link, evidence, has_times=known is not None))
+
+
+# --- Keys and times ---------------------------------------------------------------------------
+
+
+def _known_times_of(link: Link, linked: pd.DataFrame, time_column: str | None,
+                    end_column: str | None) -> np.ndarray | None:
+    """When each row of `linked` was known, a date with no hour at the end of its day and NaT
+    for no time; None where the dataset has no times."""
+    column = link.known_at
+    if column is None:
+        column = end_column
+    if column is None:
+        column = time_column
+    if column is None:
+        return None
+    if column not in linked:
+        refuse(f'{link.dataset} has no column "{column}" to say when its rows were known. Name '
+               "one of its columns as known_at in the Run file's links.datasets.")
+    known = linked[column].to_numpy(dtype=SECONDS)
+    if holds_only_dates(known):
+        return known + LAST_SECOND_OF_DAY
+    return known
+
+
+def _key_columns_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame
+                    ) -> Iterator[_KeyColumn]:
+    """Each key column of `link`, numbered alike in both datasets, one at a time."""
+    for column in link.keys:
+        for name, table in ((TARGET_DATASET, targets), (link.dataset, linked)):
+            if column not in table:
+                refuse(f'{link.dataset} is linked by "{column}", and {name} has no such '
+                       "column. Name key columns both datasets have, in the Run file's "
+                       "links.datasets.")
+        by_dataset, keys = event_codes_and_keys_of([
+            NodeEvents(node=name, events=table, unit_key=column, time_column=None)
+            for name, table in ((TARGET_DATASET, targets), (link.dataset, linked))])
+        codes = _KeyCodes(targets=by_dataset[TARGET_DATASET], linked=by_dataset[link.dataset],
+                          count=len(keys))
+        yield _KeyColumn(column=column, codes=codes, keys=keys)
+
+
+def _joint_codes_of(joint: _KeyCodes | None, further: _KeyCodes) -> _KeyCodes:
+    """One code for each different pair of a code of `joint` and one of `further`, -1 where
+    either is missing; `further` itself where `joint` is None, at a link's first key."""
+    if joint is None:
+        return further
+    pairs = np.concatenate([
+        first.astype(np.int64) * further.count + second
+        for first, second in ((joint.targets, further.targets),
+                              (joint.linked, further.linked))])
+    is_missing = np.concatenate([(joint.targets < 0) | (further.targets < 0),
+                                 (joint.linked < 0) | (further.linked < 0)])
+    # Numbered again each time, so many key columns can't outgrow a whole number.
+    numbers, different = pd.factorize(pairs)
+    numbers[is_missing] = -1
+    return _KeyCodes(targets=numbers[:len(joint.targets)],
+                     linked=numbers[len(joint.targets):], count=len(different))
+
+
+def _keyed_rows_of(codes: _KeyCodes, known: np.ndarray | None) -> _KeyedRows:
+    """The linked dataset's rows with a key and a time known, by key and then time; rows of the
+    same key and time stay in the dataset's order. With `known` None they need no time."""
+    is_usable = codes.linked >= 0
+    if known is not None:
+        is_usable &= ~np.isnat(known)
+    rows = np.flatnonzero(is_usable)
+    keys = codes.linked[rows].astype(np.int64)
+    sizes = np.bincount(keys, minlength=codes.count)
+    earliest = np.datetime64(0, "s")
+    span = 1
+    places = keys
+    if known is not None and len(rows):
+        seconds = known[rows]
+        earliest = seconds.min()
+        # One place more than the times need, for a cutoff after them all.
+        span = int((seconds.max() - earliest).astype(np.int64)) + 2
+        places = keys * span + (seconds - earliest).astype(np.int64)
+    order = _stable_order_of(places)
+    return _KeyedRows(rows=rows[order], places=None if known is None else places[order],
+                      firsts=np.cumsum(sizes) - sizes, sizes=sizes, earliest=earliest,
+                      span=span)
+
+
+def _stable_order_of(places: np.ndarray) -> np.ndarray:
+    """The order that sorts `places`, ties in the order given: NumPy's fast sort and then the
+    ties alone put right, which takes a third of the time of its stable sort."""
+    order = np.argsort(places)
+    in_order = places[order]
+    is_repeat = in_order[1:] == in_order[:-1]
+    if is_repeat.any():
+        is_tied = np.zeros(len(places), dtype=bool)
+        is_tied[1:] |= is_repeat
+        is_tied[:-1] |= is_repeat
+        tied = order[is_tied]
+        order[is_tied] = tied[np.lexsort((tied, places[tied]))]
+    return order
+
+
+def _has_key_and_cutoff(target_codes: np.ndarray, cutoffs: np.ndarray) -> np.ndarray:
+    """Whether each Target row has what it needs to read anything."""
+    return (target_codes >= 0) & ~np.isnat(cutoffs)
+
+
+def _matches_among(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
+                   ) -> Matches:
+    """The rows of `keyed` with each Target row's key, known strictly before its cutoff."""
+    can_read = _has_key_and_cutoff(target_codes, cutoffs)
+    keys = target_codes[can_read].astype(np.int64)
+    starts = np.zeros(len(target_codes), dtype=np.int64)
+    counts = np.zeros(len(target_codes), dtype=np.int64)
+    starts[can_read] = keyed.firsts[keys]
+    if keyed.places is None:
+        counts[can_read] = keyed.sizes[keys]
+    else:
+        ends = _ends_of(keyed, keys, _offsets_of(keyed, cutoffs[can_read]))
+        counts[can_read] = ends - starts[can_read]
+    return Matches(rows=keyed.rows, starts=starts, counts=counts, left_out="")
+
+
+def _offsets_of(keyed: _KeyedRows, cutoffs: np.ndarray) -> np.ndarray:
+    """How far along a key's stretch of the line each cutoff falls: one outside the times
+    stays on the stretch."""
+    return (cutoffs - keyed.earliest).astype(np.int64).clip(0, keyed.span - 1)
+
+
+def _ends_of(keyed: _KeyedRows, keys: np.ndarray, offsets: np.ndarray) -> np.ndarray:
+    """Where the rows of each of `keys` known strictly before its cutoff's offset end."""
+    return np.searchsorted(keyed.places, keys * keyed.span + offsets, side="left")
+
+
+# --- What the times show ----------------------------------------------------------------------
+
+
+def _row_order_of(keyed: _KeyedRows, reads: np.ndarray, target_codes: np.ndarray,
+                  cutoffs: np.ndarray, seed: int) -> _RowOrder:
+    """How often each row of `keyed` was known in time, given its `reads` as linked. The
+    cutoffs are shuffled among the Target rows that match, which pairs times as shuffled keys
+    would and leaves each key's rows where they are."""
+    pairs = _pairs_by_row(keyed, target_codes, cutoffs)
+    matched = np.flatnonzero(_has_key_and_cutoff(target_codes, cutoffs))
+    matched = matched[keyed.sizes[target_codes[matched]] > 0]
+    keys = target_codes[matched].astype(np.int64)
+    offsets = _offsets_of(keyed, cutoffs[matched])
+    del matched
+    starts = keyed.firsts[keys]
+    rng = np.random.default_rng(seed)
+    totals = np.zeros(SHUFFLES, dtype=np.int64)
+    for shuffle in range(SHUFFLES):
+        counts = _ends_of(keyed, keys, rng.permutation(offsets)) - starts
+        totals[shuffle] = counts.sum()
+        if shuffle == 0:
+            shuffled_reads = _reads_by_row(
+                Matches(rows=keyed.rows, starts=starts, counts=counts, left_out=""))
+    del counts
+    return _RowOrder(rows=keyed.rows, pairs=pairs, reads=reads, shuffled_reads=shuffled_reads,
+                     shuffled_totals=totals, most_in_order=_most_in_order(keyed, keys, offsets))
+
+
+def _most_in_order(keyed: _KeyedRows, keys: np.ndarray, offsets: np.ndarray) -> float:
+    """The largest share of Target rows, with `keys` and cutoffs at `offsets`, that some
+    pairing of the two gives every row of their key before their cutoff; 0 with no rows."""
+    if len(keys) == 0:
+        return 0.0
+    lasts = np.sort(keyed.places[keyed.firsts[keys] + keyed.sizes[keys] - 1]
+                    - keys * keyed.span)
+    # The keys whose rows end earliest take the earliest cutoffs that come after them. Every
+    # key is served once enough of the first cutoffs, too early for any, are passed over.
+    too_early = np.searchsorted(np.sort(offsets), lasts, side="right") - np.arange(len(lasts))
+    return 1.0 - max(0, int(too_early.max())) / len(lasts)
+
+
+def _order_sign_of(share: float, shuffled_shares: np.ndarray, most_in_order: float, *,
+                   kinds_differ: bool) -> str:
+    """What the `share` of pairs known before the cutoff says of a key beside the shares its
+    shuffles give, by the shuffle test's p. `kinds_differ` is whether some kinds of row run
+    another way in time than others, which no chance match does."""
+    if p_value(share, shuffled_shares) <= ALPHA:
+        return ABOVE_SHUFFLED
+    if kinds_differ:
+        return KINDS_DIFFER
+    if most_in_order - shuffled_shares.mean() < LEAST_ROOM:
+        return CANNOT_TELL
+    if p_value(-share, -shuffled_shares) <= ALPHA:
+        return BELOW_SHUFFLED
+    return LIKE_SHUFFLED
+
+
+def _pairs_by_row(keyed: _KeyedRows, target_codes: np.ndarray, cutoffs: np.ndarray
+                  ) -> np.ndarray:
+    """How many Target rows with a cutoff have the key of each row of `keyed`."""
+    has_both = _has_key_and_cutoff(target_codes, cutoffs)
+    targets_per_key = np.bincount(target_codes[has_both], minlength=len(keyed.sizes))
+    return np.repeat(targets_per_key, keyed.sizes)
+
+
+def _reads_by_row(matches: Matches) -> np.ndarray:
+    """How many Target rows read each of `matches.rows`: a running count of the reads that
+    have started less those that have ended, so no pair is ever listed."""
+    places = len(matches.rows) + 1
+    changes = (np.bincount(matches.starts, minlength=places)
+               - np.bincount(matches.starts + matches.counts, minlength=places))
+    return np.cumsum(changes)[:-1]
+
+
+# --- What looks wrong -------------------------------------------------------------------------
+
+
+def _written_two_ways_marks(link: Link, key_column: _KeyColumn) -> list[LinkMark]:
+    """A mark where the keys of `key_column` match more often with their spelling set aside,
+    and one for each dataset that writes a key they share in a second way too."""
+    codes = key_column.codes
+    present = {TARGET_DATASET: codes_present(codes.targets, codes.count),
+               link.dataset: codes_present(codes.linked, codes.count)}
+    in_both = present[TARGET_DATASET] & present[link.dataset]
+    if in_both.all():
+        return []
+    spellings = spelling_codes_of(key_column.keys)
+    texts = [_written_two_ways_text(key_column.column, pair)
+             for pair in keys_written_two_ways_of(present, key_column.keys, spellings)]
+    texts += [_second_spelling_text(link, key_column.column, second)
+              for second in second_spellings_of(present, key_column.keys, spellings)]
+    return [LinkMark(kind=WRITTEN_TWO_WAYS, text=text) for text in texts]
+
+
+def _reused_marks(link: Link, linked: pd.DataFrame, keyed: _KeyedRows) -> list[LinkMark]:
+    """A mark where some keys come back after a gap far beyond the usual one between a key's
+    rows. A dataset whose keys nearly all have one row has no usual gap, so it isn't marked."""
+    keys = keyed.places // keyed.span
+    is_same_key = keys[1:] == keys[:-1]
+    gaps = np.diff(keyed.places)[is_same_key]
+    ordered = np.sort(gaps[gaps > 0])
+    if len(ordered) < LEAST_GAPS:
+        return []
+    usual = float(np.median(ordered))
+    is_far = ((ordered[1:] >= FAR_FROM_MEDIAN * usual)
+              & (ordered[1:] >= FAR_FROM_NEXT * ordered[:-1]))
+    if not is_far.any():
+        return []
+    least_far = ordered[1:][is_far.argmax()]
+    reused = np.flatnonzero(is_same_key)[gaps >= least_far]
+    count = len(np.unique(keys[reused]))
+    example = linked[link.keys].iloc[keyed.rows[reused[0]]]
+    example_text = joined_as_list([f'`{column}` "{key}"' for column, key in example.items()])
+    text = (f"{count_of(count, 'key')} of {link.dataset} may be used again for something else, "
+            f"such as {example_text}: at least {_time_text(least_far)} pass between two of its "
+            f"rows, where the usual gap is {_time_text(usual)}. If they name different things, "
+            f"give each its own key in a Cleaning script.")
+    return [LinkMark(kind=REUSED, text=text)]
+
+
+def _kinds_among(linked: pd.DataFrame, skipped: set[str | None]) -> Iterator[_Kinds]:
+    """Each column of `linked`, but those `skipped`, that may tell kinds of row apart, one at a
+    time: text, categories or true and false, with a few different values. A number is never
+    read as one."""
+    for column in linked.columns:
+        values = linked[column]
+        is_number = is_numeric_dtype(values.dtype) and not is_bool_dtype(values.dtype)
+        if column in skipped or is_number or is_datetime64_any_dtype(values.dtype):
+            continue
+        codes, levels = pd.factorize(values)
+        if 2 <= len(levels) <= MOST_KINDS:
+            yield _Kinds(column=column, codes=codes.astype(np.int8),
+                         levels=[str(level) for level in levels])
+
+
+def _signs_of_two_processes(linked: pd.DataFrame, skipped: set[str | None],
+                            order: _RowOrder | None) -> tuple[list[str], list[str]]:
+    """A sentence for each sign in `linked` that a column tells two processes apart: columns
+    filled for some of its kinds of row alone and then, where `order` is known, kinds that run
+    differently in time. One column's kinds are read and let go before the next's."""
+    gapped = [column for column in linked.columns if linked[column].hasnans]
+    filled_signs = []
+    order_signs = []
+    for kinds in _kinds_among(linked, skipped):
+        filled_signs += _filled_by_kind_texts(linked, gapped, kinds)
+        if order is not None:
+            order_signs += _order_by_kind_texts(kinds, order)
+    return filled_signs, order_signs
+
+
+def _filled_by_kind_texts(linked: pd.DataFrame, gapped: list[str], kinds: _Kinds) -> list[str]:
+    """A sentence for each column of `gapped`, those with missing values, that is filled for
+    some of `kinds` and not others."""
+    rows = kinds.totals_of(np.ones(len(linked)))
+    enough = np.flatnonzero(rows >= LEAST_ROWS_OF_A_KIND)
+    if len(enough) < 2:
+        return []
+    texts = []
+    for column in gapped:
+        if column == kinds.column:
+            continue
+        shares = kinds.totals_of(linked[column].notna().to_numpy())[enough] / rows[enough]
+        if shares.min() <= NEARLY_NEVER_FILLED and shares.max() >= OFTEN_FILLED:
+            fullest = kinds.level_text(enough[shares.argmax()])
+            emptiest = kinds.level_text(enough[shares.argmin()])
+            texts.append(
+                f"`{column}` is filled in {_share_text(shares.max())} of the rows where "
+                f"`{kinds.column}` is {fullest} and {_share_text(shares.min())} of those "
+                f"where it is {emptiest}")
+    return texts
+
+
+def _order_by_kind_texts(kinds: _Kinds, order: _RowOrder) -> list[str]:
+    """A sentence where one of `kinds` was known before the cutoff far more often than
+    another, and shuffled keys don't show the same."""
+    pairs = kinds.totals_of(order.pairs, order.rows)
+    enough = np.flatnonzero(pairs >= LEAST_ROWS_OF_A_KIND)
+    if len(enough) < 2:
+        return []
+    shares = kinds.totals_of(order.reads, order.rows)[enough] / pairs[enough]
+    shuffled = kinds.totals_of(order.shuffled_reads, order.rows)[enough] / pairs[enough]
+    most, least = shares.argmax(), shares.argmin()
+    # Kinds from different dates, such as quarters, differ as much with keys shuffled.
+    apart = (shares[most] - shares[least]) - (shuffled[most] - shuffled[least])
+    if apart < ORDER_APART:
+        return []
+    return [f"{_share_text(shares[most])} of the matches where `{kinds.column}` is "
+            f"{kinds.level_text(enough[most])} were known before the cutoff, and "
+            f"{_share_text(shares[least])} of those where it is "
+            f"{kinds.level_text(enough[least])}"]
+
+
+def _two_processes_marks(link: Link, signs: list[str]) -> list[LinkMark]:
+    """One mark for the dataset, holding every sign that it holds two kinds of row."""
+    if not signs:
+        return []
+    text = (f"{link.dataset} may hold rows of two processes: {'; '.join(signs)}. If they are "
+            f"two processes, write each to a dataset of its own in a Cleaning script.")
+    return [LinkMark(kind=TWO_PROCESSES, text=text)]
+
+
+def _no_better_marks(link: Link, share: float, shuffled_share: float, order_sign: str
+                     ) -> list[LinkMark]:
+    """A mark where the key does no better than shuffled ones though a right key could."""
+    if order_sign not in (LIKE_SHUFFLED, BELOW_SHUFFLED):
+        return []
+    keys = _keys_text(link)
+    seen = (f"Linked by {keys}, the matching rows of {link.dataset} were known before the "
+            f"cutoff in {_share_text(share)} of the pairs, and in "
+            f"{_share_text(shuffled_share)} with the keys shuffled")
+    if order_sign == LIKE_SHUFFLED:
+        text = (f"{seen}. That is no more than shuffled keys give, so the match could be "
+                f"chance. Check {keys} at its source: does it name the same thing in both "
+                f"datasets? If not, put the right key in with a Cleaning script.")
+    else:
+        text = (f"{seen}. That is less than shuffled keys give: more of its rows come after "
+                f"the cutoff than shuffled keys would put there. Check {keys} at its source, "
+                f"and that the column read as when each row was known is the right one. If "
+                f"either is wrong, put it right in a Cleaning script.")
+    return [LinkMark(kind=NO_BETTER_THAN_SHUFFLED, text=text)]
+
+
+# --- The words --------------------------------------------------------------------------------
+
+
+def _left_out_text(link: Link) -> str:
+    return (f"{link.dataset} has no times, so its values could have changed after the outcome, "
+            f"and it is left out. If its values never change, such as a product's weight, set "
+            f"fixed to true for it in the Run file's links.datasets.")
+
+
+def _written_two_ways_text(column: str, pair: KeysWrittenTwoWays) -> str:
+    """What was seen of the keys of `column` that `pair` writes two ways."""
+    merged = merged_keys_texts(pair)
+    caution = ""
+    if merged:
+        caution = (f" But {' and '.join(merged)} would then no longer be told apart, a sign "
+                   f"that these spellings can be different things.")
+    return (f"Keys of `{column}` may be written two ways, such as {pair.first.example} in "
+            f"{pair.first.node} and {pair.second.example} in {pair.second.node}. "
+            f"Ignoring {SPELLING_SET_ASIDE}, the two datasets would share "
+            f"{count_of(pair.more_units, 'more key')} than as written. Keys written "
+            f"differently are never matched.{caution} Only where they name the same thing, "
+            f"make them alike in a Cleaning script.")
+
+
+def _second_spelling_text(link: Link, column: str, second: SecondSpelling) -> str:
+    """What was seen of the keys of `column` that one dataset writes in a `second` way."""
+    return (f"Keys of `{column}` may be written two ways within {second.node}, such as "
+            f"{second.example} beside {second.matched_example}. {count_of(second.keys, 'key')} "
+            f"there would be found among the keys that {TARGET_DATASET} and {link.dataset} "
+            f"share, ignoring {SPELLING_SET_ASIDE}. Keys written differently are never "
+            f"matched. Only where they name the same thing, make them alike in a Cleaning "
+            f"script.")
+
+
+def _time_text(seconds: float) -> str:
+    """A stretch of time in days, or in hours under two days."""
+    hours = seconds / 3600
+    if hours < 48:
+        return duration_text(hours, "hour")
+    return duration_text(hours / 24, "day")
+
+
+def _share_text(share: float) -> str:
+    """A share as a percent, a whole one with no decimals."""
+    return percent_text(share, whole_bare=True)
+
+
+def _keys_text(link: Link) -> str:
+    return joined_as_list([f"`{key}`" for key in link.keys])
+
+
+# What each sign says, after the two shares.
+_ORDER_SIGN_TEXTS = {
+    ABOVE_SHUFFLED: "That is more than shuffled keys give, as a right key would.",
+    LIKE_SHUFFLED: "That is no more than shuffled keys give, so the match could be chance.",
+    BELOW_SHUFFLED: "That is less than shuffled keys give: more of its rows come after the "
+                    "cutoff than shuffled keys would put there.",
+    KINDS_DIFFER: "Some kinds of its rows were known in time far more often than others, so "
+                  "the two shares can't tell whether the key is right.",
+    CANNOT_TELL: "With these times, even a right key might do little better than shuffled "
+                 "keys, so the two shares can't tell whether the key is right.",
+}
+
+
+def _evidence_text(link: Link, evidence: LinkEvidence, *, has_times: bool) -> str:
+    """`evidence` in words, with what it can't show."""
+    sentences = [
+        f"{link.dataset}, linked by {_keys_text(link)}: "
+        f"{number_text(evidence.rows_matched)} of "
+        f"{count_of(evidence.target_rows, 'Target row')} have a match.",
+        f"Its keys have {count_of(evidence.rows_per_key_most, 'row')} at most, and a median of "
+        f"{number_text(evidence.rows_per_key_median)}."]
+    rows_that_read = count_of(evidence.rows_known_before, "Target row")
+    if has_times:
+        sentences.append(f"For {rows_that_read}, at least one matching row was known before "
+                         f"the cutoff: the outcome time, or an earlier time the Run file "
+                         f"names.")
+    elif link.fixed:
+        sentences.append(f"{rows_that_read} can read a row, since the Run file says that its "
+                         f"values are fixed.")
+    else:
+        sentences.append(_left_out_text(link))
+    if evidence.in_order_share is not None:
+        sentences.append(
+            f"Pairing each Target row with every row that has its key, the matching row was "
+            f"known before the cutoff in {_share_text(evidence.in_order_share)} of the pairs "
+            f"where both times are there, and in "
+            f"{_share_text(evidence.shuffled_in_order_share)} with the keys shuffled, which "
+            f"is what chance gives. {_ORDER_SIGN_TEXTS[evidence.order_sign]}")
+    elif not has_times:
+        sentences.append("With no times, whether its rows were known early enough can't be "
+                         "checked.")
+    sentences.append("Finding a match doesn't prove that a key is right: two unrelated "
+                     "datasets both numbered from 1 match in full, and times can't tell a key "
+                     "from one whose rows have nearly the same times.")
+    return " ".join(sentences)

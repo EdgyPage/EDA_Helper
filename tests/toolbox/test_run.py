@@ -1448,6 +1448,22 @@ def test_a_rerun_s_models_replace_the_target_s_old_files_in_the_models_folder(
     assert saved == sorted(recorded) == ["revenue/model_0-full.pkl"]
 
 
+def test_a_rerun_deletes_the_weights_of_each_model_it_drops(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_models_step(monkeypatch, 1)
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    models = run_folder / "models"
+    (models / "revenue").mkdir(parents=True)
+    dropped = [models / "revenue" / f"knn (searched 3)-full{ending}"
+               for ending in (".pkl", ".npz", ".json")]
+    for file in dropped:
+        file.write_bytes(b"an earlier sitting's fit")
+    (models / "models.json").write_text(
+        json.dumps({"revenue/knn (searched 3)-full.pkl": "0" * 64}), encoding="utf-8")
+    run.go()
+    assert not [file.name for file in dropped if file.exists()]
+
+
 def test_the_runner_releases_each_fit_before_saving_or_fitting_another(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     last_written: weakref.ReferenceType[suite_models.FittedModel] | None = None
@@ -1630,7 +1646,7 @@ def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
                 rows_drawn=drawn, rows_left_out=0, yes_no=yes_no)
             card = model_cards.model_card_of(fit, fitted_rows)
             result.artifacts.extend([card, chart.artifact])
-            result.study_items.append(ModelToWrite(target=target, fit=fit))
+            result.study_items.append(ModelToWrite(target=target, fit=fit, rows=rows))
         return result
 
     workflow = workflows.WORKFLOWS["explore"]
