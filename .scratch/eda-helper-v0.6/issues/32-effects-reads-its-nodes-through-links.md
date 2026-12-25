@@ -31,3 +31,8 @@ with its own time rules.
 - The scaling test of the Unit table passes at its bounds.
 
 ## Comments
+
+- 2026-12-25, maintainer, from 17's close. The rules for which dataset, key, date and cutoff to use are in `links.py`,
+  and `start_and_end_of` is now in `units.py`. A dataset with no times stays out with a warning, and a later date in the
+  same dataset is warned of (D17, D13): effects says both the same way. Remove the text that says only explore reads
+  `links`. 19, 25 and 31 are being built beside this one: leave explore's steps and `run_plan.py`'s Search plan alone.
