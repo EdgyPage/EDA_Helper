@@ -34,3 +34,13 @@ reading from the same reading made after the outcome. Only its time can. 0.5's D
   means.
 
 ## Comments
+
+- 2026-12-25, maintainer, from 17's and 31's close.
+  - The Run plan names the Predictors read from other datasets and says that the leakage check didn't measure them, and
+    that the search for Predictors the Target may change is skipped for such a Target. This ticket measures them: read
+    onto the Target's rows as `links.py` reads them, before the plan's checks, on a sample if the rows are many. Then
+    the plan drops both sentences where the check ran.
+  - A linked column's time is known by `links.py`'s rule, and its warning where another date is later stays as it is.
+  - 32 is being built beside this one and changes only `run_file.py`'s text on who reads `links`.
+  - The measuring of a score for several classes comes first, as the ticket says. Use the small made Studies of the
+    tests, never the full example.
