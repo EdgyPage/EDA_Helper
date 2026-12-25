@@ -249,3 +249,23 @@ This replaces D20, and what D21 says of the Toolbox's own check.
 - **What a run says.** It never claims that a script matched. The Report says that the script is how to check the
   number, and the script gives its own verdict when the analyst runs it (D21).
 - The approval for a separate Python process is for the repo's tests alone.
+
+## D27 - Models pick their scaling, and features are made from scaled columns
+
+The user, 2026-12-25: "Add the ticket to .6 to let the models pick their scaling and normalization based on needs. I also
+want feature engineering to use scaled and normalized features in the engineered features sweep."
+
+By the maintainer (42): the choices are today's scaling, one that resists extreme values, and normalizing skewed columns
+first. Each is judged on Validation, and a model that scale can't change spends no fit on it.
+
+## D28 - Ratios, and the test data behind 0.6
+
+The user, 2026-12-25: "We may be missing something by creating ratios between raw numbers sampled from different
+distributions. This may be l have been missed in the testing so far because of naive choices of models to sample from."
+
+Checked the same day, and so: 06, 14 and 15 drew every number Predictor from one bell curve around 0, which offers no
+ratio at all. 43 builds data with real shapes, measures the forms a ratio can take, and measures 0.6's rules again. A rule
+that doesn't hold comes back to the user.
+
+On a zero below the line, the user, the same day: "Ratios can have a wrapped if clause about dividing by 0. Use a number
+very close to 0 instead." So the ratio is made with a tiny number in the zero's place, and no pair is dropped for one.
