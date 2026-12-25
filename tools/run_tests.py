@@ -67,12 +67,13 @@ their file's own seconds. A file's own seconds, its walk and a case's seconds ar
 log gave, so the plan is for the slowest job. The memory test runs on a job of its own and
 counts there; the scaling tests run on none.
 
-A job's minutes are estimated as its start, then the longer of its WORKERS workers' share of
-its groups' time and its slowest file: that file's wait for its walks and its own tests, all on
-the one worker pytest-xdist's `--dist loadscope` gives a file. A job hands its files to its
-workers slowest first (`Plan.order`, kept by `tests/conftest.py`'s `ShardScheduling`), so the
-slowest start at once, and a worker whose file is still waiting on its walks holds only the
-quickest file left behind it. The shards are found the same way every time: the groups,
+A job's minutes are estimated as its start, then the time its last worker ends, its files dealt
+to its WORKERS workers as `tests/conftest.py`'s `ShardScheduling` deals them: whole, slowest
+first (`Plan.order`), the next to the worker freed first. So the time a file spends waiting for
+a worker, while every worker waits on a walk, counts, and a walk is waited for once: a file
+started after it is built runs at once. A worker left with HANDED_ON_AT tests or fewer is given
+another file at once, so a file of one test holds the file behind it even while another worker
+is free. The shards are found the same way every time: the groups,
 slowest first (by their first file's name where two take as long), each to the shard whose
 estimate is least with it (the lowest number where two tie). A file no log measured counts as
 the median measured file, and a case no log measured the median measured case of those
@@ -94,12 +95,13 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import heapq
 import json
 import os
 import re
 import statistics
 import sys
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable, Iterator
 from functools import cache
 from pathlib import Path
@@ -130,13 +132,14 @@ NIGHTLY_WORKFLOW = ROOT / ".github" / "workflows" / "nightly.yml"
 
 # The pytest-xdist workers a CI job runs (its 4 CPUs; tests/conftest.py's MOST_WORKERS caps it).
 WORKERS = 4
+# pytest-xdist's loadscope hands a worker another file once it holds this many tests or fewer.
+HANDED_ON_AT = 2
 # The minutes a CI job takes before its tests start: checkout, Python, installs, collection.
 JOB_START_MINUTES = 1.5
 # The most minutes a CI job's estimate may take before the shard count is raised: half of
 # dev.yml's 30-minute timeout, as a job runs past its estimate (its start, a slow runner).
 MOST_JOB_MINUTES = 15
-# The same for the nightly walks job: half of nightly.yml's 60-minute timeout. Its slowest
-# shard, the full explore walk's readers, was planned at 17.5 and took 16 to 24 minutes.
+# The same for the nightly walks job: half of nightly.yml's 60-minute timeout.
 MOST_NIGHTLY_JOB_MINUTES = 30
 # The function every walk is built by, in the module that defines it.
 BUILDER = ("walked_runs", "copied_build")
@@ -553,11 +556,6 @@ class Group:
         """The seconds file `name` holds the one worker it runs on: its wait, then its tests."""
         return self.waits[name] + self.own[name]
 
-    @property
-    def longest(self) -> float:
-        """The seconds its slowest file holds its worker."""
-        return max(self.on_its_worker(name) for name in self.files)
-
 
 def timed_groups(times: Measured, walks: dict[str, frozenset[str]],
                  cases: Iterable[str] = ()) -> list[Group]:
@@ -597,13 +595,85 @@ def _wait_of(name: str, files: list[str], walk: float, times: Measured,
     return max(alike, default=walk)
 
 
+def _slowest_first(groups: list[Group]) -> list[str]:
+    """The files of `groups`, the one holding its worker longest first (by name where two take
+    as long): the order a job hands its files to its workers, so the slowest start first."""
+    seconds = {}
+    for group in groups:
+        seconds |= {name: group.on_its_worker(name) for name in group.files}
+    return sorted(seconds, key=lambda name: (-seconds[name], name))
+
+
+@cache
+def _test_count_of(name: str) -> int:
+    """The tests file or case `name` counts as when a worker is handed files: one for a case,
+    else the test functions it defines or imports, without those CI's jobs leave out by mark,
+    and more than HANDED_ON_AT where that count isn't known: a file with a parametrized test,
+    or one this tree doesn't hold (a past commit's)."""
+    if is_case(name):
+        return 1
+    path = ROOT / name
+    if not path.exists():
+        return HANDED_ON_AT + 1
+    nodes = list(ast.walk(_parsed(path)))
+    if any(isinstance(node, ast.Attribute) and node.attr == "parametrize" for node in nodes):
+        return HANDED_ON_AT + 1
+    left_out = set(test_registry.LEFT_OUT_OF_STANDARD_MARKS)
+    count = 0
+    for node in nodes:
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+            count += not any(_marks_named(mark) & left_out for mark in node.decorator_list)
+        elif isinstance(node, ast.ImportFrom):
+            count += sum(alias.name.startswith("test_") for alias in node.names)
+    return count
+
+
+class _GroupOnAJob:
+    """One group's files as a job runs them, each of its walks built once."""
+
+    def __init__(self, group: Group) -> None:
+        self.group = group
+        self.longest_wait = 0.0  # Of the files started so far, in seconds.
+        self.longest_wait_ends = 0.0  # The second of the job at which it ends.
+
+    def run_file(self, name: str, start: float) -> float:
+        """Run file `name` from the job's second `start`, and return the second it ends: it
+        waits only for what the files started before it haven't built."""
+        wait = self.group.waits[name]
+        if wait > self.longest_wait:
+            self.longest_wait_ends = (max(start, self.longest_wait_ends)
+                                      + wait - self.longest_wait)
+            self.longest_wait = wait
+        walks_built = self.longest_wait_ends - (self.longest_wait - wait)
+        return max(start, walks_built) + self.group.own[name]
+
+
 def job_minutes(groups: list[Group]) -> float:
-    """A CI job's estimated minutes for `groups`: its start, then its WORKERS workers' share of
-    the work, or its slowest file's wait and tests where they take longer (the job starts the
-    slowest files first: `Plan.order`)."""
-    work = sum(group.seconds for group in groups) / WORKERS
-    longest = max((group.longest for group in groups), default=0.0)
-    return JOB_START_MINUTES + max(work, longest) / 60
+    """A CI job's estimated minutes for `groups`: its start, then the time its last worker
+    ends, the files handed out as `tests/conftest.py`'s `ShardScheduling` hands them."""
+    group_of = {}
+    for group in groups:
+        group_of |= dict.fromkeys(group.files, _GroupOnAJob(group))
+    left = deque(_slowest_first(groups))
+    worker_files = [deque([left.popleft()]) for _ in range(min(WORKERS, len(left)))]
+    last_end = 0.0
+    # Each worker with the second it starts the first file it holds.
+    starts = [(0.0, worker) for worker in range(len(worker_files))]
+    while starts:
+        now, worker = heapq.heappop(starts)
+        files = worker_files[worker]
+        while left and sum(map(_test_count_of, files)) <= HANDED_ON_AT:
+            if files:
+                # The quickest file left goes behind one yet to finish a test.
+                files.append(left.pop())
+            else:
+                files.append(left.popleft())
+        if files:
+            name = files.popleft()
+            heapq.heappush(starts, (group_of[name].run_file(name, now), worker))
+        else:
+            last_end = max(last_end, now)
+    return JOB_START_MINUTES + last_end / 60
 
 
 @dataclasses.dataclass(frozen=True)
@@ -620,20 +690,15 @@ class Plan:
                       key=lambda group: (-group.seconds, group.files[0]))
 
     def order(self) -> list[str]:
-        """Every file, the one holding its worker longest first (by name where two take as
-        long): the order a job hands its files to its workers, so the slowest start first."""
-        held = {}
-        for group in self.groups:
-            held |= {name: group.on_its_worker(name) for name in group.files}
-        return sorted(held, key=lambda name: (-held[name], name))
+        """Every file in the order a job hands them to its workers (`_slowest_first`)."""
+        return _slowest_first(self.groups)
 
 
 def plan_of(groups: list[Group], count: int) -> Plan:
     """`groups` in `count` shards: the slowest group first, each to the shard whose estimated
     minutes (`job_minutes`) are least with it, the lowest number where two tie."""
     shards: list[list[Group]] = [[] for _ in range(count)]
-    for group in sorted(groups, key=lambda group: (-max(group.seconds / WORKERS,
-                                                         group.longest), group.files[0])):
+    for group in sorted(groups, key=lambda group: (-job_minutes([group]), group.files[0])):
         best = min(range(count), key=lambda at: (job_minutes([*shards[at], group]), at))
         shards[best].append(group)
     shard = {}

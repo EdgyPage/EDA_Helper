@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import csv
 import dataclasses
 import json
 import re
@@ -20,6 +21,7 @@ from types import ModuleType
 
 import pytest
 
+import ci_history
 import conftest
 import run_tests
 import test_registry
@@ -166,6 +168,82 @@ def test_a_job_takes_its_workers_share_or_its_slowest_file_with_its_wait() -> No
     assert run_tests.job_minutes(many) == pytest.approx(start + 20.0)
     one = [group("slow.py", 900.0, walk=300.0), group("quick.py", 60.0)]
     assert run_tests.job_minutes(one) == pytest.approx(start + 20.0)
+
+
+def test_a_job_counts_a_file_left_waiting_while_every_worker_waits_on_a_walk() -> None:
+    start = run_tests.JOB_START_MINUTES
+    waiting = {"a.py": 200.0, "b.py": 150.0, "c.py": 100.0, "d.py": 1.0}
+    assert len(waiting) == run_tests.WORKERS
+    walked = Group(files=[*waiting], walk=600.0, own=waiting,
+                   waits=dict.fromkeys(waiting, 600.0))
+    # d.py's worker is the first free, at 601 seconds, and only then runs the file left.
+    behind = group("behind.py", 300.0)
+    assert run_tests.job_minutes([walked, behind]) == pytest.approx(start + 901.0 / 60)
+    # A fifth reader of the walk finds it built: it never waits the 600 seconds again.
+    five = waiting | {"e.py": 0.5}
+    read = Group(files=[*five], walk=600.0, own=five, waits=dict.fromkeys(five, 600.0))
+    assert run_tests.job_minutes([read]) == pytest.approx(start + 800.0 / 60)
+
+
+def test_a_job_hands_a_file_on_by_the_tests_it_runs_not_those_left_out_by_mark(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    left_out = "".join(f"@pytest.mark.scaling\ndef test_{at}() -> None: ...\n" for at in "ab")
+    (tmp_path / "one_run.py").write_text(f"{left_out}def test_c() -> None: ...\n",
+                                         encoding="utf-8")
+    monkeypatch.setattr(run_tests, "ROOT", tmp_path)
+    # one_run.py runs one test, so its worker is handed quick.py too, though d.py's is free.
+    groups = [group("one_run.py", 100.0), group("b.py", 99.0), group("c.py", 98.0),
+              group("d.py", 10.0), group("quick.py", 6.0)]
+    assert run_tests.job_minutes(groups) == pytest.approx(
+        run_tests.JOB_START_MINUTES + 106.0 / 60)
+
+
+# The last nightly ci-history/ holds, and its explore shard's files on each configuration, from
+# the jobs' `--durations` lines: each file's own seconds, then its wait for its walks.
+RECORDED_NIGHTLY = "49767405833"
+RECORDED_EXPLORE_SHARD = {
+    "Python 3.12, requirements-newest.txt": {
+        "tests/toolbox/test_steps_explore_full.py": (163.4, 560.6),
+        "tests/toolbox/test_end_to_end_explore.py": (136.7, 557.5),
+        "tests/toolbox/test_report_explore_full.py": (70.9, 562.1),
+        "tests/repo/test_readme.py": (0.7, 557.3),
+        "tests/toolbox/test_steps_explore_best_run.py": (297.2, 3.0),
+        "tests/toolbox/test_steps_explore_quantiles.py": (173.8, 1.5)},
+    "Python 3.12, requirements.txt": {
+        "tests/toolbox/test_steps_explore_full.py": (186.4, 627.2),
+        "tests/toolbox/test_end_to_end_explore.py": (141.5, 625.2),
+        "tests/toolbox/test_report_explore_full.py": (72.4, 629.4),
+        "tests/repo/test_readme.py": (1.3, 624.3),
+        "tests/toolbox/test_steps_explore_best_run.py": (315.5, 2.5),
+        "tests/toolbox/test_steps_explore_quantiles.py": (213.2, 1.6)},
+    "Python 3.13, requirements.txt": {
+        "tests/toolbox/test_steps_explore_full.py": (165.5, 618.7),
+        "tests/toolbox/test_end_to_end_explore.py": (139.5, 616.7),
+        "tests/toolbox/test_report_explore_full.py": (68.2, 621.9),
+        "tests/repo/test_readme.py": (0.7, 616.3),
+        "tests/toolbox/test_steps_explore_best_run.py": (323.2, 3.3),
+        "tests/toolbox/test_steps_explore_quantiles.py": (211.8, 1.6)},
+    "Python 3.13, requirements-newest.txt": {
+        "tests/toolbox/test_steps_explore_full.py": (208.1, 651.9),
+        "tests/toolbox/test_end_to_end_explore.py": (157.9, 647.9),
+        "tests/toolbox/test_report_explore_full.py": (86.9, 654.9),
+        "tests/repo/test_readme.py": (1.3, 647.3),
+        "tests/toolbox/test_steps_explore_best_run.py": (329.2, 3.0),
+        "tests/toolbox/test_steps_explore_quantiles.py": (200.5, 1.8)}}
+
+
+@pytest.mark.parametrize("configuration", RECORDED_EXPLORE_SHARD)
+def test_the_recorded_nightly_s_explore_shard_is_estimated_within_2_minutes_of_ci_s_time(
+        configuration: str) -> None:
+    with (ci_history.HISTORY / ci_history.RUNS_NAME).open(encoding="utf-8", newline="") as file:
+        (took,) = [float(row["wall_minutes"]) for row in csv.DictReader(file)
+                   if (row["run"], row["configuration"], row["shard"])
+                   == (RECORDED_NIGHTLY, configuration, "1")]
+    files = RECORDED_EXPLORE_SHARD[configuration]
+    times = Measured(own={name: own for name, (own, _) in files.items()},
+                     walk={name: wait for name, (_, wait) in files.items()})
+    groups = run_tests.timed_groups(times, dict.fromkeys(files, frozenset({"example-explore"})))
+    assert run_tests.job_minutes(groups) == pytest.approx(took, abs=2.0)
 
 
 def test_a_job_starts_the_file_holding_its_worker_longest_first() -> None:
