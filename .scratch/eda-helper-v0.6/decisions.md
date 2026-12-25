@@ -266,3 +266,6 @@ distributions. This may be l have been missed in the testing so far because of n
 Checked the same day, and so: 06, 14 and 15 drew every number Predictor from one bell curve around 0, which offers no
 ratio at all. 43 builds data with real shapes, measures the forms a ratio can take, and measures 0.6's rules again. A rule
 that doesn't hold comes back to the user.
+
+On a zero below the line, the user, the same day: "Ratios can have a wrapped if clause about dividing by 0. Use a number
+very close to 0 instead." So the ratio is made with a tiny number in the zero's place, and no pair is dropped for one.

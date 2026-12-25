@@ -28,8 +28,15 @@ another), a share of a total, a product, a threshold, a pattern in the log, and 
 - the raw ratio scaled or straightened after it is made.
 
 Dividing each column by its own spread first only multiplies the ratio by a constant, so it isn't a form of its own.
-Dividing columns centred on 0 isn't tried: the ratio runs off wherever the lower one is near 0. Say what is done with a
-zero below the line, and stop leaving out a pair for one zero or one negative value in Training.
+Dividing columns centred on 0
+isn't tried: the ratio runs off wherever the lower one is near 0.
+
+**A zero below the line** ([D28](../decisions.md#d28---ratios-and-the-test-data-behind-06)): the ratio is still made, with a
+number very close to 0 in the zero's place. One guard, in the one function that divides, so no pair is left out for a zero
+or a negative value in Training. "Very close" is on the column's own scale: a small part of its smallest size other than
+0 in Training, saved with the feature, so new rows and the Replay script divide alike. 0 over 0 is then 0. Such a row's
+ratio is very large on purpose. Measure what that does to the models that read size (regressions, kNN, SVMs), beside
+trees, and let the log and percentile forms, which tame it, compete.
 
 **3. Measure 0.6's rules again on it,** beside the bell-curve figures: pairs kept with no main effect (14), its false keeps on
 at least 40 Studies with nothing planted; models kept or dropped, by Target type (15 and D25), at the sizes 15 used; and
@@ -48,7 +55,7 @@ the guide's interaction entries, tests, `CONTEXT.md`, `CHANGES.md`.
 
 - The measurements are here, with counts and intervals, by shape and by form, and what they change.
 - Tests: a planted rate between two columns of different distributions is found and used by a model; one zero no longer
-  hides a pair; pure noise keeps no more than 14's bound.
+  hides a pair, and its row gets the guarded ratio, the same on new rows; pure noise keeps no more than 14's bound.
 - The added candidates' cost in fits and time is measured. The beginner reader has read the change.
 
 ## Comments
