@@ -82,3 +82,33 @@ tests, the interaction guide entries, `CONTEXT.md`, `CHANGES.md`.
   forward" would become "can be ranked". Stop 6: say what a rank with a `fast_score` of 0 means.
 - **Fix phase, outside Files, routine.** `test_steps_explore.py`'s stop-and-resume test stubs `grid_of` in the grid
   step alone: the interactions step no longer imports it, as its Training grid is gone. What the test asserts is unchanged.
+- **2026-12-24, the reader's open stops.** The maintainer decided stops 1, 5, 6 and 7, and the accepted category
+  pair's rare levels. This settles "For the user" above. Sentences changed for a reader:
+
+  | Where | Before | After |
+  |---|---|---|
+  | Report, a kept pair the search can't fit (stop 1) | "Validation kept the centered product interaction between load and staff, but no model could be fitted with it. The interaction 'load_staff_product_...' was skipped. [reason]" | "The guided search fitted its models without 1 interaction that passed on Validation. The centered product interaction between load and staff could not be added to the models. [reason] If you accept an interaction below, Explore tries it in the compared models that score best instead. Every model then leaves out the rows where it has no value, and the run warns you if it can't be fitted there either. If you reject it, the search stops trying it." |
+  | Refusal, a Model card fitted again (stop 7) | "1 of the 1 interactions the search fitted could not be fitted again. Validation kept the ..., but no model could be fitted with it. The interaction '...' was skipped. [reason]" | "1 of the 1 interactions the search fitted could not be fitted again. The ... interaction between ... could not be added to the models. [reason]" The same in the replay's refusal. |
+  | Warning, a saved combination that makes no column | "Interaction '...' no longer meets its Training conditions." | "The interaction '...' was skipped. It no longer meets its Training conditions." |
+  | Guide, FAST screen (stop 5) | "Every pair can go forward, even if neither Predictor relates to the Target on its own." | "Every pair can be ranked, even if neither Predictor relates to the Target on its own. The highest-ranked candidates then go on to Validation, up to a limit." |
+  | Guide, FAST screen (stop 5) | "Only the highest-ranked candidates within the limit go forward" | "Only the highest-ranked candidates within the limit go on to Validation" |
+  | Guide, FAST screen (stop 6) | nothing | "A score of 0 means that no cut lowered the misses. Such a pair is still ranked, after those with a higher score." |
+  | Report, the screen's caption (stop 6) | nothing | "A fast_score of 0 means the screen found no pattern for that pair beyond each Predictor on its own; the pair is still ranked, after those with a higher score." |
+  | Guide, Interaction Feature (stop 1) | "When no model can be fitted with an interaction that passed, the Report names it and says why." | "When the search's models can't be fitted with an interaction that passed, the Report names it, says why and says what you can do." |
+  | Report, beside the Proposals, when one is a combined category | nothing | "In a combined category you accept, the models read every level with fewer than 100 Training rows as one level. The guided search reads those levels apart, so models with the accepted category can predict less well than the search's did." |
+
+  `model_cards._interaction_series_of` now fits one interaction and refuses with the reason alone, so the search's
+  note no longer names the pair a second time by its column. `eda_helper/guide.html` regenerated.
+- **2026-12-24, the interaction screen's scaling tests**, run alone (`-n 0 --full`, the four `test_fast_*` scaling tests of
+  `test_interactions.py`), all passed on a busy machine:
+
+  | Test | Measured | Bound |
+  |---|---|---|
+  | 50,000 to 100,000 rows, 20 Predictors | 1.90x the time | 2.5x |
+  | 250,000 to 500,000 rows, past the 200,000-row sample | 1.06x the time | 2.5x |
+  | 190 to 780 pairs (20 to 40 Predictors), 50,000 rows | 2.39x the time, 4.11x the pairs | 5.13x |
+  | Peak memory, 190 to 780 pairs, 1,000 rows | 187.4 to 524.9 KiB | 951.2 KiB |
+- **2026-12-25, tests.** `run_tests.py near` against the base passed but for two standards checks (a function body too long in
+  `report_explore_settings.py`, one long test line). Both are fixed: the Decisions part is now
+  `_interaction_decisions_html`. `near` was not run again after that; `tests/repo`, the search, card and interaction tests
+  and the tests that read the Report's explore part were, and passed. The byte check is still to be run.

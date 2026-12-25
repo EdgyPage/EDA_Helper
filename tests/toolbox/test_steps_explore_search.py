@@ -52,7 +52,7 @@ from eda_helper.records import (
     StepInputs,
     StepResult,
 )
-from eda_helper.refusals import refuse
+from eda_helper.refusals import Refused, refuse
 from eda_helper.report import ReportPlan
 from eda_helper.report_results import RUN_RECORD
 from eda_helper.run import Run
@@ -1238,12 +1238,17 @@ def test_a_target_of_pure_noise_keeps_no_pair(tmp_path: Path) -> None:
     assert interaction_proposals(result) == []
 
 
-def test_a_kept_pair_no_model_could_be_fitted_with_is_named_in_the_report_with_its_reason(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def refuse_every_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every interaction one that can't be fitted again."""
     def refused(*_args: object, **_options: object) -> None:
         refuse("The planted reason it can't be fitted.")
 
     monkeypatch.setattr(interactions, "replay_interaction_of", refused)
+
+
+def test_a_kept_pair_no_model_could_be_fitted_with_is_named_in_the_report_with_its_reason(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    refuse_every_replay(monkeypatch)
     inputs = lone_pair_study(tmp_path)
     result = searched(inputs)
     assert interaction_proposals(result), "Validation kept the pair"
@@ -1252,6 +1257,33 @@ def test_a_kept_pair_no_model_could_be_fitted_with_is_named_in_the_report_with_i
     assert reason in text
     said = text[max(0, text.index(reason) - 300):text.index(reason)]
     assert "staff" in said and "load" in said, "the reason names the pair it is for"
+    assert "The guided search fitted its models without 1 interaction" in said
+    assert "was skipped" not in said, "and names it once"
+    after = text[text.index(reason):]
+    assert "If you accept an interaction below" in after and "If you reject it" in after
+
+
+def test_a_card_whose_interaction_can_t_be_fitted_again_says_only_why(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    result = searched(lone_pair_study(tmp_path))
+    card = card_json_of(result, "value", str(board_in(result).iloc[0]["model"]))
+    assert card["design"]["search_interactions"], "the search read the pair"
+    columns = open_clean_dataset(tmp_path / str(card["dataset"]))
+    refuse_every_replay(monkeypatch)
+    with pytest.raises(Refused, match="could not be fitted again") as refusal:
+        model_cards.design_of(card, columns)
+    said = str(refusal.value)
+    assert "The planted reason it can't be fitted." in said
+    assert "guided search" not in said and "If you accept" not in said
+
+
+@pytest.mark.parametrize(("kind", "warned"), [("categories", True), ("numbers", False)])
+def test_the_report_says_an_accepted_category_pair_s_rare_levels_are_read_as_one(
+        tmp_path: Path, kind: str, warned: bool) -> None:
+    inputs = lone_pair_study(tmp_path, kind)
+    result = searched(inputs)
+    said = "fewer than 100 Training rows as one level" in models_text(inputs, result)
+    assert said == warned
 
 
 def test_the_screen_s_caption_names_no_pair_that_did_not_qualify(tmp_path: Path) -> None:
@@ -1259,6 +1291,7 @@ def test_the_screen_s_caption_names_no_pair_that_did_not_qualify(tmp_path: Path)
     screen = artifact_of(result, artifact_id_of(INTERACTION_SCREEN, "value"))
     assert screen.data["rank"].notna().all()
     assert "did not qualify" not in screen.caption
+    assert "A fast_score of 0 means" in screen.caption
 
 
 @pytest.mark.parametrize("kind", ["numbers", "categories", "filled"])

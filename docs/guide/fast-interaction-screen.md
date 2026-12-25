@@ -17,10 +17,11 @@ each pair.
 
 FAST ranks pairs for later testing on Validation in Explore. It reads up to 200,000
 Training rows with a Target after the Split's exclusions and scores every pair in the
-screen. Every pair can go forward, even if neither Predictor relates to the Target on its
-own. The candidate table also names pairs found in fitted trees, such as a branch that
-splits on order size and later on site. A pair can appear in several sources that use the same
-rows or trees, so the sources describe how it was found.
+screen. Every pair can be ranked, even if neither Predictor relates to the Target on its
+own. The highest-ranked candidates then go on to Validation, up to a limit. The candidate
+table also names pairs found in fitted trees, such as a branch that splits on order size and
+later on site. A pair can appear in several sources that use the same rows or trees, so the
+sources describe how it was found.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -38,10 +39,11 @@ rows or trees, so the sources describe how it was found.
 
 FAST tries one cut on each Predictor's bins, making four groups. Its score is the largest
 drop in the sum of squared misses when the four groups get their own mean instead of
-sharing one. Candidates with a FAST score rank first, by score.
+sharing one. Candidates with a FAST score rank first, by score. A score of 0 means that no
+cut lowered the misses. Such a pair is still ranked, after those with a higher score.
 Tree or rule weight breaks ties and orders candidates that have no FAST score. Only the
-highest-ranked candidates within the limit go forward: 10 by default, set by the Run file's
-`suite.interactions`. The later fit estimates the interaction, and Validation measures
+highest-ranked candidates within the limit go on to Validation: 10 by default, set by the Run
+file's `suite.interactions`. The later fit estimates the interaction, and Validation measures
 whether adding it improves predictions.
 
 ## What it can't tell you

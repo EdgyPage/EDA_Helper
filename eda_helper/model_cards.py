@@ -727,35 +727,39 @@ def interaction_columns_of(columns: dict[str, pd.Series], rows: ModelRows,
     rows `rows` read, as the models step fitted it, with its columns by name, in order; and a
     warning for each skipped, which can no longer be fitted. A missing value the models read
     filled is read filled here too."""
-    columns = _filled_columns_of(rows, columns, named)
-    training = eligible_part_rows(columns, PARTS[TRAINING]) & np.isfinite(rows.values)
-    target = np.where(training, rows.values, np.nan)
-    units = interactions.interaction_units_of(len(target), rows.units)
     added: dict[str, pd.Series] = {}
     made = []
     warnings = []
     for item in named:
-        parameters = item.get("parameters", {})
-        name = item["name"]
-        change = {"name": name, "operation": item["operation"], **parameters}
-        proposal = Proposal(id=parameters.get("decision_id") or f"combination:{name}",
-                            step="models", columns=item["columns"], change=change,
-                            evidence=item["notes"])
         try:
-            values = interactions.replay_interaction_of(
-                columns | added, proposal, change, training_rows=training,
-                target=target, units=units, model_rows=rows)
+            series = _interaction_series_of(columns | added, rows, item)
         except Refused as failure:
-            warnings.append(f"The interaction {name!r} was skipped. {failure}")
+            warnings.append(f"The interaction {item['name']!r} was skipped. {failure}")
             continue
-        if not values:
-            warnings.append(f"Interaction {name!r} no longer meets its Training conditions.")
-            continue
-        series = {output: pd.Series(column, index=columns[rows.target].index, name=output)
-                  for output, column in values.items()}
         added |= series
         made.append((item, series))
     return made, warnings
+
+
+def _interaction_series_of(columns: dict[str, pd.Series], rows: ModelRows,
+                           item: dict[str, object]) -> dict[str, pd.Series]:
+    """The saved interaction `item`'s columns by name, fitted on the Training rows `rows`
+    read; refused, with the reason alone, where it can't be fitted."""
+    columns = _filled_columns_of(rows, columns, item)
+    training = eligible_part_rows(columns, PARTS[TRAINING]) & np.isfinite(rows.values)
+    target = np.where(training, rows.values, np.nan)
+    parameters = item.get("parameters", {})
+    change = {"name": item["name"], "operation": item["operation"], **parameters}
+    proposal = Proposal(id=parameters.get("decision_id") or f"combination:{item['name']}",
+                        step="models", columns=item["columns"], change=change,
+                        evidence=item["notes"])
+    values = interactions.replay_interaction_of(
+        columns, proposal, change, training_rows=training, target=target,
+        units=interactions.interaction_units_of(len(target), rows.units), model_rows=rows)
+    if not values:
+        refuse("It no longer meets its Training conditions.")
+    return {output: pd.Series(column, index=columns[rows.target].index, name=output)
+            for output, column in values.items()}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -783,9 +787,9 @@ def with_interaction_columns(rows: ModelRows, columns: dict[str, pd.Series],
         try:
             values, item_levels = _interaction_predictors_of(rows, columns, item)
         except Refused as failure:
-            refusals.append(f"Validation kept the {item['operation']} interaction between "
-                            f"{joined_as_list(item['columns'])}, but no model could be fitted "
-                            f"with it. {failure}")
+            refusals.append(f"The {item['operation']} interaction between "
+                            f"{joined_as_list(item['columns'])} could not be added to the "
+                            f"models. {failure}")
             continue
         predictors |= values
         levels |= item_levels
@@ -798,11 +802,10 @@ def with_interaction_columns(rows: ModelRows, columns: dict[str, pd.Series],
 
 
 def _filled_columns_of(rows: ModelRows, columns: dict[str, pd.Series],
-                       items: list[dict[str, object]]) -> dict[str, pd.Series]:
-    """`columns` with each column the interactions `items` are made from filled as `rows`'
+                       item: dict[str, object]) -> dict[str, pd.Series]:
+    """`columns` with each column the interaction `item` is made from filled as `rows`'
     models read it."""
-    sources = set().union(*(item["columns"] for item in items))
-    fills = [fill for fill in rows.fills if fill.column in sources]
+    fills = [fill for fill in rows.fills if fill.column in item["columns"]]
     training = int((rows.part == TRAINING).sum())
     return SearchFill(fills=fills, training_rows=training,
                       training_population=training).apply(columns).columns
@@ -814,10 +817,7 @@ def _interaction_predictors_of(rows: ModelRows, columns: dict[str, pd.Series],
     """The interaction `item`'s Predictors as the models of `rows` read them, and the levels
     of those that are categories: each level it was fitted with that a Training row holds.
     Refused where it can't be fitted, or misses a value on a row the models read."""
-    replayed, warnings = interaction_columns_of(columns, rows, [item])
-    if not replayed:
-        refuse(" ".join(warnings))
-    made_columns = replayed[0][1]
+    made_columns = _interaction_series_of(columns, rows, item)
     values, levels, _ = _pooled_predictors_of(
         made_columns, list(made_columns), rows.part == TRAINING, frozenset(made_columns),
         keep_missing=True)

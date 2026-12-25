@@ -47,9 +47,9 @@ that were not tried with interactions.
 The guided search is a second route. It can use any interaction that passes its Validation
 test, including one you haven't answered yet, unless you rejected it. If a missing value was
 filled for the models, the interaction reads the filled value too. Its Validation test reads
-only complete rows, as the next section says. When no model can be fitted with an interaction
-that passed, the Report names it and says why. For example, a ratio has no value on a
-Validation row where its denominator is zero.
+only complete rows, as the next section says. When the search's models can't be fitted with an
+interaction that passed, the Report names it, says why and says what you can do. For example, a
+ratio has no value on a Validation row where its denominator is zero.
 
 ## What it assumes, and how the Toolbox checks
 

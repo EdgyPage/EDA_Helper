@@ -364,10 +364,20 @@ def tried_with_interactions_sentence(setup: dict[str, object]) -> str:
 
 def interaction_notes_of(setup: dict[str, object]) -> list[str]:
     """What the Report says beside a Target's interaction tests: which models were tried with
-    the accepted interactions, and why the search left out any that Validation kept."""
+    the accepted interactions, and why the search left out any that Validation kept, with
+    what the reader can do about it."""
     tried = tried_with_interactions_sentence(setup)
+    notes = [tried] if tried else []
     left_out = setup.get("search", {}).get("interactions_left_out", [])
-    return [tried, *left_out] if tried else left_out
+    if left_out:
+        notes.append(
+            "The guided search fitted its models without "
+            f"{count_of(len(left_out), 'interaction')} that passed on Validation. "
+            f"{' '.join(left_out)} If you accept an interaction below, Explore tries it in the "
+            "compared models that score best instead. Every model then leaves out the rows "
+            "where it has no value, and the run warns you if it can't be fitted there either. "
+            "If you reject it, the search stops trying it.")
+    return notes
 
 
 def _listed_title(name: str) -> str:
@@ -431,7 +441,9 @@ def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
         caption=("Every pair screened on Training and the tree rules found there. The rank "
                  f"comes from the Training screen, and Validation tests up to "
                  f"{count_of(keep, 'candidate')}, in rank order. "
-                 "A candidate can be tested in more than one form. "
+                 "A candidate can be tested in more than one form. A fast_score of 0 means the "
+                 "screen found no pattern for that pair beyond each Predictor on its own; the "
+                 "pair is still ranked, after those with a higher score. "
                  f"{sample_size_text(screen.sample)}. {' '.join(screen.warnings)}").strip(),
         n=screen.sample.size, data=screen.table)], samples=[screen.sample])
     tested = interactions.test_interactions_of(
