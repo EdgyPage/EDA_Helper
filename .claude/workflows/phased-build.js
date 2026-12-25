@@ -35,6 +35,9 @@ Keep your context small, since every call re-sends all you've read:
 - run long commands in the foreground with a timeout; never poll background output.
 
 Run tests sparingly: a pytest call whose tests use an explore walk fixture costs many minutes.
+Never name test_report_explore_full.py, an end-to-end file or a tests/toolbox helper module in a pytest
+call: they build the example Study at its full size, every model fitted, which takes 30 minutes or more
+and is CI's to run. Plain pytest doesn't leave them out by itself; tools/run_tests.py does.
 While you work, run only the tests in question by node id (\`file::test\`) or \`-k\`, never a
 whole test file, and never \`--full\`; make a batch of edits, then run once. The workflow runs
 the files near the change itself, once, after this phase.
