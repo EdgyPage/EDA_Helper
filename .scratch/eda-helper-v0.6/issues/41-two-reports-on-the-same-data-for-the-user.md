@@ -11,8 +11,7 @@ Added 2026-12-24 by [D24](../decisions.md#d24---the-overlay-ships-and-prototypes
 The user, 2026-12-24: "at the end of this batch of tickets, produce an explore and study report using the same data as
 two different reports. I want to take a look at the current outputs of the toolbox."
 
-- No Workflow is called "study". It is read as the Report that studies the data itself, **describe**, beside
-  **explore**. If the user says otherwise first, make that one.
+- By "study" they mean **describe** (confirmed the same day). So: one explore Report and one describe Report.
 - Run both on the example Study's data at the default settings, from the finished 0.6 code, with 40's prototype command.
   The Study's other Reports go in the same folder, marked as extras.
 - Open every page and read it before handing it over. A fault found is a ticket, listed with the hand-over.
