@@ -357,7 +357,7 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
                  "nothing and why, and what was checked about the link."),
         n=len(cutoffs), data={
             "dataset": home.name, "derived_set": derived_set if reads.reads else None,
-            "cutoff": reads.cutoff_text,
+            "cutoff": reads.cutoff_text, "cutoff_column": cutoff_column,
             "reads_split_date": (outcome is not None and inputs.run_file["effects"][
                 "outcome_time_column"] is None),
             "links": [], "left_out": [each.warning for each in reads.left_out]})

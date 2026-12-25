@@ -11,6 +11,7 @@ file names the datasets in neither order.
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -22,7 +23,8 @@ from sklearn.metrics import roc_auc_score
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
-from eda_helper import graph, steps_explore_node_gains, suite_models
+from eda_helper import (graph, report_explore_node_gains, steps_explore_node_gains,
+                        suite_models)
 from eda_helper.run import Run
 
 import report_checks
@@ -64,15 +66,23 @@ def planted_columns(*, confirmation_seed: int | None = None) -> pd.DataFrame:
     return columns
 
 
-def write_study(study: Path, *, confirmation_seed: int | None = None) -> Path:
+def write_study(study: Path, *, confirmation_seed: int | None = None,
+                with_end: bool = False) -> Path:
+    """The planted Study; `with_end` gives each order the time it was `returned`, sooner the
+    hotter its bake, for a time-to-event Target."""
     eh.new_study(study)
     columns = planted_columns(confirmation_seed=confirmation_seed)
     keys, shipped = order_ids(ORDER_COUNT), shipped_hourly(ORDER_COUNT)
-    write_clean(study, ORDERS,
-                pd.DataFrame({"order_id": keys, "shipped": shipped,
-                              **columns[["amount", "value", "late"]]}),
-                {"order_id": IDENTIFIER, "shipped": TIMESTAMP, "amount": NUMBER,
-                 "value": NUMBER, "late": FLAG},
+    orders = pd.DataFrame({"order_id": keys, "shipped": shipped,
+                           **columns[["amount", "value", "late"]]})
+    types = {"order_id": IDENTIFIER, "shipped": TIMESTAMP, "amount": NUMBER, "value": NUMBER,
+             "late": FLAG}
+    if with_end:
+        hours = np.random.default_rng(21).exponential(
+            400 * np.exp(-(columns["oven_temp"] - 20) / 10))
+        orders["returned"] = shipped + (1 + hours.astype(int)) * HOUR
+        types["returned"] = TIMESTAMP
+    write_clean(study, ORDERS, orders, types,
                 unit_key="order_id", date_column="shipped", parts=ROWS_BY_PART)
     for name, known_at, hours, column in ((BAKES, "baked_at", 48, "oven_temp"),
                                           (MIXES, "mixed_at", 6, "moisture")):
@@ -262,6 +272,71 @@ def test_the_report_with_the_nodes_gains_passes_every_check(
     assert "depends on its place in the order" in report_words(run)
     entry = report_checks.report_path(run._folder)
     assert report_checks.problems_in_report(entry, is_effects=False) == []
+
+
+def test_a_node_that_changes_no_prediction_is_said_to_change_none(drawn_run: Run) -> None:
+    """The tree's one split reads `oven_temp`, so the orders' `amount` changes nothing."""
+    gains = packet_table(drawn_run, "node-gains-late").set_index("dataset")
+    assert gains.at[BAKES, "changes_predictions"] == "yes"
+    assert gains.at[ORDERS, "changes_predictions"] == "no"
+    words = report_words(drawn_run)
+    said = re.search(rf"{ORDERS} changes no prediction.{{0,400}}", words)
+    assert said is not None
+    assert "settings" in said[0] and "one split" in said[0]
+    assert "gain is 0 " not in words
+
+
+def test_a_node_of_noise_still_changes_predictions(timed_run: Run) -> None:
+    gains = packet_table(timed_run, "node-gains-value").set_index("dataset")
+    assert gains.at[MIXES, "changes_predictions"] == "yes"
+    assert "changes no prediction" not in report_words(timed_run)
+
+
+def test_an_order_set_by_time_shows_the_times_that_set_it(timed_run: Run, drawn_run: Run
+                                                          ) -> None:
+    assert (f"{BAKES} was typically known 48 hours before the outcome and {MIXES} 6 hours "
+            "before it") in report_words(timed_run)
+    assert "was typically known" not in report_words(drawn_run)
+
+
+def order_sentence(links: list[dict[str, object]], cutoff_column: str | None = None) -> str:
+    return report_explore_node_gains._node_order_sentence(
+        steps_explore_node_gains.ORDERED_BY_TIME, [], links, cutoff_column)
+
+
+def test_the_times_of_an_order_are_before_the_cutoff_where_the_run_file_names_one() -> None:
+    link = {"dataset": BAKES, "known_at": "baked_at", "typical_lead_hours": 240.0}
+    assert (f"{BAKES} was typically known 10 days before the row's cutoff"
+            in order_sentence([link], "planned_at"))
+
+
+def test_an_order_says_which_nodes_never_change_and_which_no_row_reads() -> None:
+    said = order_sentence([
+        {"dataset": "clean-sites-1", "known_at": None, "typical_lead_hours": None},
+        {"dataset": MIXES, "known_at": "mixed_at", "typical_lead_hours": None}])
+    assert "clean-sites-1 never changes" in said
+    assert f"no Training row reads a value of {MIXES}" in said
+
+
+def test_a_node_shown_to_add_is_shown_on_the_rows_that_chose_the_model(timed_run: Run) -> None:
+    words = report_words(timed_run)
+    assert f"{ORDERS} is shown to add to the prediction on the Validation rows" in words
+    assert "Those rows also chose the model" in words
+
+
+def test_a_time_to_event_target_s_report_says_why_it_has_no_gains(tmp_path: Path) -> None:
+    study = write_study(tmp_path / "study", with_end=True)
+
+    def time_to_event_target(content: dict[str, object]) -> None:
+        content["objective"]["targets"][0]["target"] = {"start": "shipped", "end": "returned"}
+        content["suite"]["only"] = ["cox"]
+
+    run = finished_run(study, change=time_to_event_target)
+    assert list((run._folder / "packet" / "table").glob("leaderboard-*.csv"))
+    assert not list((run._folder / "packet" / "table").glob("node-gains-*.csv"))
+    words = html.unescape(report_words(run))
+    assert words.count("What each Node adds in turn isn't shown") == 1
+    assert "What each Node adds in turn In this section" not in words
 
 
 def test_a_target_that_reads_one_node_shows_no_gains(tmp_path: Path) -> None:

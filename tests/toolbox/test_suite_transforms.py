@@ -117,6 +117,20 @@ def test_residual_box_cox_finds_the_square_root_of_a_target_whose_root_is_a_line
     assert power.proposed_as == "square root"
 
 
+def test_residual_box_cox_reads_a_target_far_from_0_as_it_reads_it_in_other_units() -> None:
+    """λ doesn't change with the Target's units. A Target of mean 250 and SD 16 is nearly flat
+    at a low power, where its sums of squares once cancelled to nothing and gave a wrong end."""
+    for seed in range(12):
+        rng = np.random.default_rng(seed)
+        predictor = rng.normal(size=600)
+        target = 250 + 16 * np.sqrt(0.5) * (predictor + rng.normal(size=600))
+        design = np.column_stack([np.ones(600), predictor])
+        power = suite_transforms.residual_box_cox_lambda(target, design, level=0.95)
+        near_1 = suite_transforms.residual_box_cox_lambda(target / 250, design, level=0.95)
+        assert power.interval == pytest.approx(near_1.interval, abs=1e-4), seed
+        assert power.interval[0] < power.estimate < power.interval[1]
+
+
 def test_smearing_recovers_the_mean_on_the_raw_scale() -> None:
     design, line = _design_and_line(10, rows=20_000)
     # Errors far from normal: smearing assumes nothing of their shape.

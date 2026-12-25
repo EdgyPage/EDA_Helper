@@ -59,6 +59,40 @@ Blocked by: 17
   guide's settings caveat), the times that set the order in 4, and the report's four sentences that claim more than
   their numbers show. **For the maintainer:** `CONTEXT.md`'s *Node* entry (stop 2), outside Files.
 - **Outside Files, wording phase:** `run_plan.py` (the same sentence) and `guide.html` (built again).
+- **2026-12-25, the maintainer's answers, built.** Each sentence changed for a reader:
+
+  | Where | Before | After |
+  |---|---|---|
+  | Report, a Node that changes no prediction | "is not shown to add to the prediction: its gain is 0 (95% interval 0 to 0), and that interval holds 0" | "changes no prediction: with its columns or without them, the model predicts the same on every Validation row. The likely reason is the model's settings, which can leave it no room to use this Node. A tree of one split, for example, reads one column. So this doesn't say that the Node is of no use." |
+  | Report, time's order | only the rule that set it | adds "Here, clean-bakes-1 was typically known 48 hours before the outcome and clean-mixes-1 6 hours before it (each the median over the Training rows that read a value). Check that against how your process runs." It says "the row's cutoff" where the Run file names an earlier one, and names a Node that never changes or that no Training row reads. |
+  | Report, a gain above 0 | "adds to the prediction: its gain is ..." | "is shown to add to the prediction on the Validation rows: its gain is ...", and once above the list: "Each gain is what the Validation rows show. Those rows also chose the model, so it may be smaller on new rows." |
+  | Report and guide, two Nodes that overlap | "the first gets the gain and the second seems to add little" | "the first may get the gain, and the second may then seem to add little" |
+  | Guide, the interval | "The interval gives the gains that remain possible." | "The gains inside the interval fit these rows, and a 95% interval can still miss the true gain." |
+  | Guide, the settings | "an early Node may be worth a little more than shown" | "an early Node may be worth more than shown. The settings can hide a later Node's gain too: a tree of one split reads one column, so a Node added after that column may change no prediction." |
+  | Guide, its example | ended at the median miss | adds that the orders are shown to add on these Validation rows, which also chose the model |
+  | Report, a time-to-event Target's models | nothing | "What each Node adds in turn isn't shown for a time-to-event Target: a gain needs both fits scored on the same resamples, and this version doesn't yet compare two fits that way by Harrell's C." The guide says the same. |
+  | `CONTEXT.md`, *Node* | "One business quantity in a Causal graph." | adds "In the Report's section on what each Node adds in turn, a Node stands for one dataset." |
+
+  - The table has a new column, `changes_predictions` (yes or no; empty for the first Node). The predictions are
+    compared only where every resample's score is the same, so no other step predicts its rows twice.
+  - **A time-to-event Target** keeps no table in 0.6. That closes the point left open above.
+- **`residual_box_cox_lambda`, mended here.** The cause was as the tests phase thought: at a low λ a Target far from 0
+  for its spread is nearly flat, so its residual sum of squares, a small difference of large sums, was lost to rounding.
+  On made Targets of mean 250 and SD 16 it stopped with SciPy's warning in 11 of 180, and gave an end of λ's interval up
+  to 3.6 off in others, with no word of it. The Target is now divided by its geometric mean first, which changes no λ.
+  `CHANGES.md` and the guide's `residual-box-cox` entry say so.
+- **Outside Files, 2026-12-25:** `suite_transforms.py` with its test and guide entry, and `CONTEXT.md` (both asked for);
+  `report_explore_models.py` (calls the time-to-event sentence); `steps_explore_dataset.py` (the links' record keeps
+  `cutoff_column`, which the Report's step can't read from the Run file); `links.py` (`time_text` is public, and gives 48
+  hours as hours, not 2 days); `guide.html` (built again).
+- **Tests, 2026-12-25.** `near` had three failures. One was a function body over the size bar, now split. The memory test
+  `test_gallery_growth_with_drawn_requests` passed alone twice. **Open:** `test_reading_a_link_scales_with_the_rows`
+  (bound 2.5) fails now and then with or without this ticket: alone and in turn, the base e7c63712 gave 2.82, 2.67, 1.57,
+  1.97 and 2.19, and this tree 2.24, 2.19, 2.16, 2.16 and 2.61. Five earlier runs of this tree alone gave 2.84, 2.44,
+  2.21, 2.55 and 2.50 (three failed). The bound is as it was.
+- **Sources to read**, for the entry `what-each-node-adds`, still "Source checked: no": Efron, B., and Tibshirani, R. J.
+  (1993), *An Introduction to the Bootstrap*, Chapman & Hall: percentile intervals from resamples, and resampling both
+  fits' scores together. <https://doi.org/10.1201/9780429246593>. It is the entry's only source.
 
 ### Rows for the one-function table
 
@@ -68,3 +102,4 @@ Blocked by: 17
 | The orders, each Causal graph's and time's, in which the datasets linked to a Target's can be added as Nodes | `links.node_orders_of` (0.6's 19) |
 | The order for the datasets one model reads, and what set it | `links.node_order_of` (0.6's 19) |
 | The dataset each Predictor offered for a Target is read from | `steps_explore_node_gains.nodes_of_predictors` (0.6's 19) |
+| A stretch of seconds in words, in days or in hours up to two days | `links.time_text` (0.6's 19) |

@@ -983,8 +983,8 @@ def _reused_marks(link: Link, linked: pd.DataFrame, keyed: _KeyedRows) -> list[L
     example = linked[link.keys].iloc[keyed.rows[reused[0]]]
     example_text = joined_as_list([f'`{column}` "{key}"' for column, key in example.items()])
     text = (f"{count_of(count, 'key')} of {link.dataset} may be used again for something else, "
-            f"such as {example_text}: at least {_time_text(least_far)} pass between two of its "
-            f"rows, where the usual gap is {_time_text(usual)}. If they name different things, "
+            f"such as {example_text}: at least {time_text(least_far)} pass between two of its "
+            f"rows, where the usual gap is {time_text(usual)}. If they name different things, "
             f"give each its own key in a Cleaning script.")
     return [LinkMark(kind=REUSED, text=text)]
 
@@ -1124,10 +1124,10 @@ def _second_spelling_text(link: Link, column: str, second: SecondSpelling) -> st
             f"script.")
 
 
-def _time_text(seconds: float) -> str:
-    """A stretch of time in days, or in hours under two days."""
+def time_text(seconds: float) -> str:
+    """A stretch of time in days, or in hours up to two days."""
     hours = seconds / SECONDS_AN_HOUR
-    if hours < 48:
+    if hours <= 48:
         return duration_text(hours, "hour")
     return duration_text(hours / 24, "day")
 

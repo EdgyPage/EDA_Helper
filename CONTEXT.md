@@ -285,7 +285,8 @@ Clean datasets attached to the Nodes they measure.
 _Avoid_: DAG, causal diagram, model graph
 
 **Node**:
-One business quantity in a Causal graph.
+One business quantity in a Causal graph. In the Report's section on what each Node adds in turn, a
+Node stands for one dataset.
 _Avoid_: vertex, variable
 
 **Exposure**:

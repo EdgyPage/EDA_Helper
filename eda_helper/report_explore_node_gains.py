@@ -1,6 +1,7 @@
 """The part of each Target's *Models* section in explore's Report on what each Node adds in turn
 to the chosen model's prediction (`steps_explore_node_gains`): what set the order, what a gain
-does and doesn't claim, each Node's gain in words, the figure and the table.
+does and doesn't claim, each Node's gain in words, the figure and the table. For a
+time-to-event Target, why there is none.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import pandas as pd
 from . import intervals, page, report
 from .artifacts import artifact_id_of
 from .charts_models import node_gains_chart
+from .links import SECONDS_AN_HOUR, time_text
 from .records import StepInputs
 from .report_explore_curves import _SCORE_TITLES
 from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
@@ -58,12 +60,11 @@ def _node_gains_html(inputs: StepInputs, links: report.ReportLinks,
            "the first two Nodes', and so on, and scored each fit on the same Validation rows. "
            "The last fit is the chosen model itself. The other fits had no say in which model "
            f"was chosen.{not_read}")
+    linked = {link["dataset"]: link for link in record["links"]}
     order = _node_order_sentence(table["order_set_by"].iloc[0],
-                                 inputs.run_file["inputs"]["causal_graphs"])
-    claims = ("A gain depends on its place in the order: where two Nodes tell the same thing, "
-              "the first gets the gain and the second seems to add little. Above 0 is "
-              "better, whichever way the score runs. A gain is in prediction alone. It doesn't "
-              f"say that changing anything at a Node would change {target}.")
+                                 inputs.run_file["inputs"]["causal_graphs"],
+                                 [linked[name] for name in added if name in linked],
+                                 record["cutoff_column"])
     units = links.units.get(target, "") if measure == "median_error" else ""
     title = _SCORE_TITLES[measure]
     items = "".join(f"<li>{page.escaped_text(sentence)}</li>"
@@ -72,13 +73,42 @@ def _node_gains_html(inputs: StepInputs, links: report.ReportLinks,
                              score_title=title, score_units=units,
                              drawn_for=drawn_from(links, gains.id))
     return (f"{heading}<p>{page.escaped_text(how)}</p>"
-            f"<p>{page.escaped_text(f'{order} {claims}')} "
+            f"<p>{page.escaped_text(f'{order} {_claims_text(target)}')} "
             f"{report.guide_links((NODE_GAINS_ENTRY,), links)}</p><ul>{items}</ul>"
             f"{figure_drawn_from(chart, gains, links)}{table_or_collapsed_html(gains)}")
 
 
-def _node_order_sentence(set_by: str, graphs: list[str]) -> str:
-    """What set the order in which the Nodes are added: `set_by`, a Causal graph or time."""
+def _no_node_gains_html(profile: dict[str, object], links: report.ReportLinks) -> str:
+    """Why a time-to-event Target has no gains to show, where its Predictors are in several
+    Nodes; empty where one Node holds them all."""
+    if "linked_columns" not in profile:
+        return ""
+    record = links.artifacts[artifact_id_of(LINKS_RECORD, str(profile["dataset"]))].data
+    if len(set(nodes_of_predictors(profile, record).values())) < 2:
+        return ""
+    text = ("What each Node adds in turn isn't shown for a time-to-event Target: a gain needs "
+            "both fits scored on the same resamples, and this version doesn't yet compare two "
+            "fits that way by Harrell's C.")
+    return (f"<p>{page.escaped_text(text)} "
+            f"{report.guide_links((NODE_GAINS_ENTRY,), links)}</p>")
+
+
+def _claims_text(target: str) -> str:
+    """What a gain in the prediction of `target` does and doesn't claim."""
+    return ("A gain depends on its place in the order: where two Nodes tell the same thing, "
+            "the first may get the gain, and the second may then seem to add little. Above 0 "
+            "is better, whichever way the score runs. Each gain is what the Validation rows "
+            "show. Those rows also chose the model, so it may be smaller on new rows. A gain "
+            "is in prediction alone. It doesn't say that changing anything at a Node would "
+            f"change {target}.")
+
+
+def _node_order_sentence(set_by: str, graphs: list[str], linked: list[dict[str, object]],
+                         cutoff_column: str | None) -> str:
+    """What set the order in which the Nodes are added: `set_by`, a Causal graph or time. For
+    time, with when the values of each of `linked`, the records of the Nodes' links in order,
+    were typically known: before the outcome, or before the row's cutoff where the Run file
+    names an earlier `cutoff_column`."""
     if set_by != ORDERED_BY_TIME:
         return (f"The order is the one drawn in {set_by}. Where its arrows put neither of two "
                 "Nodes first, the one whose values were known earlier comes first.")
@@ -89,13 +119,36 @@ def _node_order_sentence(set_by: str, graphs: list[str]) -> str:
     return ("The order is the one in which the Nodes' values were known: those that never "
             "change, then those typically known the longest before the row's cutoff (its "
             "outcome time, or the earlier time the Run file names), then the Target's own "
-            f"dataset.{why}")
+            f"dataset. {_known_times_sentence(linked, cutoff_column)}{why}")
+
+
+def _known_times_sentence(linked: list[dict[str, object]], cutoff_column: str | None) -> str:
+    """When each linked Node's values were typically known, from the records of their links
+    (`linked`), so that a reader can check time's order against the process."""
+    fixed, timed, unread = [], [], []
+    for link in linked:
+        name, hours = link["dataset"], link["typical_lead_hours"]
+        if link["known_at"] is None:
+            fixed.append(f"{name} never changes")
+        elif hours is None:
+            unread.append(f"no Training row reads a value of {name}")
+        elif not timed:
+            before = "the outcome" if cutoff_column is None else "the row's cutoff"
+            timed.append(f"{name} was typically known {time_text(hours * SECONDS_AN_HOUR)} "
+                         f"before {before}")
+        else:
+            timed.append(f"{name} {time_text(hours * SECONDS_AN_HOUR)} before it")
+    said = fixed
+    if timed:
+        said.append(f"{joined_as_list(timed)} (each the median over the Training rows that "
+                    "read a value)")
+    return f"Here, {'; '.join([*said, *unread])}. Check that against how your process runs."
 
 
 def _node_gain_sentences(table: pd.DataFrame, title: str, units: str,
                          level: float) -> list[str]:
-    """Each Node's gain in words: the first one's score, then what each later one adds, or
-    that it isn't shown to add, with the score before it and after."""
+    """Each Node's gain in words: the first one's score, then what each later one adds, that
+    it isn't shown to add, or that it changes no prediction, with the score before and after."""
     in_units = f" {units}" if units else ""
     interval = level_words(level, "interval")
     measure = title if title.isupper() else title.lower()
@@ -119,11 +172,18 @@ def _node_gain_sentences(table: pd.DataFrame, title: str, units: str,
         elif not np.isfinite(row["gain_low"]):
             sentences.append(f"{name} has no gain to read, since a score or an interval is "
                              "missing.")
+        elif row["changes_predictions"] == "no":
+            sentences.append(f"{name} changes no prediction: with its columns or without them, "
+                             "the model predicts the same on every Validation row. The likely "
+                             "reason is the model's settings, which can leave it no room to "
+                             "use this Node. A tree of one split, for example, reads one "
+                             "column. So this doesn't say that the Node is of no use.")
         elif intervals.holds_zero((row["gain_low"], row["gain_high"])):
             sentences.append(f"{name} is not shown to add to the prediction: {gain}, and "
                              f"that interval holds 0. {change}")
         elif row["gain"] > 0:
-            sentences.append(f"{name} adds to the prediction: {gain}. {change}")
+            sentences.append(f"{name} is shown to add to the prediction on the Validation "
+                             f"rows: {gain}. {change}")
         else:
             sentences.append(f"{name} makes the prediction worse on these rows: {gain}. "
                              f"{change}")

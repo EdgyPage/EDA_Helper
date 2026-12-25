@@ -45,11 +45,12 @@ that (see that entry).
 
 Box and Cox's profile log-likelihood is, up to a constant, `-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ
 log(value)`, where RSS(λ) is the residual sum of squares of the transformed Target on the model's
-columns. The Toolbox works it out on a grid of λ from -5 to 5, refines the best, and takes as the
-interval every λ whose log-likelihood comes within a set gap of the best: half the chi-squared point
-on 1 degree of freedom at the run's confidence level (1.92 at 95%). A test checks it finds the log
-for a Target whose log is a straight line in its Predictors, and the square root for one whose
-square root is.
+columns. The Toolbox first divides the Target by its geometric mean, which changes no λ and keeps a
+Target far from 0 from being lost to rounding. It works the likelihood out on a grid of λ from -5 to
+5, refines the best, and takes as the interval every λ whose log-likelihood comes within a set gap
+of the best: half the chi-squared point on 1 degree of freedom at the run's confidence level (1.92
+at 95%). A test checks it finds the log for a Target whose log is a straight line in its Predictors,
+and the square root for one whose square root is.
 
 ## Sources
 

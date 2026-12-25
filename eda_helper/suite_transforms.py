@@ -158,7 +158,9 @@ def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray,
     `-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ log y`, RSS(λ) the residual sum of squares of the
     transformed Target on the design; with its profile-likelihood interval at confidence
     `level`, rounded as `box_cox_lambda` rounds. The design is read a slice of rows at a
-    time."""
+    time. The Target is divided by its geometric mean first, which changes no λ and makes
+    Σ log y 0. Left in its own units, a Target far from 0 for its spread is so nearly flat at
+    a low λ that RSS(λ) is lost to rounding."""
     if not np.all(np.asarray(target) > 0):
         refuse("The Target has zeros or negatives, and a Box–Cox transform (a log, a square "
                "root or another power) takes only values above zero, so no log-OLS model is "
@@ -166,9 +168,9 @@ def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray,
     if not np.any(np.all(design == 1.0, axis=0)):
         refuse("The design has no intercept column, a column of 1s, so the residuals can't be "
                "measured around a model's level. Add one.")
-    log_likelihood = partial(_residual_log_likelihood, target=target, design=design,
-                             products=_cross_products(design),
-                             sum_of_logs=float(np.sum(np.log(target))))
+    scaled = target / np.exp(np.mean(np.log(target)))
+    log_likelihood = partial(_residual_log_likelihood, target=scaled, design=design,
+                             products=_cross_products(design))
     grid = np.arange(-GRID_END, GRID_END + GRID_STEP / 2, GRID_STEP)
     best = grid[int(np.argmax([log_likelihood(lam) for lam in grid]))]
     refined = optimize.minimize_scalar(_below_best, args=(log_likelihood,), method="bounded",
@@ -188,9 +190,9 @@ def smeared_means(log_predictions: np.ndarray, residuals: np.ndarray) -> np.ndar
 
 
 def _residual_log_likelihood(lam: float, *, target: np.ndarray, design: np.ndarray,
-                             products: np.ndarray, sum_of_logs: float) -> float:
-    """Box and Cox's profile log-likelihood of λ `lam` for `target` on `design`, whose
-    cross-products are `products`, and the sum of the Target's logs, `sum_of_logs`."""
+                             products: np.ndarray) -> float:
+    """Box and Cox's profile log-likelihood of λ `lam` for `target`, whose geometric mean is
+    1, on `design`, whose cross-products are `products`."""
     rows = len(target)
     columns = design.shape[1]
     design_by_target = np.zeros(columns)
@@ -203,7 +205,7 @@ def _residual_log_likelihood(lam: float, *, target: np.ndarray, design: np.ndarr
     residual_squares = squares - float(coefficients @ design_by_target)
     if not np.isfinite(residual_squares) or residual_squares <= 0:
         return -np.inf
-    return -rows / 2 * np.log(residual_squares / rows) + (lam - 1) * sum_of_logs
+    return -rows / 2 * np.log(residual_squares / rows)
 
 
 def _cross_products(design: np.ndarray) -> np.ndarray:

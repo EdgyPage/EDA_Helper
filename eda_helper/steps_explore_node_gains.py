@@ -27,7 +27,7 @@ from .steps_explore_model_rows import _part_positions_of, _units_at
 from .steps_explore_model_sizes import _leading_measure_of
 from .steps_explore_search_fits import _loss_of
 from .suite_models import (
-    CLASS_TYPES, FittedModel, ModelRows, ModelScores, ScoreRefusal,
+    CLASS_TYPES, FittedModel, ModelRows, ModelScores, ScoreRefusal, predictions_of,
 )
 from .text import number_text
 from .wording import count_of, joined_as_list
@@ -41,12 +41,15 @@ ORDERED_BY_TIME = "time"
 @dataclass(frozen=True, kw_only=True)
 class _ScoredStep:
     """One step's Validation loss (smaller is better) with its interval, and its loss on each
-    Unit resample (`draws`), the same resamples for every step."""
+    Unit resample (`draws`), the same resamples for every step. `changes_predictions` says
+    whether any Validation row's prediction differs from the step before's; None where there is
+    no step before to compare with."""
 
     loss: float
     low: float
     high: float
     draws: np.ndarray
+    changes_predictions: bool | None = None
 
 
 def _node_gains_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
@@ -95,6 +98,8 @@ def _node_gains_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRo
             f"better, with its {intervals.level_text(rows.level)} interval. The interval is "
             "paired: both rows' fits are scored on the same resamples of whole Units "
             f"({number_text(intervals.resamples_of(rows.level))} resamples, seed {SEED}). "
+            "changes_predictions is no where every Validation row's prediction is the same as "
+            "in the row above. "
             "order_set_by names what set the order: a Causal graph, or "
             f"{ORDERED_BY_TIME} for the order in which the values were known. The last row is "
             "the chosen model itself.", *problems]),
@@ -182,14 +187,17 @@ def _scored_steps_of(chosen: FittedModel, added: list[list[str]], rows: ModelRow
                      ) -> tuple[list[_ScoredStep | None], list[str]]:
     """The score of `chosen` on the columns of the first Node, the first two, and so on, given
     those each of them adds (`added`), with why for each step that has none. Each fit but the
-    last is made here, and let go once scored; the last is `chosen`, as it was scored."""
+    last is made here, and let go once the next is scored; the last is `chosen`, as it was
+    scored."""
     steps: list[_ScoredStep | None] = []
     problems = []
+    fit_before = None
     for count in range(1, len(added)):
         set_name = f"first {count_of(count, 'Node')}"
         listed = list(chain.from_iterable(added[:count]))
-        step, why = _scored_on(chosen, listed, set_name, rows, scores.positions, setup)
-        steps.append(step)
+        step, fit, why = _scored_on(chosen, listed, set_name, rows, scores.positions, setup)
+        steps.append(_compared_with(steps, fit_before, step, fit, rows, scores.positions))
+        fit_before = fit
         if step is None:
             problems.append(f"On the {set_name}, the model has no score. {why}".strip())
     measure = _measure_of(rows)
@@ -199,17 +207,37 @@ def _scored_steps_of(chosen: FittedModel, added: list[list[str]], rows: ModelRow
     if measure == "auc":
         ends = [-ends[0], -ends[2], -ends[1]]
     loss, low, high = (float(end) for end in ends)
-    steps.append(_ScoredStep(loss=loss, low=low, high=high,
-                             draws=scores.ranking_draws[chosen.name][:, 0]))
+    last = _ScoredStep(loss=loss, low=low, high=high,
+                       draws=scores.ranking_draws[chosen.name][:, 0])
+    steps.append(_compared_with(steps, fit_before, last, chosen, rows, scores.positions))
     return steps, problems
+
+
+def _compared_with(steps: list[_ScoredStep | None], fit_before: FittedModel | None,
+                   step: _ScoredStep | None, fit: FittedModel | None, rows: ModelRows,
+                   validation: np.ndarray) -> _ScoredStep | None:
+    """`step`, the score of `fit`, with whether it predicts any Validation row, at
+    `validation`, otherwise than the last of `steps`, the score of `fit_before`. The same
+    predictions score the same on every resample, so the rows are predicted again only where
+    the two scores do."""
+    if step is None or not steps or steps[-1] is None:
+        return step
+    is_same = _are_alike(steps[-1].draws, step.draws) and _are_alike(
+        predictions_of(fit_before, rows, validation), predictions_of(fit, rows, validation))
+    return replace(step, changes_predictions=not is_same)
+
+
+def _are_alike(before: np.ndarray, after: np.ndarray) -> bool:
+    """Whether two arrays hold the same numbers, but for the rounding of the last digits."""
+    return np.allclose(before, after, rtol=1e-9, atol=0.0, equal_nan=True)
 
 
 def _scored_on(chosen: FittedModel, listed: list[str], set_name: str, rows: ModelRows,
                validation: np.ndarray, setup: dict[str, object]
-               ) -> tuple[_ScoredStep | None, str]:
+               ) -> tuple[_ScoredStep | None, FittedModel | None, str]:
     """`chosen`'s kind of model at its own settings and class balance, fitted on the columns
-    `listed`, named `set_name`, and scored on the Validation rows at `validation`; None, with
-    why, where it can't be."""
+    `listed`, named `set_name`, and scored on the Validation rows at `validation`, with the
+    fit; None for both, with why, where it can't be."""
     settings = rows.settings.get(chosen.row, {})
     balance = "none"
     for candidate in setup["search"]["candidates"]:
@@ -219,21 +247,22 @@ def _scored_on(chosen: FittedModel, listed: list[str], set_name: str, rows: Mode
     fit, warnings = fitted_on_list(rows, chosen.row, set_name, listed, balance, settings,
                                    _part_positions_of(rows, TRAINING))
     if fit is None:
-        return None, " ".join(warnings)
+        return None, None, " ".join(warnings)
     draws: list[np.ndarray] = []
     found = _loss_of(rows, validation, [fit], draws=draws)
     if isinstance(found, ScoreRefusal):
-        return None, found.reason
+        return None, None, found.reason
     if found is None:
-        return None, "Its score on some resamples isn't a number."
+        return None, None, "Its score on some resamples isn't a number."
     loss, (low, high) = found
-    return _ScoredStep(loss=loss, low=low, high=high, draws=np.concatenate(draws)), ""
+    return _ScoredStep(loss=loss, low=low, high=high, draws=np.concatenate(draws)), fit, ""
 
 
 def _score_columns_of(steps: list[_ScoredStep | None], measure: str, level: float
                       ) -> dict[str, object]:
     """The table's columns of each step's score by `measure` and its gain over the step
-    before, each with its interval; empty where a step has no score, or none before it."""
+    before, each with its interval, and whether it changes any prediction; empty where a step
+    has no score, or none before it."""
     by_step = []
     before = None
     for step in steps:
@@ -246,7 +275,11 @@ def _score_columns_of(steps: list[_ScoredStep | None], measure: str, level: floa
         if step is not None and before is not None:
             gain = (before.loss - step.loss,
                     *intervals.percentile_interval_of(before.draws - step.draws, level))
-        by_step.append((*score, *gain))
+        changes = None
+        if step is not None and step.changes_predictions is not None:
+            changes = "yes" if step.changes_predictions else "no"
+        by_step.append((*score, *gain, changes))
         before = step
-    names = ("score", "score_low", "score_high", "gain", "gain_low", "gain_high")
+    names = ("score", "score_low", "score_high", "gain", "gain_low", "gain_high",
+             "changes_predictions")
     return {"measure": measure, **dict(zip(names, zip(*by_step, strict=True), strict=True))}
