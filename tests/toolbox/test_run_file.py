@@ -2405,3 +2405,27 @@ def test_a_model_curve_refused_on_training_alone_says_what_full_explore_is() -> 
     message = str(refused.value)
     assert "full Explore" not in message
     assert "`analysis.explore`" in message or "EDA-only" in message, message
+
+
+# --- A model's preparation, and a pair of straightened columns (0.6 build ticket 42) ----------
+
+
+def test_a_model_that_scaling_changes_can_be_pinned_to_a_preparation() -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    for option in ("standard", "normalized"):
+        written["suite"]["pin"] = {model: {"preparation": option} for model in (
+            "ols", "logit", "quantile_median", "elastic_net", "linear_svm", "linear_svr",
+            "knn")}
+        assert run_file.problems_in_run_file(written) == before
+
+
+@pytest.mark.parametrize("model", ["gradient_boosting", "shallow_tree", "random_forest",
+                                   "robust_regression", "poisson"])
+def test_a_model_that_has_no_other_preparation_is_not_pinned_to_one(model: str) -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    written["suite"]["pin"] = {model: {"preparation": "normalized"}}
+    (problem,) = [found for found in run_file.problems_in_run_file(written)
+                  if found not in before]
+    assert f"suite.pin.{model}.preparation" in problem and '"normalized"' in problem

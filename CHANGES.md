@@ -66,6 +66,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   categories, and a pair with filled missing values. In 0.5 it left out both kinds of pair,
   even after a pair passed on Validation. If it can't fit a model with a pair that passed, the
   Report names the pair and says why.
+- **Models can straighten a skewed column first.** Order values often have a long tail: many small,
+  a few very large. A straight line fits such a column badly. The guided search now lets seven
+  models (OLS, Logit, the median regression, elastic net, the linear SVM and SVR, and kNN) try
+  each skewed number column straightened by a power, such as a log, which draws in its long tail.
+  A model keeps its columns as they are unless the straightened ones are shown better on
+  Validation. The Report shows both scores and the reason, and the Model card gives the column's
+  effect in its own units. Fix the choice with `preparation` in `suite.pin`: `"standard"` or
+  `"normalized"`. A pinned model skips the search, so it takes the plain fit's choice for
+  everything else you don't pin. Each such model costs at least one more fit, and none where no
+  number column is skewed.
+- **Pairs of skewed columns come in two forms.** A product, a slope for each level and a distance
+  from the group's mean are now also made from the straightened column, and tested beside the raw
+  one. So the interactions kept, and the picks, can differ from 0.5's.
 - **Accepted interactions with filled values.** Accepting a pair whose missing values were
   filled no longer drops those rows from the models.
 - **Different results.** The interactions found, picks and scores can differ from 0.5's.

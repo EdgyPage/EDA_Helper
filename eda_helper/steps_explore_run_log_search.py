@@ -19,7 +19,7 @@ from .run_log import record_action
 from .run_plan import BASELINE_ROW
 from .search import (
     EVERY_PREDICTOR, FAMILY_STAGE, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE, PINNED_LIST,
-    PREDICTORS_STAGE, REDUCED_LIST, loss_name_of,
+    PREDICTORS_STAGE, PREPARATION_STAGE, REDUCED_LIST, loss_name_of,
 )
 from .steps_explore import MODELS_PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES
 from .suite_models import ModelRows, model_row
@@ -32,7 +32,10 @@ _ROTE_FEATURES = "rote features (Predictors made from a column, such as the mont
 _STAGE_WORDS = {"missing_values": "how to fill missing values",
                 "rote_features": f"whether to read the {_ROTE_FEATURES}",
                 "interactions": "how many interactions to read",
-                "class_balance": "how to balance the classes for the fit"}
+                "class_balance": "how to balance the classes for the fit",
+                PREPARATION_STAGE: "whether to straighten each skewed number column first, by "
+                                   "a power such as a log (normalized), or read every one as "
+                                   "it is (standard)"}
 # What each list that adds a summary of the linked rows adds to every Predictor.
 _SUMMARY_WORDS = {name: f"the {name} of each linked number column over its rows"
                   for name in NUMBER_SUMMARIES} | {
@@ -43,10 +46,12 @@ _LIST_WORDS = {**LIST_WORDS, PINNED_LIST: "those in the Target's Markov blanket"
                REDUCED_LIST: "every Predictor, read through its principal components",
                **{name: f"every Predictor and {words}"
                   for name, words in _SUMMARY_WORDS.items()}}
-# The rule that chooses a Predictor list, and the one that keeps a model.
+# The rules that choose a Predictor list and a preparation, and the one that keeps a model.
 _LIST_RULE = ("The search keeps the list of every Predictor unless another is shown "
               "better, by an interval for how much lower its loss is that lies wholly above 0. "
               "Where no such interval can be made, it takes the smallest loss.")
+_PREPARATION_RULE = ("The search keeps standard unless another is shown better, by an interval "
+                     "for how much lower its loss is that lies wholly above 0.")
 _KEEP_RULE = "A model stays only where that whole interval is above 0."
 # Why k-nearest neighbours' check reads more columns than its list has Predictors.
 _COLUMNS_RULE = ("A number Predictor is one of the columns the check read, and a category is "
@@ -223,9 +228,12 @@ def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_
             record_action(log, "predictor_list_chosen", target=target, answer=chosen,
                           evidence=evidence, parameters=parameters, reason=reason)
             continue
-        reason = (f"{stand_in} chose {_STAGE_WORDS[stage]}, for the models that take its "
-                  f"choice. {scored}")
-        if others:
+        is_own = stage == PREPARATION_STAGE
+        whose = "itself" if is_own else "the models that take its choice"
+        reason = f"{stand_in} chose {_STAGE_WORDS[stage]}, for {whose}. {scored}"
+        if others and is_own:
+            reason = f"{reason} {_PREPARATION_RULE}"
+        elif others:
             reason = f"{reason} The search takes the smallest loss here."
         if stage == "rote_features" and chosen == "off":
             reason = f"{reason} It chose to go without them."

@@ -18,6 +18,9 @@ many levels uses Training Targets from outside each row's Unit.
 - The **combination** Predictors the Run file names: ratio, difference, product, sum.
 - **Currency and percentages**, read as numbers once $ , % are removed.
 
+Explore straightens a skewed number column too, for a model or a pair that reads it so: by the
+same two transforms, at the λ that fits its Training values best (`straightening_power_of`).
+
 A power transform is proposed for a Predictor whose skew is beyond ±1, when its λ changes
 something and straightens its normal Q–Q plot: judged by sizes, never a normality test's
 p-value. Two helpers serve explore's proposed log-OLS model, which reads a Target
@@ -145,6 +148,75 @@ def yeo_johnson_lambda(values: np.ndarray, level: float) -> PowerLambda:
     return PowerLambda(estimate=estimate, interval=interval, proposed=estimate,
                        proposed_as=f"Yeo–Johnson λ {number_text(estimate, pastable=True)}",
                        standard_inside=False)
+
+
+def straightening_power_of(values: np.ndarray, seed: int) -> dict[str, object] | None:
+    """The power that straightens a number column whose Training values are `values`
+    (`fitted_power_of`), or None where there is nothing to straighten: too few values, a skew
+    within SKEW_LIMIT, one no power brings nearer 0, or only two different values, which any
+    power leaves as two."""
+    present = values[np.isfinite(values)]
+    if len(present) < FEWEST_VALUES:
+        return None
+    sampled = present[stated_sample(len(present), MOST_ROWS, seed).rows]
+    if len(np.unique(sampled)) < 3:
+        return None
+    skew = float(stats.skew(sampled, bias=False))
+    if not abs(skew) > SKEW_LIMIT:
+        return None
+    power = fitted_power_of(present, seed)
+    straightened = straightened_values_of(sampled, power)
+    if (not np.isfinite(straightened).all()
+            or not abs(float(stats.skew(straightened, bias=False))) < abs(skew)):
+        return None
+    return power
+
+
+def fitted_power_of(values: np.ndarray, seed: int) -> dict[str, object]:
+    """The power transform that fits a number column's Training `values` best, by maximum
+    likelihood on at most MOST_ROWS of them drawn with `seed`: Box–Cox where every one is above
+    zero, else Yeo–Johnson. Box–Cox's `lowest` is the smallest of them, which a later value at
+    or below zero is read as."""
+    present = values[np.isfinite(values)]
+    sampled = present[stated_sample(len(present), MOST_ROWS, seed).rows]
+    if (present > 0).all():
+        return {"transform": "box_cox",
+                "lambda": float(stats.boxcox_normmax(sampled, method="mle")),
+                "lowest": float(present.min())}
+    return {"transform": "yeo_johnson", "lambda": float(stats.yeojohnson_normmax(sampled))}
+
+
+def straightened_values_of(values: np.ndarray, power: dict[str, object]) -> np.ndarray:
+    """The numbers `values` through `power`: a Box-Cox or Yeo-Johnson transform at its
+    `lambda`. A missing value stays missing. Box-Cox takes only numbers above 0, so one below
+    `lowest`, the smallest it was fitted on, is read as that."""
+    values = np.asarray(values, dtype=np.float64)
+    lam = power["lambda"]
+    if power["transform"] == "box_cox":
+        logs = np.log(np.maximum(values, power["lowest"]))
+        return logs if lam == 0 else np.expm1(lam * logs) / lam
+    # Yeo-Johnson raises 1 + x to lambda, and below 0 it raises 1 - x to 2 - lambda.
+    logs = np.log1p(np.abs(values))
+    with np.errstate(over="ignore"):
+        rises = logs if lam == 0 else np.expm1(lam * logs) / lam
+        falls = -logs if lam == 2 else -np.expm1((2 - lam) * logs) / (2 - lam)
+    return np.where(values >= 0, rises, falls)
+
+
+def straightened_columns_of(columns: Mapping[str, pd.Series],
+                            powers: Mapping[str, dict[str, object]], training: np.ndarray
+                            ) -> dict[str, pd.Series]:
+    """`columns` with each number column `powers` names read through its power, whose `lowest`
+    is its smallest value above zero on the `training` rows."""
+    straightened = dict(columns)
+    for name, power in powers.items():
+        values = numbers_of(columns[name])
+        above_zero = values[training & (values > 0)]
+        lowest = float(above_zero.min()) if len(above_zero) else np.nan
+        straightened[name] = pd.Series(straightened_values_of(values, {**power,
+                                                                       "lowest": lowest}),
+                                       index=columns[name].index)
+    return straightened
 
 
 def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray,
@@ -391,7 +463,8 @@ def training_combination_of(
 
     For example, name `"slope by level"` with `["items", "site"]` to give items a separate
     slope at each of the largest sites and one for the rest. `"deviation from group"`
-    subtracts the Training site mean. `"combined"` joins category columns in order.
+    subtracts the Training site mean. `change["straightened"]` gives the power each number
+    column it names is read through first. `"combined"` joins category columns in order.
     Pass aligned Target values and Unit codes for a combination above 50 Training levels.
     """
     operation = str(change["operation"])
@@ -419,6 +492,8 @@ def training_combination_values_of(
     for source in made_from:
         if source not in columns:
             refuse(f"{name} needs the column {source}. Check the Run file's combinations.")
+    _check_straightened(name, columns, made_from, change)
+    columns = straightened_columns_of(columns, change.get("straightened", {}), training_rows)
     if operation == "combined":
         sources = [_category_of(columns[source], source) for source in made_from]
         return {name: _combined_of(sources, training_rows, target, units)}
@@ -455,6 +530,15 @@ def combination_name_and_operation_of(change: dict[str, object]) -> tuple[str, s
     if not isinstance(operation, str) or not operation.strip():
         refuse(f"Give the operation for {name!r} as text under 'operation'.")
     return name, operation
+
+
+def _check_straightened(name: str, columns: Mapping[str, pd.Series], made_from: list[str],
+                        change: dict[str, object]) -> None:
+    """Refuse a saved combination `name` that straightens anything but its number columns."""
+    for source in change.get("straightened", {}):
+        if source not in made_from or not is_number_dtype(columns[source].dtype):
+            refuse(f"{name} can't straighten {source}: it isn't one of its number columns. "
+                   "Check the Run file's combinations.")
 
 
 def _check_training_flags(change: dict[str, object], operation: str) -> None:

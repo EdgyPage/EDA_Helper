@@ -17,7 +17,9 @@ from .steps_explore_search_fits import (
     _SearchRows, _fit_key, _fitted_choice, _stand_in_settings,
 )
 from .steps_explore_search_gate import _shuffle_check_of
-from .suite_models import FittedModel, _neighbour_columns_of, _terms_of
+from .suite_models import (
+    FittedModel, _neighbour_columns_of, _terms_of, straightened_rows_of,
+)
 from .target_gate import TargetGate
 from .text import number_text
 
@@ -71,11 +73,13 @@ def _reduced_refusal_of(found: _SearchRows, choices: dict[str, str]) -> _Reduced
 def _neighbour_check_of(inputs: StepInputs, found: _SearchRows, choices: dict[str, str]
                         ) -> TargetGate:
     """kNN's check on the space it would read at its stage `choices`: every column of its
-    Predictor list, or their principal components."""
+    Predictor list, or their principal components, the skewed ones straightened first where it
+    chose that."""
     predictors = found.listed(choices)
+    rows = straightened_rows_of(found.rows, found.straightening_powers(choices))
 
     def designs(training: np.ndarray, validation: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        columns = _neighbour_columns_of(found.rows, predictors,
+        columns = _neighbour_columns_of(rows, predictors,
                                         np.concatenate([training, validation]))
         # `columns` holds the Training rows first, then the Validation rows.
         in_training = np.arange(len(training))

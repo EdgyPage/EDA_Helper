@@ -2641,6 +2641,13 @@ function interactionParameterProblems(label, combination) {
   if (operation === 'centered product') keys.push('centers');
   if (operation === 'fitted tree rule') keys.push('conditions', 'use_prepared_inputs');
   if (operation === 'ratio') keys.push('positive_training');
+  // A slope or a deviation is of its first column alone. The second is the category.
+  let numbers = [];
+  if (operation === 'centered product') numbers = combination.columns;
+  if (['slope by level', 'deviation from group'].includes(operation)) {
+    numbers = combination.columns.slice(0, 1);
+  }
+  if (numbers.length) keys.push('straightened');
   const problems = objectProblems(label + '.parameters', parameters, keys, keys);
   if (problems.length) return problems;
   const textKeys = ['target', 'decision_id'];
@@ -2660,7 +2667,20 @@ function interactionParameterProblems(label, combination) {
   if (operation === 'fitted tree rule') {
     problems.push(...fittedRuleProblems(label, combination.columns, parameters));
   }
+  if (hasKey(parameters, 'straightened') && !arePowers(parameters.straightened, numbers)) {
+    problems.push(checkSentence('interaction_straightened', {label}));
+  }
   return problems;
+}
+
+// Whether `powers` gives one or more of the columns `numbers` a power transform.
+function arePowers(powers, numbers) {
+  const keys = ORDERS.interaction_power;
+  return isObject(powers) && Object.keys(powers).length > 0
+    && Object.entries(powers).every(([name, power]) => numbers.includes(name)
+      && isObject(power) && Object.keys(power).length === keys.length
+      && keys.every(key => hasKey(power, key))
+      && ['box_cox', 'yeo_johnson'].includes(power.transform) && isNumber(power.lambda));
 }
 
 function fittedRuleProblems(label, keys, parameters) {
@@ -2714,6 +2734,11 @@ function orderedCombination(combination) {
     if (hasKey(ordered.parameters, 'conditions')) {
       ordered.parameters.conditions = ordered.parameters.conditions.map(
         condition => keysInOrder(condition, ORDERS.interaction_condition));
+    }
+    if (hasKey(ordered.parameters, 'straightened')) {
+      const powers = keysInOrder(ordered.parameters.straightened, ordered.columns);
+      ordered.parameters.straightened = Object.fromEntries(Object.entries(powers).map(
+        ([name, power]) => [name, keysInOrder(power, ORDERS.interaction_power)]));
     }
   }
   return ordered;

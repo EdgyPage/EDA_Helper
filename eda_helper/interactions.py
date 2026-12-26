@@ -23,9 +23,11 @@ from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .suite_models import EXPLANATORY_ROWS, NUMBER_TYPES, FittedModel, ModelRows, row_losses_of
 from .suite_transforms import (all_positive_finite_of, combination_name_and_operation_of,
                                is_category_dtype, is_number_dtype, numbers_of,
-                               ranked_training_levels_of, training_centers_of,
+                               ranked_training_levels_of, straightened_columns_of,
+                               straightening_power_of, training_centers_of,
                                training_combination_values_of)
 from .text import number_text
+from .wording import joined_as_list
 
 # The most Training rows screened for interactions.
 SCREEN_ROWS = 200_000
@@ -65,6 +67,10 @@ _RULE_INDICATOR_CACHE_BYTES = 16 * 2**20
 # slope's contrast to be read: a Unit-clustered interval needs that many clusters with a
 # slope of their own.
 SLOPE_CLUSTERS = 2
+
+# The operations made from a skewed number column straightened too. A ratio isn't: it stays in
+# its columns' own units.
+_STRAIGHTENED_OPERATIONS = ("product", "slope by level", "deviation from group")
 
 _TABLE_COLUMNS = ["first", "second", "conditions", "fast_score", "sources", "weight", "rank"]
 _TEST_COLUMNS = ["rank", "first", "second", "conditions", "sources", "operation",
@@ -162,30 +168,66 @@ class InteractionTests:
     slope_comparisons: dict[str, SlopeContrast]
 
 
+class TrainingPowers:
+    """The power that straightens each number column on the Training rows at `training`, a mask
+    or positions (`suite_transforms.straightening_power_of`), worked out once a column however
+    many pairs read it."""
+
+    def __init__(self, columns: Mapping[str, pd.Series], training: np.ndarray, seed: int
+                 ) -> None:
+        self.columns, self.training, self.seed = columns, training, seed
+        self.found: dict[str, dict[str, object] | None] = {}
+
+    def pair_powers_of(self, operation: str, names: tuple[str, ...]
+                       ) -> dict[str, dict[str, object]]:
+        """The power of each skewed number column among `names`, by name, as prepare writes
+        one; none for an `operation` that isn't made of straightened columns."""
+        powers = {}
+        if operation not in _STRAIGHTENED_OPERATIONS:
+            return powers
+        for name in names:
+            if not is_number_dtype(self.columns[name].dtype):
+                continue
+            if name not in self.found:
+                values = numbers_of(self.columns[name])[self.training]
+                self.found[name] = straightening_power_of(values, self.seed)
+            power = self.found[name]
+            if power is not None:
+                powers[name] = {key: power[key] for key in ("transform", "lambda")}
+        return powers
+
+
 def interaction_features_of(
     columns: Mapping[str, pd.Series], candidate: InteractionCandidate, *,
     training_rows: np.ndarray, target: np.ndarray | None = None,
     units: np.ndarray | None = None, model_rows: ModelRows | None = None,
     reserved_names: Collection[str] = (), target_name: str | None = None,
+    powers: TrainingPowers | None = None,
 ) -> tuple[InteractionFeature, ...]:
-    """Make the candidate's features in row order, using only the indicated Training rows.
+    """Make the candidate's features in row order, using only the indicated Training rows. A
+    product, slope or deviation of a skewed number column comes twice: from the raw column,
+    then from it straightened, whose `change["straightened"]` holds each column's power.
 
     Supply aligned Target values and the Split's Unit codes for high-cardinality category
     pairs. Supply the fitted model's prepared columns for rules that read prepared values.
-    Pass names of other persisted Predictors to keep generated column names distinct.
+    Pass names of other persisted Predictors to keep generated column names distinct, and
+    `powers` to share what was learned of the columns between candidates.
     """
     features = []
+    if powers is None:
+        powers = TrainingPowers(columns, training_rows, seed=0)
     occupied = set(columns) | set(reserved_names)
     if model_rows is not None:
         occupied.update(model_rows.predictors)
-    for operation, predictors in _operations_of(columns, candidate):
+    for operation, predictors, straightened in _forms_of(columns, candidate, powers):
         change = _feature_change_of(operation, predictors, candidate,
                                     use_prepared_inputs=model_rows is not None,
-                                    target_name=target_name)
+                                    target_name=target_name, straightened=straightened)
         if operation == "rule" and model_rows is not None:
             _save_rule_category_levels(change["conditions"], model_rows)
         if change.get("center_on_training"):
-            change["centers"] = training_centers_of(columns, predictors, training_rows)
+            read = straightened_columns_of(columns, straightened, training_rows)
+            change["centers"] = training_centers_of(read, predictors, training_rows)
         values = _feature_values_of(columns, predictors, change, training_rows,
                                     target, units, model_rows)
         _avoid_column_collisions(occupied, change, values)
@@ -193,6 +235,20 @@ def interaction_features_of(
         features.append(InteractionFeature(
             operation=operation, predictors=predictors, change=change, columns=values))
     return tuple(feature for feature in features if feature.columns)
+
+
+def _forms_of(columns: Mapping[str, pd.Series], candidate: InteractionCandidate,
+              powers: TrainingPowers
+              ) -> list[tuple[str, tuple[str, ...], dict[str, dict[str, object]]]]:
+    """Each operation of the candidate with its columns, from the raw ones, then, where one is
+    skewed, from those straightened by the powers given."""
+    forms = []
+    for operation, names in _operations_of(columns, candidate):
+        forms.append((operation, names, {}))
+        straightened = powers.pair_powers_of(operation, names)
+        if straightened:
+            forms.append((operation, names, straightened))
+    return forms
 
 
 def _operations_of(columns: Mapping[str, pd.Series], candidate: InteractionCandidate
@@ -221,15 +277,20 @@ def _is_interaction_source(columns: Mapping[str, pd.Series], name: str) -> bool:
 
 def _feature_change_of(operation: str, predictors: tuple[str, ...],
                        candidate: InteractionCandidate, *,
-                       use_prepared_inputs: bool, target_name: str | None) -> dict[str, object]:
+                       use_prepared_inputs: bool, target_name: str | None,
+                       straightened: dict[str, dict[str, object]]) -> dict[str, object]:
     conditions = [_condition_change_of(condition) for condition in candidate.conditions]
     preparation = use_prepared_inputs if operation == "rule" else None
     identity = [operation, predictors, conditions, preparation]
     if target_name is not None:
         identity.append(target_name)
+    words = [*predictors, operation]
+    if straightened:
+        identity.append("straightened")
+        words.append("straightened")
     serialized = json.dumps(identity, sort_keys=True)
     digest = sha256(serialized.encode("utf-8")).hexdigest()[:12]
-    label = id_name_of("_".join((*predictors, operation)))
+    label = id_name_of("_".join(words))
     change = {"transform": "combination", "operation": operation,
               "name": f"{label}_{digest}", "columns": list(predictors)}
     if operation == "product":
@@ -239,6 +300,8 @@ def _feature_change_of(operation: str, predictors: tuple[str, ...],
     elif operation == "rule":
         change["conditions"] = conditions
         change["use_prepared_inputs"] = use_prepared_inputs
+    if straightened:
+        change["straightened"] = straightened
     return change
 
 
@@ -411,6 +474,8 @@ def saved_interaction_of(proposal: dict[str, object]) -> dict[str, object]:
         parameters["use_prepared_inputs"] = change["use_prepared_inputs"]
     if change.get("positive_training"):
         parameters["positive_training"] = True
+    if change.get("straightened"):
+        parameters["straightened"] = change["straightened"]
     return {"name": change["name"], "operation": operation, "columns": proposal["columns"],
             "notes": proposal["evidence"], "parameters": parameters}
 
@@ -436,6 +501,7 @@ class _TestSettings:
     draws: InteractionDrawPlan
     reserved_names: set[str]
     target: str
+    powers: TrainingPowers
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -505,16 +571,17 @@ def test_interactions_of(
     occupied = set(columns) | set(reserved_names)
     if model_rows is not None:
         occupied.update(model_rows.predictors)
+    powers = TrainingPowers(columns, rows.positions[rows.training], seed)
     draws = validation_interaction_draws_of(
         columns, candidates, training_positions=rows.positions[rows.training],
-        level=level, draw_allowance=draw_allowance)
+        level=level, draw_allowance=draw_allowance, powers=powers)
     if not draws.draws_per_test and draws.note:
         skipped = [_untested_candidate(rank, candidate, draws.note)
                    for rank, candidate in enumerate(candidates, start=1)]
         return _interaction_tests(skipped, target, rows.score_type, artifact_id, level,
                                   model_rows, weighted=weights is not None)
     settings = _TestSettings(seed=seed, level=level, draws=draws, reserved_names=occupied,
-                             target=target)
+                             target=target, powers=powers)
     tested = []
     last_names = ()
     for rank, candidate in enumerate(candidates, start=1):
@@ -586,13 +653,16 @@ def _units_from_key(key: pd.Series) -> np.ndarray:
 def validation_interaction_draws_of(
     columns: Mapping[str, pd.Series], candidates: Sequence[InteractionCandidate], *,
     training_positions: np.ndarray, level: float, draw_allowance: int = MAX_VALIDATION_DRAWS,
+    powers: TrainingPowers | None = None,
 ) -> InteractionDrawPlan:
     """Budget the draws per comparison using only possible comparisons and Training rows."""
     if type(draw_allowance) is not int or draw_allowance < 0:
         refuse("Give the interaction draw allowance as a nonnegative whole number.")
     if not 0 < level < 1:
         refuse("Give the interaction confidence level as a number between zero and one.")
-    potential_tests = _potential_tests_of(columns, candidates, training_positions)
+    if powers is None:
+        powers = TrainingPowers(columns, training_positions, seed=0)
+    potential_tests = _potential_tests_of(columns, candidates, training_positions, powers)
     if not potential_tests:
         return InteractionDrawPlan(potential_tests=0, draws_per_test=0, note="")
     cutoff = intervals.significance_level_of(level)
@@ -614,12 +684,12 @@ def validation_interaction_draws_of(
 
 def _potential_tests_of(columns: Mapping[str, pd.Series],
                         candidates: Sequence[InteractionCandidate],
-                        training_positions: np.ndarray) -> int:
+                        training_positions: np.ndarray, powers: TrainingPowers) -> int:
     """Count possible comparisons before fitting, reading ratio eligibility once per column."""
     positive = {}
     count = 0
     for candidate in candidates:
-        for operation, names in _operations_of(columns, candidate):
+        for operation, names, _ in _forms_of(columns, candidate, powers):
             if operation != "ratio":
                 count += 1
                 continue
@@ -662,7 +732,8 @@ def _candidate_tests_of(
         features = interaction_features_of(
             columns, candidate, training_rows=rows.source_training,
             target=rows.source_values, units=rows.source_units, model_rows=model_rows,
-            reserved_names=settings.reserved_names, target_name=settings.target)
+            reserved_names=settings.reserved_names, target_name=settings.target,
+            powers=settings.powers)
     except Refused as error:
         return [_untested_candidate(rank, candidate, str(error))]
     if not features:
@@ -744,7 +815,9 @@ def _fit_test_of(
                                              settings, weights)
     slopes = _validation_slopes_of(evidence, rows, predictors, validation, group,
                                    settings.level)
-    note = " ".join(part for part in (fit.note, settings.draws.note, slopes.skipped) if part)
+    form = "Made from straightened columns." if evidence.change.get("straightened") else ""
+    note = " ".join(part for part in (form, fit.note, settings.draws.note, slopes.skipped)
+                    if part)
     return replace(evidence, gain=gain, interval=interval, p_value=p_value, note=note,
                    slopes=slopes.contrast, resamples=settings.draws.draws_per_test)
 
@@ -756,8 +829,9 @@ def _validation_slopes_of(
     """Compare Training-selected levels on Validation alone, with whole-Unit inference,
     or say why a contrast is skipped where a level has fewer than `SLOPE_CLUSTERS` Units whose
     rows hold more than one Predictor value, which leaves its slope no clustered spread to
-    read."""
-    if (test.operation != "slope by level" or group is None
+    read. A slope of a straightened column is in no unit to compare, so only the raw column's
+    form gives a contrast."""
+    if (test.operation != "slope by level" or group is None or test.change.get("straightened")
             or EXPLANATORY_ROWS[rows.score_type] != "ols"):
         return _ValidationSlopes()
     codes, labels = pd.factorize(group, sort=True)
@@ -1080,8 +1154,12 @@ def _proposal_of(test: _FeatureTest, target: str, artifact_id: str, score: str,
     low, high = test.interval
     predictors = ", ".join(test.predictors)
     operation = interaction_operation_of(test.operation)
+    straightened = ""
+    if test.change.get("straightened"):
+        straightened = (f" ({joined_as_list(list(test.change['straightened']))} straightened "
+                        "first, by a power such as a log)")
     evidence = (f"Candidate {test.rank} in the Training screen used {operation} with "
-                f"{predictors} and lowered "
+                f"{predictors}{straightened} and lowered "
                 f"{score} by {number_text(test.gain)} on "
                 f"{number_text(test.n)} Validation rows across {number_text(test.units)} Units "
                 f"({intervals.level_text(level)} paired interval {number_text(low)} to "

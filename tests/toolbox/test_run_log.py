@@ -536,7 +536,8 @@ def test_a_search_choice_gives_its_loss_the_best_other_one_and_the_rule(walk: Lo
         assert f"was {number_text(loss[~chosen].min())}, with" in row.reason
         assert "the median miss" in row.reason
         rule = "unless another is shown better"
-        if row.action == "search_option_chosen":
+        if (row.action == "search_option_chosen"
+                and row.parameters["stage"] != "preparation"):
             rule = "takes the smallest loss"
         assert rule in row.reason
 
@@ -1259,3 +1260,16 @@ def test_the_lineage_and_the_trace_moved_beside_the_log() -> None:
         assert find_spec(f"eda_helper.run_log.{name}") is not None, name
     assert {"record_action", "read_log", "follow_model", "follow_column", "follow_file"} <= set(
         run_log.__all__)
+
+
+def test_the_preparation_a_model_chose_has_a_row_with_its_rule_and_the_other_s_loss() -> None:
+    for chosen in ("standard", "normalized"):
+        tried = [{"option": name, "validation_score": loss, "chosen": name == chosen}
+                 for name, loss in (("standard", 0.5), ("normalized", 0.4))]
+        (row,) = stage_rows(tried, "preparation")
+        assert (row.action, row.answer) == ("search_option_chosen", chosen)
+        assert row.parameters["losses"] == {"standard": 0.5, "normalized": 0.4}
+        assert "0.5" in row.reason and "0.4" in row.reason
+        assert "unless" in row.reason and "shown better" in row.reason
+        assert "takes the smallest loss" not in row.reason
+        assert "straighten" in row.reason, "what the choice is, in words"

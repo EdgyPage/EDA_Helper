@@ -9,8 +9,9 @@ Source checked: yes
 
 The guided search compares ways to fit a model. It works through missing-value fills,
 Predictors made by standard transformations such as the month from a date, interactions,
-the list of Predictors, and class balance in that order. Each stage starts with the columns
-and choices from the stages before it. The last stage compares models and their settings.
+the list of Predictors, class balance and each model's preparation in that order. Each stage
+starts with the columns and choices from the stages before it. The last stage compares models and
+their settings.
 It uses successive halving, which fits promising candidates again on larger Training samples.
 
 ## When the Toolbox runs or proposes it
@@ -157,6 +158,19 @@ lists by its own Validation scores, with the same rule, `reduced` among them whe
 more than 15 columns. The `reduced` list is every Predictor, read through a few principal components
 in place of the columns (see "Principal component analysis (PCA)" and "kNN: k nearest neighbours").
 The Report shows how many components, and shows this comparison in a table of its own.
+
+Then each model whose fit can change with it chooses its own preparation: how it reads its number
+columns. The models are OLS, Logit, the median regression, elastic net, the linear SVM, the linear
+SVR and kNN. `standard` reads each number column as it is. `normalized` first straightens each
+skewed one, whose skew is beyond 1 or -1, by a power such as a log, which draws in its long tail. It
+uses Box–Cox where every Training value is above zero and Yeo–Johnson elsewhere, at the power that
+fits the Training values best (see "Box–Cox" and "Yeo–Johnson"). The models that scale their columns
+do so after that. Only a column of the Clean dataset is straightened, never a 0/1 number or a
+Predictor explore made. The rule is the one for Predictor lists: `standard` stays unless the whole
+paired interval for the reduction in loss is above zero. Where the two can't be compared, it stays
+too. Both fits read every Training row the model can use. A tree has no such stage, since it splits
+a column at the same rows either way. On our made-up data, taking the smaller loss without an
+interval made ordinary straight-line Targets worse, which is why the rule asks for one.
 
 After successive halving, the search takes one candidate per model that still
 has an eligible score. A refusal for missing chances rules out that candidate

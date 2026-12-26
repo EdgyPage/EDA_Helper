@@ -1,7 +1,7 @@
 # 42: Models pick their scaling, and features are made from scaled columns
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 25, 33, 43
 
 ## What to build
@@ -267,3 +267,65 @@ Report's explore pages, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
   `steps_explore_run_log.py`'s rows on columns. Keep to the search's rows (`steps_explore_run_log_search.py`), the fits and the pairs.
 - A Model card gives effects in the column's own units, and says in one sentence when a column was straightened first.
 - The gain is measured once more by the maintainer on fresh Studies when the build is done: don't run that here.
+- 2026-12-26, tests phase. The tests are at the end of `test_steps_explore_search.py` (the models step: the stage, its rule, pins, resuming,
+  cards, weights files, the Report), `test_interactions.py` (`interaction_features_of` and `replay_interaction_of`), `test_run_file.py`
+  (`problems_in_run_file`), `test_run_log.py` (the stage's row) and `test_replay_models.py` (a small run of its own, `straightened`: every
+  script replays). They fix these names: a search stage and `suite.pin` key `preparation`, `"standard"` or `"normalized"`, held in
+  `stage_choices` and a card's `choices`, its trials and comparisons by model; a pair's `change["straightened"]`, by column the power as
+  prepare writes it, saved in a combination's `parameters`; and a card's `straightened` entries (`predictor`, `low`, `high`, `effect`).
+  A 0/1 number is never straightened. Scaling: `test_a_fit_on_straightened_columns_scales_with_the_rows` and
+  `test_making_a_pair_in_both_forms_scales_with_rows`, each at `scaling.ROWS`, not run yet. The stage is held to one more fit a model.
+- 2026-12-26, implement phase. **Built:** the stage `preparation` (`search.PreparationFits`, after every list and before the halving), and
+  both forms of the three pairs (`interactions.TrainingPowers`). Choices the ticket left open:
+  - A power is learned once for each column, on every Training row (at most 200,000, seeded), and every fit reuses it. It never reads the
+    Target. Elastic net's folds share it, as they share today's scaling.
+  - The power is the one that fits best, not rounded to a standard one. A column has one where its skew is beyond 1 or -1, the power
+    brings that nearer 0, and it holds three different values or more. A later value at or below zero is read by Box-Cox as the
+    smallest Training value.
+  - Both fits of a comparison read every Training row at the Run file's settings, so a model on its full list spends one more fit. A model
+    whose list is shorter can spend two. The halving's budget doesn't count them, as it doesn't kNN's list fits. Where the two can't be compared, standard stays.
+  - A pair's two forms are each tested beside the raw columns alone. So a plain curve in a skewed column can also be kept as a slope or a deviation.
+  - A class balance's added rows are made from the straightened columns.
+- **Two tests can't pass as written, and I left them.** (1) `test_a_skewed_column_that_helps_only_when_straightened_is_found_and_used[knn]`:
+  on this Study kNN's own list drops `pressure`, and with `amount` alone a power hardly changes which rows are nearest (loss 0.667 standard,
+  0.689 normalized). With `value` also rising by 5 times `pressure`, kNN takes normalized (interval 0.22 to 0.40). (2) The slow
+  `test_making_a_pair_in_both_forms_scales_with_rows` allows 2.5 bytes a row, but the three columns made hold 24. I measured 42
+  bytes a row, 1.36 times the peak for twice the rows, and its time passes. `test_a_fit_on_straightened_columns_scales_with_the_rows` passes, called directly.
+- Outside Files: `steps_explore_search.py`, `_neighbours`, `_families`, `_path` and `_rounds`, `steps_explore_model_rows.py`, `_model_replay.py`,
+  `_node_gains.py`, `_model_sizes.py` and `_model_cards.py` (each reads or refits a searched model, or reads its stages, so each must know the
+  preparation); four `counted` stand-ins in `test_steps_explore_search.py` take `fitted_on_list`'s new keyword; `dashboard.html` and `guide.html` made again.
+- `copilot/20` was at its limit: some wording was shortened to fit R9, and its line on `"gate"` now says that it only warns, as 0.6 does.
+- 2026-12-26, fix phase. `run_log/actions.py` (outside Files) now explains the log's new `straightened` and `preparation`, without which the packet's dictionary lacks them.
+- `judged_by_name`'s stand-in fits in `test_steps_explore_search.py` hold `straightened=None`, a field every fit now has.
+- **A tests-phase test's data was wrong, and I changed it, no assertion with it:** the `knn` case of `test_a_skewed_column_that_helps_only_when_straightened_is_found_and_used`.
+  kNN's own list kept `amount` alone, and on one column a power hardly changes which rows are nearest (loss 0.667 standard, 0.689 normalized), so
+  standard was the right answer. Its Study, "curve and line", now rises with `pressure` too: 1.172 standard, 0.857 normalized, interval 0.22 to 0.40.
+- 2026-12-26, review fixes. Fixed: the guide's Box–Cox and Yeo–Johnson entries say when explore straightens; a Model card's average effect states its n,
+  how it was drawn and its seed; a card says when an interaction it reads was made from straightened columns; names, the type alias, `value or default` and hard
+  expressions. **Both "can't pass as written" tests above are settled:** the kNN one by its Study, and the pair's memory bound is now 48 bytes a row, not 2.5: the three
+  columns made hold 24 and the two straightened ones they read hold 16. Measured: 42 a row, time 1.12 times for twice the rows.
+- `test_straightening_more_columns_adds_one_copy_of_each_and_no_more` holds the loops over Predictors: finding the powers takes 2.05 times as long for
+  8 columns as for 4, its peak flat from 2 to 8, and a fit's rows hold 8 bytes a value for each straightened column. **Declined:** no copy at all. A streamed
+  OLS or Logit reads whole columns, and that copy is the cost measured above, on which D34 was decided. It is let go after the fit.
+- `copilot/20`: every teaching line cut to fit is back, and R9 is an if/then rule for a pin. Nothing had to be split or moved: each paragraph and bullet is now one line, as in 00,
+  which saves the line breaks the limit counts, and a few words said twice in the file are said once. The `"gate"` line keeps its correction, since the gate only warns in 0.6 (`target_gate.py`).
+- **Declined, the maintainer's to settle:** a power learned again inside each of elastic net's penalty folds. The folds choose the penalty alone, their scaling is learned on the
+  whole sample today, and a power never reads the Target. But this ticket's rule says "inside a fold where a setting is chosen by folds", so it is not met to the letter.
+- Declined: one place for the `stage == PREPARATION_STAGE` branches. Each says a different thing (a sentence, a caption, which rows to skip), so a shared table would hide more than it saves.
+- **Wording phase.** The beginner reader's report is [reports/42-beginner-reader.md](../reports/42-beginner-reader.md) (its absolute path
+  written as `<user folder>`). Fixed: 1 (the card's effect says its unit: the Target's own, or a chance of a yes from 0 to 1), 5 (an interaction
+  made from the column is held too), 6 (a pinned model skips the search), 8, 9 (a power "draws in its long tail"), 11 (the rule no longer repeats
+  the definitions; the search path's caption now gives them), 12 and 14. Outside Files: `run_log/actions.py` (8), `steps_explore_search_path.py` (11) and
+  `copilot/20` (6, 14); `guide.html` made again. Left for the user, since each changes what a text claims or adds to it: 2, 3, 4, 7, 10, 13, 15 and
+  the four sentences that claim too much.
+- **Fix phase.** Outside Files: none in the Toolbox. Tests updated to this ticket's own changes: `test_report_run_log.py`'s made-up `model_fitted` rows fill
+  `straightened` and `preparation`, and `test_steps_explore_search.py` calls `_add_choice_reasons`, the new name of `_add_list_choices`. The card's
+  "Each average is over Training rows" says "Each of these changes is a mean over Training rows", since the wording check refuses a bare "average".
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| The power that straightens a skewed column, or none | `suite_transforms.straightening_power_of` (0.6's 42) |
+| Numbers read through such a power, in a fit, a pair, the weights and a Replay script | `suite_transforms.straightened_values_of` (0.6's 42) |
+| Whether a model has a preparation to choose | `search.can_straighten` (0.6's 42) |

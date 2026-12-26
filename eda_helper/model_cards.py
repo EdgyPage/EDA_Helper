@@ -58,6 +58,7 @@ from . import encodings, features, group_features, interactions, locations, text
 from .artifacts import artifact_id_of, id_name_of, json_number_of
 from .augmentation import Oversampling, training_fit_of
 from .bayesian_network import NetworkFit
+from .cache import exact_quantiles, stated_sample
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows
 from .missing_data import SearchFill
 from .records import ArtifactData, Proposal, Sample
@@ -71,7 +72,8 @@ from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM
                            TRAINING, CoxCategory, CoxModel, CoxTerms, FittedModel, ModelRows,
                            _pooled_predictors_of, fit_with_warnings, fitting_rows_of,
                            log_ols_smearing_of, model_name_of, model_row, model_rows_of,
-                           settings_of, target_numbers_of, tree_rules_of)
+                           predictions_of, settings_of, straightened_rows_of,
+                           target_numbers_of, tree_rules_of)
 from .text import number_text
 from .wording import count_of, joined_as_list
 from .understanding import Importances, permutation_importances_of
@@ -80,6 +82,8 @@ from .understanding import Importances, permutation_importances_of
 CARD_PREFIX = "model-card"
 # The most same-class neighbours a SMOTE row is drawn between, fewer where a class is smaller.
 SMOTE_NEIGHBOURS = 5
+# The most Training rows a straightened column's effect is averaged over.
+EFFECT_ROWS = 1_000
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,8 +120,10 @@ class FittedWith:
     (`design_record_of`); `choices`, the model's choice at each search stage, whose key
     `plain_fit` says it is the plain fit's rather than a searched candidate's; `decision`,
     its decision rule from the stated costs, or None; `conformal`, its calibrated interval or
-    set at each level of each Grouping column, or None; and `list_choice`, how the search's
-    predictors stage chose its list, empty where the stage compared none."""
+    set at each level of each Grouping column, or None; `list_choice`, how the search's
+    predictors stage chose its list, empty where the stage compared none; and
+    `preparation_choice`, how it chose whether the model straightens its skewed columns, empty
+    where it compared nothing."""
 
     dataset: str
     design: dict[str, object]
@@ -125,6 +131,7 @@ class FittedWith:
     decision: dict[str, object] | None = None
     conformal: dict[str, object] | None = None
     list_choice: str = ""
+    preparation_choice: str = ""
 
 
 def card_id_of(target: str, model: str = "") -> str:
@@ -141,9 +148,11 @@ def model_id_of(target: str, model: str) -> str:
 
 
 def script_choices_of(card: dict[str, object]) -> dict[str, object]:
-    """What the search chose for the model of `card` that decides whether a Replay script can
-    make it: its class balance, and whether it reads interactions."""
+    """What the search chose for the model of `card` that decides whether, and how, a Replay
+    script can make it: its class balance, the columns it straightens, and whether it reads
+    interactions."""
     return {"class_balance": card.get("weights", {}).get("class_balance", "none"),
+            "straightened": [entry["predictor"] for entry in card.get("straightened", [])],
             "reads_interactions": bool(card.get("interactions"))}
 
 
@@ -245,6 +254,7 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         card["causal_graph"] = rows.graph_version
     if fitted_with is not None:
         card |= _fitted_with_json(fit, rows, fitted_with)
+    card |= _straightened_json(fit, rows)
     if fit.row in CLOSED_FORMS:
         card |= _formula_json(fit, rows)
     elif fit.row == TREE_ROW:
@@ -360,6 +370,8 @@ def _fitted_with_json(fit: FittedModel, rows: ModelRows,
         "conformal": fitted_with.conformal, "design": design}
     if fitted_with.list_choice:
         record["list_choice"] = fitted_with.list_choice
+    if fitted_with.preparation_choice:
+        record["preparation_choice"] = fitted_with.preparation_choice
     return record
 
 
@@ -376,6 +388,35 @@ def _interactions_read(fit: FittedModel, design: dict[str, object]) -> list[dict
         if made:
             read.append(item | {"made": made})
     return read
+
+
+def _straightened_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
+    """The card's `straightened`, for a `fit` that straightens any column, else nothing. It has
+    an entry for each: its `power`, and how much the prediction changes on average (`effect`;
+    by class where it gives each class a chance) between the column's lower and upper Training
+    quartiles, `low` and `high`, in the column's own units, over the `sample` of at most
+    EFFECT_ROWS Training rows it states, whose other Predictors stay as they are."""
+    if not fit.straightened:
+        return {}
+    training = np.flatnonzero(rows.part == TRAINING)
+    sample = stated_sample(len(training), EFFECT_ROWS, rows.seed)
+    sampled = training[sample.rows]
+    read = {name: rows.predictors[name][sampled] for name in fit.predictors}
+    entries = []
+    for name, power in fit.straightened.items():
+        ends = exact_quantiles(np.asarray(rows.predictors[name][training], dtype=np.float64),
+                               [0.25, 0.75])
+        predicted = []
+        for end in ends:
+            moved = replace(rows, predictors=read | {name: np.full(len(sampled), end)})
+            predicted.append(predictions_of(fit, moved, np.arange(len(sampled))))
+        change = np.mean(predicted[1] - predicted[0], axis=0)
+        effect = (float(change) if change.ndim == 0 else
+                  dict(zip(rows.classes, map(float, change), strict=True)))
+        entries.append({"predictor": name, "power": power, "low": float(ends[0]),
+                        "high": float(ends[1]), "effect": effect,
+                        "sample": _sample_json(sample)})
+    return {"straightened": entries}
 
 
 def _node_json(column: str, fit: FittedModel) -> dict[str, object]:
@@ -466,6 +507,12 @@ def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
     interval and each category Predictor's first level, which has no term of its own; for
     log-OLS, its smearing factor too."""
     table = fit.coefficients
+    # A straightened column's term is its power's result, so the formula still gives the
+    # prediction by hand.
+    if fit.straightened:
+        table = table.assign(term=table["term"].replace(
+            {name: f"({name} {power_text_of(power)})"
+             for name, power in fit.straightened.items()}))
     coefficients = [{"term": str(row["term"]),
                      "coefficient": json_number_of(row["coefficient"]),
                      "interval_low": json_number_of(row["interval_low"]),
@@ -482,6 +529,12 @@ def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
     if fit.row == "log_ols":
         formula["smearing"] = log_ols_smearing_of(fit)
     return formula
+
+
+def power_text_of(power: dict[str, object]) -> str:
+    """A card's `power` in words, such as "by Box–Cox with λ 0.25"."""
+    method = "Box–Cox" if power["transform"] == "box_cox" else "Yeo–Johnson"
+    return f"by {method} with λ {number_text(float(power['lambda']), pastable=True)}"
 
 
 def _right_side_of(table: pd.DataFrame) -> str:
@@ -648,8 +701,9 @@ def design_of(card: dict[str, object], columns: dict[str, pd.Series]) -> ModelRo
 def refit_of(card: dict[str, object], rows: ModelRows) -> FittedModel:
     """`card`'s model fitted again on `rows` (`design_of`) at the choices its card records,
     never searching again: a plain fit as the run fitted it, and a searched candidate on its
-    list, at its settings and with its class balance, on every Training row, kNN's through its
-    principal components where the search chose them."""
+    list, at its settings and with its class balance, on every Training row, each column it
+    straightened read through the power the card holds, and kNN's through its principal
+    components where the search chose them."""
     model, set_name = str(card["model"]), str(card["predictor_set"])
     choices = card["choices"]
     if choices["plain_fit"]:
@@ -659,7 +713,9 @@ def refit_of(card: dict[str, object], rows: ModelRows) -> FittedModel:
     fit, warnings = fitted_on_list(
         rows, model, set_name, rows.predictor_sets[set_name],
         str(choices.get(CLASS_BALANCE_STAGE, "none")), settings,
-        np.flatnonzero(rows.part == TRAINING))
+        np.flatnonzero(rows.part == TRAINING),
+        straightened={entry["predictor"]: entry["power"]
+                      for entry in card.get("straightened", [])})
     if fit is None:
         refuse(" ".join([f"{model_row(model).title} could not be fitted again from its "
                          "Model card.", *warnings]))
@@ -849,11 +905,15 @@ def _interaction_predictors_of(rows: ModelRows, columns: dict[str, pd.Series],
 
 
 def fitted_on_list(rows: ModelRows, model: str, set_name: str, listed: list[str], method: str,
-                   settings: dict[str, object], training: np.ndarray
+                   settings: dict[str, object], training: np.ndarray, *,
+                   straightened: dict[str, dict[str, object]] | None = None
                    ) -> tuple[FittedModel | None, list[str]]:
     """`model` fitted on the Predictors `listed`, named `set_name`, at `settings`, with class
     balance `method`, on the Training rows at `training`; None, with the reason, where it
-    can't be. Its n counts the real Training rows alone."""
+    can't be. Its n counts the real Training rows alone. Each number Predictor `straightened`
+    names is read through its power first, before any row is added to balance the classes."""
+    if straightened:
+        rows = straightened_rows_of(rows, straightened)
     rows = replace(rows, predictor_sets={**rows.predictor_sets, set_name: listed},
                    settings={**rows.settings, model: dict(settings)})
     fitting, warning = _class_balanced_rows(rows, listed, method, training)
@@ -866,6 +926,8 @@ def fitted_on_list(rows: ModelRows, model: str, set_name: str, listed: list[str]
         real = fitting_rows_of(rows, training)
         fit = replace(fit, rows_used=min(fit.rows_used, len(training)),
                       sample=None if fit.sample is None else real.sample)
+    if fit is not None and straightened:
+        fit = replace(fit, straightened=straightened)
     return fit, warnings
 
 

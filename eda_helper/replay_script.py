@@ -131,6 +131,11 @@ def _columns_step(function: Callable[..., object], why: str, reads: str = "colum
     return _Step(function=function, reads=reads, gives="", why=why, cases=cases or {})
 
 
+# What the comment on a pair says where a skewed number in it is straightened.
+_STRAIGHTENED = {"straightened": (
+    "`straightened` names each skewed number that goes through a power first, such as a log, "
+    "which draws in its long tail. It gives the power the Run file set, or None where the "
+    "power is the one that fits the number's Training values best.")}
 # What the comment on a number's feature says where its missing values are read filled, on a
 # rule, and on a column joined from categories that is a mean of the Target.
 _READ_FILLED = {"fill": (
@@ -274,15 +279,15 @@ STEPS = {step.function.__name__: step for step in (
         "Add the product of two numbers, so that what one does can depend on the other. "
         "Each number first has a middle value taken from it. `centers` gives the values the "
         "Run file set, or None where each is the number's median on Training rows.",
-        "columns, split"),
+        "columns, split", _STRAIGHTENED),
     _columns_step(
         functions.add_slopes_by_level,
         "Add the number once for each level, so a line can give each level its own slope.",
-        "columns, split"),
+        "columns, split", _STRAIGHTENED),
     _columns_step(
         functions.add_deviation_from_group,
         "Add how far the number is from the mean of its level, learned on Training rows.",
-        "columns, split"),
+        "columns, split", _STRAIGHTENED),
     _columns_step(
         functions.add_combined,
         "Add the categories joined into one. Each of the levels that Training rows most often "
@@ -317,6 +322,11 @@ STEPS = {step.function.__name__: step for step in (
               "itself, so they keep every level. The run numbers the levels another way once "
               "it has made any Predictor, so `features` says whether the run had, even "
               "where this model reads none of them."),
+    _Step(function=functions.straighten_columns, reads="rows", gives="rows",
+          why="Straighten the skewed number columns, as the run's search chose for this model: "
+              "each goes through a power, such as a log, which draws in its long tail. The "
+              "power is learned on Training rows alone. The scaling that some models do comes "
+              "after it, inside the fit."),
     _Step(function=functions.balance_classes, reads="rows", gives="rows",
           why="Balance the classes of the Training rows: rows of the rarer classes are added, "
               "until the fit reads as many of each class as of the largest. No added row is "

@@ -241,13 +241,17 @@ def _scored_on(chosen: FittedModel, listed: list[str], set_name: str, rows: Mode
     `listed`, named `set_name`, and scored on the Validation rows at `validation`, with the
     fit; None for both, with why, where it can't be."""
     settings = rows.settings.get(chosen.row, {})
-    balance = "none"
+    balance, straightened = "none", {}
     for candidate in setup["search"]["candidates"]:
         if candidate["name"] == chosen.name:
             settings, balance = candidate["settings"], candidate["class_balance"]
             rows = replace(rows, reduce_neighbours=candidate.get("reduced", False))
+            straightened = {name: power
+                            for name, power in candidate.get("straightened", {}).items()
+                            if name in listed}
     fit, warnings = fitted_on_list(rows, chosen.row, set_name, listed, balance, settings,
-                                   _part_positions_of(rows, TRAINING))
+                                   _part_positions_of(rows, TRAINING),
+                                   straightened=straightened)
     if fit is None:
         return None, None, " ".join(warnings)
     draws: list[np.ndarray] = []

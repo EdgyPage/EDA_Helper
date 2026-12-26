@@ -228,10 +228,13 @@ ACTIONS: dict[str, Action] = {
             "operation": "how it was made", "sources": "the columns it was made from, in order",
             "name": "the interaction's name. Where it is made as several Predictors, the "
                     "name of each starts with it, such as amount by channel=web",
-            "settings": "the numbers and levels it was given, such as a rule's thresholds; "
-                        "centers with no value are learned on Training rows, and for joined "
-                        "categories, is_target_mean says whether they met in too many ways for "
-                        "a level each, so it is a mean of the Target",
+            "settings": "the numbers and levels it was given, such as a rule's thresholds. "
+                        "Where `centers` has no value, the centers are learned on Training "
+                        "rows. `straightened` lists each number column read through a power "
+                        "first, such as a log; a column listed there with no power has its "
+                        "power learned on Training rows. For joined categories, "
+                        "`is_target_mean` says whether they met in too many ways for a level "
+                        "each, so it is a mean of the Target",
             "tried_by_the_search": "whether the search added it, which keeps every level of it",
             "run_made_features": "whether the run had made any Predictor before it, which "
                                  "changes how levels are numbered"}),
@@ -267,11 +270,13 @@ ACTIONS: dict[str, Action] = {
                               "Unit; empty where that wasn't tried"}),
     "search_option_chosen": Action(
         meaning="A stage of the search chose one of its options, on the scores of a stand-in "
-                "model, which tries them for the models that take its choice.",
+                "model, which tries them for the models that take its choice, or of the model "
+                "itself, for whether its skewed number columns are straightened first.",
         columns=("target", "answer", "evidence"),
         parameters={
             "stage": "what was being chosen",
-            "stand_in": "the model that tried the options, for the models that take its choice",
+            "stand_in": "the model that tried the options, for the models that take its "
+                        "choice; for the preparation stage, for itself alone",
             "compared_with": _COMPARED_WITH},
         may_fill={"losses": _LOSSES} | _COLUMNS_LEFT_OUT),
     "predictor_list_chosen": Action(
@@ -313,6 +318,10 @@ ACTIONS: dict[str, Action] = {
             "settings": "each setting's value, by its name",
             "rows_read": "how many rows of each part of the Split it read",
             "class_balance": "how the classes were balanced for the fit",
+            "straightened": "the number Predictors read through a power first, such as a log; "
+                            "each power is learned on Training rows",
+            "preparation": "how its number columns are prepared: standard reads them as they "
+                           "are, and normalized straightens each skewed one first",
             "reads_interactions": "whether it reads interactions",
             "filled": "its Predictors that had missing values filled",
             "run_made_predictors": "whether explore made any Predictor for this Target, "

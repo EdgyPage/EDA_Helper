@@ -32,6 +32,7 @@ from .steps_explore_search_neighbours import _reduced_refusal_of
 from .suite_models import (
     NUMBER_TYPES, ModelRows, fit_with_warnings, model_row, with_numbers_beside,
 )
+from .suite_transforms import straightening_power_of
 from .text import number_text
 
 
@@ -99,19 +100,44 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
             lists[search.PINNED_LIST] = listed
         else:
             missing_lists[search.PINNED_LIST] = why
-    # A pin may name a list by any of its names.
-    pinnable = options | {search.PREDICTORS_STAGE: list(lists)}
+    powers = _powers_of(rows, features | set(setup.get("interaction_names", [])))
+    pinnable = _pinnable_of(options, lists, powers)
     options = {stage: listed for stage, listed in options.items() if len(listed) > 1}
     found = _SearchRows(
         rows=rows, plain=plain, options=options, lines=_search_lines_of(rows.target, options),
         screened=screened, interaction_sources=sources,
         features=features, interactions=interactions, lists=lists,
-        missing_lists=missing_lists,
+        missing_lists=missing_lists, powers=powers,
         screen_notes=screen_notes, pin={},
         training=_part_positions_of(rows, TRAINING),
         validation=_part_positions_of(rows, VALIDATION))
     pin, warnings = _pinned_choices_of(found, inputs.run_file["suite"]["pin"], pinnable)
     return replace(found, pin=pin), warnings
+
+
+def _pinnable_of(options: dict[str, list[str]], lists: Container[str],
+                 powers: dict[str, dict[str, object]]) -> dict[str, list[str]]:
+    """What a pin may choose at each stage beside the plain fit's choice: a list by any of its
+    names, and the skewed columns straightened where `powers` holds any. No stand-in tries a
+    preparation, so the stages' own `options` have none."""
+    return options | {search.PREDICTORS_STAGE: list(lists),
+                      search.PREPARATION_STAGE: [search.NORMALIZED] if powers else []}
+
+
+def _powers_of(rows: ModelRows, made: Container[str]) -> dict[str, dict[str, object]]:
+    """The power that straightens each skewed number column among the Predictors offered,
+    learned on the Training rows alone. Only a column of the dataset has one, never one of
+    `made`, those explore made."""
+    training = _part_positions_of(rows, TRAINING)
+    powers = {}
+    for name in rows.predictor_sets[search.EVERY_PREDICTOR]:
+        if name in made or name in rows.levels:
+            continue
+        power = straightening_power_of(
+            np.asarray(rows.predictors[name][training], dtype=np.float64), rows.seed)
+        if power is not None:
+            powers[name] = power
+    return powers
 
 
 def list_changes_text(lists: Container[str]) -> str:
@@ -355,8 +381,11 @@ def _pinned_choices_of(found: _SearchRows, pin: dict[str, dict[str, object]],
 
 def _missing_reason_of(found: _SearchRows, stage: str | None, value: object,
                        choices: dict[str, str]) -> str:
-    """Why the search has no Predictor list `value` for a model pinned to it and to its other
-    stage `choices`, as a sentence; "" where it has one or `stage` picks no list."""
+    """Why the search has no Predictor list or preparation `value` for a model pinned to it and
+    to its other stage `choices`, as a sentence; "" where it has one or `stage` picks
+    neither."""
+    if stage == search.PREPARATION_STAGE:
+        return "No number column of the dataset is skewed in a way a power would straighten."
     if stage != search.PREDICTORS_STAGE:
         return ""
     if value == search.REDUCED_LIST:

@@ -47,7 +47,8 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     Each model the plain fit fitted is searched: its stages (`search.run_search`) choose the
     interactions, Predictor list, rote features and class balance on the Validation part, two
     stand-in models trying each option and kNN its own lists (`_neighbour_lists_of`), each
-    Family takes the one list its own fits show better (`_family_fits`), then
+    Family takes the one list its own fits show better (`_family_fits`), each model scaling can
+    change tries its skewed columns straightened (`_preparation_fits_of`), then
     successive halving tries its settings within the `suite.budget`, and the best candidate of
     each model is fitted on every Training row. kNN is refused before the halving where the
     nearest rows on its list show nothing (`_neighbour_check_of`), and its plain fits then
@@ -99,11 +100,12 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
 def _plain_choices_of(rows: ModelRows, setup: dict[str, object]) -> dict[str, str]:
     """The plain fit's choice at each stage of the search, as the stage's options name it
     where one does: its fills, its rote features, no interactions beyond those accepted, every
-    Predictor offered, and no class balance."""
+    Predictor offered, no class balance, and each number column scaled as it is."""
     fills = sorted(set(setup["fills"].values())) or ["none"]
     choices = {"missing_values": fills[0] if len(fills) == 1 else "per column",
                "rote_features": "on" if setup["features"] else "off",
-               "interactions": "0", "predictors": "full", CLASS_BALANCE: "none"}
+               "interactions": "0", "predictors": "full", CLASS_BALANCE: "none",
+               search.PREPARATION_STAGE: search.STANDARD}
     return {stage: choices[stage] for stage in search.stage_options_of(rows.target_type)}
 
 
