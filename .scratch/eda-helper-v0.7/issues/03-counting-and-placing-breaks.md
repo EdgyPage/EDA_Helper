@@ -21,6 +21,16 @@ together, and a bootstrap that repeats the search tests one more. Open:
   whether many breaks that are each proven still predict fresh rows worse than few.
 - Whether boosting, which every run fits, can say where to look.
 
+**Most worth testing,** from [the methods read](../research/03-methods-for-breaks-and-segments.md#most-worth-testing):
+
+1. Breaks placed exactly, then a bootstrap that repeats the search with one random weight a Unit. The largest statistic over all
+   Predictors gates the first break. Compare a 5% level with one that falls as rows grow.
+2. The same placing, counted by BIC, plain and heavier. It needs no repeats, so it is far cheaper.
+3. A test of jump against bend on each break kept, with a bend as the default.
+
+No proof was found for a searched break with rows that share a Unit, so its false finds must be measured here. The lowest
+cross-validated error alone is not a rule to use: it bent 22 to 42% of straight lines in one study.
+
 ## Done when
 
 One procedure is written down with its figures on 01's set against D23's marks, its cost in time and memory, and where it fails.

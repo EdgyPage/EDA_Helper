@@ -22,7 +22,8 @@ more, or the pieces blur. It is also greedy, and the probe shows what that costs
 ## Several breaks
 
 Bai and Perron (2) test one more break against the current number, from zero up, placing the breaks for each number together.
-In their simulations that beat information criteria.
+In simulations a later survey reports, that beat information criteria. Another study found the reverse for number Targets, and any
+fixed 5% level over-counts by design: see [03](03-methods-for-breaks-and-segments.md).
 
 **Measured** [probe]: 60 tables a cell, breaks found by a bootstrap that repeats the search. "Right" is the right number, each
 within 8 percentiles of the truth.
@@ -41,7 +42,7 @@ another break [inferred]. Placing them exactly, after the grid, is the likely re
 
 | Way | Idea | For this need |
 |---|---|---|
-| Model-based partitioning (3) | Fit one model, test whether its slopes hold across each column, split where they don't, repeat | Closest: it splits only on evidence, and each split can be read |
+| Model-based partitioning (3) | Fit one model, test whether its slopes hold across each column, split where they don't, repeat | Closest: each split can be read. It splits only on evidence where rows are independent. Where rows share a store it invents splits, in 33% of tables in one study ([03](03-methods-for-breaks-and-segments.md)) |
 | Model trees, M5 (4) | A tree with a regression in each leaf, blended towards the root | The blending guards small leaves |
 | Mixture of experts (5) | A gate learns how much each model counts for a row | Flexible, but a row has no single model to explain it |
 | One model for all, or one each (6) | Which is better depends on how alike the places are and how much data each has | A third way is one model for each cluster |
@@ -72,7 +73,7 @@ volume. Percent of what could be explained on fresh rows.
 ## Sources
 
 1. Method of residuals: boomer.org/c/p4/c09/c0902.php and other course notes. No primary paper was read.
-2. Bai, Perron (1998, 2003), multiple structural changes. Working paper: bookserver.archive.org/acquire/estimatingtestin00baij.pdf
+2. Bai, Perron (1995), the working paper of their 1998 article on multiple structural changes: bookserver.archive.org/acquire/estimatingtestin00baij.pdf
 3. Zeileis, Hothorn, Hornik (2008), Model-based recursive partitioning. Vignette of R's partykit
 4. Quinlan (1992), Learning with continuous classes. sci2s.ugr.es/keel/pdf/algorithm/congreso/1992-Quinlan-AI.pdf
 5. Jacobs, Jordan, Nowlan, Hinton (1991), Adaptive mixtures of local experts. cs.toronto.edu/~hinton/absps/jjnh91.html

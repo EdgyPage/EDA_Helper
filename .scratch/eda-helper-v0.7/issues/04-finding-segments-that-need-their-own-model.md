@@ -9,7 +9,8 @@ Blocked by: 01, 03
 How are Segments found by how the Target responds, and when is a split worth its rows?
 
 [D13](../decisions.md#d13---the-users-own-categories-and-a-route-that-lets-the-data-speak), [D14](../decisions.md#d14---what-a-routed-row-gets), [D15](../decisions.md#d15---each-segment-may-have-its-own-kind-of-model) and [D21](../decisions.md#d21---splits-nest). Compare grouping places by their slopes with model-based partitioning, which
-tests whether a model's slopes hold along every column. Read that paper in full first. Open:
+tests whether a model's slopes hold along every column. That paper has been
+[read in full](../research/03-methods-for-breaks-and-segments.md#model-based-partitioning-read-in-full-13). Open:
 
 - Kinds that differ less than the probe's, whose stores shared no top Predictor at all.
 - Splits on any column, a made one such as "weekend" included, and splits inside splits.
@@ -18,6 +19,12 @@ tests whether a model's slopes hold along every column. Read that paper in full 
 - The fewest rows for a Segment, and how a store with few is placed or sent to the all-rows model.
 - Segments by what the columns look like, offered as a candidate where a store's kind shows in them.
 - Many splits tried: how false Segments are held at 5% over a whole run.
+
+**Most worth testing,** from [the methods read](../research/03-methods-for-breaks-and-segments.md#most-worth-testing):
+
+1. Model-based partitioning with each store's own level removed first. Without that, it invents Segments.
+2. Whole stores moved between regressions, from many starts. Never single rows, which finds groups in noise and can't place a new row.
+3. The model with slopes held back, which both must beat.
 
 ## Done when
 

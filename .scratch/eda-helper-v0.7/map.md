@@ -31,6 +31,8 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 - [Feature engineering and tipping points](research/01-feature-engineering-and-tipping-points.md): judge a transform by the
   relation to the Target; the curve can be recovered, the exact chain seldom; a hinge catches what a line misses.
+- [Methods for breaks and Segments](research/03-methods-for-breaks-and-segments.md): place breaks exactly, count them by a searched
+  bootstrap or BIC, and remove each store's own level before looking for Segments.
 - [Several breaks and routing](research/02-routing-and-several-breaks.md): place all breaks together; group places by how the
   Target responds; the running sum of residuals finds where a line fails, and a normality test doesn't.
 
