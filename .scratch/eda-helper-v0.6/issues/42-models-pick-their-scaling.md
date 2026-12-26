@@ -442,3 +442,74 @@ Report's explore pages, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
 |---|---|
 | A power in words, and how to work it by hand | `suite_transforms.power_text_of`, `suite_transforms.power_by_hand_text_of` (0.6's 42) |
 | An interval's end that must show which side of 0 it is on | `search_comparisons.interval_end_text` (0.6's 42) |
+
+- 2026-12-26, **the closing measurement, on the finished build (`d04abdfa`). It passes.** The best model gains 0.95
+  points (+0.64 to +1.28) where something is planted that straightening should help. On the 100 Studies with
+  nothing for it to find, the model picked was the same in every one. Nearly all of the gain is from the pairs, and
+  more of it is on numbers.
+  - **The rule, written before any run.** A gain is in points: how much lower the pick's mean loss is on 4,000
+    fresh rows than with the new parts off, in percent of the baseline's own loss. The build passes if (1) over the
+    planted Studies the 95% bootstrap interval is wholly above 0, and (2) over ordinary lines and nothing planted
+    the mean harm is under 0.25 and the interval doesn't reach below -0.5.
+  - **What ran.** 244 new Studies, none failed and none cut: 24 of each planted kind for each Target type, 60 of
+    ordinary lines, 40 of nothing. 1,200 Training and 400 Validation rows. Each was searched four times: as the
+    build ships, with both parts off, and with each part alone. "Off" gives the search no preparation stage and the
+    pairs no power. On 3 Studies it matched the code at `e229acea` exactly: the picks, every model's columns and
+    loss, and the number of fits.
+
+  | Gain over both parts off, in points | Studies | As it ships | Preparation alone | Pairs alone |
+  |---|---|---|---|---|
+  | **All planted** | 144 | **+0.95 (+0.64 to +1.28)** | +0.14 (+0.02 to +0.27) | +0.82 (+0.52 to +1.14) |
+  | number Targets | 72 | +1.44 (+0.97 to +1.93) | +0.27 (+0.08 to +0.51) | +1.21 (+0.75 to +1.70) |
+  | yes/no Targets | 72 | +0.46 (+0.13 to +0.86) | 0.00 (-0.10 to +0.09) | +0.42 (+0.09 to +0.83) |
+  | A curve | 48 | +0.18 (-0.07 to +0.44) | +0.17 (0.00 to +0.39) | +0.01 (-0.17 to +0.17) |
+  | A product of two skewed columns | 48 | +1.55 (+0.86 to +2.29) | +0.06 (0.00 to +0.18) | +1.55 (+0.86 to +2.29) |
+  | the straightened product is the truth | 24 | +3.13 (+2.04 to +4.23) | +0.12 (0.00 to +0.35) | +3.13 (+2.04 to +4.23) |
+  | the raw product is the truth | 24 | -0.04 (-0.10 to 0.00) | 0.00 | -0.04 (-0.10 to 0.00) |
+  | By site | 48 | +1.13 (+0.66 to +1.67) | +0.18 (-0.08 to +0.49) | +0.89 (+0.44 to +1.41) |
+  | a slope for each site | 24 | +1.47 (+0.75 to +2.37) | -0.12 (-0.35 to 0.00) | +1.47 (+0.75 to +2.37) |
+  | a column less its site's mean | 24 | +0.79 (+0.23 to +1.44) | +0.48 (+0.05 to +1.02) | +0.31 (-0.01 to +0.82) |
+  | **Ordinary lines and nothing** | 100 | **0.00, no pick changed** | 0.00 | 0.00 |
+
+  - With a default run's models alone: +1.13 (+0.70 to +1.64) planted, 0.00 where there is nothing to find.
+  - **How often each is taken,** as it ships. The pick changed in 53 of 144 planted Studies: 41 gained more than
+    half a point, 3 lost more than that, and the worst lost 3.05.
+
+  | Studies in which | Curve (48) | Product (48) | By site (48) | Lines (60) | Nothing (40) |
+  |---|---|---|---|---|---|
+  | some model took normalized | 5 | 1 | 4 | 2 | 2 |
+  | the pick had taken it | 3 | 0 | 4 | 0 | 0 |
+  | a straightened pair was offered | 5 | 23 | 18 | 0 | 0 |
+  | a raw product, slope or deviation was offered | 2 | 21 | 17 | 0 | 0 |
+  | the pick read a straightened pair | 3 | 23 | 11 | 0 | 0 |
+
+  - **Cost, a Study.** Number Targets: 6.6 more fits on 80, and 1.3 more seconds of processor time on 22.8. Yes/no:
+    4.8 more on 79, and 0.8 more on 20.2. Peak memory, on 4 Studies: at most 0.7 MB more, on 105 to 139 MB.
+  - **Replay scripts and weights files.** I made 15 whole explore runs of 2,000 rows each. In 7 of them, 3 on a
+    number and 4 on yes/no, 11 models had taken what this ticket adds: 7 took the straightened preparation (kNN
+    twice, linear SVM, Logit, elastic net, linear SVR, median regression) and 4 a straightened pair (a random
+    forest, boosting three times). Every script says "matches", on 54 to 60 scores each, to 13 digits. Every
+    weights file, read with numpy alone, gives the run's own predictions and losses on the Validation and
+    Confirmation rows. One more script, a shallow tree's, matches too: the run dropped that model, so it has no
+    weights file.
+  - **What weakens this.**
+    - **The preparation stage earns little.** Its +0.14 rests on 9 changed picks of 144, one of them 2.83 points
+      worse, and it is all on number Targets. It took normalized for some model in 5 of 48 curves, and the curve's
+      own interval as the build ships reaches below 0. It costs most of the extra fits.
+    - The typical planted Study gains nothing (the median is 0). Without the 10 largest gains of the 144 the mean
+      is +0.54 (+0.34 to +0.77).
+    - No harm in 100 Studies doesn't mean none ever: a change of pick in up to about 3 in 100 such Studies would
+      fit it. Any harm shows on planted Studies: the two worst were yes/no Targets where a straightened pair led
+      from Logit to kNN or boosting.
+    - Where the raw product is the truth, one Study of 24 lost the raw pair once both forms were offered (-0.68).
+    - Half of the curves and products and all of the slopes by site are planted on the scale that straightening
+      aims at.
+    - A weights file is given a pair's column ready made. No linear model with a straightened pair, and no
+      straightened deviation from group, was among the replayed models here; the ticket's tests cover their
+      scripts.
+    - Not measured: more rows, missing values, extreme values, Targets of several classes.
+
+- 2026-12-26, maintainer. The measurement above names the options as they were then: `standard` is now `as_is` and `normalized`
+  is `straightened`. Both parts stay: the preparation stage earns little by itself, but does no harm shown and costs about a
+  second. The [byte check](../../byte-check/e197777f-393c09a7.md) finds 204 of 3,403 files different: the stage's records, the cards'
+  preparation, the log and the pages. Every Leaderboard's order and scores are the same, plain and searched.

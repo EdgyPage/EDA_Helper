@@ -496,7 +496,8 @@ SUITE_MODEL_FIELDS = [
     field("pin", "Fixed choices by model", "json",
           'A pinned model skips the search and uses the plain fit\'s choices for anything '
           'omitted. Copy a model name from the Model library. Example: '
-          '{"logit": {"weights": "balanced", "predictors": "pruned", "reduction": "none"}}. '
+          '{"logit": {"weights": "random_oversampling", "predictors": "pruned", '
+          '"reduction": "none"}}. '
           'Allowed choices by stage: '
           + '; '.join(f"{stage} ({', '.join(map(json.dumps, choices))})"
                       for stage, choices in run_file.ALLOWED_VALUES["pin"].items())
@@ -509,8 +510,9 @@ SUITE_MODEL_FIELDS = [
           'Type 90 minutes and clear the field for the default. The search spends this '
           'allowance on work to try. The amount sets no clock deadline.'),
     field("fit_weights", "Weights used to fit", "one_of",
-          'Choose "stratum" to give the rows in each group defined by the Split their '
-          'original share of influence in the fit. Choose None to fit without those weights.',
+          'Leave this at None. "stratum" is meant to give the rows in each group defined by '
+          'the Split their original share of influence, but no fit reads it yet, and the Run '
+          'plan warns where it is set.',
           allowed="fit_weights", nullable=True),
     field("interactions", "Interactions to keep", "whole",
           f'Keep {SUITE_DEFAULTS["interactions"]} by default. Use {INTERACTIONS_MIN} to turn '

@@ -202,7 +202,7 @@ def test_explore_s_model_choices_are_read_from_its_models_step_on() -> None:
     ("explore", "suite", "rounds", "off", "run_plan_proposal"),
     ("explore", "suite", "pin", {"logit": {"weights": "balanced"}}, "models"),
     ("explore", "suite", "budget", "90 minutes", "run_plan_proposal"),
-    ("explore", "suite", "fit_weights", "stratum", "models"),
+    ("explore", "suite", "fit_weights", "stratum", "run_plan_proposal"),
     ("explore", "suite", "interactions", 25, "models"),
     ("explore", "suite", "interaction_models", 1, "run_plan_proposal"),
     ("explore", "suite", "coverage", 0.95, "models"),

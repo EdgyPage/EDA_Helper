@@ -2237,7 +2237,8 @@ PLAN_AND_FROM_THE_MODELS_STEP = ["run_plan_proposal",
                                  *EXPLORE_STEPS[EXPLORE_STEPS.index("models"):]]
 # A changed value of each `suite` key the Run plan reads. `add` names a model here.
 PLAN_KEY_CHANGES = [("only", ["ols"]), ("add", ["knn"]), ("budget", "90 minutes"),
-                    ("rounds", "off"), ("search", "off"), ("interaction_models", 1)]
+                    ("rounds", "off"), ("search", "off"), ("interaction_models", 1),
+                    ("fit_weights", "stratum")]
 LEAVE_OUT_STAFF = "leave_out:revenue:staff"
 # A run gone to its end twice scores the Confirmation part twice, and says so.
 opened_twice = pytest.mark.filterwarnings(

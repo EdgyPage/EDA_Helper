@@ -6,6 +6,7 @@ the values a Replay script needs to make a model again (`replay_recipe.recipe_fr
 from __future__ import annotations
 
 import math
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -19,14 +20,17 @@ from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, CleanOrigin,
                             open_clean_dataset, read_clean_origin, read_split_units)
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
+from .missing_data import FILL_PROPOSAL_PREFIX
 from .model_cards import SMOTE_NEIGHBOURS, model_id_of, script_choices_of
+from .paths import RUN_FILE
 from .read import raw_file_hashes
-from .records import ArtifactData, LogRow, StepInputs, StepResult
+from .records import ArtifactData, Decision, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
-from .run_file import COMBINED, SAMPLE_ROWS_SETTING
+from .run_file import COMBINED, SAMPLE_ROWS_SETTING, read_run_file
 from .run_log import record_action
-from .run_log.actions import PERSON
-from .run_log.log import names_behind
+from .run_log.actions import PERSON, TOOLBOX
+from .run_log.lineage import decision_in
+from .run_log.log import names_behind, settled_text
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
 from .search import (AS_IS, EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE,
@@ -34,17 +38,18 @@ from .search import (AS_IS, EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE
 from .segments import ranked_rows_of
 from .split import unit_codes_for
 from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED
-from .steps_explore_features import FEATURE_TABLE
+from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
     as_sentence, cards_of, list_name_of, log_judged_models, log_search, settings_of,
 )
-from .steps_prepare import WEIGHT_COLUMN
+from .steps_prepare import (
+    WEIGHT_COLUMN, PreparedChange, _changes_made_of, _kind_and_settings_of,
+)
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
     TREE_LEAF_SHARE, ModelRows,
 )
-from .suite_transforms import DAY_OF_WEEK_ID
 from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list
 
@@ -58,6 +63,9 @@ _LAST_LABELS = ("units", "events")
 _WHOLE_TARGET_SCORES = ("accuracy", "balanced_accuracy", "log_loss")
 # The kinds of feature learned from the rows of other Units.
 _LEARNED_BY_UNIT = ("target encoding", features.BAG_OF_WORDS, features.TFIDF)
+# The kinds of feature made only where the Run file asks for them.
+_ASKED_FOR = ("days between dates", "holidays", "lags and rolling windows", features.TFIDF,
+              features.SITES_WITHIN, features.LOCATION_CLUSTERS)
 # The settings of a feature that the Study or the Toolbox gave it. The rest of its parameters
 # were learned on Training rows, which a script learns again.
 _GIVEN_SETTINGS = ("threshold", "length", "dates", "pairs", "stop_words", "radius_km", "sites",
@@ -99,20 +107,29 @@ def log_run_plan(inputs: StepInputs, result: StepResult) -> None:
                              "number of fits. planned_fits has the fits planned at each stage.")
 
 
-def log_datasets(inputs: StepInputs, result: StepResult) -> None:
+def log_datasets(inputs: StepInputs, result: StepResult,
+                 repeated_marks: dict[str, dict[str, str]]) -> None:
     """Add to the dataset step's `result` a row for each Clean dataset the Run file names, each
-    link used, each dataset left out, each Target and each category read by its top levels."""
+    link used, each dataset left out, each Target and each category read by its top levels, and
+    each of a Target's `repeated_marks` (`run_plan.without_repeated_marks`)."""
     rows = result.log_rows
     names = inputs.run_file["inputs"]["clean_datasets"]
     for name in names:
         _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
     for artifact in result.artifacts:
         if artifact.id.startswith(LINKS_RECORD_PREFIX):
-            _log_links(rows, artifact)
+            _log_links(rows, artifact, inputs.run_file)
     for artifact in result.artifacts:
         if artifact.id.startswith(f"{PROFILE}-"):
             _log_target(rows, artifact)
             _log_not_offered(rows, inputs, artifact.data)
+    for target, marks in repeated_marks.items():
+        for mark, column in marks.items():
+            record_action(rows, "repeated_mark_left_out", target=target, column=mark,
+                          parameters={"marks": column},
+                          reason=f"Prepare made it to mark the rows where {column} is missing, "
+                                 f"and {column} is offered too, which says the same. Explore "
+                                 f"marks those rows itself where it fills {column}.")
 
 
 def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -> None:
@@ -127,12 +144,21 @@ def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -
                                             for path, file in files.items()}
     saved = _saved_columns_of(origin)
     record_action(
-        rows, "dataset_used", dataset=folder.name,
+        rows, "dataset_used", by=PERSON, dataset=folder.name,
         reason="The Run file names this Clean dataset.",
         parameters={"sources": sources, "has_left_out": LEFT_OUT_COLUMN in saved,
                     "has_weights": WEIGHT_COLUMN in saved,
-                    "cleaning_scripts": [script.file_name for script in origin.scripts],
+                    "cleaning_scripts": _scripts_by_source_of(origin),
                     "is_one_of_several": is_one_of_several})
+
+
+def _scripts_by_source_of(origin: CleanOrigin) -> dict[str, dict[str, str]]:
+    """The Cleaning script prepare ran on each Raw data source of `origin` that had one, by the
+    source's path in the Study. One script cleans the source it names in every Batch folder."""
+    scripts = {script.raw_source: {"script": script.file_name, "sha256": script.script_hash}
+               for script in origin.scripts}
+    return {str(source["path"]): scripts[Path(source["path"]).name] for source in origin.sources
+            if Path(source["path"]).name in scripts}
 
 
 def _saved_columns_of(origin: CleanOrigin) -> set[str]:
@@ -140,18 +166,23 @@ def _saved_columns_of(origin: CleanOrigin) -> set[str]:
     return {entry["name"] for entry in read_column_index(origin.folder)["columns"]}
 
 
-def _log_links(rows: list[LogRow], record: ArtifactData) -> None:
-    """Add a row for each link of `record`, and one for each dataset it leaves out."""
+def _log_links(rows: list[LogRow], record: ArtifactData, run_file: dict[str, object]) -> None:
+    """Add a row for each link of `record`, and one for each dataset it leaves out. A link that
+    `run_file` names is the person's."""
+    named = [entry["dataset"] for entry in run_file["links"]["datasets"]]
     for link in record.data["links"]:
         keys = joined_as_list(link["keys"])
         when = "The Run file says that its values never change."
         if link["known_at"] is not None:
             when = (f"Only values known by the row's cutoff are read, by {link['known_at']}, "
                     "or dated its own day where either has no hour.")
-        record_action(rows, "link_used", dataset=link["dataset"], evidence=record.id,
+        by, whose = TOOLBOX, ""
+        if link["dataset"] in named:
+            by, whose = PERSON, " The Run file names this link."
+        record_action(rows, "link_used", by=by, dataset=link["dataset"], evidence=record.id,
                       parameters={"keys": link["keys"], "columns": link["columns"],
                                   "known_at": link["known_at"]},
-                      reason=f"Its rows are matched to the Target's by {keys}. {when}")
+                      reason=f"Its rows are matched to the Target's by {keys}. {when}{whose}")
     for warning in record.data["left_out"]:
         record_action(rows, "dataset_left_out", evidence=record.id,
                       parameters={"left_out": warning}, reason=as_sentence(warning))
@@ -161,17 +192,19 @@ def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:
     """Add a row for a Target, from its explore `profile`, and one for each category read by its
     most common levels."""
     read = profile.data
-    record_action(rows, "target_read", target=read["target"],
+    record_action(rows, "target_read", by=PERSON, target=read["target"],
                   dataset=read["dataset"], evidence=profile.id,
                   parameters={"target_type": read["target_type"], "unit_key": read["unit_key"],
                               "time_to_event": read["time_to_event"]},
                   reason="The Run file's Objective names this Target.")
     for name, kept in read["top_levels"].items():
         levels = count_of(len(kept["levels"]), "most common level")
-        record_action(rows, "levels_kept", target=read["target"], column=name,
+        in_bulk = ", made in bulk," if kept["in_bulk"] else ""
+        record_action(rows, "levels_kept", by=PERSON, target=read["target"], column=name,
                       evidence=profile.id,
-                      parameters={"levels": len(kept["levels"]), "other": kept["other"]},
-                      reason=f"A Decision in prepare kept its {levels}. The rest are read as "
+                      parameters={"levels": kept["levels"], "other": kept["other"]},
+                      reason=f"A person's Decision in prepare{in_bulk} kept its {levels}. The "
+                             "rest are read as "
                              f"\"{kept['other']}\".")
 
 
@@ -205,9 +238,11 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     cards = cards_of(result)
     _log_columns(log, inputs, profile, setup, cards, indicators={
         fill.indicator: fill.column for fill in rows.fills if fill.indicator is not None})
-    _log_features(log, inputs, profile, setup)
+    decided = _decisions_that_made(result, inputs.run_file["decisions"])
+    _log_features(log, inputs, profile, setup, decided)
     _log_interactions(log, rows, setup, cards)
-    _log_what_is_read(log, rows.target, result)
+    named_fills = inputs.run_file["columns"]["fills"]
+    _log_what_is_read(log, rows.target, result, named_fills, decided)
     _log_constants(log, inputs, rows.target)
     log_search(log, rows, setup, result, cards)
     rows_read = _rows_by_part_of(rows)
@@ -221,6 +256,22 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     _log_picks(log, rows.target, result)
     _log_warnings(log, rows.target, result)
     _log_node_gains(log, rows.target, result)
+
+
+def _decisions_that_made(result: StepResult, decisions: dict[str, dict[str, object]]
+                         ) -> dict[str, Decision]:
+    """The Decision of `decisions` that accepted each feature and fill of `result`, by the
+    Predictor made or filled."""
+    decided = {}
+    for entry in result.lineage_entries:
+        proposal = entry.decision_id or ""
+        if entry.left_as_it_was or not proposal.startswith((FEATURE_PROPOSAL_PREFIX,
+                                                            FILL_PROPOSAL_PREFIX)):
+            continue
+        decision = decision_in(decisions, proposal)
+        if decision is not None:
+            decided[entry.column] = decision
+    return decided
 
 
 def _rows_by_part_of(rows: ModelRows) -> dict[str, int]:
@@ -257,20 +308,28 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
                  setup: dict[str, object], cards: list[dict[str, object]],
                  indicators: dict[str, str]) -> None:
     """Add a row for each column of the Clean dataset the models of `cards` read, or one of
-    their features or interactions is made from: its type as prepare kept it, the date it is the
-    day of the week of, and what else prepare did to it. `indicators` gives the column each
-    fill's indicator marks, which is made while fitting, so it has none."""
+    their features or interactions is made from: its type as prepare kept it, how prepare made
+    it where it did, and what else was done to it. `indicators` gives the column each fill's
+    indicator marks. One is made while fitting, so it has no row, unless prepare made it and it
+    is offered."""
     origin = read_clean_origin(inputs.study_folder / str(profile["dataset"]))
     saved = _saved_columns_of(origin)
+    prepare = read_run_file(origin.folder / RUN_FILE)
+    made = {name: change for name, change in _changes_made_of(prepare, origin.lineage).items()
+            if name in saved}
+    # One of prepare's that isn't offered isn't read: the fill makes its own of that name.
+    indicators = {name: column for name, column in indicators.items()
+                  if name not in made or name not in profile["predictors"]}
     wanted = _columns_wanted(profile, setup, cards, indicators)
     reasons = _column_reasons_of(profile, wanted, cards)
-    dates = {name: _date_of_day(origin, name) for name in wanted}
-    for name, date in dates.items():
-        _log_column(log, origin, profile, name, saved, reason=reasons[name], date=date)
-    for date in dict.fromkeys(dates.values()):
-        if date is not None and date not in dates:
-            _log_column(log, origin, profile, date, saved, date=None,
-                        reason="No model reads it as it is. The day of the week is made from "
+    for name in wanted:
+        _log_column(log, origin, profile, name, saved, reason=reasons[name],
+                    made=made.get(name))
+    behind = chain.from_iterable(made[name].proposal.columns for name in wanted if name in made)
+    for name in dict.fromkeys(behind):
+        if name not in wanted:
+            _log_column(log, origin, profile, name, saved, made=None,
+                        reason="No model reads it as it is. Prepare made another column from "
                                "it.")
 
 
@@ -339,37 +398,38 @@ def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> 
     return names
 
 
-def _date_of_day(origin: CleanOrigin, column: str) -> str | None:
-    """The date `column` is the day of the week of, or None where prepare didn't make it so."""
-    for entry in origin.lineage:
-        # A day of the week that was declined leaves its row on the date itself.
-        if (entry.column == column and not entry.left_as_it_was
-                and str(entry.decision_id).startswith(DAY_OF_WEEK_ID)):
-            return str(entry.decision_id).removeprefix(DAY_OF_WEEK_ID)
-    return None
-
-
 def _log_column(log: list[LogRow], origin: CleanOrigin, profile: dict[str, object], name: str,
-                saved: set[str], *, reason: str, date: str | None) -> None:
-    """Add the row of the column `name`, for the `reason` the models need it, made from `date`
-    where that is one."""
-    changes = [entry.reason for entry in origin.lineage
-               if entry.column == name and not entry.left_as_it_was and date is None
-               and not str(entry.decision_id).startswith(("type:", "missing:"))]
-    if date is not None:
-        reason = f"{reason} It is the day of the week of {date}, which prepare made."
+                saved: set[str], *, reason: str,
+                made: PreparedChange | None) -> None:
+    """Add the row of the column `name`, for the `reason` the models need it, and how prepare
+    `made` it, None where it was in the Raw data. What a
+    Cleaning script did to it is that script's, which `dataset_used` names."""
+    how_made: dict[str, object] = {"sources": []}
+    changes = []
+    if made is not None:
+        sources = made.proposal.columns
+        kind, settings = _kind_and_settings_of(made.change)
+        how_made = {"sources": sources, "kind": kind, "settings": settings,
+                    "settings_from": made.settings_from}
+        reason = f"{reason} Prepare made it from {joined_as_list(sources)}."
+    else:
+        changes = [entry.reason for entry in origin.lineage
+                   if entry.column == name and not entry.left_as_it_was
+                   and entry.step != "cleaning_scripts"
+                   and not str(entry.decision_id).startswith(("type:", "missing:"))]
     record_action(log, "column_read", target=str(profile["target"]), column=name,
                   dataset=origin.folder.name, reason=reason,
-                  parameters={"type": origin.types.get(name, {}),
-                              "sources": [] if date is None else [date],
-                              "is_in_dataset": name in saved, "changes": changes,
-                              "read_as": profile["types"].get(name)})
+                  parameters=how_made | {
+                      "type": origin.types.get(name, {}), "is_in_dataset": name in saved,
+                      "changes": changes, "read_as": profile["types"].get(name)})
 
 
 def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, object],
-                  setup: dict[str, object]) -> None:
+                  setup: dict[str, object], decided: dict[str, Decision]) -> None:
     """Add a row for each Predictor explore made, with the settings a script needs. What it
-    learned, such as the edges of bins, is worked out again from the Training rows."""
+    learned, such as the edges of bins, is worked out again from the Training rows. It is the
+    person's where the Run file asks for it or a Decision of `decided`, by the Predictor's name,
+    accepted it."""
     target = setup["target"]
     groups_copies = units_with_copies_of(inputs.study_folder, profile, setup) is not None
     for item in setup["features"]:
@@ -378,13 +438,25 @@ def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, obje
         if item["kind"] in _LEARNED_BY_UNIT:
             settings |= {"unit": profile["split_unit"], "groups_copies": groups_copies}
         for name in item["names"]:
-            record_action(log, "feature_made", target=target, column=name,
+            by, whose = _who_settled(name, decided, is_named=item["kind"] in _ASKED_FOR)
+            record_action(log, "feature_made", by=by, target=target, column=name,
                           evidence=artifact_id_of(FEATURE_TABLE, target),
                           parameters={"kind": item["kind"], "sources": item["sources"],
                                       "names": item["names"], "settings": settings,
                                       "fills_its_source": "source_fill" in fitted},
                           reason=f"Made from {joined_as_list(list(item['sources']))} "
-                                 f"({item['kind']}) for the models to read.")
+                                 f"({item['kind']}) for the models to read.{whose}")
+
+
+def _who_settled(name: str, decided: dict[str, Decision], *, is_named: bool) -> tuple[str, str]:
+    """Who settled the choice about the column `name`, and the sentence that ends its reason:
+    the person, by their Decision in `decided` or where the Run file names it (`is_named`), or
+    else the Toolbox, which didn't ask."""
+    if name in decided:
+        return PERSON, f" {settled_text(decided[name])}"
+    if is_named:
+        return PERSON, " The Run file asks for it."
+    return TOOLBOX, ""
 
 
 def _feature_settings_of(item: dict[str, object], run_file: dict[str, object]
@@ -461,7 +533,8 @@ def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, objec
             settings["is_target_mean"] = name not in rows.levels
         for column in made:
             record_action(
-                log, "interaction_made", target=target, column=column,
+                log, "interaction_made", by=TOOLBOX if is_searched else PERSON, target=target,
+                column=column,
                 evidence=artifact_id_of(MODELS_PROFILE, target),
                 parameters={
                     "operation": item["operation"], "sources": item["columns"], "name": name,
@@ -472,17 +545,22 @@ def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, objec
                        "models to read.")
 
 
-def _log_what_is_read(log: list[LogRow], target: str, result: StepResult) -> None:
-    """Add a row for each fill, each part's rows left out, and the interactions tried."""
+def _log_what_is_read(log: list[LogRow], target: str, result: StepResult,
+                      named_fills: dict[str, str], decided: dict[str, Decision]) -> None:
+    """Add a row for each fill, each part's rows left out, and the interactions tried. A fill is
+    the person's where the Run file names it, in `named_fills`, or a Decision of `decided`
+    accepted it."""
     fills = artifact_of(result, artifact_id_of("table:model-fills", target), missing_ok=True)
     if fills is not None:
         for fill in fills.data.to_dict("records"):
-            record_action(log, "fill_chosen", target=target, column=fill["predictor"],
+            by, whose = _who_settled(fill["predictor"], decided,
+                                     is_named=fill["predictor"] in named_fills)
+            record_action(log, "fill_chosen", by=by, target=target, column=fill["predictor"],
                           answer=fill["fill"], evidence=fills.id,
                           parameters={"filled_rows": fill["rows"],
                                       "indicator": fill["indicator"]},
                           reason=f"The models read {count_of(fill['rows'], 'row')} with a "
-                                 "missing value of it filled.")
+                                 f"missing value of it filled.{whose}")
     counts = artifact_of(result, artifact_id_of("table:model-rows", target))
     for row in counts.data.to_dict("records"):
         if row["left_out"]:

@@ -175,3 +175,102 @@ I found no unsupported "significant" and no causal claim about the data in the c
 1. **`route and grade` is a mean of the Target, but its comment says it is joined categories** (stop 1). I would have explained the model wrongly to someone else.
 2. **Missing numbers are filled inside some features, then again in step 28, with `amount_was_missing` made twice** (stop 2). I couldn't tell order from mistake.
 3. **Step 3 says a fill is learned from the Target and Unit, and gives `unit` and `split_unit` the same value unexplained** (stop 3).
+
+# Beginner reader: ticket 25, part 2b
+
+**What I read:**
+- The diff, and the full Replay script guide entry, `copilot/28-the-run-log.md` and the `CHANGES.md` entries.
+- Real output. I ran the ticket's own synthetic Study (`tests/toolbox/test_replay_prepared.py`) in a scratch folder, through prepare and explore.
+- From that run: both packet READMEs, `run-log.csv`, `run-log-actions.csv`, the page "How this run decided" for prepare, and the script `order_value-ols-full.py`.
+- I ran that script with the Cleaning script intact, changed, missing and broken.
+
+I did not read the whole cheat sheet, every docstring or the other Workflow notebooks. No repo file was changed. Paths are relative to `<user folder>/Code and Repos/EDA_Helper/.claude/worktrees/v06-25`.
+
+**What read easily:** the script's numbered steps, "matches, but not everything is as it was in the run", the message for a Cleaning script that isn't found, the Dashboard's "Leave this at None", and "Prepare fills no missing value: explore does".
+
+## Stops
+
+**1. The rule reads backwards. Stuck.**
+- `eda_helper/report_decided.py:267-269`. The page shows: "rows removed, 4 rows, cause boxes <= 90, by the person, row 81: The Run file marks this data quality rule "leave_out"."
+- I read it as "rows with 90 boxes or fewer were removed". It means the opposite: the rows removed fail `boxes <= 90`.
+- Only `run-log-actions.csv` says "the data quality rule they fail". The log's `cause` has the same trap.
+- "fails the rule boxes <= 90" would fix it.
+
+**2. "Who decided" contradicts the reason beside it. Stuck.**
+- `eda_helper/steps_prepare.py:1179`, log row 49: `type_chosen`, by `toolbox`, reason "A person gave another type than the one proposed from its values."
+- `steps_prepare.py:779-782`, rows 86 and 87: `rows_removed`, "by the Toolbox", "the Proposal to leave them out was accepted".
+- On the same page, `currency`, also left out by an accepted Proposal, is "by the person".
+- `copilot/28-the-run-log.md:160` (C2) says "Who decided is the row's `by`, never a guess". So Copilot would credit EDA Helper with a type I chose.
+- Lines 78 and 79 of that file also give two answers for one dropped column: `column_left_out`: "prepare did", and `proposal_accepted`: "a person did". `currency` has both rows, and nothing says which wins.
+
+**3. "Not reproduced" no longer means what the guide says. Stuck.**
+- `docs/guide/replay-script.md:40`: "It ends early only where it has nothing to work from". Line 57: ""Not reproduced", then what is missing: the script had nothing to work from". The script's opening and the packet's README say the same.
+- I broke the packet's copy of the Cleaning script and got: "Not reproduced: The Cleaning script of orders.csv stopped with an error, or left out a column this script needs: KeyError: "['weight_band'] not in index"."
+- It had everything to work from, and the Clean dataset was there. I expected it to start from that, as it does when the script is missing.
+- The message (`eda_helper/replay_functions.py:205`) names the data file, not `orders-1.py`. It doesn't say which of its two causes applies, or what to do. The message for a script that can't be run as Python does both well.
+
+**4. The page drops the useful reason. A reread.**
+- `eda_helper/report_decided.py:159`, `_is_said_by_its_answer`. The page shows: "currency, proposal accepted, by the person, row 77: Accepted in bulk, with no reason given."
+- I wanted to know why `currency` is gone. The log knows (row 116: "It holds one value or none"), but the page hides that row in favour of one with no reason.
+
+**5. The rows left out don't add up on the page. A reread.**
+- The page lists 4, 5 and 3 rows. The Cleaning script's 7 (1,612 in, 1,605 out) aren't under "What was left out", though the column it removed is.
+- That a row with several causes is counted under each is only in `run-log-actions.csv` (`eda_helper/run_log/actions.py:218`).
+- `split_drawn` then gives `left_out: 229`, another meaning of "left out": rows kept in the Clean dataset but not fitted or scored.
+
+**6. `split_drawn` names a method nobody explains. Stuck.**
+- `eda_helper/run_log/actions.py:229`: "method: how the parts were drawn". The log holds `blocked_season`.
+- In a search of the guide, `CONTEXT.md`, the Copilot files and `run_file.py`, I found it explained only in the `run_file.py` docstring, line 78.
+- `"shares": [0.6, 0.2, 0.2]` doesn't say which part is which, while `rows` beside it does.
+
+**7. `kind` "not there where it didn't". A reread, then a wrong guess.**
+- `eda_helper/run_log/actions.py:34`: "how prepare made it, such as box_cox, day_of_week or combination; not there where it didn't".
+- `split_left_out` and `split_stratum_weight` have no `kind`, yet prepare made both.
+- Two smaller ones nearby. A new column's action is `column_changed`. In explore's `column_read`, `type` is `{}` for every made column I looked at, though it is listed as always filled with "its type as prepare kept it".
+
+**8. Two steps that look the same. A reread.**
+- `eda_helper/replay_script.py:171`: "Add whether the value is missing, which prepare noted since it can say something itself." Line 216: "Add whether the number is missing, since a value nobody wrote down can say something itself."
+- They are script steps 4 and 13, `add_was_missing` and `add_missing_mark`. I searched for a difference: one is prepare's yes/no column, the other explore's 0/1 number. In the first, "it" is unclear.
+
+**9. The category is cut twice. A reread.**
+- `eda_helper/replay_script.py:190-192`: "Keep the category's most common levels, as chosen in prepare, and read every other level as one, `other`. Any step above read all its levels."
+- Step 18 then says rare levels "are pooled into one". I couldn't tell whether that repeats step 16 or adds to it.
+- The last sentence took two reads. "The steps above used every level" is what it means.
+
+**10. `power` in the script, `lambda` in the log, λ in the reason. A reread.**
+- `eda_helper/replay_script.py:173-177`: "A `power` of 0 is its log, 0.5 its square root and -1 is 1 over it."
+- `fuel` has `power=0.3`, which the comment doesn't cover. The formula is only in the functions file.
+- Nothing in the script says `power` is the log's `lambda`. The log says that -1 "turns its order round"; the script doesn't.
+
+**11. "neither" now has three things before it. A reread.**
+- `docs/guide/replay-script.md:39-41`: "If a Raw data file or a Cleaning script isn't found, it starts from the Study's Clean dataset ... such as when neither is in the folder it looked in".
+- It used to mean the Raw data and the Clean dataset. It now reads as the Raw data and the Cleaning script.
+- The packet's README (`eda_helper/replay_recipe.py:924`) and script step 3 still name only a missing Raw data file.
+
+**12. "Add what the Run file of prepare asked to make of several numbers." A reread.**
+- `eda_helper/replay_script.py:188`. "Add each combination of columns that prepare's Run file named" would do. That a difference is the first less the second is also unsaid.
+
+**13. "and the log lacks how". A moment.**
+- `eda_helper/replay_recipe.py:449`. It gives no next step. If running prepare again fixes it, say so.
+
+**14. Dense or broken sentences. A moment each.**
+- `CHANGES.md`: "The other Workflows don't log the choices inside their steps yet: what effects, experiment, describe, periods and forecast chose in their own steps." It says one thing twice.
+- `docs/guide/replay-script.md:11`: "cleans it, by your Cleaning scripts first where prepare ran any".
+- `eda_helper/run_file.py:129`: "in the fit, which no fit reads yet: the Run plan warns."
+
+**15. Two files disagree on `fit_weights`. A moment.**
+- `copilot/08-choosing-models.md:87` still says `"stratum"` gives "each stratum its original share of the fit", while the Run plan and Dashboard say no fit reads it. The ticket already leaves this to ticket 30.
+
+## Sentences that claim more than their numbers show
+
+- `eda_helper/run_plan.py:857`: "every model is fitted with each row counting the same." Not so for a model with class weights or oversampling, which the Dashboard's own example pin asks for. It can only say that the Split's weights aren't used.
+- `eda_helper/replay_script.py:177` and `181`: "The power was chosen in prepare, with no look at the Target." In this Study a person typed all five powers. The Toolbox can vouch for its own Proposal, not for what the person looked at.
+- `docs/guide/replay-script.md:40`: "It ends early only where it has nothing to work from". Stop 3 shows another case.
+
+I found no unsupported cause and no "significant" without a size in the changed text.
+
+## The three costliest stops
+
+1. **Stop 1**, "cause boxes <= 90": I came away believing the opposite of what happened to my rows.
+2. **Stop 2**, `by` against `reason`: "who decided" is the log's main promise, and Copilot is told to trust `by` alone.
+3. **Stop 3**, "Not reproduced" after a Cleaning script error: the guide's meaning is wrong there, and the message doesn't say what to fix.

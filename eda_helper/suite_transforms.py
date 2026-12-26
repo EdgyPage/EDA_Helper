@@ -71,8 +71,6 @@ MOST_ROWS = 200_000
 FEWEST_VALUES = 20
 # The step every Proposal here comes from.
 STEP = "transform_proposals"
-# How the id of a Proposal for a date's day of the week starts, before the date's name.
-DAY_OF_WEEK_ID = "day_of_week:"
 TABLE_COLUMNS = ("predictor", "rows", "rows_sampled", "seed", "skew", "qq_correlation",
                  "transform", "lambda_estimate", "interval_low", "interval_high",
                  "lambda_proposed", "proposed_as", "standard_inside", "skew_after",
@@ -388,18 +386,22 @@ def box_cox(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str,
     if lam == 1.0:
         refuse(f"A Box–Cox λ of 1 leaves {raw} as it is, so it makes no new column. Reject the "
                "Proposal to keep the column as it was.")
-    if lam == 0.0:
-        made = np.log(values)
-    elif lam == 0.5:
-        made = np.sqrt(values)
-    elif lam == -1.0:
-        made = 1 / values
-    else:
-        made = special.boxcox(values, lam)
+    made = _box_cox_of(values, lam)
     suffix = BOX_COX_SUFFIXES.get(lam, "box_cox")
     reason = (f"{raw} by Box–Cox with λ {number_text(lam, pastable=True)} "
               f"({_power_text(lam)}), so its long tail pulls less on a straight-line fit.")
     return _new_column(columns, f"{raw}_{suffix}", made, proposal, artifact_id, reason)
+
+
+def _box_cox_of(values: np.ndarray, lam: float) -> np.ndarray:
+    """The Box–Cox transform of `values` with λ `lam`."""
+    if lam == 0.0:
+        return np.log(values)
+    if lam == 0.5:
+        return np.sqrt(values)
+    if lam == -1.0:
+        return 1 / values
+    return special.boxcox(values, lam)
 
 
 def yeo_johnson(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str, object],
@@ -411,13 +413,19 @@ def yeo_johnson(columns: dict[str, pd.Series], proposal: Proposal, change: dict[
     raw = proposal.columns[0]
     values = _numbers_of(columns, raw)
     lam = float(change["lambda"])
-    present = ~np.isnan(values)
-    made = np.full(len(values), np.nan)
-    made[present] = stats.yeojohnson(values[present], lmbda=lam)
+    made = _yeo_johnson_of(values, lam)
     reason = (f"{raw} by Yeo–Johnson with λ {number_text(lam, pastable=True)}, "
               "since it has zeros or negatives, so its long tail pulls less on a straight-line "
               "fit.")
     return _new_column(columns, f"{raw}_yeo_johnson", made, proposal, artifact_id, reason)
+
+
+def _yeo_johnson_of(values: np.ndarray, lam: float) -> np.ndarray:
+    """The Yeo–Johnson transform of `values` with λ `lam`, a missing one still missing."""
+    present = ~np.isnan(values)
+    made = np.full(len(values), np.nan)
+    made[present] = stats.yeojohnson(values[present], lmbda=lam)
+    return made
 
 
 def day_of_week(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str, object],
@@ -443,11 +451,16 @@ def days_since_first_date(columns: dict[str, pd.Series], proposal: Proposal,
     raw = proposal.columns[0]
     dates = _dates_of(columns, raw)
     first = pd.Timestamp(str(change["first_date"]))
-    made = (dates.dt.normalize() - first).dt.days.to_numpy(dtype=float, na_value=np.nan)
+    made = _days_since(dates, first)
     reason = (f"The days from {first:%Y-%m-%d}, the first date of {raw}, to each date, so a "
               "model can follow a slow drift over time: one of the two Predictors prepare "
               "makes from a date.")
     return _new_column(columns, f"{raw}_days_since_first", made, proposal, artifact_id, reason)
+
+
+def _days_since(dates: pd.Series, first: pd.Timestamp) -> np.ndarray:
+    """The whole days from `first` to each of `dates`, a missing one NaN."""
+    return (dates.dt.normalize() - first).dt.days.to_numpy(dtype=float, na_value=np.nan)
 
 
 def combination(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str, object],
@@ -785,7 +798,7 @@ def date_proposals(columns: dict[str, pd.Series], predictors: list[str],
                   "holiday effects come from Periods, or from columns you name. Only "
                   f"{name} was read, never a Target.")
         proposals.append(Proposal(
-            id=f"{DAY_OF_WEEK_ID}{name}", step=STEP, columns=[name],
+            id=f"day_of_week:{name}", step=STEP, columns=[name],
             change={"transform": "day_of_week"}, artifact_ids=[artifact_id],
             evidence=f"{name}'s day of the week, Monday to Sunday, as a category. {shared}"))
         proposals.append(Proposal(

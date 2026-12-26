@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..records import LogRow, Proposal
+from ..records import Decision, LogRow, Proposal
 from ..refusals import refuse
 from ..wording import joined_as_list
 from .actions import ACTIONS, COLUMNS, PERSON, TOOLBOX
@@ -34,6 +34,10 @@ ACTIONS_FILE = "run-log-actions.csv"
 # The action of each of a person's answers to a Proposal.
 ANSWERS = {"accept": "proposal_accepted", "change": "proposal_changed",
            "reject": "proposal_rejected"}
+# How a person settled a Proposal, by their answer, as the end of a sentence.
+_SETTLED = {"accept": "accepted {what}{in_bulk} as it was made",
+            "change": "accepted {what}{in_bulk} with another value",
+            "reject": "rejected {what}"}
 # The parameters that say, with a row's columns, which choice it is about.
 _WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family")
 WITHDRAWN = "choice_withdrawn"
@@ -80,6 +84,12 @@ def _as_json_keeps(parameters: dict[str, object]) -> dict[str, object]:
 
 def _no_number(_: str) -> None:
     """What JSON has in place of a number that isn't finite."""
+
+
+def settled_text(decision: Decision, what: str = "its Proposal") -> str:
+    """How a person's `decision` settled `what`, as a sentence for a row's reason."""
+    in_bulk = " in bulk," if decision.made_in_bulk else ""
+    return f"A person {_SETTLED[decision.answer].format(what=what, in_bulk=in_bulk)}."
 
 
 # --- The runner's part ------------------------------------------------------------------------

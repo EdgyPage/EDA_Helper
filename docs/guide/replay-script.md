@@ -8,8 +8,9 @@ Source checked: yes
 ## What it is
 
 A Python script that makes one model and its scores again without the Toolbox. It starts from the
-Raw data, cleans it, makes the model's Predictors, fits the model, predicts, and scores the parts
-of the Split the run scored it on: Validation, and for some models Confirmation too. It then
+Raw data, runs your Cleaning scripts on it where prepare did, and cleans it. It makes the model's
+Predictors, fits the model, predicts, and scores the parts of the Split the run scored it on:
+Validation, and for some models Confirmation too. It then
 prints each score the Report gives beside the one it made. Read it to see how a score was made
 from the Raw data once the run had chosen its model, or run it to check the score. It leaves out
 how the run chose, as "What it can't tell you" says.
@@ -25,20 +26,26 @@ The Toolbox writes it and never runs it. After an explore run, the Data packet's
 holds the two files for each model that has a Model card, and for the baseline of a time until an
 event, which has no card. Beside them is the recipe, the list of steps they were built from. The
 packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
-such as when it needs a column that prepare changed or made (the log of a number, for example), or
-its Raw data went through a Cleaning script. The packet's `README.md` lists those models too. Data prepared
-before version 0.6 needs prepare run again, then explore, before it gets one.
+such as when it needs a column that was joined from another dataset. The packet's `README.md`
+lists those models too. Data prepared before version 0.6 needs prepare run again, then explore,
+before it gets one.
 
 ## What it assumes, and how the Toolbox checks
 
 The script compares each Raw data file's hash with the run's. A hash is a fingerprint that changes
 if one byte does. It also compares the versions of Python and of each package it imports: numpy,
 pandas and those its model needs of SciPy, scikit-learn and statsmodels. A difference is a
-warning, and the script carries on. If a Raw data file isn't found, it starts from the Study's
-Clean dataset and says that the steps before it weren't checked. It ends early only where it has
-nothing to work from, such as when neither is in the folder it looked in, or the packet has no
-`rows.csv`. It then shows the published scores and names what is missing. If its functions file
-isn't beside it, Python stops at once and names it.
+warning, and the script carries on. It runs the Data packet's copy of each Cleaning script, and
+warns where that isn't the one prepare ran. It hands the script the same chunks of rows as prepare
+did. Write a Cleaning script to work on each row by itself all the same: one that reads its whole
+chunk, such as for a mean, gives values that change with how the file is cut.
+
+If a Raw data file or a Cleaning script isn't found, or a Cleaning script stops with an error, it
+warns, names what is missing or what the error was, and makes the model again from the Study's
+Clean dataset. It then says that the steps before it weren't checked. It ends early where the Clean dataset
+can't be read either, where a Raw data file it did find can't be read or lacks a column the model
+needs, or where the packet has no `rows.csv`. It then shows the published scores and says what is
+missing. If its functions file isn't beside it, Python stops at once and names it.
 
 ## Its effect size, and how to read it
 
@@ -52,8 +59,8 @@ which the script's table calls `median_error`:
 - "doesn't match": at least one score differs by more. The line names one, and the table above it
   shows how far off each is. If a Raw data file has changed too, the line says so, but the script
   can't say which difference moved the score.
-- "Not reproduced", then what is missing: the script had nothing to work from, so it made no score
-  again. This says nothing against the Report's scores. If you moved the script, run it again with
+- "Not reproduced", then what is missing: the script couldn't go on, so it made no score again. This
+  says nothing against the Report's scores. If you moved the script, run it again with
   the Study's folder after its name.
 
 In the functions file, the function that works a score out says what it is: `number_scores_of`,

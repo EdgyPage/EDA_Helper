@@ -25,7 +25,8 @@ import eda_helper as eh
 import offline_policy
 from test_report_prepare import decide_billing_date, edit_run_file, printed_by
 from test_run_file import what_the_run_reads
-from eda_helper import artifacts, cache, costs, dashboard, forecasting, graph, graph_menu, page
+from eda_helper import artifacts, augmentation, cache, costs, dashboard, forecasting, graph
+from eda_helper import graph_menu, page
 from eda_helper import rules, run_file, run_plan, wording, workflows
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import ArtifactData
@@ -1962,6 +1963,15 @@ def test_a_key_only_the_models_step_reads_says_where_explore_goes_on_from(key: s
     # 78's beginner reader (0.5 build ticket 66).
     (option,) = [option for option in dashboard.SUITE_FIELD["fields"] if option["key"] == key]
     assert workflows.rerun_text("explore", f"suite.{key}") in option["help"]
+
+
+def test_the_pin_s_example_names_a_class_balance_a_run_can_fit() -> None:
+    """No run fits "balanced" yet, so the example must not send a person to it."""
+    (option,) = [option for option in dashboard.SUITE_FIELD["fields"] if option["key"] == "pin"]
+    (example,) = re.findall(r"Example: (\{.*?\}\})", option["help"])
+    balances = {choices["weights"] for choices in json.loads(example).values()
+                if "weights" in choices}
+    assert balances and balances <= {"none", *augmentation.OVERSAMPLING}
 
 
 def test_the_rounds_help_claims_no_predictor_is_needed_by_no_model() -> None:

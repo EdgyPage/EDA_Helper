@@ -146,7 +146,7 @@ def explore_rows() -> list[LogRow]:
     whose fit this short log leaves out, and its baseline picked. A Predictor, a dataset
     and an earlier pick were left behind."""
     rows: list[LogRow] = []
-    record_action(rows, "dataset_used", dataset="clean-orders-1", step="search",
+    record_action(rows, "dataset_used", by="person", dataset="clean-orders-1", step="search",
                   reason="The Run file names this Clean dataset.",
                   parameters={"sources": [], "has_left_out": False, "has_weights": False,
                               "cleaning_scripts": [], "is_one_of_several": True})
@@ -159,7 +159,7 @@ def explore_rows() -> list[LogRow]:
                   parameters={"proposal": "prune:depot,hub"},
                   reason="The hub is where the depot is.")
     for target in ("cost", "late"):
-        record_action(rows, "target_read", target=target, dataset="clean-orders-1",
+        record_action(rows, "target_read", by="person", target=target, dataset="clean-orders-1",
                       evidence=LEADERBOARD, step="search",
                       reason="The Run file's Objective names this Target.",
                       parameters={"target_type": "number", "unit_key": None,
@@ -438,6 +438,35 @@ def test_a_pruning_answer_names_the_column_it_dropped_and_not_the_one_it_kept(tm
     assert "hub , Target cost, Proposal prune:cost:depot,hub, proposal accepted" in opening
     assert ('prune:cost:rain,wet , Target cost, proposal changed, new value ["rain"], '
             'the columns to keep') in opening
+
+
+def test_a_dropped_column_has_the_toolbox_s_reason_beside_the_person_s_answer(
+        tmp_path: Path) -> None:
+    rows = prepare_rows()
+    record_action(rows, "column_left_out", by="person", column="fax_number",
+                  evidence=LEADERBOARD, parameters={"proposal": "drop:fax_number"},
+                  reason="It holds one value or none.")
+    opening = _opening_of(_published(tmp_path / "run", "prepare", rows))
+    assert ("fax_number , column left out, by the person, row 5, and proposal accepted, by the "
+            "person, row 3: It holds one value or none. Nobody sends a fax.") in opening
+    assert opening.count("It holds one value or none.") == 1
+
+
+def test_the_rows_a_cleaning_script_dropped_are_listed_by_count_and_script(tmp_path: Path
+                                                                           ) -> None:
+    rows: list[LogRow] = []
+    for script, rows_out in (("orders-1.py", 93), ("sites-1.py", 100)):
+        source = script.replace("-1.py", ".csv")
+        record_action(rows, "cleaning_script_run", by="person",
+                      reason="The Run file names this Cleaning script.",
+                      parameters={"script": script, "sha256": "ab", "source": source,
+                                  "rows_in": 100, "rows_out": rows_out, "columns_added": [],
+                                  "columns_removed": [], "columns_changed": []})
+    opening = _opening_of(_published(tmp_path / "run", "prepare", rows))
+    assert ("orders-1.py , cleaning script run, 7 rows dropped from orders.csv, by the person, "
+            "row 1") in opening
+    # The other one dropped none.
+    assert "sites-1.py" not in opening
 
 
 def _choice_rows() -> list[LogRow]:
