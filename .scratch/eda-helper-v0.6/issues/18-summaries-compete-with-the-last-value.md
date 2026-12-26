@@ -248,3 +248,8 @@ the guide, `CHANGES.md`.
 | What a summary's column is called on the Target's rows | `run_plan.summary_column_name_of` (0.6's 18) |
 | Number columns added to a model's rows without leaving a row out | `suite_models.with_numbers_beside` (0.6's 18) |
 | What the summary lists that were tried hold, in words | `report_explore_leaderboards.summary_lists_text` (0.6's 18) |
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/048b8543-02a87247.md) finds 11 of 3,164 files different: the five
+  new pins in the Dashboard, and two passages of help text. The example's runs read one dataset, so no list is tried.
+- 2026-12-26, maintainer, merging with 44. The run log's words for a Predictor list now cover the five, with a test on the
+  followed run; without them the log's step stopped with a `KeyError`. A link's row says that a same-day row is read.
