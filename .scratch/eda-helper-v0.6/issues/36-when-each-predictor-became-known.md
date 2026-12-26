@@ -135,3 +135,9 @@ reading from the same reading made after the outcome. Only its time can. 0.5's D
 | What a column read from another dataset is called | `run_plan.linked_column_name_of` (0.6's 36) |
 | A column at given row positions, missing where one is -1 | `run_plan.rows_at` (0.6's 36) |
 | How many Training rows a date shows to be before the outcome | `leakage.rows_known_before` (0.6's 36) |
+
+- 2026-12-25, maintainer. **The due date stays as the ticket has it.** Explore warns of an unnamed late date and goes on, and the
+  warning says that a date set ahead of time can be kept, with that as the reason. Effects refuses it, as 0.5 did.
+  The README's step 17 and its test now quote the new line.
+- 2026-12-25, maintainer. The [byte check](../../byte-check/0e6b4c31-4c397b64.md) finds 46 of 3,070 files different, all by
+  design: the Run file's empty `known_times`, the plan's two new tables, and its sentences. No fit, score or estimate moved.
