@@ -11,11 +11,12 @@ import pandas as pd
 from . import intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
 from .augmentation import OVERSAMPLING
-from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
+from .model_cards import card_id_of, cox_terms_text_of, model_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .reduction import CONTRAST_ROWS
 from .replay_recipe import no_script_text_of
+from .report_decided import life_link
 from .report_explore_leaderboards import _poor_chances_text
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
@@ -86,7 +87,8 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
-    """One Model card: its model, its JSON copy's link, why the search refused it or ruled it
+    """One Model card: its model, its JSON copy's link, its Target, its identifier, which links
+    its life in the run log, why the search refused it or ruled it
     out where it did, the warning where it is the chosen model and its chances scored no better
     than the baseline's, whether `suite.only` chose it (or, for the baseline, what it predicts),
     its Predictors, how the search chose their list where it
@@ -97,8 +99,11 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
+    identifier = model_id_of(str(data["target"]), f"{data['model']} ({data['predictor_set']})")
     parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: "
-             f"{page.packet_link(data_file)}</p>"]
+             f"{page.packet_link(data_file)}</p>",
+             f"<p>Its Target: {report.column_html(str(data['target']), links)}. "
+             f"Its identifier: {life_link(identifier, identifier)}.</p>"]
     if "not_saved" in data:
         parts.append(_not_saved_html(data, links))
     parts.append(_poor_chances_html(card, links))

@@ -8,7 +8,7 @@ choose the file to load.
 
 - **Index line**: a row of 00's Index, such as P5, naming the words a person would type and
   the file to load for them.
-- **Rule**: one line below, R1 to R25, sending one kind of request to its file, or to two
+- **Rule**: one line below, R1 to R26, sending one kind of request to its file, or to two
   files when it says "with" or "beside". R8 (two tasks in one request) and R9 (what to
   paste) are in 00, since every request keeps them.
 - **Alone**: a rule saying "alone" sends the request to its file and to no other.
@@ -101,6 +101,8 @@ choose the file to load.
 - **R25** An effects run's Report on a Node's events ("each further visit", "having been to",
   hours), keys written two ways, events or Units with no time, "No estimate" within a Segment, or
   a warning in it: 06 with 27. Its other claims, and drawing the graph: 06 alone.
+- **R26** Rows of `run-log.csv`, or who decided something in a run: 28 alone, even on a dropped
+  model or a column left out. The Report's own words on what explore left out: 26 (R24).
 
 ## Steps
 

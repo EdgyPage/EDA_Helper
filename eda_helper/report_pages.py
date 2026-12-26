@@ -20,8 +20,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .notes import EmptyNote, note_control, note_control_growth, note_html
-from .page import (CITATION_SCRIPT, OPENING_VIEW, VIEW_SHOWS, VIEWS, ArticleSection, article,
-                   artifact_previews, escaped_text, extra_styles, link_html, packet_href, page)
+from .page import (CITATION_SCRIPT, LOG_FILTERS_CSS, LOG_FILTERS_SCRIPT, OPENING_VIEW,
+                   VIEW_SHOWS, VIEWS, ArticleSection, article, artifact_previews,
+                   escaped_text, extra_styles, link_html, packet_href, page)
 from .records import ArtifactData
 from .report_claims import NumberClaim, Pointer, headline_text, how_sure_text, pointer_text
 from .report_topics import Topic
@@ -73,9 +74,12 @@ class PageAssets:
         if previews:
             body = f"{body}\n{previews}"
         body = f"{body}{self.names}"
-        printed = [PRINT_CSS] if needs_print_notice(body) else []
-        return page(title, body, [*self.css, *printed],
-                    [CITATION_SCRIPT] if self.artifacts else [], views=True)
+        styles = [PRINT_CSS] if needs_print_notice(body) else []
+        scripts = [CITATION_SCRIPT] if self.artifacts else []
+        if " data-filter=" in body:
+            styles.append(LOG_FILTERS_CSS)
+            scripts.append(LOG_FILTERS_SCRIPT)
+        return page(title, body, [*self.css, *styles], scripts, views=True)
 
 
 # Each part of a finding a view leaves out, by its opening tag less its ">", and the first
@@ -384,17 +388,20 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
                  preferred_page_mib: int = REPORT_DEFAULTS["preferred_page_mib"],
                  warning_page_mib: int = REPORT_DEFAULTS["warning_page_mib"]
                  ) -> list[TopicPage]:
-    """Repeat the heading and context HTML on every page of the Topic."""
+    """Repeat the heading and the context HTML on every page of the Topic, and end each with
+    why the Topic draws no graph, where it draws none: at the top it would keep the reader
+    from the first Headline."""
     _check_section_keys(topic, sections)
     preferred = preferred_page_mib * 2**20
     title, heading = title_and_heading(topic)
+    no_graph = nothing_to_draw_note(topic.no_graph) if topic.no_graph else ""
     opening = f"{heading}{context}"
     pages = []
 
-    groups = _page_groups(topic, title, opening, sections, assets, preferred)
+    groups = _page_groups(topic, title, f"{opening}{no_graph}", sections, assets, preferred)
     for number, (group, empty_notes, more) in enumerate(groups, start=1):
         body = (f"{opening}{_trail(topic, group)}{_navigation(topic, number, more)}"
-                f"{article(group)}{note_control(empty_notes)}")
+                f"{article(group)}{no_graph}{note_control(empty_notes)}")
         html = assets.render(title, body)
         size = len(html.encode())
         html, warning = page_warning(html, warning_page_mib, size=size)

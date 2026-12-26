@@ -63,6 +63,7 @@ from eda_helper.study import Study
 from explore_walks import (estimated_small_example, opened_run, opened_study, ORDERS_RUNS,
                            printed_by, STUDY, tutorial_run_file, walked_study)
 from test_report_run import how_this_run_ran_problems
+from test_report_run_log import how_this_run_decided_problems
 
 # The most memory, in MiB, any step's piece may peak at on the example's 50,000 orders: far
 # under the 1 GB in-use budget, which test_memory_budget.py measures on the wide Study.
@@ -233,6 +234,7 @@ def comparable_text_of(done: Ran) -> str:
     """Compare separate runs. Check each one's measured times against its own Run summary
     before setting them aside, including the times in the summary's preview caption."""
     assert how_this_run_ran_problems(done.folder, done.workflow) == []
+    assert how_this_run_decided_problems(done.folder, done.workflow) == []
     text = _publication_text_of(done)
     text = ESTIMATE_SENTENCE.sub("<estimate>", text)
     text = SEARCH_TIME.sub("<search time> ", text)

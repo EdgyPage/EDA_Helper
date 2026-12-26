@@ -207,6 +207,31 @@ document.querySelectorAll('a.cite[data-preview]').forEach(chip => {
 });
 """
 
+# The run log's filters, on the page that shows the log: their CSS and script.
+LOG_FILTERS_CSS = """\
+.log-filters{display:flex;flex-wrap:wrap;gap:6px 16px}
+.log-filters select{max-width:240px;font:inherit}"""
+LOG_FILTERS_SCRIPT = """\
+// The run log's filters: each <select data-filter="model"> leaves the table's rows whose
+// data-model is the value chosen, or every row at "all". With scripts off, every row shows.
+(() => {
+  const filters = [...document.querySelectorAll('select[data-filter]')];
+  const rows = [...document.querySelectorAll('tr[data-row]')];
+  const count = document.getElementById('log-shown');
+  function showMatches() {
+    for (const row of rows) {
+      row.hidden = !filters.every(filter =>
+        filter.value === '' || row.dataset[filter.dataset.filter] === filter.value);
+    }
+    const shown = rows.filter(row => !row.hidden).length;
+    count.textContent = `Showing ${shown} of ${rows.length} rows`;
+  }
+  filters.forEach(filter => filter.addEventListener('change', showMatches));
+  // A browser can bring back the last choices when the page is opened again.
+  window.addEventListener('pageshow', showMatches);
+})();
+"""
+
 # The Report views, from the shortest read to the whole page, and the one a page opens in:
 # the whole page, since the analyst who ran the Workflow reads it first.
 VIEWS = ("brief", "decide", "evidence")
@@ -732,15 +757,17 @@ _LEAST_COMPACT_SAVING = 128
 
 
 def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | None = None,
-               row_ids: list[str] | None = None, table_class: str = "",
+               row_ids: list[str] | None = None,
+               row_data: list[dict[str, str]] | None = None, table_class: str = "",
                p_value_columns: frozenset[str] = frozenset()) -> str:
     """The HTML table of `data`, the one function that writes a table a page shows: its column
     names as headers, its text escaped, its numbers right-aligned as `number_text` writes
     them, a missing value empty; a seed column's numbers as they are, since a seed names a
     draw and is no amount (20240101, not 20,240,101); an `HtmlCell` as its HTML, with its own
     class. `note`, where given, is its caption; `row_classes`, where given, each row's class,
-    one for each row (empty for none), as does `row_ids` for its anchor, and `table_class`
-    gives the table's own class. A row class or id count that differs from the number of
+    one for each row (empty for none), as does `row_ids` for its anchor and `row_data` for its
+    `data-` attributes, each value by its name after `data-`, and `table_class` gives the
+    table's own class. A row class, id or data count that differs from the number of
     rows is a ValueError, a bug in the code that asked. `p_value_columns` marks
     the names of columns that contain p-values. A numeric-heavy table may align its numbers
     from one table class, when that takes fewer bytes than marking individual numeric cells."""
@@ -757,16 +784,23 @@ def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | N
     if len(row_ids) != len(data):
         raise ValueError(f"{len(row_ids)} row ids for a table of {len(data)} rows: "
                          "give one for each row.")
+    if row_data is None:
+        row_data = [{}] * len(data)
+    if len(row_data) != len(data):
+        raise ValueError(f"{len(row_data)} rows' data attributes for a table of {len(data)} "
+                         "rows: give them for each row.")
     caption = ""
     if note:
         caption = f"<caption>{escaped_text(note)}</caption>"
     rows = []
-    for values, row_class, row_id in zip(data.itertuples(index=False), row_classes, row_ids,
-                                        strict=True):
+    for values, row_class, row_id, attributes in zip(
+            data.itertuples(index=False), row_classes, row_ids, row_data, strict=True):
         cells = [_table_cell(value, is_seed, is_p_value)
                  for value, is_seed, is_p_value in zip(values, seeds, p_values, strict=True)]
         anchor = f' id="{escaped_text(row_id)}"' if row_id else ""
-        rows.append((f"<tr{anchor}{_class_attribute(row_class)}>", cells))
+        data_attributes = "".join(f' data-{name}="{escaped_text(value)}"'
+                                  for name, value in attributes.items())
+        rows.append((f"<tr{anchor}{_class_attribute(row_class)}{data_attributes}>", cells))
     table_class, compact = _table_alignment(rows, table_class)
     body = "".join(f"{opening}{''.join(map(_compact_cell, cells) if compact else cells)}</tr>"
                    for opening, cells in rows)

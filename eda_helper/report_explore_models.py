@@ -35,7 +35,7 @@ from .report_explore_leaderboards import (
 from .report_explore_node_gains import _no_node_gains_html, _node_gains_html
 from .report_explore_settings import (
     _changed_settings_of, _interactions_html, _setting_marks_of, _settings_lines,
-    _with_setting_links,
+    _with_model_links, identifiers_of,
 )
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION_PART, MODELS, NOT_COMPARED_ROWS, VALIDATION_PART, YES_NO_TYPES,
@@ -96,7 +96,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         marks = _setting_marks_of(changed, fitted, target)
         shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_not_compared_sentence(scores))
-        linked = _with_setting_links(scores.data, marks)
+        linked = _with_model_links(scores.data, marks)
         shown.append(table_or_collapsed_html(replace(scores, data=linked)))
         shown += _leaderboards_html(inputs, links, target, views, marks)
         shown += [_size_groups_html(links, target, view) for view in views]
@@ -246,7 +246,8 @@ def _time_to_event_models_html(inputs: StepInputs, links: report.ReportLinks,
              f"{report.guide_links(TIME_TO_EVENT_ENTRIES, links)}</p>",
              table_or_collapsed_html(scores),
              f"<p>{page.escaped_text(_harrell_c_sentence(winner, level))}</p>",
-             table_or_collapsed_html(board)]
+             table_or_collapsed_html(replace(board, data=_with_model_links(
+                 board.data, {}, identifiers_of(board.data))))]
     warned = links.artifacts.get(artifact_id_of("table:model-warnings", target))
     if warned is not None:
         shown.append(table_or_collapsed_html(warned))

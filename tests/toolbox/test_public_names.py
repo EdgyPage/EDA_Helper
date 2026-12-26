@@ -39,7 +39,7 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     group_features, halving, interactions, intervals, leads, leakage, links, locations,
     missing_data, model_cards, model_weights, notebooks, notes, outliers, page, paths,
     period_search, period_tests, predictions, predictor_record, read, records, reduction,
-    refusals, report, report_build, report_claims, report_describe,
+    refusals, report, report_build, report_claims, report_decided, report_describe,
     report_describe_distributions, report_describe_process, report_describe_relationships,
     report_describe_shared, report_figures, report_results, report_statements, report_effects,
     report_effects_checks, report_effects_dependences, report_effects_findings,

@@ -6,7 +6,7 @@ to load, load this file and file 24 together; Copilot then follows Output.
 
 ## Terms
 
-- **Copilot file**: one of the twenty-eight files here; each teaches one task. Every word they
+- **Copilot file**: one of the twenty-nine files here; each teaches one task. Every word they
   use is defined in `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods,
   describe, experiment or forecast. A **run** is one run of a Workflow, started in a notebook.
@@ -17,33 +17,34 @@ to load, load this file and file 24 together; Copilot then follows Output.
 
 - `00-start-here.md`: this index.
 - `01-studies-and-runs.md`: a Study and its runs.
-- `02-writing-a-run-file.md`: a Run file's sections.
-- `03-a-cleaning-script.md`: writing a Cleaning script.
+- `02-writing-a-run-file.md`: its sections.
+- `03-a-cleaning-script.md`: writing one.
 - `04-answering-proposals.md`: a Decision on a Proposal.
-- `05-reading-a-report.md`: explaining a Report.
-- `06-the-causal-graph.md`: a Causal graph, and an effects run's Report.
+- `05-reading-a-report.md`: explaining one.
+- `06-the-causal-graph.md`: one, and an effects run's Report.
 - `07-fixing-a-refusal.md`: a refusal's fix, or a warning.
 - `08-choosing-models.md`: an explore run's models, settings, fills and leaderboard.
 - `09-graphs-and-notes.md`: a graph for a Report, or an Analyst note.
-- `10-a-run-s-models-afterwards.md`: a run's model on new data; a cell showing its Model card.
-- `11-describe-and-comparing-runs.md`: a run with no Target, and comparing runs.
-- `12-an-experiment-run.md`: an experiment run.
-- `13-a-forecast-run.md`: a forecast run.
+- `10-a-run-s-models-afterwards.md`: a run's model on new data, or its Model card.
+- `11-describe-and-comparing-runs.md`: a run with no Target, and comparing.
+- `12-an-experiment-run.md`: its Run file and Report.
+- `13-a-forecast-run.md`: its Run file and Report.
 - `14-a-split-and-combinations.md`: the Split, or a new column.
 - `15-a-lead.md`: a Lead in a Report.
 - `16-a-model-warning.md`: a model's warning or refusal.
 - `17-what-a-word-means.md`: what a word these files use means.
 - `18-a-report-s-model-and-data-parts.md`: a Report's model scores, drift, capability, best
   level or time to event.
-- `19-a-model-card.md`: explaining a pasted Model card.
-- `20-the-guided-search.md`: the Guided search, its budget and pins.
-- `21-a-clean-dataset-as-a-csv-file.md`: a Clean dataset as a CSV file.
-- `22-a-periods-run-file.md`: a periods run's Run file.
-- `23-questions-worth-asking.md`: "Questions worth asking" in an explore run.
-- `24-when-two-index-lines-fit.md`: the Rules between two Index lines, loaded with this file.
+- `19-a-model-card.md`: explaining a pasted one.
+- `20-the-guided-search.md`: its budget and pins.
+- `21-a-clean-dataset-as-a-csv-file.md`: the cell for it.
+- `22-a-periods-run-file.md`: its sections.
+- `23-questions-worth-asking.md`: those in an explore run.
+- `24-when-two-index-lines-fit.md`: the Rules between two Index lines, with this file.
 - `25-a-report-s-views.md`: a Report view, how sure a finding is, or a pointer; with 05.
 - `26-what-explore-left-out.md`: a stopped search, a class, a smaller model.
 - `27-an-effects-report-s-events-and-units.md`: visits, hours, keys; with 06.
+- `28-the-run-log.md`: who decided what in a run, and why.
 
 ## Index: when you would type X, load Y
 
@@ -75,6 +76,7 @@ to load, load this file and file 24 together; Copilot then follows Output.
 | P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=` | 05, 25 |
 | P25 | "what explore left out", "the search stopped", "no rank", noise, redundant, "fewer Predictors" | 26 |
 | P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
+| P27 | `run-log.csv`, the run log, "who left this out" | 28 |
 
 ## Rules every request keeps
 

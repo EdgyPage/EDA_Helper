@@ -41,16 +41,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import report_checks
 
 import eda_helper as eh
 from eda_helper import replay_recipe, replay_script, run_log
 from eda_helper.artifacts import packet_files_of
 from eda_helper.model_cards import card_id_of
-from eda_helper.records import ArtifactData, StepResult
+from eda_helper.records import ArtifactData, Proposal, StepResult
 from eda_helper.refusals import Refused
+from eda_helper.report_share import export_topics
 from eda_helper.run import Run
 from eda_helper.run_log.actions import about_the_log
-from eda_helper.run_log.log import with_step_rows
+from eda_helper.run_log.log import with_answers, with_step_rows
 from eda_helper.steps_explore_run_log import (
     _log_judged_models, _log_stage, _settings_reason_of,
 )
@@ -62,6 +64,9 @@ from explore_walks import (Stopped, decide_warned, edit_run_file, fewer_resample
                            save_as_before_0_6, stopped_at, stub_report_in_place)
 from scaling import check_time_scales
 from test_replay_script import lists_in
+from test_report_run_log import (
+    how_this_run_decided_problems, lives_of, numbers_of, pages_of, topic_key,
+)
 from test_steps_explore_links import report_words
 from test_steps_explore_node_gains import finished_run, write_study
 
@@ -932,6 +937,19 @@ def test_a_changed_answer_is_logged_with_its_new_value_and_reason(tmp_path: Path
     assert row.reason == "Its order means nothing here."
 
 
+def test_an_accepted_pruning_answer_is_logged_with_the_columns_it_drops() -> None:
+    """Its id names the whole group, the column it keeps among them."""
+    group = Proposal(id="prune:late:depot,hub", step="collinearity", columns=["depot", "hub"],
+                     change={"drop": ["hub"], "keep": ["depot"]}, evidence="They overlap.")
+    rows = with_step_rows([], group.step, [], [group], ["late"])
+    decision = {"answer": "accept", "new_value": None, "reason": "They are one place.",
+                "date": "2026-12-26"}
+    answered = with_answers(rows, [group], {group.id: decision}, ["late"])
+    assert answered[-1].parameters == {"proposal": group.id, "columns_dropped": ["hub"]}
+    # The same answer read again adds no row.
+    assert with_answers(answered, [group], {group.id: decision}, ["late"]) == answered
+
+
 # --- At size ----------------------------------------------------------------------------------
 
 
@@ -992,6 +1010,109 @@ def test_a_study_from_before_0_6_opens_and_its_report_says_it_has_no_log(
     assert "holds no run log" in report_words(run)
     assert "Runs before EDA Helper 0.6 wrote none" in report_words(run)
     assert "holds no run log" not in report_words(opened_run(walk.study_folder, "models"))
+
+
+# --- The page that shows it, and the links to it (0.6 build ticket 45) ------------------------
+
+
+@dataclass(frozen=True)
+class LifeLink:
+    """A link to a model's life: the page it is on, the element that holds it (a table's row or
+    a Model card) with its text, and the model whose life it opens."""
+
+    page: str
+    holder: report_checks.Element
+    model: str
+
+
+def life_links_in(folder: Path) -> list[LifeLink]:
+    """Each link to a model's life in the published pages in `folder`, from another page than
+    the lives' own."""
+    key = topic_key()
+    lives = {}
+    for path in folder.glob(f"{key}*.html"):
+        for element in report_checks.elements_of(
+                report_checks.tree_of(path.read_text(encoding="utf-8"))):
+            if "data-life" in element.attributes:
+                href = f"{path.name}#{element.attributes['id']}"
+                lives[href] = element.attributes["data-life"]
+    found = []
+    for path in sorted(folder.glob("*.html")):
+        if path.name.startswith(key):
+            continue
+        for holder in report_checks.elements_of(
+                report_checks.tree_of(path.read_text(encoding="utf-8"))):
+            if holder.tag == "tr" or "model-card" in holder.classes():
+                found += [LifeLink(path.name, holder, lives[link.attributes["href"]])
+                          for link in report_checks.elements_of(holder)
+                          if link.tag == "a" and link.attributes.get("href", "") in lives]
+    return found
+
+
+def test_the_report_s_page_shows_the_whole_log_and_every_model_s_life(walk: Logged) -> None:
+    assert how_this_run_decided_problems(walk.run_folder, "explore") == []
+    lives = lives_of(pages_of(walk.run_folder))
+    for model, life in lives.items():
+        own = {row.number for row in walk.rows if row.model == model}
+        assert [number for number in numbers_of(life) if number in own] == sorted(own), model
+    assert report_checks.problems_in_report(walk.run_folder / report_checks.OVERVIEW,
+                                            is_effects=False) == []
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_row_of_a_leaderboard_links_its_model_s_life(walk: Logged, target: str) -> None:
+    size = read_content(walk.run_folder)["suite"]["leaderboard"]
+    shown = [row for row in walk.table(f"leaderboard-{target}")
+             if row["slot"] and float(row["slot"]) <= size]
+    assert shown
+    links = [link for link in life_links_in(report_checks.publication_folder(walk.run_folder))
+             if link.holder.tag == "tr"]
+    for row in shown:
+        model = row["model_id"]
+        assert any(link.model == model and row["model"] in report_checks.text_of(link.holder)
+                   for link in links), model
+
+
+def test_each_model_card_links_its_model_s_life(walk: Logged) -> None:
+    links = [link for link in life_links_in(report_checks.publication_folder(walk.run_folder))
+             if "model-card" in link.holder.classes()]
+    assert walk.cards()
+    assert sorted(link.model for link in links) == sorted(walk.cards())
+
+
+def leaderboard_topics(run_folder: Path) -> list[str]:
+    """The Topics whose pages hold a Leaderboard that links its models' lives."""
+    links = life_links_in(report_checks.publication_folder(run_folder))
+    topics = sorted({re.sub(r"(-\d+)?\.html$", "", link.page) for link in links
+                     if link.holder.tag == "tr"})
+    assert topics
+    return topics
+
+
+def test_a_shared_copy_without_the_page_links_no_model_s_life(walk: Logged, tmp_path: Path
+                                                              ) -> None:
+    shared = export_topics(walk.run_folder, tmp_path / "shared",
+                           leaderboard_topics(walk.run_folder))
+    pages = list(shared.parent.rglob("*.html"))
+    assert len(pages) > 1
+    assert [path.name for path in pages if path.name.startswith(topic_key())] == []
+    assert [path.name for path in pages
+            if f'href="{topic_key()}' in path.read_text(encoding="utf-8")] == []
+
+
+def test_a_report_whose_topics_leave_the_page_out_links_no_model_s_life(
+        walk: Logged, tmp_path: Path) -> None:
+    topics = leaderboard_topics(walk.run_folder)
+    study = tmp_path / "study"
+    shutil.copytree(walk.study_folder, study)
+    run = opened_run(study, "models")
+    edit_run_file(run._folder, lambda content: content["report"].update(topics=topics))
+    with fewer_resamples():
+        printed_by(run.go)
+    folder = report_checks.publication_folder(run._folder)
+    assert not list(folder.glob(f"{topic_key()}*.html"))
+    assert report_checks.problems_in_report(run._folder / report_checks.OVERVIEW,
+                                            is_effects=False) == []
 
 
 # --- The submodule ----------------------------------------------------------------------------

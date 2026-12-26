@@ -22,7 +22,7 @@ from .halving import RUNG_TRAINING_ROWS
 from .model_cards import card_id_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, SearchPath, StepInputs
-from .report_explore_settings import _with_setting_links
+from .report_explore_settings import _with_model_links, identifiers_of
 from .report_explore_shared import (CLASS_TYPES, YES_NO_TYPES, _View, _escaped_with_code,
                                     _measure_words)
 from .run_summary import SEARCH_PROFILE
@@ -511,7 +511,8 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     """One view's leaderboard: its top `size` models with their intervals, families and marks,
     each family's best wherever it ranks, and what the ranking can't tell: the models tied
     with the winner, and a winner alone of its family among slots another family holds. A
-    model whose settings changed carries a mark linking to its line (`marks`)."""
+    model whose settings changed carries a mark linking to its line (`marks`). Each model's name
+    links its life in the run log."""
     table = ranked_rows_of(board.data)
     top = shown_rows_of(board.data, size=size)
     leading = view.leading_measure
@@ -538,8 +539,10 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     family_bests = table[table["family_best"]]
     searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
     family_lists = _paragraphs([family_lists_sentence(board.data, searched)])
-    top_shown = _with_setting_links(_board_as_shown(top, leading, searched), marks)
-    bests_shown = _with_setting_links(_board_as_shown(family_bests, leading, searched), marks)
+    named = identifiers_of(board.data)
+    top_shown = _with_model_links(_board_as_shown(top, leading, searched), marks, named)
+    bests_shown = _with_model_links(_board_as_shown(family_bests, leading, searched), marks,
+                                    named)
     return (f'<div class="numbers"><p>{opening} '
             f"{report.guide_links(('leaderboard',), links)}</p>"
             f'<div class="table-scroll">{page.data_table(top_shown)}</div>'

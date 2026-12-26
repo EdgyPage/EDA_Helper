@@ -20,7 +20,7 @@ from .intervals import confidence_of, level_text
 from .run_log.lineage import is_open
 from .paths import PACKET_FOLDER
 from .records import (
-    ArtifactData, ExposureScope, GraphRequest, LedgerEntry, LineageEntry, StepInputs,
+    ArtifactData, ExposureScope, GraphRequest, LedgerEntry, LineageEntry, LogRow, StepInputs,
 )
 from .report_claims import NumberClaim
 from .report_overview import Finding, WrittenFinding
@@ -101,7 +101,8 @@ class ReportLinks:
     run's confidence level, `level`, is the one every interval the page names is at.
     `ledger` finds a Claim's test by ID, `ledger_anchors` links each ID to its page anchor,
     `ledger_row_ids` lists the anchors in row order, and `adjustment_counts` gives the
-    size of each test's adjustment family."""
+    size of each test's adjustment family. The publisher adds the run's `workflow` and its run
+    log, `log`, None where the run holds none."""
 
     artifacts: dict[str, ArtifactData]
     predictors: list[str]
@@ -118,6 +119,8 @@ class ReportLinks:
     adjustment_counts: dict[str, int] = field(default_factory=dict)
     # The publisher writes each drawing to the Data packet once, by its id.
     drawn: dict[str, Chart] = field(default_factory=dict)
+    workflow: str = ""
+    log: list[LogRow] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

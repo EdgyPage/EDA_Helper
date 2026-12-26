@@ -89,19 +89,24 @@ models read, the search's choices, and each model fitted, scored, kept, dropped 
 doesn't hold each group of settings the search tried and didn't take, or what the steps on
 tests, Segments and Leads chose."""
 _HELD_BY_OTHERS = """\
-**It isn't the whole list of what this run decided.** It holds the Proposals and your answers,
-the columns a Proposal changed, the Cleaning scripts run, and that Confirmation was opened,
-where the run had them. It doesn't hold {left_out}. The Report describes what came of those."""
+{strong}It isn't the whole list of what this run decided.{strong} It holds the
+Proposals and your answers, the columns a Proposal changed, the Cleaning scripts run, and that
+Confirmation was opened, where the run had them. It doesn't hold {left_out}.
+The Report describes what came of those."""
+
+
+def log_contents_text(workflow: str, strong: str = "") -> str:
+    """What the log of a run of `workflow` holds and what it doesn't, with the mark `strong` on
+    each side of its warning."""
+    if workflow == "explore":
+        return _HELD_BY_EXPLORE
+    return _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow], strong=strong)
 
 
 def about_the_log(workflow: str) -> str:
     """The README's section on the log of a run of `workflow`: how to read it, what is in it
     and what isn't."""
-    if workflow == "explore":
-        held = _HELD_BY_EXPLORE
-    else:
-        held = _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow])
-    return _ABOUT_THE_LOG.format(held=held)
+    return _ABOUT_THE_LOG.format(held=log_contents_text(workflow, strong="**"))
 
 
 ACTIONS: dict[str, Action] = {
@@ -112,7 +117,9 @@ ACTIONS: dict[str, Action] = {
         may_fill={"columns": "the columns it is about"}),
     "proposal_accepted": Action(
         meaning="A person accepted a Proposal as it was made.",
-        by=(PERSON,), parameters=_PROPOSAL),
+        by=(PERSON,), parameters=_PROPOSAL,
+        may_fill={"columns_dropped": "for a Proposal about a group of overlapping columns, "
+                                     "those of the group it drops from the pruned Predictors"}),
     "proposal_changed": Action(
         meaning="A person accepted a Proposal with another value than the one proposed.",
         by=(PERSON,), parameters=_PROPOSAL | {"new_value": "the value the person gave "

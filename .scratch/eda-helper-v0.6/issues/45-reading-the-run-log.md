@@ -1,7 +1,7 @@
 # 45: A page and a Copilot file that read the run log
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 44
 
 ## What to build
@@ -38,3 +38,66 @@ guide, `CONTEXT.md`, `CHANGES.md`.
   change there small. The new page takes the overlay as any other page does.
 - The Copilot files' 9,000-character limit is for editing: split or add a file, never cut teaching to fit. The tasks are written
   here and measured with 30's sweep.
+- 2026-12-26. **Tests phase.** `tests/toolbox/test_report_run_log.py` tests the Topic "How this run decided" as published from a log
+  made there (its docstring sets the page's `data-` attributes): each filter, each model's life, what it opens on, no sentence but the
+  log's, what the log leaves out, the page and offline rules. Six more in `test_run_log.py` test a real explore Report: the links from
+  Leaderboard rows and Model cards. `tests/repo/test_copilot_run_log_file.py` tests `copilot/28-the-run-log.md`, its way there and its tasks.
+  - A rough stand-in page, kept outside the repo, passed every page test it built for, so the failures are the missing page.
+  - For the builder: a link to a life makes a Report that leaves the page out (`report.topics`), and a shared copy without it
+    (`report_share.py`), refuse with "Missing or escaping Report evidence". A test holds each.
+  - A life holds every row of its identifier, as "Done when" says, so also those a later row replaced, each naming that row.
+    `follow_model` leaves those out, and refuses a model that was refused and never fitted.
+  - No test runs the filters' script: the tests read the choices, the rows' attributes and what the script names. Try it in a browser.
+  - Outside Files: `test_report_run.py`'s glossary test now asks for both Topics on the run, and `end_to_end.py` checks this page too.
+- 2026-12-26. **Implement phase.** `eda_helper/report_decided.py` is the Topic; every Workflow contributes it before "How this run ran". A
+  link to a life is written as `#life-<identifier>` and pointed at its page once the pages are cut (`resolve_life_links`, called by the
+  publisher and the share); where there is no life to open, its words stay as plain text. The filters' script was tried in Chrome on the
+  tests' log: each filter and two together leave the right rows, and a link to a life opens its fold.
+  - Choices the ticket left open: a life holds its model's own rows alone, not its Target's or its columns'; parameters show folded in a
+    life, and the table leaves them to `run-log.csv`; "left out" also lists accepted `drop:`, `prune:` and `leave_out:` Proposals and rows left out.
+  - `test_a_report_whose_topics_leave_the_page_out_links_no_model_s_life` also failed on "The Predictor order_value links no Lineage": only
+    the page "What explore read" linked a Target's Lineage. A Model card now names its Target, linked, beside its identifier.
+  - Outside Files, needed for the page: `report.py` (the log and Workflow in `ReportLinks`), `report_publish.py`, `report_share.py`,
+    `report_pages.py` (the filters' script, on this page alone), `report_topics.py`, `workflows.py`, `run_log/actions.py` (`held_by_log`).
+  - Outside Files, routine: `toolbox_registry.py`, `test_registry.py` and `test_public_names.py` name the new files; `guide.html` and
+    `dashboard.html` made again; `docs/copilot-eval.md`'s counts; `docs/main-readme.md`, one sentence; `tests/file_seconds.json`.
+  - The tests phase's Leaderboard test read its CSV with `pd.read_csv`, which the offline policy refuses. It now reads the same rows with
+    the walk's own `table`; what it asserts is unchanged.
+  - In `copilot/00-start-here.md`, five file lines whose words only repeated the file's name lost them, to make room for file 28's lines.
+- 2026-12-26. **Fix phase.** The page now says on each of its pages that it draws no graph and why (`Topic.no_graph`, a new field in
+  `report_topics.py`, shown by `report_pages.py`). The pattern that reads a link to a life is made from `page.link_html`.
+  - Expectations changed: `test_report_explore.py`'s essential-graph check passes over a Topic that says it draws no graph (not run
+    here, as its walk takes many minutes). `test_run_tests.py`'s shard check counts every per-model test's cases: at the base one
+    2.7 s case alone put `test_suite_models.py`'s in a second shard, and the new test files' times moved it.
+  - `test_links.py`'s scaling test passed when run alone (2.40x, bound 2.5x), and this ticket doesn't change `links.py`.
+- 2026-12-26. **Review fixes.** Fixed: the names, the unpicked expressions and the pattern (Standards 1 to 4), the terms file 28 uses,
+  and the five descriptions gone from `copilot/00-start-here.md`: each file's line says what it is for again. Room for them came from
+  words that repeat a file's own name.
+  - A pruning Proposal's id names its whole group. The log's `proposal_accepted` row now says which columns it drops,
+    `columns_dropped`, and the page and file 28's R6 read it. Outside Files (`run_log/log.py`, `actions.py`), since without it neither can
+    say who left out which column. A changed answer has `new_value`, the columns kept, which both now give.
+  - A life ends with a link to its Target's Leaderboard. The log holds a place only for the model picked, and the page adds none.
+  - New scaling tests double the log's rows, for the Topic's time and its memory. Declined: a flat peak, since the page holds the whole log.
+  - Declined: the check for ` data-filter=` in `PageAssets.render`. A page is cut from rendered HTML, and its print CSS and Citations
+    are found the same way.
+  - Declined: moving the model links out of `report_explore_settings.py`. One function writes a model's name cell, with both its links.
+  - The beginner reader's report is a later phase's.
+  - Rows for the one-function table:
+
+| Task | Function |
+|---|---|
+| A link to a model's life in the run log | `report_decided.life_link` (0.6's 45) |
+| Those links pointed at their pages, or left as words, in a page made or shared | `report_decided.resolve_life_links` (0.6's 45) |
+
+- 2026-12-26. **Wording phase.** The beginner reader's report is
+  [reports/45-beginner-reader.md](../reports/45-beginner-reader.md), verbatim but for its absolute path, written as `<user folder>`.
+  - Fixed on the page: a changed pruning answer says its new value is the columns to keep (stop 7); the filter note says how to find a
+    Proposal about several columns, where a replaced row names the later one, and where to read what an answer means (10, 11); a life's
+    intro says what follows a model's name and where the parameters are explained (12, and the pointer of 2).
+  - Left for the user, since each changes what a sentence claims or what the page shows: stops 1, 3, 4, 5, 6 and 9, the readable
+    settings of 2, and the reasons of rows 142, 308 and 357.
+  - No change: 8 (new logs name the columns, and file 28's R6 covers the rest), 13, and 14 (the version is the user's).
+- 2026-12-26. **Fix phase, after the wording.** The note that the page draws no graph now ends each of its pages: at the top it put
+  prepare's and periods' pages past 60 words before the first Headline. `guide.html` made again.
+  - `test_report_explore.py`'s byte-for-byte test now gives its rebuild the run's own log. It rebuilt in a folder with none, so the
+    links to each model's life came out as plain text. What it asserts is unchanged.

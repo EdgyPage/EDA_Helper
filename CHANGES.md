@@ -223,6 +223,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
   answer and go on, the log keeps the old row and adds a new one that names it. Runs before this
   version wrote no log, and the Report of a run that holds none says so. Model cards and the
   leaderboard's table now give each model's `model_id`, the name the log uses.
+- **How this run decided, a page in every Report.** It shows the run's log: first the model picked
+  for each Target and what was left out, with who decided and why, then the whole log, which you can
+  filter by action, Target, model, column and who decided. Under it is each model's life: every
+  decision on that model, in order, from its first fit to what became of it, each with its reason
+  and a link to its evidence. A model's name on a leaderboard, and its identifier on its Model card,
+  open its life. The page also says what the log doesn't hold. A new Copilot file,
+  `28-the-run-log.md`, explains rows of the log you paste.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every kind
   of model it fits, in the Data packet's `replay` folder. It is two files that belong together: the
   script, which has each step in order and is the one to read, and a file of the functions it calls,

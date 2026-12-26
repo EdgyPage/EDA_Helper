@@ -494,7 +494,7 @@ The packet also shows which step made each of its files, and what that step coul
   `raw/orders.zip`; and `raw_data` holds the hash of `raw/orders.zip`.
 - `packet/run-log.csv` lists, in order, the decisions the run logged, yours and the Toolbox's, and
   `packet/run-log-actions.csv` says what each kind of row means. `packet/README.md` says what a
-  log leaves out.
+  log leaves out. The Report's page "How this run decided" shows the same log, with filters.
 - `packet/rows.csv` gives each row's Raw data source, its number there and its Split part. The
   number counts from 0 at the first row under the header, and in a folder or zip of CSV files it
   runs on from file to file, in name order.

@@ -178,6 +178,7 @@ FILES: tuple[str, ...] = (
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
     "run_log/trace.py", "steps_explore_run_log.py",
+    "report_decided.py",                                # 45 the Topic "How this run decided"
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -248,7 +249,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_effects_dependences", "report_effects_findings",
         "report_periods_shared", "report_periods_searches", "report_periods_weeks",
         "report_explore_curves", "report_explore_leaderboards", "report_explore_settings",
-        "report_run")),
+        "report_run", "report_decided")),
     ("L6 running and the Study", (
         "report_exposure", "report_publish", "report_share",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",

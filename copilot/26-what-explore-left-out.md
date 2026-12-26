@@ -6,7 +6,8 @@ pasted Report, in its words and numbers.
 Objective: explain what an explore run's Report says it left out (a search that stopped, a
 model with no rank, a Predictor the chosen model doesn't read), and how few Predictors do
 about as well as its best model. Load this file in a new chat. To change the search, load
-`20-the-guided-search.md`; for the rest of the Report, `05-reading-a-report.md`.
+`20-the-guided-search.md`; for the rest of the Report, `05-reading-a-report.md`;
+for rows of the run's log, `28-the-run-log.md`.
 
 ## Terms
 

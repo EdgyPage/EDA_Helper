@@ -41,6 +41,8 @@ from .refusals import refuse
 from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, modelled_targets,
                             rows_mark_of, write_replay_scripts)
 from .replay_script import REPORT_PREFIX, ROWS_FILE
+from .report_decided import NO_LOG, page_of_each_life, resolve_life_links
+from .report_decided import KEY as DECIDED
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
 from .report_exposure import has_report, prior_exposure_of, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
@@ -72,11 +74,10 @@ from .text import number_text
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
-# What the Report of a run that holds no run log says of it.
-_NO_LOG = ("This run holds no run log, the list of decisions a run writes down. Runs before "
-           "EDA Helper 0.6 wrote none. A Replay script is made from the log, so none of its "
-           "models has one. A new run writes a log. To get a Replay script, start a new run of "
-           "prepare, and then explore again in a new run.")
+# What the Report of a run that holds no run log says of its Replay scripts.
+_NO_SCRIPT = ("A Replay script is made from the log, so none of its models has one. A new run "
+              "writes a log. To get a Replay script, start a new run of prepare, and then "
+              "explore again in a new run.")
 
 
 def _run_versions(run_folder: Path, *, rebuilt: bool) -> dict[str, str]:
@@ -150,7 +151,7 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
     _write_rows(packet, inputs, origins)
     if log is None:
         guide = report.guide_link(GUIDE_ENTRY, links, fallback="")
-        replay_html = f"<p>{html_page.escaped_text(_NO_LOG)} {guide}</p>"
+        replay_html = f"<p>{html_page.escaped_text(f"{NO_LOG} {_NO_SCRIPT}")} {guide}</p>"
     else:
         write_log(packet, log)
         replay_html = write_replay_scripts(packet, log, links,
@@ -288,7 +289,8 @@ def _write_trace(packet: Path, inputs: StepInputs, origins: list[CleanOrigin],
 def _write_library(topics: TopicPages, pages: list[TopicPage],
                    links: report.ReportLinks, versions: dict[str, str]
                    ) -> tuple[list[Evidence], str]:
-    """Resolve guide and ledger links only once the library has its final page breaks."""
+    """Resolve guide and ledger links, and those to a model's life, only once the library and
+    the Topics have their final page breaks."""
     guides = dict.fromkeys(anchor for anchor in _LIBRARY_LINK.findall(topics.plan.opening)
                            if anchor.startswith(ANCHOR_PREFIX))
     for page in pages:
@@ -304,6 +306,8 @@ def _write_library(topics: TopicPages, pages: list[TopicPage],
                                      guide_keys=tuple(guides), assets=topics.assets,
                                      **topics.sizes)
     destinations = {entry.key: entry.destination for entry in entries}
+    lives = page_of_each_life({item.filename: (topics.folder / item.filename).read_text(
+        encoding="utf-8") for item in topics.pages.get(DECIDED, [])})
 
     def resolve(match: re.Match[str]) -> str:
         anchor = match.group(1)
@@ -315,13 +319,14 @@ def _write_library(topics: TopicPages, pages: list[TopicPage],
         for position, page in enumerate(group):
             path = topics.folder / page.filename
             html = path.read_text(encoding="utf-8")
-            linked = _LIBRARY_LINK.sub(resolve, html)
+            linked = resolve_life_links(_LIBRARY_LINK.sub(resolve, html), page.filename, lives)
             if linked != html:
                 linked, warning = page_warning(linked, topics.sizes["warning_page_mib"],
                                                previously_warned=page.warning)
                 group[position] = replace(page, warning=warning)
                 path.write_text(linked, encoding="utf-8", newline="\n")
     for page in library:
+        page = replace(page, html=resolve_life_links(page.html, page.filename, lives))
         pages.append(write_page(topics.folder, page))
     return entries, _LIBRARY_LINK.sub(resolve, plan.opening)
 
@@ -449,6 +454,13 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
                       applicable=len(applicable_keys - reasons.keys()))
 
 
+def _links_with_log(inputs: StepInputs, plan: report.ReportPlan, content: dict[str, object],
+                    log: list[LogRow] | None) -> report.ReportLinks:
+    """What the Report's parts link to, with the run's Workflow and its `log`."""
+    links = plan.links if plan.links is not None else report.links_of(inputs, [])
+    return replace(links, workflow=content["workflow"], log=log)
+
+
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
              *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
@@ -458,7 +470,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
     selection = _selection(inputs, plan, contributions, content, fillers)
     plan, plans = selection.plan, selection.plans
-    links = plan.links if plan.links is not None else report.links_of(inputs, [])
+    links = _links_with_log(inputs, plan, content, log)
     dependencies = {item.key: item.depends_on for item in contributions}
     packet = folder / PACKET_FOLDER
     origins, plan = _write_reproduction(packet, inputs, plan, links, content, versions, log)
