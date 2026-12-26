@@ -223,6 +223,23 @@ comes first. The version is the one `eda_helper/version.txt` names.
   answer and go on, the log keeps the old row and adds a new one that names it. Runs before this
   version wrote no log, and the Report of a run that holds none says so. Model cards and the
   leaderboard's table now give each model's `model_id`, the name the log uses.
+- **How this run decided, a page in every Report.** It shows the run's log: first the model picked
+  for each Target and what was left out, with who decided and why, then the whole log, which you can
+  filter by action, Target, model, column and who decided. A column left out is listed whether a
+  person dropped it, the Run file never offered it, or a choice of the search left it out for some
+  models. Under it is each model's life: its settings and its score, then every decision on that
+  model, in order, from its first fit to what became of it, each with its reason and a link to its
+  evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
+  open its life. The page also says what the log doesn't hold. A new Copilot file,
+  `28-the-run-log.md`, explains rows of the log you paste.
+- **A Replay script checks a model without EDA Helper.** An explore run now writes one for every kind
+  of model it fits, in the Data packet's `replay` folder. It is two files that belong together: the
+  script, which has each step in order and is the one to read, and a file of the functions it calls,
+  whose name ends in `_functions.py`. They need only Python, numpy, pandas and those of SciPy,
+  scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the columns,
+  makes the features, fits the model and scores it, then prints each published score beside the one
+  it made and says whether they match. A changed Raw data file or another version is a warning, and
+  the script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every
   kind of model it fits, in the Data packet's `replay` folder. It is two files that belong together:
   the script, which has each step in order and is the one to read, and a file of the functions it

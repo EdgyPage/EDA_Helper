@@ -579,6 +579,17 @@ The Topic that shows what patterns and cycles appear over time.
 **Factor interactions**:
 The Topic that shows how each Factor's effects vary across the levels of other Factors.
 
+**How this run decided**:
+The Topic that shows the Run log in every Workflow's Report: the model picked for each Target and
+what was left out, with who decided and why, then the whole log with its filters and each Model's
+life. It adds nothing to the log, and says what the log doesn't hold.
+
+**Model's life**:
+Every row of the Run log that names one model, by its identifier, in order: from its first fit to
+what became of it, after its settings and its scores in words. A Leaderboard row and a Model card
+link to it.
+_Avoid_: model history
+
 **How this run ran**:
 The Topic that shows the run's Run summary in every Workflow's Report: how long each step
 and each sitting took, the steps' Targets, model fits and search stages, the peak

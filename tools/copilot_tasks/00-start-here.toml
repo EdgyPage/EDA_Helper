@@ -503,3 +503,29 @@ routes_to = ["26"]
 good_answer = """
 26-what-explore-left-out.md
 """
+
+[[task]]
+id = "T0039"
+split = "dev"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+Here are rows of run-log.csv. Why did my run drop this model?
+"""
+routes_to = ["28"]
+good_answer = """
+28-the-run-log.md
+"""
+
+[[task]]
+id = "T0040"
+split = "held_out"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+Who left the humidity column out, me or the Toolbox? I have the log of my run open.
+"""
+routes_to = ["28"]
+good_answer = """
+28-the-run-log.md
+"""

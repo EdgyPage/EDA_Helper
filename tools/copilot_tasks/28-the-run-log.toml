@@ -1,0 +1,263 @@
+# The Copilot evaluation's tasks for copilot/28-the-run-log.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 45 of the 0.6 build wrote these. Each log is rows of one a run writes, on synthetic
+# data, some of their parameters left out.
+
+[[task]]
+id = "T2801"
+split = "dev"
+kind = "report_explanation"
+prompt = '''
+These rows are from my run-log.csv. What did the run do, and who chose the model?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+17,clean_dataset_and_objective,,,,clean-orders-1,dataset_used,toolbox,,"{""cleaning_scripts"": []}",The Run file names this Clean dataset.,,
+18,clean_dataset_and_objective,order_value,,,clean-orders-1,target_read,toolbox,,"{""target_type"": ""numeric"", ""unit_key"": ""order_id""}",The Run file's Objective names this Target.,profile:explore-order_value,
+49,models,order_value,order_value-ols-full,,,model_fitted,toolbox,,"{""row"": ""ols"", ""predictor_set"": ""full""}","Fitted order_value-ols-full, on 12 Predictors, every one offered.",,
+53,models,order_value,order_value-ols-searched-1,,,model_fitted,toolbox,,"{""row"": ""ols"", ""predictor_set"": ""searched 1""}","Fitted order_value-ols-searched-1, on 5 Predictors, the search's list ""full without rote features"".",,
+61,models,order_value,order_value-ols-searched-1,,,model_picked,toolbox,,{},"order_value-ols-searched-1 ranks first on Validation, the part that chooses the model.",table:leaderboard-order_value,
+'''
+must_cite = ["table:leaderboard-order_value"]
+good_answer = '''
+The run read the Clean dataset clean-orders-1 (row 17) and took order_value as its Target, as the Run
+file names it (row 18, profile:explore-order_value). It fitted order_value-ols-full on all 12
+Predictors offered (row 49) and order_value-ols-searched-1 on 5 (row 53). EDA Helper picked
+order_value-ols-searched-1, since it ranks first on Validation (row 61,
+table:leaderboard-order_value).
+'''
+
+[[task]]
+id = "T2802"
+split = "held_out"
+kind = "report_explanation"
+prompt = '''
+Walk me through what this run decided. Which model did it end up with?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+12,clean_dataset_and_objective,,,,clean-batches-2,dataset_used,toolbox,,"{""cleaning_scripts"": []}",The Run file names this Clean dataset.,,
+13,clean_dataset_and_objective,scrap,,,clean-batches-2,target_read,toolbox,,"{""target_type"": ""numeric"", ""unit_key"": null}",The Run file's Objective names this Target.,profile:explore-scrap,
+40,models,scrap,scrap-shallow_tree-full,,,model_picked,toolbox,,{},"scrap-shallow_tree-full ranks first on Validation, the part that chooses the model.",table:leaderboard-scrap,
+58,collinearity,,,,,proposal_accepted,person,accept,"{""proposal"": ""prune:belt_speed,line_speed""}",They measure the same belt.,,
+77,models,scrap,scrap-ols-pruned,,,model_picked,toolbox,,{},"scrap-ols-pruned ranks first on Validation, the part that chooses the model.",table:leaderboard-scrap,40
+'''
+must_cite = ["table:leaderboard-scrap"]
+good_answer = '''
+The run ended up with scrap-ols-pruned. It read the Clean dataset clean-batches-2 (row 12), with scrap
+as the Target (row 13, profile:explore-scrap), and first picked scrap-shallow_tree-full (row 40). Then a
+person accepted the Proposal prune:belt_speed,line_speed, with the reason "They measure the same belt."
+(row 58). After that EDA Helper picked scrap-ols-pruned, which ranks first on Validation (row 77,
+table:leaderboard-scrap). Row 77 replaces row 40, so the first pick no longer holds.
+'''
+
+[[task]]
+id = "T2803"
+split = "dev"
+kind = "report_explanation"
+prompt = '''
+What happened to order_value-elastic_net-searched-1, start to finish?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+146,models,order_value,order_value-elastic_net-searched-1,,,settings_chosen,toolbox,,"{""settings"": {""l1_ratio"": 0.5}, ""tried"": 1, ""loss"": 8.769}","The search tried 1 group of settings for elastic_net, so nothing was compared.",table:search-rungs-order_value,
+147,models,order_value,order_value-elastic_net-full,,,model_fitted,toolbox,,"{""row"": ""elastic_net"", ""predictor_set"": ""full""}","Fitted order_value-elastic_net-full, on 16 Predictors, every one offered.",,
+148,models,order_value,order_value-elastic_net-searched-1,,,model_fitted,toolbox,,"{""row"": ""elastic_net"", ""predictor_set"": ""searched 1""}","Fitted order_value-elastic_net-searched-1, on 5 Predictors, the search's list ""full without rote features"".",,
+155,models,order_value,order_value-elastic_net-searched-1,,,model_kept,toolbox,,"{""gain"": 11.7, ""gain_low"": 10.2, ""gain_high"": 13.9}","The search kept the model elastic_net, judged by its best fit, order_value-elastic_net-searched-1. On Validation, that fit's gain over the baseline in mean absolute miss is 11.7 (95% interval 10.2 to 13.9). A model stays only where that whole interval is above 0.",profile:ruled-out-order_value,
+'''
+must_cite = ["profile:ruled-out-order_value"]
+good_answer = '''
+The search chose its settings, an l1_ratio of 0.5; it tried 1 group of settings, so nothing was
+compared (row 146, table:search-rungs-order_value). It was fitted on 5 Predictors, the search's own list
+(row 148). The search then kept it: its gain over the baseline in mean absolute miss is 11.7, with a
+95% interval from 10.2 to 13.9, wholly above 0 (row 155, profile:ruled-out-order_value). EDA Helper made
+each of these choices. The rows you pasted don't say where it ranks: a `model_picked` row would name
+the model that came first.
+'''
+
+[[task]]
+id = "T2804"
+split = "held_out"
+kind = "report_explanation"
+prompt = '''
+Follow late-logit-searched-1 for me. Is it the same model as late-logit-full?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+70,models,late,late-logit-searched-1,,,settings_chosen,toolbox,,"{""settings"": {}, ""tried"": 1, ""loss"": 0.412}","The search tried 1 group of settings for logit, so nothing was compared.",table:search-rungs-late,
+72,models,late,late-logit-full,,,model_fitted,toolbox,,"{""row"": ""logit"", ""predictor_set"": ""full""}","Fitted late-logit-full, on 9 Predictors, every one offered.",,
+73,models,late,late-logit-searched-1,,,model_fitted,toolbox,,"{""row"": ""logit"", ""predictor_set"": ""searched 1"", ""predictors"": [""distance_km"", ""site""]}","Fitted late-logit-searched-1, on 2 Predictors, the search's list ""grid"".",,
+90,models,late,late-logit-searched-1,,,model_picked,toolbox,,{},"late-logit-searched-1 ranks first on Validation, the part that chooses the model.",table:leaderboard-late,
+'''
+must_cite = ["table:leaderboard-late"]
+good_answer = '''
+No. They are two fits of the same kind of model, logit: late-logit-full reads all 9 Predictors offered
+(row 72), and late-logit-searched-1 reads the 2 the search chose, distance_km and site (row 73). For
+late-logit-searched-1, the search tried 1 group of settings, so nothing was compared (row 70,
+table:search-rungs-late). It was then fitted (row 73), and EDA Helper picked it: it ranks first on
+Validation (row 90, table:leaderboard-late).
+'''
+
+[[task]]
+id = "T2805"
+split = "dev"
+kind = "report_explanation"
+prompt = '''
+Why was the shallow tree dropped for weight_kg? Did someone on my team do that?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+84,models,weight_kg,weight_kg-shallow_tree-full,,,model_fitted,toolbox,,"{""row"": ""shallow_tree"", ""predictor_set"": ""full""}","Fitted weight_kg-shallow_tree-full, on 7 Predictors, every one offered.",,
+87,models,weight_kg,weight_kg-shallow_tree-full,,,model_dropped,toolbox,,"{""gain"": -0.01428, ""gain_low"": -0.06261, ""gain_high"": 0.02487}","The search dropped the model shallow_tree, judged by its best fit, weight_kg-shallow_tree-full. On Validation, that fit's gain over the baseline in mean absolute miss is −0.01428 (95% interval −0.06261 to 0.02487). A model stays only where that whole interval is above 0.",profile:ruled-out-weight_kg,
+'''
+must_cite = ["profile:ruled-out-weight_kg"]
+good_answer = '''
+No person did: `by` says "toolbox", so EDA Helper's search dropped it (row 87). Its best fit,
+weight_kg-shallow_tree-full, had a gain over the baseline of −0.01428 in mean absolute miss, with a 95%
+interval from −0.06261 to 0.02487 (profile:ruled-out-weight_kg). A model stays only where that whole
+interval is above 0, and this one isn't. The baseline is the model that reads no Predictor.
+'''
+
+[[task]]
+id = "T2806"
+split = "held_out"
+kind = "report_explanation"
+prompt = '''
+Our nearest neighbours model has a score for returned but it is gone from the ranking. Who took it out and why?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+64,models,returned,returned-knn-full,,,model_fitted,toolbox,,"{""row"": ""knn"", ""predictor_set"": ""full""}","Fitted returned-knn-full, on 6 Predictors, every one offered.",,
+66,models,returned,returned-knn-full,,,model_scored,toolbox,,"{""part"": ""validation""}","Scored on the validation part, on rows it wasn't fitted on.",table:model-scores-returned,
+71,models,returned,returned-knn-full,,,model_dropped,toolbox,,"{""gain"": 0.011, ""gain_low"": -0.024, ""gain_high"": 0.043}","The search dropped the model knn, judged by its best fit, returned-knn-full. On Validation, that fit's gain over the baseline in AUC is 0.011 (95% interval −0.024 to 0.043). A model stays only where that whole interval is above 0.",profile:ruled-out-returned,
+'''
+must_cite = ["profile:ruled-out-returned"]
+good_answer = '''
+EDA Helper's search took it out, not a person (row 71). returned-knn-full was fitted (row 64) and scored
+on Validation (row 66, table:model-scores-returned). Its gain over the baseline in AUC was 0.011, with a
+95% interval from −0.024 to 0.043 (profile:ruled-out-returned). A model stays only where that whole
+interval is above 0, so the search dropped it.
+'''
+
+[[task]]
+id = "T2807"
+split = "dev"
+kind = "report_explanation"
+prompt = '''
+Who left humidity out of the models for scrap, and why? I never agreed to that.
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+33,models,scrap,,humidity,clean-batches-2,column_read,toolbox,,"{""read_as"": ""numeric""}",At least one model of scrap reads it as a Predictor.,,
+69,models,scrap,,humidity,,predictor_removed,toolbox,,"{""cycle"": 1}","After cycle 1 of the search, no Predictor screen kept it and no model the search kept was shown to need it.",profile:ruled-out-scrap,
+'''
+must_cite = ["profile:ruled-out-scrap"]
+good_answer = '''
+EDA Helper's search did, not a person: the row's `by` is "toolbox" (row 69). After cycle 1 of the search,
+no Predictor screen kept humidity and no model the search kept was shown to need it
+(profile:ruled-out-scrap). The run did offer it first: at least one model of scrap reads it as a
+Predictor (row 33).
+'''
+
+[[task]]
+id = "T2808"
+split = "held_out"
+kind = "report_explanation"
+prompt = '''
+fax_number is missing from our Clean dataset but site is still there. Who decided that?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+21,column_proposals,,,fax_number,,proposal_made,toolbox,,"{""proposal"": ""drop:fax_number""}","The Run file, under this Proposal's id, gives what would change and the evidence for it.",table:column-profile,
+22,column_proposals,,,site,,proposal_made,toolbox,,"{""proposal"": ""drop:site""}","The Run file, under this Proposal's id, gives what would change and the evidence for it.",table:column-profile,
+23,column_proposals,,,fax_number,,proposal_accepted,person,accept,"{""proposal"": ""drop:fax_number""}",Nobody sends a fax.,,
+24,column_proposals,,,site,,proposal_rejected,person,reject,"{""proposal"": ""drop:site""}",We open a second site in May.,,
+'''
+must_cite = ["table:column-profile"]
+good_answer = '''
+A person decided both. EDA Helper proposed leaving out fax_number (row 21) and site (row 22), on the
+evidence in table:column-profile. A person accepted drop:fax_number, with the reason "Nobody sends a fax."
+(row 23), so it was left out. A person rejected drop:site, with the reason "We open a second site in
+May." (row 24), so it was kept. The log says "person", not which one.
+'''
+
+[[task]]
+id = "T2809"
+split = "dev"
+kind = "report_explanation"
+prompt = '''
+This is my prepare run's log. How did it fill the blanks in weight_kg?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+9,type_proposals,,,weight_kg,,proposal_made,toolbox,,"{""proposal"": ""type:weight_kg""}","The Run file, under this Proposal's id, gives what would change and the evidence for it.",table:types-form,
+10,type_proposals,,,weight_kg,,proposal_accepted,person,accept,"{""proposal"": ""type:weight_kg""}","Accepted in bulk, with no reason given.",,
+'''
+must_cite = ["table:types-form"]
+good_answer = '''
+The log doesn't hold it: a prepare run logs its Proposals and your answers, not how it filled blanks. What
+these rows hold on weight_kg is its type: EDA Helper proposed one (row 9, table:types-form), and a person
+accepted it, in bulk and with no reason given (row 10). For the blanks, look in the run's Report, on its page
+"Data preparation".
+'''
+
+[[task]]
+id = "T2810"
+split = "held_out"
+kind = "report_explanation"
+prompt = '''
+It says yes for the leakage check on late, so which column is leaking? And which other settings did the search try for the tree?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+1,run_plan_proposal,late,,,,leakage_checked,toolbox,yes,"{""check"": ""one-column score""}",Each Predictor alone was fitted on Training and scored on Validation.,table:run-plan-leakage-checks,
+80,models,late,late-shallow_tree-searched-1,,,settings_chosen,toolbox,,"{""settings"": {""max_depth"": 4}, ""tried"": 6, ""loss"": 0.398}","Of 6 groups of settings, this one had the smallest Validation loss.",table:search-rungs-late,
+'''
+must_cite = ["table:run-plan-leakage-checks"]
+good_answer = '''
+"yes" says that the check ran, not that it found a leak (row 1). What it found is in
+table:run-plan-leakage-checks: open that table to see whether any column stands out.
+For the tree, the search tried 6 groups of settings and took a max_depth of 4, with a Validation loss of
+0.398, the smallest (row 80, table:search-rungs-late). The log doesn't hold the groups it tried and
+didn't take.
+'''
+
+[[task]]
+id = "T2811"
+split = "dev"
+kind = "report_explanation"
+prompt = '''
+Why don't the linear models of scrap read oven_age? Did somebody take it out?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+48,models,scrap,,,,predictor_list_chosen,toolbox,pruned,"{""stage"": ""family_predictors"", ""family"": ""linear"", ""compared_with"": [""full""], ""columns_left_out"": [""oven_age"", ""shift_code""]}","For the linear Family, the pruned list was shown better than the full list (every Predictor) on these Validation rows. The linear models that the search fits read this list.",profile:models-scrap,
+49,models,scrap,,,,predictor_list_chosen,toolbox,full,"{""stage"": ""family_predictors"", ""family"": ""forests"", ""compared_with"": [""pruned""], ""columns_left_out"": []}","For the forests Family, the pruned list was not shown better than the full list (every Predictor). The forests models that the search fits read this list.",profile:models-scrap,
+'''
+must_cite = ["profile:models-scrap"]
+good_answer = '''
+EDA Helper's search did, not a person: for the linear Family it chose the pruned list, whose
+`columns_left_out` names oven_age (row 48, profile:models-scrap). The reason: that list was shown better
+than the full list on these Validation rows. The choice holds for the linear models that the search fits.
+The forests Family read the full list, which leaves nothing out (row 49, profile:models-scrap).
+'''
+
+[[task]]
+id = "T2812"
+split = "held_out"
+kind = "report_explanation"
+prompt = '''
+region isn't used for the Target returned, and k-nearest neighbours doesn't read weight_kg. Who decided each?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+17,clean_dataset_and_objective,returned,,,clean-orders-3,columns_not_offered,person,,"{""columns"": [""region"", ""fax_number""]}",The Run file's Objective doesn't name them as Predictors of returned.,,
+58,models,returned,,,,predictor_list_chosen,toolbox,grid,"{""stage"": ""knn_predictors"", ""stand_in"": ""knn"", ""compared_with"": [""full""], ""columns_left_out"": [""weight_kg""]}",knn chose a list of Predictors. This one is those the one-Predictor tests keep: 4 Predictors.,table:search-stages-returned,
+'''
+must_cite = ["table:search-stages-returned"]
+good_answer = '''
+A person decided on region: the Run file's Objective doesn't name it as a Predictor of returned (row 17).
+EDA Helper's search decided on weight_kg: k-nearest neighbours chose the list "grid", those the
+one-Predictor tests keep, and that list leaves weight_kg out (row 58, table:search-stages-returned). That
+holds for k-nearest neighbours alone. These rows don't say that another model goes without it.
+'''

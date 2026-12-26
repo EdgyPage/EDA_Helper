@@ -6,7 +6,7 @@ to load, load this file and file 24 together; Copilot then follows Output.
 
 ## Terms
 
-- **Copilot file**: one of the twenty-eight files here; each teaches one task. Every word they
+- **Copilot file**: one of the twenty-nine files here; each teaches one task. Every word they
   use is defined in `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods,
   describe, experiment or forecast. A **run** is one run of a Workflow, started in a notebook.
@@ -44,6 +44,7 @@ to load, load this file and file 24 together; Copilot then follows Output.
 - `25-a-report-s-views.md`: a Report view, how sure a finding is, or a pointer; with 05.
 - `26-what-explore-left-out.md`: a stopped search, a class, a smaller model.
 - `27-an-effects-report-s-events-and-units.md`: visits, hours, keys; with 06.
+- `28-the-run-log.md`: who decided what in a run, and why.
 
 ## Index: when you would type X, load Y
 
@@ -63,18 +64,19 @@ to load, load this file and file 24 together; Copilot then follows Output.
 | P12 | "an experiment run", "my designed experiment", factors, treatment compliance, "did the coupon (or layout) raise X" | 12 |
 | P13 | "a forecast run", "forecast the next weeks", the `forecast` section | 13 |
 | P14 | "the Split", "a seed", "X divided by Y", "a new column from two number columns" | 14 |
-| P15 | a Lead, a Segment, "why is X worse". For a Report's Lead and whether it supports a causal conclusion, use 05 and 15 together | 15 |
+| P15 | a Lead, a Segment, "why is X worse" | 15 |
 | P16 | a `Warning: suite...` line | 16 |
 | P17 | "what does X mean", "what is a Stage", a word in these files | 17 |
 | P18 | AUC, "how accurate", "is the model any good", importance, "Benchmark", Pp, Ppk, "a share without the event" | 18 |
 | P19 | "what does this card say", explaining a pasted card's `predictors`, `formula` or `rules`, `chosen_by_only`, "where did it rank", "what does a blank get", "the comparison level" | 19 |
 | P20 | the search, its budget or rounds, "search it anyway", "search for longer", "no search", "just the plain fits", `suite.pin`, "keep this choice", "always use this fill (or these Predictors) for one model" | 20 |
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
-| P22 | writing a periods Run file, "Periods along", "day by day", `periods.grain`. To start the run and leave its settings for later, use 01 | 22 |
+| P22 | writing a periods Run file, "Periods along", "day by day", `periods.grain` | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
 | P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=`, "Notes" | 05, 25 |
 | P25 | "what explore left out", "the search stopped", "no rank", noise, redundant, "fewer Predictors" | 26 |
 | P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
+| P27 | `run-log.csv`, the run log, "who left this out" | 28 |
 
 ## Rules every request keeps
 

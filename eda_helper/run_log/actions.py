@@ -41,6 +41,9 @@ _GAIN = {
             "significant digits; empty where the two couldn't be compared",
     "gain_low": "the lower end of the gain's interval",
     "gain_high": "the upper end of the gain's interval"}
+_COLUMNS_LEFT_OUT = {
+    "columns_left_out": "the Predictors offered that the choice leaves out, for the models "
+                        "that read what it chose"}
 _LIST_GAIN = {
     "gain": "how much lower the alternative list's Validation loss is, to 4 significant digits",
     "gain_low": "the lower end of the gain's interval",
@@ -60,8 +63,8 @@ _CONSTANTS = (
 # What each Workflow's log leaves out: the choices its steps make and don't log.
 _NOT_LOGGED = {
     "prepare": "the choices inside prepare's steps: how missing values were filled, which type "
-               "each column got, how the Split was drawn, which columns and rows were left "
-               "out, and what a Cleaning script changed",
+               "each column got, how the Split was drawn, which rows were left out, and what a "
+               "Cleaning script changed, such as a column it removed",
     "effects": "the choices inside effects' steps, such as which columns an estimate adjusts "
                "for",
     "experiment": "the choices inside experiment's steps, such as how it fitted each effect",
@@ -69,6 +72,9 @@ _NOT_LOGGED = {
                 "fitted to a column",
     "periods": "the choices inside periods' steps, such as which Periods it kept",
     "forecast": "the choices inside forecast's steps, such as which method it kept"}
+# What else a Workflow's log holds, where a reader could take it for left out.
+_ALSO_HELD = {
+    "prepare": "A column that you left out by accepting its Proposal is among your answers. "}
 _ABOUT_THE_LOG = """
 ## What was decided in this run
 
@@ -87,21 +93,28 @@ _HELD_BY_EXPLORE = """\
 It holds the Proposals and your answers, the checks and the plan before the search, what the
 models read, the search's choices, and each model fitted, scored, kept, dropped or picked. It
 doesn't hold each group of settings the search tried and didn't take, or what the steps on
-tests, Segments and Leads chose."""
+tests, Segments and Leads chose. A column that prepare left out isn't in the Clean dataset: the
+prepare run's own log says who left it out."""
 _HELD_BY_OTHERS = """\
-**It isn't the whole list of what this run decided.** It holds the Proposals and your answers,
-the columns a Proposal changed, the Cleaning scripts run, and that Confirmation was opened,
-where the run had them. It doesn't hold {left_out}. The Report describes what came of those."""
+{strong}It isn't the whole list of what this run decided.{strong} It holds the
+Proposals and your answers, the columns a Proposal changed, the Cleaning scripts run, and that
+Confirmation was opened, where the run had them. {also_held}It doesn't hold {left_out}.
+The Report describes what came of those."""
+
+
+def log_contents_text(workflow: str, strong: str = "") -> str:
+    """What the log of a run of `workflow` holds and what it doesn't, with the mark `strong` on
+    each side of its warning."""
+    if workflow == "explore":
+        return _HELD_BY_EXPLORE
+    return _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow], strong=strong,
+                                  also_held=_ALSO_HELD.get(workflow, ""))
 
 
 def about_the_log(workflow: str) -> str:
     """The README's section on the log of a run of `workflow`: how to read it, what is in it
     and what isn't."""
-    if workflow == "explore":
-        held = _HELD_BY_EXPLORE
-    else:
-        held = _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow])
-    return _ABOUT_THE_LOG.format(held=held)
+    return _ABOUT_THE_LOG.format(held=log_contents_text(workflow, strong="**"))
 
 
 ACTIONS: dict[str, Action] = {
@@ -112,7 +125,9 @@ ACTIONS: dict[str, Action] = {
         may_fill={"columns": "the columns it is about"}),
     "proposal_accepted": Action(
         meaning="A person accepted a Proposal as it was made.",
-        by=(PERSON,), parameters=_PROPOSAL),
+        by=(PERSON,), parameters=_PROPOSAL,
+        may_fill={"columns_dropped": "for a Proposal about a group of overlapping columns, "
+                                     "those of the group it drops from the pruned Predictors"}),
     "proposal_changed": Action(
         meaning="A person accepted a Proposal with another value than the one proposed.",
         by=(PERSON,), parameters=_PROPOSAL | {"new_value": "the value the person gave "
@@ -151,6 +166,12 @@ ACTIONS: dict[str, Action] = {
             "unit_key": "the column that says which Unit a row is; empty where there is none",
             "time_to_event": "the columns that give the time until the event, by what each "
                              "says; empty for any other Target"}),
+    "columns_not_offered": Action(
+        meaning="The Run file doesn't offer these columns to a Target, so no model of it reads "
+                "them as they are. A Predictor can still be made from one.",
+        by=(PERSON,), columns=("target", "dataset"),
+        parameters={"columns": "the columns of the Target's Clean dataset that the Run file "
+                               "doesn't offer it as Predictors"}),
     "levels_kept": Action(
         meaning="A category is read with its most common levels, and the rest as one level.",
         columns=("target", "column", "evidence"), parameters={
@@ -252,16 +273,19 @@ ACTIONS: dict[str, Action] = {
             "stage": "what was being chosen",
             "stand_in": "the model that tried the options, for the models that take its choice",
             "compared_with": _COMPARED_WITH},
-        may_fill={"losses": _LOSSES}),
+        may_fill={"losses": _LOSSES} | _COLUMNS_LEFT_OUT),
     "predictor_list_chosen": Action(
-        meaning="The search chose a list of Predictors for a model over the lists beside it.",
+        meaning="The search chose a list of Predictors, for a model or for the models of a "
+                "Family, over the lists beside it. A Family's models read the Family's list, "
+                "whatever a stand-in chose.",
         columns=("target", "answer", "evidence"), parameters={"compared_with": _COMPARED_WITH},
         may_fill={
             "stage": "the stage of the search that chose it",
             "stand_in": "the model that tried the lists, for the models that take its choice",
             "losses": _LOSSES,
+            "family": "the Family whose models read the list",
             "model": "the model fitted on both lists, where the row compares two by an interval"
-            } | _LIST_GAIN),
+            } | _COLUMNS_LEFT_OUT | _LIST_GAIN),
     "predictor_removed": Action(
         meaning="The search's rounds took a Predictor out of every list after a cycle.",
         columns=("target", "column", "evidence"), parameters={
@@ -308,7 +332,14 @@ ACTIONS: dict[str, Action] = {
             "part": "the part of the Split",
             "scores": "each score with its interval's ends, by its measure, at every digit"}),
     "model_refused": Action(
-        meaning="A fit was refused, so it has no score.",
+        meaning="A check of k-nearest neighbours refused that model for a Target. The fit was "
+                "made, and was then left out of the scores, the ranking and the saved models. "
+                "A score in the reason is the check's own, on a sample or a list that can "
+                "differ from the fit's.",
+        columns=("target", "model", "evidence")),
+    "model_not_scored": Action(
+        meaning="A model was fitted but couldn't be scored on Validation, so it has no score "
+                "and no rank.",
         columns=("target", "model", "evidence")),
     "model_kept": Action(
         meaning="The search's rounds kept a model, judged by its best fit.",
@@ -320,8 +351,10 @@ ACTIONS: dict[str, Action] = {
         meaning="A fit was scored and left out of the ranking.",
         columns=("target", "model", "evidence")),
     "model_picked": Action(
-        meaning="A model came first on a Target's leaderboard.",
-        columns=("target", "model", "evidence")),
+        meaning="A model came first on a Target's leaderboard, or on the one of its class.",
+        columns=("target", "model", "evidence"),
+        may_fill={"class": "the class whose leaderboard it is, where a Target of several has "
+                           "one for each"}),
     "warning_given": Action(
         meaning="The run warned about a Target's models.", columns=("target", "evidence")),
     "node_compared": Action(

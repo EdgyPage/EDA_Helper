@@ -178,7 +178,8 @@ FILES: tuple[str, ...] = (
     # 44 the run log, in a folder of its own: the log, the actions it can hold, each column's
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
-    "run_log/trace.py", "steps_explore_run_log.py",
+    "run_log/trace.py", "steps_explore_run_log.py", "steps_explore_run_log_search.py",
+    "report_decided.py",                                # 45 the Topic "How this run decided"
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -223,7 +224,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_model_replay", "steps_explore_model_rows",
         "steps_explore_model_sizes", "steps_explore_model_time_to_event",
         "steps_explore_models", "steps_explore_node_gains", "steps_explore_pruning",
-        "steps_explore_run_log", "steps_explore_run_plan",
+        "steps_explore_run_log", "steps_explore_run_log_search", "steps_explore_run_plan",
         "steps_explore_search", "steps_explore_search_candidates",
         "steps_explore_search_families", "steps_explore_search_fits",
         "steps_explore_search_gate", "steps_explore_search_halving",
@@ -249,7 +250,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_effects_dependences", "report_effects_findings",
         "report_periods_shared", "report_periods_searches", "report_periods_weeks",
         "report_explore_curves", "report_explore_leaderboards", "report_explore_settings",
-        "report_run")),
+        "report_run", "report_decided")),
     ("L6 running and the Study", (
         "report_exposure", "report_publish", "report_share",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",

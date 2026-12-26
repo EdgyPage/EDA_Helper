@@ -9,12 +9,14 @@ from graphlib import CycleError, TopologicalSorter
 class Topic:
     """One Report page, found by its short `name`: the name titles the Topic's pages and
     index entry, and the reader's question, where it has one, is the subtitle under it (the
-    evidence library and the gallery have none). Section keys are local to this Topic."""
+    evidence library and the gallery have none). A Topic that draws no graph says why in
+    `no_graph`, which ends each of its pages. Section keys are local to this Topic."""
 
     key: str
     name: str
     question: str
     sections: tuple[str, ...]
+    no_graph: str = ""
 
 
 TOPICS = {topic.key: topic for topic in (
@@ -138,6 +140,12 @@ TOPICS = {topic.key: topic for topic in (
           name="Forecasts",
           question="What values and ranges should we plan for in each future week?",
           sections=("weekly_forecasts", "prediction_intervals")),
+    Topic(key="how_this_run_decided",
+          name="How this run decided",
+          question="What did this run decide, who decided it, and why?",
+          sections=("picked", "left_out", "log_contents", "log", "lives", "actions"),
+          no_graph="This Topic draws no graph: it reads the run log, a list of decisions in "
+                   "words."),
     Topic(key="how_this_run_ran",
           name="How this run ran",
           question="How long did each part of this run take, and how much memory did it use?",

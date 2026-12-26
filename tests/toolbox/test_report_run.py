@@ -237,9 +237,10 @@ def test_every_workflow_renders_it_with_one_renderer() -> None:
     assert len(renderers) == 1, renderers
 
 
-def test_the_glossary_defines_the_topic_beside_the_others() -> None:
+@pytest.mark.parametrize("name", [NAME, "How this run decided"])
+def test_the_glossary_defines_each_topic_on_the_run_itself(name: str) -> None:
     glossary = (REPO / "CONTEXT.md").read_text(encoding="utf-8")
-    assert re.search(rf"^\*\*{NAME}\*\*:\n(?:The|A) Topic that", glossary, re.MULTILINE)
+    assert re.search(rf"^\*\*{name}\*\*:\n(?:The|A) Topic that", glossary, re.MULTILINE)
 
 
 # --- What its page shows --------------------------------------------------------------------

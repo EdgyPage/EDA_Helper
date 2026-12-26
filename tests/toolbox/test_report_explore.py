@@ -50,7 +50,9 @@ from eda_helper import (intervals, model_cards, page, report, report_claims, rep
                         suite_tests, text, wording)
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import OPENINGS_ID, RUN_RECORD, claims_of
+from eda_helper.report_topics import TOPICS
 from eda_helper import report_publish, workflows
+from eda_helper.run_log.log import LOG_FILE
 from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.charts_distributions import Chart
 from eda_helper.paths import PACKET_FOLDER
@@ -1704,6 +1706,11 @@ def with_period_segment_columns(example: Written, columns: list[str]) -> StepInp
 
 def test_an_explore_report_without_period_segments_is_unchanged_byte_for_byte(
         example: Written) -> None:
+    # The rebuild reads the run log from its own folder's packet, as a run's Report does.
+    run_folder = example.report_file.parent
+    packet = run_folder / "no-period" / PACKET_FOLDER
+    packet.mkdir(parents=True)
+    shutil.copy(run_folder / PACKET_FOLDER / LOG_FILE, packet)
     rendered = written_again(example, with_period_segment_columns(example, []), "no-period")
     original = report_checks.publication_folder(example.report_file.parent)
     rebuilt = report_checks.publication_folder(rendered.report_file.parent)
@@ -2317,13 +2324,16 @@ def assert_each_topic_draws_its_essential_graph(written: Written) -> None:
     """Every page of every Topic explore published passes the shared figure check, and each
     Topic's first page draws a figure of its own: none says it has nothing to draw, but
     Feature engineering's, which points at EDA's association grid where it draws no other
-    graph, as that grid is drawn once (report-readability build 14)."""
+    graph, as that grid is drawn once (report-readability build 14), and a Topic's that
+    draws no graph and says why (`Topic.no_graph`)."""
     pages = topic_pages_of(written)
     assert "feature_engineering" in pages
     for key, paths in pages.items():
         for path in paths:
             assert report_checks.topic_page_without_figure_in(
                 path.read_text(encoding="utf-8")) == [], path.name
+        if TOPICS[key].no_graph:
+            continue
         first = report_checks.topic_path(written.report_file.parent, key)
         text = first.read_text(encoding="utf-8")
         if key == "feature_engineering" and not draws_a_figure(report_checks.tree_of(text)):

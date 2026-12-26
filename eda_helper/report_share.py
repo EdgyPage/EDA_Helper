@@ -15,6 +15,8 @@ from .notes import HEADING, NOTES_FILE, NoteSection, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER
 from .records import Exposure
 from .refusals import refuse
+from .report_decided import KEY as DECIDED
+from .report_decided import resolve_life_links
 from .report_evidence import Evidence, EvidenceIndex
 from .report_history import (EVIDENCE_HASHES, TopicRecord, check_pages, copy_publication,
                              links_in, published_generation, publication_of, saved_evidence,
@@ -122,8 +124,10 @@ def _library_index(entries: list[Evidence], required: dict[str, Evidence], index
 
 def _write_library(source: Path, folder: Path, entries: list[Evidence],
                    required: dict[str, Evidence], index: EvidenceIndex,
-                   warning_page_mib: int, reader_notes_of: str) -> list[TopicPage]:
-    """Retain published anchors and previews, even when only part of a page travels."""
+                   warning_page_mib: int, reader_notes_of: str, *,
+                   has_lives: bool) -> list[TopicPage]:
+    """Retain published anchors and previews, even when only part of a page travels, and links
+    to a model's life only where the page that holds them travels too (`has_lives`)."""
     groups, links = _library_index(entries, required, index)
     pages = []
     for filename, items in groups.items():
@@ -145,6 +149,8 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
                 sections.append(page.ArticleSection(anchor=item.key, label=heading,
                                                     finding=body))
         content = f"<h1>Evidence library</h1>{page.article(sections)}"
+        if not has_lives:
+            content = resolve_life_links(content, filename, {})
         cited = {page.preview_id_of(key) for key in CITED.findall(content)}
         templates = re.finditer(r'<template id="([^"]+)">.*?</template>', original, re.DOTALL)
         content += "".join(match.group() for match in templates if match[1] in cited)
@@ -186,7 +192,8 @@ def _write_overview(folder: Path, overview: dict[str, object],
 
 def _copy_topics(source: Path, folder: Path, topics: dict[str, TopicRecord],
                  warning_page_mib: int) -> tuple[dict[str, TopicRecord], str]:
-    """Remove the run-wide inventory of names from each selected page."""
+    """Remove the run-wide inventory of names from each selected page, and its links to a
+    model's life where the page that holds them isn't selected."""
     payload = page.json_in_script({"data_names": [], "predictors": []})
     names = f'<script type="application/json" id="{report.NAMES_ID}">{payload}</script>'
     copied = {}
@@ -201,6 +208,8 @@ def _copy_topics(source: Path, folder: Path, topics: dict[str, TopicRecord],
             cleaned, count = _NAMES.subn(names, html)
             if path.is_symlink() or count != 1:
                 raise ValueError(f"Invalid Topic page {path.name}")
+            if DECIDED not in topics:
+                cleaned = resolve_life_links(cleaned, path.name, {})
             target = folder / path.name
             cleaned, warning = page_warning(cleaned, warning_page_mib,
                                             previously_warned=saved.warning)
@@ -277,7 +286,8 @@ def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
         _write_notes(source, folder, pages)
     published = (source.parent / OVERVIEW).read_text(encoding="utf-8")
     reader_notes_of = source.parent.name if reader_notes.page_name_of(published) else ""
-    library = _write_library(source, folder, entries, required, index, warning, reader_notes_of)
+    library = _write_library(source, folder, entries, required, index, warning, reader_notes_of,
+                             has_lives=DECIDED in topics)
     html = _write_overview(folder, overview, pages, index, findings,
                            PageAssets(names=names, reader_notes_of=reader_notes_of))
     write_publication(folder, topics=topics, overview=overview, artifact_topics=scopes,

@@ -35,7 +35,7 @@ ACTIONS_FILE = "run-log-actions.csv"
 ANSWERS = {"accept": "proposal_accepted", "change": "proposal_changed",
            "reject": "proposal_rejected"}
 # The parameters that say, with a row's columns, which choice it is about.
-_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model")
+_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family")
 WITHDRAWN = "choice_withdrawn"
 
 
@@ -150,6 +150,10 @@ def with_answers(rows: list[LogRow], proposals: list[Proposal],
         parameters = {"proposal": proposal.id}
         if decision.answer == "change":
             parameters["new_value"] = decision.new_value
+        dropped = proposal.change.get("drop")
+        # A pruning Proposal's id names its whole group, those it keeps among them.
+        if decision.answer == "accept" and isinstance(dropped, list):
+            parameters["columns_dropped"] = dropped
         no_reason = ("Accepted in bulk, with no reason given." if decision.made_in_bulk
                      else "No reason was given.")
         reason = decision.reason.strip() or no_reason

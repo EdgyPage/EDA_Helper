@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from . import interactions, page, report
+from .report_decided import life_link
 from .report_results import decision_of
 from .report_statements import claim_html, proposal_html
 from .artifacts import artifact_id_of
@@ -173,22 +174,34 @@ def _setting_marks_of(changed: list[_ChangedSetting], fitted: list[str],
     return marks
 
 
-def _with_setting_links(table: pd.DataFrame, marks: dict[str, str]) -> pd.DataFrame:
-    """`table` with each model whose settings changed marked in its `model` column by a link
-    to its line (`marks`, by row name)."""
-    if not marks:
+def _with_model_links(table: pd.DataFrame, marks: dict[str, str],
+                      identifiers: dict[str, str] | None = None) -> pd.DataFrame:
+    """`table` with each name in its `model` column linked to the model's life in the run log,
+    by its identifier (`identifiers`, by name), and each model whose settings changed marked by
+    a link to its line (`marks`, by row name)."""
+    if identifiers is None:
+        identifiers = {}
+    if not marks and not identifiers:
         return table
     marked = table.copy()
-    cells = {model: _name_linked_to_setting(str(model), marks)
+    cells = {model: _linked_name(str(model), marks, identifiers.get(model))
              for model in table["model"].unique()}
     marked["model"] = table["model"].map(cells)
     return marked
 
 
-def _name_linked_to_setting(model: str, marks: dict[str, str]) -> page.HtmlCell:
-    """A fitted model's name as a table cell, with a mark linking to its settings' line where
-    `marks` holds its row."""
-    name = page.escaped_text(model)
+def identifiers_of(board: pd.DataFrame) -> dict[str, str]:
+    """Each model's identifier by its name on the leaderboard `board`; none for a run before EDA
+    Helper 0.6, whose leaderboard held none."""
+    if "model_id" not in board:
+        return {}
+    return dict(zip(board["model"], board["model_id"], strict=True))
+
+
+def _linked_name(model: str, marks: dict[str, str], identifier: str | None) -> page.HtmlCell:
+    """A fitted model's name as a table cell, linked to its life where it has an `identifier`,
+    with a mark linking to its settings' line where `marks` holds its row."""
+    name = page.escaped_text(model) if identifier is None else life_link(identifier, model)
     matched = FITTED_MODEL_NAME.match(model)
     anchor = marks.get(matched["row"]) if matched is not None else None
     if anchor is not None:
