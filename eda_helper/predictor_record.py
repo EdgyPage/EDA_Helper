@@ -105,7 +105,8 @@ class ListComparison:
     """One `model` fitted on two lists of Predictors: the paired Validation `gain` of the list
     `after` over the list `before`, with its `interval` (NaN where it has none). `covers` names
     the Target's class the gain is of, or is None for the whole Target. `names` are the two
-    lists' own, and `cycle` the search's pass that compared them, for a page to say."""
+    lists' own, `rote_features_left_out` whether the model's choices leave the rote features out
+    of both, and `cycle` the search's pass that compared them, for a page to say."""
 
     model: str
     before: tuple[str, ...]
@@ -114,6 +115,7 @@ class ListComparison:
     gain: float
     interval: tuple[float, float]
     covers: str | None = None
+    rote_features_left_out: bool = False
     cycle: int = 1
 
 

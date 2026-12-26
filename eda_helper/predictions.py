@@ -34,7 +34,7 @@ from .conformal import (
     ConformalIntervals, ConformalSets, QuantileEnds, _Calibration, quantile_ends_of,
 )
 from .error_costs import _cost_weighted_classes_of, _Costs, _costs_of, _Part
-from .lineage import decision_in, read_lineage, script_hash_of, stands
+from .run_log.lineage import decision_in, read_lineage, script_hash_of, stands
 from .missing_data import MISSING_LEVEL, Fill
 from .model_cards import (
     RoteFeature, card_id_of, cox_fit_of, design_of, feature_recipes_of,

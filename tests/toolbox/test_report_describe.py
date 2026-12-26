@@ -52,7 +52,7 @@ from eda_helper.report_results import RUN_RECORD, proposals_of
 from eda_helper.report_claims import NumberClaim
 from eda_helper.report_pages import CITED, Section, page_pattern
 from eda_helper.artifacts import artifact_id_of, packet_path_of
-from eda_helper.lineage import read_lineage
+from eda_helper.run_log.lineage import read_lineage
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.report_publish import publish
 from eda_helper.run import RECORD_FILE

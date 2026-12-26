@@ -205,10 +205,10 @@ def test_each_function_the_one_function_table_names_is_in_the_toolbox() -> None:
 
 def names_in_module(name: str) -> set[str]:
     """The names the module the standard names `name` binds at its top: the Toolbox's file of
-    that name, else the tool's. Read from its source, so nothing is imported by a name built
-    at run time."""
-    folder = "eda_helper" if (ROOT / "eda_helper" / f"{name}.py").exists() else "tools"
-    tree = ast.parse((ROOT / folder / f"{name}.py").read_text(encoding="utf-8"))
+    that name, in its folder or one inside it, else the tool's. Read from its source, so
+    nothing is imported by a name built at run time."""
+    (path, *_) = [*(ROOT / "eda_helper").rglob(f"{name}.py"), ROOT / "tools" / f"{name}.py"]
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     return set().union(*(bound_names(node) for node in tree.body))
 
 

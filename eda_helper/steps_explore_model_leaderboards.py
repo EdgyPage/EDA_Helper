@@ -16,6 +16,7 @@ from .run_plan import BASELINE_ROW
 from .segments import (
     leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of, shown_rows_of,
 )
+from .model_cards import model_id_of
 from .steps_explore import NOT_COMPARED_ROWS, _whose_of
 from .steps_explore_interactions import (
     _check_plain_alongside, tried_with_interactions_sentence,
@@ -47,6 +48,9 @@ def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits,
     family_lists = setup["search"].get("family_lists", {})
     if family_lists:
         leaderboards = [_with_family_lists(board, family_lists) for board in leaderboards]
+    for board in leaderboards:
+        board.data["model_id"] = [model_id_of(rows.target, name)
+                                  for name in board.data["model"]]
     return leaderboards
 
 

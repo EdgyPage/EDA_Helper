@@ -141,7 +141,7 @@ from .leakage import (POSSIBLE_CHILD, TOO_GOOD, YES_NO_TYPE, Finding, after_outc
 from .links import (Home, Link, LinkableDataset, LinkedRead, LinkedReads, cutoff_bounds_of,
                     home_of, lacking_by_home, linked_reads_of, matches_of,
                     no_predictor_left_text)
-from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
+from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX, dataset_name_of
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
@@ -1261,6 +1261,9 @@ def add_result(result: StepResult, other: StepResult) -> None:
     for each in dataclasses.fields(StepResult):
         if each.name == "sizes":
             result.sizes.update(gathered_sizes([result.sizes, other.sizes]))
+        elif each.name == "log_rows" and other.log_rows is None:
+            # A piece saved before the run log, among pieces of a version that has it.
+            continue
         else:
             getattr(result, each.name).extend(getattr(other, each.name))
 
@@ -1680,8 +1683,9 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
     names, where `suite.only` is "best", the models it fits for each Target beside those added;
     and `shuffles_units` says whether a shuffle test moves whole Units."""
     pinned = suite.get("pin", {})
+    # The search never tries the Bayesian network, which reads the graph's columns alone.
     models = [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
-              if name not in pinned]
+              if name not in pinned and name != bayesian_network.MODEL]
     work = _SearchWork()
     halvings = []
     searched: set[str] = set()

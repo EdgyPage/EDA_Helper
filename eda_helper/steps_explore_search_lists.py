@@ -15,7 +15,7 @@ from .artifacts import artifact_id_of, artifact_of
 from .augmentation import OVERSAMPLING
 from .clean_dataset import TRAINING, VALIDATION
 from .interactions import saved_interaction_of
-from .lineage import decision_in, stands
+from .run_log.lineage import decision_in, stands
 from .model_cards import with_interaction_columns
 from .records import ArtifactData, Proposal, StepInputs
 from .run_plan import SCREEN_METHODS, has_rare_class, interaction_options_of

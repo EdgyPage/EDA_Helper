@@ -11,7 +11,7 @@ from itertools import chain
 from pathlib import Path
 
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
-from .lineage import decision_in, read_lineage, run_lineage_of
+from .run_log.lineage import decision_in, read_lineage, run_lineage_of
 from .records import (
     Claim, Decision, ExposureScope, LedgerEntry, LineageEntry, Proposal, StepInputs, StepResult,
 )

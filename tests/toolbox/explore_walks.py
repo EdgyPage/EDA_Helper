@@ -38,6 +38,7 @@ import ast
 import contextlib
 import copy
 import dataclasses
+import functools
 import io
 import json
 import re
@@ -65,6 +66,7 @@ from eda_helper import example as example_data
 from eda_helper.checkpoints import saved_result, write_checkpoint
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
+from eda_helper.report_history import published_generation
 from eda_helper.run import RECORD_FILE, Run
 
 import copilot_eval
@@ -260,6 +262,35 @@ def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Pat
             return prepared_study(tree)
 
     return walked_runs.copied_build(factory, "prepared-small-example", prepared_small, folder)
+
+
+# What a step's saved result held before 0.6.
+SAVED_BEFORE = {"proposals", "artifacts", "change_records", "lineage_entries", "ledger_entries",
+                "claims", "cleaning_scripts", "samples"}
+
+
+def as_saved_before(value: object) -> object:
+    """A Checkpoint's JSON `value` as a version before 0.6 saved it: a step's result has only
+    the parts it had then."""
+    if isinstance(value, list):
+        return [as_saved_before(held) for held in value]
+    if not isinstance(value, dict):
+        return value
+    if {"proposals", "artifacts", "change_records"} <= set(value):
+        value = {name: held for name, held in value.items() if name in SAVED_BEFORE}
+    return {name: as_saved_before(held) for name, held in value.items()}
+
+
+def save_as_before_0_6(run_folder: Path) -> None:
+    """Leave the run in `run_folder` as a version before 0.6 left it: its Checkpoints without
+    log rows, and its packets without the run log or the versions."""
+    for path in (run_folder / "checkpoints").rglob("*.json"):
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(as_saved_before(saved), ensure_ascii=False),
+                        encoding="utf-8")
+    for packet in (run_folder / "packet", published_generation(run_folder) / "packet"):
+        for name in ("run-log.csv", "run-log-actions.csv", "versions.json"):
+            (packet / name).unlink(missing_ok=True)
 
 
 def opened_run(folder: Path, slug: str) -> Run:
@@ -466,6 +497,28 @@ FORECAST_WEEKS = 13
 
 class Stopped(Exception):
     """The kernel stopping mid-step, as a person's interrupt or a full memory stops it."""
+
+
+@contextlib.contextmanager
+def stopped_at(workflow: str, step_name: str, target: str) -> Iterator[None]:
+    """`workflow` with its step `step_name` stopping when it reaches `target`'s piece, for as
+    long as the block runs."""
+    real = workflows.WORKFLOWS[workflow]
+
+    def stop_at_the_target(step_function: Callable[[StepInputs], StepResult]
+                           ) -> Callable[[StepInputs], StepResult]:
+        @functools.wraps(step_function)
+        def stopping(inputs: StepInputs) -> StepResult:
+            if inputs.run_file["objective"]["targets"][0]["target"] == target:
+                raise Stopped(f"stopped inside {step_name} at {target}")
+            return step_function(inputs)
+        return stopping
+
+    steps = tuple(dataclasses.replace(step, function=stop_at_the_target(step.function))
+                  if step.function.__name__ == step_name else step for step in real.steps)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(workflows.WORKFLOWS, workflow, dataclasses.replace(real, steps=steps))
+        yield
 
 
 def new_run(folder: Path, workflow: str, name: str) -> Run:

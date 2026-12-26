@@ -28,6 +28,8 @@ writes what it returns; no step writes anything itself.
   (`run_summary.progress_line`), so a run that stops keeps them. A sitting is one call of
   `go` that runs steps: a piece kept from its Checkpoint keeps the line of the sitting that
   ran it, and a piece run again in a later sitting adds its lines beside the earlier ones.
+- **Adds to the run log**, `packet/run-log.csv` (`run_log`): each Decision made or changed
+  since the last `go`, before anything runs, then what each step chose, once it is done.
 - **Writes the Study items the step made** once every piece is done (a step writes
   nothing): a column cache (`cache.write_column_cache`), kept when one is already
   written under its name, which says what it is made from; a Clean dataset
@@ -124,7 +126,9 @@ from .graph import (GRAPH_VERSION_STEM, CausalGraph, causal_graph_files, causal_
                     read_causal_graph, version_number_of, write_causal_graph)
 from .graph_menu import (ModelCurveDrawing, datasets_requests_read, model_curve_alternatives,
                          request_problems, run_tables_in)
-from .lineage import (
+from .run_log import read_log, record_action
+from .run_log.log import with_answers, with_step_rows, write_log
+from .run_log.lineage import (
     GOING_AHEAD,
     check_change_records,
     decision_in,
@@ -137,7 +141,7 @@ from .lineage import (
 )
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
-from .model_cards import card_id_of
+from .model_cards import card_id_of, model_id_of
 from .model_weights import WEIGHT_ENDINGS, has_weights, write_weights
 from .interactions import saved_interaction_of
 from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_model_file,
@@ -147,7 +151,8 @@ from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_mo
 from .records import ArtifactData, ChangeRecord, Decision, GraphRequest, LineageEntry
 from .records import Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
-from .records import DerivedSetToWrite, LedgerEntry, ModelToWrite, RunSummaryRow, StepResult
+from .records import DerivedSetToWrite, LedgerEntry, LogRow, ModelToWrite, RunSummaryRow
+from .records import StepResult
 from .refusals import Refused, refuse
 from .run_summary import (WHOLE_PIECE, dataset_sizes_of, inner_row_of, progress_line,
                           run_summary_artifact, run_summary_row_of, sizes_of)
@@ -175,6 +180,7 @@ from .steps_explore_confirmation import confirmation as explore_confirmation
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX
 from .steps_explore_model_rows import FitCheckpoints
 from .steps_explore_models import _model_results_of, models as explore_models
+from .steps_explore_run_log import name_weight_files
 from .steps_explore_segments import segments_and_leads
 from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
@@ -445,8 +451,8 @@ def _go(run_folder: Path) -> None:
     sitting = _sitting_of(_read_record(run_folder / RECORD_FILE))
     columns: dict[str, pd.Series] = {}
     results: dict[str, StepResult] = {}
-    stopped = False
-    ran_a_step = False
+    stopped = ran_a_step = False
+    _log_answers(run_folder, content)
     for number, step in enumerate(workflow.steps, start=1):
         name = step.function.__name__
         label = f"Step {number} of {len(workflow.steps)}: {step.title}"
@@ -464,6 +470,7 @@ def _go(run_folder: Path) -> None:
             ran_a_step = True
             content = read_run_file(run_path)
             fingerprints = step_fingerprints_of(run_folder.parent, content)
+        _log_step(run_folder, name, results, content)
         if step.decision and _is_waiting_at(label, results[name], content, run_folder):
             stopped = True
             break
@@ -519,9 +526,7 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
             write_piece_checkpoint(run_folder, name, fingerprint, piece, result, line=line)
         results.append(result)
         lines.append(line)
-    merged = StepResult()
-    for result in results:
-        run_plan.add_result(merged, result)
+    merged = _merged(results)
     if name == "models":
         _keep_models_of_targets(run_folder, content)
     _write_study_items(run_folder, workflow, {**earlier, name: merged}, content, columns)
@@ -530,6 +535,77 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
     write_checkpoint(run_folder, name, fingerprint, merged, lines=lines,
                      sections=step.sections_of(content))
     return merged
+
+
+def _merged(results: list[StepResult]) -> StepResult:
+    """A step's result, from those of its pieces. A piece saved before the run log leaves the
+    step, and so the run, without one."""
+    merged = StepResult()
+    for result in results:
+        run_plan.add_result(merged, result)
+    if any(result.log_rows is None for result in results):
+        return dataclasses.replace(merged, log_rows=None)
+    return merged
+
+
+def _log_opening(result: StepResult, targets: list[str]) -> None:
+    """Put a row that the Confirmation part was opened for each of `targets` before the log rows
+    of `result`, a piece of the step that opens it."""
+    opened: list[LogRow] = []
+    for target in targets:
+        record_action(opened, "confirmation_opened", target=target,
+                      reason="What was found on the other parts is checked on this one.")
+    result.log_rows[:0] = opened
+
+
+def _log_step(run_folder: Path, step_name: str, results: dict[str, StepResult],
+              content: dict[str, object]) -> None:
+    """Add to the run log what the step `step_name` chose, now it is done, and any answer to its
+    Proposals the Run file `content` holds. A run with a step saved before the run log has none:
+    a log that began part way would leave out what came before."""
+    if any(result.log_rows is None for result in results.values()):
+        return
+    result = results[step_name]
+    packet = run_folder / PACKET_FOLDER
+    targets = _target_names_of(content)
+    proposals = [Proposal(**entry) for entry in content["proposals"]
+                 if entry["step"] == step_name]
+    earlier_rows = read_log(packet)
+    rows = with_step_rows([] if earlier_rows is None else earlier_rows, step_name,
+                          [*result.log_rows, *_rows_of_changes(result)], proposals, targets)
+    write_log(packet, with_answers(rows, proposals, content["decisions"], targets))
+
+
+def _rows_of_changes(result: StepResult) -> list[LogRow]:
+    """A run log row for each Cleaning script a step ran and each column it added or changed."""
+    rows: list[LogRow] = []
+    for script in result.cleaning_scripts:
+        record_action(rows, "cleaning_script_run",
+                      parameters={"script": script.file_name, "sha256": script.script_hash,
+                                  "source": script.raw_source},
+                      reason="The Run file names this Cleaning script.")
+    for record in result.change_records:
+        record_action(rows, "column_changed", column=record.column, evidence=record.artifact_id,
+                      parameters={"sources": record.raw_columns,
+                                  "proposal": record.proposal_id}, reason=record.reason)
+    return rows
+
+
+def _log_answers(run_folder: Path, content: dict[str, object]) -> None:
+    """Add to the run log, where the run has one, each Decision made or changed since the last
+    `go`, before what it changes runs."""
+    packet = run_folder / PACKET_FOLDER
+    rows = read_log(packet)
+    if rows is not None:
+        proposals = [Proposal(**entry) for entry in content["proposals"]]
+        write_log(packet, with_answers(rows, proposals, content["decisions"],
+                                       _target_names_of(content)))
+
+
+def _target_names_of(content: dict[str, object]) -> list[str]:
+    """The name of each Target in the Run file `content`."""
+    objective = content.get("objective", {})
+    return [target_name(entry["target"]) for entry in objective.get("targets", [])]
 
 
 def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
@@ -563,6 +639,8 @@ def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
                 and item.id.split(":", 2)[1] in targets]
         if kept:
             result.artifacts.extend(retained_evidence(run_folder, name, kept, result.artifacts))
+    if name == CONFIRMATION_STEP:
+        _log_opening(result, _target_names_of(inputs.run_file))
     for artifact in result.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
     return result, seconds, peak
@@ -668,8 +746,8 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
                       hashes: dict[str, str],
                       on_disk: dict[str, _FileOfFit]) -> None:
     """Write one model file, unless `on_disk` holds this fit's file already, and its weights
-    beside it. Record the file's hash on the Model card and in the index, and the weights'
-    hashes on the card."""
+    beside it. Record the file's hash on the Model card and in the index, the weights' hashes
+    on the card, and their paths in the model's log rows."""
     fit = item.fit
     if not isinstance(fit, ModelFit):
         raise ValueError("The models step handed the runner a value other than a fitted model.")
@@ -684,6 +762,9 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
     weight_files = {}
     if has_weights(fit.row):
         weight_files = write_weights(path, fit, item.rows)
+        name_weight_files(result.log_rows, model_id_of(item.target, fit.name),
+                          [(Path(MODELS_FOLDER) / relative.with_name(name)).as_posix()
+                           for name in weight_files])
     card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
     if card is not None:
         card.data["sha256"] = sha256

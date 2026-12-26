@@ -16,8 +16,9 @@ from .links import SECONDS_AN_HOUR, time_text
 from .records import StepInputs
 from .report_explore_curves import _SCORE_TITLES
 from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
+from .steps_explore import NODE_GAINS
 from .steps_explore_dataset import LINKS_RECORD
-from .steps_explore_node_gains import NODE_GAINS, ORDERED_BY_TIME, nodes_of_predictors
+from .steps_explore_node_gains import ORDERED_BY_TIME, nodes_of_predictors
 from .text import number_text
 from .wording import count_of, joined_as_list, level_words
 

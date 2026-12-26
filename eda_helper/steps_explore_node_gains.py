@@ -21,7 +21,7 @@ from .model_cards import fitted_on_list
 from .records import ArtifactData, LineageEntry, StepInputs
 from .run_plan import BASELINE_ROW
 from .segments import ranked_rows_of
-from .steps_explore import SEED, STEP_TWO
+from .steps_explore import NODE_GAINS, SEED, STEP_TWO
 from .steps_explore_dataset import LINKS_RECORD
 from .steps_explore_model_rows import _part_positions_of, _units_at
 from .steps_explore_model_sizes import _leading_measure_of
@@ -33,7 +33,6 @@ from .text import number_text
 from .wording import count_of, joined_as_list
 
 
-NODE_GAINS = "table:node-gains"
 # What the table names as setting the order where no Causal graph did.
 ORDERED_BY_TIME = "time"
 

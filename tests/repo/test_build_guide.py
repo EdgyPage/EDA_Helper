@@ -568,7 +568,7 @@ def toolbox_functions() -> set[str]:
     """Each function defined at the top of a Toolbox file, as an entry's "Runs as" names
     one, such as "collinearity.vif_table", read from the files' text."""
     functions = set()
-    for path in sorted((ROOT / "eda_helper").glob("*.py")):
+    for path in sorted((ROOT / "eda_helper").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         functions |= {f"{path.stem}.{node.name}" for node in tree.body
                       if isinstance(node, ast.FunctionDef)}

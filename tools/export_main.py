@@ -6,7 +6,7 @@ It exports the commit the `dev` branch points at, whatever this checkout has che
 holds uncommitted, except the files the Copilot evaluation measures (below), and builds
 main's tree from it in a temporary folder:
 
-- `eda_helper/`, the Toolbox's one flat folder, as dev holds it, with the Statistics guide,
+- `eda_helper/`, the Toolbox's one folder, as dev holds it, with the Statistics guide,
   `eda_helper/guide.html`, inside it. Each file must be one that `tools/toolbox_registry.py`
   lists, and each file it lists must be there. Its `version.txt`, one line on dev such as
   "EDA Helper 0.1.0", gains when it was exported and from which dev commit;
@@ -226,15 +226,15 @@ def toolbox_version_of(source: Path) -> str:
 
 
 def toolbox_files(source: Path) -> list[str]:
-    """Each file of dev's Toolbox folder, by name: exactly the files the registry lists. Refuses
-    anything else in the folder, a folder inside it among them, and a file the registry lists
-    that the folder lacks."""
+    """Each file of dev's Toolbox folder, by its path there: exactly the files the registry
+    lists. Refuses any other file in the folder or in one inside it, and a file the registry
+    lists that the folder lacks."""
     folder = source / FOLDER
     unregistered = toolbox_registry.files_unregistered(folder)
     if unregistered:
         raise ExportRefused(
             f"dev holds {', '.join(f'{FOLDER}/{name}' for name in unregistered)}, but "
-            "tools/toolbox_registry.py's FILES doesn't list it: the Toolbox is one flat folder "
+            "tools/toolbox_registry.py's FILES doesn't list it: the Toolbox is one folder "
             "of the files FILES lists. Add it to FILES, or move it out of the folder on dev.")
     missing = toolbox_registry.files_missing(folder)
     if missing:
@@ -352,12 +352,14 @@ def planning_references(text: str, path: str) -> list[str]:
 
 
 def outside_allowlist(paths: list[str]) -> list[str]:
-    """The paths main may not hold: it holds the Toolbox's flat folder, the Copilot files, the
-    README, the root files and the nightly's workflow, and nothing else."""
+    """The paths main may not hold: it holds the Toolbox's files, the Copilot files, the README,
+    the root files and the nightly's workflow, and nothing else."""
     outside = []
     for path in paths:
         parts = path.split("/")
-        is_in_the_toolbox = len(parts) == 2 and parts[0] == FOLDER
+        # A file right in the folder is checked against the registry when the tree is built.
+        is_in_the_toolbox = parts[0] == FOLDER and (
+            len(parts) == 2 or path.removeprefix(f"{FOLDER}/") in toolbox_registry.FILES)
         is_a_copilot_file = len(parts) > 1 and parts[0] == COPILOT
         if path == README or path in DEV_FILES or is_in_the_toolbox or is_a_copilot_file:
             continue

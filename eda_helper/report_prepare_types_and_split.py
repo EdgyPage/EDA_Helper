@@ -10,7 +10,7 @@ from .report_figures import artifact_table_html, table_or_collapsed_html
 from .report_results import decision_of
 from .report_statements import proposal_html
 from .column_types import sampled_columns_sentence
-from .lineage import GOING_AHEAD
+from .run_log.lineage import GOING_AHEAD
 from .records import Proposal, StepInputs
 from .report_prepare_distributions import SKEW_ENTRY
 from .report_prepare_shared import _profiles, _result

@@ -114,7 +114,8 @@ def _unsearched_record_of(fits: ModelFits, plain: dict[str, str], setup: dict[st
     choices = {fit.name: {**plain, "predictors": _plain_list_of(fit.predictor_set),
                           "interactions": _plain_interactions_of(fit, setup),
                           "plain_fit": True} for fit in fits.fits}
-    return {"interactions": [], "lists": {}, "candidates": [], "choices": choices}
+    return {"interactions": [], "lists": {}, "candidates": [], "choices": choices,
+            "taken": {}}
 
 
 def _plain_list_of(set_name: str) -> str:

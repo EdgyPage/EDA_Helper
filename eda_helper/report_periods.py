@@ -21,7 +21,7 @@ from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import period_timeline_chart
-from .lineage import stands
+from .run_log.lineage import stands
 from .paths import LINEAGE_FILE
 from .period_search import PeriodSearch
 from .period_search import searches_of

@@ -209,6 +209,10 @@ class _SearchRows:
             added += [name for name in columns if name not in base]
         return list(dict.fromkeys([*base, *added]))
 
+    def leaves_out_rote(self, choices: dict[str, str]) -> bool:
+        """Whether stage `choices` turn off rote features this search has."""
+        return bool(self.features) and choices.get("rote_features") == "off"
+
     def distinct_lists(self, choices: dict[str, str]) -> list[str]:
         """The lists a stand-in with stage `choices` tries, no two the same Predictors
         (`names_by_list`), for `search.run_search`."""

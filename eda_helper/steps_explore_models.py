@@ -16,7 +16,7 @@ from dataclasses import replace
 from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of
 from .clean_dataset import TRAINING
-from .lineage import standing_ids_under
+from .run_log.lineage import standing_ids_under
 from .missing_data import FILL_PROPOSAL_PREFIX
 from .records import ArtifactData, ModelToWrite, StepInputs, StepResult
 from .run_file import OUT
@@ -54,6 +54,7 @@ from .steps_explore_model_sizes import (
 )
 from .steps_explore_model_time_to_event import _time_to_event_models_of
 from .steps_explore_node_gains import _node_gains_of
+from .steps_explore_run_log import log_models
 from .steps_explore_search import _with_search
 from .steps_explore_search_rounds import _Rounds, _ruled_out_artifacts
 from .suite_models import (
@@ -169,6 +170,7 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     scored = _scored_models_of(inputs, profile, rows, (plain, fits), setup, result, clusters,
                                fill_proposal, filled_by, network, rounds)
     _keep_final_fits(records, scored, rows, setup, network)
+    log_models(inputs, profile, rows, setup, scored)
     return scored
 
 
@@ -315,6 +317,7 @@ def _drop_refused_candidates(searched: dict[str, object], refusals: dict[str, st
             kept.append(candidate)
             continue
         del searched["choices"][name]
+        searched["taken"].pop(name, None)
         skipped.append(f"{name} was skipped. {refusals[name]}")
     searched["candidates"] = kept
     return skipped

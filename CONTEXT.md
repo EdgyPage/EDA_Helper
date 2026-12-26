@@ -606,6 +606,29 @@ each step was given, which can be more than it used, back to the hash of each Ra
 The Lineage says how a column was made; the trace says where a file came from.
 _Avoid_: provenance, audit trail, manifest
 
+**Run log**:
+The Data packet's `run-log.csv`: one row for each decision a run logs, step after step, with who
+decided it, why, and for a model what a script needs to make it again. In every Workflow it holds
+the Proposals and the person's Decisions. In explore it also holds what the models read, the
+search's choices and what became of each model. The other Workflows don't log the choices inside
+their steps yet: prepare's fills, types, Split and columns and rows left out, what its Cleaning
+scripts changed, and the choices inside the steps of effects, experiment, describe, periods and
+forecast. It holds no row of the data, but it can hold levels of a category, where a script needs
+them. The run only adds rows, and a new row can replace an earlier one. A Recipe is made from it.
+_Avoid_: history, audit log, run journal
+
+**Logged action**:
+What a row of the Run log says was done, such as `model_dropped`. The Data packet's
+`run-log-actions.csv` says what each one means, who can take it and what its parameters hold.
+_Avoid_: log event, log type
+
+**Model identifier**:
+The name that tells a fitted model from every other of its run, such as `order_value-ols-full`: its
+Target, its model and its set of Predictors. The Run log, its Model card (`model_id`), the
+leaderboard's table and its Replay script all use it. The leaderboard's `model` column labels the
+same fit `ols (full)`. Its weights' files have a name of their own, which the Run log's row gives.
+_Avoid_: model key, model code
+
 **Article**:
 The layout every page the Toolbox writes shares: a contents rail beside the page's sections.
 _Avoid_: template, theme

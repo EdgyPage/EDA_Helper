@@ -26,7 +26,7 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE
                     cached_column, code_dtype_of, file_names_of, holds_only_dates,
                     is_column_folder, read_column_entry, read_column_index, read_levels,
                     write_column_index, write_levels)
-from .lineage import read_lineage
+from .run_log.lineage import read_lineage
 from .paths import CLEANING_FOLDER, LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
 from .read import SOURCE_ROWS_FILE, raw_file_hashes
 from .records import CleaningScriptRecord, LineageEntry

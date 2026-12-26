@@ -57,8 +57,8 @@ LEFT_FOR_THEIR_TICKETS: Counter[tuple[str, str]] = Counter()
 
 def toolbox_trees() -> list[tuple[str, ast.Module]]:
     """Each Toolbox file's name and its code's tree."""
-    return [(path.name, ast.parse(path.read_text(encoding="utf-8")))
-            for path in sorted(TOOLBOX.glob("*.py"))]
+    return [(path.relative_to(TOOLBOX).as_posix(), ast.parse(path.read_text(encoding="utf-8")))
+            for path in sorted(TOOLBOX.rglob("*.py"))]
 
 
 def docstrings_of(tree: ast.Module) -> set[ast.Constant]:

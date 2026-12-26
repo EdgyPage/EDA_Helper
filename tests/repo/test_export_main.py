@@ -168,10 +168,25 @@ def test_a_version_file_that_isn_t_one_line_naming_the_version_is_refused(
     assert 'such as "EDA Helper 0.1.0"' in refusal_of(dev, tmp_path / "main")
 
 
-def test_a_folder_inside_the_toolbox_is_refused(dev: Path, tmp_path: Path) -> None:
+def test_a_folder_inside_the_toolbox_the_registry_doesn_t_list_is_refused(
+        dev: Path, tmp_path: Path) -> None:
     write_files(dev, {"eda_helper/inner/x.py": "x = 1\n"})
 
-    assert "one flat folder" in refusal_of(dev, tmp_path / "main")
+    message = refusal_of(dev, tmp_path / "main")
+    assert "eda_helper/inner/x.py" in message
+    assert "doesn't list" in message
+
+
+def test_a_registered_folder_inside_the_toolbox_ships_whole(
+        dev: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inner = {"inner/__init__.py": '"""Inside."""\n', "inner/x.py": "X = 1\n"}
+    monkeypatch.setattr(toolbox_registry, "FILES", (*TOOLBOX, *inner))
+    write_files(dev, {f"eda_helper/{name}": text for name, text in inner.items()})
+
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    for name, text in inner.items():
+        assert (tmp_path / "main/eda_helper" / name).read_text(encoding="utf-8") == text
 
 
 def test_a_toolbox_file_the_registry_doesn_t_list_is_refused(dev: Path, tmp_path: Path) -> None:
@@ -368,11 +383,14 @@ def test_a_planning_reference_in_a_file_main_doesn_t_ship_is_left_to_dev(
     export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
 
 
-def test_anything_outside_the_allowlist_is_named() -> None:
+def test_anything_outside_the_allowlist_is_named(monkeypatch: pytest.MonkeyPatch
+                                                 ) -> None:
+    monkeypatch.setattr(toolbox_registry, "FILES", (*TOOLBOX, "run_log/x.py"))
     paths = [".github/README.md", "CHANGES.md", "LICENSE", "requirements.txt",
              "eda_helper/__init__.py", "copilot/00-start-here.md", "copilot/examples/a.py",
-             "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md",
-             ".github/workflows/nightly.yml", ".github/workflows/dev.yml"]
+             "eda_helper/run_log/x.py", "eda_helper/inner/x.py", "tools/export_main.py",
+             ".scratch/drift.md", "README.md", ".github/workflows/nightly.yml",
+             ".github/workflows/dev.yml"]
 
     assert export_main.outside_allowlist(paths) == [
         "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md",
