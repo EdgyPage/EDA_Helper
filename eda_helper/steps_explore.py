@@ -123,7 +123,9 @@ from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING, eligi
                             open_clean_dataset, read_split_units)
 from .collinearity import pruning_proposals
 from .features import PLACE_TYPES, TEXT_TYPE
-from .lineage import decision_in, raw_columns_of, read_lineage, standing_ids_under, stands
+from .run_log.lineage import (
+    decision_in, raw_columns_of, read_lineage, standing_ids_under, stands,
+)
 from .model_cards import with_top_levels
 from .outliers import UnusualRows, unusual_rows_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
@@ -154,6 +156,8 @@ MODELS_PROFILE = "profile:models"
 SEARCH_STAGES = "table:search-stages"
 SEARCH_RUNGS = "table:search-rungs"
 SEARCH_PATH = "table:search-path"
+# What each Node adds in turn to a Target's chosen model.
+NODE_GAINS = "table:node-gains"
 # What a Target's search rounds left out, and the record of every Predictor offered, which
 # models writes for the Report.
 RULED_OUT = "profile:ruled-out"

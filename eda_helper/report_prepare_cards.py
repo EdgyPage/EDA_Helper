@@ -17,7 +17,7 @@ from .report_statements import proposal_html
 from .charts_distributions import Chart
 from .charts_quality import missing_shares_chart
 from .column_types import sample_sentence
-from .lineage import is_open, stands
+from .run_log.lineage import is_open, stands
 from .records import ArtifactData, Proposal, StepInputs
 from .report_prepare_distributions import _distribution_html
 from .report_prepare_shared import _is_dropped, _profiles, _result, _summary_rows

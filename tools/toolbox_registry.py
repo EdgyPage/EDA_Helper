@@ -1,12 +1,12 @@
 """The Toolbox's folder, `eda_helper/`, defined once for every tool and test on `dev`.
 
 The Toolbox is this one folder, pasted onto the work computer, never installed. `FILES` lists
-every file it holds, and `files_unregistered` and `files_missing` say where the folder and the
-list part. What a file may import besides the standard library and its own folder is
-`may_import`'s answer: the libraries the work computer is assumed to have (`LIBRARIES`), and
-the optional ones (`OPTIONAL_LIBRARIES`) inside a `try` that catches their absence.
-`imports_outside` lists every import that breaks it. `PYTHONS` are the Pythons the work
-computer may run.
+every file it holds, one in a folder inside it by its path, such as `run_log/log.py`, and
+`files_unregistered` and `files_missing` say where the folder and the list part. What a file
+may import besides the standard library and the Toolbox's own files is `may_import`'s answer:
+the libraries the work computer is assumed to have (`LIBRARIES`), and the optional ones
+(`OPTIONAL_LIBRARIES`) inside a `try` that catches their absence. `imports_outside` lists every
+import that breaks it. `PYTHONS` are the Pythons the work computer may run.
 
 requirements.txt pins each of `LIBRARIES` at its floor, and CI runs the tests on each of
 `PYTHONS` at the floor and at the newest; tests/repo/test_requirements.py holds both to this
@@ -33,7 +33,7 @@ FILES: tuple[str, ...] = (
     "column_types.py",                                  # 03 types from strings
     "cache.py", "clean_dataset.py",                     # 04 column cache, Clean dataset
     "run_file.py",                                      # 05 the Run file
-    "lineage.py", "artifacts.py",                       # 06 Lineage and Artifacts
+    "artifacts.py",                                     # 06 Artifacts
     "checkpoints.py",                                   # 07 checkpoints
     "page.py",                                          # 08 the page module
     "workflows.py",                                     # 09 the Workflows
@@ -174,18 +174,22 @@ FILES: tuple[str, ...] = (
     "steps_explore_node_gains.py", "report_explore_node_gains.py",  # 19 what each Node adds
     # 24 a model made again without the Toolbox: its recipe, its script, the code it copies
     "replay_recipe.py", "replay_script.py", "replay_functions.py",
+    # 44 the run log, in a folder of its own: the log, the actions it can hold, each column's
+    # Lineage (first 0.1's) and the trace; and explore's rows of it.
+    "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
+    "run_log/trace.py", "steps_explore_run_log.py",
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
 # modules of its own layer or a lower one, never a higher one (`upward_imports`), and no
 # module imports itself through others (`import_cycles`). Every Python file of `FILES` is in
-# exactly one layer. Read from research 02's role table; `guide` is L1, as it finds its page
-# through `paths`.
+# exactly one layer, a folder inside the Toolbox as one module, by its name. Read from research
+# 02's role table; `guide` is L1, as it finds its page through `paths`.
 LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("L0 foundation", ("records", "refusals", "wording", "text", "cleaning_template",
                        "report_topics")),
     ("L1 storage and reading", (
-        "paths", "read", "cache", "clean_dataset", "run_file", "lineage", "artifacts",
+        "paths", "read", "cache", "clean_dataset", "run_file", "run_log", "artifacts",
         "checkpoints", "column_types", "cleaning", "guide", "rules", "costs")),
     ("L2 statistics", (
         "intervals", "effect_sizes", "associations", "collinearity", "units", "links", "graph",
@@ -218,7 +222,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_model_replay", "steps_explore_model_rows",
         "steps_explore_model_sizes", "steps_explore_model_time_to_event",
         "steps_explore_models", "steps_explore_node_gains", "steps_explore_pruning",
-        "steps_explore_run_plan",
+        "steps_explore_run_log", "steps_explore_run_plan",
         "steps_explore_search", "steps_explore_search_candidates",
         "steps_explore_search_families", "steps_explore_search_fits",
         "steps_explore_search_gate", "steps_explore_search_halving",
@@ -281,16 +285,17 @@ def imports_outside(folder: Path) -> list[str]:
     "<file> imports <name>", and each import of an optional library outside a `try` that
     catches ImportError, as "<file> imports <name> outside a try that catches ImportError"."""
     found = []
-    for path in sorted(folder.glob("*.py")):
-        allowed = sys.stdlib_module_names | may_import(path.name) | {"__future__"}
+    for path in sorted(folder.rglob("*.py")):
+        name_there = path.relative_to(folder).as_posix()
+        allowed = sys.stdlib_module_names | may_import(name_there) | {"__future__"}
         tree = ast.parse(path.read_text(encoding="utf-8"))
         caught = _imports_caught(tree)
         for name, node in imported(tree):
             library = name.split(".")[0]
             if library not in allowed:
-                found.append(f"{path.name} imports {name}")
+                found.append(f"{name_there} imports {name}")
             elif library in OPTIONAL_LIBRARIES and node not in caught:
-                found.append(f"{path.name} imports {name} outside a try that catches "
+                found.append(f"{name_there} imports {name} outside a try that catches "
                              "ImportError")
     return sorted(found)
 
@@ -397,37 +402,37 @@ def _shortest_way(imports: dict[str, set[str]], start: str, end: str) -> list[st
 
 
 def _sibling_imports(folder: Path) -> dict[str, set[str]]:
-    """Each Python module of the Toolbox's `folder`, by name, with the modules of the same
-    folder it imports relatively (`from . import x`, `from .x import y`), at the top of the
-    file or inside a function."""
-    modules = {path.stem for path in folder.glob("*.py")}
-    imports = {}
-    for path in folder.glob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module is None:
+    """Each module of the Toolbox's `folder`, by name, with the modules beside it that it
+    imports relatively (`from . import x`, `from .x import y`), at the top of the file or inside
+    a function. A folder inside the Toolbox is one module: what its files import from outside it
+    (`from ..x import y`) is what it imports."""
+    imports: dict[str, set[str]] = {}
+    for path in folder.rglob("*.py"):
+        parts = path.relative_to(folder).with_suffix("").parts
+        imported = imports.setdefault(parts[0], set())
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ImportFrom) or node.level != len(parts):
+                continue
+            if node.module is None:
                 imported |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom) and node.level == 1:
+            else:
                 imported.add(node.module.split(".")[0])
-        imports[path.stem] = imported & modules
-    return imports
+    return {module: imported & imports.keys() for module, imported in imports.items()}
 
 
 def files_unregistered(folder: Path) -> list[str]:
-    """Each file in the Toolbox's `folder` that `FILES` doesn't list, by name; none where the
-    folder doesn't exist yet."""
+    """Each file in the Toolbox's `folder` that `FILES` doesn't list, by its path there; none
+    where the folder doesn't exist yet."""
     return sorted(set(_names_in(folder)) - set(FILES))
 
 
 def files_missing(folder: Path) -> list[str]:
-    """Each file `FILES` lists that the Toolbox's `folder` doesn't hold, by name."""
+    """Each file `FILES` lists that the Toolbox's `folder` doesn't hold, by its path there."""
     return sorted(set(FILES) - set(_names_in(folder)))
 
 
 def _names_in(folder: Path) -> list[str]:
-    """The name of each file and folder in `folder`, Python's own `__pycache__` left out; none
-    where the folder doesn't exist."""
-    if not folder.is_dir():
-        return []
-    return [path.name for path in folder.iterdir() if path.name != "__pycache__"]
+    """The path of each file in `folder` and the folders inside it, such as `run_log/log.py`,
+    Python's own `__pycache__` left out; none where the folder doesn't exist."""
+    return [path.relative_to(folder).as_posix() for path in folder.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts]

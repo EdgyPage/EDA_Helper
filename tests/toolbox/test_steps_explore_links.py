@@ -26,7 +26,7 @@ import eda_helper as eh
 from eda_helper import (cache, clean_dataset, dashboard, graph, predictions,
                         report_explore_opening, run_file, run_plan, steps_explore_dataset,
                         workflows)
-from eda_helper.lineage import lineage_of, read_lineage
+from eda_helper.run_log.lineage import lineage_of, read_lineage
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run, step_fingerprints_of

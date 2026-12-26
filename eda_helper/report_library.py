@@ -17,7 +17,7 @@ from .artifacts import CHECK_METHOD
 from .checkpoints import is_inner
 from .effect_sizes import TWO_SIDED, direction_of
 from .guide import anchor_of, entries_of, ANCHOR_PREFIX
-from .lineage import lineage_of
+from .run_log.lineage import lineage_of
 from .model_cards import CARD_PREFIX
 from .records import LedgerEntry, LineageEntry, StepInputs
 from .report_evidence import Evidence

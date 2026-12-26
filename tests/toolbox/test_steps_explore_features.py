@@ -199,7 +199,7 @@ def test_the_report_warning_names_the_training_rows_the_models_read() -> None:
 
 
 def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> None:
-    from eda_helper.lineage import read_lineage
+    from eda_helper.run_log.lineage import read_lineage
 
     run = _fitted_interaction_run(tmp_path / "study")
     content = read_content(run._folder)
@@ -947,7 +947,7 @@ def test_rote_level_payload_reads_older_record_shapes_with_the_same_values() -> 
 
 def test_rote_named_history_keeps_raw_lineage_for_non_offered_transforms(
         tmp_path: Path) -> None:
-    from eda_helper.lineage import write_lineage
+    from eda_helper.run_log.lineage import write_lineage
     from eda_helper.records import LineageEntry
 
     table = _rote_feature_rows(416, 0)
@@ -989,7 +989,7 @@ def test_rote_pointwise_replay_transforms_the_saved_fill_without_erasing_missing
 @pytest.mark.parametrize("lineage_available", [False, True])
 def test_rote_derived_predictor_retains_the_supplied_column_and_checks_its_lineage(
         tmp_path: Path, lineage_available: bool) -> None:
-    from eda_helper.lineage import lineage_json_of
+    from eda_helper.run_log.lineage import lineage_json_of
     from eda_helper.records import LineageEntry
 
     table = _rote_feature_rows(416, 0)

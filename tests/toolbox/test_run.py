@@ -36,7 +36,7 @@ import eda_helper as eh
 from eda_helper import bayesian_network
 from eda_helper import charts_distributions, graph, notes, report, run_file, workflows, wording
 from eda_helper.report_figures import requested_graphs
-from eda_helper import (charts_models, clean_dataset, lineage, model_cards, steps_explore,
+from eda_helper import (charts_models, clean_dataset, model_cards, steps_explore,
                         steps_explore_dataset, steps_explore_model_rows, steps_explore_models)
 from eda_helper import suite_models, understanding
 from eda_helper.report import ReportPlan
@@ -58,6 +58,7 @@ from eda_helper.refusals import Refused
 from eda_helper import run as run_module
 from eda_helper.run import Run
 from eda_helper.run_file import RunFolder
+from eda_helper.run_log import lineage
 from eda_helper.workflows import RUN_PLAN_TITLE, Step, Workflow
 
 TARGETS = [{"target": "revenue", "predictors": ["staff"], "notes": ""},
@@ -2482,8 +2483,10 @@ def test_a_run_gone_on_from_the_models_step_equals_a_new_run_file_for_file(
         assert first.endswith("done before, kept from its Checkpoint."), first
 
 
-# What differs between two runs of one Run file: each run's own times, memory and sittings.
-OWN_RECORDS = ("run-summary", "run-step-times", "confirmation-openings", "run-plan-estimate")
+# What differs between two runs of one Run file: each run's own times, memory and sittings, and
+# its log, which keeps what it decided before the Run file changed.
+OWN_RECORDS = ("run-summary", "run-step-times", "confirmation-openings", "run-plan-estimate",
+               "run-log")
 
 
 def results_by_file(run_folder: Path) -> dict[str, str]:

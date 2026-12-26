@@ -26,7 +26,7 @@ import pandas as pd
 import pytest
 
 from eda_helper import checkpoints, cleaning, cleaning_template, read
-from eda_helper.lineage import script_hash_of
+from eda_helper.run_log.lineage import script_hash_of
 from eda_helper.records import StepResult
 from eda_helper.refusals import Refused
 from synthetic import raw_strings, seasonal_daily_table, write_csv_chunks

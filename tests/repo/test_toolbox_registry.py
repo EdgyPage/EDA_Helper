@@ -23,6 +23,7 @@ def planted(tmp_path: Path, files: dict[str, str]) -> Path:
     folder = tmp_path / toolbox_registry.FOLDER
     folder.mkdir()
     for name, text in files.items():
+        (folder / name).parent.mkdir(exist_ok=True)
         (folder / name).write_text(text, encoding="utf-8")
     return folder
 
@@ -30,6 +31,15 @@ def planted(tmp_path: Path, files: dict[str, str]) -> Path:
 def test_a_file_the_registry_does_not_list_is_found(tmp_path: Path) -> None:
     folder = planted(tmp_path, {"stray.py": "x = 1\n"})
     assert toolbox_registry.files_unregistered(folder) == ["stray.py"]
+
+
+def test_a_file_in_a_folder_of_the_toolbox_is_listed_by_its_path(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(toolbox_registry, "FILES", ("run_log/__init__.py", "run_log/gone.py"))
+    folder = planted(tmp_path, {"run_log/__init__.py": "", "run_log/stray.py": "",
+                                "run_log/__pycache__/stray.pyc": ""})
+    assert toolbox_registry.files_unregistered(folder) == ["run_log/stray.py"]
+    assert toolbox_registry.files_missing(folder) == ["run_log/gone.py"]
 
 
 def test_the_repo_s_toolbox_holds_exactly_the_registered_files() -> None:
@@ -189,8 +199,9 @@ def test_threadpoolctl_is_optional_and_only_the_run_summary_imports_it() -> None
 
 
 def test_every_python_file_of_the_toolbox_has_one_layer() -> None:
-    modules = [name.removesuffix(".py") for name in toolbox_registry.FILES
-               if name.endswith(".py")]
+    # A folder inside the Toolbox is one module.
+    modules = {name.removesuffix(".py").split("/")[0] for name in toolbox_registry.FILES
+               if name.endswith(".py")}
     layered = [module for _, layer_modules in toolbox_registry.LAYERS
                for module in layer_modules]
     assert sorted(layered) == sorted(modules)
@@ -212,6 +223,19 @@ def test_an_import_of_a_higher_layer_is_found(tmp_path: Path) -> None:
         "refusals.py": ""})
     assert toolbox_registry.upward_imports(folder) == [
         "records.py (L0 foundation) imports page (L3 pages and graphs)"]
+
+
+def test_the_imports_of_a_file_in_a_folder_are_read_too(tmp_path: Path) -> None:
+    """A folder is one module of the Toolbox: its files' `..` imports are its own."""
+    folder = planted(tmp_path, {
+        "run_log/__init__.py": "from .actions import ACTIONS\n",
+        "run_log/actions.py": "import requests\nfrom ..report import links_of\n",
+        "report.py": "from .run_log import ACTIONS\n"})
+    assert toolbox_registry.imports_outside(folder) == ["run_log/actions.py imports requests"]
+    (upward,) = toolbox_registry.upward_imports(folder)
+    assert "run_log" in upward and "imports report" in upward
+    (cycle,) = toolbox_registry.import_cycles(folder)
+    assert {"run_log", "report"} == set(cycle.split(" -> "))
 
 
 def test_an_import_inside_a_function_is_read_too(tmp_path: Path) -> None:

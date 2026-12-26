@@ -38,7 +38,7 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, T
                             VALIDATION, read_profile)
 from .collinearity import PRUNE_VIF
 from .leakage import after_outcome_findings
-from .lineage import decision_in, is_open, stands
+from .run_log.lineage import decision_in, is_open, stands
 from .missing_data import fitted_fill
 from .model_cards import (
     RoteFeature, RoteInputs, replay_rote_feature, target_signal, text_units, tfidf_fit_of,

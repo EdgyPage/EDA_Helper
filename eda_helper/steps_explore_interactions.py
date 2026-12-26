@@ -14,7 +14,7 @@ import pandas as pd
 from . import interactions, intervals
 from .artifacts import artifact_id_of
 from .clean_dataset import TRAINING, VALIDATION, eligible_part_rows
-from .lineage import decision_in, read_lineage
+from .run_log.lineage import decision_in, read_lineage
 from .model_cards import interaction_columns_of
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused

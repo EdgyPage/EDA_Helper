@@ -340,14 +340,41 @@ class StepInputs:
 
 
 @dataclass(frozen=True, kw_only=True)
+class LogRow:
+    """One row of the run log: one thing decided, by the person or by the Toolbox.
+
+    `number` is its place, from 1, and `step` the step that decided it. `target`, `model` (a
+    model's identifier, its Model card's name), `column` and `dataset` say what it is about,
+    each "" where it doesn't apply. `action` is one of `run_log.ACTIONS`, taken `by` "person" or
+    "toolbox"; `answer`, what was chosen; `parameters`, as JSON values, what a script needs to
+    do the same again; `reason`, why, in a plain sentence; `evidence`, an Artifact's id; and
+    `replaces`, the number of an earlier row this one overrules, or None."""
+
+    number: int
+    action: str
+    by: str
+    reason: str
+    parameters: dict[str, object]
+    step: str = ""
+    target: str = ""
+    model: str = ""
+    column: str = ""
+    dataset: str = ""
+    answer: str = ""
+    evidence: str = ""
+    replaces: int | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class StepResult:
     """What a step returns, for the runner to write: its Proposals, its Artifacts
     as data, a change record for each column it adds or changes, its Lineage entries, its Test
     ledger entries, its claims, a record of each Cleaning script it ran, each sample it drew,
-    the items it made (a column cache, Clean dataset, Derived set or fitted model), which the
-    runner writes as the step finishes, and the sizes it met. A Checkpoint keeps every field
-    but two: `study_items`, which are in the Study once the step is done, and `sizes`, which
-    the Checkpoint's Run summary line already holds.
+    a row of the run log for each choice it made (`log_rows`, None in a Checkpoint of a version
+    before the log), the items it made (a column cache, Clean dataset, Derived set or fitted
+    model), which the runner writes as the step finishes, and the sizes it met. A Checkpoint
+    keeps every field but two: `study_items`, which are in the Study once the step is done, and
+    `sizes`, which the Checkpoint's Run summary line already holds.
 
     `sizes` are the step's own counts, by the size names of the stated costs
     (`costs.sizes` in `rules.json`), such as `{"q": 40, "lda_fits": 3}`: what it ran, never a
@@ -361,6 +388,7 @@ class StepResult:
     claims: list[Claim] = field(default_factory=list)
     cleaning_scripts: list[CleaningScriptRecord] = field(default_factory=list)
     samples: list[Sample] = field(default_factory=list)
+    log_rows: list[LogRow] | None = field(default_factory=list)
     study_items: list[
         ColumnCacheToWrite | CleanDatasetToWrite | DerivedSetToWrite | ModelToWrite
     ] = field(default_factory=list)

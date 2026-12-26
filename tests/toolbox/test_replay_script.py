@@ -50,7 +50,7 @@ from eda_helper.refusals import Refused
 from eda_helper.report_history import published_generation
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, prepared_study,
-                           printed_by)
+                           printed_by, save_as_before_0_6)
 
 ROWS = 3_000
 RAW_FILE = "orders.csv"
@@ -668,7 +668,7 @@ def test_the_packet_s_trace_lists_the_script_s_two_files(small_walk: Explored) -
 
 def test_a_study_made_before_0_6_gets_no_script_and_the_report_says_so(
         explored: Explored, tmp_path: Path) -> None:
-    """Its Clean dataset has no Raw data hash or row numbers, and its packet no versions.
+    """Its Clean dataset has no Raw data hash or row numbers, and its run no log or versions.
     The script the run left before goes too, with all it left when it was run: it would be
     read as this Report's."""
     for packet in (explored.run_folder, published_generation(explored.run_folder)):
@@ -681,7 +681,7 @@ def test_a_study_made_before_0_6_gets_no_script_and_the_report_says_so(
         del source["files"]
     profile_file.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
     (explored.clean_folder / ".source-rows.npy").unlink()
-    (explored.run_folder / "packet" / "versions.json").unlink()
+    save_as_before_0_6(explored.run_folder)
     with fewer_resamples():
         printed = printed_by(opened_run(explored.study_folder, "models").go)
     assert "no step ran" in printed

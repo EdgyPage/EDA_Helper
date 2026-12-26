@@ -53,7 +53,7 @@ from .clean_dataset import (PART_COLUMN, open_clean_dataset, population_parts,
 from .collinearity import VIF_FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
 from .missing_data import MOST_PATTERNS, missing_patterns, unlisted_rows_sentence
-from .lineage import read_lineage
+from .run_log.lineage import read_lineage
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
 from .report_results import TRANSFORM_PROPOSAL_PREFIX

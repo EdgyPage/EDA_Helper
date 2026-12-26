@@ -47,7 +47,7 @@ from eda_helper import (steps_explore, steps_explore_confirmation,
                         steps_explore_segments)
 from eda_helper import steps_prepare, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
-from eda_helper.lineage import lineage_of, read_lineage
+from eda_helper.run_log.lineage import lineage_of, read_lineage
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.run import Run

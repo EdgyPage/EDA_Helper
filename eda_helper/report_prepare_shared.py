@@ -10,7 +10,7 @@ from pathlib import Path
 from . import report
 from .report_results import decision_of
 from .clean_dataset import PART_COLUMN
-from .lineage import stands
+from .run_log.lineage import stands
 from .paths import RUN_FILE
 from .records import ArtifactData, StepInputs, StepResult
 from .run_file import read_run_file

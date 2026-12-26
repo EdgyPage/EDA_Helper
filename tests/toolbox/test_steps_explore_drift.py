@@ -15,7 +15,7 @@ from eda_helper import (steps_explore, steps_explore_dataset,
                         steps_explore_drift)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
-from eda_helper.lineage import lineage_json_of
+from eda_helper.run_log.lineage import lineage_json_of
 from eda_helper.text import number_text
 from eda_helper.records import (
     LineageEntry,

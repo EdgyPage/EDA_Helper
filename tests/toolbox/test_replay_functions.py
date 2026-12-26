@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import cache, read, replay_functions, replay_recipe
+from eda_helper import cache, read, replay_functions, replay_recipe, steps_explore_run_log
 from report_checks import links
 
 COLUMNS = {
@@ -154,7 +154,7 @@ def test_a_clean_dataset_with_a_part_gone_is_one_plain_sentence(tmp_path: Path,
 def test_a_published_score_with_no_finite_value_stays_out_of_the_recipe() -> None:
     table = pd.DataFrame({"row": ["shallow_tree"], "predictor_set": ["full"], "units": [9],
                           "median_error": [2.5], "r_squared": [-np.inf], "skill": [np.nan]})
-    published = replay_recipe.published_scores_of(
+    published = steps_explore_run_log.published_scores_of(
         {"validation": table}, {"model": "shallow_tree", "predictor_set": "full"})
     assert published == [{"part": "validation", "measure": "median_error", "value": 2.5}]
 

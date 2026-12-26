@@ -5,9 +5,9 @@ pages, measures them and records the generation.
 
 The packet also says where it came from, from what prepare saved with each Clean dataset, never
 from the Study's files as they are now: each Cleaning script (`_write_cleaning_scripts`), each
-row's place in the Raw data (`_write_rows`), the Replay scripts that make a model again
-(`replay_recipe.write_replay_scripts`), and the trace, which leads every packet file back to
-the Raw data's hashes (`_write_trace`)."""
+row's place in the Raw data (`_write_rows`), the run log, from which the Replay scripts that
+make a model again are written (`replay_recipe.write_replay_scripts`), and the trace, which
+leads every packet file back to the Raw data's hashes (`_write_trace`)."""
 
 import json
 import re
@@ -36,9 +36,9 @@ from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
 from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
 from .read import SOURCE_ROWS_FILE, sources_and_rows
-from .records import LineageEntry, StepInputs, StepResult
+from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
-from .replay_recipe import (CONFIRMED_SCORES, README_FILE, REPLAY_FOLDER, modelled_targets,
+from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, modelled_targets,
                             rows_mark_of, write_replay_scripts)
 from .replay_script import REPORT_PREFIX, ROWS_FILE
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
@@ -53,6 +53,9 @@ from .report_pages import TopicPage, page_pattern, page_warning, render_topic
 from .report_prepare import preparation_id
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 from .rules import sentence_of
+from .run_log import read_log
+from .run_log.log import write_log
+from .run_log.trace import REPORT_STEP, write_trace
 from .run_file import hash_of_file
 from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
                           software_versions)
@@ -60,6 +63,7 @@ from .steps_explore import SEED
 from .steps_explore_model_replay import _model_rows_again_of, _network_curve_rows_of
 from .steps_explore_model_rows import _shared_scoring_rows
 from .steps_explore_model_time_to_event import followed_rows_mark_of
+from .steps_explore_run_log import CONFIRMED_SCORES
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text
@@ -68,10 +72,11 @@ from .text import number_text
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
-# In the Data packet: the trace.
-TRACE_FILE = "trace.json"
-# The trace's step for what no Workflow step made: the Report's own work.
-REPORT_STEP = "report"
+# What the Report of a run begun before the run log says of it.
+_NO_LOG = ("This run has no run log, the list of what was decided in it, because it began "
+           "before EDA Helper 0.6. A Replay script is made from the log, so none of its models "
+           "has one. A new run writes a log. To get a Replay script, start a new run of "
+           "prepare, and then explore again in a new run.")
 
 
 def _run_versions(run_folder: Path, *, rebuilt: bool) -> dict[str, str]:
@@ -131,18 +136,24 @@ def _clean_origins_of(inputs: StepInputs, links: report.ReportLinks,
 
 def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPlan,
                         links: report.ReportLinks, content: dict[str, object],
-                        versions: dict[str, str]
+                        versions: dict[str, str], log: list[LogRow] | None
                         ) -> tuple[list[CleanOrigin], report.ReportPlan]:
     """Make the folder `packet` and write to it the software `versions`, the Cleaning scripts
-    and rows of each Clean dataset the run made or read, and the Replay scripts of its models.
-    Return what prepare saved with each Clean dataset, for the trace, and `plan` with its
-    opening ending in what the Report says of the Replay scripts."""
+    and rows of each Clean dataset the run made or read, the run's `log`, and the Replay scripts
+    of its models. Return what prepare saved with each Clean dataset, for the trace, and `plan`
+    with its opening ending in what the Report says of the Replay scripts, or that the run has
+    no log."""
     packet.mkdir()
     _write_versions(packet, versions)
     origins = _clean_origins_of(inputs, links, content)
     _write_cleaning_scripts(packet, origins)
     _write_rows(packet, inputs, origins)
-    replay_html = write_replay_scripts(packet, inputs, origins, versions, links)
+    if log is None:
+        guide = report.guide_link(GUIDE_ENTRY, links, fallback="")
+        replay_html = f"<p>{html_page.escaped_text(_NO_LOG)} {guide}</p>"
+    else:
+        write_log(packet, log)
+        replay_html = write_replay_scripts(packet, log, links)
     return origins, replace(plan, opening=f"{plan.opening}{replay_html}")
 
 
@@ -243,11 +254,8 @@ def _rows_models_read(inputs: StepInputs, profile: dict[str, object],
 
 def _write_trace(packet: Path, inputs: StepInputs, origins: list[CleanOrigin],
                  content: dict[str, object]) -> None:
-    """Write `trace.json` to `packet`, once its other files are final: `raw_data`, each Raw data
-    file's size and hash as prepare read it last; `steps`, what each step was `given`, which can
-    be more than it used: the steps before it, the Run file and the run's data, and what each
-    Clean dataset or Derived set was made from; and `files`, each packet file's hash and the
-    step that made it."""
+    """Write the trace of `packet` (`run_log.trace.write_trace`), from its Clean datasets'
+    `origins`, what the Run file `content` names and each step's Artifacts."""
     raw_data = {}
     for origin in origins:
         raw_data.update(origin.raw_files())
@@ -271,14 +279,9 @@ def _write_trace(packet: Path, inputs: StepInputs, origins: list[CleanOrigin],
         given.append(step)
         for artifact in result.artifacts:
             for path in packet_files_of(artifact.id, packet):
-                made_by[path] = step
+                made_by[path.relative_to(packet).as_posix()] = step
     steps[REPORT_STEP] = {"given": given}
-    files = {path.relative_to(packet).as_posix(): {
-                 "sha256": hash_of_file(path), "step": made_by.get(path, REPORT_STEP)}
-             for path in sorted(packet.rglob("*")) if path.is_file()}
-    (packet / TRACE_FILE).write_text(
-        json.dumps({"raw_data": raw_data, "steps": steps, "files": files},
-                   ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    write_trace(packet, raw_data=raw_data, steps=steps, made_by=made_by)
 
 
 def _write_library(topics: TopicPages, pages: list[TopicPage],
@@ -448,7 +451,7 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
              *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
-             versions: dict[str, str]) -> None:
+             versions: dict[str, str], log: list[LogRow] | None) -> None:
     start = perf_counter()
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
@@ -457,7 +460,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     links = plan.links if plan.links is not None else report.links_of(inputs, [])
     dependencies = {item.key: item.depends_on for item in contributions}
     packet = folder / PACKET_FOLDER
-    origins, plan = _write_reproduction(packet, inputs, plan, links, content, versions)
+    origins, plan = _write_reproduction(packet, inputs, plan, links, content, versions, log)
     notes = folder.parent / NOTES_FILE
     if notes.is_file():
         shutil.copyfile(notes, packet / NOTES_FILE)
@@ -548,7 +551,8 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     try:
         _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
                  fillers={} if fillers is None else fillers,
-                 versions=_run_versions(run_folder, rebuilt=rebuilt))
+                 versions=_run_versions(run_folder, rebuilt=rebuilt),
+                 log=read_log(run_folder / PACKET_FOLDER))
         record_exposure(run_folder, list(plan.previews), replacing=has_report(run_folder))
         (folder / OVERVIEW).replace(entry)
     except BaseException:

@@ -65,7 +65,7 @@ from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import (CLEANING_FOLDER, PROFILE_FILE, RAW_FOLDER, next_version_name,
                     toolbox_version)
 from .read import raw_chunks, raw_file_hashes, raw_files_of, source_places
-from .lineage import GOING_AHEAD, decision_in
+from .run_log.lineage import GOING_AHEAD, decision_in
 from .records import (
     ArtifactData,
     ChangeRecord,

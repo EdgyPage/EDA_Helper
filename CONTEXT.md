@@ -604,6 +604,24 @@ each step was given, which can be more than it used, back to the hash of each Ra
 The Lineage says how a column was made; the trace says where a file came from.
 _Avoid_: provenance, audit trail, manifest
 
+**Run log**:
+The Data packet's `run-log.csv`: one row for each thing a run decided, in the order it happened,
+with who decided it, why, and what a script needs to do it again. It holds the person's
+Decisions and the Toolbox's own choices. The run only adds rows, and a new row can replace an
+earlier one. A Recipe is made from it.
+_Avoid_: history, audit log, run journal
+
+**Logged action**:
+What a row of the Run log says was done, such as `model_dropped`. The Data packet's
+`run-log-actions.csv` says what each one means and who can take it.
+_Avoid_: log event, log type
+
+**Model identifier**:
+The one name of a fitted model, such as `order_value-ols-full`: its Target, its model and its set
+of Predictors. The Run log, its Model card (`model_id`), the leaderboard's table and its Replay
+script all use it.
+_Avoid_: model key, model code
+
 **Article**:
 The layout every page the Toolbox writes shares: a contents rail beside the page's sections.
 _Avoid_: template, theme
