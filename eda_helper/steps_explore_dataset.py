@@ -15,7 +15,6 @@ their order and their Split parts don't change. The columns read are written as 
 
 from __future__ import annotations
 
-import re
 from dataclasses import asdict, dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -33,16 +32,16 @@ from .graphical_models import gaussian_graphical_model_of
 from .lineage import decision_in, read_lineage, stands
 from .graph import read_causal_graph
 from .links import (DatasetLeftOut, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
-                    LinkEvidence, cutoffs_of, date_column_of, evidence_of, home_of,
+                    LinkEvidence, date_column_of, evidence_of, home_of,
                     lacking_by_home, linked_reads_of, matches_of, no_predictor_left_text)
 from .model_cards import with_top_levels
-from .paths import RUN_FILE, dataset_name_of, derived_set_names
+from .paths import RUN_FILE, derived_set_names
 from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, Proposal, StepInputs,
                       StepResult)
 from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
-from .run_plan import (LEAVE_OUT_PREFIX, may_have_kept_copies, prepared_split_unit,
-                       unit_key_of)
+from .run_plan import (LEAVE_OUT_PREFIX, link_rows_and_cutoffs_of, linked_column_name_of,
+                       may_have_kept_copies, prepared_split_unit, rows_at, unit_key_of)
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, _analysis_columns, _check_types, _column_types_of,
@@ -52,7 +51,6 @@ from .steps_explore import (
 )
 from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _kept_change
 from .suite_transforms import numbers_of
-from .units import SECONDS
 from .wording import count_of, joined_as_list, sample_size_text
 
 
@@ -337,15 +335,7 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
                  home: LinkableDataset, reads: LinkedReads, derived_set: str) -> _LinkedColumns:
     """The columns `reads` gives the rows of `home`, each its last value known before the row's
     cutoff. Every link's evidence is kept in the record, with each dataset left out."""
-    outcome, cutoff_column = reads.outcome, reads.cutoff_column
-    keys = chain.from_iterable(read.link.keys for read in reads.reads)
-    targets = _table_of(home, [name for name in (*keys, outcome, cutoff_column)
-                               if name in home.types])
-    if outcome is None:
-        # Only datasets with no times are read, so every row can read them.
-        cutoffs = np.zeros(len(home.columns[PART_COLUMN]), dtype=SECONDS)
-    else:
-        cutoffs = cutoffs_of(targets, outcome, cutoff_column)
+    targets, cutoffs = link_rows_and_cutoffs_of(home, reads)
     record = ArtifactData(
         id=artifact_id_of(LINKS_RECORD, home.name), kind="test result",
         title=f"The columns read onto the rows of {home.name} from other datasets",
@@ -354,7 +344,7 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
         n=len(cutoffs), data={
             "dataset": home.name, "derived_set": derived_set if reads.reads else None,
             "cutoff": reads.cutoff_text,
-            "reads_split_date": (outcome is not None and inputs.run_file["effects"][
+            "reads_split_date": (reads.outcome is not None and inputs.run_file["effects"][
                 "outcome_time_column"] is None),
             "links": [], "left_out": [each.warning for each in reads.left_out]})
     linked = _LinkedColumns(derived_set=derived_set, record=record, left_out=reads.left_out)
@@ -382,7 +372,7 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
     top_levels = _top_levels_of(dataset.prepare, read.columns)
     new_names = {}
     for name in read.columns:
-        column = _linked_name(link, name, is_timed=known_at is not None)
+        column = linked_column_name_of(link, name, is_timed=known_at is not None)
         new_names[name] = column
         linked.names[name] = column
         linked.types[column] = dataset.types[name]
@@ -392,14 +382,6 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
             column=column, step=STEP_TWO, raw_columns=[name], artifact_id=linked.record.id,
             reason=_linked_reason(link, name, known_at, evidence, top_levels.get(name))))
     linked.record.data["links"].append(_link_record_of(read, new_names, evidence, rows))
-
-
-def _linked_name(link: Link, column: str, *, is_timed: bool) -> str:
-    """What a column read from another dataset is called on the Target's rows: its dataset, its
-    own name, its rule and its link, such as `bakes_oven_temp_last_by_order_id`."""
-    rule = "_last" if is_timed else ""
-    dataset = re.sub(r"\W+", "_", dataset_name_of(link.dataset))
-    return f"{dataset}_{column}{rule}_by_{'_and_'.join(link.keys)}"
 
 
 def _linked_reason(link: Link, column: str, known_at: str | None, evidence: LinkEvidence,
@@ -425,10 +407,7 @@ def _values_at(column: pd.Series, rows: np.ndarray, column_type: str,
                kept: dict[str, object] | None) -> pd.Series:
     """`column` at `rows`, missing where a row is -1, with only its top levels where prepare's
     Decision kept those, and of a dtype a Derived set writes as `column_type`."""
-    values = column.array
-    if not isinstance(column.dtype, pd.CategoricalDtype):
-        values = column.to_numpy()
-    taken = pd.Series(pd.api.extensions.take(values, rows, allow_fill=True))
+    taken = rows_at(column, rows)
     if kept is not None:
         return with_top_levels(taken, kept["levels"], kept["other"])
     return taken.astype(DERIVED_DTYPES.get(column_type, taken.dtype))

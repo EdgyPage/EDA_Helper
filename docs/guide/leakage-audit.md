@@ -31,6 +31,21 @@ give its Target away? It looks for four things:
   moves it rather than the other way round. Only a child is checked, not a Node further down,
   such as a child's child.
 
+Whether a strong Predictor is a leak depends on when its value was recorded, and no score can
+show that. A sensor reading taken before a part failed can predict the failure as well as the same
+reading taken after it. So the Run plan also lists every Predictor of each Target by what is known
+of its time:
+
+- **read before the cutoff by a link:** it comes from another dataset, and only values known before
+  the outcome are read (see the entry on columns read from linked datasets for what a link and a
+  cutoff are);
+- **marked as fixed:** it comes from another dataset whose values you said never change;
+- **known before the outcome:** you said so, or the date you named for it is earlier on every
+  Training row;
+- **later than the outcome:** its date is later than the outcome's on some Training rows;
+- **not known:** nothing says when it was recorded. Every column of the Target's own dataset starts
+  here, however low it scores.
+
 ## When the Toolbox runs or proposes it
 
 At the Run plan, the first step of a run, before anything else is fitted:
@@ -44,12 +59,24 @@ At the Run plan, the first step of a run, before anything else is fitted:
 - effects refuses a date recorded after the outcome and a child of the Target in a Causal graph
   the Run file names, as part of the Run plan's checks: the plan can't be accepted until the
   column is removed from the Target's Predictors (or the dates or the graph are corrected).
+- both refuse a Predictor whose named date is later than the outcome's. Both also refuse a date
+  Predictor named in the Run file's `columns.known_times` when its own dates are later than the
+  outcome's, even if you say there that it was known before the outcome.
 
-The audit runs for a yes/no Target and for a measure; a category Target with more than two
-levels isn't checked. In prepare, duplicate rows the Clean
-dataset keeps (where the `duplicate_rows` Proposal isn't accepted) are counted in the Report's
-Split section, with a warning, and the Split keeps each copy in one part with the row it
-repeats, so no model is scored on a copy of a row it was fitted on.
+To say when a column was known, name it in the Run file's `columns.known_times`. Give the date
+column that says when (`known_at`), or set `before_outcome` to true. For example, `{"column":
+"discount", "known_at": "quoted_on", "before_outcome": false, "notes": ""}` says that each discount
+was known on the day in `quoted_on`. That date is compared with the column that
+`effects.outcome_time_column` names, so name that too.
+
+Not every check can run for every Target. The one-column score, which looks for the first two
+things in the list above, reads a yes/no Target or a measure, so it doesn't run for a Target of
+several classes. A score for those was tried on made data: it warned about true early readings as
+often as about late ones, so it wasn't added. A run that stops before any model scores nothing.
+The Run plan's table of leakage checks says which ran for each Target, and why the others didn't.
+In prepare, duplicate rows the Clean dataset keeps (where the `duplicate_rows` Proposal isn't
+accepted) are counted in the Report's Split section, with a warning, and the Split keeps each copy
+in one part with the row it repeats, so no model is scored on a copy of a row it was fitted on.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -81,9 +108,10 @@ outcome_date, the time revenue's outcome is recorded at, on 3 Training rows".
 Whether a column is a leak: a column may truly predict its Target almost alone, such as a
 machine's temperature predicting its fault. The audit flags it for you to decide, with your
 reason. Nor does a passing audit say there is no leak: a column recorded after the outcome may
-predict only a little, and explore, which records no outcome time, can't see when a column was
-written. Ask, for each Predictor, whether it would be known at the moment the prediction is
-needed.
+predict only a little. **A column with no warning isn't shown to be safe.** It means only that the
+checks that ran found nothing. Where the Run plan lists a column as not known, nobody has said
+when it was written. Ask, for each Predictor, whether it would be known at the moment the
+prediction is needed.
 
 ## Sources
 
