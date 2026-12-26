@@ -5,7 +5,9 @@ next cycle.
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import asdict, replace
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -16,16 +18,20 @@ from .augmentation import OVERSAMPLING
 from .clean_dataset import TRAINING, VALIDATION
 from .interactions import saved_interaction_of
 from .lineage import decision_in, stands
+from .links import NUMBER_SUMMARIES, SUMMARY_LISTS
 from .model_cards import with_interaction_columns
 from .records import ArtifactData, Proposal, StepInputs
 from .run_plan import SCREEN_METHODS, has_rare_class, interaction_options_of
+from .steps_explore import _opened_columns, _profile_of
 from .steps_explore_interactions import _without
 from .steps_explore_model_rows import _part_positions_of, _saved_feature_names
 from .steps_explore_search_fits import (
     CLASS_BALANCE, HALVING_PART, _SearchLines, _SearchRows, _with_duplicates_grouped,
 )
 from .steps_explore_search_neighbours import _reduced_refusal_of
-from .suite_models import NUMBER_TYPES, ModelRows, fit_with_warnings, model_row
+from .suite_models import (
+    NUMBER_TYPES, ModelRows, fit_with_warnings, model_row, with_numbers_beside,
+)
 from .text import number_text
 
 
@@ -40,6 +46,11 @@ SCREENS_CHANGE = (
     "selection).")
 # The four screens' lists, by the name each is given at the predictors stage.
 SCREEN_LISTS = tuple(SCREEN_METHODS)
+# What the lists of `links.SUMMARY_LISTS` changed, said as the screens' lists are.
+SUMMARIES_CHANGE = (
+    "New in version 0.6, where a linked dataset has several rows to read for one row of the "
+    "Target's, the search also tries lists that hold every Predictor and a summary of those "
+    "rows, each kind of summary a list of its own.")
 
 
 def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object],
@@ -49,10 +60,10 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
     """What the search reads for the Target of `rows`: the interactions the screen kept that
     no Decision rejected, each added to the rows as a Predictor unless accepted and there
     already, and each stage's options; with a warning for each pinned choice it can't fit.
-    `setup` keeps why any interaction can't be added, for the Report. Every Predictor
-    screen runs, or, where every model is pinned and so no stage tries their lists, only those
-    among `listed_by_pins`, the lists the pins name. `blanket_source` is the Run plan's Markov
-    blanket of the Target (`_blanket_list_of`)."""
+    `setup` keeps why any interaction can't be added, for the Report. Every Predictor screen
+    runs, or, where every model is pinned and so no stage tries their lists, only those among
+    `listed_by_pins`, the lists the pins name. `blanket_source` is the Run plan's Markov blanket
+    of the Target (`_blanket_list_of`)."""
     items = _interactions_to_search(inputs.run_file, setup, proposals)
     added = with_interaction_columns(rows, columns, items)
     rows, interactions = added.rows, added.made
@@ -74,6 +85,8 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         screened, screen_notes = _screen_lists_of(inputs, rows, screens_to_run)
         lists |= {name: list(screen.pruned) for name, screen in screened.items()
                   if screen.pruned}
+    rows, summary_lists = _add_summary_lists(inputs, rows, setup)
+    lists |= summary_lists
     options = _list_options_of(lists, features, interactions)
     if CLASS_BALANCE in plain and _has_rare_class(rows):
         options[CLASS_BALANCE] = ["none", *(method for method in OVERSAMPLING
@@ -99,6 +112,44 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         validation=_part_positions_of(rows, VALIDATION))
     pin, warnings = _pinned_choices_of(found, inputs.run_file["suite"]["pin"], pinnable)
     return replace(found, pin=pin), warnings
+
+
+def list_changes_text(lists: Container[str]) -> str:
+    """What a version changed in which Predictor lists are tried, of those among `lists`, each
+    sentence with a space before it."""
+    changes = ""
+    for names, change in ((SCREEN_LISTS, SCREENS_CHANGE), (SUMMARY_LISTS, SUMMARIES_CHANGE)):
+        if any(name in lists for name in names):
+            changes = f"{changes} {change}"
+    return changes
+
+
+def _add_summary_lists(inputs: StepInputs, rows: ModelRows, setup: dict[str, object]
+                       ) -> tuple[ModelRows, dict[str, list[str]]]:
+    """Add to `rows` each summary of a linked dataset's rows that the read step made for the
+    Target. Return them with the lists of `links.SUMMARY_LISTS` that read them, each beside
+    every Predictor. One with fewer than two values on the Training rows the models read tells
+    a model nothing, so it isn't added. A Target row that reads no row has the Training
+    median in place of a missing summary. `setup` keeps the columns added, for the later
+    steps."""
+    profile = _profile_of(inputs.earlier, rows.target)
+    summary_lists = profile.get("summary_lists", {})
+    names = list(chain.from_iterable(summary_lists.values()))
+    if not names:
+        return rows, {}
+    columns = _opened_columns(inputs.study_folder, profile, names)
+    training = _part_positions_of(rows, TRAINING)
+    varying = [name for name in names if columns[name].iloc[training].nunique() > 1]
+    setup["search"]["summaries"] = varying
+    rows, added = with_numbers_beside(rows, columns, varying)
+    lists = {}
+    for listed, named in summary_lists.items():
+        beside = []
+        for name in named:
+            beside += added.get(name, [])
+        if beside:
+            lists[listed] = [*rows.predictor_sets["full"], *beside]
+    return rows, lists
 
 
 def _interactions_to_search(run_file: dict[str, object], setup: dict[str, object],
@@ -148,7 +199,7 @@ def _predictor_lists_of(rows: ModelRows) -> dict[str, list[str]]:
 def _missing_lists_of(inputs: StepInputs, rows: ModelRows, lists: dict[str, list[str]],
                       screens_run: set[str]) -> dict[str, str]:
     """Why each Predictor list that isn't among `lists` isn't, by its name, as a sentence: of
-    the screens, only those among `screens_run`."""
+    the screens, only those among `screens_run`, and of the summaries, only those pinned."""
     missing = {
         "pruned": "pruned isn't tried: no accepted pruning Decision drops a Predictor.",
         "elastic_net": "elastic_net has no list: the elastic net kept no Predictors or "
@@ -158,10 +209,23 @@ def _missing_lists_of(inputs: StepInputs, rows: ModelRows, lists: dict[str, list
                                   "Target here.")
     missing |= {name: f"{name} kept no Predictors." for name in SCREEN_LISTS
                 if name in screens_run}
+    # Few Targets have a summary to add, so only a pin to one asks why there is none.
+    pinned = {choices.get("predictors") for choices in inputs.run_file["suite"]["pin"].values()}
+    missing |= {name: _no_summary_text(name) for name in SUMMARY_LISTS if name in pinned}
     if "grid" in missing and _grid_ranking_of(inputs, rows.target) is None:
         missing["grid"] = ("grid didn't run: this run holds no one-Predictor tests of the "
                            "Target from the test grid.")
     return {name: why for name, why in missing.items() if name not in lists}
+
+
+def _no_summary_text(listed: str) -> str:
+    """Why the Target has no list `listed`, one of `links.SUMMARY_LISTS`, as a sentence."""
+    column = f"a {listed} column"
+    if listed in NUMBER_SUMMARIES:
+        column = f"the {listed} of a number column"
+    return (f"{listed} has no list: no linked dataset gives this Target {column} whose "
+            "values differ between rows. One is made only where a Training row has several "
+            "linked rows to read. Take the pin out, or name another list.")
 
 
 def _blanket_list_of(source: ArtifactData | None, rows: ModelRows) -> tuple[list[str], str]:

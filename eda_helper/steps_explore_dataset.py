@@ -8,13 +8,16 @@ Gaussian graphical model of each Clean dataset's number Targets and kept number 
 
 Where no one Clean dataset holds a Target and every Predictor offered for it, the first that
 holds the Target gives the rows, and each Predictor it lacks is read onto them from the dataset
-that holds it, by its link (`links.py`): the last value known before the row's cutoff. The rows,
-their order and their Split parts don't change. The columns read are written as a Derived set,
-`links-<dataset>-<n>`, and `record:links-<dataset>` says what each link shows.
+that holds it, by its link (`links.py`): the last value known before the row's cutoff. A dataset
+with several rows a key is also summed up over the rows known by then (`links.summaries_of`),
+for the search's Predictor lists: a summary is no Predictor offered, so no other step reads it.
+The rows, their order and their Split parts don't change. The columns read are written as a
+Derived set, `links-<dataset>-<n>`, and `record:links-<dataset>` says what each link shows.
 """
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import asdict, dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -31,10 +34,12 @@ from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .lineage import decision_in, read_lineage, stands
 from .graph import CausalGraph, read_causal_graph
-from .links import (DatasetLeftOut, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
-                    LinkEvidence, date_column_of, evidence_of, home_of, lacking_by_home,
-                    linked_reads_of, matches_of, no_predictor_left_text, node_orders_of,
-                    on_a_date_text, rests_on_a_date, typical_lead_of)
+from .links import (COUNT_SUMMARY, SUMMARIZED_TYPES, SUMMARY_LISTS, TIME_SUMMARY,
+                    DatasetLeftOut, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
+                    LinkEvidence, Matches, Summary, date_column_of, evidence_of, has_summaries,
+                    home_of, is_timed_by_day, lacking_by_home, linked_reads_of, matches_of,
+                    no_predictor_left_text, node_orders_of, on_a_date_text, rests_on_a_date,
+                    summaries_of, typical_lead_of)
 from .model_cards import with_top_levels
 from .paths import RUN_FILE, derived_set_names
 from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, Proposal, StepInputs,
@@ -42,7 +47,8 @@ from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, Proposal, S
 from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
 from .run_plan import (LEAVE_OUT_PREFIX, link_rows_and_cutoffs_of, linked_column_name_of,
-                       may_have_kept_copies, prepared_split_unit, rows_at, unit_key_of)
+                       may_have_kept_copies, prepared_split_unit, rows_at,
+                       summary_column_name_of, unit_key_of)
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, _analysis_columns, _check_types, _column_types_of,
@@ -76,11 +82,22 @@ class _CleanDataset:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _SummaryColumn:
+    """One summary read onto a Clean dataset's rows: its `column`, the Predictor list that adds
+    it (`list_name`), and the Predictors offered that it is read beside, `beside_predictors`: a
+    Target offered none of them doesn't read it."""
+
+    column: str
+    list_name: str
+    beside_predictors: list[str]
+
+
+@dataclass(frozen=True, kw_only=True)
 class _LinkedColumns:
     """The columns read from other datasets onto one Clean dataset's rows, for the Derived set
     `derived_set`: `columns` and their `types`, by the name each was given; `names`, that name
-    by the one offered; their `lineage`; the `record` of what each link shows; and the datasets
-    `left_out`, whose Predictors the run goes on without."""
+    by the one offered; the `summaries` among them; their `lineage`; the `record` of what each
+    link shows; and the datasets `left_out`, whose Predictors the run goes on without."""
 
     derived_set: str
     record: ArtifactData
@@ -88,7 +105,17 @@ class _LinkedColumns:
     columns: dict[str, pd.Series] = field(default_factory=dict)
     types: dict[str, str] = field(default_factory=dict)
     names: dict[str, str] = field(default_factory=dict)
+    summaries: list[_SummaryColumn] = field(default_factory=list)
     lineage: list[LineageEntry] = field(default_factory=list)
+
+    def summary_lists_for(self, offered: Container[str]) -> dict[str, list[str]]:
+        """The summary columns a Target `offered` these Predictors reads, by the list that adds
+        them, in the order of SUMMARY_LISTS."""
+        lists: dict[str, list[str]] = {name: [] for name in SUMMARY_LISTS}
+        for summary in self.summaries:
+            if any(name in offered for name in summary.beside_predictors):
+                lists[summary.list_name].append(summary.column)
+        return {name: columns for name, columns in lists.items() if columns}
 
 
 def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
@@ -269,7 +296,8 @@ def _profile_of_target(inputs: StepInputs, target: str, clean: _CleanDataset,
     column Target); refused where a column's type can't take its role. `linked` holds the
     Predictors that `clean` lacks, None where it lacks none: each is read under the name it was
     given there, which `linked_columns` keeps by the name offered, and one whose dataset was
-    left out isn't read."""
+    left out isn't read. `summary_lists` keeps the summaries that the search may add to them, by
+    Predictor list, where there are any."""
     predictors = _predictors_named(inputs.run_file, target)
     types, sources = clean.types, clean.sources
     names_read = {}
@@ -298,6 +326,9 @@ def _profile_of_target(inputs: StepInputs, target: str, clean: _CleanDataset,
     if names_read:
         profile["linked_columns"] = names_read
         profile["raw_columns"] |= {column: [name] for name, column in names_read.items()}
+        summary_lists = linked.summary_lists_for(names_read)
+        if summary_lists:
+            profile["summary_lists"] = summary_lists
     return profile
 
 
@@ -337,8 +368,9 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
                  home: LinkableDataset, reads: LinkedReads, derived_set: str,
                  graphs: list[CausalGraph]) -> _LinkedColumns:
     """The columns `reads` gives the rows of `home`, each its last value known before the row's
-    cutoff. Every link's evidence is kept in the record, with each dataset left out and the
-    orders in which the datasets can be added as Nodes, by each of `graphs` and by time."""
+    cutoff, and the summaries of the rows known by then. Every link's evidence is kept in the
+    record, with each dataset left out and the orders in which the datasets can be added as
+    Nodes, by each of `graphs` and by time."""
     targets, cutoffs = link_rows_and_cutoffs_of(home, reads)
     record = ArtifactData(
         id=artifact_id_of(LINKS_RECORD, home.name), kind="test result",
@@ -354,11 +386,18 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
     linked = _LinkedColumns(derived_set=derived_set, record=record, left_out=reads.left_out)
     # The order of the Nodes is read on the Training rows, as every choice but a score's is.
     training = np.asarray(home.columns[PART_COLUMN] == TRAINING)
+    # A summary never takes a name that a column has, whichever dataset gives it.
+    taken = set(home.types)
     for read in reads.reads:
-        rows = _read_link(datasets[read.link.dataset], read, targets, cutoffs[1], training,
-                          linked)
+        taken.update(_linked_names_of(read).values())
+    for read in reads.reads:
+        dataset = datasets[read.link.dataset]
+        matches = _read_link(dataset, read, targets, cutoffs[1], training, linked)
         record.data["links"][-1]["on_a_date"] = _on_a_date_text(
-            home, datasets[read.link.dataset], reads, read, rows, cutoffs[0])
+            home, dataset, reads, read, matches.last_rows, cutoffs[0])
+        if has_summaries(matches, training):
+            in_days = read.known_at is not None and is_timed_by_day(home, dataset, reads, read)
+            _add_summaries(dataset, read, matches, cutoffs[1], linked, taken, in_days=in_days)
     record.data["node_orders"] = node_orders_of(home.name, record.data["links"], graphs)
     already_there = sorted(home.types.keys() & linked.types.keys())
     if already_there:
@@ -369,23 +408,28 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
     return linked
 
 
+def _linked_names_of(read: LinkedRead) -> dict[str, str]:
+    """The name each column of `read` is given on the Target's rows, by its own name."""
+    return {name: linked_column_name_of(read.link, name, is_timed=read.known_at is not None)
+            for name in read.columns}
+
+
 def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame,
-               cutoffs: np.ndarray, training: np.ndarray, linked: _LinkedColumns) -> np.ndarray:
+               cutoffs: np.ndarray, training: np.ndarray, linked: _LinkedColumns) -> Matches:
     """Read the columns `read` names from `dataset` onto the rows of `targets`, by their
     `cutoffs`, and add to `linked` each column, its Lineage and what the link shows, with how
     long before the cutoff its values were typically known, on the rows `training` marks. Return
-    the row of `dataset` that each reads, -1 for none."""
+    the rows of `dataset` that each may read."""
     link, known_at = read.link, read.known_at
     # The Split's columns say how prepare divided the rows, nothing of what the rows hold.
     table = _table_of(dataset, [name for name in dataset.types if name not in (
         PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)])
-    rows = matches_of(link, targets, table, cutoffs, time_column=known_at).last_rows
+    matches = matches_of(link, targets, table, cutoffs, time_column=known_at)
+    rows = matches.last_rows
     evidence = evidence_of(link, targets, table, cutoffs, seed=SEED, time_column=known_at)
     top_levels = _top_levels_of(dataset.prepare, read.columns)
-    new_names = {}
-    for name in read.columns:
-        column = linked_column_name_of(link, name, is_timed=known_at is not None)
-        new_names[name] = column
+    new_names = _linked_names_of(read)
+    for name, column in new_names.items():
         linked.names[name] = column
         linked.types[column] = dataset.types[name]
         linked.columns[column] = _values_at(table[name], rows, dataset.types[name],
@@ -397,8 +441,60 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
     if known_at is not None:
         lead = typical_lead_of(table[known_at], rows[training], cutoffs[training])
     linked.record.data["links"].append(
-        _link_record_of(read, new_names, evidence, rows) | {"typical_lead_hours": lead})
-    return rows
+        _link_record_of(read, new_names, evidence, rows) | {"typical_lead_hours": lead,
+                                                            "summaries": []})
+    return matches
+
+
+def _add_summaries(dataset: LinkableDataset, read: LinkedRead, matches: Matches,
+                   cutoffs: np.ndarray, linked: _LinkedColumns, taken: set[str], *,
+                   in_days: bool) -> None:
+    """Add to `linked` each summary of the rows of `dataset` that `matches` gives, with its
+    Lineage, under a name not `taken`, and name it in the link's record, the last there."""
+    numbers = {name: numbers_of(dataset.columns[name]) for name in read.columns
+               if dataset.types[name] in SUMMARIZED_TYPES}
+    known_at = None if read.known_at is None else dataset.columns[read.known_at]
+    for summary in summaries_of(matches, numbers, known_at, cutoffs, in_days=in_days):
+        name = summary_column_name_of(read.link, summary)
+        while name in taken:
+            name = f"{name}_summary"
+        taken.add(name)
+        if summary.column is not None:
+            raw_columns = [summary.column]
+            beside_predictors = [summary.column]
+        else:
+            # What is of the rows themselves is read from when they were known.
+            raw_columns = [] if read.known_at is None else [read.known_at]
+            beside_predictors = read.columns
+        linked.types[name] = "numeric"
+        linked.columns[name] = pd.Series(summary.values, name=name)
+        linked.summaries.append(_SummaryColumn(column=name, list_name=summary.kind,
+                                               beside_predictors=beside_predictors))
+        linked.lineage.append(LineageEntry(
+            column=name, step=STEP_TWO, raw_columns=raw_columns, artifact_id=linked.record.id,
+            reason=_summary_reason(read, summary)))
+        linked.record.data["links"][-1]["summaries"].append(name)
+
+
+def _summary_reason(read: LinkedRead, summary: Summary) -> str:
+    """Why a summary's column holds what it does: its dataset, link and rule, and what it holds
+    where a row reads nothing."""
+    link = read.link
+    rows = f"the rows of {link.dataset} with the row's {joined_as_list(link.keys)}"
+    if read.known_at is not None:
+        rows = f"{rows} known before the row's cutoff, by their {read.known_at}"
+    else:
+        rows = f"{rows}, whose values the Run file says never change"
+    if summary.kind == COUNT_SUMMARY:
+        reason = f"The count of {rows}: 0 where there are none."
+        if read.known_at is not None:
+            reason = f"{reason} {read.known_at} only decides which rows count."
+        return reason
+    if summary.kind == TIME_SUMMARY:
+        whole = "whole days, since a date has no hour" if summary.unit == "days" else "hours"
+        return (f"The time from the last of {rows}, to that cutoff, in {whole}. Missing where "
+                "there are none.")
+    return f"The {summary.kind} {summary.column} of {rows}. Missing where there are none."
 
 
 def _on_a_date_text(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,

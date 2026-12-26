@@ -56,7 +56,9 @@ TOPICS = {"what does this card say": "19", "written two ways": "06, 27", "rounds
 # too, `full`, `pruned` and `elastic_net`, are taught with them.
 LISTS = {"full": "every Predictor", "pruned": "prun", "elastic_net": "elastic net",
          "grid": "one-Predictor test", "mutual_information": "alone",
-         "relief": "similar rows", "stability": "lasso", "blanket": "Markov blanket",
+         "relief": "similar rows", "stability": "lasso", "mean": "mean of each",
+         "lowest": "smallest", "highest": "largest", "count": "how many rows",
+         "time_since_last": "how long before", "blanket": "Markov blanket",
          "reduced": "principal component"}
 CLASSES = (predictor_record.NOISE, predictor_record.REDUNDANT,
            predictor_record.INTERACTION_ONLY, predictor_record.UNCERTAIN)
@@ -117,6 +119,10 @@ def test_the_guided_search_covers_every_list_the_run_file_takes() -> None:
     taken = {*ALLOWED_VALUES["pin"]["predictors"],
              *ALLOWED_VALUES["pin_by_model"]["knn"]["predictors"]}
     assert set(LISTS) == taken
+
+
+def test_the_guided_search_says_when_to_pin_a_list_that_adds_a_summary() -> None:
+    assert has_passage(GUIDED_SEARCH, "pin", '`"mean"`', "only if", "the search tries")
 
 
 def test_the_guided_search_says_when_a_list_is_taken_and_that_a_family_shares_one() -> None:

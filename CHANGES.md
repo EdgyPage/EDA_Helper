@@ -249,6 +249,17 @@ comes first. The version is the one `eda_helper/version.txt` names.
   group by a column now says that the Split will try to balance its parts by that column. The
   README's Step 11 now says which steps run again after a Decision, and seven Statistics guide
   entries are corrected. No number changes.
+- **The search can use more than the last value of a linked dataset.** Where another dataset has
+  several rows for one row of the Target's, explore also works out their mean, lowest and highest
+  (of each number column), their count, and the time since the last. Each is a new Predictor list,
+  beside the last values: `mean`, `lowest`, `highest`, `count` and `time_since_last`. A Family takes
+  one where it is shown better than every Predictor together on the Validation rows. Where the two
+  can't be compared, it takes the list with the smallest loss and warns, as for every other list.
+  The summaries read the rows that the last value is chosen from, those known before the cutoff.
+  A row dated the cutoff's own day, where one of the two has no hour, is read with a warning, and
+  the summaries read it too. The new lists use some of the search's budget, so a run with such a
+  dataset can choose different settings or another model than before. The Run plan says how many
+  fits they take, and `suite.pin` can name them.
 
 ## 0.5.0
 

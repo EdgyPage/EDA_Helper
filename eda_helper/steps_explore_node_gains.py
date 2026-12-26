@@ -108,13 +108,16 @@ def _node_gains_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRo
 
 def nodes_of_predictors(profile: dict[str, object], record: dict[str, object]
                         ) -> dict[str, str]:
-    """The dataset each Predictor offered for the Target of `profile` is read from, by the name
-    it is read under, given the `record` of its dataset's links."""
+    """The dataset each Predictor offered for the Target of `profile` is read from, and each
+    summary the search may add, by the name it is read under, given the `record` of its
+    dataset's links."""
     linked = {}
     for link in record["links"]:
-        linked.update(dict.fromkeys(link["columns"].values(), link["dataset"]))
+        linked.update(dict.fromkeys([*link["columns"].values(), *link["summaries"]],
+                                    link["dataset"]))
     offered = [*profile["predictors"], *profile["text_predictors"],
-               *profile["place_predictors"]]
+               *profile["place_predictors"],
+               *chain.from_iterable(profile.get("summary_lists", {}).values())]
     return {name: linked.get(name, profile["dataset"]) for name in offered}
 
 

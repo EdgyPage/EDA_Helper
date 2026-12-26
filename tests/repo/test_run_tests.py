@@ -770,11 +770,13 @@ def test_a_shard_keeps_a_marked_test_s_cases_by_test_id_and_every_other_test_wit
 
 def test_the_repo_plan_deals_the_per_model_cases_across_its_shards(
         capsys: pytest.CaptureFixture[str]) -> None:
-    """At CI's own shard count, since a walk group may fill a shard on its own."""
+    """At CI's own shard count, since a walk group may fill a shard on its own. The cases of
+    some one test must part: those of one that all take no time may rightly share a shard."""
     assert run_tests.main(["plan"]) == 0
     shards = re.split(r"^shard \d+:", capsys.readouterr().out, flags=re.MULTILINE)[1:]
     assert len(shards) == run_tests.shard_count()
-    assert sum(f"{PER_MODEL_FILES[0]}::" in shard for shard in shards) > 1
+    dealt = [set(re.findall(r"(tests/\S+::\w+)\[", shard)) for shard in shards]
+    assert any(sum(test in shard for shard in dealt) > 1 for test in set().union(*dealt))
 
 
 # --- the levels -----------------------------------------------------------------------------

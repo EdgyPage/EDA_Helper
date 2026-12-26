@@ -6,6 +6,7 @@ out*, in Model selection, has what the search's rounds removed and why.
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ from .report_results import decision_of
 from .report_statements import proposal_html
 from .artifacts import artifact_id_of, packet_path_of
 from .intervals import level_text
+from .links import SUMMARY_LISTS
 from .model_cards import card_id_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, StepInputs
@@ -237,6 +239,12 @@ def _tried_lists_html(ruled_out: ArtifactData) -> list[str]:
     if not cycles:
         return []
     sizes = []
+    tried = set(chain.from_iterable(cycle["lists"] for cycle in cycles))
+    summaries = [name for name in SUMMARY_LISTS if name in tried]
+    about_summaries = ""
+    if summaries:
+        about_summaries = (" Each of these adds one kind of summary of a linked dataset's rows "
+                           f"to full: {joined_as_list(summaries)}.")
     for number, cycle in enumerate(cycles, start=1):
         sizes += [{"cycle": number, "list": name, "Predictors": len(listed)}
                   for name, listed in cycle["lists"].items()]
@@ -246,7 +254,7 @@ def _tried_lists_html(ruled_out: ArtifactData) -> list[str]:
                  "once, by the name it has at the predictors stage, and how many Predictors "
                  "it holds. Here full is every Predictor still in the "
                  f"lists. The Predictor screens' lists are "
-                 f"{joined_as_list(list(SCREEN_METHODS))}."))]
+                 f"{joined_as_list(list(SCREEN_METHODS))}.{about_summaries}"))]
     for number, cycle in enumerate(cycles, start=1):
         removed = cycle["removed"]
         if removed:
@@ -280,6 +288,11 @@ def _predictor_record_html(links: report.ReportLinks, target: str, view: _View,
         if predictor_record.NOISE in counts:
             counted = (f"{counted} Noise means no relation was found, which doesn't mean there "
                        "is none.")
+    summaries = _summaries_read_by_pick(links, target, view)
+    if summaries:
+        counted = (f"{counted} The chosen model also reads {joined_as_list(summaries)}, made "
+                   "from a linked dataset's rows for the search alone, so not counted among "
+                   "the Predictors offered and not in the record below.")
     table = pd.DataFrame({
         "Predictor": rows["predictor"],
         "chosen model": np.where(rows["in_pick"].astype(bool), "reads it", "leaves it out"),
@@ -294,6 +307,23 @@ def _predictor_record_html(links: report.ReportLinks, target: str, view: _View,
         table_or_collapsed_html(replace(record, data=table, caption=(
             f"{CLASS_MEANINGS} {record.caption}"))),
         f"<p>{report.guide_links(CLASS_ENTRIES, links)}</p>"]
+
+
+def _pick_of(links: report.ReportLinks, target: str, view: _View) -> str:
+    """The chosen model of `view`, the first on its leaderboard."""
+    board = links.artifacts[artifact_id_of("table:leaderboard", target, view.label)]
+    return str(board.data["model"].iloc[0])
+
+
+def _summaries_read_by_pick(links: report.ReportLinks, target: str, view: _View) -> list[str]:
+    """The summaries of linked rows that the chosen model of `view` reads, by its Model card."""
+    profile = links.artifacts[artifact_id_of(PROFILE, target)].data
+    summaries = set(chain.from_iterable(profile.get("summary_lists", {}).values()))
+    card = links.artifacts.get(card_id_of(target, _pick_of(links, target, view)))
+    if card is None or not summaries:
+        return []
+    return [str(entry["name"]) for entry in card.data["predictors"]
+            if entry["name"] in summaries]
 
 
 def _shared_comparisons_text(ruled_out: ArtifactData, level: float) -> str:
@@ -323,8 +353,7 @@ def _evidence_links_html(links: report.ReportLinks, target: str, view: _View,
     of the chosen model and of the best fit of each model the search kept. The first two are
     Citations: only a link to the Evidence library or the Data packet is resolved from any
     page, and the ranking is on another Topic's."""
-    board = links.artifacts[artifact_id_of("table:leaderboard", target, view.label)]
-    pick = str(board.data["model"].iloc[0])
+    pick = _pick_of(links, target, view)
     ranked_id = artifact_id_of("table:tests-ranked", target)
     rankings = [ranking for ranking in (artifact_id_of(ranked_id, "declared"), ranked_id)
                 if ranking in links.artifacts]
