@@ -32,7 +32,7 @@ Predictor list it took. Load this file in a new chat; to choose the models thems
 | ID | The person says | Follow |
 |---|---|---|
 | P1 | "search for longer", "a quicker run", "no search", a budget | W1, W2, R1 |
-| P2 | "keep this choice", "always use the pruned Predictors for logit" | W1, R2 |
+| P2 | "keep this choice", "always use the pruned Predictors for logit" | W1, R2, R8 |
 | P3 | the search's path, a Stage the Report froze | R3 |
 | P4 | "search it anyway", "rank every model", "a shorter list", rounds | W3, R5 |
 | P5 | "why this list", "shown better", a Family's list | R6 |
@@ -48,10 +48,11 @@ Predictor list it took. Load this file in a new chat; to choose the models thems
   `suite.settings` gives it. Stages and choices: `fills` (`"none"`, `"mean"`, `"median"`,
   `"mode"`, `"missing_level"`, `"iterative"`); `features` (`"off"`, `"on"`); `interactions` (0,
   10, 25); `predictors` (`"full"`, `"pruned"`, `"elastic_net"`, `"grid"`,
-  `"mutual_information"`, `"relief"`, `"stability"`, `"blanket"`, and for `knn` alone
-  `"reduced"`), each defined under Predictor lists; `reduction` (`"none"`, `"cluster_means"`,
-  `"pca"`, `"famd"`, `"pls"`, `"lda"`); `encoding` (`"none"`, 50, 10); `weights` (`"none"`,
-  `"balanced"`, `"rare_class_sample"`, `"random_oversampling"`, `"smote"`, `"smote_nc"`).
+  `"mutual_information"`, `"relief"`, `"stability"`, `"mean"`, `"lowest"`, `"highest"`,
+  `"count"`, `"time_since_last"`, `"blanket"`, and for `knn` alone `"reduced"`), each defined
+  under Predictor lists; `reduction` (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`,
+  `"lda"`); `encoding` (`"none"`, 50, 10); `weights` (`"none"`, `"balanced"`,
+  `"rare_class_sample"`, `"random_oversampling"`, `"smote"`, `"smote_nc"`).
 - **R3** Reading the search's path in a Report: file `08-choosing-models.md`'s R13, or
   `18-a-report-s-model-and-data-parts.md` for the rest of the Report.
 - **R4** Copy `suite` whole, every key in `run.json` kept unless asked; a budget is in minutes,
@@ -71,6 +72,8 @@ Predictor list it took. Load this file in a new chat; to choose the models thems
   id.
 - **R7** The best of several lists looks better than it is on the rows that chose it: say that
   the score on the Confirmation part is the check.
+- **R8** Pin a summary list, such as `"mean"`, only if the person says it matters. If
+  not, the search tries each. If the data can't make it, the model reads `"full"`.
 
 ## Predictor lists
 
@@ -89,6 +92,13 @@ the same as another.
   pass at one pressure and fail at another.
 - `"stability"`: those a lasso, a linear model with a penalty, keeps on most random halves of
   the rows.
+- Five add to `"full"` a summary of a linked dataset's rows known before a row's outcome, or an
+  earlier cutoff, where a Training row has several:
+  - `"mean"`: mean of each number column.
+  - `"lowest"`: smallest value of each.
+  - `"highest"`: largest value of each.
+  - `"count"`: how many rows there are, 0 for none.
+  - `"time_since_last"`: how long before that the last was known.
 - `"blanket"`: the Markov blanket the Run plan found: the Predictors that, once known, leave
   the rest nothing to add. The run finds it for the Report; no model reads it unless a pin
   names it.

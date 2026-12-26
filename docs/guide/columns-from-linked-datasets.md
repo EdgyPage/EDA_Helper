@@ -2,7 +2,7 @@
 
 Level: Green Belt
 Kind: Method
-Runs as: `links.matches_of`, `links.evidence_of`
+Runs as: `links.matches_of`, `links.summaries_of`, `links.evidence_of`
 Source checked: yes
 
 ## What it is
@@ -23,6 +23,31 @@ or an earlier time that `links` names. The new column's name says where it came 
 `bakes_oven_temp_last_by_order_id` is `oven_temp` from the bakes, the last value known, linked by
 `order_id`. To predict new rows with a model that reads such a column, give the new data a column
 of that name, holding the last value known before each row's cutoff.
+
+Where some Training rows have several rows of the other dataset to read, explore also summarizes
+those rows. Each kind of summary is a Predictor list of its own, which adds it to `full`, the list
+of every Predictor, with the last values. A list can add several columns: where the other dataset
+has the number columns `oven_temp` and `trays`, `mean` adds the mean of each.
+
+- `mean`, `lowest` and `highest`: of each number column, over the values that are present;
+- `count`: how many rows there are, 0 where there are none;
+- `time_since_last`: how long before the cutoff the last row was known, in hours, or in whole
+  days where a time has only a date. A dataset set to `fixed` in `links` has no `time_since_last`.
+
+The search tries each list, and a Family takes one where it is shown better than `full` on the
+Validation rows. Where the two can't be compared, such as when no fit on `full` could be scored,
+the Family takes the list with the smallest loss, and the run warns you (see "The guided search").
+The summaries read the same rows as the last value: one dated the cutoff's own day, where either
+has no hour, is read too, and the run warns you (see below).
+
+A Unit with no row to read has a `count` of 0, and its other summaries are missing. In place of a
+missing one, in new data too, the models read the Training median, with a column that marks those
+rows. The interaction
+screen and the rote features don't read the summaries, and neither do the one-Predictor tests and
+the Predictor screens. The summaries' columns are named the same way:
+`bakes_oven_temp_mean_by_order_id`, `bakes_count_by_order_id`, and
+`bakes_hours_since_last_by_order_id` or, in whole days, `bakes_days_since_last_by_order_id`. To
+predict new rows with a model that reads one, give the new data that column too.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -68,7 +93,9 @@ so an interval on such a column may be too narrow and its p-value too small.
 ## What it can't tell you
 
 Whether the key is right: two datasets both numbered from 1 match in full by chance. Nor whether a
-column's earlier values matter, since only the last one is read.
+column's earlier values matter in a way that no summary holds, such as their order or a steady
+rise. A model can read one kind of summary, not two together. Where no Family takes a list, that
+doesn't show that the list is useless, only that the data didn't show that it helps.
 
 ## Sources
 

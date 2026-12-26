@@ -12,7 +12,7 @@ from .records import SearchStageResult, StageTrial
 from .reduction import NEIGHBOUR_LISTS_CHANGE
 from .steps_explore import SEED
 from .steps_explore_search_fits import _SearchRows, _held_stage_fit, _loss_of
-from .steps_explore_search_lists import SCREENS_CHANGE, SCREEN_LISTS
+from .steps_explore_search_lists import list_changes_text
 from .suite_models import FittedModel, ScoreRefusal, model_row
 
 
@@ -130,9 +130,7 @@ def _add_list_choices(record: dict[str, object], found: _SearchRows,
     if not reasons:
         return
     knn_compared_lists = any(stage.stage == search.NEIGHBOUR_STAGE for stage in stages)
-    changes = search.PREDICTOR_LIST_CHANGE
-    if not found.lists.keys().isdisjoint(SCREEN_LISTS):
-        changes = f"{changes} {SCREENS_CHANGE}"
+    changes = f"{search.PREDICTOR_LIST_CHANGE}{list_changes_text(found.lists)}"
     list_choices = {}
     for candidate in record["candidates"]:
         model = candidate["model"]

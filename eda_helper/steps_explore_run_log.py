@@ -17,6 +17,7 @@ from .cache import read_column_index
 from .clean_dataset import LEFT_OUT_COLUMN, PARTS, CleanOrigin, read_clean_origin
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
+from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
 from .model_cards import CARD_PREFIX, SMOTE_NEIGHBOURS, model_id_of, script_choices_of
 from .read import raw_file_hashes
 from .records import ArtifactData, LogRow, StepInputs, StepResult
@@ -58,9 +59,16 @@ _STAGE_WORDS = {"missing_values": "how to fill missing values",
                 "rote_features": f"whether to read the {_ROTE_FEATURES}",
                 "interactions": "how many interactions to read",
                 "class_balance": "how to balance the classes for the fit"}
+# What each list that adds a summary of the linked rows adds to every Predictor.
+_SUMMARY_WORDS = {name: f"the {name} of each linked number column over its rows"
+                  for name in NUMBER_SUMMARIES} | {
+    COUNT_SUMMARY: "how many linked rows there are",
+    TIME_SUMMARY: "how long before the cutoff the last linked row was known"}
 # What each Predictor list holds, with the two no stand-in tries.
 _LIST_WORDS = {**LIST_WORDS, PINNED_LIST: "those in the Target's Markov blanket",
-               REDUCED_LIST: "every Predictor, read through its principal components"}
+               REDUCED_LIST: "every Predictor, read through its principal components",
+               **{name: f"every Predictor and {words}"
+                  for name, words in _SUMMARY_WORDS.items()}}
 # The rule that chooses a Predictor list, and the one that keeps a model.
 _LIST_RULE = ("The search keeps the list of every Predictor unless another is shown "
               "better, by an interval for how much lower its loss is that lies wholly above 0. "
@@ -169,7 +177,8 @@ def _log_links(rows: list[LogRow], record: ArtifactData) -> None:
         keys = joined_as_list(link["keys"])
         when = "The Run file says that its values never change."
         if link["known_at"] is not None:
-            when = f"Only values known by the row's cutoff are read, by {link['known_at']}."
+            when = (f"Only values known by the row's cutoff are read, by {link['known_at']}, "
+                    "or dated its own day where either has no hour.")
         record_action(rows, "link_used", dataset=link["dataset"], evidence=record.id,
                       parameters={"keys": link["keys"], "columns": link["columns"],
                                   "known_at": link["known_at"]},

@@ -4,6 +4,7 @@ chose the winner, and the winner's graphs and warnings.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 
 import numpy as np
@@ -19,6 +20,7 @@ from .charts_models import search_path_chart
 from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tables
 from .collinearity import PRUNE_VIF
 from .halving import RUNG_TRAINING_ROWS
+from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
 from .model_cards import card_id_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, SearchPath, StepInputs
@@ -44,6 +46,7 @@ _LISTS = [f"{name}: {words}" for name, words in search.LIST_WORDS.items()]
 LIST_MEANINGS = (
     f"The lists are {'; '.join(_LISTS[:-1])}; and {_LISTS[-1]}. The last four "
     f"leave out Predictors that repeat others (VIF pruning, cutoff {PRUNE_VIF}).")
+SUMMARY_ENTRY = "columns-from-linked-datasets"
 LIST_ENTRIES = ("vif-pruning", "elastic-net", "benjamini-hochberg", "mutual-information",
                 "relieff", "stability-selection")
 # How many Predictors of each list the page names; the Data packet's table names them all.
@@ -147,6 +150,26 @@ def _target_gate_html(links: report.ReportLinks, target: str) -> str:
     return f"<p>{gate_html} {report.guide_links(('target-gate',), links)}</p>"
 
 
+def summary_lists_text(options: Iterable[str]) -> str:
+    """What each list among the `options` tried that adds a summary of a linked dataset's rows
+    holds, as a sentence naming those alone; "" where none was tried."""
+    tried = set(options)
+    held = []
+    numbers = [name for name in NUMBER_SUMMARIES if name in tried]
+    if numbers:
+        held.append(f"{joined_as_list(numbers)}, of each number column")
+    if COUNT_SUMMARY in tried:
+        held.append(f"{COUNT_SUMMARY}, how many rows there are")
+    if TIME_SUMMARY in tried:
+        held.append(f"{TIME_SUMMARY}, how long before the cutoff the last one was known")
+    if not held:
+        return ""
+    return ("The search also tried lists that hold every Predictor, the last values of the "
+            "linked columns among them, and one kind of summary of the linked rows: "
+            f"{'; '.join(held)}. A summary reads the linked rows known before the cutoff, or, "
+            "from a dataset set to fixed in the Run file's links, every row with the key.")
+
+
 def _stage_tables(stages: ArtifactData, profile: dict[str, object],
                   links: report.ReportLinks, *, skipped: bool) -> list[str]:
     """Each stage's table of trials. Below a table of Predictor lists come the reason for each
@@ -179,7 +202,11 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
                        "stand-in model could score. The option it chose for later stages "
                        "is marked (frozen).")
         if stage == search.PREDICTORS_STAGE:
-            caption = (f"{caption} {LIST_MEANINGS} The Predictors column counts those the "
+            about_summaries = summary_lists_text(rows["option"])
+            meanings = LIST_MEANINGS
+            if about_summaries:
+                meanings = f"{meanings} {about_summaries}"
+            caption = (f"{caption} {meanings} The Predictors column counts those the "
                        "model reads from the list, after its choices at the stages before. A "
                        "list that comes to the same Predictors as another has no row of its "
                        "own: the other's row names it, in the column \"same list as\". A "
@@ -193,7 +220,8 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
         if stage == search.PREDICTORS_STAGE:
             shown += _paragraphs([*reasons, *_list_choice_notes(rows), *notes])
             shown.append(_listed_predictors_html(stages, rows))
-            shown.append(f"<p>{report.guide_links(LIST_ENTRIES, links)}</p>")
+            entries = (*LIST_ENTRIES, SUMMARY_ENTRY) if about_summaries else LIST_ENTRIES
+            shown.append(f"<p>{report.guide_links(entries, links)}</p>")
     if notes and not (stages.data["stage"] == search.PREDICTORS_STAGE).any():
         shown += _paragraphs(["The predictors stage has no table: every list it had was the "
                               "full list (every Predictor).", *notes])

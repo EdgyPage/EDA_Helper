@@ -14,6 +14,9 @@ exactly as written. The Run file names it, and the default is the Unit key.
   time or the time given for its dataset. A dataset with no times is left out unless the Run
   file says its values are fixed. `last_rows_of` gives the last of them alone, and why a Target
   row reads none.
+- `summaries_of` sums up the rows `matches_of` gives, beside the last of them: their mean,
+  lowest and highest, how many there are and the time since the last. Each is a Predictor list
+  of its own (`SUMMARY_LISTS`). A dataset with at most one row to read a Target row has none.
 - Where a row and the cutoff share a day and one of them has only a date, with no hour, their
   order isn't known: the row is read, by explore and by effects alike, and the run warns.
   `rests_on_a_date` says which of the rows read these are. A row that a date or an hour shows
@@ -67,6 +70,15 @@ CANNOT_TELL = "can't tell"
 TARGET_DATASET = "the Target's dataset"
 
 SECONDS_AN_HOUR = 3600
+
+# The summaries of the rows a Target row reads, each by the name of the Predictor list that
+# adds it to the last values: those of a number column, and those of the rows themselves.
+NUMBER_SUMMARIES = ("mean", "lowest", "highest")
+COUNT_SUMMARY = "count"
+TIME_SUMMARY = "time_since_last"
+SUMMARY_LISTS = (*NUMBER_SUMMARIES, COUNT_SUMMARY, TIME_SUMMARY)
+# The types of a column that has a mean, a lowest and a highest.
+SUMMARIZED_TYPES = ("numeric", "integer")
 
 # The gaps between one key's rows show what is usual only when there are this many.
 LEAST_GAPS = 30
@@ -222,6 +234,19 @@ class Matches:
         has_rows = self.counts > 0
         last[has_rows] = self.rows[self.starts[has_rows] + self.counts[has_rows] - 1]
         return last
+
+
+@dataclass(frozen=True, kw_only=True)
+class Summary:
+    """One summary of the rows each Target row reads: the Predictor list that adds it, `kind`
+    (one of SUMMARY_LISTS); the `column` it is of, None where it is of the rows themselves; its
+    `values`, missing where there is nothing to sum up; and its `unit`, "hours" or "days" for a
+    time, else ""."""
+
+    kind: str
+    column: str | None
+    values: np.ndarray
+    unit: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -405,6 +430,68 @@ def matches_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs:
     return _matches_among(keyed, codes.targets, cutoffs)
 
 
+def has_summaries(matches: Matches, training: np.ndarray) -> bool:
+    """Whether any Target row that `training` marks reads more than one row: with one at most,
+    a summary says nothing the last value doesn't."""
+    return bool((matches.counts[training] > 1).any())
+
+
+def summary_lists_of(types: list[str], *, is_timed: bool) -> list[str]:
+    """The SUMMARY_LISTS that a dataset with several rows to read gives, from the `types` of
+    the columns read from it: the number summaries only where one is a number, the time since
+    the last row only where its rows have times."""
+    lists = [COUNT_SUMMARY]
+    if any(kind in SUMMARIZED_TYPES for kind in types):
+        lists = [*NUMBER_SUMMARIES, *lists]
+    return [*lists, TIME_SUMMARY] if is_timed else lists
+
+
+def summaries_of(matches: Matches, numbers: dict[str, np.ndarray], known_at: pd.Series | None,
+                 cutoffs: np.ndarray, *, in_days: bool) -> list[Summary]:
+    """Every summary of the rows `matches` gives each Target row: of each column of the linked
+    dataset in `numbers`, of its present values; how many rows there are, 0 where it reads
+    none; and, where they have times (`known_at`), how long before its cutoff in `cutoffs` the
+    last was known, in hours, or in whole days where `in_days`, as when a date has no hour."""
+    reads = matches.counts > 0
+    # A Target row reads its key's rows from the first, so a running summary over each key's
+    # rows holds every Target row's. The work grows with the rows, not with the rows read.
+    firsts = np.unique(matches.starts[reads])
+    key_of_row = np.searchsorted(firsts, np.arange(len(matches.rows)), side="right")
+    ends = matches.starts[reads] + matches.counts[reads] - 1
+
+    def at_ends(running: np.ndarray) -> np.ndarray:
+        values = np.full(len(reads), np.nan)
+        values[reads] = running[ends]
+        return values
+    summaries = []
+    for column, held in numbers.items():
+        values = pd.Series(held[matches.rows])
+        present = values.notna()
+        count = present.astype(np.float64).groupby(key_of_row).cumsum().to_numpy()
+        count[count == 0] = np.nan
+        total = values.fillna(0.0).groupby(key_of_row).cumsum().to_numpy()
+        lowest = values.fillna(np.inf).groupby(key_of_row).cummin().to_numpy()
+        highest = values.fillna(-np.inf).groupby(key_of_row).cummax().to_numpy()
+        has_none = np.isnan(count)
+        for kind, running in zip(NUMBER_SUMMARIES, (total / count, lowest, highest),
+                                 strict=True):
+            summaries.append(Summary(kind=kind, column=column, values=at_ends(
+                np.where(has_none, np.nan, running))))
+    summaries.append(Summary(kind=COUNT_SUMMARY, column=None,
+                             values=matches.counts.astype(np.float64)))
+    if known_at is not None:
+        since = np.full(len(reads), np.nan)
+        last = known_at.to_numpy(dtype=SECONDS)[matches.last_rows[reads]]
+        if in_days:
+            days = cutoffs[reads].astype("datetime64[D]") - last.astype("datetime64[D]")
+            since[reads] = days.astype(np.int64)
+        else:
+            since[reads] = (cutoffs[reads] - last).astype(np.int64) / SECONDS_AN_HOUR
+        summaries.append(Summary(kind=TIME_SUMMARY, column=None, values=since,
+                                 unit="days" if in_days else "hours"))
+    return summaries
+
+
 def last_rows_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs: np.ndarray
                  ) -> LastRows:
     """The row of `linked` last known before each row of `targets`' cutoff, as `matches_of`
@@ -550,6 +637,16 @@ def reads_of_datasets(run_file: dict[str, object], home: LinkableDataset,
                                 known_at_text=known_at_text, later_dates=later_dates))
     return LinkedReads(reads=reads, left_out=left_out, outcome=outcome,
                        cutoff_column=cutoff_column, cutoff_text=cutoff_text)
+
+
+def is_timed_by_day(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,
+                    read: LinkedRead) -> bool:
+    """Whether the time from a row of `dataset` to a cutoff of `home` is known only in whole
+    days, since the rows, the outcome or the cutoff's own column hold dates with no hour."""
+    dated = [dataset.columns[read.known_at]]
+    dated += [home.columns[name] for name in (reads.outcome, reads.cutoff_column)
+              if name is not None]
+    return any(holds_only_dates(column.to_numpy(dtype=SECONDS)) for column in dated)
 
 
 def on_a_date_text(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,
