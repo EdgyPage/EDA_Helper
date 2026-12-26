@@ -337,7 +337,7 @@ def test_a_cox_file_the_libraries_can_t_read_is_fitted_again_and_predicts_the_sa
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
     hashes[saved] = sha256
     index.write_text(json.dumps(hashes), encoding="utf-8")
-    (card_path,) = (copy.run_folder / "packet").rglob("*cox-full.json")
+    (card_path,) = (copy.run_folder / "packet" / "model-card").glob("*cox-full.json")
     card = json.loads(card_path.read_text(encoding="utf-8"))
     card_path.write_text(json.dumps(card | {"sha256": sha256}), encoding="utf-8")
     again, printed = model_of(copy, NAME, "cox")

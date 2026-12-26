@@ -4,13 +4,17 @@ their scores, leaderboard, calibration at each horizon and Model cards.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
 from . import intervals, survival
 from .artifacts import artifact_id_of
 from .clean_dataset import (
-    PART_COLUMN, TRAINING, VALIDATION, open_clean_dataset, unit_key_text_ranks_of,
+    LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, VALIDATION, open_clean_dataset, rows_in_parts,
+    unit_key_text_ranks_of,
 )
 from .lineage import lineage_of, read_lineage
 from .model_cards import cox_card_of
@@ -29,6 +33,56 @@ from .text import number_text
 HORIZON_CALIBRATION = "table:horizon-calibration"
 
 
+@dataclass(frozen=True, kw_only=True)
+class _FollowedUnits:
+    """The follow-up a time-to-event Target's models read: each Unit's `durations`, whether each
+    is in Training (`training`), and of the Training and Validation rows the Split kept, their
+    `positions` in the Clean dataset's `row_count` rows, their `columns` and each one's Unit
+    (`units`)."""
+
+    durations: survival.Durations
+    training: np.ndarray
+    positions: np.ndarray
+    row_count: int
+    columns: dict[str, pd.Series]
+    units: np.ndarray
+
+
+def _followed_units_of(study_folder: Path, profile: dict[str, object]) -> _FollowedUnits:
+    """Read the follow-up the models of the time to event in `profile` are fitted and scored
+    on, from the Training and Validation rows the Split didn't leave out: one row per Unit, the
+    first of those, where the profile names a Unit key, and only the Units with every number
+    Predictor offered present, so every model reads the same Units. A Unit whose rows in
+    another part's time were left out is so followed in its own part alone."""
+    unit = profile["unit_key"]
+    names = list(dict.fromkeys([*profile["time_to_event"].values(), *profile["predictors"]]))
+    folder = study_folder / profile["dataset"]
+    split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    positions = np.flatnonzero(rows_in_parts(split, [TRAINING, VALIDATION]))
+    columns = _opened_columns(study_folder, profile, names, positions)
+    if unit is not None:
+        columns[unit] = unit_key_text_ranks_of(folder, unit, positions)
+    durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
+                                      unit=unit)
+    durations = durations.at(complete_follow_up_of(durations, columns, profile["predictors"],
+                                                   profile["types"]))
+    units = np.asarray(columns[unit]) if unit is not None else np.arange(len(positions))
+    in_training = (split[PART_COLUMN] == TRAINING).to_numpy()
+    return _FollowedUnits(durations=durations, positions=positions,
+                          row_count=len(split[PART_COLUMN]),
+                          training=in_training[positions[durations.rows]],
+                          columns=columns, units=units)
+
+
+def followed_rows_mark_of(study_folder: Path, profile: dict[str, object]) -> np.ndarray:
+    """Whether the models of the time to event in `profile` read each row of its Clean
+    dataset."""
+    followed = _followed_units_of(study_folder, profile)
+    read = np.zeros(followed.row_count, dtype=bool)
+    read[followed.positions[followed.durations.rows]] = True
+    return read
+
+
 def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
                              sets: dict[str, list[str]], entries: list[LineageEntry],
                              chosen: list[str] | None) -> StepResult:
@@ -37,29 +91,16 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     leaves it out, fitted on the Training Units and scored on the Validation Units by
     Harrell's C and by their calibration at each horizon, with the leaderboard reading C.
     Each cox fit is saved with its Model card (`_cox_cards_of`) and the levels it pooled.
-    One row per Unit is followed, its first, where the profile names a Unit key, and only
-    the Units with every number Predictor present, so every model reads the same Units."""
+    Every model reads the same Units (`_followed_units_of`)."""
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
-    unit = profile["unit_key"]
-    names = list(dict.fromkeys([*profile["time_to_event"].values(), *sets["full"]]))
-    folder = inputs.study_folder / profile["dataset"]
-    part = open_clean_dataset(folder, [PART_COLUMN])
-    labels = np.asarray(part[PART_COLUMN].astype(str))
-    positions = np.flatnonzero(np.isin(labels, [TRAINING, VALIDATION]))
-    columns = _opened_columns(inputs.study_folder, profile, names, positions)
-    if unit is not None:
-        columns[unit] = unit_key_text_ranks_of(folder, unit, positions)
-    durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
-                                      unit=unit)
-    durations = durations.at(complete_follow_up_of(durations, columns, sets["full"],
-                                                   profile["types"]))
-    training = labels[positions][durations.rows] == TRAINING
-    fits, warned = time_to_event_fits_of(durations, columns, sets, profile["types"], training,
-                                         level=level, cox=chosen is None or "cox" in chosen)
-    units = np.asarray(columns[unit]) if unit is not None else np.arange(len(positions))
-    scores = time_to_event_scores_of(fits, durations.at(~training), units, level=level,
-                                     seed=SEED)
+    followed = _followed_units_of(inputs.study_folder, profile)
+    durations, training = followed.durations, followed.training
+    fits, warned = time_to_event_fits_of(durations, followed.columns, sets, profile["types"],
+                                         training, level=level,
+                                         cox=chosen is None or "cox" in chosen)
+    scores = time_to_event_scores_of(fits, durations.at(~training), followed.units,
+                                     level=level, seed=SEED)
     result = StepResult(lineage_entries=entries, sizes={
         "baseline_fits": len(sets), "cox_fits": sum(fit.row == "cox" for fit in fits)})
     result.artifacts.extend(_time_to_event_artifacts_of(

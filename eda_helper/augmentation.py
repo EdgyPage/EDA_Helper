@@ -393,7 +393,7 @@ def _copy_sampled_rows(
     inserted: np.ndarray, inserted_weights: np.ndarray | None, predictors: np.ndarray,
     weights: np.ndarray | None, source: np.ndarray, working_bytes: int,
 ) -> None:
-    batch_rows = _batch_rows_of(working_bytes, predictors.shape[1] * predictors.itemsize + 8)
+    batch_rows = _rows_in_bytes(working_bytes, predictors.shape[1] * predictors.itemsize + 8)
     for start in range(0, len(source), batch_rows):
         rows = slice(start, start + batch_rows)
         inserted[rows] = predictors[source[rows]]
@@ -422,7 +422,7 @@ def _neighbour_batches(
     # The brute-force query can form distances, reduction indices, and a query design.
     # The same bound also covers the category vote arrays used on each result batch.
     bytes_per_query = row_bytes + 24 * design.shape[0] + 64 * (neighbours + 1)
-    batch_rows = _batch_rows_of(working_bytes, bytes_per_query)
+    batch_rows = _rows_in_bytes(working_bytes, bytes_per_query)
     with config_context(working_memory=64, enable_cython_pairwise_dist=False):
         metric = "euclidean" if sparse.issparse(design) else "sqeuclidean"
         search = NearestNeighbors(
@@ -453,7 +453,7 @@ def _write_smote_rows(
     counts = np.bincount(base, minlength=len(minority))
     bases = np.flatnonzero(counts)
     ends = np.cumsum(counts[bases])
-    batch_rows = _batch_rows_of(working_bytes, 32 * minority.shape[1] + 64)
+    batch_rows = _rows_in_bytes(working_bytes, 32 * minority.shape[1] + 64)
     for query, nearby in _neighbour_batches(design, bases, neighbours,
                                             16 * minority.shape[1], working_bytes):
         first, last = np.searchsorted(bases, [query[0], query[-1]])
@@ -528,7 +528,7 @@ def out_of_fold_repair_of(
                    "and at least one Unit per fold.")
         return SigmoidRepair(classes=classes, row_count=0, warning=warning)
     weights = _stratum_fit_weights_of(fit_weights, stratum_weights, len(target))
-    batch_rows = _batch_rows_of(
+    batch_rows = _rows_in_bytes(
         working_bytes, predictors.shape[1] * predictors.itemsize + len(classes) * 8,
     )
     fold_chances = None
@@ -568,7 +568,7 @@ def out_of_fold_repair_of(
     return _sigmoid_repair_of(classes, codes, fold_chances, weights)
 
 
-def _batch_rows_of(working_bytes: int, bytes_per_row: int) -> int:
+def _rows_in_bytes(working_bytes: int, bytes_per_row: int) -> int:
     return max(1, working_bytes // max(1, bytes_per_row))
 
 

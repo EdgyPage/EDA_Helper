@@ -83,8 +83,11 @@ def prepare_run_file(unit_key: str | None) -> dict[str, object]:
 
 def write_clean_dataset(study: Path, table: pd.DataFrame, types: dict[str, dict[str, object]],
                         *, name: str = CLEAN, unit_key: str | None = "unit_id",
-                        lineage: list[LineageEntry] | None = None) -> Path:
-    """A Clean dataset of `table` in `study`, as prepare exports one."""
+                        lineage: list[LineageEntry] | None = None,
+                        part: np.ndarray | None = None,
+                        left_out: np.ndarray | None = None) -> Path:
+    """A Clean dataset of `table` in `study`, as prepare exports one: each row's `part`, by
+    default Training and Validation in turn, and the rows the Split left out, where given."""
     cache_folder = study / f"cache-{name}"
     cache.write_column_cache([table], types, cache_folder)
     prepare_path = study / f"prepare-{name}.json"
@@ -92,10 +95,14 @@ def write_clean_dataset(study: Path, table: pd.DataFrame, types: dict[str, dict[
     entries = []
     if lineage is not None:
         entries = [dataclasses.asdict(entry) for entry in lineage]
+    if part is None:
+        part = np.where(np.arange(len(table)) % 2 == 0, "training", "validation")
+    new_columns = {}
+    if left_out is not None:
+        new_columns[clean_dataset.LEFT_OUT_COLUMN] = pd.Series(left_out)
     clean_dataset.write_clean_dataset(
         study / name, cache_folder=cache_folder, cached_columns=list(table),
-        new_columns={}, part=pd.Series(np.where(np.arange(len(table)) % 2 == 0, "training",
-                                                "validation")),
+        new_columns=new_columns, part=pd.Series(part),
         lineage={"entries": entries, "cleaning_scripts": []}, profile={},
         run_file=prepare_path)
     return study / name
@@ -1415,6 +1422,27 @@ def test_each_leave_out_proposal_cites_the_plan_s_table_of_its_findings(tmp_path
         assert row["Target"] == "revenue" and row["Finding"] in proposal.evidence
 
 
+def test_the_leakage_audit_reads_no_row_the_split_left_out(tmp_path: Path) -> None:
+    """`revenue_echo` gives revenue away on the rows the Split kept, and is noise on those it
+    left out, in Training and Validation alike."""
+    table = leaky_table()
+    left_out = np.arange(len(table)) % 10 < 6
+    noise = np.random.default_rng(8).normal(50, 13, len(table))
+    noisy = table.assign(revenue_echo=np.where(
+        left_out, [f"{value:.2f}" for value in noise], table["revenue_echo"]))
+    content = explore_run_file(targets={"revenue": ["staff", "revenue_echo"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    found = []
+    for name, rows in (("same", table), ("noisy", noisy)):
+        study = tmp_path / name
+        study.mkdir()
+        write_clean_dataset(study, rows, LEAKY_TYPES, left_out=left_out)
+        found.append([proposal.evidence for proposal in
+                      left_out_proposals(plan_of(study, content), "revenue_echo")])
+    assert len(found[0]) == 1
+    assert found[1] == found[0]
+
+
 def leave_out_decided(answer: str) -> dict[str, object]:
     """A Decision with `answer` on a `leave_out:` Proposal, as the Run file keeps it."""
     return {"answer": answer, "reason": "", "date": "2026-12-03", "new_value": None,
@@ -2071,11 +2099,13 @@ def test_the_plan_reads_a_time_to_event_target_by_its_columns(
 DETECTABLE_SITE_ROWS = {"north": 1200, "south": 800, "small": 400}
 
 
-def detectable_of(study: Path, table: pd.DataFrame) -> tuple[float, float, str]:
+def detectable_of(study: Path, table: pd.DataFrame, *, left_out: np.ndarray | None = None
+                  ) -> tuple[float, float, str]:
     """The Run plan's detectable difference for revenue over every row and for its smallest
-    Segment, read from its own section's row, and the Proposal's evidence."""
+    Segment, read from its own section's row, and the Proposal's evidence. The Split left out
+    the rows `left_out` marks."""
     study.mkdir(parents=True, exist_ok=True)
-    write_clean_dataset(study, table, TYPES)
+    write_clean_dataset(study, table, TYPES, left_out=left_out)
     explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
                                periods=[], clean_datasets=[CLEAN])
     result = plan_of(study, explore)
@@ -2115,6 +2145,19 @@ def test_the_run_plan_s_detectable_difference_reads_training_s_spread(tmp_path: 
                                    _revenue_scaled(table, training, 3.0))[:2]
     assert wider_elsewhere == pytest.approx(first, rel=1e-9)
     assert wider_training == pytest.approx([3.0 * value for value in first], rel=1e-3)
+
+
+def test_the_run_plan_s_detectable_difference_reads_no_row_the_split_left_out(
+        tmp_path: Path) -> None:
+    table = orders_table(DETECTABLE_SITE_ROWS)
+    left_out = np.arange(len(table)) % 4 < 2
+    every_row = detectable_of(tmp_path / "every", table)[0]
+    kept = detectable_of(tmp_path / "kept", table, left_out=left_out)[:2]
+    changed = detectable_of(tmp_path / "changed", _revenue_scaled(table, left_out, 5.0),
+                            left_out=left_out)[:2]
+    assert changed == pytest.approx(kept, rel=1e-9)
+    # Half the Validation rows are left, so only a wider difference can be found.
+    assert kept[0] > 1.2 * every_row
 
 
 @pytest.mark.parametrize("name", ["FLOOR_ROWS", "FLOOR_UNITS"])

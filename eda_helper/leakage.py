@@ -116,8 +116,8 @@ def one_column_findings(columns: Mapping[str, pd.Series], types: Mapping[str, st
     `"boolean"` a yes/no, `"numeric"` or `"integer"` a number, a date type a date,
     `"identifier"` an identifier, `"free text"` text read through its bag of words, and any
     other a category. `in_training` and
-    `in_validation` mark the rows of the Split's Training and Validation parts, from the
-    Clean dataset's part column. `unit_codes` is each row's Unit as a code from the Unit
+    `in_validation` mark the rows of the Split's Training and Validation parts, but for those
+    it left out. `unit_codes` is each row's Unit as a code from the Unit
     key's column (-1 where the row's Unit key is missing, a Unit of its own), or None where
     the dataset has no Unit key, every row a Unit; an identifier's interval resamples them,
     at confidence `level`. A Target that is neither a yes/no nor a number (a measure) gives
