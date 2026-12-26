@@ -21,6 +21,14 @@ Q–Q plot. It reads that Predictor alone, never a Target. Accepted, it makes `<
 beside the old column, which stays. Your Decision may change λ or reject the Proposal; the Lineage
 records either.
 
+explore also straightens a skewed number column itself, with no Proposal and no new column in the
+dataset, for a model that tries its columns straightened (see "Guided search") and for a pair of
+columns (see "Interaction Feature"). It uses Yeo–Johnson where a Training value is zero or
+negative, at the λ that fits the Training values best, and only where the skew is beyond ±1 and
+the transform brings it nearer 0. A later value below every Training one is read as it is, since
+Yeo–Johnson takes any number; only Box–Cox raises one to the smallest Training value. The Model card
+names each column straightened, with its λ and the formula to work it by hand.
+
 ## What it assumes, and how the Toolbox checks
 
 Nothing about the sign of the values. It is not the same at every scale: the best λ for a column

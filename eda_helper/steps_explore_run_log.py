@@ -33,7 +33,8 @@ from .run_log.lineage import decision_in
 from .run_log.log import names_behind, settled_text
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
-from .search import EVERY_PREDICTOR, PREDICTORS_STAGE, budget_minutes_of, budget_text
+from .search import (AS_IS, EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE,
+                     budget_minutes_of, budget_text)
 from .segments import ranked_rows_of
 from .split import unit_codes_for
 from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED
@@ -520,10 +521,13 @@ def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, objec
         if is_searched and setup.get("interaction_names"):
             had_features = True
         settings = {key: value for key, value in item.get("parameters", {}).items()
-                    if key in ("centers", "conditions", "use_prepared_inputs")}
+                    if key in ("centers", "conditions", "use_prepared_inputs",
+                               "straightened")}
         if is_searched and "centers" in settings:
             # The search learned them on Training rows, so a script does too.
             settings["centers"] = None
+        if is_searched and "straightened" in settings:
+            settings["straightened"] = dict.fromkeys(settings["straightened"])
         if item["operation"] == COMBINED:
             # A category's levels are in `rows`, and a mean of the Target has none.
             settings["is_target_mean"] = name not in rows.levels
@@ -616,6 +620,7 @@ def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object
             "predictors": predictors, "settings": settings_of(card),
             "rows_read": {part: count for part, count in rows_read.items() if count},
             **script_choices_of(card),
+            "preparation": card.get("choices", {}).get(PREPARATION_STAGE, AS_IS),
             "filled": [name for name in predictors if name in fills],
             "run_made_predictors": bool(setup.get("features")
                                         or setup.get("interaction_names")),

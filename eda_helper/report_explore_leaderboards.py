@@ -33,7 +33,8 @@ from .segments import (leaderboard_slots_of, ranked_rows_of, ranking_rule_of,
 from .run_plan import BASELINE_ROW
 from .steps_explore import PROFILE, RULED_OUT, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
 from .steps_explore_model_sizes import SIZE_GROUPS_TEXT
-from .steps_explore_search_path import EMPTIED_LISTS, MISSING_LISTS, NEIGHBOUR_REASON
+from .steps_explore_search_path import (EMPTIED_LISTS, MISSING_LISTS, NEIGHBOUR_REASON,
+                                        PREPARATION_REASONS)
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
@@ -47,6 +48,8 @@ LIST_MEANINGS = (
     f"The lists are {'; '.join(_LISTS[:-1])}; and {_LISTS[-1]}. The last four "
     f"leave out Predictors that repeat others (VIF pruning, cutoff {PRUNE_VIF}).")
 SUMMARY_ENTRY = "columns-from-linked-datasets"
+# The Statistics guide's entries on how a skewed column is straightened.
+PREPARATION_ENTRIES = ("box-cox", "yeo-johnson")
 LIST_ENTRIES = ("vif-pruning", "elastic-net", "benjamini-hochberg", "mutual-information",
                 "relieff", "stability-selection")
 # How many Predictors of each list the page names; the Data packet's table names them all.
@@ -173,25 +176,21 @@ def summary_lists_text(options: Iterable[str]) -> str:
 def _stage_tables(stages: ArtifactData, profile: dict[str, object],
                   links: report.ReportLinks, *, skipped: bool) -> list[str]:
     """Each stage's table of trials. Below a table of Predictor lists come the reason for each
-    choice, from the search's `profile`, what to know of the lists (how many the choice was
+    choice, from the search's `profile`, as below the table of each model's own preparation,
+    what to know of the lists (how many the choice was
     made from, those that score alike, those with no row, and how the screens ran), and each
     list's Predictors, collapsed."""
-    neighbour_reason = profile.get(NEIGHBOUR_REASON)
     reasons = [reason for reason in profile.get("comparisons", [])
-               if reason != neighbour_reason]
+               if reason != profile.get(NEIGHBOUR_REASON)]
     notes = [*profile[EMPTIED_LISTS], *profile.get(MISSING_LISTS, {}).values(),
              *profile.get("screens", [])]
     shown = []
     for stage, rows in stages.data.groupby("stage", sort=False):
         if stage == search.NEIGHBOUR_STAGE:
-            shown.append(table_or_collapsed_html(replace(
-                stages, title="k-nearest neighbours' own Predictor lists",
-                data=_stage_as_shown(rows),
-                caption=_with_rote_features_text(_neighbour_caption(skipped=skipped), rows))))
-            own_reasons = [] if neighbour_reason is None else [neighbour_reason]
-            shown += _paragraphs([*own_reasons, *_list_choice_notes(rows)])
-            shown.append(_listed_predictors_html(stages, rows))
-            shown.append(f"<p>{report.guide_links(NEIGHBOUR_ENTRIES, links)}</p>")
+            shown += _neighbour_lists_html(stages, rows, profile, links, skipped=skipped)
+            continue
+        if stage == search.PREPARATION_STAGE:
+            shown += _preparation_html(stages, rows, profile, links, skipped=skipped)
             continue
         name = str(stage).replace("_", " ")
         caption = (f"Each {name} option's Validation score and interval for each stand-in "
@@ -233,6 +232,20 @@ def _paragraphs(sentences: list[str]) -> list[str]:
     return [f"<p>{page.escaped_text(sentence)}</p>" for sentence in sentences if sentence]
 
 
+def _neighbour_lists_html(stages: ArtifactData, rows: pd.DataFrame,
+                          profile: dict[str, object], links: report.ReportLinks, *,
+                          skipped: bool) -> list[str]:
+    """The table of the lists kNN compared, its own stage's `rows` of the `stages`, with the
+    reason for its choice, from the search's `profile`, and each list's Predictors."""
+    caption = _with_rote_features_text(_neighbour_caption(skipped=skipped), rows)
+    table = replace(stages, title="k-nearest neighbours' own Predictor lists",
+                    data=_stage_as_shown(rows), caption=caption)
+    return [table_or_collapsed_html(table),
+            *_paragraphs([profile.get(NEIGHBOUR_REASON, ""), *_list_choice_notes(rows)]),
+            _listed_predictors_html(stages, rows),
+            f"<p>{report.guide_links(NEIGHBOUR_ENTRIES, links)}</p>"]
+
+
 def _neighbour_caption(*, skipped: bool) -> str:
     """The caption of the table of the lists kNN compares."""
     scored = " it could score" if skipped else ""
@@ -241,6 +254,26 @@ def _neighbour_caption(*, skipped: bool) -> str:
             "is marked (frozen). The names mean what they do at the predictors stage, and "
             "reduced is every Predictor read through a few principal components (combined "
             "scores) in place of the columns; the components column counts those.")
+
+
+def _preparation_html(stages: ArtifactData, rows: pd.DataFrame, profile: dict[str, object],
+                      links: report.ReportLinks, *, skipped: bool) -> list[str]:
+    """The table of the preparations each model compared, the preparation stage's `rows` of
+    the `stages`, with each one's reason, from the search's `profile`, and the rule."""
+    scored = " it could score" if skipped else ""
+    caption = (f"Each preparation{scored} that a model compared by its own Validation score, "
+               "with its interval; its choice is marked (frozen). as_is reads each number "
+               "column as it is, which a model that scales then scales by its mean and spread. "
+               "straightened first puts each skewed one through a power, such as a log, which "
+               "draws in its long tail. OLS, Logit, the median regression, elastic net, the "
+               "linear SVM, the linear SVR and kNN compare them, each only where it reads a "
+               "skewed column. A tree doesn't: a single or boosted tree splits a column at the "
+               "same rows either way, and a forest at almost the same.")
+    table = replace(stages, title="Each model's preparation of its number columns",
+                    data=_stage_as_shown(rows), caption=caption)
+    return [table_or_collapsed_html(table),
+            *_paragraphs([*profile.get(PREPARATION_REASONS, []), search.PREPARATION_RULE]),
+            f"<p>{report.guide_links(PREPARATION_ENTRIES, links)}</p>"]
 
 
 def _with_rote_features_text(caption: str, rows: pd.DataFrame) -> str:
@@ -390,7 +423,7 @@ def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
     frozen = options.str.cat(others=[" (frozen)"] * len(options))
     options = options.where(~rows["chosen"].astype(bool), frozen)
     model = "stand-in model"
-    if (rows["stage"] == search.NEIGHBOUR_STAGE).all():
+    if rows["stage"].isin([search.NEIGHBOUR_STAGE, search.PREPARATION_STAGE]).all():
         model = "model"
     table = pd.DataFrame({model: rows["stand_in"].to_numpy(),
                           "option": options.to_numpy(),
@@ -630,7 +663,7 @@ def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.Data
             rows["score_with_fewer"].to_numpy()})
     if searched:
         shown["fit"] = np.where(rows["plain_fit"].astype(bool), "plain fit", "search")
-        for stage in search.STAGES:
+        for stage in search.STAGE_PINS:
             if stage in rows:
                 # "Predictors" is the count's header.
                 header = ("Predictor list" if stage == search.PREDICTORS_STAGE else

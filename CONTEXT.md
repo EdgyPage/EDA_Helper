@@ -702,6 +702,12 @@ the rest more rows, also has rounds: call those "halving rounds".
 One pass of the whole guided search. A Target is searched again, in a next cycle, only where the
 rounds took out Predictors.
 
+**Preparation**:
+In the guided search, how a model reads its number columns: as they are ("as_is"), which a model
+that scales then scales by their mean and spread, or with each skewed one straightened first by a
+power, such as a log ("straightened"). Each of the seven models that have the choice makes its own.
+_Avoid_: normalization
+
 **Stand-in model**:
 A model used to compare a stage's options on the Validation part. For example, a stand-in
 can compare two ways to fill missing values, and another model can use the chosen method.

@@ -818,7 +818,11 @@ def _interaction_step_of(model: ReplayedModel, made: dict[str, object]) -> dict[
     if made["operation"] == COMBINED and made["settings"]["is_target_mean"]:
         made_step = _COMBINED_MEANS
     if made["operation"] != FITTED_TREE_RULE:
-        return made_step.step_of(made, [made["name"]])
+        powers = {}
+        if made["settings"].get("straightened"):
+            powers = {"straightened": made["settings"]["straightened"],
+                      "seed": model.constants["seed"]}
+        return made_step.step_of(made, [made["name"]], **powers)
     # A rule's conditions name its sources.
     made = made | {"sources": []}
     if made["settings"].get("use_prepared_inputs", True):
@@ -857,6 +861,11 @@ def _row_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     if tested:
         steps[0]["note"] = ("`tested` are the interactions the search tried and this model "
                             "reads, which keep every level.")
+    # A run log of an earlier version names no column straightened, as none was.
+    straightened = model.fitted.get("straightened")
+    if straightened:
+        steps.append(_step("straighten_columns", predictors=straightened,
+                           seed=model.constants["seed"]))
     if model.fitted["class_balance"] != "none":
         constants = model.constants
         steps.append(_step("balance_classes", predictors=predictors,

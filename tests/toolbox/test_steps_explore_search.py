@@ -64,6 +64,7 @@ import scaling
 from explore_walks import ACCEPTED, RESAMPLES, fewer_resamples
 from test_comparing import shown
 from test_model_cards import lists_in, shown_card
+from test_model_weights import check_files_alone
 from test_run import stub_report
 from test_run_plan import plan_of, plant_finished_run
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
@@ -438,9 +439,10 @@ def test_the_capped_kernel_search_reuses_a_plain_fit_with_a_different_row_limit(
     fits = []
     fit = model_cards.fitted_on_list
 
-    def counted(rows: suite_models.ModelRows, name: str, *args: object) -> object:
+    def counted(rows: suite_models.ModelRows, name: str, *args: object,
+                **options: object) -> object:
         fits.append(name)
-        return fit(rows, name, *args)
+        return fit(rows, name, *args, **options)
 
     monkeypatch.setattr(steps_explore_search_fits, "fitted_on_list", counted)
     result = searched(inputs)
@@ -1895,9 +1897,9 @@ def test_the_paired_comparison_makes_no_fit_of_its_own(
     at_halving = []
 
     def counted(rows: suite_models.ModelRows, model: str, set_name: str, listed: list[str],
-                *args: object) -> object:
+                *args: object, **options: object) -> object:
         made.append((model, tuple(listed)))
-        return fitted_on_list(rows, model, set_name, listed, *args)
+        return fitted_on_list(rows, model, set_name, listed, *args, **options)
 
     def halve(*args: object, **options: object) -> object:
         at_halving.append(len(made))
@@ -2151,9 +2153,9 @@ def test_a_family_s_choice_makes_no_fit_of_its_own(
     at_halving = []
 
     def counted(rows: suite_models.ModelRows, model: str, set_name: str, listed: list[str],
-                *args: object) -> object:
+                *args: object, **options: object) -> object:
         made.append((model, len(listed)))
-        return fitted_on_list(rows, model, set_name, listed, *args)
+        return fitted_on_list(rows, model, set_name, listed, *args, **options)
 
     def halve(*args: object, **options: object) -> object:
         at_halving.append(len(made))
@@ -3654,7 +3656,8 @@ def judged_by_name(rows: suite_models.ModelRows, predictions: dict[str, np.ndarr
 
     models = tuple(dataclasses.replace(row, predict=predict) if row.name in planted else row
                    for row in suite_models.MODELS)
-    fits = [SimpleNamespace(name=name, row=name.partition(" ")[0]) for name in predictions]
+    fits = [SimpleNamespace(name=name, row=name.partition(" ")[0], straightened=None)
+            for name in predictions]
     with pytest.MonkeyPatch.context() as patch, fewer_resamples():
         patch.setattr(suite_models, "MODELS", models)
         judged = steps_explore_search_rounds._judged_models_of(rows, fits, "one")
@@ -4244,9 +4247,9 @@ def test_the_sizes_and_the_smallest_lists_make_no_fit_of_their_own(
     made = []
 
     def counted(rows: suite_models.ModelRows, model: str, set_name: str, listed: list[str],
-                *args: object) -> object:
+                *args: object, **options: object) -> object:
         made.append((model, len(listed)))
-        return fitted_on_list(rows, model, set_name, listed, *args)
+        return fitted_on_list(rows, model, set_name, listed, *args, **options)
 
     monkeypatch.setattr(steps_explore_search_fits, "fitted_on_list", counted)
     result = searched(short_relation_study(tmp_path))
@@ -4444,7 +4447,7 @@ def test_a_card_says_a_comparison_was_made_with_the_rote_features_its_model_lack
     record = {"candidates": [{"model": "ols", "name": "ols (searched 1)"}],
               "choices": {"ols (searched 1)": {"rote_features": "off"}}}
     found = SimpleNamespace(lists={}, features=["vendor_frequency"], training=np.arange(100))
-    steps_explore_search_families._add_list_choices(record, found, [family_choice], {})
+    steps_explore_search_families._add_choice_reasons(record, found, [family_choice], {})
     said = record["list_choices"]["ols (searched 1)"]
     assert "here every Predictor means" not in said
     assert re.search(r"\bcompar\w+[^.]*\brote features\b[^.]*\bon\b"
@@ -4468,3 +4471,433 @@ def test_the_smallest_lists_show_the_cutoff_and_what_to_pin(
     assert pin in shown(table), "the pin to copy, with the search's other choices after it"
     # Its over-claims: no verdict from one interval, and no rate without its trials.
     assert "too often worse" not in " ".join(shown(markup).split())
+
+
+# --- Each model that depends on scale picks its own preparation (0.6 build ticket 42) ---------
+
+
+# The stage that chooses it, the last before the settings: its trials, choices and comparisons
+# name the model fitted. "as_is" is today's scaling, and "straightened" straightens each skewed
+# number column first. A `suite.pin` key of the same name fixes it, and a Model card's `choices`
+# hold it.
+PREPARATION_STAGE = "preparation"
+STRAIGHTENED = "straightened"
+# The models that choose one, each with the skewed Study that only a straightened column fits.
+# kNN needs a second column that counts: on one alone, a power hardly changes which rows are
+# nearest.
+PREPARED_MODELS = {"ols": "curve", "quantile_median": "curve", "elastic_net": "curve",
+                   "linear_svr": "curve", "knn": "curve and line", "logit": "yes or no",
+                   "linear_svm": "yes or no"}
+# Models of a number Target that never choose one: trees, and one that was not measured.
+UNPREPARED_MODELS = ["shallow_tree", "random_forest", "gradient_boosting", "robust_regression"]
+
+
+def skewed_study(folder: Path, kind: str, models: list[str], *, rows_per_part: int = 600,
+                 change: Callable[[pd.DataFrame], None] | None = None) -> StepInputs:
+    """An explore run that fits `models` on `amount`, a number with a long right tail, beside
+    `pressure`, with no interaction. The Target is a straight line in the log of `amount`
+    ("curve"), and in `pressure` as well ("curve and line"), or a yes/no one in the logs of
+    both, both skewed ("yes or no"); a straight line in `amount` as it is ("line"); or noise
+    ("nothing"). With "no skew", `amount` is a bell curve and `is_rush` is 1 on few rows, a
+    skew no power can straighten. `change` edits the table before it is written."""
+    table = _rote_feature_rows(rows_per_part, 0)
+    rng = np.random.default_rng(47 if kind == "nothing" else 42)
+    size, pressure, noise = rng.normal(size=(3, len(table)))
+    amount = np.exp(3 + 1.2 * size)
+    names = ["amount", "pressure"]
+    if kind == "yes or no":
+        value = 3 * size - 3 * pressure + rng.logistic(size=len(table)) > 0
+        pressure = np.exp(1.2 * pressure)
+    else:
+        value = {"curve": 5 * size + noise, "curve and line": 5 * size + 5 * pressure + noise,
+                 "no skew": 5 * size + noise,
+                 "line": amount / 20 + noise, "nothing": noise}[kind]
+    if kind == "no skew":
+        amount = 50 + 9 * size
+        table["is_rush"] = (rng.random(len(table)) < 0.05).astype(float)
+        names.append("is_rush")
+    table = table.assign(amount=amount, pressure=pressure, value=value)
+    if change is not None:
+        change(table)
+    inputs = _rote_feature_inputs(folder, table, names, split_date=None,
+                                  kinds={"value": "boolean"} if kind == "yes or no" else None)
+    inputs.run_file["suite"].update(only=models, rounds="off", interactions=0)
+    return inputs
+
+
+def pinned_preparation(folder: Path, model: str, *, option: str = STRAIGHTENED,
+                       change: Callable[[pd.DataFrame], None] | None = None) -> StepInputs:
+    """`skewed_study` of `model` alone, its preparation pinned to `option`."""
+    inputs = skewed_study(folder, PREPARED_MODELS[model], [model], change=change)
+    inputs.run_file["suite"]["pin"] = {model: {PREPARATION_STAGE: option}}
+    return inputs
+
+
+def preparation_stages_of(recorded: Recorded) -> list[SearchStageResult]:
+    """The preparation stages a recorded search gave."""
+    return [stage for stage in recorded.stages if stage.stage == PREPARATION_STAGE]
+
+
+def searched_fit_of(result: StepResult, model: str) -> suite_models.FittedModel:
+    """The one fit of `model` the search adds beside the plain one."""
+    (found,) = [item.fit for item in result.study_items if isinstance(item, ModelToWrite)
+                and item.fit.row == model and item.fit.name != f"{model} (full)"]
+    return found
+
+
+def rows_of_card(result: StepResult, folder: Path, name: str) -> suite_models.ModelRows:
+    """The rows the fit `name` reads, made from its Model card and the Clean dataset."""
+    card = card_json_of(result, "value", name)
+    return model_cards.design_of(card, open_clean_dataset(folder / str(card["dataset"])))
+
+
+def assert_shown_better_or_kept(stage: SearchStageResult) -> None:
+    """Each model takes the straightened columns just where their paired interval says so."""
+    assert stage.options == ["as_is", STRAIGHTENED]
+    better = {made.stand_in for made in stage.comparisons
+              if made.interval is not None and made.interval[0] > 0}
+    assert {model for model, option in stage.choices.items()
+            if option == STRAIGHTENED} == better
+    for made in stage.comparisons:
+        assert (made.current, made.alternative) == ("as_is", STRAIGHTENED)
+
+
+@pytest.mark.parametrize("model", list(PREPARED_MODELS))
+def test_a_skewed_column_that_helps_only_when_straightened_is_found_and_used(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(skewed_study(tmp_path, PREPARED_MODELS[model], [model]))
+    (stage,) = preparation_stages_of(recorded)
+    assert_shown_better_or_kept(stage)
+    assert stage.choices == {model: STRAIGHTENED}
+    assert {candidate.stage_choices[PREPARATION_STAGE]
+            for candidate in recorded.halved} == {STRAIGHTENED}
+    fit = searched_fit_of(result, model)
+    assert card_json_of(result, "value", fit.name)["choices"][PREPARATION_STAGE] == (
+        STRAIGHTENED)
+    if PREPARED_MODELS[model] != "yes or no":
+        board = board_in(result).set_index("model")["median_error"]
+        assert board[fit.name] < 0.9 * board[f"{model} (full)"], "and the fit reads it so"
+
+
+@pytest.mark.parametrize("kind", ["line", "nothing"])
+def test_where_nothing_is_planted_for_scaling_today_s_preparation_stays(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    models = ["ols", "quantile_median", "elastic_net", "linear_svr"]
+    recorded = recorded_search(monkeypatch)
+    searched(skewed_study(tmp_path, kind, models))
+    (stage,) = preparation_stages_of(recorded)
+    assert_shown_better_or_kept(stage)
+    assert stage.choices == dict.fromkeys(models, "as_is")
+    assert {candidate.stage_choices[PREPARATION_STAGE]
+            for candidate in recorded.halved} == {"as_is"}
+
+
+def test_only_a_model_that_scaling_can_change_spends_a_fit_on_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tree spends none, and a run with no skewed number column none at all."""
+    recorded = recorded_search(monkeypatch)
+    searched(skewed_study(tmp_path / "skewed", "curve", ["ols", *UNPREPARED_MODELS]))
+    (stage,) = preparation_stages_of(recorded)
+    assert set(stage.choices) == {"ols"}
+    tried = [(trial.stand_in, trial.option) for trial in stage.trials]
+    assert sorted(tried) == [("ols", "as_is"), ("ols", STRAIGHTENED)], "one more fit"
+    recorded.stages.clear()
+    searched(skewed_study(tmp_path / "none", "no skew", ["ols", "elastic_net", "knn"]))
+    assert recorded.stages and not preparation_stages_of(recorded)
+
+
+@pytest.mark.parametrize("model", ["ols", "elastic_net", "knn", "logit"])
+def test_how_a_column_is_straightened_is_learned_from_training_rows_alone(
+        tmp_path: Path, model: str) -> None:
+    def stretched(table: pd.DataFrame) -> None:
+        later = np.arange(len(table)) >= len(table) // 3
+        table.loc[later, "amount"] = table.loc[later, "amount"] ** 2 + 1_000
+
+    predicted = []
+    for name, change in (("as made", None), ("later rows changed", stretched)):
+        folder = tmp_path / name
+        result = searched(pinned_preparation(folder, model, change=change))
+        fit = searched_fit_of(result, model)
+        assert card_json_of(result, "value", fit.name)["choices"][PREPARATION_STAGE] == (
+            STRAIGHTENED)
+        rows = rows_of_card(result, folder, fit.name)
+        predicted.append(suite_models.predictions_of(
+            fit, rows, np.flatnonzero(rows.part == suite_models.TRAINING)))
+    np.testing.assert_array_equal(*predicted)
+
+
+def test_no_confirmation_row_changes_the_preparation_or_its_scores(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def reversed_confirmation(table: pd.DataFrame) -> None:
+        last = np.arange(len(table)) >= 2 * len(table) // 3
+        table.loc[last, "value"] = -table.loc[last, "value"]
+        table.loc[last, "amount"] = 1 / table.loc[last, "amount"]
+
+    recorded = recorded_search(monkeypatch)
+    for name, change in (("as made", None), ("changed", reversed_confirmation)):
+        searched(skewed_study(tmp_path / name, "curve", ["ols"], change=change))
+    first, second = preparation_stages_of(recorded)
+    assert first == second
+
+
+def test_a_pinned_preparation_is_used_and_leaves_no_stage(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    for option in ("as_is", STRAIGHTENED):
+        result = searched(pinned_preparation(tmp_path / option, "ols", option=option))
+        card = card_json_of(result, "value", searched_fit_of(result, "ols").name)
+        assert card["choices"][PREPARATION_STAGE] == option
+    assert recorded.stages == []
+
+
+def test_a_search_stopped_after_the_preparation_stage_resumes_to_the_same_choice(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def study(folder: Path) -> StepInputs:
+        return skewed_study(folder, "curve", ["ols"])
+
+    recorded = recorded_search(monkeypatch)
+    unstopped, _ = searching_run(tmp_path / "unstopped", monkeypatch, study)
+    with fewer_resamples():
+        unstopped.go()
+    expected, stages = list(recorded.halved), preparation_stages_of(recorded)
+    assert len(stages) == 1
+    recorded.halved.clear()
+    recorded.stages.clear()
+
+    def stopped(*_args: object, **_options: object) -> None:
+        raise StoppedSearch("stopped as the halving begins")
+
+    run, _ = searching_run(tmp_path / "stopped", monkeypatch, study)
+    with fewer_resamples():
+        with monkeypatch.context() as patch:
+            patch.setattr(steps_explore_search_halving, "run_halving", stopped)
+            with pytest.raises(StoppedSearch):
+                run.go()
+        run.go()
+    assert recorded.halved == expected
+    assert preparation_stages_of(recorded) == stages
+
+
+@pytest.mark.parametrize("model", list(PREPARED_MODELS))
+def test_a_straightened_model_s_card_and_weights_files_give_its_predictions(
+        tmp_path: Path, model: str) -> None:
+    result = searched(pinned_preparation(tmp_path, model))
+    fit = searched_fit_of(result, model)
+    card = card_json_of(result, "value", fit.name)
+    assert card["choices"][PREPARATION_STAGE] == STRAIGHTENED
+    rows = rows_of_card(result, tmp_path, fit.name)
+    positions = np.flatnonzero(rows.part >= 0)
+    np.testing.assert_allclose(
+        suite_models.predictions_of(model_cards.refit_of(card, rows), rows, positions),
+        suite_models.predictions_of(fit, rows, positions), rtol=1e-9, atol=1e-12)
+    # The files read each column as the dataset holds it, in its own units.
+    check_files_alone({model: (fit, rows)}, tmp_path)
+
+
+def test_a_card_says_a_column_was_straightened_and_gives_its_effect_in_own_units(
+        tmp_path: Path) -> None:
+    """A card's `straightened` has an entry for each such column: how much the prediction
+    changes (`effect`) between the column's lower and upper Training quartiles (`low` and
+    `high`), in the column's own units, the other Predictors held."""
+    result = searched(pinned_preparation(tmp_path, "ols"))
+    fit = searched_fit_of(result, "ols")
+    saved, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
+    (entry,) = saved["straightened"]
+    assert entry["predictor"] == "amount"
+    rows = rows_of_card(result, tmp_path, fit.name)
+    training = np.flatnonzero(rows.part == suite_models.TRAINING)
+    low, high = np.quantile(rows.predictors["amount"][training], [0.25, 0.75])
+    assert (entry["low"], entry["high"]) == pytest.approx((low, high), rel=0.01)
+    ends = []
+    for value in (entry["low"], entry["high"]):
+        held = dataclasses.replace(rows, predictors=rows.predictors | {
+            "amount": np.full(len(rows.part), value)})
+        ends.append(suite_models.predictions_of(fit, held, training[:1])[0])
+    assert entry["effect"] == pytest.approx(ends[1] - ends[0], rel=1e-6)
+    (sentence,) = [said for said in re.split(r"(?<=[.])\s", words)
+                   if "straightened" in said and "amount" in said]
+    for end in ("low", "high", "effect"):
+        assert number_text(entry[end]) in words, end
+    assert f"n = {number_text(entry['sample']['size'])}" in words, "the rows averaged over"
+    plain, words = shown_card(artifact_of(result, card_id_of("value", "ols (full)")), tmp_path)
+    assert not plain.get("straightened") and "straightened" not in words, sentence
+
+
+@pytest.mark.parametrize("zeros", [False, True])
+def test_a_straightened_model_s_formula_can_be_worked_by_hand_from_its_card(
+        tmp_path: Path, zeros: bool) -> None:
+    """From the card alone: the power's formula, and what a value below every Training one is
+    read as, which Box–Cox raises to the smallest and Yeo–Johnson reads as it is."""
+    def with_zeros(table: pd.DataFrame) -> None:
+        if zeros:
+            table.loc[::9, "amount"] = 0
+
+    result = searched(pinned_preparation(tmp_path, "ols", change=with_zeros))
+    fit = searched_fit_of(result, "ols")
+    saved, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
+    (entry,) = saved["straightened"]
+    lam = entry["power"]["lambda"]
+    shown_lam = number_text(lam, pastable=True)
+    rows = rows_of_card(result, tmp_path, fit.name)
+    smallest = rows.predictors["amount"][rows.part == suite_models.TRAINING].min()
+    values = np.array([smallest / 2 - (1 if zeros else 0), 20.0])
+    if zeros:
+        assert f"((amount + 1)^{shown_lam} - 1) / {shown_lam}" in words
+        below = number_text(2 - lam, pastable=True)
+        assert f"-((1 - amount)^{below} - 1) / {below}" in words
+        by_hand = np.array([-((1 - values[0]) ** (2 - lam) - 1) / (2 - lam),
+                            ((values[1] + 1) ** lam - 1) / lam])
+    else:
+        assert f"(amount^{shown_lam} - 1) / {shown_lam}" in words
+        least = number_text(smallest, pastable=True)
+        assert f"raise any amount below {least}, its smallest Training value, to {least}" in (
+            words)
+        by_hand = (np.array([smallest, values[1]]) ** lam - 1) / lam
+    terms = {item["term"]: item["coefficient"] for item in saved["coefficients"]}
+    expected = np.full(2, terms.pop("constant"))
+    for term, coefficient in terms.items():
+        expected += coefficient * (by_hand if "amount" in term else 2.0)
+    moved = dataclasses.replace(rows, predictors={
+        name: np.where(np.arange(len(rows.part)) == 0, values[0], values[1])
+        if name == "amount" else np.full(len(rows.part), 2.0) for name in rows.predictors})
+    np.testing.assert_allclose(suite_models.predictions_of(fit, moved, np.arange(2)), expected,
+                               rtol=1e-9)
+
+
+def test_a_straightened_column_s_effect_is_not_told_as_what_changing_it_would_do(
+        tmp_path: Path) -> None:
+    result = searched(pinned_preparation(tmp_path, "ols"))
+    fit = searched_fit_of(result, "ols")
+    _, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
+    assert "not what changing the column would do to value" in words
+
+
+def test_the_report_says_which_preparation_was_taken_and_what_the_other_scored(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    inputs = skewed_study(tmp_path, "curve", ["ols"])
+    result = searched(inputs)
+    (stage,) = preparation_stages_of(recorded)
+    (comparison,) = stage.comparisons
+    assert "was shown better" in comparison.reason
+    text = models_text(inputs, result)
+    assert comparison.reason in text
+    table = trials_of(result, "ols")
+    table = table[table["stage"] == PREPARATION_STAGE].set_index("option")
+    assert table.index[table["chosen"].astype(bool)].tolist() == [STRAIGHTENED]
+    for trial in stage.trials:
+        assert table.loc[trial.option, "validation_score"] == trial.validation_score
+        assert number_text(trial.validation_score) in comparison.reason
+
+
+# --- Pairs offered from the raw and from the straightened columns ----------------------------
+
+
+def skewed_pair_study(folder: Path) -> StepInputs:
+    """A Target that follows two skewed numbers only together, by the product of their logs."""
+    table = _rote_feature_rows(600, 0)
+    first, second, noise = np.random.default_rng(42).normal(size=(3, len(table)))
+    table = table.assign(staff=np.exp(3 + 1.2 * first), load=np.exp(1 + 1.2 * second),
+                         value=20 + 5 * first * second + noise)
+    inputs = _rote_feature_inputs(folder, table, ["staff", "load"], split_date=None)
+    inputs.run_file["suite"].update(rounds="off", interactions=10)
+    return inputs
+
+
+def straightened_proposals(result: StepResult) -> list[Proposal]:
+    """The Proposals of the products of straightened columns that Validation kept."""
+    return [item for item in interaction_proposals(result)
+            if item.change["operation"] == "product" and item.change.get("straightened")]
+
+
+def test_a_product_of_two_skewed_columns_is_found_from_its_straightened_form(
+        tmp_path: Path) -> None:
+    result = searched(skewed_pair_study(tmp_path))
+    tested = artifact_of(result, artifact_id_of(INTERACTION_TESTS, "value")).data
+    assert (tested["operation"] == "product").sum() == 2, "raw and straightened, both tested"
+    (kept,) = straightened_proposals(result)
+    assert set(kept.change["straightened"]) == {"staff", "load"}
+    assert "straightened" in kept.evidence
+    board = board_in(result)
+    card = card_json_of(result, "value", str(board.iloc[0]["model"]))
+    assert kept.change["name"] in {entry["name"] for entry in card["interactions"]}, (
+        "the winner reads it")
+    assert board.iloc[0]["median_error"] < board[plain_rows(board)]["median_error"].min() / 2
+
+
+def test_an_accepted_straightened_product_is_read_as_the_search_tested_it(
+        tmp_path: Path) -> None:
+    (kept,) = straightened_proposals(searched(skewed_pair_study(tmp_path / "offered")))
+    inputs = skewed_pair_study(tmp_path / "accepted")
+    saved = interactions.saved_interaction_of(dataclasses.asdict(kept))
+    assert saved["parameters"]["straightened"] == kept.change["straightened"]
+    inputs.run_file["combinations"] = [json.loads(json.dumps(saved))]
+    result = searched(inputs)
+    fit, = [item.fit for item in result.study_items if isinstance(item, ModelToWrite)
+            and saved["name"] in item.fit.predictors and "searched" not in item.fit.name][:1]
+    found = rows_of_card(result, tmp_path / "accepted", fit.name).predictors[saved["name"]]
+    columns = open_clean_dataset(tmp_path / "accepted" / "clean-orders-1")
+    expected = np.log(columns["staff"]) * np.log(columns["load"])
+    logs = np.column_stack([np.log(columns["staff"]), np.log(columns["load"]),
+                            np.ones(len(found)), found])
+    left = expected - logs @ np.linalg.lstsq(logs, expected, rcond=None)[0]
+    assert np.var(left) < 0.02 * np.var(expected), "the product of the straightened columns"
+    _, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
+    assert f"The interaction {saved['name']} was made from its skewed columns straightened" in (
+        words), "its card says so"
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_a_fit_on_straightened_columns_scales_with_the_rows(tmp_path: Path) -> None:
+    def job_at(rows: int) -> Callable[[], object]:
+        inputs = skewed_study(tmp_path / f"{rows}", "curve", ["ols"], rows_per_part=rows // 3)
+        inputs.run_file["suite"]["pin"] = {"ols": {PREPARATION_STAGE: STRAIGHTENED}}
+
+        def search_it() -> None:
+            result = searched(inputs)
+            card = card_json_of(result, "value", searched_fit_of(result, "ols").name)
+            assert card["choices"][PREPARATION_STAGE] == STRAIGHTENED
+
+        return search_it
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class SkewedRows:
+    """The fields of a `ModelRows` that finding and applying a power read."""
+
+    predictors: dict[str, np.ndarray]
+    predictor_sets: dict[str, list[str]]
+    part: np.ndarray
+    levels: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    seed: int = 0
+
+
+def skewed_rows(columns: int) -> SkewedRows:
+    """100,000 Training rows of `columns` skewed Predictors."""
+    rng = np.random.default_rng(42)
+    predictors = {f"p{place}": rng.lognormal(size=100_000) for place in range(columns)}
+    return SkewedRows(predictors=predictors, predictor_sets={"full": list(predictors)},
+                      part=np.zeros(100_000, dtype=np.int8))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_straightening_more_columns_adds_one_copy_of_each_and_no_more() -> None:
+    def powers_at(columns: int) -> Callable[[], object]:
+        rows = skewed_rows(columns)
+        assert len(steps_explore_search_lists._powers_of(rows, set())) == columns
+        return lambda: steps_explore_search_lists._powers_of(rows, set())
+
+    def rows_at(columns: int) -> Callable[[], object]:
+        rows = skewed_rows(columns)
+        powers = steps_explore_search_lists._powers_of(rows, set())
+        return lambda: suite_models.straightened_rows_of(rows, powers)
+
+    scaling.check_time_scales(powers_at, (4, 8))
+    scaling.check_peak_flat(powers_at, (2, 8))
+    # 8 bytes a value, and a little for each column's name and array.
+    scaling.check_peak_grows_at_most(rows_at, (2, 8), 8 * 100_000 + 2_048)

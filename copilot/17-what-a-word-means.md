@@ -57,9 +57,17 @@ alone, in a new chat.
 - **Target gate**: the check made on a Target before its Guided search. Where two simple models
   show no clear evidence of predicting it, and no plain fit is shown to beat the baseline (the
   model that reads no Predictor), its search stops.
+- **Preparation**: how a model in the Guided search reads its number columns. `as_is` is as they
+  are, which a model that scales its columns then scales by their mean and spread.
+  `straightened` puts each skewed column through a power first, such as a log, which draws in
+  its long tail. Seven models choose between them, each by its own score: OLS, Logit, the median
+  regression, elastic net, the linear SVM, the linear SVR and kNN. A tree has no such choice: a
+  single or boosted tree splits a column at the same rows either way, and a forest at almost
+  the same.
 - **Predictor screen**: a quick reading of the rows models are fitted on, which keeps the
   Predictors with enough evidence before any model is fitted. Each screen gives the search one
-  list of Predictors to try.
+  list of Predictors to try. An example for the list `"relief"`: pressure, where parts alike in
+  all else pass at one pressure and fail at another.
 - **Predictor record**: what a run found of every Predictor offered for a Target, whether or not
   the chosen model reads it. One left out is classed as noise, redundant, interaction-only or
   uncertain.

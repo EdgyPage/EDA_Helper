@@ -29,7 +29,7 @@ from .steps_explore_search_candidates import (
     _best_of_each_model, _searched_fits_of, _searched_with_budget,
 )
 from .steps_explore_search_families import (
-    _add_list_choices, _family_lists_of, _stages_with_choices,
+    _add_choice_reasons, _family_lists_of, _stages_with_choices,
 )
 from .steps_explore_search_fits import (
     _SearchRows, _loss_of, _loss_on_every_unit, _seed_plain_losses, _validation_keys,
@@ -152,7 +152,7 @@ def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedM
               "family_lists": _family_lists_of(stages, found.lists)}
     fits, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates), plain,
                                            record)
-    _add_list_choices(record, found, stages, pinned)
+    _add_choice_reasons(record, found, stages, pinned)
     smallest_lists = _smallest_lists_of(found, stages, models, fits, record)
     level = inputs.run_file["suite"]["rounds"]
     judged = []
@@ -428,9 +428,9 @@ def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult], cy
                          ) -> Iterator[ListComparison]:
     """Each paired comparison of two Predictor lists in the `stages` of one `cycle`, with the
     Predictors the model read from each. A Family's isn't one: two models can have made its
-    fits."""
+    fits. Nor is a preparation's, whose two fits read one list."""
     for stage, choices_so_far in _stages_with_choices(found, stages):
-        if stage.stage == search.FAMILY_STAGE:
+        if stage.stage in (search.FAMILY_STAGE, search.PREPARATION_STAGE):
             continue
         for made in stage.comparisons:
             if made.gain is None or made.interval is None:

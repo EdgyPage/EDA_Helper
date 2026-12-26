@@ -180,6 +180,7 @@ FILES: tuple[str, ...] = (
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
     "run_log/trace.py", "steps_explore_run_log.py", "steps_explore_run_log_search.py",
     "report_decided.py",                                # 45 the Topic "How this run decided"
+    "search_comparisons.py",                            # 42 why the search took an option
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -200,8 +201,9 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "period_search", "period_tests", "effects_models", "leads", "run_summary",
         "missing_data", "data_quality", "leakage", "model_cards", "winner_checks",
         "features", "encodings", "group_features", "augmentation", "reduction",
-        "graphical_models", "bayesian_network", "interactions", "search", "halving",
-        "outliers", "drift", "understanding", "conformal", "error_costs", "capability",
+        "graphical_models", "bayesian_network", "interactions", "search",
+        "search_comparisons", "halving", "outliers", "drift", "understanding", "conformal",
+        "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",

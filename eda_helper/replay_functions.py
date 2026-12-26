@@ -98,7 +98,8 @@ from .suite_models import (COX_ITERATIONS, ELASTIC_NET_ITERATIONS, KNN_WORKING_M
                            _pooled_predictors_of, complete_follow_up_of, least_loss_line_of)
 from .suite_transforms import (_arithmetic_combination_of, _box_cox_of, _commonest_joined_of,
                                _days_since, _joint_codes_of, _slopes_by_level, _yeo_johnson_of,
-                               numbers_of, ranked_training_levels_of, smeared_means,
+                               fitted_power_of, numbers_of, ranked_training_levels_of,
+                               smeared_means, straightened_columns_of, straightened_values_of,
                                training_centers_of)
 from .survival import _harrell_c, durations_of
 from .text_features import basic_features_of, fit_bag_of_words, fit_tfidf
@@ -899,43 +900,74 @@ def add_ratio(columns: dict[str, pd.Series], *, name: str, number: str, divided_
             "ratio", [numbers_of(columns[number]), numbers_of(columns[divided_by])]))
 
 
+def known_numbers_of(columns: dict[str, pd.Series], number: str) -> pd.Series:
+    """The column `number` with each value that was filled missing again."""
+    filled = columns.get(indicator_name(number))
+    return columns[number] if filled is None else columns[number].mask(filled == 1)
+
+
+def pair_columns_of(columns: dict[str, pd.Series], split: dict[str, object],
+                    straightened: dict[str, dict[str, object] | None] | None, seed: int
+                    ) -> dict[str, pd.Series]:
+    """`columns` with each that `straightened` names read through its power (a `transform` and
+    its `lambda`), or, where that is None, through the one that fits its Training values
+    best. Where `straightened` is None, every column stays as it is."""
+    if straightened is None:
+        return columns
+    training = interaction_rows_of(split)
+    powers = {}
+    for number, power in straightened.items():
+        if power is None:
+            power = fitted_power_of(numbers_of(known_numbers_of(columns, number))[training],
+                                    seed)
+        powers[number] = power
+    return straightened_columns_of(columns, powers, training)
+
+
 def add_centered_product(columns: dict[str, pd.Series], split: dict[str, object], *,
-                         name: str, numbers: list[str], centers: list[float] | None) -> None:
+                         name: str, numbers: list[str], centers: list[float] | None,
+                         straightened: dict[str, dict[str, object] | None] | None = None,
+                         seed: int = 0) -> None:
     """Add the product of the columns `numbers`, once each has its own of `centers` taken from
-    it, or, where that is None, its median over the Training rows that weren't filled."""
+    it, or, where that is None, its median over the Training rows that weren't filled. Those
+    `straightened` names go through their powers first (`pair_columns_of`)."""
+    read = pair_columns_of(columns, split, straightened, seed)
     if centers is None:
-        known = {}
-        for number in numbers:
-            known[number] = columns[number]
-            filled = columns.get(indicator_name(number))
-            if filled is not None:
-                known[number] = known[number].mask(filled == 1)
+        known = {number: known_numbers_of(read, number) for number in numbers}
         centers = training_centers_of(known, tuple(numbers), interaction_rows_of(split))
-    centered = [numbers_of(columns[number]) - center
+    centered = [numbers_of(read[number]) - center
                 for number, center in zip(numbers, centers, strict=True)]
     with np.errstate(over="ignore", invalid="ignore"):
         columns[name] = pd.Series(_arithmetic_combination_of("product", centered))
 
 
 def add_slopes_by_level(columns: dict[str, pd.Series], split: dict[str, object], *,
-                        name: str, number: str, category: str) -> None:
+                        name: str, number: str, category: str,
+                        straightened: dict[str, dict[str, object] | None] | None = None,
+                        seed: int = 0) -> None:
     """Add a column for each of the levels of `category` that most Training rows hold, named
     `<name>=<level>`: the column `number` on its rows and 0 on the others. A last one,
-    `<name>_other`, is for the levels left, where there are any."""
+    `<name>_other`, is for the levels left, where there are any. Where `straightened` names
+    the number, it goes through its power first (`pair_columns_of`)."""
     codes, levels = pd.factorize(columns[category], sort=True)
-    made = _slopes_by_level(name, numbers_of(columns[number]), codes, levels,
+    read = pair_columns_of(columns, split, straightened, seed)
+    made = _slopes_by_level(name, numbers_of(read[number]), codes, levels,
                             interaction_rows_of(split))
     for column, values in made.items():
         columns[column] = pd.Series(values)
 
 
 def add_deviation_from_group(columns: dict[str, pd.Series], split: dict[str, object], *,
-                             name: str, number: str, category: str) -> None:
+                             name: str, number: str, category: str,
+                             straightened: dict[str, dict[str, object] | None] | None = None,
+                             seed: int = 0) -> None:
     """Add how far the column `number` is above its mean over the Training rows of the same
-    level of `category`."""
+    level of `category`. Where `straightened` names the number, it goes through its power first
+    (`pair_columns_of`)."""
     codes, _ = pd.factorize(columns[category], sort=True)
+    read = pair_columns_of(columns, split, straightened, seed)
     _, deviations = training_group_means_and_deviations(
-        numbers_of(columns[number]), codes, interaction_rows_of(split))
+        numbers_of(read[number]), codes, interaction_rows_of(split))
     columns[name] = pd.Series(deviations)
 
 
@@ -1051,6 +1083,21 @@ def prepare_rows(columns: dict[str, pd.Series], split: dict[str, object], *, tar
             "is_read_by_baseline": (present & split["is_read_by_baseline"]
                                     & (split["part"] == 0)),
             "units": units, "weight": split["weight"], "predictors": numbers, "levels": levels}
+
+
+def straighten_columns(rows: dict[str, object], *, predictors: list[str], seed: int
+                       ) -> dict[str, object]:
+    """`rows` with each number column of `predictors` read through the power that makes its
+    Training values least skewed: Box-Cox where all of those are above zero, else Yeo-Johnson,
+    each learned by maximum likelihood. Box-Cox raises any value below the smallest Training one
+    to it first, a positive one too; Yeo-Johnson reads every value as it is."""
+    training = rows["part"] == 0
+    straightened = {}
+    for name in predictors:
+        values = rows["predictors"][name].astype(np.float64)
+        straightened[name] = straightened_values_of(
+            values, fitted_power_of(values[training], seed))
+    return rows | {"predictors": rows["predictors"] | straightened}
 
 
 def rows_drawn_from(at: np.ndarray, most_rows: int, seed: int) -> np.ndarray:
