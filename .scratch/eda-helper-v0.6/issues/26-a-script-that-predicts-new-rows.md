@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 23, 24, 44
+Blocked by: 23, 24, 44 (joined columns wait for 25)
 
 ## What to build
 
@@ -29,3 +29,24 @@ Blocked by: 23, 24, 44
 
 - 2026-12-25, maintainer. A script is two files, a short one to read and its functions beside it:
   [D30](../decisions.md#d30---a-replay-script-is-two-files).
+
+- 2026-12-26, maintainer. **Built beside 25's last part (2c),** which adds what comes from other datasets to the same modules
+  (`replay_recipe.py`, `replay_script.py`, `replay_functions.py`).
+  - Put what is new here in a module of its own, with small, named calls into those three, and move nothing in them. 42 is about to merge:
+    a model may read its skewed columns through a power, and a pair may be made from straightened columns.
+  - Cover every model, feature, fill, interaction, prepared column and Cleaning script that dev's Replay scripts cover today. A model
+    that reads a joined column or a summary gets no predicting script yet, and the Report says so. The maintainer adds those once 2c is in.
+- The script is read by a person who wants predictions for a new file: `predict` first, short, with the file to read and the file
+  to write at the top. It is two files, like a Replay script (D30), and shares its functions file where the two need the same code.
+- It never fits. What was learned on Training (bins, means, fills, powers, knots) has to be there without the Training rows:
+  take it from the weights file and the recipe, and say in the Comments what each was missing. A test runs it in an empty folder
+  that holds only the script's two files, the weights and the new rows, with the Study's data out of reach, for a model that has no lag and
+  no group aggregate.
+- "Don't demand compliance" (D21) and D33 hold: a new level, a missing value, an extra or a missing column, another version and other data
+  are warnings with counts wherever a prediction can still be made. A missing column the model needs is treated as missing
+  values, and the output says so for every row; only where nothing at all can be read does it stop.
+- The output keeps the new file's own rows and order, with the prediction, its interval or the chance of each class, and one column that
+  says what was unusual about the row.
+- 23's record of the software, 44's log and 45's page: a model's life and card name its predicting script beside its Replay script.
+- The published Report's packet is the one the scripts go in. The run's working packet may hold cards from an earlier pass with no script:
+  say if that matters here.
