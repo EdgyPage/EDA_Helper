@@ -13,20 +13,23 @@ once the answer was known, so a model fitted on it scores very well on your data
 new cases, where that column isn't yet known when the prediction is made. A refund date
 predicts whether an order was refunded perfectly, and is of no use before the refund. The
 leakage audit looks at each Predictor before any model is fitted and asks: does this column
-give its Target away? It looks for four things:
+give its Target away? It makes four checks, named here as the Run plan's table of leakage checks
+names them:
 
-- **A column too good to be true:** one column that alone almost predicts the Target, with an
-  AUC over 0.95 for a yes/no Target, or an R² over 0.9 for a measure. One column rarely
-  predicts so well unless it holds the Target itself, or was recorded with it or after it.
-- **An identifier that predicts:** an identifier, such as a customer number where each Unit is
-  an order, whose values carry the Target from the Training part over to the Validation part.
-  The Split keeps each Unit in one part, but an identifier other than the Unit key can have
-  rows in both. A model fitted on it learns those customers, not something that holds for new
-  ones.
-- **A date recorded after the outcome:** in an effects run, a date Predictor later than the
-  time the outcome is recorded at (the Run file's `effects.outcome_time_column`) on any
-  Training row.
-- **A child of the Target in the drawn Causal graph:** in an effects run, a Predictor that
+- **One-column score:** in an explore run, how well each Predictor alone predicts the Target. It
+  looks for two things. The first is a column too good to be true, with an AUC over 0.95 for a
+  yes/no Target, or an R² over 0.9 for a measure: such a column may hold the Target itself, or
+  have been recorded with it or after it. The second is an identifier that predicts: an
+  identifier, such as a customer number where each Unit is an order, whose values carry the Target
+  from the Training part over to the Validation part. The Split keeps each Unit in one part, but
+  an identifier other than the Unit key can have rows in both. A model fitted on it learns those
+  customers, not something that holds for new ones.
+- **Search for a possible child of the Target:** in an explore run, a Predictor whose pattern with
+  the others suggests that the Target may change it (see the Markov blanket entry).
+- **Search for a named date or date Predictor later than the outcome:** in both, a Predictor whose
+  own date, or the date you named for it, is later than the time the outcome is recorded at (the
+  Run file's `effects.outcome_time_column`) on any Training row. Only Training rows are compared.
+- **Search for a child of the Target in a drawn Causal graph:** in an effects run, a Predictor that
   measures a Node the graph draws an edge into from the Target's Node, so, as drawn, the Target
   moves it rather than the other way round. Only a child is checked, not a Node further down,
   such as a child's child.
@@ -40,22 +43,30 @@ of its time:
   the outcome are read (see the entry on columns read from linked datasets for what a link and a
   cutoff are);
 - **marked as fixed:** it comes from another dataset whose values you said never change;
-- **known before the outcome:** you said so, or the date you named for it is earlier on every
+- **known before the outcome:** the date you named for it is earlier than the outcome's on every
   Training row;
-- **later than the outcome:** its date is later than the outcome's on some Training rows;
-- **not known:** nothing says when it was recorded. Every column of the Target's own dataset starts
-  here, however low it scores.
+- **said to be known before the outcome:** you said so, and it rests on your word: nothing checked it;
+- **not shown to be before the outcome:** you named a date for it, but there is no outcome date to
+  compare it with, or on some Training rows a date is missing or both fall on the same day or time;
+- **later than the outcome:** its own date, or the one you named, is later than the outcome's on some
+  Training rows;
+- **not known:** nothing says when it was recorded. A column of the Target's own dataset that you
+  don't name is listed here, however low it scores, unless its own dates are later than the outcome's.
+  A column from another dataset is listed by its link instead.
 
 ## When the Toolbox runs or proposes it
 
 At the Run plan, the first step of a run, before anything else is fitted:
 
-- explore fits each Predictor alone and proposes leaving out each column too good to be true
-  and each identifier that predicts, one Proposal each, named `leave_out:<Target>:<column>`,
-  such as `leave_out:revenue:revenue_echo`. Accepted, the column is left out of that Target's
-  Predictors in the run; rejected, it stays in. A column too good to be true also warns, so
-  `run.accept_all()` leaves it for you, and deciding it either way needs your reason: to keep
-  it, say why the column is known before the Target is.
+- explore fits each Predictor alone and proposes leaving out each column too good to be true and
+  each identifier that predicts, and each possible child of the Target, one Proposal each, named
+  `leave_out:<Target>:<column>`, such as `leave_out:revenue:revenue_echo`. Accepted, the column is
+  left out of that Target's Predictors in the run; rejected, it stays in. A column too good to be
+  true also warns, so `run.accept_all()` leaves it for you, and deciding it either way needs your
+  reason: to keep it, say why the column is known before the Target is. Naming a time for the
+  column doesn't withdraw its Proposal, since the plan can't check that what you named is right.
+- explore warns of a date Predictor that you haven't named when its own dates are later than the
+  outcome's, and goes on. Remove it, or give your reason to keep it.
 - effects refuses a date recorded after the outcome and a child of the Target in a Causal graph
   the Run file names, as part of the Run plan's checks: the plan can't be accepted until the
   column is removed from the Target's Predictors (or the dates or the graph are corrected).
@@ -67,16 +78,18 @@ To say when a column was known, name it in the Run file's `columns.known_times`.
 column that says when (`known_at`), or set `before_outcome` to true. For example, `{"column":
 "discount", "known_at": "quoted_on", "before_outcome": false, "notes": ""}` says that each discount
 was known on the day in `quoted_on`. That date is compared with the column that
-`effects.outcome_time_column` names, so name that too.
+`effects.outcome_time_column` names, so name that too: with none, nothing is compared.
 
-Not every check can run for every Target. The one-column score, which looks for the first two
-things in the list above, reads a yes/no Target or a measure, so it doesn't run for a Target of
-several classes. A score for those was tried on made data: it warned about true early readings as
-often as about late ones, so it wasn't added. A run that stops before any model scores nothing.
-The Run plan's table of leakage checks says which ran for each Target, and why the others didn't.
-In prepare, duplicate rows the Clean dataset keeps (where the `duplicate_rows` Proposal isn't
-accepted) are counted in the Report's Split section, with a warning, and the Split keeps each copy
-in one part with the row it repeats, so no model is scored on a copy of a row it was fitted on.
+Not every check can run for every Target. The one-column score reads a yes/no Target or a measure,
+so it doesn't run for a Target of several classes. A score for those was tried on one made example
+only: one number Predictor and three equal classes, in 20 samples each of 600, 2,000 and 5,000
+rows. There the same values score the same whether they were read early or recorded late, so the
+score couldn't tell the two apart, and it wasn't added. A run that stops before any model scores
+nothing. The Run plan's table of leakage checks says which ran for each Target, and why the others
+didn't. In prepare, duplicate rows the Clean dataset keeps (where the `duplicate_rows` Proposal
+isn't accepted) are counted in the Report's Split section, with a warning, and the Split keeps
+each copy in one part with the row it repeats, so no model is scored on a copy of a row it was
+fitted on.
 
 ## What it assumes, and how the Toolbox checks
 

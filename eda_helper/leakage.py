@@ -167,7 +167,8 @@ def after_outcome_findings(columns: Mapping[str, pd.Series], types: Mapping[str,
             continue
         opening, fix = f"{column} is later than", "check its dates in prepare."
         if known_at != column:
-            opening = f"{column} was known at {known_at}, which is later than"
+            opening = (f"The Run file says that {column} was known at {known_at}, which is "
+                       "later than")
             fix = f"correct {known_at} if it isn't when {column} was known."
         sentence = (f"{opening} {outcome_time_column}, the time {target}'s "
                     f"outcome is recorded at, on {count_of(rows, 'Training row')}: a value "

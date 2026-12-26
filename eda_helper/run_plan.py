@@ -71,8 +71,10 @@ Target's rows, on at most 100,000 of those rows.
 **When each Predictor was known.** An explore or effects plan lists every Predictor of each
 Target by what is known of its time (`table:run-plan-known-times`): read before the cutoff by a
 link, fixed, known by what the Run file's `columns.known_times` names, or not known. A named
-date later than the outcome's on any Training row is refused. `table:run-plan-leakage-checks`
-says which of the leakage checks ran for each Target, and why the others didn't.
+date later than the outcome's on any Training row is refused. So is a date Predictor whose own
+dates are, but for one that an explore run's Run file doesn't name, which is warned of.
+`table:run-plan-leakage-checks` says which of the leakage checks ran for each Target, and why
+the others didn't.
 
 **`suite.only: "best"`.** An explore run whose Run file's `suite.only` is "best" fits, for
 each Target, the best of each family of models in the top `suite.leaderboard` slots (that
@@ -102,6 +104,7 @@ from __future__ import annotations
 import csv
 import dataclasses
 import re
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
@@ -191,7 +194,9 @@ DATE_CHECK = "search for a named date or date Predictor later than the outcome"
 DRAWN_CHECK = "search for a child of the Target in a drawn Causal graph"
 # What the plan lists of a Predictor's time.
 NOT_KNOWN = "not known"
+NOT_SHOWN = "not shown to be before the outcome"
 KNOWN_BEFORE = "known before the outcome"
+SAID_BEFORE = "said to be known before the outcome"
 KNOWN_LATER = "later than the outcome"
 READ_BEFORE = "read before the cutoff by a link"
 FIXED = "marked as fixed"
@@ -388,15 +393,22 @@ class _KnownTimes:
     refusals: list[str]
     warnings: list[str]
 
+    @property
+    def has_later(self) -> bool:
+        """Whether a date shows any Predictor to be later than the outcome."""
+        return any(time.known == KNOWN_LATER for time in self.by_predictor.values())
+
 
 @dataclass(frozen=True, kw_only=True)
 class _Leakage:
     """What the leakage audit gives a plan: `times`, when each Predictor was known, None for a
-    Workflow that fits no model; which `checks` ran for each Target; the plan's `refusals` and
-    `warnings`; and `proposed`, the leave-out Proposals with their Artifacts."""
+    Workflow that fits no model; which `checks` ran for each Target, and whether any `found` a
+    Predictor; the plan's `refusals` and `warnings`; and `proposed`, the leave-out Proposals
+    with their Artifacts."""
 
     times: _KnownTimes | None = None
     checks: list[_CheckRun] = dataclasses.field(default_factory=list)
+    found: bool = False
     refusals: list[str] = dataclasses.field(default_factory=list)
     warnings: list[str] = dataclasses.field(default_factory=list)
     proposed: StepResult = dataclasses.field(default_factory=StepResult)
@@ -414,7 +426,6 @@ class _PlannedLinks:
     - `reads`: how the Predictors each dataset lacks are read onto its rows, by its name;
     - `columns_by_target`: the Predictors read from other datasets for each Target;
     - `sentences`: which Predictors come from where, and which no leakage check measured;
-    - `every_check`: the checks made, for the sentence that says they all passed;
     - `refusals`, `warnings`: why the links can't be read, or what to check first.
     """
 
@@ -426,7 +437,6 @@ class _PlannedLinks:
     sentences: list[str]
     refusals: list[str]
     warnings: list[str]
-    every_check: str = "Every check"
 
     @property
     def change(self) -> dict[str, object]:
@@ -518,7 +528,7 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
             plan, evidence=f"{plan.evidence} {_best_sentence(best)}")
     _add_interaction_models_sentence(result, suite, workflow)
     if leakage.times is not None:
-        _add_known_times(result, inputs.run_file, leakage.times, leakage.checks)
+        _add_known_times(result, inputs.run_file, leakage.times, leakage)
     add_result(result, leakage.proposed)
     return result
 
@@ -548,7 +558,7 @@ def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path) -> StepRe
                "It stops before pruning, feature engineering and predictive modelling.")
     plan = _plan_artifact(rows, sum(int(training.sum()) for training in in_training.values()),
                           caption)
-    checks = _checks_sentence(refusals, warnings, links.every_check)
+    checks = _checks_sentence(refusals, warnings)
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
                         change=_change_of(roles) | {"explore": "eda"} | links.change,
                         evidence=" ".join([caption, *links.sentences, checks]),
@@ -558,7 +568,8 @@ def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path) -> StepRe
     for target in roles.predictors:
         not_made += _explore_checks_not_run(
             target, "This run stops before any model, so it doesn't make this check.")
-    _add_known_times(result, run_file, times, [*not_made, *times.checks])
+    _add_known_times(result, run_file, times, _Leakage(
+        checks=[*not_made, *times.checks], found=times.has_later))
     return result
 
 
@@ -676,8 +687,7 @@ def _with_what_was_measured(links: _PlannedLinks, checks: list[_CheckRun]) -> _P
     if unsearched:
         sentences.append(f"For {joined_as_list(unsearched)}, the plan didn't look for "
                          "Predictors that the Target itself may change.")
-    every_check = "Every check that was made" if unscored or unsearched else "Every check"
-    return dataclasses.replace(links, sentences=sentences, every_check=every_check)
+    return dataclasses.replace(links, sentences=sentences)
 
 
 def linked_column_name_of(link: Link, column: str, *, is_timed: bool) -> str:
@@ -1090,7 +1100,7 @@ def _plan_from_the_run_file(roles: _Roles, workflow: str) -> StepResult:
                 "that need the data (identifiers by their values, the Unit key, levels and "
                 "floors) run once the Run file names a Clean dataset."
                 f"{_added_target_sentence(workflow)} "
-                f"{_checks_sentence(refusals, warnings, 'Every check the Run file allows')}")
+                f"{_checks_sentence(refusals, warnings)}")
     caption = ("Each section the Report will have, from the Run file alone: every count is "
                "empty until the Run file names a Clean dataset. A section whose column the "
                "checks refuse doesn't run until the Run file changes.")
@@ -1273,13 +1283,12 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage.refusals
     warnings += [*leakage.warnings, *memory_warnings]
-    change, link_sentences, every_check = _change_of(roles), "", "Every check"
+    change, link_sentences = _change_of(roles), ""
     if links is not None:
         refusals += links.refusals
         warnings += links.warnings
         change |= links.change
         link_sentences = "".join(f" {sentence}" for sentence in links.sentences)
-        every_check = links.every_check
     total_rows = sum(dataset.rows for dataset in datasets)
     caption = counted_caption(workflow)
     if workflow == "explore" and any(row["period_column"] is not None for row in rows):
@@ -1298,7 +1307,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                 f"{_not_estimated_within_sentences(segment_exposures)} "
                 f"{comparison}"
                 f"{_estimate_sentence(estimate.data)}"
-                f"{_checks_sentence(refusals, warnings, every_check)}")
+                f"{_checks_sentence(refusals, warnings)}")
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
                         change=change, evidence=evidence,
                         artifact_ids=[artifact.id for artifact in artifacts],
@@ -2793,11 +2802,13 @@ def _leakage_of(inputs: StepInputs, workflow: str, offered: _Roles, roles: _Role
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         refusals, checks = _drawn_child_refusals(inputs.run_file, inputs.study_folder, roles)
         return _Leakage(times=times, checks=[*checks, *times.checks],
+                        found=bool(refusals) or times.has_later,
                         refusals=[*times.refusals, *refusals], warnings=times.warnings)
     proposed, checks = _explore_leakage(roles, datasets, links, times,
                                         confidence_of(inputs.run_file))
-    return _Leakage(times=times, checks=[*checks, *times.checks], refusals=times.refusals,
-                    warnings=times.warnings, proposed=proposed)
+    return _Leakage(times=times, checks=[*checks, *times.checks],
+                    found=bool(proposed.proposals) or times.has_later,
+                    refusals=times.refusals, warnings=times.warnings, proposed=proposed)
 
 
 def _explore_checks_not_run(target: str, why: str) -> list[_CheckRun]:
@@ -2841,13 +2852,14 @@ def _known_times_of(run_file: dict[str, object], roles: _Roles,
     Run file's `columns.known_times` names, compared with `effects.outcome_time_column` on the
     `in_training` rows of the Target's dataset. A date Predictor's own dates are compared too,
     whatever the Run file says of it. One that is later is refused, but for one that an explore
-    run's Run file doesn't name, which is only listed. An effects plan has no `links`: it
+    run's Run file doesn't name, which is warned of. An effects plan has no `links`: it
     compares in every dataset that holds the dates."""
     named = {item["column"]: item["known_at"] for item in run_file["columns"]["known_times"]}
     outcome = run_file["effects"]["outcome_time_column"]
     known: dict[tuple[str, str], _KnownTime] = {}
     checks = []
     refusals: dict[str, None] = {}
+    warnings = []
     by_link: set[str] = set()
     for target, predictors in roles.predictors.items():
         read_by_link = {} if links is None else _times_by_link(links, target)
@@ -2864,21 +2876,35 @@ def _known_times_of(run_file: dict[str, object], roles: _Roles,
                             known_at=named.get(column), outcome=outcome)
             entry = _own_time_of(time, holding, in_training)
             known[target, column] = entry
-            if entry.refusal is not None and (time.named or links is None):
-                refusals[entry.refusal] = None
+            if entry.refusal is not None:
+                if time.named or links is None:
+                    refusals[entry.refusal] = None
+                else:
+                    warnings.append(_later_warning_of(column, entry.refusal))
             if any(time.compared_in(holding, date) for date in time.dates):
                 compared.append(column)
         checks.append(_date_check_of(target, compared, outcome))
     offered = set(chain.from_iterable(roles.predictors.values()))
-    warnings = [f"columns.known_times names {column}, which isn't a Predictor of any Target, "
-                "so nothing reads that entry. Check the column's name, or take the entry out."
-                for column in named if column not in offered]
+    warnings += [f"columns.known_times names {column}, which isn't a Predictor of any Target, "
+                 "so nothing reads that entry. Check the column's name, or take the entry out."
+                 for column in named if column not in offered]
     warnings += [f"columns.known_times names {column}, which is read from another dataset by "
                  "its link, so nothing reads that entry. Name the date it was known as "
                  "known_at in the Run file's links.datasets instead."
                  for column in named if column in by_link]
     return _KnownTimes(by_predictor=known, checks=checks, refusals=list(refusals),
                        warnings=warnings)
+
+
+def _later_warning_of(column: str, finding: str) -> str:
+    """The warning of `column`, a date Predictor whose own dates are later than the outcome's
+    and that the Run file doesn't name, from the `finding` that says so."""
+    return (f"{finding} Only Training rows were compared. The run isn't refused, and uses "
+            f"{column} unless you remove it. Find out when its values became known. If they "
+            "were set before the outcome, as a due date is, you can keep it: give that as your "
+            "reason. "
+            "columns.known_times can't settle this: the plan refuses a date named there while "
+            "its own values are later.")
 
 
 def _times_by_link(links: _PlannedLinks, target: str) -> dict[str, _KnownTime]:
@@ -2946,15 +2972,17 @@ def _own_time_of(time: _OwnTime, holding: list[_Dataset] | list[LinkableDataset]
     if not time.named:
         return _KnownTime(known=NOT_KNOWN, why=NO_TIME_TEXT)
     if known_at is None:
-        why = "The Run file's columns.known_times says so. No date was compared."
+        why = ("This rests on your word in the Run file's columns.known_times. No date was "
+               "compared to check it.")
         if time.compared_in(holding, column):
-            why = (f"The Run file's columns.known_times says so, and {column} is later than "
-                   f"{time.outcome} on no Training row.")
-        return _KnownTime(known=KNOWN_BEFORE, why=why)
+            why = ("This rests on your word in the Run file's columns.known_times. "
+                   f"{column} is later than {time.outcome} on no Training row, but that "
+                   "doesn't show when it was recorded.")
+        return _KnownTime(known=SAID_BEFORE, why=why)
     if not any(dataset.types.get(known_at) in DATE_TYPES for dataset in holding):
         names = joined_as_list([dataset.name for dataset in holding])
         return _KnownTime(
-            known=NOT_KNOWN, why=f"Its named date, {known_at}, isn't a date column of {names}.",
+            known=NOT_SHOWN, why=f"Its named date, {known_at}, isn't a date column of {names}.",
             refusal=(f"The Run file's columns.known_times says that {column} was known at "
                      f"{known_at}, which isn't a date or a timestamp column of {names}. Name "
                      "one of its date columns, or use null and set before_outcome to true if "
@@ -2988,20 +3016,23 @@ def _named_date_time_of(time: _OwnTime, places: list[_Dataset] | list[LinkableDa
     Predictor was known."""
     known_at, outcome = time.known_at, time.outcome
     if not places:
-        why = ("effects.outcome_time_column names no date to compare it with. Name the "
+        why = ("effects.outcome_time_column names no date to compare that with. Name the "
                "outcome's date there.")
         if outcome is not None:
-            why = f"{outcome} isn't a date column beside it to compare it with."
-        return _KnownTime(known=NOT_KNOWN, why=f"It was known at {known_at}, but {why}")
+            why = f"{outcome} isn't a date column beside it to compare that with."
+        return _KnownTime(known=NOT_SHOWN, why=(
+            f"The Run file says that it was known at {known_at}, but {why}"))
     before = sum(rows_known_before(dataset.columns[known_at], dataset.columns[outcome],
                                    in_training[dataset.name]) for dataset in places)
     rows = sum(int(np.count_nonzero(in_training[dataset.name])) for dataset in places)
     if before == rows:
         return _KnownTime(known=KNOWN_BEFORE, why=(
-            f"It was known at {known_at}, which is before {outcome} on every Training row."))
-    return _KnownTime(known=NOT_KNOWN, why=(
-        f"It was known at {known_at}, which is before {outcome} on only {number_text(before)} "
-        f"of {count_of(rows, 'Training row')}. On the rest, a date is missing or both fall on "
+            f"The Run file says that it was known at {known_at}, which is before {outcome} on "
+            "every Training row."))
+    return _KnownTime(known=NOT_SHOWN, why=(
+        f"The Run file says that it was known at {known_at}, which is before {outcome} on only "
+        f"{number_text(before)} of {count_of(rows, 'Training row')}. On the rest, a date is "
+        "missing or both fall on "
         "the same day or time."))
 
 
@@ -3019,9 +3050,9 @@ def _date_check_of(target: str, compared: list[str], outcome: str | None) -> _Ch
 
 
 def _add_known_times(result: StepResult, run_file: dict[str, object], times: _KnownTimes,
-                     checks: list[_CheckRun]) -> None:
-    """Add to the plan `result` what is known of each Predictor's time and which leakage
-    `checks` ran, named in its Proposal's evidence. What the Run file names is part of what its
+                     leakage: _Leakage) -> None:
+    """Add to the plan `result` what is known of each Predictor's time and which checks of
+    `leakage` ran, named in its Proposal's evidence. What the Run file names is part of what its
     Decision answers, so a change to it is asked again."""
     rows = [{"Target": target, "Predictor": column, "Known": time.known, "Why": time.why}
             for (target, column), time in times.by_predictor.items()]
@@ -3029,15 +3060,16 @@ def _add_known_times(result: StepResult, run_file: dict[str, object], times: _Kn
         id=KNOWN_TIMES_ID, kind="table", title="When each Predictor was known",
         caption=("What is known of when each Predictor's values were recorded. The plan reads "
                  "this from dates and from what the Run file says, never from how well a "
-                 "Predictor scores. For each one not known, check that you would have its "
-                 "value before the outcome, when you need the prediction."),
+                 "Predictor scores. For each one not known, or not shown to be before the "
+                 "outcome, check that you would have its value before the outcome, when you "
+                 "need the prediction."),
         n=len(rows), data=pd.DataFrame(rows, columns=["Target", "Predictor", "Known", "Why"]))
     targets = dict.fromkeys(target for target, _ in times.by_predictor)
-    targets |= dict.fromkeys(check.target for check in checks)
+    targets |= dict.fromkeys(check.target for check in leakage.checks)
     order = {target: place for place, target in enumerate(targets)}
     check_rows = [{"Target": check.target, "Check": check.check,
                    "Ran": "yes" if check.ran else "no", "Why": check.why}
-                  for check in sorted(checks, key=lambda check: order[check.target])]
+                  for check in sorted(leakage.checks, key=lambda check: order[check.target])]
     ran = ArtifactData(
         id=LEAKAGE_CHECKS_ID, kind="table", title="Which leakage checks ran",
         caption=("Leakage is a Predictor that gives its Target away. A Predictor with no "
@@ -3046,20 +3078,46 @@ def _add_known_times(result: StepResult, run_file: dict[str, object], times: _Kn
         n=len(check_rows), data=pd.DataFrame(check_rows,
                                              columns=["Target", "Check", "Ran", "Why"]))
     result.artifacts.extend([listed, ran])
-    not_known = sum(time.known == NOT_KNOWN for time in times.by_predictor.values())
     named = {}
     for item in run_file["columns"]["known_times"]:
         named[item["column"]] = item["known_at"]
         if item["before_outcome"]:
-            named[item["column"]] = KNOWN_BEFORE
+            named[item["column"]] = SAID_BEFORE
     plan = result.proposals[0]
     result.proposals[0] = dataclasses.replace(
         plan, change=plan.change | ({"known_times": named} if named else {}),
         artifact_ids=[*plan.artifact_ids, listed.id, ran.id],
         evidence=(f"{plan.evidence} {listed.id} lists when each Predictor was known: "
-                  f"{number_text(not_known)} of the {number_text(len(rows))} listed "
-                  f"{'is' if not_known == 1 else 'are'} not known. {ran.id} says which leakage "
-                  "checks ran. A Predictor with no warning isn't shown to be safe."))
+                  f"{_times_counted_text(times)}. {_ran_text(leakage)} {ran.id} says which ran "
+                  "for each Target, and why the others didn't. A Predictor with no warning "
+                  "isn't shown to be safe."))
+
+
+def _times_counted_text(times: _KnownTimes) -> str:
+    """How many Predictors have a time that isn't known, isn't shown to be early or is late."""
+    counts = Counter(time.known for time in times.by_predictor.values())
+    counted = [f"{number_text(counts[NOT_KNOWN])} of the "
+               f"{number_text(len(times.by_predictor))} listed "
+               f"{'is' if counts[NOT_KNOWN] == 1 else 'are'} {NOT_KNOWN}"]
+    counted += [f"{number_text(counts[known])} {'is' if counts[known] == 1 else 'are'} {known}"
+                for known in (NOT_SHOWN, KNOWN_LATER) if counts[known]]
+    return joined_as_list(counted)
+
+
+def _ran_text(leakage: _Leakage) -> str:
+    """Which checks of `leakage` ran for any Target, and whether they found a Predictor."""
+    ran = dict.fromkeys(check.check for check in leakage.checks if check.ran)
+    if not ran:
+        return "No leakage check ran, so nothing here looked for a Predictor that gives its " \
+               "Target away."
+    names = joined_as_list([f"the {check}" for check in ran])
+    found = "nothing"
+    if leakage.found:
+        found = ("at least one Predictor to look at, named in a refusal, a warning or a "
+                 "leave-out Proposal")
+    is_partial = any(check.check in ran and not check.ran for check in leakage.checks)
+    where = " for at least one Target" if is_partial else ""
+    return f"Of the leakage checks, {names} ran{where}, and found {found}."
 
 
 def _explore_leakage(roles: _Roles, datasets: list[_Dataset], links: _PlannedLinks,
@@ -3339,8 +3397,9 @@ def _leave_out_proposal(findings: list[Finding], times: _KnownTimes) -> Proposal
     proposal_id = f"{LEAVE_OUT_PREFIX}{target}:{column}"
     warn = []
     if any(finding.problem == TOO_GOOD for finding in findings):
-        warn.append(f"{column} predicts {target} almost alone, which is more often a leak "
-                    f"than a real signal. Decide it with your reason: accept to leave {column} "
+        warn.append(f"{column} predicts {target} almost alone. That can be a real signal, or a "
+                    f"value recorded with {target} or after it, and the score can't tell "
+                    f"which. Decide it with your reason: accept to leave {column} "
                     f"out, or keep it by rejecting, saying why {column} is known before "
                     f'{target} is: run.decide("{proposal_id}", "reject", reason="...").')
     for finding in findings:
@@ -3354,6 +3413,10 @@ def _leave_out_proposal(findings: list[Finding], times: _KnownTimes) -> Proposal
     question = (f"When was the value of {column} first available, before {target} was known or "
                 "after? A good score can't answer that: an early reading can score as well as "
                 f"one made after the outcome. {KNOWN_TIMES_ID} lists its time as: {known}.")
+    if known in (NOT_SHOWN, KNOWN_BEFORE, SAID_BEFORE):
+        question += (f" Naming a time for {column} in columns.known_times doesn't withdraw "
+                     "this Proposal, since the plan can't check that what you named is right. "
+                     "If you are sure of it, reject this and give that as your reason.")
     return Proposal(id=proposal_id, step=STEP, columns=[column],
                     change={"target": target, "leave_out": column},
                     evidence=(f"{evidence} {question} Accepting leaves {column} out of "
@@ -3551,11 +3614,10 @@ def _units_sentence(datasets: list[_Dataset]) -> str:
     return " ".join(sentences)
 
 
-def _checks_sentence(refusals: list[str], warnings: list[str], every_check: str) -> str:
-    """What the checks found, in a sentence or two; `every_check` names the checks made, for
-    the sentence that says they all passed."""
+def _checks_sentence(refusals: list[str], warnings: list[str]) -> str:
+    """What the checks found, in a sentence or two."""
     if not refusals and not warnings:
-        return f"{every_check} passed."
+        return "The checks of each column's role found no problem."
     sentences = []
     if refusals:
         sentences.append(f"It refuses {count_of(len(refusals), 'column role')}, so it can't be "

@@ -333,9 +333,10 @@ COLUMNS_FIELD = field("columns", "Columns", "object", fields=[
           f'{{"site": ["north", "south"]}}. Up to {run_file.MOST_KEPT_LEVELS}; the rest fold '
           'into "Other".'),
     field("known_times", "When columns were known", "rows",
-          "When a Predictor's values became known. The Run plan refuses a column whose date is "
-          "later than the outcome's. It lists each Predictor of the Target's own dataset that "
-          "you don't name here as not known.",
+          "When a Predictor's values became known. The Run plan refuses a column named here "
+          "whose date is later than the outcome's. One you don't name is listed as not known, "
+          "but for two: a date later than the outcome's, which explore warns of and effects "
+          "refuses, and a column read from another dataset, whose time comes from links.",
           workflows=run_file.READ_IN["columns.known_times"],
           add_label="Say when a column was known", remove_label="Remove this column",
           new={"column": "", "known_at": None, "before_outcome": True, "notes": ""},
@@ -343,12 +344,12 @@ COLUMNS_FIELD = field("columns", "Columns", "object", fields=[
                   field("known_at", "Known at", "name_or_null",
                         "The date column of the same dataset that says when each row's value "
                         "was known, such as quoted_on. It is compared with the outcome's time, "
-                        "which effects.outcome_time_column names. Leave it empty if you tick "
-                        "the next box."),
+                        "which effects.outcome_time_column names. With none named there, "
+                        "nothing is compared. Leave it empty if you tick the next box."),
                   field("before_outcome", "Known before the outcome", "flag",
                         "Tick this if you know that every value was recorded before the "
-                        "outcome and no date column shows it. Untick it if you name a date "
-                        "above."),
+                        "outcome and no date column shows it. Nothing checks this: it rests "
+                        "on your word. Untick it if you name a date above."),
                   notes_field()]),
     notes_field(),
 ])

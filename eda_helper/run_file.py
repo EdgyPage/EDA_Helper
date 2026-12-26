@@ -59,9 +59,14 @@ newline, so the Dashboard computes the same hash from the same content.
   values and rolling summaries per Unit. Lags need a Unit key and date.
   `known_times` says when a Predictor's values were known, for explore and effects. Each item
   has the `column` and either `known_at`, a date column of the Target's dataset, or
-  `before_outcome`, true to say that it was known before the outcome. A column whose date is
-  later than the outcome's, which `effects.outcome_time_column` names, is refused. One
-  named nowhere here is listed as not known.
+  `before_outcome`, true to say that it was known before the outcome, which nothing checks.
+  `known_at` is compared with the outcome's date, the column that
+  `effects.outcome_time_column` names, in an explore run too. A column whose date is later
+  is refused. Where that key is null or names no date column of the dataset, nothing is
+  compared, and the column is listed as not shown to be before the outcome. A column that
+  isn't named here is listed as not known, but for two: a date Predictor whose own dates are
+  later than the outcome's (explore warns of it and effects refuses it), and a column read
+  from another dataset, whose time comes from `links`.
 - `split`, how the Split's three parts are made (Training, Validation, Confirmation):
   - `method`: "auto" picks one of the next three from the data: "forward_cycles" (whole
     years in time order, with 3 years or more), "blocked_season" (whole weeks held out

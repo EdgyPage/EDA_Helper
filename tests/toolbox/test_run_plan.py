@@ -428,7 +428,7 @@ def test_a_plan_whose_columns_all_pass_has_no_checks(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table({"north": 600, "south": 400}), TYPES)
     proposal = counted_proposal(tmp_path, ["site"])
     assert proposal.refuse == [] and proposal.warn == []
-    assert "Every check passed" in proposal.evidence
+    assert "The checks of each column's role found no problem." in proposal.evidence
     assert proposal.change == {"clean_datasets": [CLEAN], "derived_sets": [],
                                "targets": ["revenue"], "grouping_columns": ["site"],
                                "period_columns": []}
@@ -1581,6 +1581,10 @@ def test_the_same_values_named_as_known_early_are_kept(
     assert "before the outcome" in listed["revenue_echo"]["Known"]
     if known_at is not None:
         assert known_at in listed["revenue_echo"]["Why"]
+    # The user's word alone isn't listed as a date that was checked is.
+    is_word = known_at is None
+    assert ("said to be" in listed["revenue_echo"]["Known"]) == is_word
+    assert ("rests on your word" in listed["revenue_echo"]["Why"]) == is_word
     assert listed["staff"]["Known"] == "not known"
     if workflow == "explore":
         read = steps_explore_dataset.clean_dataset_and_objective(
@@ -1599,16 +1603,19 @@ def test_a_column_with_no_time_is_listed_as_not_known_whatever_its_score(
     listed = known_times_of(result)
     assert list(listed) == predictors
     assert {row["Known"] for row in listed.values()} == {"not known"}
+    assert "3 of the 3 listed are not known" in result.proposals[0].evidence
     assert {row["Target"] for row in listed.values()} == {"revenue"}
 
 
-def test_a_named_date_with_no_outcome_time_to_compare_leaves_the_time_not_known(
+def test_a_named_date_with_no_outcome_time_to_compare_isn_t_shown_to_be_before_it(
         tmp_path: Path) -> None:
     result = timed_plan(tmp_path, timed_run_file(
         ["staff"], a_known_time("staff", "order_date"), outcome_time=None))
     row = known_times_of(result)["staff"]
-    assert row["Known"] == "not known"
+    assert row["Known"] == "not shown to be before the outcome"
     assert "order_date" in row["Why"] and "outcome_time_column" in row["Why"]
+    assert "0 of the 1 listed are not known" in result.proposals[0].evidence
+    assert "1 is not shown to be before the outcome" in result.proposals[0].evidence
 
 
 @pytest.mark.parametrize("known_at", ["site", "no_such_date"])
@@ -1625,7 +1632,7 @@ def test_a_named_date_on_the_outcome_s_own_day_isn_t_shown_to_be_before_it(tmp_p
         ["staff"], a_known_time("staff", "outcome_date")))
     assert result.proposals[0].refuse == []
     row = known_times_of(result)["staff"]
-    assert row["Known"] == "not known" and "same day" in row["Why"]
+    assert row["Known"] == "not shown to be before the outcome" and "same day" in row["Why"]
 
 
 def test_a_known_time_for_no_predictor_is_warned_of(tmp_path: Path) -> None:
@@ -1650,6 +1657,31 @@ def test_a_late_date_predictor_said_to_be_known_early_is_still_refused(
     assert leakage_check_of(named, "named date")["Ran"] == "yes"
 
 
+@pytest.mark.parametrize("scope", ["full", "eda"])
+def test_a_late_date_predictor_nobody_named_is_warned_of_and_the_run_goes_on(
+        tmp_path: Path, scope: str) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", "billing_date"], scope=scope))
+    plan = result.proposals[0]
+    assert plan.refuse == []
+    [warning] = plan.warn
+    for words in ("billing_date", "revenue", "on 3 Training rows", "Only Training rows",
+                  "Remove billing_date", "columns.known_times"):
+        assert words in warning
+    assert "1 is later than the outcome" in plan.evidence
+    assert "found no problem" not in plan.evidence and "found nothing" not in plan.evidence
+
+
+def test_a_date_later_only_on_held_out_rows_isn_t_read(tmp_path: Path) -> None:
+    table = leaky_table()
+    held_out = [row for row in range(len(table)) if row % 2 == 1]
+    table["billing_date"] = table["order_date"]
+    table.loc[held_out, "billing_date"] = "2099-01-01"
+    write_clean_dataset(tmp_path, table, LEAKY_TYPES)
+    result = plan_of(tmp_path, timed_run_file(["staff", "billing_date"]), "explore")
+    assert result.proposals[0].warn == [] and result.proposals[0].refuse == []
+    assert known_times_of(result)["billing_date"]["Known"] == "not known"
+
+
 def test_a_plan_that_names_no_time_asks_the_same_and_a_named_one_is_asked_again(
         tmp_path: Path) -> None:
     predictors = ["staff", "review_score"]
@@ -1670,6 +1702,38 @@ def test_a_flagged_column_s_question_asks_when_its_value_was_first_available(
     asked = " ".join([proposal.evidence, *proposal.warn])
     assert re.search(r"[Ww]hen [^.?]*first available", asked)
     assert re.search(r"score (can't|doesn't|can not|cannot)", asked)
+
+
+@pytest.mark.parametrize("known_at", ["order_date", None])
+def test_a_flagged_column_s_question_says_that_naming_a_time_doesn_t_withdraw_it(
+        tmp_path: Path, known_at: str | None) -> None:
+    named = timed_plan(tmp_path / "named", timed_run_file(
+        ["staff", "revenue_echo"], a_known_time("revenue_echo", known_at)))
+    [proposal] = left_out_proposals(named, "revenue_echo")
+    assert re.search(r"doesn't withdraw this Proposal, since", proposal.evidence)
+    unnamed = timed_plan(tmp_path / "unnamed", timed_run_file(["staff", "revenue_echo"]))
+    [proposal] = left_out_proposals(unnamed, "revenue_echo")
+    assert "withdraw" not in proposal.evidence
+
+
+def test_the_plan_s_evidence_names_the_leakage_checks_that_ran_and_what_they_found(
+        tmp_path: Path) -> None:
+    quiet = timed_plan(tmp_path / "quiet", timed_run_file(["staff"])).proposals[0].evidence
+    assert re.search(r"one-column score and the search for a possible child of the Target ran, "
+                     r"and found nothing", quiet)
+    flagged = timed_plan(tmp_path / "flagged", timed_run_file(["staff", "revenue_echo"]))
+    assert "found nothing" not in flagged.proposals[0].evidence
+    assert "found at least one Predictor to look at" in flagged.proposals[0].evidence
+    unscored = timed_plan(tmp_path / "eda", timed_run_file(["staff"], scope="eda"))
+    assert "No leakage check ran" in unscored.proposals[0].evidence
+
+
+def test_the_guide_names_the_leakage_checks_as_the_plan_s_table_does() -> None:
+    entry = Path(__file__).parents[2] / "docs" / "guide" / "leakage-audit.md"
+    words = " ".join(entry.read_text(encoding="utf-8").split()).lower()
+    for check in (run_plan.SCORE_CHECK, run_plan.CHILD_CHECK, run_plan.DATE_CHECK,
+                  run_plan.DRAWN_CHECK):
+        assert f"**{check.lower()}:**" in words
 
 
 def test_the_plan_says_which_leakage_checks_ran_and_that_no_warning_isn_t_safety(

@@ -177,10 +177,11 @@ def _linked_columns_html(links: report.ReportLinks, dataset: str) -> str:
     for link in record.data["links"]:
         shown.append(_link_html(link, dataset))
     shown.append(_code_paragraph(
-        f"The columns of {dataset} itself have no time of their own to check: even where it "
-        "holds dates, the run can't tell when each of its other values was recorded. The run "
-        "takes each one as known before the outcome, so take out of the Predictors any that is "
-        "recorded only after it."))
+        f"No link checks the time of the columns of {dataset} itself. The Run plan's table "
+        f"{KNOWN_TIMES_ID} lists each one as not known, unless the Run file's "
+        "`columns.known_times` names it or its own dates are later than the outcome's. The run "
+        "uses a column whose time isn't known all the same, so take out of the Predictors any "
+        "that is recorded only after the outcome."))
     shown.append(_code_paragraph(
         f"The Run plan's table {LEAKAGE_CHECKS_ID} says for which Targets it checked whether "
         "the columns read from other datasets give the Target away. A column with no warning "

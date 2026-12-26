@@ -74,6 +74,58 @@ reading from the same reading made after the outcome. Only its time can. 0.5's D
   - Outside Files: `report_explore_opening.py`, text only; `guide.html` made again.
   - Left undone: `docs/guide/columns-from-linked-datasets.md` still says that the leakage check doesn't measure linked
     columns, and that nothing checks the time of the Target's own. This ticket made both untrue.
+- **2026-12-25, finish on the maintainer's answers to the reader.** Answers 1 and 3 to 9 are built, and 10 is left as asked.
+  - **Answer 2 isn't built: this ticket's text forbids it.** What to build says: "A column shown by its dates to be
+    later than the outcome is refused, as effects does today." Effects today refuses a date Predictor for its own later
+    dates, with no way past. The review's Spec 2 read it the same way. So a due date named in `columns.known_times` is
+    still refused in both Workflows, and the refusal offers no way on. For the maintainer: change that line, or keep it.
+  - Because of that, the warning of answer 1 can't say "name when it became known" as its way on: naming the column
+    turns the warning into a refusal. It says to remove the column, or to find out when its values became known and give
+    that as the Decision's reason. If answer 2 is built later, `run_plan._later_warning_of` changes with it.
+  - The warning also comes in an EDA run. Only Training rows are compared, and a test holds that a date later on other
+    rows alone draws no warning.
+  - Expectations changed, each made wrong by an answer: "not known" for a named date not shown to be early (4), "Every
+    check passed" (8), and the Report's "no time of their own" (3).
+  - Outside Files, asked for in the answers: `columns-from-linked-datasets.md` (9), `report_explore_opening.py` (3) and
+    `dashboard.py`'s help (6). `guide.html` and `dashboard.html` made again.
+  - **Left undone, outside Files:** `docs/main-readme.md`'s step 17 says that explore's Run plan ends "Every check
+    passed.", which no plan prints now, and `tests/repo/test_readme.py`'s `QUOTED_PRINTS` looks for it in the full
+    walk. Both need "The checks of each column's role found no problem." in its place. The README's "here it ends"
+    was already untrue once this ticket added its two tables to the evidence.
+  - Later: moving the shared functions (the rows below) to `links.py`, once 32 is done with that file.
+
+| Where | Before | After |
+|---|---|---|
+| Run plan, a late date Predictor not named, explore (1) | no warning | "[the finding, with its count of Training rows and "Remove billing_date from revenue's Predictors, or check its dates in prepare."] Only Training rows were compared. The run isn't refused, and uses billing_date unless you remove it. Find out when its values became known. If they were set before the outcome, as a due date is, you can keep it: give that as your reason. columns.known_times can't settle this: the plan refuses a date named there while its own values are later." |
+| Run plan, evidence (1, 4) | "1 of the 2 listed is not known." | "1 of the 2 listed is not known and 1 is later than the outcome.", and the same for "not shown to be before the outcome" |
+| Report, columns read from other datasets (3) | "The columns of clean-orders-1 itself have no time of their own to check: even where it holds dates, the run can't tell when each of its other values was recorded. The run takes each one as known before the outcome, so take out of the Predictors any that is recorded only after it." | "No link checks the time of the columns of clean-orders-1 itself. The Run plan's table table:run-plan-known-times lists each one as not known, unless the Run file's columns.known_times names it or its own dates are later than the outcome's. The run uses a column whose time isn't known all the same, so take out of the Predictors any that is recorded only after the outcome." |
+| Known times, a named date that shows nothing (4) | "not known" | "not shown to be before the outcome" |
+| Known times, its reason (4, 8) | "It was known at order_date, but effects.outcome_time_column names no date to compare it with." | "The Run file says that it was known at order_date, but effects.outcome_time_column names no date to compare that with." |
+| Refusal of a named late date (8) | "review_score was known at billing_date, which is later than" | "The Run file says that review_score was known at billing_date, which is later than" |
+| Leave-out Proposal of a named column (5) | nothing | "Naming a time for revenue_echo in columns.known_times doesn't withdraw this Proposal, since the plan can't check that what you named is right. If you are sure of it, reject this and give that as your reason." |
+| Leave-out Proposal, warning (8) | "revenue_echo predicts revenue almost alone, which is more often a leak than a real signal." | "revenue_echo predicts revenue almost alone. That can be a real signal, or a value recorded with revenue or after it, and the score can't tell which." |
+| Known times, on the user's word (8) | "known before the outcome"; "The Run file's columns.known_times says so. No date was compared." | "said to be known before the outcome"; "This rests on your word in the Run file's columns.known_times. No date was compared to check it." |
+| Every Run plan (8) | "Every check passed.", "Every check that was made passed." or "Every check the Run file allows passed." | "The checks of each column's role found no problem." |
+| Run plan, evidence (8) | "table:run-plan-leakage-checks says which leakage checks ran." | "Of the leakage checks, the one-column score and the search for a possible child of the Target ran, and found nothing. table:run-plan-leakage-checks says which ran for each Target, and why the others didn't." Where one found something: "found at least one Predictor to look at, named in a refusal, a warning or a leave-out Proposal". Where none ran: "No leakage check ran, so nothing here looked for a Predictor that gives its Target away." |
+| Guide, leakage audit (6) | "It looks for four things", under names of its own | "It makes four checks, named here as the Run plan's table of leakage checks names them", with the table's four names, which a test holds |
+| Guide, leakage audit, unnamed columns (6) | "Every column of the Target's own dataset starts here, however low it scores." | "A column of the Target's own dataset that you don't name is listed here, however low it scores, unless its own dates are later than the outcome's. A column from another dataset is listed by its link instead." The same is said in CHANGES.md, the Dashboard's help and the Run file's docstring. |
+| Guide, leakage audit, several classes (8) | "A score for those was tried on made data: it warned about true early readings as often as about late ones, so it wasn't added." | "A score for those was tried on one made example only: one number Predictor and three equal classes, in 20 samples each of 600, 2,000 and 5,000 rows. There the same values score the same whether they were read early or recorded late, so the score couldn't tell the two apart, and it wasn't added." |
+| Run file docstring, `known_times` (7) | "A column whose date is later than the outcome's, which `effects.outcome_time_column` names, is refused." | "`known_at` is compared with the outcome's date, the column that `effects.outcome_time_column` names, in an explore run too. A column whose date is later is refused. Where that key is null or names no date column of the dataset, nothing is compared, and the column is listed as not shown to be before the outcome." |
+| Guide, linked columns (9) | "The leakage check doesn't measure these columns, and the Run plan names them." | "Where explore fits models, the Run plan's leakage checks measure these columns as the run reads them, on at most 100,000 of the Target's rows." |
+| Guide, linked columns (9) | "They have no time of their own, so nothing checks this." | "No link checks this. The Run plan lists each one as not known, unless you name it in the Run file's `columns.known_times` or its own dates are later than the outcome's. Name the date it was known, and the plan compares that date with the outcome's." |
+
+### For ticket 30
+
+- `docs/agents/standards.md`: the rows below.
+- The Copilot files should say:
+  - `columns.known_times` takes, for each column, a date column (`known_at`) or `before_outcome: true`, never both. The
+    date is compared with `effects.outcome_time_column`, in explore too. With none named, nothing is compared.
+  - `before_outcome: true` is the user's word, and nothing checks it. Ask the user when the value was recorded. Never
+    fill it in for them.
+  - A date later than the outcome is refused when it is named, and always in effects. Explore warns of one that isn't
+    named and goes on. Naming such a date Predictor doesn't lift the refusal.
+  - A good score can't say when a value was known, and naming a time doesn't withdraw a leave-out Proposal.
+  - "Not known" and "not shown to be before the outcome" aren't findings against a column, and no warning isn't safety.
 
 ### Rows for the one-function table
 

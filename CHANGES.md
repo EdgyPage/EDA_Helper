@@ -82,9 +82,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   the answer away, and no score can tell it from a strong early reading. In explore and effects, the
   Run plan now lists every Predictor by what is known of its time. A column of the Target's own
   dataset is listed as not known until you name it in the Run file's `columns.known_times`, with its
-  date column or as known before the outcome. The plan refuses a column whose named date is later
-  than the outcome's. It also says which leakage checks ran for each Target and which couldn't: a
-  column with no warning isn't shown to be safe. A run that names nothing goes on as before.
+  date column or, on your word alone, as known before the outcome. A column read from another dataset
+  is listed by its link. The plan refuses a column whose named date is later than the outcome's. Where
+  you name nothing and a date Predictor's own dates are later, explore warns you and goes on, and
+  effects refuses it as before. It also says which leakage checks ran for each Target and which
+  couldn't: a column with no warning isn't shown to be safe. A run that names nothing gives the same
+  numbers as before.
 - **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
   between them, times can run against an arrow, or an effect can differ by a column with no path to
   the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your

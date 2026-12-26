@@ -424,7 +424,8 @@ def test_the_run_plan_says_which_predictors_are_read_from_where_and_what_it_chec
     is_measured = scope == "full"
     assert ("didn't measure" in plan.evidence) != is_measured
     assert ("didn't look for Predictors" in plan.evidence) != is_measured
-    assert ("Every check passed" in plan.evidence) == is_measured
+    assert ("one-column score" in plan.evidence) == is_measured
+    assert ("No leakage check ran" in plan.evidence) != is_measured
     assert plan.change["linked_predictors"] == {"oven_temp": BAKES, "crew": SITES}
 
 
@@ -518,7 +519,7 @@ def test_a_plan_that_links_nothing_says_nothing_of_links(tmp_path: Path, scope: 
     study = write_planted_study(tmp_path / "study")
     [plan, *_] = run_plan_of(study, ["amount", "site"], datasets=[ORDERS, BAKES],
                              scope=scope).proposals
-    assert "Every check passed." in plan.evidence
+    assert "The checks of each column's role found no problem." in plan.evidence
     assert "linked_predictors" not in plan.change and "is read from" not in plan.evidence
 
 
@@ -782,10 +783,12 @@ def test_the_report_claims_no_more_of_a_link_than_was_checked(joined_run: Joined
         assert too_much not in words
 
 
-def test_the_report_says_the_target_s_own_columns_have_no_time_to_check(
+def test_the_report_says_as_the_plan_does_what_is_known_of_the_target_s_own_columns(
         joined_run: JoinedRun) -> None:
     _, run, _ = joined_run
-    assert re.search(r"no time of (its|their) own", report_words(run))
+    words = report_words(run)
+    assert re.search(r"lists each one as not known, unless [^.]*columns\.known_times", words)
+    assert "no time of their own" not in words
 
 
 def test_the_report_shows_each_link_s_evidence_and_that_a_match_proves_no_key(
