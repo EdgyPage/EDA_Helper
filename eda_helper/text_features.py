@@ -28,7 +28,7 @@ from .refusals import refuse
 from .text import number_text
 
 # The rows of a text column read, at most.
-SAMPLE_ROWS = 200_000
+TEXT_SAMPLE_ROWS = 200_000
 # The terms kept, by default, and the range an analyst may set.
 TERMS = 50
 TERMS_RANGE = (10, 200)
@@ -128,7 +128,7 @@ class BagOfWords:
 
 def fit_bag_of_words(text: pd.Series, units: np.ndarray, training: np.ndarray, *,
                      terms: int = TERMS, pairs: bool = False, stop_words: tuple[str, ...] = (),
-                     sample_rows: int = SAMPLE_ROWS) -> BagOfWords:
+                     sample_rows: int = TEXT_SAMPLE_ROWS) -> BagOfWords:
     """The bag of words of `text`, fitted on a seeded random sample of at most `sample_rows`
     of its Training positions `training`: lower-cased Unicode words, leaving out English and
     the Study's `stop_words`, and pairs of words where `pairs` is named. It keeps the terms in
@@ -181,7 +181,8 @@ class TfidfFit:
 
 
 def fit_tfidf(text: pd.Series, units: np.ndarray, training: np.ndarray, *,
-              stop_words: tuple[str, ...] = (), sample_rows: int = SAMPLE_ROWS) -> TfidfFit:
+              stop_words: tuple[str, ...] = (), sample_rows: int = TEXT_SAMPLE_ROWS
+              ) -> TfidfFit:
     """`text`'s TF-IDF weights of the single words past the privacy floor, reduced to 20
     components by truncated SVD, or fewer where the text varies in fewer ways, all
     fitted on a seeded random sample of at most `sample_rows` of its Training positions
@@ -276,7 +277,7 @@ def _sample_of(positions: np.ndarray, sample_rows: int) -> np.ndarray:
 def _known_sample_of(groups: pd.Series, positions: np.ndarray) -> np.ndarray:
     """A seeded random sample of at most 200,000 of the `positions` whose group is known."""
     known = positions[groups.iloc[positions].notna().to_numpy()]
-    return _sample_of(known, SAMPLE_ROWS)
+    return _sample_of(known, TEXT_SAMPLE_ROWS)
 
 
 def _counts_of(text: pd.Series, units: np.ndarray, rows: np.ndarray, *,

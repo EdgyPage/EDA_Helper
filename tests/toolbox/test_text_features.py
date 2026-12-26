@@ -238,7 +238,7 @@ def test_the_bag_of_words_reads_a_sample_of_at_most_its_sample_rows(
         table: pd.DataFrame) -> None:
     assert bag_of(table).sample_rows == len(training_of(table))
     assert bag_of(table, sample_rows=1_000).sample_rows == 1_000
-    assert text_features.SAMPLE_ROWS == 200_000
+    assert text_features.TEXT_SAMPLE_ROWS == 200_000
 
 
 def test_the_bag_of_words_never_counts_a_number_an_email_or_a_web_address(

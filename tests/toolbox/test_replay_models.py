@@ -1,4 +1,5 @@
-"""A Replay script for every kind of model explore fits (0.6 build ticket 25, part 1).
+"""A Replay script for every kind of model explore fits and everything explore makes for it to
+read (0.6 build ticket 25, parts 1 and 2a).
 
 One explore run fits every model of the Model library for a Target of each type, plain and at
 settings the search chose, some with class balance, and leaves in its Data packet what
@@ -12,11 +13,16 @@ card, and for the baseline of a time to event, which has none. `<model>` is the 
 - **`rows.csv`** marks the rows a time to event's models read as `models_read:<target>`, like
   any other Target's, and those a Bayesian network read, which can differ from the other
   models', as `models_read:<target>:bayesian_network`.
-- A model that waits for part 2, such as one that reads interactions, has no script, and the
-  Report says "<model> has no Replay script yet, because ...".
+- **What a model reads that explore made** (a feature, a fill, an interaction, a list of
+  Predictors) is made again by the script from the Training rows. What it learned there, such as
+  a bin's edges or a fill's value, is in no recipe.
+- A model that waits for part 2b, one that needs a column prepare changed or made, has no
+  script, and the Report says "<model> has no Replay script yet, because ...". No model of this
+  run waits.
 
-The columns and features are those the first Replay script (ticket 24) could already read. All
-the scripts run one after another in one Python that refuses to import the Toolbox.
+The orders' Targets fit every kind of model on few columns. The visits' `cost`
+(`replayed_visits.py`) reads a Predictor of every kind explore makes. All the scripts run one
+after another in one Python that refuses to import the Toolbox.
 """
 
 from __future__ import annotations
@@ -41,7 +47,8 @@ import pandas as pd
 import pytest
 import scaling
 
-from eda_helper import (replay_functions, replay_recipe, replay_script, report_publish,
+from eda_helper import (features, replay_functions, replay_recipe, replay_script,
+                        report_publish, run_file, run_log, search,
                         steps_explore_run_log, suite_models)
 from eda_helper.artifacts import id_name_of
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_dataset
@@ -49,11 +56,12 @@ from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_gr
 from eda_helper.records import ArtifactData, LineageEntry, LogRow, StepInputs
 from eda_helper.report_history import published_generation
 from eda_helper.run_file import starting_run_file, target_name
-from eda_helper.steps_explore import WITH_INTERACTIONS
 from eda_helper.steps_explore_model_replay import _network_curve_rows_of
 from eda_helper.steps_explore_model_time_to_event import followed_rows_mark_of
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, prepared_study)
+from replayed_visits import (FILLS, VISIT_COST, VISITS_FILE, decided, explore_the_visits,
+                             prepare_visits, visits, write_side_files)
 from test_replay_script import (RAW_FILE, TOLERANCE, Replayed, fresh_python,
                                 functions_file_of)
 from test_run_log import files_not_made_again
@@ -170,6 +178,8 @@ def orders() -> pd.DataFrame:
         "carrier": cut_at(linear + noise[1], [0.5, 0.9], ["parcel", "pallet", "letter"]),
         "condition": cut_at(linear + noise[2], [0.33, 0.66], ["Poor", "Fair", "Good"]),
     }, dtype=object)
+    # A run's Grouping column is in each of its datasets. Only the visits' Target reads it.
+    raw["region"] = rng.choice(["east", "west"], ROWS)
     for column, step in (("distance_km", 43), ("weight_kg", 37), ("fuel_price", 41),
                          ("order_value", 31)):
         raw.loc[::step, column] = ""
@@ -186,16 +196,10 @@ def order_graph(clean_dataset: str) -> CausalGraph:
                        nodes=[node("trip", GRAPH_PARENTS), node("order", list(TARGETS))])
 
 
-def decided(answer: str) -> dict[str, object]:
-    """A Decision made before its Proposal, so the models are fitted once."""
-    return {"answer": answer, "reason": "Decided ahead.", "date": "2026-12-25",
-            "new_value": None, "made_in_bulk": False, "stale": False}
-
-
 def every_model(content: dict[str, object]) -> None:
     """Fit each model plain, on each Target it reads, and again as the search does, with the
-    class balance pinned for it. A few are fitted with an interaction too. No
-    spline is made, since ticket 24's scripts can't make one."""
+    class balance or the Predictor list pinned for it. A few are fitted with interactions
+    too."""
     narrowed_run_file(content, [row.name for row in FITTED])
     content["objective"]["targets"].append(
         {"target": dict(FOLLOW_UP), "predictors": MIXED, "notes": ""})
@@ -209,7 +213,10 @@ def every_model(content: dict[str, object]) -> None:
     # QDA can't fit a list whose features repeat its categories.
     pins["qda"]["features"] = "off"
     pins["multinomial_logit"]["features"] = "off"
+    # Rows SMOTE makes up nearly repeat a category in its ordered code, which Logit can't fit.
+    pins["logit"]["features"] = "off"
     pins["knn"]["predictors"] = "reduced"
+    pins["gamma_regression"]["predictors"] = search.PINNED_LIST
     content["suite"] |= {
         "search": "default", "rounds": "off", "budget": "10 minutes", "interactions": 0,
         "pin": pins, "add": ["smote", "smote_nc", "random_oversampling"], "settings": SETTINGS}
@@ -222,8 +229,9 @@ def every_model(content: dict[str, object]) -> None:
     for row in FITTED:
         if row.tier == "proposed":
             for target_type in row.target_types:
-                proposal = f"model:{TARGET_OF_TYPE[target_type]}:{row.name}"
-                content["decisions"][proposal] = decided("accept")
+                for target in (TARGET_OF_TYPE[target_type],
+                               *([VISIT_COST] if target_type == "numeric" else [])):
+                    content["decisions"][f"model:{target}:{row.name}"] = decided("accept")
 
 
 def table_at(path: Path) -> pd.DataFrame:
@@ -263,12 +271,17 @@ class Explored:
 
 @pytest.fixture(scope="module")
 def walk(tmp_path_factory: pytest.TempPathFactory) -> Explored:
-    """The small Study, prepared, then explored with every model. No test changes it."""
+    """The small Study, its two datasets prepared, then explored with every model. No test
+    changes it."""
     folder = prepared_study(tmp_path_factory.mktemp("models") / "study", {RAW_FILE: orders()})
     (clean_folder,) = folder.glob("clean-*")
     write_causal_graph(order_graph(clean_folder.name), folder)
     run = new_explore_run(folder, TARGETS, slug="models")
+    write_side_files(folder)
+    visits_dataset = prepare_visits(folder)
     edit_run_file(run._folder, every_model)
+    edit_run_file(run._folder, lambda content: explore_the_visits(
+        content, visits_dataset, [*TARGETS, UNTIL_CLOSED]))
     with fewer_resamples():
         go_to_the_end(opened_run(folder, "models"), decide_warned)
     return Explored(study_folder=folder, run_folder=run._folder)
@@ -351,7 +364,7 @@ def test_every_kind_of_model_replays_without_the_toolbox(
     added to the Model library fails here until a script can make it again."""
     target = TARGET_OF_TYPE[target_type]
     names = [name for name in walk.table("model-scores", target)["model"].unique()
-             if name.partition(" (")[0] == row and WITH_INTERACTIONS not in name]
+             if name.partition(" (")[0] == row]
     # The study's own check: the run fitted each of the ways this test is about.
     if row != "qda" or TARGETS[target] != MIXED:
         assert f"{row} (full)" in names
@@ -373,24 +386,84 @@ def test_the_run_drew_settings_and_made_up_rows_no_plain_fit_has(walk: Explored)
     assert drawn - {1.0}
 
 
-def test_each_model_shown_or_confirmed_has_a_script_or_the_report_says_why(
+@pytest.mark.parametrize("row", [row for row, target_type in KINDS
+                                 if target_type == "numeric" and row != NETWORK])
+def test_every_kind_of_model_replays_on_what_explore_made(
+        walk: Explored, replays: dict[str, Replayed], row: str) -> None:
+    names = [name for name in walk.table("model-scores", VISIT_COST)["model"].unique()
+             if name.partition(" (")[0] == row]
+    assert names
+    for name in names:
+        model = model_of(VISIT_COST, name)
+        assert model in replays, f"The packet has no Replay script for {model}."
+        assert_it_matches(walk, VISIT_COST, name, replays[model])
+
+
+def assert_each_replays(models: list[str], replays: dict[str, Replayed]) -> None:
+    """There are `models`, and each one's script matches."""
+    assert models, "The study's own check: no model of the run reads it."
+    assert [model for model in models if model not in replays] == [], "They have no script."
+    verdicts = {model: replays[model].result and replays[model].result["verdict"]
+                for model in models}
+    assert verdicts == dict.fromkeys(models, "matches")
+
+
+@pytest.mark.parametrize("kind", [entry.name for entry in features.FEATURE_CATALOG])
+def test_a_model_that_reads_a_feature_of_each_kind_replays(
+        walk: Explored, replays: dict[str, Replayed], kind: str) -> None:
+    """A kind added to the catalog fails here until the visits read one and a script makes
+    it."""
+    assert_each_replays([model for model, card in walk.cards().items()
+                         if kind in {made["kind"] for made in card.get("features", [])}],
+                        replays)
+
+
+@pytest.mark.parametrize("fill", run_file.FILLS)
+def test_a_model_that_reads_a_column_filled_each_way_replays(
+        walk: Explored, replays: dict[str, Replayed], fill: str) -> None:
+    filled = {column for column, how in FILLS.items() if how == fill}
+    table = walk.table("model-fills", VISIT_COST)
+    # The study's own check: the run filled rows of it so.
+    assert filled & set(table.loc[(table["fill"] == fill) & (table["rows"] != "0"),
+                                  "predictor"])
+    assert_each_replays([model for model, card in walk.cards().items()
+                         if card["target"] == VISIT_COST
+                         and filled & {each["name"] for each in card["predictors"]}], replays)
+
+
+@pytest.mark.parametrize("operation", [*run_file.TRAINING_OPERATIONS, "ratio"])
+def test_a_model_that_reads_an_interaction_of_each_operation_replays(
+        walk: Explored, replays: dict[str, Replayed], operation: str) -> None:
+    assert_each_replays([model for model, card in walk.cards().items()
+                         if operation in {item["operation"]
+                                          for item in card.get("interactions", [])}],
+                        replays)
+
+
+@pytest.mark.parametrize("option", [search.PINNED_LIST, search.REDUCED_LIST])
+def test_a_model_of_each_pinned_predictor_list_replays_on_what_explore_made(
+        walk: Explored, replays: dict[str, Replayed], option: str) -> None:
+    assert_each_replays([row.model for row in run_log.read_log(walk.packet)
+                         if row.action == "model_fitted" and row.target == VISIT_COST
+                         and row.parameters["search_list"] == option], replays)
+
+
+def test_each_model_shown_or_confirmed_has_a_script_and_none_is_said_to_wait(
         walk: Explored) -> None:
-    named = {}
-    for target in [*TARGETS, UNTIL_CLOSED]:
+    named = {model_of(UNTIL_CLOSED, "baseline (full)")}
+    for target in [*TARGETS, VISIT_COST, UNTIL_CLOSED]:
         # A Target of several classes has a Leaderboard for each.
         boards = sorted((walk.packet / "table").glob(f"leaderboard-{id_name_of(target)}*.csv"))
         assert boards, target
         names = set().union(*(table_at(path)["model"] for path in boards))
         if target != UNTIL_CLOSED:
             names |= set(walk.table("confirmation-scores", target)["model"])
-        named |= {model_of(target, name): name for name in names}
-    waiting = {model for model in named if model not in walk.scripts}
-    assert waiting, "The run fitted a model with an interaction."
-    assert {model for model in waiting if WITH_INTERACTIONS not in named[model]} == set()
-    text = report_text_of(walk.run_folder)
-    for model in waiting:
-        assert f"{model} has no Replay script yet, because it reads interactions" in text, model
-    assert "only a shallow tree" not in text
+        named |= {model_of(target, name) for name in names}
+    # Any other model has one by its name, which is its Model card's.
+    assert sorted((named | set(walk.cards())) - set(walk.scripts)) == []
+    readme = (walk.packet / "README.md").read_text(encoding="utf-8")
+    for text in (report_text_of(walk.run_folder), readme):
+        assert "no Replay script yet" not in text
 
 
 def report_text_of(run_folder: Path) -> str:
@@ -493,33 +566,29 @@ def test_the_reason_says_what_a_column_a_script_cannot_read_is(orders_dataset: P
     assert "visits_last" in added and "after prepare" in added
 
 
-@pytest.mark.parametrize(("method", "words"), [
-    ("balanced", "each class counts alike"),
-    ("rare_class_sample", "every row of the rare classes")])
-def test_a_model_with_class_weights_says_on_its_card_and_in_the_readme_it_has_no_script(
-        orders_dataset: Path, tmp_path: Path, method: str, words: str) -> None:
+@pytest.mark.parametrize("method", ["balanced", "rare_class_sample"])
+def test_a_model_with_class_weights_has_a_script(orders_dataset: Path, tmp_path: Path,
+                                                 method: str) -> None:
     card = {"weights": {"class_balance": method}}
-    model = waiting_model(orders_dataset, card)
+    model = waiting_model(orders_dataset, card, types={"distance_km": "numeric"})
+    assert replay_recipe.reason_without_script_of(model) is None
+    assert replay_recipe.reason_in_the_card_of(card) is None
+    (balanced,) = [step["parameters"] for step in replay_recipe.recipe_of(model)["steps"]
+                   if step["function"] == "balance_classes"]
+    assert balanced["method"] == method
+    replay_recipe._write_replay_files(tmp_path, {"order_value-ols-full": model})
+    assert (tmp_path / "replay" / "order_value-ols-full.py").is_file()
+    assert "no Replay script yet" not in (tmp_path / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(
+        orders_dataset: Path, tmp_path: Path) -> None:
+    model = waiting_model(orders_dataset, name="visits_last")
     reason = replay_recipe.reason_without_script_of(model)
-    assert words in reason and method in reason
-    assert replay_recipe.reason_in_the_card_of(card) == reason
     replay_recipe._write_replay_files(tmp_path, {"order_value-ols-full": model})
     readme = " ".join((tmp_path / "README.md").read_text(encoding="utf-8").split())
     assert f"`order_value-ols-full` has no Replay script yet, because {reason}." in readme
     assert "python replay/" not in readme
-
-
-def test_the_readme_and_the_card_name_each_model_that_reads_interactions(
-        walk: Explored) -> None:
-    readme = " ".join((walk.packet / "README.md").read_text(encoding="utf-8").split())
-    text = report_text_of(walk.run_folder)
-    waiting = [model for model, card in walk.cards().items() if card.get("interactions")]
-    assert waiting
-    for model in waiting:
-        said = f"`{model}` has no Replay script yet, because it reads interactions."
-        assert said in readme, model
-    said = "This model has no Replay script yet, because it reads interactions."
-    assert text.count(said) == len(waiting)
 
 
 # --- Cox, which has no Confirmation score -----------------------------------------------------
@@ -551,7 +620,8 @@ def rows_and_columns_of(walk: Explored, names: list[str]
         if name.startswith("models_read:"):
             assert set(rows[name]) <= {"True", "False"}, name
             rows[name] = rows[name] == "True"
-    (folder,) = walk.study_folder.glob("clean-*")
+    (folder,) = walk.study_folder.glob("clean-orders-*")
+    rows = rows[rows["clean_dataset"] == folder.name].reset_index(drop=True)
     columns = open_clean_dataset(folder, [*names, LEFT_OUT_COLUMN])
     return rows, columns, ~columns[LEFT_OUT_COLUMN].to_numpy(dtype=bool)
 
@@ -715,6 +785,71 @@ def test_a_script_s_files_hold_only_the_functions_its_model_needs(walk: Explored
     assert for_each_script(walk, unused) == {}
 
 
+def learned_numbers_in(value: object) -> set[float]:
+    """Each number with a fraction anywhere in `value`: a whole one, such as a count of bins,
+    can be a setting too."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list | tuple):
+        return set().union(*(learned_numbers_in(item) for item in value))
+    return {value} if isinstance(value, float) and not value.is_integer() else set()
+
+
+def test_a_recipe_holds_nothing_a_feature_or_fill_learned_on_training(walk: Explored) -> None:
+    """The script works each one out again from the Training rows, which shows how it was
+    made."""
+    learned = set(walk.table("model-fills", VISIT_COST)["value"]) - {"(missing)"}
+    learned = {float(value) for value in learned if not float(value).is_integer()}
+    for card in walk.cards().values():
+        for made in card.get("features", []):
+            learned |= learned_numbers_in({
+                name: value for name, value in made["parameters"].items()
+                if name in ("bounds", "centres", "edges", "knots", "loadings", "mapping",
+                            "source_fill", "training_means")})
+    assert len(learned) > 20
+    recipes = {model: json.loads((walk.packet / "replay" / f"{model}.json").read_text(
+        encoding="utf-8")) for model in walk.scripts}
+    assert {model for model in recipes if model.startswith(f"{VISIT_COST}-ols")}
+    held = {model: learned & learned_numbers_in(recipe["steps"])
+            for model, recipe in recipes.items()}
+    assert {model: found for model, found in held.items() if found} == {}
+
+
+def test_a_script_makes_each_feature_in_one_step_that_names_it(walk: Explored) -> None:
+    unnamed = {}
+    for model, card in walk.cards().items():
+        assert model in walk.scripts, model
+        steps = ast.parse(walk.scripts[model].read_text(encoding="utf-8")).body[3].body
+        calls = [{node.value for node in ast.walk(step) if isinstance(node, ast.Constant)}
+                 for step in steps
+                 if isinstance(step, ast.Expr) and isinstance(step.value, ast.Call)]
+        # The steps that name several columns, such as those of a bag of words, name what they
+        # are made from.
+        single = [made["names"][0] for made in card.get("features", [])
+                  if len(made["names"]) == 1]
+        found = [name for name in single if sum(name in named for named in calls) != 1]
+        if found:
+            unnamed[model] = found
+    assert unnamed == {}
+
+
+def test_a_script_names_only_the_columns_its_own_model_needs(walk: Explored) -> None:
+    beyond = {}
+    for model, card in walk.cards().items():
+        if card["target"] != VISIT_COST:
+            continue
+        needed = {VISIT_COST, card["design"]["unit_key"]}
+        needed |= {each["name"] for each in card["predictors"]}
+        for made in [*card.get("features", []), *card.get("interactions", [])]:
+            needed |= {*made.get("sources", []), *made.get("columns", [])}
+        assert model in walk.scripts, model
+        script = ast.parse(walk.scripts[model].read_text(encoding="utf-8"))
+        named = {node.value for node in ast.walk(script) if isinstance(node, ast.Constant)}
+        if found := named & set(visits()) - needed:
+            beyond[model] = found
+    assert beyond == {}
+
+
 def test_a_script_compares_the_version_of_each_library_it_imports(walk: Explored) -> None:
     installed = metadata.packages_distributions()
 
@@ -761,12 +896,14 @@ def test_without_the_raw_data_each_target_type_starts_from_the_clean_dataset(
         walk: Explored, tmp_path: Path) -> None:
     folder = tmp_path / "study"
     shutil.copytree(walk.study_folder, folder)
-    (folder / "raw" / RAW_FILE).unlink()
+    for name in (RAW_FILE, VISITS_FILE):
+        (folder / "raw" / name).unlink()
     copied = Explored(study_folder=folder, run_folder=folder / walk.run_folder.name)
     models = [model_of(target, name) for target, name in {
         "items": "poisson (full)", "late": "logit (full)",
         "carrier": "multinomial_logit (full)", "condition": "ordered_logit (full)",
-        "order_value": f"{NETWORK} (full)", UNTIL_CLOSED: "cox (full)"}.items()]
+        "order_value": f"{NETWORK} (full)", UNTIL_CLOSED: "cox (full)",
+        VISIT_COST: "ols (full)"}.items()]
     assert set(models) <= set(copied.scripts)
     ran = ran_without_the_toolbox([copied.scripts[model] for model in models],
                                   tmp_path / "away")

@@ -287,3 +287,95 @@ examples, on its research branch.
   the Training rows, as the Toolbox does, and not read from the log, so that the script shows how it was made.
 - For 2a: the Replay tests' one explore run must hold every feature kind, fill and balance, on the shapes of
   `tests/toolbox/shaped_studies.py` where that is simple. Keep its time near today's 13 minutes; say what it is.
+- **Tests phase, part 2a.** `tests/toolbox/test_replay_models.py`, at part 1's seam (what one explore run leaves in its Data
+  packet), and `test_replay_functions.py`, at `replay_functions.balance_classes` and `cleaned_raw_columns`. The run now has a
+  second dataset, customers' visits (`tests/toolbox/replayed_visits.py`, new), whose Target `cost` reads a Predictor of every
+  kind in `features.FEATURE_CATALOG`, each fill a Run file can name, and an interaction of each operation explore fits on
+  Training rows. One of its models is pinned to the Markov blanket's list and one to the reduced list. A kind added to the
+  catalog fails until a script makes it.
+  - The run and its scripts took 431 seconds, on a machine that other work was using, when only a few scripts could be made.
+    Measure it again once they all are, for `tests/file_seconds.json`.
+  - All but the tests of what already works fail, since the scripts are missing or `balance_classes` adds rows for the two
+    weighted balances. No test has seen a visits' script but the baseline's, so what follows that point hasn't run.
+- **For the implement phase, 2a.**
+  - **No run can fit `balanced` or `rare_class_sample`:** the search offers neither, a pin to one warns and keeps the plain fit,
+    and `model_cards._class_balanced_rows` would drop their weights. So the one run can't hold them. The tests hold the step
+    to `augmentation.training_fit_of`: the rows read, and their weights as `fit_weight`, a name these tests chose, kept apart
+    from the scores' `weight`. A Logit on the weighted rows must be the one on repeated rows, up to its constant. How the
+    chances are then put back on the real shares (`PriorShift`, or a sigmoid from folds) is not pinned: no run does it.
+    An `iterative` fill can't be reached either, and has no test.
+  - The visits' Raw data has free text, latitudes and longitudes, which a script must now read. Its holidays and sites are the
+    Study's own files.
+  - Tests ask that a recipe's steps hold no number a feature or fill learned on Training, that a feature with one column is
+    one call in `make_again` that names it, and that a script names only the visits' columns its own model needs.
+  - Every orders model that reads explore's features now reads the holidays too, so all of those wait until a script makes
+    that feature.
+  - Left as 2b's: a category cut to its top levels, since prepare's Proposal decides it, and a `ratio`, `difference`, `product`
+    or `sum` that prepare makes as a column.
+  - Two tests of part 1 that held "reads interactions" and the class balances as reasons are replaced, since 2a ends both.
+- **Implement phase, part 2a.** Every feature kind, fill and interaction explore makes is one step of a script
+  (`replay_recipe._FEATURE_STEPS`, `_INTERACTION_STEPS`), and what it learned is learned again on Training. All 139 models of the
+  tests' run have a script, and all match. The run and its scripts took 454 seconds.
+  - **Lengths:** a script is 112 to 541 lines and a functions file 826 to 2,864. The longest lists some 70 Predictors three times.
+  - **In the log:** `feature_made` gains `names` and more `settings` (the holidays, sites, stop words, cuts, clusters, words asked
+    for, and the Unit), and `interaction_made` is a new action. Holidays and sites are written into the script, so it doesn't read
+    those files again. A declined day of the week no longer counts as the date's own source.
+  - **`balanced` and `rare_class_sample`:** the weights reach the fit of OLS, Logit, naive Bayes, the shallow tree, boosting and
+    the forest. The other models say that a script can't do it for them yet. The chances of a `balanced` fit aren't put back on the
+    real shares of the classes, and the step's function says so: no run makes such a fit to compare with.
+  - A feature learned by Unit has no script where prepare kept a row's copies as one Unit, which only the Split's saved file tells
+    (it has one since the review fixes below).
+  - **Changed in the tests phase's work, setup only:** 37 holidays for 3, since with 3 the run itself couldn't fit Logit or QDA for
+    `late` and `carrier`; the searched Logit reads no features, since the run can't fit SMOTE's rows with an ordered code beside
+    its category; and the class weights' test gives `distance_km` its type, without which its reason is that it isn't in the data.
+  - New tests hold what no run reaches: interactions the search adds, a rule on pooled levels, and the mean Target of each class.
+  - Outside Files: `steps_explore_run_log.py`, `run_log/actions.py` and `run_log/log.py` log and follow what a script needs;
+    `features._spline_basis` takes its batch size, so a script needn't copy how free memory is read; the guide entry and
+    `guide.html`; and `CHANGES.md`, where a merge had left the Replay entry twice, one of them cut short.
+- **Review fixes, part 2a.**
+  - Fixed: a product the search added learns its middle values, the Training medians before any fill, in the script
+    (`add_centered_product`), and the log no longer holds them. A product of the Run file keeps its `centers`, which that run was
+    given, those of an accepted Proposal among them.
+  - Fixed: a feature learned by Unit where prepare kept a row's copies as one Unit now has a script. `rows.csv` gains
+    `split_unit:<target>`, a number for each Unit, only in that case. Outside Files: `report_publish.py` writes it, since only the
+    Split's saved file tells these Units, and `docs/main-readme.md` and `CHANGES.md` say so.
+  - Fixed: `cache.exact_quantiles` and `features._bin_numbers` in the features' steps, `fit_weighted_line` for the weighted fit
+    both lines had, `log.names_behind` for the three walks back through a Predictor's columns, `MISSING_LEVEL_FILL`, `OVERSAMPLING`,
+    the boolean and the comparison in the log's step, the condition of `fills_read`, and the names.
+  - Fixed, found on the way: a model of a Target of classes that both balances them and reads a bag of words would have stopped
+    its Report, since `streamed_fits` and `text_features` each had a `SAMPLE_ROWS`. The second is now `TEXT_SAMPLE_ROWS`. Outside
+    Files: `text_features.py`, its caller `steps_describe.py`, and the three tests that name it. A new test puts every step's code
+    in one functions file.
+  - **For the maintainer, an exception to "learned again":** a tree rule's thresholds and levels are given to the script, and its
+    comment says so. The screen fits trees to every pair and picks among their rules, so finding them again is the search, which no
+    script repeats.
+  - Declined: scripts that call `fit_features` and `apply_feature`. The functions file would hold the whole catalog's code for one
+    feature. The steps call the same quantiles, bins and splines, and a new test holds the missing mark, clipping, bins and splines
+    to those two functions.
+  - Declined: a spline batch sized from free memory. A script would have to copy how each system's memory is read. 100,000 rows of
+    six terms work in under 20 MB, and the fits and predictions of a script read as many at a time.
+  - Declined: class weights for the other models, and a `balanced` fit's chances put back on the real shares. No run makes such a
+    fit, and no code of the Toolbox does either in a model's fit, so there is nothing to copy or to match. **Owed by the ticket that
+    first lets a run make one,** with its script. The Report gives the reason until then.
+  - Answered, the tests' changed setups: the run itself can't fit the searched Logit on SMOTE's rows with those features, so no
+    script could be compared. The plain Logit still reads the features.
+- **Wording phase, part 2a.** The beginner reader's report is the second in
+  [reports/25-beginner-reader.md](../reports/25-beginner-reader.md), after part 1's, which is kept.
+  - **Fixed, wording only.** Stops 2 (what `fill` gives, and that it changes only what the step reads), 3 (what `unit` and
+    `split_unit` are), 4 (what `left`, `missing_left` and `known_codes` say), 5 (a run of digits, and `most_terms`), 6 (an empty
+    `cuts`), 7, 8 (`smote_nc` is named), 9, 10 (an example), 11 (an example, and what reads the column), 12, 13, 15, 18 and 19.
+    Outside Files: `run_log/actions.py`, `CHANGES.md`, `docs/main-readme.md`, the guide entry, and `guide.html` built again.
+  - **Not changed.** Stops 14, 16 and 17 are about names and the script's shape, not a sentence.
+  - **For the user,** as each would change what a sentence claims: stop 1, the rest of stops 2 to 5, and the six sentences the report
+    says claim too much.
+- **Finish phase, part 2a.** Status stays `open` for 2b, as the maintainer's note above says. `tests/file_seconds.json` still has
+  part 1's 660 seconds for `test_replay_models.py`: 2a's run with its scripts took 454, and the whole file wasn't timed again.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| Each column behind a Predictor, in turn | `run_log.log.names_behind` (0.6's 25) |
+| The Split's Units where the Unit key doesn't give them | `steps_explore_run_log.units_with_copies_of` (0.6's 25) |
+| In a Replay script, which rows are unmarked Training rows | `replay_functions.training_rows_of` (0.6's 25) |
+| In a Replay script, each row's Target and Unit | `replay_functions.targets_and_units_of` (0.6's 25) |

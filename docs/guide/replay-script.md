@@ -25,8 +25,8 @@ The Toolbox writes it and never runs it. After an explore run, the Data packet's
 holds the two files for each model that has a Model card, and for the baseline of a time until an
 event, which has no card. Beside them is the recipe, the list of steps they were built from. The
 packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
-such as when it reads interactions, or a kind of Predictor or a weighting of the classes that a
-script can't make yet. The packet's `README.md` lists those models too. Data prepared
+such as when it needs a column that prepare changed or made (the log of a number, for example), or
+its Raw data went through a Cleaning script. The packet's `README.md` lists those models too. Data prepared
 before version 0.6 needs prepare run again, then explore, before it gets one.
 
 ## What it assumes, and how the Toolbox checks
