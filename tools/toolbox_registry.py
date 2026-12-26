@@ -174,6 +174,7 @@ FILES: tuple[str, ...] = (
     "steps_explore_node_gains.py", "report_explore_node_gains.py",  # 19 what each Node adds
     # 24 a model made again without the Toolbox: its recipe, its script, the code it copies
     "replay_recipe.py", "replay_script.py", "replay_functions.py",
+    "reader_notes.py", "reader_notes.html",             # 40 a reader's notes on a Report
     # 44 the run log, in a folder of its own: the log, the actions it can hold, each column's
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
@@ -205,7 +206,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "shuffle_test", "target_gate", "screens", "predictor_record",
         "model_weights", "replay_script", "replay_functions")),
     ("L3 pages and graphs", (
-        "page", "notes", "charts_distributions", "charts_findings", "report",
+        "page", "notes", "reader_notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",
         "report_evidence", "report_pages", "report_build", "report_gallery",
         "report_overview", "report_claims", "report_shared_topics", "report_history",

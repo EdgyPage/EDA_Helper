@@ -645,7 +645,7 @@ def test_a_planted_entry_naming_no_row_or_function_is_found(
 # test grid show omega squared, the measure that corrects it.
 IDEAS = ("the-split", "periods", "adjustment-sets", "why-no-significant",
          "why-no-stepwise", "why-no-mean-for-skewed-data", "if-the-drawn-graph-is-right",
-         "eta-squared", "replay-script")
+         "eta-squared", "replay-script", "reader-note")
 
 
 def test_the_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:

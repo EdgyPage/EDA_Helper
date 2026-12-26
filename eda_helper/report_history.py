@@ -319,7 +319,8 @@ class TopicPages:
     def render(self, topic: PlannedTopic) -> str:
         links = replace(self.links, drawn={})
         sections = topic.renderer(self.inputs, links)
-        assets = report.page_assets(self.assets.css, links, self.assets.names)
+        assets = replace(report.page_assets(self.assets.css, links, self.assets.names),
+                         reader_notes_of=self.assets.reader_notes_of)
         self.drawings[topic.key] = write_drawings(self.folder / PACKET_FOLDER, links)
         if not sections:
             raise ValueError(f"Missing required page for Topic {topic.key}")
@@ -357,6 +358,7 @@ class TopicPages:
         sections = dict(content, report=self.sizes)
         digest = hashlib.sha256(run_file.hash_of(sections).encode())
         digest.update(self.assets.names.encode())
+        digest.update(self.assets.reader_notes_of.encode())
         digest.update(json.dumps(self.assets.css).encode())
         for path in sorted((self.folder / PACKET_FOLDER).rglob("*")):
             if path.is_file() and path.name != NOTES_FILE:
@@ -551,16 +553,23 @@ def snapshot(run_folder: Path, name: str) -> Path:
         refuse(sentence_of("report_history", "snapshot_exists", name=name))
     with tempfile.TemporaryDirectory(dir=parent) as temporary:
         candidate = Path(temporary) / name
-        candidate.mkdir()
-        entry = run_folder / OVERVIEW
         try:
-            shutil.copyfile(entry, candidate / OVERVIEW)
-            shutil.copytree(generation, candidate / generation.name)
-            verify_snapshot(candidate / generation.name, run_folder.name)
+            copy_publication(generation, candidate)
         except (OSError, ValueError, KeyError, TypeError):
             refuse(sentence_of("report_history", "incomplete_copy"))
         candidate.rename(destination)
     return destination / OVERVIEW
+
+
+def copy_publication(generation: Path, candidate: Path) -> Path:
+    """Copy the published `generation` and its overview to the new folder `candidate`, check
+    the copy against the publication's record, and return the copied generation."""
+    candidate.mkdir()
+    shutil.copyfile(generation.parent / OVERVIEW, candidate / OVERVIEW)
+    copied = candidate / generation.name
+    shutil.copytree(generation, copied)
+    verify_snapshot(copied, generation.parent.name)
+    return copied
 
 
 def saved_results(run_folder: Path, fingerprints: dict[str, str]) -> dict[str, StepResult]:

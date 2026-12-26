@@ -217,6 +217,15 @@ def test_the_source_line_is_no_longer_said_to_sit_under_every_graph() -> None:
     assert "How we know" in text, text
 
 
+def test_a_reader_note_is_its_own_word_and_says_where_it_is_kept() -> None:
+    entry = glossary_entry("Reader note")
+    assert "Analyst note" in entry and "browser" in entry
+    assert "Reader note" in glossary_entry("Analyst note")
+    guide = entry_text("reader-note")
+    assert "browser" in guide and "`report.reader_notes`" in guide
+    assert "copy_with_notes" in guide
+
+
 def test_the_glossary_says_provenance_only_to_avoid_it() -> None:
     lines = [line for line in GLOSSARY.read_text(encoding="utf-8").splitlines()
              if "provenance" in line.lower()]

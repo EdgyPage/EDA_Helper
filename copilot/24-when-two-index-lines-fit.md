@@ -93,7 +93,9 @@ choose the file to load.
   11.
 - **R23** A Report view, a finding's words for how sure it is ("held up"), its pointer or a
   `?view=` link: 05 with 25. Not 25 for prior exposure (05 alone), a week (R6), or whether a
-  model's score was checked on other rows (05 with 18).
+  model's score was checked on other rows (05 with 18). A page's Notes button (a Reader note),
+  or leaving it out: 05 with 25. A cell that copies a Report to give it the
+  button: 01 with 25.
 - **R24** Reading what an explore Report says it left out: 26 alone, such as why a Target's
   search stopped, a model with a score and no rank, or a Predictor classed noise, redundant,
   interaction-only or uncertain; also whether fewer Predictors do about as well, a size group or

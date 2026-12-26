@@ -5,7 +5,8 @@ pasted Report, in its words and numbers.
 
 Objective: explain what a Report view shows, how sure a finding is, where its detail is, and
 a link that opens in a view. Load this file beside `05-reading-a-report.md`, whose Rules and
-Words hold here too, in a new chat.
+Words hold here too, in a new chat. For a notebook cell that copies a Report (R6, R7), load it
+beside `01-studies-and-runs.md` instead, and follow that file's Output.
 
 ## Terms
 
@@ -20,6 +21,9 @@ Words hold here too, in a new chat.
 - **Held up**, **Did not hold up**: the run's test on the rows set aside agreed with the
   claim, or went against it. **Measured**: those rows gave a number that no such test
   decided. **Not checked**: the run didn't read those rows for the claim, and says why.
+- **Reader note**: what a reader writes on a page of the Report with its Notes button. It is
+  kept in their browser and in the file they save, never in the Report. An **Analyst note** is
+  part of the Report: file `09-graphs-and-notes.md`.
 - **Data packet**: the folder `packet` inside the Report's folder (`report-` and letters),
   which sits beside the overview. It holds each table and graph whose caption names a file
   after "Data packet:".
@@ -40,6 +44,9 @@ up or not, the line names that and the number those rows gave. Evidence adds eac
 | P2 | "how sure is it", "held up", "did not hold up", "measured", "not checked" | R3 |
 | P3 | "where is the detail", "See the", "Where to look", the Data packet | R4 |
 | P4 | a link with `?view=`, "the link a colleague sent" | R5 |
+| P5 | "I rebuilt the Report, now share it" | R6 |
+| P6 | "a copy with the Notes button", an older Report without the button | R7 |
+| P7 | the Notes button, "where are my notes", "leave the Notes button out" | R8, R9 |
 
 ## Rules
 
@@ -54,6 +61,16 @@ up or not, the line names that and the number those rows gave. Evidence adds eac
 - **R4** Quote a pointer as where the detail is, never its contents; a Data packet file's
   row names its file.
 - **R5** A link with `?view=` opens the page in that view; without one, in Evidence.
+- **R6** `run.export_topics()` always uses the original publication, even after
+  `run.rebuild_report()`.
+- **R7** `run.copy_with_notes(destination)` copies the whole published Report to a new folder,
+  each page with a Notes button and no notes yet. It refuses a run whose Report has no
+  `overview.html`: start a new run.
+- **R8** Reader notes stay in the browser they were written in. Clearing the browser's data
+  deletes any not saved with "Save to file", one file for each page. On another computer, or in
+  a copy of the Report, choose "Open a file" on the same page.
+- **R9** `report.reader_notes` in the Run file: `true`, the default, puts the Notes button on
+  each page, and `false` leaves it out. Then `run.go()` publishes the Report again.
 
 ## Worked patterns
 

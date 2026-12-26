@@ -112,6 +112,7 @@
   "tests/toolbox/test_predictor_record.py": 130.2,
   "tests/toolbox/test_public_names.py": 1.3,
   "tests/toolbox/test_read.py": 8.2,
+  "tests/toolbox/test_reader_notes.py": 13.9,
   "tests/toolbox/test_records.py": 0.0,
   "tests/toolbox/test_reduction.py": 0.1,
   "tests/toolbox/test_reduction_review.py": 0.1,

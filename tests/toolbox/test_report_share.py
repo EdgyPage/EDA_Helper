@@ -1,6 +1,7 @@
 """A selected Topic and its evidence can leave the Study together."""
 
 import json
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
@@ -199,7 +200,7 @@ def test_growth_with_run_wide_names(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
         def share(run: Path = folder) -> None:
             entry = export_topics(run, tmp_path / f"copy-{next(destinations)}", ["eda"])
-            assert "column-" not in entry.read_text(encoding="utf-8")
+            assert not re.search(r"column-\d", entry.read_text(encoding="utf-8"))
 
         jobs.append((names, 1, share))
     cost = report_cost(jobs, rows=0, repeats=5)

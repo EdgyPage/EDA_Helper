@@ -762,8 +762,15 @@ observed class for about 90 out of 100 comparable new rows.
 **Analyst note**:
 Text a person writes under a section heading in the run's `notes.md`, shown as theirs
 in the next publication and never cited as evidence.
-It stays with the same analytical section when the heading or page changes.
+It stays with the same analytical section when the heading or page changes. What a reader
+writes on a published page is a Reader note.
 _Avoid_: comment, annotation, commentary
+
+**Reader note**:
+What a reader writes on a page of a published Report, on selected text or a heading, graph,
+table or Model card. It is kept in the reader's browser and in the file they save, and never
+changes the Report, unlike an Analyst note, which is part of it.
+_Avoid_: comment, markup, annotation
 
 **Run summary**:
 The record of how long each step of a run took, when it started and ended, the memory it used

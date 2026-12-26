@@ -1,0 +1,23 @@
+{
+ "script": "ab746064007cf7bd2cd2d5ae910e7f70870b7260a9536ea70e5708b64216a567",
+ "checks": {
+  "a note made is listed with what it is on": true,
+  "two notes made at once have ids of their own": true,
+  "an edited note keeps its id, its place and its quote": true,
+  "a deleted note is gone, also when the page opens again": true,
+  "the page opened again in the same browser has its notes": true,
+  "a page never shows the notes of another page or review": true,
+  "notes made, edited and saved open the same on another computer": true,
+  "opening a file keeps the notes already on the page and doubles none": true,
+  "a later wording in a file replaces the wording here, which stays in the note": true,
+  "an earlier wording in a file leaves the wording here, and stays in the note": true,
+  "the earlier wordings travel in the saved file": true,
+  "notes on other pages of the run are listed, and of no other run": true,
+  "a file of another page, or no notes file, is refused and changes nothing": true,
+  "a file saved for development keeps its fields, its review and its section order": true,
+  "a file saved before the overlay moved into the Toolbox opens": true,
+  "a browser that keeps nothing still lists the notes and says they are not kept": true,
+  "notes the browser holds in a form it cannot read are left as they are": true
+ },
+ "saved": "{\n  \"report\": \"run-explore-orders-1/eda.html\",\n  \"saved\": \"2026-12-26T08:44:23.613Z\",\n  \"review\": \"\",\n  \"sections\": [],\n  \"comments\": [\n    {\n      \"anchor\": \"distributions\",\n      \"artifact\": \"table:counts\",\n      \"quote\": \"Counted 3 orders\",\n      \"text\": \"Name the site, café <b>north</b>.\",\n      \"id\": \"nmy46ayt81u50gs3t\",\n      \"page\": \"run-explore-orders-1/eda.html\",\n      \"time\": \"2026-12-26T08:44:23.612Z\"\n    },\n    {\n      \"anchor\": \"distributions\",\n      \"artifact\": \"\",\n      \"quote\": \"\",\n      \"text\": \"Show the units.\",\n      \"id\": \"nmy46ayt8qlz23ap8\",\n      \"page\": \"run-explore-orders-1/eda.html\",\n      \"time\": \"2026-12-26T08:44:23.612Z\"\n    }\n  ]\n}"
+}
