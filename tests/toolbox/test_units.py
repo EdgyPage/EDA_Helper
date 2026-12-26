@@ -345,7 +345,8 @@ def test_an_earlier_cutoff_still_counts_where_the_outcome_is_past_the_follow_up_
     # Its pick ended at 07:30: before the window's end, after its cutoff.
     cutoffs = _times("2025-01-02 09:00", "2025-01-02 12:00", "2025-01-03 08:00",
                      "2025-01-02 07:00").to_numpy()
-    result = _unit_table(nodes, follow_up_days=2, cutoffs=cutoffs, cutoff_column="promised_at")
+    result = _unit_table(nodes, follow_up_days=2, cutoffs=(cutoffs, cutoffs),
+                         cutoff_column="promised_at")
     assert _column(result, "reached the end") == [True, True, False, False]
     assert _column(result, "weight") == [1.5, 2.0, None, None]
     # The cutoff takes no event from the Target's own Node: only the window does.

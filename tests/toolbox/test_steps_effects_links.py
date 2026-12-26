@@ -8,8 +8,9 @@ of a dataset kept by site and day.
 The rules pinned here where effects read otherwise before, each a result change:
 
 - a row known at the very time of the outcome isn't read;
-- a date with no hour is known at the end of its day, at a Node with a Unit key; at one joined
-  by day, as before, it is read on the outcome's own day, with a warning;
+- where an event and the outcome share a day and one has only a date, the event counts, with a
+  warning, however the Node is joined; 0.5 left out an event with a time on the day of such an
+  outcome;
 - a dataset with no times isn't read unless the Run file says that its values are fixed;
 - a Node that attaches no time of its dataset is read by the dataset's own;
 - with no outcome time named, the date that prepare split the Target's dataset on is it;
@@ -213,18 +214,99 @@ def test_a_row_known_at_the_outcome_or_after_it_is_never_read(study: Path,
         len(at_outcome) + len(after))
 
 
-def test_a_date_with_no_hour_is_known_at_the_end_of_its_day(study: Path) -> None:
-    inspections = pd.DataFrame({
-        "order_id": np.tile(KEYS, 2),
-        "inspected_on": np.concatenate([day_text(SHIPPED - 24 * HOUR), day_text(SHIPPED)]),
-        "score": [*WEIGHTS, *np.full(ORDER_COUNT, TOO_LATE)]})
-    write_clean(study, "clean-inspections-1", inspections,
-                {"order_id": IDENTIFIER, "inspected_on": DATE, "score": NUMBER},
-                unit_key="order_id", date_column="inspected_on")
-    built = built_from(study, [
-        node_of("inspection", "clean-inspections-1", ["inspected_on", "score"]),
-        shipping_node()])
-    np.testing.assert_allclose(built.read("score"), WEIGHTS)
+def write_inspections(study: Path, *pieces: tuple[np.ndarray, int, np.ndarray | float]) -> None:
+    """Inspections of the orders that each of `pieces` numbers, dated so many days from its
+    outcome's, with a score."""
+    write_clean(study, "clean-inspections-1", pd.DataFrame({
+        "order_id": np.concatenate([KEYS[numbers] for numbers, _, _ in pieces]),
+        "inspected_on": np.concatenate([day_text(SHIPPED[numbers] + days * 24 * HOUR)
+                                        for numbers, days, _ in pieces]),
+        "score": np.concatenate([np.broadcast_to(score, len(numbers)).astype(float)
+                                 for numbers, _, score in pieces])}),
+        {"order_id": IDENTIFIER, "inspected_on": DATE, "score": NUMBER}, unit_key="order_id",
+        date_column="inspected_on")
+
+
+def inspection_node(made_from_events: str | None = None) -> Node:
+    columns = ["inspected_on", "score"]
+    if made_from_events is not None:
+        columns.append(made_from_events)
+    return node_of("inspection", "clean-inspections-1", columns)
+
+
+def the_warning_of_dates(built: Built) -> str:
+    """The one warning of values that rest on a date with no hour."""
+    (warning,) = [text for text in built.warnings if "There are only dates in" in text]
+    return warning
+
+
+def test_a_date_with_no_hour_counts_on_the_outcome_s_own_day_with_a_warning(
+        study: Path) -> None:
+    # A third of the orders are inspected on the day they shipped, as well as the day before.
+    same_day = NUMBERS[::3]
+    write_inspections(study, (NUMBERS, -1, 1.0), (same_day, 0, WEIGHTS[same_day]),
+                      (NUMBERS, 1, TOO_LATE))
+    built = built_from(study, [inspection_node("inspection: count"), shipping_node()])
+    is_same_day = np.isin(NUMBERS, same_day)
+    np.testing.assert_allclose(built.read("score"), np.where(is_same_day, WEIGHTS, 1.0))
+    np.testing.assert_allclose(built.read("inspection: count"), np.where(is_same_day, 2, 1))
+    warning = the_warning_of_dates(built)
+    assert f"{len(same_day)} of the {ORDER_COUNT} Units have a value from inspection" in warning
+    assert "may be wrong in size or direction" in warning
+    assert "inspection's known_at" in warning
+    # A lag, or an earlier day's row, isn't how this Node is joined.
+    assert "lag" not in warning and "earlier day" not in warning and "day before" not in warning
+
+
+def test_where_both_have_an_hour_nothing_is_said_of_dates(study: Path) -> None:
+    write_picks(study, picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, 2, TOO_LATE)))
+    built = built_from(study, [picking_node(["picked_at", "weight"]), shipping_node()])
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+    assert not [text for text in built.warnings if "only dates" in text]
+
+
+def write_dated_shipping(study: Path) -> None:
+    """The orders again as `DELIVERIES`, each shipped on a date with no hour, and promised at
+    09:00 that day."""
+    write_clean(study, DELIVERIES, pd.DataFrame({
+        "order_id": KEYS, "shipped_on": day_text(SHIPPED),
+        "promised_at": SHIPPED - 6 * HOUR, "number": NUMBERS.astype(float)}),
+        {"order_id": IDENTIFIER, "shipped_on": DATE, "promised_at": TIMESTAMP,
+         "number": NUMBER}, unit_key="order_id", date_column="shipped_on")
+
+
+def test_an_outcome_with_only_a_date_counts_the_events_of_its_day_with_a_warning(
+        study: Path) -> None:
+    write_dated_shipping(study)
+    write_picks(study, picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, 10, TOO_LATE)))
+    built = built_from(study, [picking_node(["picked_at", "weight"]),
+                               node_of("shipping", DELIVERIES, ["shipped_on", "number"])],
+                       read_before_shipped_on)
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+    warning = the_warning_of_dates(built)
+    assert "only dates in the outcome's shipped_on" in warning
+    assert "effects.outcome_time_column" in warning and "known_at" not in warning
+
+
+def read_before_shipped_on(content: dict[str, object]) -> None:
+    content["effects"]["outcome_time_column"] = "shipped_on"
+
+
+def test_an_outcome_with_only_a_date_still_gives_way_to_a_cutoff_with_an_hour(
+        study: Path) -> None:
+    write_dated_shipping(study)
+    # Each order is promised at 09:00 on the day it shipped.
+    write_picks(study, picks_at((NUMBERS, -8, WEIGHTS), (NUMBERS, -5, TOO_LATE)))
+
+    def read_before_both(content: dict[str, object]) -> None:
+        read_before_shipped_on(content)
+        linking(cutoff_column="promised_at")(content)
+
+    built = built_from(study, [picking_node(["picked_at", "weight"]),
+                               node_of("shipping", DELIVERIES, ["shipped_on", "number"])],
+                       read_before_both)
+    np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+    assert f"{ORDER_COUNT} of the {ORDER_COUNT} Units" in the_warning_of_dates(built)
 
 
 def test_a_node_joined_by_day_is_read_on_the_outcome_s_own_day_with_a_warning(
@@ -244,7 +326,7 @@ def test_a_node_joined_by_day_is_read_on_the_outcome_s_own_day_with_a_warning(
     np.testing.assert_allclose(built.read("crew"), crew[day_text(picked)])
     # Only the orders picked on the day of their outcome are warned of.
     (warning,) = [text for text in built.warnings if "only dates" in text]
-    assert f"{len(same_day)} of the {ORDER_COUNT} Units took a staffing row" in warning
+    assert f"{len(same_day)} of the {ORDER_COUNT} Units have a value from staffing" in warning
 
 
 def test_a_row_read_by_day_that_was_posted_after_the_outcome_is_never_read(study: Path) -> None:
@@ -293,7 +375,7 @@ def test_staffing_by_day_and_an_outcome_with_only_a_date_give_an_estimate(study:
     [warning] = [text for text in artifact_of(
         earlier["graphs_and_units"], steps_effects.GRAPHS_READ_ID)["warnings"]
         if "only dates in staffing's day and the outcome's shipped_on" in text]
-    assert f"{ORDER_COUNT} of the {ORDER_COUNT} Units took a staffing row" in warning
+    assert f"{ORDER_COUNT} of the {ORDER_COUNT} Units have a value from staffing" in warning
 
 
 def test_a_node_that_attaches_no_time_is_read_by_its_dataset_s_own(study: Path) -> None:
@@ -373,20 +455,12 @@ def test_an_event_kept_out_by_when_it_was_posted_isn_t_said_to_have_come_late(
             "their Unit's outcome or after it are left out.") in reason_of(built, "weight")
 
 
-def test_an_event_with_only_a_date_isn_t_said_to_have_come_after_the_outcome(
+def test_an_event_with_only_a_date_isn_t_said_to_have_come_before_or_after_the_outcome(
         study: Path) -> None:
-    inspections = pd.DataFrame({"order_id": KEYS, "inspected_on": day_text(SHIPPED),
-                                "score": WEIGHTS})
-    write_clean(study, "clean-inspections-1", inspections,
-                {"order_id": IDENTIFIER, "inspected_on": DATE, "score": NUMBER},
-                unit_key="order_id", date_column="inspected_on")
-    built = built_from(study, [
-        node_of("inspection", "clean-inspections-1", ["inspected_on", "score"]),
-        shipping_node()])
-    reason = reason_of(built, "score")
-    assert "that came at" not in reason
-    assert "count as known, by their inspected_on, only at their Unit's outcome" in reason
-    assert "though it may have come earlier that day" in reason
+    write_inspections(study, (NUMBERS, 0, WEIGHTS))
+    reason = reason_of(built_from(study, [inspection_node(), shipping_node()]), "score")
+    assert "No inspection event is shown to have been known only at its Unit's" in reason
+    assert "the date alone doesn't show that the event was known before it" in reason
 
 
 # --- What the Run file's links name -----------------------------------------------------------
@@ -444,14 +518,14 @@ def test_a_node_linked_by_site_and_day_gives_each_unit_its_own_site_s_row(study:
 
 
 def test_units_a_linked_node_gives_no_value_are_counted_by_why(study: Path) -> None:
-    # Every row is of the day before its order's outcome, but for the late ones, which `links`
-    # matches by a column that holds the outcome's own day.
+    # Every row is of the day before its order's outcome, but for the late ones, posted the day
+    # after it.
     shipping_days = day_text(SHIPPED - 24 * HOUR)
     staffing = pd.DataFrame({
         "site": np.resize(SITE_NAMES, ORDER_COUNT), "day": shipping_days,
         "posted_on": day_text(SHIPPED - 24 * HOUR), "crew": WEIGHTS})
     late, absent, untimed = NUMBERS[:3], NUMBERS[3:5], NUMBERS[5:6]
-    staffing.loc[late, "posted_on"] = day_text(SHIPPED[late])
+    staffing.loc[late, "posted_on"] = day_text(SHIPPED[late] + 24 * HOUR)
     staffing.loc[untimed, "posted_on"] = None
     staffing = staffing.drop(index=absent)
     write_clean(study, STAFFING, staffing, {"site": CATEGORY, "day": DATE, "posted_on": DATE,
@@ -465,8 +539,8 @@ def test_units_a_linked_node_gives_no_value_are_counted_by_why(study: Path) -> N
     assert warning.startswith(f"6 of the {ORDER_COUNT} Units at shipping have no value")
     assert ("Of these, 2 have no row with that site and day at all, 3 have only rows known too "
             "late and 1 has only rows with no time.") in warning
-    # The late ones can be read, once their times of day are named.
-    assert "times are only dates" in warning and "links.datasets" in warning
+    # No row is of the outcome's own day, so no value rests on a date alone.
+    assert not [text for text in built.warnings if "only dates in" in text]
 
 
 def test_a_linked_column_s_lineage_names_the_later_date_its_node_attaches(study: Path) -> None:
@@ -556,11 +630,13 @@ def test_a_change_to_the_links_reads_the_nodes_again(study: Path) -> None:
 # --- A planted effect of a dataset kept by site and day ---------------------------------------
 
 
-@pytest.fixture(scope="module")
-def staffed_run(tmp_path_factory: pytest.TempPathFactory) -> dict[str, StepResult]:
+@pytest.fixture(scope="module", params=[1, 0], ids=["the day before", "its own day"])
+def staffed_run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+                ) -> dict[str, StepResult]:
     """Each step's result of an effects run where an order takes `CREW_SLOPE` days more for
-    each person its own site had the day before it was shipped. The other site's crew says
-    nothing of it. A dataset with no times is drawn too, and left out."""
+    each person its own site had so many days before it was shipped, by a staffing dataset
+    with only dates. The other site's crew says nothing of it. A dataset with no times is
+    drawn too, and left out."""
     rng = np.random.default_rng(32)
     study = tmp_path_factory.mktemp("staffed") / "study"
     eh.new_study(study)
@@ -570,8 +646,8 @@ def staffed_run(tmp_path_factory: pytest.TempPathFactory) -> dict[str, StepResul
     day, site = (np.repeat(index.ravel(), 6) for index in np.indices(crew.shape))
     count = len(day)
     keys = np.array([f"A-{number:06d}" for number in range(count)], dtype=object)
-    shipped = days[day].astype("datetime64[s]") + (
-        24 * 3600 + rng.integers(8 * 3600, 18 * 3600, count)).astype("timedelta64[s]")
+    after = request.param * 24 * 3600 + rng.integers(8 * 3600, 18 * 3600, count)
+    shipped = days[day].astype("datetime64[s]") + after.astype("timedelta64[s]")
     weight = rng.normal(10, 2, count)
     delay = 5 + CREW_SLOPE * crew[day, site] + WEIGHT_SLOPE * weight + rng.normal(0, 1, count)
     write_clean(study, SHIPPING, pd.DataFrame({
@@ -626,6 +702,19 @@ def test_a_planted_effect_of_a_site_and_day_dataset_is_found(
     assert crew["high"] < 0, "the effect is told apart from none"
     # Six orders share each row of the staffing, so their errors aren't taken as independent.
     assert crew["standard_error_kind"] == "clustered"
+
+
+def test_only_an_effect_of_the_outcome_s_own_day_is_warned_of(
+        staffed_run: dict[str, StepResult], request: pytest.FixtureRequest) -> None:
+    record = artifact_of(staffed_run["graphs_and_units"], steps_effects.GRAPHS_READ_ID)
+    warnings = [text for text in record["warnings"] if "only dates in staffing's day" in text]
+    is_own_day = "its own day" in request.node.name
+    assert len(warnings) == is_own_day
+    if is_own_day:
+        assert f"{record['units']:,} of the {record['units']:,} Units" in warnings[0]
+        # Linked by its own keys, it is read by no lag.
+        assert "keyless_lag_days" not in warnings[0]
+        assert "link it by that day" in warnings[0]
 
 
 def test_a_run_goes_on_to_its_end_without_a_node_that_has_no_times(

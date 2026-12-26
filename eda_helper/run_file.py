@@ -47,9 +47,9 @@ newline, so the Dashboard computes the same hash from the same content.
     dates of a Node that has the hours between them), else the date that prepare split the
     dataset on, else its first date column. In place of either of these two, effects takes
     the first date a Node attaches on the rows where that is later. The run warns where
-    another of its dates is later on some rows. In a column of dates with no hour, a row is
-    known at the end of its day, but effects reads the row of the outcome's own day, with a
-    warning, from a dataset it reads by day;
+    another of its dates is later on some rows. Where a row and the outcome
+    share a day and one of them has only a date, with no hour, the row is read and the run
+    warns;
   - `fixed`: for a dataset with no times, true to say its values never change, such as a
     product's weight, so it can be read. With false, the run goes on without its columns and
     warns. For a dataset that has times, it matters only where there is no outcome time to

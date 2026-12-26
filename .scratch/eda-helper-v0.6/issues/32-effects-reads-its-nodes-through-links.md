@@ -169,18 +169,18 @@ with its own time rules.
 - **For ticket 30**, what `copilot/27-an-effects-report-s-events-and-units.md` should say:
   - Terms, Outcome time: `effects.outcome_time_column`, else the date that prepare split the Target's dataset on, which
     the person checks. With neither, the run refuses a dataset that has times, unless `links` says it is fixed.
-  - R1: only visits known before the outcome count, always. One at the outcome's very time doesn't, nor one dated the
-    outcome's day with no hour. A visit "counts as known" by the column the Report names, which can be later than when it
+  - R1: only visits known before the outcome count, always. One at the outcome's very time doesn't. One that
+    shares the outcome's day does, where either has only a date, and the Report warns of it. A visit "counts as known" by the column the Report names, which can be later than when it
     came, so say "wasn't known before the outcome", never "came after it".
   - R5: this holds wherever the outcome's time is known, named or prepare's.
   - R7: the last row of the day known strictly before the outcome, or before the end of the follow-up days, not "up to"
     it. With only dates, the rule there stays as it is: the row of the outcome's own day is read, and the date alone
-    doesn't show that it was known first. Of the two ways out, "attach times of day" is now to name a column that holds
+    doesn't show that it was known first. The same warning now comes for any Node with only dates, so P4's row in the
+    table and the rule are for all three joins, and the lag is a way out only for a dataset read by day. Of the ways out, "attach times of day" is now to name a column that holds
     them as the dataset's `known_at` in `links`. `tools/copilot_tasks/27-...toml` quotes the warning's old words.
   - A new rule: the Run file's `links` can name keys for such a dataset, such as site and day. Each Unit then reads the
     row last known before its outcome with its own keys. Quote the Report's count of each reason for no value: keys with
-    no row at all (check how they are written) and rows known too late (name a `known_at` with times of day, or link by an
-    earlier day).
+    no row at all (check how they are written) and rows known too late.
   - A new rule: "n = 600 Units on 12 shared rows of clean-sites-1" means that many Units read each row, so the estimate
     rests on the 12 rows, not on the 600 Units.
 - **Outside Files, finish phase:** `dashboard.py`, `report_effects.py`, `tests/toolbox/scaling.py` and `test_scaling.py`, by the
@@ -227,3 +227,50 @@ with its own time rules.
   - Linked by site and day with dates only, a row of the outcome's own day is never read, in effects or in explore. effects
     warns of it and says what to do. explore says that 0% of the pairs were known before the cutoff and to check the keys,
     not that dates with no hour are why.
+- **2026-12-25, D33: a same-day row is read, with a warning, in effects and in explore.** The user: "go with the warn.
+  Creating datasets is so combinatorialy and business logic dependent that the toolbox can assume the dataset I gave it has
+  what I'm looking for". It replaces the entry above where the two differ: what it left to decide, and what it says of the
+  example, of site and day and of explore.
+  - The rule, one for both, told in the docstring of `links.py`: where a row and the outcome, or an earlier cutoff, share a
+    day and one has only a date, the row is read, and the run warns. A row that a date or an hour shows to be later is
+    never read. Where both have hours, it is still strictly before. It holds for every join. The end of the follow-up days
+    follows it too, and so does an outcome with only a date beside a cutoff with hours: the cutoff's hour still keeps
+    later rows out. An outcome at 00:00:00 in a column that has hours is taken as midnight, so no row dated that day comes
+    before it.
+  - effects warns once for each Node: how many Units have a value that rests on such an event, what could be wrong and how
+    to be surer. A lag is named only for a Node read by day, and an earlier day's key only for one linked by its own keys.
+  - explore warns once for each linked dataset, beside its columns in the Report: how many Training rows read such a row,
+    and that the scores can look better than on new rows if it was written after the outcome. The shares that judge a key
+    count such a row as known, so dates with no hour no longer send anyone to check a right key.
+  - A result change, in `CHANGES.md`: an event with an hour on the day of an outcome with only a date now counts. 0.5 left
+    it out where the Node joined on the Unit key. "An event dated the outcome's day no longer counts" is out.
+  - Tests that held the strict rule, rewritten. 17's (written with 16), in `test_links.py`:
+    `test_a_date_with_no_hour_is_known_at_the_end_of_its_day`, now
+    `test_a_row_of_the_cutoff_s_own_day_is_read_where_one_of_them_has_no_hour`. This ticket's, in
+    `test_steps_effects_links.py`: the test of the same name, now
+    `test_a_date_with_no_hour_counts_on_the_outcome_s_own_day_with_a_warning`; what a reason may claim of a date; and the
+    counts of why a linked Node gives no value, whose late rows are now a day later. `staffed_run` plants its effect twice, on
+    the day before and on the outcome's own. `test_units.py` gives `cutoffs` as the earliest and the latest.
+  - **The effects example gives every number of 0.5's:** order_value 55.5792 and late -3.7115, on Confirmation 55.4937 and
+    -3.4490. What differs is words, the renamed column, the `links` kept in `record:graphs-read`, and the new warning, which
+    counts all 5,010 Units.
+  - Memory: each measured column of the Unit table kept an index with its numbers written out, 8 bytes a Unit, that
+    `reindex` had filled in. `units._values_by_unit` gives it a fresh one. The step's peak grew by 249 bytes a Unit before
+    and by 217 after, against the bound of 256.
+  - **For the merge with 36**, which stays as it is but for what it says of times:
+    - `run_plan.py`: `READ_BEFORE`, "read before the cutoff by a link", and the module's docstring with it: a link also reads
+      a row dated the cutoff's own day where one of the two has no hour, and the Report says how many Training rows rest on
+      one. The same goes for the reason `_times_by_link` gives ("only where its ..., is before
+      ..."). The plan reads a sample at most, so it can't count them. `link_rows_and_cutoffs_of` returns one cutoff for each
+      row: explore's step also needs the earliest (`cutoff_bounds_of`) to count the rows it warns of.
+    - `leakage-audit.md`: "only values known before the outcome are read" becomes "a value known before the outcome is read,
+      or one dated its own day where either has no hour, with a warning". "Not shown to be before the outcome" is of
+      `columns.known_times`, where a date on the same day is still not shown to be before: it stays.
+    - `leakage.rows_known_before` holds that rule, not the links', and stays.
+    - `links.typical_lead_of` takes a date as the end of its day, so a row of the cutoff's own day gives a lead under 0
+      where the cutoff has an hour: count it as 0, or as unknown. `cutoffs_of` now gives an outcome with only a date the end
+      of its day.
+  - Outside Files: `dashboard.py`, `steps_explore_dataset.py`, `report_explore_opening.py`, `test_links.py` and
+    `test_steps_explore_links.py`, by the maintainer's answers; `dashboard.html` and `guide.html` regenerated.
+  - Checks: `run_tests.py near 051642d4` ran to its end and failed one, the offline policy's reading of a new test, which
+    read a table with pandas and now reads it with `csv`. Every scaling test passed in that run.

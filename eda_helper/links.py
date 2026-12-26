@@ -8,13 +8,16 @@ exactly as written. The Run file names it, and the default is the Unit key.
   `linked_reads_of` says which other dataset each of those is read from, by which link, known
   at which of its columns and before which cutoff, and which datasets are left out.
 - `cutoffs_of` gives each Target row's cutoff: its outcome time, or an earlier time the Run
-  file names.
+  file names; `cutoff_bounds_of` gives the earliest it may be too, where a date has no hour.
 - `matches_of` gives, for each Target row, the other dataset's rows with its key that were
   known strictly before its cutoff. A row is known at the column the link names, else the end
-  time or the time given for its dataset. Where that column holds only dates, with no hour, a
-  row is known at the end of its day. A dataset with no times is left out unless the Run file
-  says its values are fixed. `last_rows_of` gives the last of them alone, and why a Target row
-  reads none.
+  time or the time given for its dataset. A dataset with no times is left out unless the Run
+  file says its values are fixed. `last_rows_of` gives the last of them alone, and why a Target
+  row reads none.
+- Where a row and the cutoff share a day and one of them has only a date, with no hour, their
+  order isn't known: the row is read, by explore and by effects alike, and the run warns.
+  `rests_on_a_date` says which of the rows read these are. A row that a date or an hour shows
+  to be later is never read.
 - `evidence_of` shows how many Target rows match, how many rows each key has, and whether the
   times run the right way, beside what shuffled keys give. It marks a key that does no better
   than shuffled keys, keys that look written two ways, keys that look reused and a dataset
@@ -35,7 +38,7 @@ import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_datetime64_any_dtype, is_numeric_dtype
 
-from .cache import DATE_TYPES
+from .cache import DATE_TYPES, holds_only_dates
 from .graph import DURATION, CausalGraph, event_columns_of
 from .refusals import refuse
 from .shuffle_test import ALPHA, p_value
@@ -43,8 +46,8 @@ from .text import duration_text, number_text, percent_text
 from .units import (
     SECONDS, SPELLING_SET_ASIDE, KeyedRows, KeysWrittenTwoWays, LastRows, NodeEvents,
     SecondSpelling, codes_present, ends_of, event_codes_and_keys_of, keyed_rows_of,
-    keys_written_two_ways_of, merged_keys_texts, offsets_of, second_spellings_of,
-    seconds_known_of, spelling_codes_of, start_and_end_of)
+    keys_written_two_ways_of, merged_keys_texts, offsets_of, only_dates_text,
+    second_spellings_of, seconds_known_of, spelling_codes_of, start_and_end_of)
 from .wording import count_of, joined_as_list
 
 # The kinds of mark.
@@ -356,12 +359,33 @@ def link_named_for(run_file: dict[str, object], dataset: str) -> dict[str, objec
 def cutoffs_of(targets: pd.DataFrame, outcome_time_column: str, cutoff_column: str | None
                ) -> np.ndarray:
     """Each row of `targets`' cutoff: its outcome time or, where `cutoff_column` is named, the
-    earlier of the two. It is NaT, and the row reads nothing, where either time is missing."""
-    cutoffs = targets[outcome_time_column].to_numpy(dtype=SECONDS)
+    earlier of the two, a date with no hour at the end of its day. It is NaT, and the row reads
+    nothing, where either time is missing."""
+    return cutoff_bounds_of(targets, outcome_time_column, cutoff_column)[1]
+
+
+def cutoff_bounds_of(targets: pd.DataFrame, outcome_time_column: str,
+                     cutoff_column: str | None) -> tuple[np.ndarray, np.ndarray]:
+    """The earliest and the latest that each row of `targets`' cutoff may be: they differ only
+    where a date has no hour. Rows are read before the latest (`cutoffs_of`)."""
+    earliest = targets[outcome_time_column].to_numpy(dtype=SECONDS)
+    latest = seconds_known_of(targets[outcome_time_column])
     if cutoff_column is None:
-        return cutoffs
+        return earliest, latest
     # A missing time on either side stays missing.
-    return np.minimum(cutoffs, targets[cutoff_column].to_numpy(dtype=SECONDS))
+    return (np.minimum(earliest, targets[cutoff_column].to_numpy(dtype=SECONDS)),
+            np.minimum(latest, seconds_known_of(targets[cutoff_column])))
+
+
+def rests_on_a_date(rows: np.ndarray, known_at: pd.Series, earliest_cutoffs: np.ndarray
+                    ) -> np.ndarray:
+    """Whether each Target row reads a row (`rows`, -1 for none, of a dataset known at
+    `known_at`) that only a date with no hour places on the day of its cutoff, so that nothing
+    shows it came before it. `earliest_cutoffs` is the first `cutoff_bounds_of` gives."""
+    reads = rows >= 0
+    rests = np.zeros(len(rows), dtype=bool)
+    rests[reads] = seconds_known_of(known_at)[rows[reads]] >= earliest_cutoffs[reads]
+    return rests
 
 
 def matches_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs: np.ndarray, *,
@@ -526,6 +550,35 @@ def reads_of_datasets(run_file: dict[str, object], home: LinkableDataset,
                        cutoff_column=cutoff_column, cutoff_text=cutoff_text)
 
 
+def on_a_date_text(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,
+                   read: LinkedRead, rows: int, training_rows: int) -> str:
+    """The warning that `rows` of the `training_rows` Training rows of `home` read a row of
+    `dataset` that only a date places on the day of their cutoff (`rests_on_a_date`): what it
+    could do to the scores, and how to be surer."""
+    dated, times_for = [], []
+    if holds_only_dates(dataset.columns[read.known_at].to_numpy(dtype=SECONDS)):
+        dated.append(f"{dataset.name}'s {read.known_at}")
+        times_for.append(f"as known_at for {dataset.name} in the Run file's links.datasets")
+    for column, name in ((reads.outcome, "effects.outcome_time_column"),
+                         (reads.cutoff_column, "links.cutoff_column")):
+        if column is not None and holds_only_dates(
+                home.columns[column].to_numpy(dtype=SECONDS)):
+            dated.append(f"{home.name}'s {column}")
+            times_for.append(f"as the Run file's {name}")
+    earlier_day = ""
+    if any(home.types.get(key) in DATE_TYPES for key in read.link.keys):
+        earlier_day = (" Or, where an earlier day's value is what mattered, link it by that "
+                       "day in the Run file's links.datasets, in a column that both datasets "
+                       "have.")
+    limit = "outcome" if reads.cutoff_column is None else "cutoff"
+    return (f"{only_dates_text(dated)}: {number_text(rows)} of the "
+            f"{number_text(training_rows)} Training rows read a row of {dataset.name} from the "
+            f"day of their {limit}, and the date alone doesn't show that it was known before "
+            f"it. If it was written after the outcome, the scores can look better here than "
+            f"they would on new rows. To be surer, attach times of day: name a column that "
+            f"holds them {joined_as_list(times_for)}.{earlier_day}")
+
+
 def no_predictor_left_text(target: str, left_out: list[DatasetLeftOut]) -> str:
     """Why a Target whose every Predictor is in a dataset `left_out` can't be read."""
     return f"{target} is left with no Predictor. {' '.join(each.why for each in left_out)}"
@@ -663,8 +716,8 @@ def _later_dates_texts(dataset: LinkableDataset, known_at: str, date_read: str |
 
 def _known_times_of(link: Link, linked: pd.DataFrame, time_column: str | None,
                     end_column: str | None) -> np.ndarray | None:
-    """When each row of `linked` was known, a date with no hour at the end of its day and NaT
-    for no time; None where the dataset has no times."""
+    """The earliest each row of `linked` may have been known, a date with no hour at the start
+    of its day and NaT for no time; None where the dataset has no times."""
     column = link.known_at
     if column is None:
         column = end_column
@@ -674,7 +727,7 @@ def _known_times_of(link: Link, linked: pd.DataFrame, time_column: str | None,
         return None
     if column not in linked:
         _refuse_no_known_at(link.dataset, column)
-    return seconds_known_of(linked[column])
+    return linked[column].to_numpy(dtype=SECONDS)
 
 
 def _refuse_no_known_at(dataset: str, column: str) -> NoReturn:

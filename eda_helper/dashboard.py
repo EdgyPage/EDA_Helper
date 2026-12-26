@@ -281,10 +281,8 @@ LINKS_FIELD = field("links", "Links between datasets", "object", fields=[
                         "posted. Leave it empty to use the dataset's end time where a Causal "
                         "graph the run reads names one, else the date that prepare split the "
                         "dataset on, else its first date column. If the column holds "
-                        "dates with no hour, each row is known at the end of its day, so a row "
-                        "dated the day of the outcome isn't read. effects does read it, with "
-                        "a warning, where the dataset has no Unit key and no key columns "
-                        "named here."),
+                        "dates with no hour, nothing shows whether a row dated the day of the "
+                        "outcome came before it: the run reads such a row, and warns you."),
                   field("fixed", "Its values never change", "flag",
                         "Tick this only for a dataset with no times whose values stay the "
                         "same, such as a product's weight. Unticked, the run goes on without "
@@ -6553,7 +6551,8 @@ function eventColumnParts(offered, boxOf) {
     + '(happened), or the hours from the first start to the last end, the time between events '
     + 'included (duration). Only events known before the Unit\'s outcome count: its time is '
     + 'the outcome time column that the Run file names, else the date that prepare split the '
-    + 'Target\'s dataset on. A date with no hour is known at the end of its day. '
+    + 'Target\'s dataset on. An event of the outcome\'s own day also counts where one of '
+    + 'the two has only a date, with no hour, and the Report warns of it. '
     + 'Tick count or happened, not both. To estimate the influence of '
     + 'the one you tick here, tick it below too, under Columns to estimate the influence of.']),
   make('p', {className: 'help'}, ['For the duration, also tick the start and the end above, '

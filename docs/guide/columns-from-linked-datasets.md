@@ -39,6 +39,12 @@ of that name, holding the last value known before each row's cutoff.
   `known_at`, explore reads the dataset's end time where a Causal graph names one, else the date
   that prepare split it on, else its first date column. Where another of its dates is later on
   some rows, the Run plan and the Report warn you and count those rows: name the right column.
+- **A row dated the outcome's own day was known before it.** Where a row and the cutoff share a day and
+  one of them has only a date, with no hour, their order isn't known. The Toolbox takes your dataset as
+  meant, reads the row, and warns you once for each dataset, with how many Training rows read such a row.
+  If the row was in fact written after the outcome, the scores can look better than they would on new
+  rows. To be surer, name a `known_at` column that holds times of day, and, where the outcome has only a
+  date, an outcome time column that does. A row dated a later day than the outcome is never read.
 - **A dataset with no times never changes.** The run goes on without such a dataset's columns, and
   warns you, until the Run file's `links` sets `fixed` to true for it.
 - **No linked column gives the Target away.** The leakage check doesn't measure these columns, and

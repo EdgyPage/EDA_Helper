@@ -33,8 +33,9 @@ from .graphical_models import gaussian_graphical_model_of
 from .lineage import decision_in, read_lineage, stands
 from .graph import read_causal_graph
 from .links import (DatasetLeftOut, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
-                    LinkEvidence, cutoffs_of, date_column_of, evidence_of, home_of,
-                    lacking_by_home, linked_reads_of, matches_of, no_predictor_left_text)
+                    LinkEvidence, cutoff_bounds_of, date_column_of, evidence_of, home_of,
+                    lacking_by_home, linked_reads_of, matches_of, no_predictor_left_text,
+                    on_a_date_text, rests_on_a_date)
 from .model_cards import with_top_levels
 from .paths import RUN_FILE, dataset_name_of, derived_set_names
 from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, Proposal, StepInputs,
@@ -343,15 +344,15 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
                                if name in home.types])
     if outcome is None:
         # Only datasets with no times are read, so every row can read them.
-        cutoffs = np.zeros(len(home.columns[PART_COLUMN]), dtype=SECONDS)
+        cutoffs = np.zeros((2, len(home.columns[PART_COLUMN])), dtype=SECONDS)
     else:
-        cutoffs = cutoffs_of(targets, outcome, cutoff_column)
+        cutoffs = cutoff_bounds_of(targets, outcome, cutoff_column)
     record = ArtifactData(
         id=artifact_id_of(LINKS_RECORD, home.name), kind="test result",
         title=f"The columns read onto the rows of {home.name} from other datasets",
         caption=("For each linked dataset, how its rows were matched, how many rows read "
                  "nothing and why, and what was checked about the link."),
-        n=len(cutoffs), data={
+        n=len(cutoffs[0]), data={
             "dataset": home.name, "derived_set": derived_set if reads.reads else None,
             "cutoff": reads.cutoff_text,
             "reads_split_date": (outcome is not None and inputs.run_file["effects"][
@@ -359,7 +360,9 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
             "links": [], "left_out": [each.warning for each in reads.left_out]})
     linked = _LinkedColumns(derived_set=derived_set, record=record, left_out=reads.left_out)
     for read in reads.reads:
-        _read_link(datasets[read.link.dataset], read, targets, cutoffs, linked)
+        rows = _read_link(datasets[read.link.dataset], read, targets, cutoffs[1], linked)
+        record.data["links"][-1]["on_a_date"] = _on_a_date_text(
+            home, datasets[read.link.dataset], reads, read, rows, cutoffs[0])
     already_there = sorted(home.types.keys() & linked.types.keys())
     if already_there:
         refuse(f"{home.name} or a Derived set named with it already has the columns that "
@@ -370,9 +373,10 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
 
 
 def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame,
-               cutoffs: np.ndarray, linked: _LinkedColumns) -> None:
+               cutoffs: np.ndarray, linked: _LinkedColumns) -> np.ndarray:
     """Read the columns `read` names from `dataset` onto the rows of `targets`, by their
-    `cutoffs`, and add to `linked` each column, its Lineage and what the link shows."""
+    `cutoffs`, and add to `linked` each column, its Lineage and what the link shows. Return the
+    row of `dataset` that each reads, -1 for none."""
     link, known_at = read.link, read.known_at
     # The Split's columns say how prepare divided the rows, nothing of what the rows hold.
     table = _table_of(dataset, [name for name in dataset.types if name not in (
@@ -392,6 +396,21 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
             column=column, step=STEP_TWO, raw_columns=[name], artifact_id=linked.record.id,
             reason=_linked_reason(link, name, known_at, evidence, top_levels.get(name))))
     linked.record.data["links"].append(_link_record_of(read, new_names, evidence, rows))
+    return rows
+
+
+def _on_a_date_text(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,
+                    read: LinkedRead, rows: np.ndarray, earliest_cutoffs: np.ndarray) -> str:
+    """The warning of the rows of `home` whose row of `dataset`, at `rows`, only a date places
+    on the day of their cutoff; "" where there are none."""
+    if read.known_at is None:
+        return ""
+    rests = rests_on_a_date(rows, dataset.columns[read.known_at], earliest_cutoffs)
+    if not rests.any():
+        return ""
+    in_training = eligible_part_rows(home.columns, TRAINING)
+    return on_a_date_text(home, dataset, reads, read, int((rests & in_training).sum()),
+                          int(in_training.sum()))
 
 
 def _linked_name(link: Link, column: str, *, is_timed: bool) -> str:

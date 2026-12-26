@@ -166,9 +166,13 @@ def _linked_columns_html(links: report.ReportLinks, dataset: str) -> str:
         f"{record.data['derived_set']}. The rows, their order and their Split parts didn't "
         "change."), *left_out]
     if record.data["cutoff"]:
+        same_day = ""
+        if any(link["on_a_date"] for link in record.data["links"]):
+            same_day = (" Where only a date says that a value is of the cutoff's own day, it "
+                        "is read too, with a warning below.")
         shown.append(_code_paragraph(
             "Each row has a cutoff, and reads only what was known before it. The cutoff is "
-            f"{record.data['cutoff']}."))
+            f"{record.data['cutoff']}.{same_day}"))
     if record.data["reads_split_date"]:
         shown.append('<p class="warning">Check that this date is never later than the outcome. '
                      "Where it is, such as the day a record was closed, values recorded after "
@@ -205,7 +209,7 @@ def _link_html(link: dict[str, object], dataset: str) -> str:
              _code_paragraph(f"The two are linked by {keys}. {rule} "
                              f"{_unread_text(link, dataset)}"),
              *(f'<p class="warning">{_escaped_with_code(text)}</p>'
-               for text in link["later_dates"]),
+               for text in [*link["later_dates"], link["on_a_date"]] if text),
              _code_paragraph(_sharing_text(link)),
              _code_paragraph(f"What was checked about this link: {link['evidence']}")]
     if link["marks"]:

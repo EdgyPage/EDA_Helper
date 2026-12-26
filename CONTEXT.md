@@ -349,10 +349,9 @@ _Avoid_: join, relationship, foreign key
 The time a row's values became known, read from the column the Run file names, else the
 dataset's end time where a **Causal graph** names one, else the date prepare split it on, else
 its first date column. In effects, the date a **Node** attaches counts too where it is later and
-the Run file names none. A date with no hour is known at the end of its day. Only rows known
-strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
-are read for it. One exception: where effects reads a dataset by day and there are only dates, it
-reads the row of the outcome's own day, with a warning.
+the Run file names none. Only rows known strictly before a Target row's cutoff, its outcome
+time or an earlier time the Run file names, are read for it. Where the two share a day and one has
+only a date, with no hour, the order isn't known: the row is read, with a warning.
 _Avoid_: as-of time, valid time, load time
 
 ### A run and what it writes

@@ -21,18 +21,18 @@ Node's events are collapsed to one row per Unit, and the rows joined on the Unit
 
 Only what was known strictly before the outcome counts, or before an earlier cutoff the Run
 file names. An event is known at the time given for it (`NodeEvents.known_times`), else when it
-ended, else when it happened, and a date with no hour is known at the end of its day. An event
-not known by then is left out of its Unit's Predictors, and counted in their Lineage. So is an
-event with no time, which can't be shown to come before the outcome: the Unit may have been
-there by then, so what that event leaves unknown (how many it had, whether it had any) is
-missing, not 0 or no. A Unit whose outcome or cutoff has no time is left out altogether. From a
-Node read by day, a Unit takes the last row of its day known in time. Where its rows' times or
-the outcomes' are only dates, the order within the day isn't known: a row of the outcome's own
-day is then read, and the run warns that nothing shows it was known first. Given the Run file's
-follow-up days, an outcome counts only within that many days of the Unit's first event, and a
-Unit that started too late to be followed for all of them is left out. Each edge is
-checked against the times: the share of Units whose times run against it, and the Units that
-came back to an earlier Node, are warned about, never refused.
+ended, else when it happened. Where an event and the outcome share a day and one of them has
+only a date, with no hour, their order isn't known: the event counts, and the run warns of the
+Units whose values rest on such events. An event that a date or a time shows to be known only
+later is left out of its Unit's Predictors, and counted in their Lineage. So is an event with no
+time, which can't be shown to come before the outcome: the Unit may have been there by then, so
+what that event leaves unknown (how many it had, whether it had any) is missing, not 0 or no. A
+Unit whose outcome or cutoff has no time is left out altogether. From a Node read by day, a Unit
+takes the last row of its day that counts. Given the Run file's follow-up days, an outcome
+counts only within that many days of the Unit's first event, and a Unit that started too late to
+be followed for all of them is left out. Each edge is checked against the times: the share of
+Units whose times run against it, and the Units that came back to an earlier Node, are warned
+about, never refused.
 
 Unit keys are matched as they are written. Where more would match with their spelling set
 aside, such as A-01 and a-1, the run warns and never joins them.
@@ -96,7 +96,7 @@ SECONDS = "datetime64[s]"
 NO_TIME = np.datetime64("NaT", "s")
 # A cutoff after every time, for a run with no outcome time to read before.
 NO_LIMIT = np.datetime64("9999-12-31", "s")
-# A date with no hour is known at the last second of its day.
+# A date with no hour may be any time of its day, up to its last second.
 LAST_SECOND_OF_DAY = np.timedelta64(24 * 3600 - 1, "s")
 
 
@@ -136,11 +136,11 @@ class NodeEvents:
     as "pick: count", is made from the Unit's events. `start_column` and `end_column` are
     needed where the hours at the Node are named.
     `known_times` holds when each event was known, None for when it ended, or else happened, and
-    `known_at` is the column it was read from. For a Node read by day, `known_from` then holds
-    the earliest each may have been known: the start of its day for a date with no hour, whose
-    `known_times` is the end of it. `known_no_earlier_than` is the date the Node
-    attaches that counts too where it is later, None for none. `is_fixed` says that the values
-    never change, so a dataset with no times is read whatever the outcome's.
+    `known_at` is the column it was read from. A date with no hour is there as the end of its
+    day, and `known_from` then holds the earliest each event may have been known, that date from
+    the start of its day; None where every time has its hour. `known_no_earlier_than` is the
+    date the Node attaches that counts too where it is later, None for none. `is_fixed` says
+    that the values never change, so a dataset with no times is read whatever the outcome's.
     `link_keys` are the key columns of a Node linked by its own, which has no `unit_key`, and
     `last_rows_before` then reads its rows for those of the Node that holds the Target.
     """
@@ -171,6 +171,17 @@ class NodeEvents:
     def known_column(self) -> str | None:
         """The column that says when each event was known, None where nothing does."""
         return self.known_at or self.end_column or self.time_column
+
+    def known_bounds(self) -> tuple[np.ndarray | None, np.ndarray | None]:
+        """The earliest and the latest each event may have been known: one and the same array
+        where every time has its hour, None where the dataset has no times."""
+        if self.known_times is not None:
+            earliest = self.known_times if self.known_from is None else self.known_from
+            return earliest, self.known_times
+        if self.known_column is None:
+            return None, None
+        known = self.events[self.known_column]
+        return known.to_numpy(dtype=SECONDS), seconds_known_of(known)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -297,8 +308,9 @@ class _KeyedNode:
     """A Node whose dataset carries the Unit key, read once.
 
     - `codes`: each event's Unit code, -1 where the event names no Unit;
-    - `times`, `known_times`: when each event happened, and when it was known, None where the
-      dataset has no time that says so;
+    - `times`: when each event happened, None where the dataset has no time;
+    - `known_from`, `known_times`: the earliest and the latest it may have been known
+      (`NodeEvents.known_bounds`);
     - `first_times`, `last_times`: each Unit's first and last time there, by Unit code, NaT
       for a Unit never there.
     """
@@ -306,6 +318,7 @@ class _KeyedNode:
     node_events: NodeEvents
     codes: np.ndarray
     times: np.ndarray | None
+    known_from: np.ndarray | None
     known_times: np.ndarray | None
     first_times: np.ndarray
     last_times: np.ndarray
@@ -321,8 +334,11 @@ class _Outcomes:
       or its cutoff none, where an outcome time was named, so no event can be shown to come
       before it;
     - `reached`, by Unit code: whether it reached the end (within the follow-up days);
-    - `cutoffs`, by Unit code: the time each of its events must be known before to count, NaT
-      for no limit;
+    - `cutoffs`, `latest_cutoffs`, by Unit code: the earliest and the latest its cutoff may be,
+      which differ only where a date has no hour, NaT for no limit. An event counts where it may
+      have been known before the latest, and is shown to come first where it was known before
+      the earliest;
+    - `dated_columns`: the columns of the cutoffs that hold only dates;
     - `follow_up_ends`, by Unit code: the end of its follow-up days, NaT for none;
     - `target_rows`, `target_codes`: the row of each Unit's last event at the Node that holds
       the Target, and that Unit's code;
@@ -335,6 +351,8 @@ class _Outcomes:
     has_untimed_outcome: np.ndarray
     reached: np.ndarray
     cutoffs: np.ndarray
+    latest_cutoffs: np.ndarray
+    dated_columns: list[str]
     follow_up_ends: np.ndarray
     target_rows: np.ndarray
     target_codes: np.ndarray
@@ -353,12 +371,15 @@ class _CountedEvents:
     """Which of a Node's events count, and how many of the kept Units' events don't.
 
     - `mask`: whether each event counts;
+    - `is_unknown_order`: whether each counts though a date with no hour leaves unknown whether
+      it was known before its Unit's cutoff;
     - `too_late`: how many were left out for not being known before their Unit's cutoff;
     - `untimed_codes`: the Unit code of each event left out for having no time to check
       against it.
     """
 
     mask: np.ndarray
+    is_unknown_order: np.ndarray
     untimed_codes: np.ndarray
     too_late: int = 0
 
@@ -371,10 +392,9 @@ class _RowsByDay:
     - `has_only_later_rows`, by Unit code: whether the Unit takes none only because every row of
       its day was known only at its outcome or after it;
     - `units_with_earlier_row`: how many Units take an earlier row than their day's last;
-    - `has_row_dates`, `has_outcome_dates`: whether the rows' times, and the outcomes', are only
-      dates, which give no order within a day;
-    - `units_of_unknown_order`: how many Units in the table take a row that such a date leaves
-      unknown to have come before their outcome;
+    - `has_row_dates`: whether the rows' times are only dates;
+    - `units_of_unknown_order`: how many Units in the table take a row that a date with no hour
+      leaves unknown to have come before their outcome;
     - `days`, `crowded_days`: how many days have a row, and how many have several.
     """
 
@@ -382,7 +402,6 @@ class _RowsByDay:
     has_only_later_rows: np.ndarray
     units_with_earlier_row: int
     has_row_dates: bool
-    has_outcome_dates: bool
     units_of_unknown_order: int
     days: int
     crowded_days: int
@@ -412,17 +431,17 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
                   targets: list[str], outcome_time_column: str | None,
                   follow_up_days: int | None = None, keyless_lag_days: int = 0,
                   tolerance: pd.Timedelta = EDGE_TOLERANCE,
-                  cutoffs: np.ndarray | None = None, cutoff_column: str | None = None
-                  ) -> UnitTable:
+                  cutoffs: tuple[np.ndarray, np.ndarray] | None = None,
+                  cutoff_column: str | None = None) -> UnitTable:
     """One row per Unit, from each Node's events, with its Artifacts, Lineage and warnings.
 
     `edges` are the Causal graph's, as (from, to) Node names. `target_node` names the Node
     that holds the `targets`, columns of its dataset; `outcome_time_column`, `follow_up_days`
     and `keyless_lag_days` come from the Run file's `effects` section. A Unit's events count
     only where they were known before its outcome or, where the Run file names an earlier time,
-    `cutoff_column`, before the time `cutoffs` gives for each row of the Target's Node
-    (`links.cutoffs_of`). `tolerance` is how far a Unit's times may run against an edge before
-    they count as against it.
+    `cutoff_column`, before the time `cutoffs` gives for each row of the Target's Node: the
+    earliest and the latest it may be (`links.cutoff_bounds_of`). `tolerance` is how far a
+    Unit's times may run against an edge before they count as against it.
 
     Each measured column keeps its name on the graph, such as "weight", so no two Nodes may
     measure columns of the same name. A Node with no Unit key, such as staffing, has one edge
@@ -774,11 +793,10 @@ def _keyed_node_of(node: NodeEvents, codes: np.ndarray, units_count: int) -> _Ke
     """`node`'s events read once: their Unit codes and times, and each Unit's first and last
     time there."""
     times = _seconds_of(node.events, node.time_column)
-    known_times = node.known_times
-    if known_times is None and node.known_column is not None:
-        known_times = seconds_known_of(node.events[node.known_column])
+    known_from, known_times = node.known_bounds()
     named = codes >= 0
-    return _KeyedNode(node_events=node, codes=codes, times=times, known_times=known_times,
+    return _KeyedNode(node_events=node, codes=codes, times=times, known_from=known_from,
+                      known_times=known_times,
                       first_times=_per_unit_times(times, codes, named, units_count,
                                                   earliest=True),
                       last_times=_per_unit_times(times, codes, named, units_count,
@@ -880,7 +898,8 @@ def _unit_parts_of(keyed: dict[str, _KeyedNode], target_node: str,
 
 
 def _outcomes_of(target: _KeyedNode, keyed: list[_KeyedNode], outcome_time_column: str | None,
-                 follow_up_days: int | None, row_cutoffs: np.ndarray | None,
+                 follow_up_days: int | None,
+                 row_cutoffs: tuple[np.ndarray, np.ndarray] | None,
                  cutoff_column: str | None) -> _Outcomes:
     """Each Unit's outcome at the Node that holds the Target: its last event there (by time,
     or in the dataset's order where it has no time column), and the outcome time that event
@@ -897,33 +916,62 @@ def _outcomes_of(target: _KeyedNode, keyed: list[_KeyedNode], outcome_time_colum
     followed = np.ones(units_count, dtype=bool)
     has_untimed_outcome = np.zeros(units_count, dtype=bool)
     outcome_times = np.full(units_count, NO_TIME)
-    cutoffs = np.full(units_count, NO_TIME)
+    cutoffs = latest_cutoffs = np.full(units_count, NO_TIME)
+    dated_columns: list[str] = []
     follow_up_ends = np.full(units_count, NO_TIME)
     if outcome_time_column is None:
         follow_up_days = None
     else:
-        outcome_times[target_codes] = _seconds_of(target.node_events.events,
-                                                  outcome_time_column)[target_rows]
-        if row_cutoffs is None:
-            cutoffs = outcome_times
-        else:
-            cutoffs[target_codes] = row_cutoffs[target_rows]
+        events = target.node_events.events
+        event_times = _seconds_of(events, outcome_time_column)
+        outcome_times[target_codes] = event_times[target_rows]
+        dated_columns = _only_dates_among(events, [outcome_time_column, cutoff_column])
+        cutoffs = latest_cutoffs = outcome_times
+        if row_cutoffs is not None or dated_columns:
+            earliest, latest = row_cutoffs or (event_times,
+                                               seconds_known_of(events[outcome_time_column]))
+            cutoffs, latest_cutoffs = np.full((2, units_count), NO_TIME)
+            cutoffs[target_codes] = earliest[target_rows]
+            latest_cutoffs[target_codes] = latest[target_rows]
         has_untimed_outcome = reached & np.isnat(cutoffs)
     if follow_up_days is not None:
-        # Each Unit's first event at any Node, plus the follow-up days. A comparison with NaT
-        # is false, so a Unit with no time anywhere stays followed.
-        follow_up_ends = np.fmin.reduce([node.first_times for node in keyed]) + np.timedelta64(
-            follow_up_days, "D")
+        # A comparison with NaT is false, so a Unit with no time anywhere stays followed.
+        follow_up_ends, latest_ends = _follow_up_ends_of(keyed, follow_up_days)
         followed = np.logical_not(follow_up_ends > _data_end_of(keyed))
         has_untimed_outcome &= followed
         reached &= np.logical_not(outcome_times > follow_up_ends)
         # The earlier of the two, or the one there is.
+        latest_cutoffs = np.where(reached, latest_cutoffs, np.fmin(latest_cutoffs, latest_ends))
         cutoffs = np.where(reached, cutoffs, np.fmin(cutoffs, follow_up_ends))
+    if np.array_equal(cutoffs, latest_cutoffs, equal_nan=True):
+        latest_cutoffs = cutoffs
     return _Outcomes(followed=followed, has_untimed_outcome=has_untimed_outcome,
-                     reached=reached, cutoffs=cutoffs, follow_up_ends=follow_up_ends,
+                     reached=reached, cutoffs=cutoffs, latest_cutoffs=latest_cutoffs,
+                     dated_columns=dated_columns, follow_up_ends=follow_up_ends,
                      target_rows=target_rows, target_codes=target_codes,
                      outcome_time_column=outcome_time_column, cutoff_column=cutoff_column,
                      follow_up_days=follow_up_days)
+
+
+def _only_dates_among(events: pd.DataFrame, columns: list[str | None]) -> list[str]:
+    """Those of `columns` that `events` has and that hold only dates, with no hour."""
+    return [column for column in columns
+            if column in events and holds_only_dates(_seconds_of(events, column))]
+
+
+def _follow_up_ends_of(keyed: list[_KeyedNode], follow_up_days: int
+                       ) -> tuple[np.ndarray, np.ndarray]:
+    """The earliest and the latest each Unit's follow-up days may end, by Unit code: that many
+    after its first event at any Node, which may be as late as the end of its day at a Node
+    whose times are only dates."""
+    first_times, latest_first_times = [], []
+    for node in keyed:
+        is_dated = node.times is not None and holds_only_dates(node.times)
+        first_times.append(node.first_times)
+        latest_first_times.append(node.first_times + LAST_SECOND_OF_DAY if is_dated
+                                  else node.first_times)
+    days = np.timedelta64(follow_up_days, "D")
+    return np.fmin.reduce(first_times) + days, np.fmin.reduce(latest_first_times) + days
 
 
 def _data_end_of(keyed: list[_KeyedNode]) -> np.datetime64:
@@ -937,24 +985,32 @@ def _data_end_of(keyed: list[_KeyedNode]) -> np.datetime64:
 
 def _counted_events(node: _KeyedNode, outcomes: _Outcomes, *, is_target_node: bool
                     ) -> _CountedEvents:
-    """Which of `node`'s events count: those that name a kept Unit and were known before that
-    Unit's cutoff (all of them where it has none, or the Node has no times). One with no time
-    can't be shown to, so it doesn't count. At the Target's Node, whose events give the outcome
-    and no Predictor, only one after the follow-up days doesn't count."""
+    """Which of `node`'s events count: those that name a kept Unit and may have been known
+    before that Unit's cutoff (all of them where it has none, or the Node has no times). One
+    with no time can't be shown to, so it doesn't count. At the Target's Node, whose events give
+    the outcome and no Predictor, only one after the follow-up days doesn't count."""
     named = node.codes >= 0
     codes = np.where(named, node.codes, 0)
     counted = named & outcomes.in_table[codes]
+    nothing = np.zeros(len(codes), dtype=bool)
     if node.known_times is None:
-        return _CountedEvents(mask=counted, untimed_codes=codes[:0])
-    limits = outcomes.cutoffs[codes]
-    has_no_time = np.zeros(len(codes), dtype=bool)
+        return _CountedEvents(mask=counted, is_unknown_order=nothing, untimed_codes=codes[:0])
     if is_target_node:
         too_late = (counted & ~outcomes.reached[codes]
                     & (node.times > outcomes.follow_up_ends[codes]))
-    else:
-        too_late = counted & (node.known_times >= limits)
-        has_no_time = counted & np.isnat(node.known_times) & ~np.isnat(limits)
-    return _CountedEvents(mask=counted & ~too_late & ~has_no_time,
+        return _CountedEvents(mask=counted & ~too_late, is_unknown_order=nothing,
+                              too_late=int(too_late.sum()), untimed_codes=codes[:0])
+    limits = outcomes.latest_cutoffs[codes]
+    # A comparison with a missing time is false.
+    too_late = counted & (node.known_from >= limits)
+    has_no_time = counted & np.isnat(node.known_times) & ~np.isnat(limits)
+    del limits
+    mask = counted & ~too_late & ~has_no_time
+    is_unknown_order = nothing
+    if (node.known_from is not node.known_times
+            or outcomes.latest_cutoffs is not outcomes.cutoffs):
+        is_unknown_order = mask & (node.known_times >= outcomes.cutoffs[codes])
+    return _CountedEvents(mask=mask, is_unknown_order=is_unknown_order,
                           too_late=int(too_late.sum()), untimed_codes=codes[has_no_time])
 
 
@@ -983,7 +1039,10 @@ def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarr
 def _values_by_unit(values: pd.Series, rows: np.ndarray, codes: np.ndarray,
                     units_count: int) -> pd.Series:
     """The values at `rows`, each placed at its Unit's code; missing for every other Unit."""
-    return values.iloc[rows].set_axis(codes).reindex(pd.RangeIndex(units_count))
+    placed = values.iloc[rows].set_axis(codes).reindex(pd.RangeIndex(units_count))
+    # The index `reindex` read keeps its numbers written out, 8 bytes for every Unit in each
+    # column. One not read yet holds none.
+    return placed.set_axis(pd.RangeIndex(units_count))
 
 
 # --- The columns ------------------------------------------------------------------------------
@@ -1057,6 +1116,14 @@ def _add_node_columns(parts: _UnitTableParts, node: _KeyedNode, counted: _Counte
     raw = [column for column in (events.unit_key, events.time_column, events.end_column,
                                  events.known_at) if column is not None]
     rows, codes = _last_event_rows(node.codes, node.times, counted.mask)
+    # A column made from events rests on all of them, a measured one on the last alone.
+    rests_on_unknown = np.zeros(units_count, dtype=bool)
+    if from_events:
+        rests_on_unknown[node.codes[counted.is_unknown_order]] = True
+    if len(from_events) < len(events.columns):
+        rests_on_unknown[codes[counted.is_unknown_order[rows]]] = True
+    left_out_text += _add_unknown_order_warning(parts, events,
+                                                int(rests_on_unknown.sum()), outcomes)
     for column in events.columns:
         if column in from_events:
             holds = from_events[column]
@@ -1180,7 +1247,7 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
     taken = _rows_by_day_of(keyless, unit_days, outcomes)
     if taken.crowded_days:
         up_to_outcome = ""
-        has_dates = taken.has_row_dates or taken.has_outcome_dates
+        has_dates = taken.has_row_dates or outcomes.dated_columns
         if outcomes.outcome_time_column is not None and not has_dates:
             up_to_outcome = f", or the last one known before its {_limit_text(outcomes)}"
         parts.warnings.append(
@@ -1195,6 +1262,8 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
     outcome_text = _keyless_outcome_text(keyless, taken, outcomes)
     if outcome_text:
         parts.warnings.append(outcome_text)
+    outcome_text += _add_unknown_order_warning(parts, keyless, taken.units_of_unknown_order,
+                                               outcomes)
     codes = np.flatnonzero(taken.rows >= 0)
     rows = taken.rows[codes]
     on_the_day = _on_the_day_text(lag_days, into)
@@ -1204,7 +1273,7 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
         _add_graph_column(
             parts, column, values,
             reason=f"{name}'s {column} {on_the_day}, joined by day: {name} has no Unit "
-                   f"key. {outcome_text}".rstrip(),
+                   f"key. {outcome_text.strip()}".rstrip(),
             raw_columns=list(dict.fromkeys([*raw, column])))
         missing = int((with_a_day & ~taken.has_only_later_rows
                        & values.isna().to_numpy()).sum())
@@ -1229,10 +1298,7 @@ def _rows_by_day_of(keyless: NodeEvents, unit_days: np.ndarray, outcomes: _Outco
     before its cutoff, or the day's last where it has none. A date with no hour, the row's or
     the outcome's, keeps out only a row of a later day."""
     days = _seconds_of(keyless.events, keyless.time_column).astype("datetime64[D]")
-    known, known_from = keyless.known_times, keyless.known_from
-    if known is None:
-        known = seconds_known_of(keyless.events[keyless.known_column])
-        known_from = _seconds_of(keyless.events, keyless.known_column)
+    known_from, known = keyless.known_bounds()
     timed = days[~np.isnat(days)]
     first_day, count = np.datetime64(0, "D"), 1
     if len(timed):
@@ -1253,10 +1319,13 @@ def _rows_by_day_of(keyless: NodeEvents, unit_days: np.ndarray, outcomes: _Outco
     day_ends = starts + keyed.sizes[keys]
     ends = day_ends
     units_with_earlier_row = 0
-    has_outcome_dates = False
     if outcomes.outcome_time_column is not None:
-        has_outcome_dates = holds_only_dates(outcomes.cutoffs[outcomes.reached])
-        ends = _ends_in_time(keyed, keys, day_ends, units, outcomes, has_outcome_dates)
+        cutoffs = outcomes.latest_cutoffs[units]
+        has_cutoff = ~np.isnat(cutoffs)
+        ends = day_ends.copy()
+        ends[has_cutoff] = ends_of(keyed, keys[has_cutoff],
+                                   offsets_of(keyed, cutoffs[has_cutoff]))
+        del cutoffs, has_cutoff
         units_with_earlier_row = int(((ends > starts) & (ends < day_ends)).sum())
         has_only_later_rows[units[ends == starts]] = True
     has_row = ends > starts
@@ -1267,25 +1336,10 @@ def _rows_by_day_of(keyless: NodeEvents, unit_days: np.ndarray, outcomes: _Outco
     is_unknown = known[rows[readers]] >= outcomes.cutoffs[readers]
     return _RowsByDay(rows=rows, has_only_later_rows=has_only_later_rows,
                       units_with_earlier_row=units_with_earlier_row,
-                      has_row_dates=bool((known != known_from)[~np.isnat(known)].any()),
-                      has_outcome_dates=has_outcome_dates,
+                      has_row_dates=_has_dates(known_from, known),
                       units_of_unknown_order=int(np.count_nonzero(is_unknown)),
                       days=int(np.count_nonzero(keyed.sizes)),
                       crowded_days=int(np.count_nonzero(keyed.sizes > 1)))
-
-
-def _ends_in_time(keyed: KeyedRows, keys: np.ndarray, day_ends: np.ndarray, units: np.ndarray,
-                  outcomes: _Outcomes, has_outcome_dates: bool) -> np.ndarray:
-    """Where the rows of each of `keys`, the days of `units`, that may have been known before
-    the Unit's cutoff end: at its day's end in `day_ends` for a Unit with none. An outcome with
-    only a date may have come as late as the end of its day."""
-    cutoffs = outcomes.cutoffs[units]
-    if has_outcome_dates:
-        cutoffs[outcomes.reached[units]] += LAST_SECOND_OF_DAY
-    has_cutoff = ~np.isnat(cutoffs)
-    ends = day_ends.copy()
-    ends[has_cutoff] = ends_of(keyed, keys[has_cutoff], offsets_of(keyed, cutoffs[has_cutoff]))
-    return ends
 
 
 def _day_codes_of(days: np.ndarray, first_day: np.datetime64, count: int) -> np.ndarray:
@@ -1312,10 +1366,9 @@ def _add_columns_linked(parts: _UnitTableParts, node: NodeEvents, target: _Keyed
     times. Warn of the Units that read none."""
     name, target_name = node.node, target.node_events.node
     units_count = len(outcomes.followed)
-    events = target.node_events.events
-    keys = pd.DataFrame({key: events[key].array[outcomes.target_rows]
+    keys = pd.DataFrame({key: target.node_events.events[key].array[outcomes.target_rows]
                          for key in node.link_keys}, copy=False)
-    cutoffs = outcomes.cutoffs[outcomes.target_codes]
+    cutoffs = outcomes.latest_cutoffs[outcomes.target_codes]
     if outcomes.outcome_time_column is None:
         cutoffs = np.full(len(cutoffs), NO_LIMIT)
     last = node.last_rows_before(keys, cutoffs)
@@ -1323,6 +1376,11 @@ def _add_columns_linked(parts: _UnitTableParts, node: NodeEvents, target: _Keyed
     del keys
     codes = outcomes.target_codes[read >= 0]
     rows = read[read >= 0]
+    unknown_text = ""
+    if node.known_times is not None:
+        is_unknown = node.known_times[rows] >= outcomes.cutoffs[codes]
+        unknown_text = _add_unknown_order_warning(
+            parts, node, int((is_unknown & outcomes.in_table[codes]).sum()), outcomes)
     linked_by = joined_as_list(node.link_keys)
     known, in_time, raw = "", "was found", list(node.link_keys)
     if node.known_times is not None:
@@ -1337,7 +1395,7 @@ def _add_columns_linked(parts: _UnitTableParts, node: NodeEvents, target: _Keyed
         _add_graph_column(
             parts, column, _values_by_unit(node.events[column], rows, codes, units_count),
             reason=f"{name}'s {column} on its row{known} with the {linked_by} of each Unit's "
-                   f"row at {target_name}, as the Run file links it.",
+                   f"row at {target_name}, as the Run file links it.{unknown_text}",
             raw_columns=list(dict.fromkeys([*raw, column])))
     in_table = outcomes.in_table[outcomes.target_codes]
     reads_none = in_table & (read < 0)
@@ -1347,8 +1405,7 @@ def _add_columns_linked(parts: _UnitTableParts, node: NodeEvents, target: _Keyed
             f"{number_text(without)} of the {number_text(int(in_table.sum()))} Units at "
             f"{target_name} {_has_or_have(without)} no value from {name}: no {name} row with "
             f"the same {linked_by} {in_time}.{_why_none_read_text(node, last, reads_none)} An "
-            f"estimate that uses {name} leaves out of its model each Unit with no value."
-            f"{_only_dates_linked_text(node, last, reads_none)}")
+            f"estimate that uses {name} leaves out of its model each Unit with no value.")
     if node.known_times is None:
         places = np.full(units_count, np.nan)
         places[codes] = rows
@@ -1515,7 +1572,8 @@ def _nodes_caption_of(node_table: pd.DataFrame) -> str:
                "and the Units with an event counted. An event comes too late if it "
                "wasn't known before its Unit's outcome time, or its cutoff where that is "
                "earlier: a time that the Run file's links name, or the end of the follow-up "
-               "days. A date with no hour is known at the end of its day. "
+               "days. An event of the outcome's own day still counts where one of the two has "
+               "only a date, with no hour, and the run warns of it. "
                "Then the Units whose key, as written, is also at the Target's Node, "
                "including any with no event counted; the Target's Node's own row counts all "
                "of its Units.")
@@ -1622,10 +1680,10 @@ def _known_by_text(node: NodeEvents, whose: str) -> str:
     return known_by
 
 
-def _are_only_dates(known_times: np.ndarray | None) -> bool:
-    """Whether `known_times` were read from dates with no time of day, each then the end of its
-    day."""
-    return known_times is not None and holds_only_dates(known_times - LAST_SECOND_OF_DAY)
+def _has_dates(known_from: np.ndarray, known_times: np.ndarray) -> bool:
+    """Whether some events may have been known at any time from `known_from` to `known_times`,
+    since a date with no hour says when."""
+    return bool(((known_from != known_times) & ~np.isnat(known_times)).any())
 
 
 def _why_none_read_text(node: NodeEvents, last: LastRows, reads_none: np.ndarray) -> str:
@@ -1642,19 +1700,6 @@ def _why_none_read_text(node: NodeEvents, last: LastRows, reads_none: np.ndarray
     reasons = [f"{number_text(count)} {_has_or_have(count)} {reason}"
                for count, reason in counts if count]
     return f" Of these, {joined_as_list(reasons)}."
-
-
-def _only_dates_linked_text(node: NodeEvents, last: LastRows, reads_none: np.ndarray) -> str:
-    """The sentences, after a space, on why a Unit can't read the row of its outcome's own
-    day where the times of `node`, linked by its own keys, are only dates; "" where they
-    aren't, or no Unit that `reads_none` marks has a row known too late."""
-    if not (reads_none & last.has_only_later_rows).any() or not _are_only_dates(
-            node.known_times):
-        return ""
-    return (f" {node.node}'s times are only dates, so a row is known only at the end of its "
-            "day, too late for an outcome on that day. To read that day's row, name a column "
-            "that holds times of day as its known_at in the Run file's links.datasets. Or "
-            "link it by an earlier day, in a column that both datasets have.")
 
 
 def _before_outcome_text(outcomes: _Outcomes, whose: str = "its") -> str:
@@ -1685,30 +1730,29 @@ def _left_out_text(node: _KeyedNode, counted: _CountedEvents, outcomes: _Outcome
     if events.known_column == events.end_column:
         came_or_ended, no_time = "ended", "no end time"
     came_too_late = (came_or_ended, came_or_ended)
-    dates_text = ""
-    has_only_dates = _are_only_dates(node.known_times)
     is_its_own_time = (events.known_no_earlier_than is None
                        and events.known_column in (events.time_column, events.end_column))
-    if has_only_dates or not is_its_own_time:
+    if not is_its_own_time:
         came_too_late = (f"counts as known, by {_known_by_text(events, 'its')}, only",
                          f"count as known, by {_known_by_text(events, 'their')}, only")
-    if has_only_dates and counted.too_late:
-        dates_text = (f" There are only dates in {events.known_column}, so an event counts as "
-                      "known at the end of its day, though it may have come earlier that day.")
     one_came, several_came = came_too_late
     limit = _first_limit_text(outcomes)
     without_time_text = ""
     if len(counted.untimed_codes):
         left_out = _events_without_time_text(name, len(counted.untimed_codes), no_time)
         without_time_text = f" {left_out}."
-    if counted.too_late == 0:
-        return (f"No {name} event {one_came} at its Unit's {limit} or after it."
-                f"{without_time_text}")
-    if counted.too_late == 1:
-        return (f"1 {name} event that {one_came} at its Unit's {limit} or after it is "
-                f"left out.{dates_text}{without_time_text}")
-    return (f"{number_text(counted.too_late)} {name} events that {several_came} at their "
-            f"Unit's {limit} or after it are left out.{dates_text}{without_time_text}")
+    if counted.too_late > 1:
+        too_late = (f"{number_text(counted.too_late)} {name} events that {several_came} at "
+                    f"their Unit's {limit} or after it are left out.")
+    elif counted.too_late == 1:
+        too_late = (f"1 {name} event that {one_came} at its Unit's {limit} or after it is left "
+                    "out.")
+    elif counted.is_unknown_order.any():
+        too_late = (f"No {name} event is shown to have been known only at its Unit's {limit} "
+                    "or after it.")
+    else:
+        too_late = f"No {name} event {one_came} at its Unit's {limit} or after it."
+    return f"{too_late}{without_time_text}"
 
 
 def _events_without_time_text(name: str, count: int, no_time: str) -> str:
@@ -1770,12 +1814,10 @@ def _first_limit_text(outcomes: _Outcomes) -> str:
 
 def _keyless_outcome_text(keyless: NodeEvents, taken: _RowsByDay, outcomes: _Outcomes) -> str:
     """The sentences on the Units whose row of `keyless`, a Node read by day, their outcome
-    changed or may have come before; "" for none."""
+    changed; "" for none."""
     name = keyless.node
     of_the_units = f"of the {number_text(int(outcomes.in_table.sum()))} Units"
     sentences = []
-    if taken.units_of_unknown_order:
-        sentences.append(_unknown_order_text(keyless, taken, outcomes, of_the_units))
     counts = []
     if taken.units_with_earlier_row:
         counts.append(f"{number_text(taken.units_with_earlier_row)} {of_the_units} took an "
@@ -1794,33 +1836,65 @@ def _keyless_outcome_text(keyless: NodeEvents, taken: _RowsByDay, outcomes: _Out
     return " ".join(sentences)
 
 
-def _unknown_order_text(keyless: NodeEvents, taken: _RowsByDay, outcomes: _Outcomes,
-                        of_the_units: str) -> str:
-    """The sentences on the Units that read a row of `keyless` from the day of their outcome,
-    where only dates say when either came: what could be wrong, and the two ways to be surer."""
-    name = keyless.node
-    limit = _limit_text(outcomes)
-    dated, timed_columns = [], []
-    if taken.has_row_dates:
-        known_by = [column for column in (keyless.known_column, keyless.known_no_earlier_than)
-                    if column is not None]
-        dated.append(f"{name}'s {joined_as_list(known_by, 'or')}")
-        timed_columns.append(f"as {name}'s known_at in the Run file's links.datasets")
-    if taken.has_outcome_dates:
-        read_before = [column for column in (outcomes.outcome_time_column,
-                                             outcomes.cutoff_column) if column is not None]
-        dated.append(f"the outcome's {joined_as_list(read_before, 'or')}")
-        timed_columns.append("as the Run file's effects.outcome_time_column")
-    count = taken.units_of_unknown_order
+def only_dates_text(dated: list[str]) -> str:
+    """That the columns `dated` have no hour, so they give no order within a day."""
     return (f"There are only dates in {joined_as_list(dated)}, with no time of day, so the "
-            f"order within the day isn't known: {number_text(count)} {of_the_units} took a "
-            f"{name} row of the day of the {limit}, and the date alone doesn't show that the "
-            f"row was known before it. If it wasn't, {name} may have followed the outcome "
-            f"rather than led to it, and an estimate that uses {name} may be wrong in size or "
-            f"direction. To be surer, attach times of day: name a column that holds them "
-            f"{joined_as_list(timed_columns)}. Or, where the day before's value is what "
-            f"mattered, set the Run file's effects.keyless_lag_days to 1: each estimate then "
-            f"asks about {name} the day before, not the same day.")
+            "order within the day isn't known")
+
+
+def _add_unknown_order_warning(parts: _UnitTableParts, node: NodeEvents, count: int,
+                               outcomes: _Outcomes) -> str:
+    """Warn of the `count` Units whose values from `node` rest on an event of the day of their
+    outcome where a date with no hour leaves the order unknown: what could be wrong, and how to
+    be surer, by how the Node is joined. Return the warning after a space; "" for no Unit."""
+    if count == 0:
+        return ""
+    name = node.node
+    one_event = "an event" if node.unit_key is not None else "a row"
+    dated, timed_columns = [], []
+    if _has_dates(*node.known_bounds()):
+        dated.append(f"{name}'s {joined_as_list(_dated_columns_of(node))}")
+        timed_columns.append(f"as {name}'s known_at in the Run file's links.datasets")
+    if outcomes.dated_columns:
+        dated.append(f"the outcome's {joined_as_list(outcomes.dated_columns)}")
+    if outcomes.outcome_time_column in outcomes.dated_columns:
+        timed_columns.append("as the Run file's effects.outcome_time_column")
+    if outcomes.cutoff_column in outcomes.dated_columns:
+        timed_columns.append("as the Run file's links.cutoff_column")
+    if not dated:
+        dated.append("the times that the follow-up days are counted from")
+        timed_columns.append("at the Node where the Units start")
+    in_table = number_text(int(outcomes.in_table.sum()))
+    warning = (f"{only_dates_text(dated)}: {number_text(count)} of the "
+               f"{in_table} Units {_has_or_have(count)} a value from {name} that rests on "
+               f"{one_event} of the day of the {_limit_text(outcomes)}, and the date alone "
+               f"doesn't show that the {one_event.split()[1]} was known before it. If it "
+               f"wasn't, {name} may have followed the outcome rather than led to it, and an "
+               f"estimate that uses {name} may be wrong in size or direction. To be surer, "
+               f"attach times of day: name a column that holds them "
+               f"{joined_as_list(timed_columns)}.{_earlier_day_text(node)}")
+    parts.warnings.append(warning)
+    return f" {warning}"
+
+
+def _dated_columns_of(node: NodeEvents) -> list[str]:
+    """The columns that say when `node`'s events were known and hold only dates."""
+    dated = _only_dates_among(node.events, [node.known_column, node.known_no_earlier_than])
+    # A column that isn't among the Node's own was read for its times alone.
+    return dated or [node.known_column]
+
+
+def _earlier_day_text(node: NodeEvents) -> str:
+    """The sentence, after a space, on reading an earlier day's row of `node`, where its join
+    has a way to; "" for a Node joined by the Unit key."""
+    if node.is_read_by_day:
+        return (f" Or, where the day before's value is what mattered, set the Run file's "
+                f"effects.keyless_lag_days to 1: each estimate then asks about {node.node} the "
+                f"day before, not the same day.")
+    if node.link_keys:
+        return (" Or, where an earlier day's value is what mattered, link it by that day in "
+                "the Run file's links.datasets, in a column that both datasets have.")
+    return ""
 
 
 def _on_the_day_text(lag_days: int, into: str) -> str:
