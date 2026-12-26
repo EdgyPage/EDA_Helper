@@ -103,3 +103,7 @@ Blocked by: 17
 | The order for the datasets one model reads, and what set it | `links.node_order_of` (0.6's 19) |
 | The dataset each Predictor offered for a Target is read from | `steps_explore_node_gains.nodes_of_predictors` (0.6's 19) |
 | A stretch of seconds in words, in days or in hours up to two days | `links.time_text` (0.6's 19) |
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/e7c63712-171490b0.md) finds 6 of 3,058 files different: the Box-Cox
+  power of a model's residuals moves in its 8th digit, by the mend of `residual_box_cox_lambda`, and the Model selection
+  page gains a blank line for each Target. Its warnings are the same. A run on one dataset shows no table here.
