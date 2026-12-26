@@ -80,3 +80,12 @@ search picks, in points of the baseline's loss.
 - **A rule that finds more curves without harm.** Normalized by the smallest loss gained +0.53, but cost 0.16 on ordinary
   lines. The rule built found a curve in 9 of 48 Studies.
 - Not measured: Poisson, Gamma, robust regression, LDA, QDA, naive Bayes, Targets of several classes, missing values.
+
+## Row weights that no fit reads
+
+Found by 0.6's [25](../eda-helper-v0.6/issues/25-every-model-and-feature-replays.md), true since 0.3: `suite.fit_weights: "stratum"` passes every
+check and nothing in explore reads it, and `suite.pin`'s class balances `balanced` and `rare_class_sample` fall back to the plain
+fit with a warning. `augmentation.training_fit_of` can make the weights, but no model's fit takes them.
+
+- 0.6 warns of the first and says so of all three in the guide and the Copilot files. 0.7 makes them work or takes them out.
+- To make them work, every model's fit, its scores, its saved weights and its Replay script must read a weight for each row.
