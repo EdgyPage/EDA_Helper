@@ -351,7 +351,8 @@ dataset's end time where a **Causal graph** names one, else the date prepare spl
 its first date column. In effects, the date a **Node** attaches counts too where it is later and
 the Run file names none. A date with no hour is known at the end of its day. Only rows known
 strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
-are read for it.
+are read for it. One exception: where effects reads a dataset by day and there are only dates, it
+reads the row of the outcome's own day, with a warning.
 _Avoid_: as-of time, valid time, load time
 
 ### A run and what it writes

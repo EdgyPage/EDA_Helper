@@ -8,8 +8,8 @@ of a dataset kept by site and day.
 The rules pinned here where effects read otherwise before, each a result change:
 
 - a row known at the very time of the outcome isn't read;
-- a date with no hour is known at the end of its day, at a Node with a Unit key and at one
-  joined by day;
+- a date with no hour is known at the end of its day, at a Node with a Unit key; at one joined
+  by day, as before, it is read on the outcome's own day, with a warning;
 - a dataset with no times isn't read unless the Run file says that its values are fixed;
 - a Node that attaches no time of its dataset is read by the dataset's own;
 - with no outcome time named, the date that prepare split the Target's dataset on is it;
@@ -34,14 +34,16 @@ from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import step_fingerprints_of
 
-from test_steps_effects import (artifact_of, edit_run_file, one_row, printed_by, results_of,
-                                stub_report_in_place)
+from test_steps_effects import (artifact_of, edit_run_file, one_row, piece_inputs, printed_by,
+                                results_of, stub_report_in_place)
 from test_steps_explore_links import CATEGORY, HOUR, IDENTIFIER, NUMBER, TIMESTAMP, write_clean
 
 DATE = {"type": "date", "format": "%Y-%m-%d"}
 GRAPH = "causal-graph-1"
 SHIPPING, PICKING, STAFFING = "clean-shipping-1", "clean-picking-1", "clean-staffing-1"
 SITES, LABELS = "clean-sites-1", "clean-labels-1"
+# The orders again, each shipped on a date with no hour.
+DELIVERIES = "clean-deliveries-1"
 SITE_NAMES = ["Hull", "York"]
 ORDER_COUNT = 60
 TOO_LATE = 999.0
@@ -225,7 +227,8 @@ def test_a_date_with_no_hour_is_known_at_the_end_of_its_day(study: Path) -> None
     np.testing.assert_allclose(built.read("score"), WEIGHTS)
 
 
-def test_a_node_joined_by_day_isn_t_read_on_the_outcome_s_own_day(study: Path) -> None:
+def test_a_node_joined_by_day_is_read_on_the_outcome_s_own_day_with_a_warning(
+        study: Path) -> None:
     # Every second order is picked the day before it is shipped, the others on the day.
     day_before, same_day = NUMBERS[::2], NUMBERS[1::2]
     write_picks(study, picks_at((day_before, -30, 1.0), (same_day, -6, 1.0)))
@@ -236,9 +239,61 @@ def test_a_node_joined_by_day_isn_t_read_on_the_outcome_s_own_day(study: Path) -
         node_of("staffing", STAFFING, ["day", "crew"], unit_key=None),
         picking_node(["picked_at", "weight"]), shipping_node()],
         edges=[("staffing", "picking"), ("picking", "shipping")])
-    expected = np.full(ORDER_COUNT, np.nan)
-    expected[day_before] = crew[day_text(SHIPPED[day_before] - 30 * HOUR)]
-    np.testing.assert_allclose(built.read("crew"), expected)
+    picked = SHIPPED - 6 * HOUR
+    picked[day_before] = SHIPPED[day_before] - 30 * HOUR
+    np.testing.assert_allclose(built.read("crew"), crew[day_text(picked)])
+    # Only the orders picked on the day of their outcome are warned of.
+    (warning,) = [text for text in built.warnings if "only dates" in text]
+    assert f"{len(same_day)} of the {ORDER_COUNT} Units took a staffing row" in warning
+
+
+def test_a_row_read_by_day_that_was_posted_after_the_outcome_is_never_read(study: Path) -> None:
+    # Prepare split the staffing on when it was posted, and the graph names its day alone.
+    write_picks(study, picks_at((NUMBERS, -6, 1.0)))
+    staffing = pd.DataFrame({
+        "day": day_text(SHIPPED), "crew": WEIGHTS,
+        "posted_at": SHIPPED + np.where(NUMBERS % 2, 2, -8) * HOUR})
+    write_clean(study, STAFFING, staffing,
+                {"day": DATE, "crew": NUMBER, "posted_at": TIMESTAMP}, unit_key=None,
+                date_column="posted_at")
+    built = built_from(study, [
+        node_of("staffing", STAFFING, ["day", "crew"], unit_key=None),
+        picking_node(["picked_at", "weight"]), shipping_node()],
+        edges=[("staffing", "picking"), ("picking", "shipping")])
+    np.testing.assert_allclose(built.read("crew"), np.where(NUMBERS % 2, np.nan, WEIGHTS))
+
+
+def test_staffing_by_day_and_an_outcome_with_only_a_date_give_an_estimate(study: Path) -> None:
+    rng = np.random.default_rng(32)
+    crew = rng.integers(3, 16, ORDER_COUNT).astype(float)
+    write_clean(study, DELIVERIES, pd.DataFrame({
+        "order_id": KEYS, "shipped_on": day_text(SHIPPED),
+        "number": 5 + CREW_SLOPE * crew + rng.normal(0, 0.5, ORDER_COUNT)}),
+        {"order_id": IDENTIFIER, "shipped_on": DATE, "number": NUMBER}, unit_key="order_id",
+        date_column="shipped_on")
+    write_staffing(study, pd.DataFrame({"day": day_text(SHIPPED), "crew": crew}))
+    write_causal_graph(CausalGraph(version=GRAPH, nodes=[
+        node_of("staffing", STAFFING, ["day", "crew"], None, ["crew"]),
+        node_of("shipping", DELIVERIES, ["shipped_on", "number"])],
+        edges=[("staffing", "shipping")]), study)
+    content = effects_content([STAFFING, DELIVERIES], [
+        {"target": "number", "predictors": ["crew"], "notes": ""}])
+    content["effects"]["outcome_time_column"] = "shipped_on"
+    earlier = {"run_plan_proposal": steps_effects.run_plan_proposal(
+        StepInputs(run_file=content, study_folder=study))}
+    earlier["graphs_and_units"] = steps_effects.graphs_and_units(piece_inputs(
+        content, ("objective", "inputs", "links", "effects"), earlier, study))
+    effects = steps_effects.node_effects(piece_inputs(
+        content, ("objective", "effects"), earlier, study))
+    row = one_row(artifact_of(effects, f"{steps_effects.NODE_EFFECTS_ID}-number"),
+                  node="staffing", exposure="crew", segment=EVERY_UNIT)
+    planted = CREW_SLOPE * (row["contrast_high"] - row["contrast_low"])
+    assert row["low"] < planted < row["high"] < 0
+    # The Report says that the dates alone don't show the order.
+    [warning] = [text for text in artifact_of(
+        earlier["graphs_and_units"], steps_effects.GRAPHS_READ_ID)["warnings"]
+        if "only dates in staffing's day and the outcome's shipped_on" in text]
+    assert f"{ORDER_COUNT} of the {ORDER_COUNT} Units took a staffing row" in warning
 
 
 def test_a_node_that_attaches_no_time_is_read_by_its_dataset_s_own(study: Path) -> None:

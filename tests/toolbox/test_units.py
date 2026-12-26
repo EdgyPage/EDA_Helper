@@ -864,17 +864,66 @@ def test_the_lag_in_days_applies_before_the_outcome_is_checked() -> None:
     assert _staffing_outcome_warnings(lagged) == ""
 
 
-def test_a_keyless_node_dated_by_day_alone_is_not_read_on_the_outcome_s_day() -> None:
+def test_a_keyless_node_dated_by_day_alone_is_read_as_before_with_a_warning() -> None:
     result = _crew_table({"2025-03-01": 5.0, "2025-03-02": 7.0},
                          [("2025-03-01 05:00", "2025-03-01 12:00"),
                           ("2025-03-02 05:00", "2025-03-02 12:00")])
-    assert _column(result, "staff") == [None, None]
+    assert _column(result, "staff") == [5.0, 7.0]
     warning = _staffing_outcome_warnings(result)
     assert "only dates" in warning
-    assert "known only at the end of its day" in warning
-    # It says what to do: attach times, or read the day before.
+    assert "within the day" in warning
+    # It says what could be wrong, and what to do: attach times, or read the day before.
+    assert "the date alone doesn't show that the row was known before it" in warning
+    assert "may be wrong in size or direction" in warning
+    assert "staffing's known_at" in warning
     assert "attach" in warning.lower()
     assert "keyless_lag_days" in warning
+
+
+def test_a_date_alone_never_lets_a_row_of_a_later_day_be_read() -> None:
+    # The first two rows were posted on their own day, the last a day after it.
+    crew = pd.DataFrame({"day": _times("2025-03-01", "2025-03-02", "2025-03-03"),
+                         "posted_on": _times("2025-03-01", "2025-03-02", "2025-03-04"),
+                         "staff": [5.0, 7.0, 9.0]})
+    picked = _times("2025-03-01 05:00", "2025-03-02 05:00", "2025-03-03 05:00")
+    keys = ["u1", "u2", "u3"]
+    result = units.unit_table_of(
+        [units.NodeEvents(node="pick", unit_key="order_id", time_column="picked_at", columns=[],
+                          events=pd.DataFrame({"order_id": keys, "picked_at": picked})),
+         units.NodeEvents(node="ship", unit_key="order_id", time_column="shipped_at",
+                          columns=["on_time"], events=pd.DataFrame({
+                              "order_id": keys, "shipped_at": picked + pd.Timedelta(hours=7),
+                              "on_time": 1.0})),
+         units.NodeEvents(node="staffing", unit_key=None, time_column="day", columns=["staff"],
+                          events=crew, known_at="posted_on")],
+        [("pick", "ship"), ("staffing", "pick")], target_node="ship", targets=["on_time"],
+        outcome_time_column="shipped_at")
+    assert _column(result, "staff") == [5.0, 7.0, None]
+    warning = _staffing_outcome_warnings(result)
+    assert "only dates in staffing's posted_on" in warning
+    # Two were read on a date alone, and one was kept out.
+    assert _says_units(warning, 2) and _says_units(warning, 1)
+
+
+def test_an_outcome_with_only_a_date_reads_its_own_day_s_last_row_with_a_warning() -> None:
+    crew = pd.DataFrame({
+        "stamped_at": _times("2025-03-01 06:00", "2025-03-01 18:00", "2025-03-02 06:00"),
+        "staff": [5.0, 6.0, 7.0]})
+    result = units.unit_table_of(
+        [units.NodeEvents(node="ship", unit_key="order_id", time_column="shipped_on",
+                          columns=["on_time"], events=pd.DataFrame({
+                              "order_id": ["u1"], "shipped_on": _times("2025-03-01"),
+                              "on_time": 1.0})),
+         units.NodeEvents(node="staffing", unit_key=None, time_column="stamped_at",
+                          columns=["staff"], events=crew)],
+        [("staffing", "ship")], target_node="ship", targets=["on_time"],
+        outcome_time_column="shipped_on")
+    assert _column(result, "staff") == [6.0]
+    warning = _staffing_outcome_warnings(result)
+    assert "only dates in the outcome's shipped_on" in warning
+    # It is the outcome's times that would show the order.
+    assert "effects.outcome_time_column" in warning
+    assert "staffing's known_at" not in warning
 
 
 def test_a_later_keyless_row_s_warning_with_follow_up_days_says_which_limit_applies() -> None:

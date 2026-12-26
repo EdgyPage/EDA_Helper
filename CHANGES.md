@@ -81,14 +81,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
   day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
   reads its own site's row. `links` can also name the column that says when each row was known, and an
-  earlier cutoff than the outcome. Effects reads a row only where its date, in the column you name or
-  the default, is before the outcome. It can't tell whether that column is the right one, and it takes
-  your word that a dataset marked `fixed` never changes. Estimates can differ from 0.5's in these cases:
+  earlier cutoff than the outcome. Effects reads a row only where its time, in the column you name or
+  the default, is before the outcome, except in a dataset read by day that has only dates. It can't
+  tell whether that column is the right one, and it takes your word that a dataset marked `fixed` never changes. Estimates can differ from 0.5's in these cases:
   - An event at the very time of the outcome no longer counts, nor one at the end of the follow-up days.
   - A date with no hour is known at the end of its day, so an event dated the outcome's day no longer
-    counts. Daily staffing isn't read on the outcome's own day. Where it is read by day, with no keys
-    in `links`, set `effects.keyless_lag_days` to 1 to ask about the day before. Where `links` names its
-    keys, name a `known_at` column that holds times of day, or link it by an earlier day.
+    counts where its dataset is linked by the Unit key. Where `links` names other keys, such as site and
+    day, the row dated the outcome's day isn't read either: name a `known_at` column that holds times of
+    day, or link it by an earlier day. A dataset read by day, with no Unit key and no keys in `links`,
+    is still read on the outcome's own day, with a warning, as in 0.5.
   - Where the Run file names no outcome time, the date that prepare split the Target's dataset on is
     used, so check that it is when the outcome was recorded. In 0.5 every event counted. With
     no such date, effects refuses a dataset that has times, as explore does, unless `links` marks it

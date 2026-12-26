@@ -105,8 +105,6 @@ def name_the_rework_run(content: dict[str, object]) -> None:
 def _with_this_file_s_graphs_and_units(content: dict[str, object]) -> None:
     """This file's three graphs, and the units delivery_days names."""
     content["inputs"]["causal_graphs"] = list(GRAPHS)
-    # The third graph draws staffing into orders, so it is read on the day of the order.
-    content["effects"]["keyless_lag_days"] = 0
     # delivery_days names its units; late, a yes/no Target, is in percentage points.
     for target in content["objective"]["targets"]:
         if target["target"] == "delivery_days":

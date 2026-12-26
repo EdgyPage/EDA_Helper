@@ -26,7 +26,9 @@ not known by then is left out of its Unit's Predictors, and counted in their Lin
 event with no time, which can't be shown to come before the outcome: the Unit may have been
 there by then, so what that event leaves unknown (how many it had, whether it had any) is
 missing, not 0 or no. A Unit whose outcome or cutoff has no time is left out altogether. From a
-Node read by day, a Unit takes the last row of its day known in time. Given the Run file's
+Node read by day, a Unit takes the last row of its day known in time. Where its rows' times or
+the outcomes' are only dates, the order within the day isn't known: a row of the outcome's own
+day is then read, and the run warns that nothing shows it was known first. Given the Run file's
 follow-up days, an outcome counts only within that many days of the Unit's first event, and a
 Unit that started too late to be followed for all of them is left out. Each edge is
 checked against the times: the share of Units whose times run against it, and the Units that
@@ -134,7 +136,9 @@ class NodeEvents:
     as "pick: count", is made from the Unit's events. `start_column` and `end_column` are
     needed where the hours at the Node are named.
     `known_times` holds when each event was known, None for when it ended, or else happened, and
-    `known_at` is the column it was read from. `known_no_earlier_than` is the date the Node
+    `known_at` is the column it was read from. For a Node read by day, `known_from` then holds
+    the earliest each may have been known: the start of its day for a date with no hour, whose
+    `known_times` is the end of it. `known_no_earlier_than` is the date the Node
     attaches that counts too where it is later, None for none. `is_fixed` says that the values
     never change, so a dataset with no times is read whatever the outcome's.
     `link_keys` are the key columns of a Node linked by its own, which has no `unit_key`, and
@@ -151,6 +155,7 @@ class NodeEvents:
     key_folders: list[Path] = field(default_factory=list)
     part_codes: np.ndarray | None = None
     known_times: np.ndarray | None = None
+    known_from: np.ndarray | None = None
     known_at: str | None = None
     known_no_earlier_than: str | None = None
     is_fixed: bool = False
@@ -363,15 +368,22 @@ class _RowsByDay:
     """The row each Unit takes from a Node read by day, and what its outcome changed.
 
     - `rows`, by Unit code: the row's place in the Node's dataset, -1 for none;
-    - `has_only_later_rows`, by Unit code: whether the Unit takes none only because no row of
-      its day was known before its outcome;
+    - `has_only_later_rows`, by Unit code: whether the Unit takes none only because every row of
+      its day was known only at its outcome or after it;
     - `units_with_earlier_row`: how many Units take an earlier row than their day's last;
+    - `has_row_dates`, `has_outcome_dates`: whether the rows' times, and the outcomes', are only
+      dates, which give no order within a day;
+    - `units_of_unknown_order`: how many Units in the table take a row that such a date leaves
+      unknown to have come before their outcome;
     - `days`, `crowded_days`: how many days have a row, and how many have several.
     """
 
     rows: np.ndarray
     has_only_later_rows: np.ndarray
     units_with_earlier_row: int
+    has_row_dates: bool
+    has_outcome_dates: bool
+    units_of_unknown_order: int
     days: int
     crowded_days: int
 
@@ -1158,8 +1170,9 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
                          first_times: np.ndarray, lag_days: int, outcomes: _Outcomes) -> None:
     """Add, for each measured column of `keyless`, a Node read by day, its value on the day each
     Unit was first at `into`, less `lag_days`: its last value that day known before the Unit's
-    outcome. Add that day too, to cluster on. Warn of days with several rows, of rows kept out
-    for not being known before an outcome, and of Units whose day has no value."""
+    outcome, or that may have been where there are only dates. Add that day too, to cluster on.
+    Warn of days with several rows, of rows an outcome kept out or may have come before, and of
+    Units whose day has no value."""
     units_count = len(first_times)
     unit_days = first_times.astype("datetime64[D]") - np.timedelta64(lag_days, "D")
     with_a_day = ~np.isnat(unit_days)
@@ -1167,7 +1180,8 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
     taken = _rows_by_day_of(keyless, unit_days, outcomes)
     if taken.crowded_days:
         up_to_outcome = ""
-        if outcomes.outcome_time_column is not None:
+        has_dates = taken.has_row_dates or taken.has_outcome_dates
+        if outcomes.outcome_time_column is not None and not has_dates:
             up_to_outcome = f", or the last one known before its {_limit_text(outcomes)}"
         parts.warnings.append(
             f"{name} has more than one row on {number_text(taken.crowded_days)} of its "
@@ -1212,43 +1226,66 @@ def _add_day_column(parts: _UnitTableParts, node: str, column: str, values: np.n
 def _rows_by_day_of(keyless: NodeEvents, unit_days: np.ndarray, outcomes: _Outcomes
                     ) -> _RowsByDay:
     """The row of `keyless` that each Unit takes: the last of its day in `unit_days` known
-    before its cutoff, or the day's last where it has none."""
+    before its cutoff, or the day's last where it has none. A date with no hour, the row's or
+    the outcome's, keeps out only a row of a later day."""
     days = _seconds_of(keyless.events, keyless.time_column).astype("datetime64[D]")
-    known = keyless.known_times
+    known, known_from = keyless.known_times, keyless.known_from
     if known is None:
         known = seconds_known_of(keyless.events[keyless.known_column])
+        known_from = _seconds_of(keyless.events, keyless.known_column)
     timed = days[~np.isnat(days)]
     first_day, count = np.datetime64(0, "D"), 1
     if len(timed):
         first_day = timed.min()
         count = int((timed.max() - first_day).astype(np.int64)) + 1
     del timed
-    keyed = keyed_rows_of(_day_codes_of(days, first_day, count), count, known)
-    del days, known
+    keyed = keyed_rows_of(_day_codes_of(days, first_day, count), count, known_from)
+    del days
     unit_codes = _day_codes_of(unit_days, first_day, count)
     rows = np.full(len(unit_days), -1, dtype=np.int64)
     has_only_later_rows = np.zeros(len(unit_days), dtype=bool)
     units = np.flatnonzero(unit_codes >= 0)
     units = units[keyed.sizes[unit_codes[units]] > 0]
     keys = unit_codes[units]
+    # What is done with is let go, since each holds a number for every Unit.
+    del unit_codes
     starts = keyed.firsts[keys]
     day_ends = starts + keyed.sizes[keys]
     ends = day_ends
     units_with_earlier_row = 0
-    if len(units) and outcomes.outcome_time_column is not None:
-        cutoffs = outcomes.cutoffs[units]
-        has_cutoff = ~np.isnat(cutoffs)
-        ends = day_ends.copy()
-        ends[has_cutoff] = ends_of(keyed, keys[has_cutoff],
-                                   offsets_of(keyed, cutoffs[has_cutoff]))
+    has_outcome_dates = False
+    if outcomes.outcome_time_column is not None:
+        has_outcome_dates = holds_only_dates(outcomes.cutoffs[outcomes.reached])
+        ends = _ends_in_time(keyed, keys, day_ends, units, outcomes, has_outcome_dates)
         units_with_earlier_row = int(((ends > starts) & (ends < day_ends)).sum())
         has_only_later_rows[units[ends == starts]] = True
     has_row = ends > starts
     rows[units[has_row]] = keyed.rows[ends[has_row] - 1]
+    del units, keys, starts, day_ends, ends, has_row
+    readers = np.flatnonzero((rows >= 0) & outcomes.in_table)
+    # A Unit with no cutoff has NaT, which no time is at or after.
+    is_unknown = known[rows[readers]] >= outcomes.cutoffs[readers]
     return _RowsByDay(rows=rows, has_only_later_rows=has_only_later_rows,
                       units_with_earlier_row=units_with_earlier_row,
+                      has_row_dates=bool((known != known_from)[~np.isnat(known)].any()),
+                      has_outcome_dates=has_outcome_dates,
+                      units_of_unknown_order=int(np.count_nonzero(is_unknown)),
                       days=int(np.count_nonzero(keyed.sizes)),
                       crowded_days=int(np.count_nonzero(keyed.sizes > 1)))
+
+
+def _ends_in_time(keyed: KeyedRows, keys: np.ndarray, day_ends: np.ndarray, units: np.ndarray,
+                  outcomes: _Outcomes, has_outcome_dates: bool) -> np.ndarray:
+    """Where the rows of each of `keys`, the days of `units`, that may have been known before
+    the Unit's cutoff end: at its day's end in `day_ends` for a Unit with none. An outcome with
+    only a date may have come as late as the end of its day."""
+    cutoffs = outcomes.cutoffs[units]
+    if has_outcome_dates:
+        cutoffs[outcomes.reached[units]] += LAST_SECOND_OF_DAY
+    has_cutoff = ~np.isnat(cutoffs)
+    ends = day_ends.copy()
+    ends[has_cutoff] = ends_of(keyed, keys[has_cutoff], offsets_of(keyed, cutoffs[has_cutoff]))
+    return ends
 
 
 def _day_codes_of(days: np.ndarray, first_day: np.datetime64, count: int) -> np.ndarray:
@@ -1733,9 +1770,12 @@ def _first_limit_text(outcomes: _Outcomes) -> str:
 
 def _keyless_outcome_text(keyless: NodeEvents, taken: _RowsByDay, outcomes: _Outcomes) -> str:
     """The sentences on the Units whose row of `keyless`, a Node read by day, their outcome
-    changed; "" for none."""
+    changed or may have come before; "" for none."""
     name = keyless.node
     of_the_units = f"of the {number_text(int(outcomes.in_table.sum()))} Units"
+    sentences = []
+    if taken.units_of_unknown_order:
+        sentences.append(_unknown_order_text(keyless, taken, outcomes, of_the_units))
     counts = []
     if taken.units_with_earlier_row:
         counts.append(f"{number_text(taken.units_with_earlier_row)} {of_the_units} took an "
@@ -1745,24 +1785,42 @@ def _keyless_outcome_text(keyless: NodeEvents, taken: _RowsByDay, outcomes: _Out
         counts.append(f"{number_text(units_without_row)} {of_the_units} "
                       f"{_has_or_have(units_without_row)} no value from {name}, since no row "
                       "of that day was known in time")
-    if not counts:
-        return ""
-    why, left_out_text, dates_text = "", "", ""
-    if outcomes.follow_up_days is None and outcomes.cutoff_column is None:
-        why = ", since nothing shows that it came before the outcome"
+    if counts:
+        sentences.append(f"{joined_as_list(counts)}. A {name} row known only at a Unit's "
+                         f"{_first_limit_text(outcomes)} or after it isn't read for that Unit.")
     if units_without_row:
-        left_out_text = (f" An estimate that uses {name} leaves out of its model each Unit "
-                         "with no value.")
-    known_column = keyless.known_column
-    if units_without_row and holds_only_dates(_seconds_of(keyless.events, known_column)):
-        dates_text = (f" There are only dates in {name}'s {known_column}, with no time of day, "
-                      f"so a row is known only at the end of its day. Attach times of day: "
-                      f"name a column that holds them as {name}'s known_at in the Run file's "
-                      f"links.datasets. Or set the Run file's effects.keyless_lag_days to 1: "
-                      f"each estimate then asks about {name} the day before, not the same day.")
-    return (f"{joined_as_list(counts)}. A {name} row not known before a Unit's "
-            f"{_first_limit_text(outcomes)} isn't read for that Unit{why}."
-            f"{left_out_text}{dates_text}")
+        sentences.append(f"An estimate that uses {name} leaves out of its model each Unit with "
+                         "no value.")
+    return " ".join(sentences)
+
+
+def _unknown_order_text(keyless: NodeEvents, taken: _RowsByDay, outcomes: _Outcomes,
+                        of_the_units: str) -> str:
+    """The sentences on the Units that read a row of `keyless` from the day of their outcome,
+    where only dates say when either came: what could be wrong, and the two ways to be surer."""
+    name = keyless.node
+    limit = _limit_text(outcomes)
+    dated, timed_columns = [], []
+    if taken.has_row_dates:
+        known_by = [column for column in (keyless.known_column, keyless.known_no_earlier_than)
+                    if column is not None]
+        dated.append(f"{name}'s {joined_as_list(known_by, 'or')}")
+        timed_columns.append(f"as {name}'s known_at in the Run file's links.datasets")
+    if taken.has_outcome_dates:
+        read_before = [column for column in (outcomes.outcome_time_column,
+                                             outcomes.cutoff_column) if column is not None]
+        dated.append(f"the outcome's {joined_as_list(read_before, 'or')}")
+        timed_columns.append("as the Run file's effects.outcome_time_column")
+    count = taken.units_of_unknown_order
+    return (f"There are only dates in {joined_as_list(dated)}, with no time of day, so the "
+            f"order within the day isn't known: {number_text(count)} {of_the_units} took a "
+            f"{name} row of the day of the {limit}, and the date alone doesn't show that the "
+            f"row was known before it. If it wasn't, {name} may have followed the outcome "
+            f"rather than led to it, and an estimate that uses {name} may be wrong in size or "
+            f"direction. To be surer, attach times of day: name a column that holds them "
+            f"{joined_as_list(timed_columns)}. Or, where the day before's value is what "
+            f"mattered, set the Run file's effects.keyless_lag_days to 1: each estimate then "
+            f"asks about {name} the day before, not the same day.")
 
 
 def _on_the_day_text(lag_days: int, into: str) -> str:

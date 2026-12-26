@@ -63,7 +63,8 @@ the Run file names.
   this date is when the outcome was recorded: with an earlier one, such as the order date, events that
   should count are left out. An event at
   the very time of the outcome doesn't count, and a date with no hour is known at the end of its day,
-  so an event dated the day of the outcome doesn't count either. The Run file's
+  so an event dated the day of the outcome doesn't count either. A Node read by day is the exception,
+  described below. The Run file's
   `links.cutoff_column` can name an earlier time to read before. With no outcome time from either, the
   run refuses a dataset that has times: name the outcome's time column or, if the dataset's values never
   change, set `fixed` to true for it in `links`.
@@ -103,12 +104,17 @@ the Run file names.
   `effects.keyless_lag_days` says. Only visits that count give that day, so a Unit whose visits there were
   all left out has no value from staffing either.
 - From such a Node, the Unit takes the last row of that day known before its outcome and before its
-  follow-up days end. If there is none, the Unit has no value from that Node, so every estimate that
-  uses it leaves the Unit out. The Report counts the Units that took an earlier row than the day's last,
+  follow-up days end, or, with only dates, the row the next point describes. If there is none, the Unit
+  has no value from that Node, so every estimate that uses it leaves the Unit out. The Report counts the Units that took an earlier row than the day's last,
   and those left with no value.
-- If the times of such a Node are only dates, a Unit can't read the row of its outcome's own day, and the
-  Report warns of it. To read a value, set `effects.keyless_lag_days` to 1, which changes the question:
-  each estimate is then about staffing the day before, not the same day.
+- If the times of such a Node, or the outcome times, are only dates, the order within the day isn't known.
+  Each Unit then takes its day's last row, even on the day of its outcome, and the Report warns that the
+  date alone doesn't show that the row was known first. If it wasn't, staffing may have followed the
+  outcome rather than led to it, and the estimate may be wrong in size or direction. A row dated a later
+  day than the outcome is still never read. There are two ways to be surer. Attach times of day: name a
+  column that holds them as staffing's `known_at` in `links`, and, where the outcome times are only
+  dates, one as `effects.outcome_time_column`. Or, where the day before's value is what mattered, set
+  `effects.keyless_lag_days` to 1: each estimate is then about staffing the day before, not the same day.
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
   HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
   staffing per day, Units passing on one day share its values, or most do, so the standard errors are

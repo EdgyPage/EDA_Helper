@@ -5,10 +5,9 @@ Every test reads one effects run over a small synthetic Study the file makes onc
 Nodes drawn from a known graph: `staffing`, staff per day with no Unit key; `orders`, one row
 per order (its Unit); and `deliveries`, the last Node, holding the Targets `delivery_days` and
 `late`. Each delivery takes `ITEMS_SLOPE` days more per item and `STAFF_SLOPE` days per person
-on shift the day before, when it was ordered; one order in twenty is never dispatched. The run
-reads two graphs: the true one, `causal-graph-1`, and `causal-graph-2`, which leaves out
-staffing's edge into deliveries. effects' Report is ticket 47's, so the run writes a stub
-Report in its place.
+on shift that day; one order in twenty is never dispatched. The run reads two graphs: the
+true one, `causal-graph-1`, and `causal-graph-2`, which leaves out staffing's edge into
+deliveries. effects' Report is ticket 47's, so the run writes a stub Report in its place.
 `test_steps_prepare.py` holds the run's steps, with each Workflow's, to their stated cost.
 """
 
@@ -129,7 +128,7 @@ def raw_tables(seed: int = SEED, site_shift: dict[str, float] | None = None,
         "part": rng.choice(["training", "validation", "confirmation"], size=DAYS)})
     if site_shift is not None:
         delivery_days = delivery_days + orders["site"].map(site_shift).to_numpy()
-    dispatched_at = ordered_at[dispatched] + pd.Timedelta(days=1)
+    dispatched_at = ordered_at[dispatched] + pd.Timedelta(hours=1)
     deliveries = pd.DataFrame({
         "order_id": order_ids[dispatched],
         "dispatched_at": dispatched_at.strftime("%Y-%m-%d %H:%M:%S"),
@@ -224,7 +223,6 @@ def name_the_run(content: dict[str, object]) -> None:
     content["inputs"]["causal_graphs"] = [TRUE_GRAPH, WRONG_GRAPH]
     content["columns"]["grouping_columns"] = ["site"]
     content["effects"]["outcome_time_column"] = "dispatched_at"
-    content["effects"]["keyless_lag_days"] = 1
     content["effects"]["what_if"] = [{"node": "staffing", "value": 12},
                                     {"node": "staffing", "value": 60}]
 

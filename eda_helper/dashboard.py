@@ -282,7 +282,9 @@ LINKS_FIELD = field("links", "Links between datasets", "object", fields=[
                         "graph the run reads names one, else the date that prepare split the "
                         "dataset on, else its first date column. If the column holds "
                         "dates with no hour, each row is known at the end of its day, so a row "
-                        "dated the day of the outcome isn't read."),
+                        "dated the day of the outcome isn't read. effects does read it, with "
+                        "a warning, where the dataset has no Unit key and no key columns "
+                        "named here."),
                   field("fixed", "Its values never change", "flag",
                         "Tick this only for a dataset with no times whose values stay the "
                         "same, such as a product's weight. Unticked, the run goes on without "

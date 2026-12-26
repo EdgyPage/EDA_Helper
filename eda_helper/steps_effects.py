@@ -147,8 +147,9 @@ from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text, texts_at_one_precision
 from .units import (
-    EDGES_ARTIFACT_ID, REACHED_THE_END, SHARE_AGAINST_WARNED, LastRows, LastRowsBefore,
-    NodeEvents, UnitTable, seconds_known_of, start_and_end_of, unit_table_of, without_end_text,
+    EDGES_ARTIFACT_ID, REACHED_THE_END, SECONDS, SHARE_AGAINST_WARNED, LastRows,
+    LastRowsBefore, NodeEvents, UnitTable, seconds_known_of, start_and_end_of, unit_table_of,
+    without_end_text,
 )
 from .wording import (
     count_of,
@@ -221,6 +222,8 @@ EVENT_TYPES = {COUNT: "integer", HAPPENED: "boolean", DURATION: "numeric"}
 DAY = "(day)"
 # When each of a Node's events was known, while its datasets are joined.
 KNOWN = "(known)"
+# The earliest each may have been known, for a Node read by day.
+KNOWN_FROM = "(known from)"
 # The Statistics guide entries each effect links.
 EFFECT_GUIDE_ENTRIES = ["total-effect-model", "if-the-drawn-graph-is-right", "adjustment-sets",
                         "percentile-contrast", "benjamini-hochberg"]
@@ -1468,6 +1471,7 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], links: _Lin
     date_read = _date_read_of(node, attached_dates)
     events = _joined_events_of(study_folder, node, wanted, date_read, time_column, links)
     known_times = events.pop(KNOWN).to_numpy() if KNOWN in events else None
+    known_from = events.pop(KNOWN_FROM).to_numpy() if KNOWN_FROM in events else None
     start_column, end_column = None, None
     if has_duration:
         start_column, end_column = start_and_end_of(events, attached_dates)
@@ -1479,7 +1483,7 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], links: _Lin
                       start_column=start_column, end_column=end_column,
                       key_folders=_key_folders_of(study_folder, node, unit_key),
                       part_codes=events.pop(PART_COLUMN).to_numpy(), known_times=known_times,
-                      known_at=read.known_at,
+                      known_from=known_from, known_at=read.known_at,
                       known_no_earlier_than=_known_no_earlier_than(read, date_read),
                       is_fixed=read.is_fixed, link_keys=link_keys,
                       last_rows_before=last_rows_before)
@@ -1536,8 +1540,9 @@ def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDatase
                      read: _DatasetRead) -> pd.DataFrame:
     """One dataset's `wanted` columns, its `time_column`, its Split codes (-1 for a row left
     out) and, where `read` names a column for it, when each row was known: no earlier than its
-    `date_read`, unless the Run file names that column. A yes/no column reads as 1 and 0. A Unit
-    key used only for matching opens separately."""
+    `date_read`, unless the Run file names that column; and, for a dataset read by day, the
+    earliest it may have been, a date with no hour from the start of its day. A yes/no
+    column reads as 1 and 0. A Unit key used only for matching opens separately."""
     folder = study_folder / dataset.dataset
     from_events = event_columns_among(node_name, dataset.columns)
     needed = [column for column in [*dataset.columns, dataset.unit_key]
@@ -1565,12 +1570,15 @@ def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDatase
     if read.known_at is not None:
         if stands_in:
             columns[time_column] = opened[read.known_at]
-        known = seconds_known_of(opened[read.known_at])
+        known_by = [opened[read.known_at]]
         later_date = _known_no_earlier_than(read, date_read)
         if later_date is not None:
-            # A time missing on either side stays missing.
-            known = np.maximum(known, seconds_known_of(opened[later_date]))
-        columns[KNOWN] = known
+            known_by.append(opened[later_date])
+        # A time missing on either side stays missing.
+        columns[KNOWN] = np.maximum.reduce([seconds_known_of(column) for column in known_by])
+        if dataset.unit_key is None and read.keys is None:
+            columns[KNOWN_FROM] = np.maximum.reduce(
+                [column.to_numpy(dtype=SECONDS) for column in known_by])
     columns[PART_COLUMN] = parts
     return pd.DataFrame(columns, copy=False)
 

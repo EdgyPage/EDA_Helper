@@ -174,7 +174,9 @@ with its own time rules.
     came, so say "wasn't known before the outcome", never "came after it".
   - R5: this holds wherever the outcome's time is known, named or prepare's.
   - R7: the last row of the day known strictly before the outcome, or before the end of the follow-up days, not "up to"
-    it. With only dates, the row of the outcome's own day isn't read. The two ways out stay.
+    it. With only dates, the rule there stays as it is: the row of the outcome's own day is read, and the date alone
+    doesn't show that it was known first. Of the two ways out, "attach times of day" is now to name a column that holds
+    them as the dataset's `known_at` in `links`. `tools/copilot_tasks/27-...toml` quotes the warning's old words.
   - A new rule: the Run file's `links` can name keys for such a dataset, such as site and day. Each Unit then reads the
     row last known before its outcome with its own keys. Quote the Report's count of each reason for no value: keys with
     no row at all (check how they are written) and rows known too late (name a `known_at` with times of day, or link by an
@@ -192,3 +194,36 @@ with its own time rules.
   that take a peak by size were then run with the last `scaling.py`: all their peaks pass. The mutual information screen
   took 2.60 times as long in that run and 2.18 alone. `test_readme.py`'s two failing walks fail on dev the same way, and
   are mended there.
+- **2026-12-25, the rule for a Node read by day where there are only dates comes back.** This replaces the implement
+  phase's last choice above, the finish phase's answer 4 and its table's row on a Node read by day.
+  - The rule, 0.5's: a Unit takes its day's last row, less the lag, even on the day of its outcome. The run warns that the
+    date alone doesn't show that the row was known first, says what could be wrong with the estimate, and names two ways
+    to be surer: a `known_at` with times of day, or a lag of 1 where the day before's value is what mattered. A row that a
+    time or a later date shows to come after the outcome is never read. It holds for a dataset with no Unit key and no
+    keys in `links`; a Unit key, keys of its own and explore stay as they were.
+  - Two dates are held for each row, the earliest and the latest it may have been known (`NodeEvents.known_from` and
+    `known_times`). So a row whose day is the outcome's, posted after the outcome, is kept out by prepare's split date.
+  - Why it came back: the maintainer saw that the README's own effects example had lost its staffing estimate, and that a
+    lag of 1 reads the wrong day.
+  - **The example still has no staffing estimate, since it isn't read by day.** The README has the person join staffing
+    on the Unit key, `order_id` (a row for each order), and both `date` and `order_date` are dates on the same day. The
+    rule for a Unit key leaves out all 5,010 events. Order_value was 55.58 and late -3.71 percentage points in 0.5, and
+    neither has an estimate here. Its numbers are the same as before this fix.
+  - Tried and not built: the same rule for dates only at a Unit key too gives back every number of 0.5's effects run
+    (55.5792 and -3.7115, on Confirmation 55.4937 and -3.4490). It would undo the result change on a date with no hour,
+    and `test_a_date_with_no_hour_is_known_at_the_end_of_its_day`, so it is the maintainer's to decide.
+  - Not handled: an outcome with only dates beside a `cutoff_column` with times. A Unit whose outcome's date comes first
+    reads nothing of that day, and the run says so.
+  - Tests: the restored one in `test_units.py`, two more there on a later posting date and on an outcome with only a date,
+    and two in `test_steps_effects_links.py`, one of them an estimate from staffing by day with dates only.
+    `test_a_node_joined_by_day_isn_t_read_on_the_outcome_s_own_day` held the rule taken back, so it now holds this one.
+    `test_steps_effects.py`'s Study dispatches on its staffing's own day again, at a lag of 0. Its `_questions` and
+    `_segments` files had changed only for `links`, so they stay.
+  - Outside Files: `dashboard.py` and `test_report_effects.py`, which no longer sets the lag back to 0; `dashboard.html`
+    and `guide.html` regenerated.
+  - Checks: `run_tests.py near c331a2f7` ran to its end and failed two timings, of the Node linked by its own keys (2.66
+    times) and of the relief screen (2.51 times), against a bound of 2.5. Neither runs the code changed here, and both
+    pass alone.
+  - Linked by site and day with dates only, a row of the outcome's own day is never read, in effects or in explore. effects
+    warns of it and says what to do. explore says that 0% of the pairs were known before the cutoff and to check the keys,
+    not that dates with no hour are why.
