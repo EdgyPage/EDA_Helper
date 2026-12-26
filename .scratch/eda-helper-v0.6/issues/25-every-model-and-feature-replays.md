@@ -644,3 +644,20 @@ examples, on its research branch.
   - `report_decided.py` and `copilot/28`: a join in what was decided. `link_used` is on the page's whole log only.
   - **Tests:** the 40 made Studies, with what the note for 2b above lists, and two things found here: a Cleaning script that puts rows in
     another order, and a column with gaps beside its mark for a category.
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/e94404cd-3282bb29.md) of 2b finds 385 of 3,439 files different: Replay
+  scripts and recipes, the log, its dictionary and README, and the pages that show them. No fit, score or prepared column moved.
+- 2026-12-26, maintainer. **2c is the build now under way, and the last:** what comes from other datasets. "What 2c has to do" above lists
+  it by file. With it the ticket is done, so 2c finishes with the Status `resolved`.
+  - Joined columns and 18's summaries: the script reads each linked dataset's Raw data, cleans and types it as its own prepare
+    run did, and joins it by the one rule in `links.py`, same-day rows included (D33). Several linked datasets, keys of more than
+    one column and a dataset marked `fixed` are all covered.
+  - Where a Raw data file is there but can't be read, or lacks a column the model needs, the script warns, says which, and goes on
+    from the Clean dataset, linked ones included. Ticket 24's `test_a_missing_column_ends_the_script_with_one_plain_sentence` held
+    the older rule: rewrite it to this one. It ends early only where neither can be read.
+  - A mark left out beside its column (`repeated_mark_left_out`) stays as built, with a test of the EDA run.
+  - **The 40 made Studies meant to break it,** as "Done when" lists them, on the shapes of `tests/toolbox/shaped_studies.py`. Fix what they
+    break, and list each fault found. Keep a set of them as a test that CI's nightly can run in under 15 minutes, and run
+    all 40 once here. Linux and the newest libraries are CI's, but for one run of the kept set at the newest library set if
+    that can be had offline: the maintainer does that one.
+  - 42 is finishing beside this and changes the fits' preparation and the pairs. Its steps in a script are its own.
