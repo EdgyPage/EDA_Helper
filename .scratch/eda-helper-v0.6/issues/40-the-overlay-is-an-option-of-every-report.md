@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27
+Blocked by: 36
 
 ## What to build
 
@@ -51,3 +51,11 @@ A new module and template for the overlay, `tools/toolbox_registry.py`, `page.py
   notes are kept.
 
 ## Comments
+
+- 2026-12-26, maintainer. **Built ahead of 27,** which waits for 44 and 25: the two only share `run_file.py`, so 27 takes what this
+  one leaves. 44 (the run log) and 18 are being built beside it: 44 changes `report.py`, `report_publish.py` and most
+  `report_*` modules, so keep the change there to the one place where a page's shell is written.
+- A new offline `ALLOWED` entry is the user's to give: build it so that none is needed. If one can't be avoided, stop and
+  say why in the Comments. The browser's own storage and a saved file reach nothing.
+- The note's file holds no path of the computer and no name but one the reader types.
+- For the check in a browser, use a small Study's Report, not a full-size run.
