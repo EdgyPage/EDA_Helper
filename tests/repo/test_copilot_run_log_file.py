@@ -22,7 +22,6 @@ import pytest
 import copilot_eval
 from eda_helper import run_log
 from eda_helper.run_log.actions import COLUMNS
-from eda_helper.workflows import WORKFLOWS
 from test_copilot_content_complete import INDEX_ROW, start_here_text
 from test_copilot_files_for_0_5 import has_passage, text_of
 
@@ -31,7 +30,9 @@ RUN_LOG = "28-the-run-log.md"
 # An action written in backticks, by the words the log's actions start with.
 ACTION_NAMED = re.compile(r"`((?:choice|cleaning|column|confirmation|constants|dataset|"
                           r"feature|fill|interactions|leakage|link|model|node|predictor|"
-                          r"proposal|rows|search|settings|split|target|type|warning)"
+                          r"proposal|rows|search|settings|split|target|type|warning|graph|"
+                          r"units|adjustment|effect|dependence|design|randomization|term|"
+                          r"levels)"
                           r"_[a-z_]+)`")
 
 
@@ -79,12 +80,30 @@ def test_the_file_teaches_each_way_of_reading_the_log(words: tuple[str, ...]) ->
     assert has_passage(RUN_LOG, *words)
 
 
-@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS
-                                      if name not in ("prepare", "explore")])
+@pytest.mark.parametrize("workflow", ["describe", "periods", "forecast"])
 def test_the_file_says_whose_log_doesn_t_hold_its_steps_choices(workflow: str) -> None:
-    """Only prepare and explore log the choices inside their steps: for the rest, the Report
-    has them."""
+    """These three don't log the choices inside their steps: the Report has them."""
     assert has_passage(RUN_LOG, workflow, "doesn't hold", "Report")
+
+
+@pytest.mark.parametrize(("workflow", "actions"), [
+    ("effects", ("`graph_read`", "`adjustment_set_chosen`", "`effect_estimated`",
+                 "`effect_not_estimated`", "`dependence_tested`")),
+    ("experiment", ("`design_read`", "`randomization_checked`", "`design_fitted`",
+                    "`term_tested`"))])
+def test_the_file_says_which_rows_hold_what_effects_and_experiment_chose(
+        workflow: str, actions: tuple[str, ...]) -> None:
+    assert has_passage(RUN_LOG, workflow, *actions)
+    assert not has_passage(RUN_LOG, workflow, "describe", "periods", "doesn't hold")
+
+
+@pytest.mark.parametrize("name", ["CONTEXT.md", "CHANGES.md"])
+def test_no_note_says_that_effects_or_experiment_don_t_log_their_steps(name: str) -> None:
+    said = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+    unlogged = re.findall(r"[^.]*don't log the choices inside their[^.]*\.", said)
+    assert unlogged, "describe, periods and forecast still don't"
+    for sentence in unlogged:
+        assert "ffects" not in sentence and "xperiment" not in sentence, sentence
 
 
 def test_the_file_says_which_rows_hold_prepare_s_choices() -> None:

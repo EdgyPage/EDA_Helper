@@ -69,12 +69,31 @@ _CONSTANTS = (
     "doesn't count; smote_neighbours are the neighbours SMOTE draws between; balance_bytes and "
     "nearest_bytes are the memory SMOTE and k-nearest neighbours work in")
 
+_GRAPH = {"graph": "the Causal graph's version, such as causal-graph-1"}
+_ESTIMATED_FOR = _GRAPH | {"node": "the exposure's Node"}
+_PARTS_READ = {"parts": "the parts of the Split whose Units it reads"}
+_HOW_ESTIMATED = {
+    "standard_errors": "the kind of standard errors: HC3 or HC0, which allow a spread that "
+                       "differs between Units; clustered, for Units that share values; or "
+                       "classical, for a category exposure, which take the spread to be the "
+                       "same for every Unit",
+    "clusters": "how many groups they are clustered on; empty where they aren't",
+    "held_fixed": "the columns its model holds fixed",
+    "rows_read": "how many Units its model read",
+    "confidence": "the confidence level of its interval"}
+_P_VALUES = {
+    "p_value": "the test's p-value; empty where there is none",
+    "adjusted_p_value": "the p-value adjusted for the tests beside it"}
+_MADE_AGAIN = {
+    "clustered_by": "what they are clustered by: the day, or the row of a dataset with no "
+                    "times, that gave a Node with no Unit key its values. The Node is the "
+                    "exposure's. Where the exposure's Node has a Unit key, it is the first "
+                    "Node held fixed that has none",
+    "verdict": "on the Confirmation part, whether it is consistent with the earlier one; empty "
+               "where there is no earlier one"}
 
 # What each Workflow's log leaves out: the choices its steps make and don't log.
 _NOT_LOGGED = {
-    "effects": "the choices inside effects' steps, such as which columns an estimate adjusts "
-               "for",
-    "experiment": "the choices inside experiment's steps, such as how it fitted each effect",
     "describe": "the choices inside describe's steps, such as the family of distributions it "
                 "fitted to a column",
     "periods": "the choices inside periods' steps, such as which Periods it kept",
@@ -108,6 +127,21 @@ script changed, each column made and what it was made from, each column left out
 were left out for each reason, and the Split: how it was drawn and the rows of each part.
 Prepare fills no missing value: explore does, and its own log says how. It doesn't hold what
 prepare's checks measured, such as how skewed a number is: the Report does."""
+_HELD_BY_EFFECTS = """\
+It holds the Proposals and your answers, each Clean dataset, link and Causal graph read, the
+Nodes no model reads, and each pair of Nodes a graph was checked on, or why that pair couldn't
+be checked. For each exposure it holds what the estimate holds fixed and why, and then each
+estimate, with its model, its standard errors, what it compared and its interval, or why there
+is no estimate. It holds each test of whether an effect depends on another column, each
+question the data ask of a graph, how far the graph search went, and each estimate made again
+on the Confirmation part. It doesn't hold what the Bayesian network worked out, its what-if
+answers among them, or the Markov blankets: the Report does."""
+_HELD_BY_EXPERIMENT = """\
+It holds the Proposals and your answers, the Clean dataset read, the design and its Factors,
+each check of the randomization, and for each Target the model fitted, the terms it kept, the
+terms it left out and why, each effect with its interval, each term's test, each warning, and
+each Factor's levels compared to find the best level. It doesn't hold the ANOVA table's sums of
+squares, or how many rows ran each combination of the Factors' levels: the Report does."""
 _HELD_BY_OTHERS = """\
 {strong}It isn't the whole list of what this run decided.{strong} It holds the
 Proposals and your answers, the columns a Proposal changed, the Cleaning scripts run, and that
@@ -122,6 +156,10 @@ def log_contents_text(workflow: str, strong: str = "") -> str:
         return _HELD_BY_EXPLORE
     if workflow == "prepare":
         return _HELD_BY_PREPARE
+    if workflow == "effects":
+        return _HELD_BY_EFFECTS
+    if workflow == "experiment":
+        return _HELD_BY_EXPERIMENT
     return _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow], strong=strong)
 
 
@@ -438,4 +476,236 @@ ACTIONS: dict[str, Action] = {
     "confirmation_opened": Action(
         meaning="The Confirmation part was read, for the check it was held back for.",
         columns=("target",)),
+    # What effects read and chose.
+    "graph_read": Action(
+        meaning="Effects read a Causal graph the Run file names. What it draws holds for every "
+                "estimate under it.",
+        by=(PERSON,), columns=("evidence",), parameters=_GRAPH | {
+            "nodes": "each Node in time order, the Target's last: whether it can be measured, "
+                     "its datasets with their columns and Unit key, its exposures, and the "
+                     "columns recorded before them",
+            "edges": "each arrow, as the Node it leaves and the Node it points into",
+            "nodes_left_out": "the Nodes no model reads, since they can't be measured or their "
+                              "dataset was left out",
+            "found_by_search": "whether the graph search found it, so that it is estimated on "
+                               "the Confirmation part only"}),
+    "units_built": Action(
+        meaning="Effects built one row for each Unit from every Node's dataset.",
+        by=(PERSON,), columns=("evidence",), parameters={
+            "outcome_time": "the column that says when a Unit's outcome was known; empty where "
+                            "there is none",
+            "cutoff_column": "the column of the earlier time that values must be known by; "
+                             "empty where that is the outcome's own",
+            "follow_up_days": "how many days a Unit was given to reach its outcome; empty for "
+                              "no limit",
+            "keyless_lag_days": "how many days earlier a Node with no Unit key is read",
+            "units": "how many Units there are"},
+        may_fill={
+            "units_left_out": "how many Units were left out",
+            "units_without_outcome_time": "how many Units have an outcome and no time for it"}),
+    "graph_checked": Action(
+        meaning="Two Nodes a graph leaves unjoined were measured on the Validation part: once "
+                "the Nodes drawn into either are held fixed, they should be unrelated.",
+        columns=("evidence",), parameters=_GRAPH | {
+            "first_node": "the earlier Node", "second_node": "the later Node",
+            "given": "the Nodes held fixed",
+            "contradicted": "whether the data contradict the graph on this pair"},
+        may_fill={
+            "strength": "how related the two stay, from 0 to 1; empty where it couldn't be "
+                        "measured",
+            "low": "the lower end of the strength's interval",
+            "high": "the upper end of the strength's interval",
+            "threshold": "the strength that contradicts the graph",
+            "rows_read": "how many Units it read, or days where a Node has no Unit key"}),
+    "graph_not_checked": Action(
+        meaning="Two Nodes a graph leaves unjoined couldn't be checked against the data, for "
+                "this reason.",
+        columns=("evidence",), parameters=_GRAPH | {
+            "first_node": "the earlier Node", "second_node": "the later Node",
+            "given": "the Nodes that would be held fixed"}),
+    "graph_searched": Action(
+        meaning="Effects searched the Training part for a graph.",
+        columns=("evidence",), parameters={
+            "ran": "whether the search ran at all",
+            "stopped_early": "whether its time limit stopped it before its last round",
+            "tests": "how many tests it made",
+            "time_limit_minutes": "the time the Run file allows it",
+            "found": "each link it found, as the earlier Node and the later one"},
+        may_fill={"largest_set_tested": "the most columns it held fixed at once; empty where "
+                                        "it didn't run"}),
+    "adjustment_set_chosen": Action(
+        meaning="The graph says what the estimate of an exposure's effect holds fixed. A route "
+                "is a chain of arrows that joins two Nodes, whichever way each arrow points. "
+                "It is open where it can make the two look related.",
+        columns=("column", "evidence"), parameters=_ESTIMATED_FOR | {
+            "held_fixed": "the columns its model holds fixed; empty for none. Within a "
+                          "Segment, one that takes a single value there is left out",
+            "reasons": "why each of them is held fixed",
+            "minimal_held_fixed": "the fewest columns the graph allows, for a second estimate "
+                                  "that checks the first; empty where the graph needs none "
+                                  "held fixed",
+            "left_out": "the other columns of its own Node, which aren't held fixed"},
+        may_fill={"reaches_target": "whether the graph draws a path from its Node to the "
+                                    "Target. Where not, the estimate checks the graph"}),
+    "effect_estimated": Action(
+        meaning="An exposure's effect was estimated for a Target under a graph. It keeps every "
+                "digit, for a script to be checked against.",
+        columns=("target", "column", "evidence"),
+        parameters=_ESTIMATED_FOR | _PARTS_READ | _HOW_ESTIMATED | {
+            "segment": "the Segment it is for, or every Unit",
+            "model": "OLS for a number Target, Logit for a yes/no one, or MCB, each level "
+                     "against the best, for a category exposure",
+            "contrast": "the two values the exposure moves between; empty for a category",
+            "estimate": "the change in the Target, in the Target's own units, or in "
+                        "percentage points for a yes/no one",
+            "low": "the lower end of its interval", "high": "the upper end of its interval"},
+        may_fill=_P_VALUES | _MADE_AGAIN | {
+            "p_value": "the test's p-value; empty where there is none. For a category "
+                       "exposure it is of one test of whether its levels differ at all, and "
+                       "the interval is of the two levels in contrast_text, so the two can "
+                       "disagree",
+            "contrast_text": "what was compared, in words: for a category, the two levels, "
+                             "the estimate being the first's less the second's",
+            "better": "the direction the Run file says is better; empty where it names none, "
+                      "and a category's levels are then compared with the one with the most "
+                      "rows",
+            "units": "the units of the estimate; empty where the Run file names none",
+            "rows_left_out": "how many Units lack a value it needs",
+            "reaches_target": "whether the graph draws a path from the exposure's Node to the "
+                              "Target. Where not, the estimate checks the graph",
+            "risk_ratio": "for a yes/no Target, the share of yes at the contrast's high end "
+                          "over that at its low end",
+            "risk_ratio_low": "the lower end of the ratio's interval",
+            "risk_ratio_high": "the upper end of the ratio's interval",
+            "minimal_held_fixed": "the columns the second estimate holds fixed, the fewest the "
+                                  "graph allows",
+            "minimal_estimate": "the second estimate",
+            "minimal_low": "the lower end of the second estimate's interval",
+            "minimal_high": "the upper end of the second estimate's interval",
+            "sensitivity": "how strong something not measured would have to be to explain the "
+                           "estimate away. For a yes/no Target it is the E-value, a ratio "
+                           "from 1 up, where 1 means very little would do. For a number it "
+                           "is the robustness value, a share from 0 to 1, where 0 means very "
+                           "little would do. The Statistics guide explains both",
+            "interval_sensitivity": "the same, for its interval to reach no change"}),
+    "effect_not_estimated": Action(
+        meaning="An exposure's effect couldn't be estimated for a Target, for this reason.",
+        columns=("target", "column", "evidence"), parameters=_ESTIMATED_FOR | _PARTS_READ | {
+            "segment": "the Segment it was for, every Unit, or the column whose every Segment "
+                       "the graph rules out"}),
+    "dependence_tested": Action(
+        meaning="Whether an exposure's effect depends on another column was tested.",
+        columns=("target", "column", "evidence"),
+        parameters=_ESTIMATED_FOR | _PARTS_READ | _HOW_ESTIMATED | {
+            "modifier_node": "the other column's Node",
+            "modifier": "the other column",
+            "cuts": "the values a number is cut into groups at; empty for a category",
+            "groups": "the two groups compared, the one with the larger effect first",
+            "contrast": "the two values the exposure moves between",
+            "found": "whether the test found that the effect depends on it",
+            "difference": "the first group's effect less the second's",
+            "low": "the lower end of the difference's interval",
+            "high": "the upper end of the difference's interval"},
+        may_fill=_P_VALUES | _MADE_AGAIN | {
+            "group_effects": "the effect in each group, by the group's name",
+            "detectable": "the smallest true difference the test would find at least 80% of "
+                          "the time",
+            "listed_with": "a closely related column whose stronger find this one is read "
+                           "with; empty for none"}),
+    "dependence_not_tested": Action(
+        meaning="Whether an exposure's effect depends on another column wasn't tested, for "
+                "this reason.",
+        columns=("target", "column", "evidence"), parameters=_ESTIMATED_FOR | _PARTS_READ | {
+            "modifier_node": "the other column's Node", "modifier": "the other column"}),
+    "graph_question_asked": Action(
+        meaning="The data disagree with a graph, which asks the person one question about it. "
+                "The row's column is the exposure whose estimate the answer could change, and "
+                "the question is about the columns in its parameters. The second estimate "
+                "shows what the answer could change.",
+        columns=("target", "column", "evidence"), parameters=_GRAPH | {
+            "node": "the Node in question",
+            "columns": "its columns in question",
+            "question": "the question",
+            "depends_on_answer": "whether the second estimate is outside the first's interval, "
+                                 "or compares other levels",
+            "held_fixed_with_column": "what the second estimate holds fixed; empty where none "
+                                      "was made",
+            "estimate_with_column": "the second estimate, with the columns in question held "
+                                    "fixed too; empty where none was made",
+            "low_with_column": "the lower end of its interval",
+            "high_with_column": "the upper end of its interval"}),
+    # What experiment read and chose.
+    "design_read": Action(
+        meaning="Experiment read the design of the Factors the Run file names.",
+        by=(PERSON,), columns=("evidence",), parameters={
+            "factors": "the columns set at random",
+            "levels": "each Factor's levels, in order",
+            "kind": "the kind of design",
+            "replicated": "whether any combination of levels, or any level of a single "
+                          "Factor, was run more than once",
+            "aliases": "each pair of terms the design can't tell apart, the one kept first"},
+        may_fill={"empty_cells": "the combinations of levels with no rows"}),
+    "randomization_checked": Action(
+        meaning="Experiment checked that the groups look as random assignment would leave "
+                "them. A check warns and stops nothing.",
+        columns=("evidence",), parameters={
+            "check": "sample_ratio for the groups' sizes, or balance for a column measured "
+                     "before treatment",
+            "warnings": "what it warned of; empty for nothing"},
+        may_fill={
+            "factors": "for the groups' sizes, the Factors whose levels make the groups",
+            "planned_shares": "the share of rows each group was to get; empty where the Run "
+                              "file plans none, which reads as equal shares",
+            "p_value": "the chi-square test's p-value",
+            "rows": "how many rows each group got",
+            "factor": "for balance, the Factor whose groups were compared",
+            "differences": "for balance, each two groups' standardized mean difference: the "
+                           "first-named group's mean less the second's, in standard "
+                           "deviations"}),
+    "design_fitted": Action(
+        meaning="Every effect was read from one model for each Target. It keeps every digit, "
+                "for a script to be checked against.",
+        columns=("target", "evidence"), parameters={
+            "model": "OLS for a number Target, or Logit for a yes/no one",
+            "terms": "the terms fitted: each Factor, and the interactions",
+            "terms_left_out": "why each other term wasn't fitted, by its name",
+            "clustered_by": "the column that was assigned at random, which the standard errors "
+                            "are clustered by; empty where each row was",
+            "intent_to_treat": "whether the effects are of being assigned, since some rows "
+                               "didn't get their assignment",
+            "rows_read": "how many rows the model read",
+            "confidence": "the confidence level of the intervals",
+            "effects": "each effect with its interval's ends, by its name in the effects "
+                       "table, in the Target's own units, or in percentage points for a "
+                       "yes/no one"},
+        may_fill={
+            "lenth_pse": "Lenth's pseudo standard error, where no combination was run twice; "
+                         "empty for any other design",
+            "lenth_margin": "the size an effect must pass to be told from the noise, worked "
+                            "out from lenth_pse; empty where that is"}),
+    "term_tested": Action(
+        meaning="A term of the design was tested once.",
+        columns=("target", "evidence"), parameters=_P_VALUES | {
+            "term": "the term: a Factor, or an interaction of several",
+            "method": "the test",
+            "declared": "whether a hypothesis in the Run file names it. A declared term is "
+                        "adjusted by Holm, and any other by Benjamini-Hochberg"}),
+    "levels_compared": Action(
+        meaning="A Factor's levels were each compared with the best one.",
+        columns=("target", "column", "evidence"), parameters={
+            "better": "the direction the Run file says is better; empty where it names none",
+            "best": "the best level; empty where no direction is better",
+            "held_fixed": "the other Factors, which adjusted_spread takes out; empty for a "
+                          "yes/no Target",
+            "rows_read": "how many rows it read"},
+        may_fill={
+            "reference": "the level each is compared with",
+            "folded_into_other": "the levels read together as one level, Other, most rows "
+                                 "first; empty where each level was read by itself",
+            "warnings": "what it warned of; empty for nothing",
+            "levels": "each level's estimate, its difference from the reference with the "
+                      "interval's ends, its spread, and its adjusted_spread, with the other "
+                      "Factors held fixed. For a yes/no Target the estimate, the difference "
+                      "and its interval are shares of 1, so 0.139 here is 13.9 percentage "
+                      "points in design_fitted"}),
 }

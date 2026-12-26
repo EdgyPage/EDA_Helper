@@ -231,8 +231,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   explore the search's choices, each model fitted, kept or dropped, and each warning. A model's row
   names the files that hold its weights. In prepare it holds each column's type, what each Cleaning
   script changed, each column made or left out, how many rows were left out for each cause, and how
-  the Split was drawn. The other Workflows, effects, experiment, describe, periods and
-  forecast, don't log the choices inside their own steps yet. The log holds no row of your data,
+  the Split was drawn. In effects it holds each Causal graph read and how it fits the data, what
+  each estimate holds fixed and why, each estimate with its model and interval or why there is none,
+  and each test of whether an effect depends on another column. In experiment it holds the design,
+  the randomization checks, each Target's model with its effects, each term left out and why, and
+  each term's test. The other Workflows, describe, periods and forecast, don't log the choices
+  inside their own steps yet. The log holds no row of your data,
   but it can hold levels of a category, such as the order of an ordinal's levels, so read it
   before you share it.
   `run-log-actions.csv` beside it says what each kind of row means and what its parameters hold, and

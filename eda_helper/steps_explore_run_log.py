@@ -113,9 +113,7 @@ def log_datasets(inputs: StepInputs, result: StepResult,
     link used, each dataset left out, each Target and each category read by its top levels, and
     each of a Target's `repeated_marks` (`run_plan.without_repeated_marks`)."""
     rows = result.log_rows
-    names = inputs.run_file["inputs"]["clean_datasets"]
-    for name in names:
-        _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
+    log_clean_datasets(rows, inputs)
     for artifact in result.artifacts:
         if artifact.id.startswith(LINKS_RECORD_PREFIX):
             _log_links(rows, artifact, inputs.run_file)
@@ -130,6 +128,13 @@ def log_datasets(inputs: StepInputs, result: StepResult,
                           reason=f"Prepare made it to mark the rows where {column} is missing, "
                                  f"and {column} is offered too, which says the same. Explore "
                                  f"marks those rows itself where it fills {column}.")
+
+
+def log_clean_datasets(rows: list[LogRow], inputs: StepInputs) -> None:
+    """Add a row for each Clean dataset the Run file names, for any Workflow that reads them."""
+    names = inputs.run_file["inputs"]["clean_datasets"]
+    for name in names:
+        _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
 
 
 def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -> None:
