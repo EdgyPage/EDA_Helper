@@ -507,13 +507,13 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     # which say the models it counts, never suite.settings or suite.pin (a change to either
     # reruns from the models step, not from here). It reads suite.interaction_models, so its
     # estimate and Proposal say how many models are fitted with interactions.
-    memory_warnings = []
+    fit_warnings = _fit_weights_warnings(inputs.run_file)
     if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
-        memory_warnings = memory_warnings_of(
+        fit_warnings += memory_warnings_of(
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
             target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate, comparison,
-                           leakage, memory_warnings, segment_exposures, links=links,
+                           leakage, fit_warnings, segment_exposures, links=links,
                            level=confidence_of(inputs.run_file))
     if workflow == "explore":
         _add_feature_plan(result, inputs, roles, datasets, links)
@@ -847,6 +847,16 @@ def memory_warnings_of(run_file: dict[str, object], sizes: dict[str, float], *,
             warnings.append(_memory_warning(name, memory, passed[0],
                                             settings_to_lower(name, sizes, settings)))
     return warnings
+
+
+def _fit_weights_warnings(run_file: dict[str, object]) -> list[str]:
+    """A warning where the Run file `run_file` names weights for the fits, which none reads."""
+    weights = run_file.get("suite", {}).get("fit_weights")
+    if weights is None:
+        return []
+    return [f'The Run file\'s suite.fit_weights is "{weights}", but no fit reads it yet: every '
+            "model is fitted with each row counting the same. Set it to null to go on without "
+            "this warning."]
 
 
 def _memory_warning(name: str, memory: float, limit: str, to_lower: list[str]) -> str:
@@ -1321,14 +1331,14 @@ def add_result(result: StepResult, other: StepResult) -> None:
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                   estimate: ArtifactData, comparison: str, leakage: _Leakage,
-                  memory_warnings: list[str],
+                  fit_warnings: list[str],
                   segment_exposures: list[_SegmentExposure], *,
                   links: _PlannedLinks | None, level: float) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, with each Target's detectable differences at confidence `level`, each
     Grouping column's groups, the time estimate `estimate` and its `comparison` with earlier
     measured runs, and every check, the refusals and warnings of the `leakage` audit and the
-    fits' `memory_warnings` among them;
+    `fit_warnings` of what the models read among them;
     what `links`, given for an explore run, says of the Predictors read from other datasets;
     and which Segments an effects run won't estimate, from `segment_exposures`."""
     never_estimated_within = _columns_never_estimated_within(segment_exposures)
@@ -1341,7 +1351,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                     _detectable_of(section, dataset, roles, level)))
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage.refusals
-    warnings += [*leakage.warnings, *memory_warnings]
+    warnings += [*leakage.warnings, *fit_warnings]
     change, link_sentences = _change_of(roles), ""
     if links is not None:
         refusals += links.refusals

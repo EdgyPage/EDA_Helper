@@ -554,6 +554,22 @@ def test_one_level_holding_over_95_percent_of_rows_warns(tmp_path: Path) -> None
     assert any("north holds 98.0% of the rows" in warning for warning in warnings)
 
 
+@pytest.mark.parametrize("fit_weights", [None, "stratum"])
+def test_weights_for_the_fit_warn_that_no_fit_reads_them(tmp_path: Path,
+                                                         fit_weights: str | None) -> None:
+    """The setting is checked and then read by nothing, so a person who set it is told."""
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    explore["suite"]["fit_weights"] = fit_weights
+    about = [warning for warning in plan_of(tmp_path, explore).proposals[0].warn
+             if "suite.fit_weights" in warning]
+    assert len(about) == (fit_weights is not None)
+    for warning in about:
+        assert "stratum" in warning
+        assert re.search(r"\bno (fit|model)\b", warning), warning
+
+
 # The Decision on a plan
 
 

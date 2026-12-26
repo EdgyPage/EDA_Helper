@@ -75,6 +75,7 @@ Any other word is defined in `17-what-a-word-means.md`.
   - a row whose `columns_left_out` names it: the search's choice, only for the models of the
     `family` (models of one kind), or that follow the `stand_in`, the row names;
   - `columns_not_offered`: the person's Run file never offered it;
+  - `column_left_out`: prepare did. Its `reason` says whether for a Cleaning script or a Proposal;
   - `proposal_accepted`, the Proposal's id starting with `drop:` or `leave_out:`: a person did. Give
     their `reason`. An id starting with `prune:` names a whole group of overlapping columns: a
     person dropped only those in `columns_dropped`, and only from the "pruned" models. Without it,
@@ -89,14 +90,13 @@ Any other word is defined in `17-what-a-word-means.md`.
 - **R10** What a log leaves out goes by the run's Workflow:
   - explore: its log doesn't hold each group of settings tried and not taken, or what the steps on
     tests, Segments and Leads chose;
-  - prepare: its log holds each column a person left out by accepting its Proposal. It doesn't hold
-    how blanks were filled, the types chosen, how the data was split, which rows were left out, or
-    what a Cleaning script changed, such as a column it removed: look in the Report;
-  - effects: its log doesn't hold what an estimate adjusts for: look in the Report;
-  - experiment: its log doesn't hold how each effect was fitted: look in the Report;
-  - describe: its log doesn't hold the distributions chosen: look in the Report;
-  - periods: its log doesn't hold which Periods were kept: look in the Report;
-  - forecast: its log doesn't hold which method was kept: look in the Report.
+  - prepare: its log holds each column's type (`type_chosen`), how the data was split
+    (`split_drawn`), how many rows were left out and why (`rows_removed`), each column left out
+    (`column_left_out`) and what a Cleaning script changed (`cleaning_script_run`). Prepare fills no
+    blanks: explore does (`fill_chosen`);
+  - effects, experiment, describe, periods and forecast: the log doesn't hold what their steps chose:
+    what an effects estimate adjusts for, how experiment fitted each effect, the distributions
+    describe chose, or which Periods or which forecast method was kept. Look in the Report.
 - **R11** The log holds no row of the data, but it can hold levels of a category and any reason a
   person typed: tell the person to read it before they share it.
 - **R12** "full" at the end of an identifier is every Predictor offered. "searched", with a number,
@@ -133,8 +133,8 @@ Reply: A person left fax_number out, by accepting the Proposal drop:fax_number. 
 
 Asked how prepare filled the blanks in weight.
 
-Reply: The log doesn't hold it: a prepare run logs the Proposals and your answers, not how it filled
-blanks. Look in the run's Report, on its page "Data preparation".
+Reply: The log doesn't hold it, because prepare fills no blanks. Explore does, for its models: look
+for `fill_chosen` on weight in the explore run's log.
 
 ## Steps
 

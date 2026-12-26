@@ -126,7 +126,7 @@ newline, so the Dashboard computes the same hash from the same content.
   `budget` like "90 minutes" sets an allowance that the search spends on work. The amount
   sets no clock deadline. Use null for the default. `fit_weights` is null for
   a fit without the Split's weights, or "stratum" to give each group defined by the Split
-  its original share of influence in the fit.
+  its original share of influence in the fit. No fit reads it yet, and the Run plan warns of it.
   `interactions` keeps 10 by default, with 0 to turn them off and a memory
   warning above 25. `interaction_models`, 3 by default, is how many of the compared
   models (the leaderboard's, less the baseline, the Bayesian network and the 90th

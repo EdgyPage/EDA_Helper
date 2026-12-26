@@ -605,12 +605,18 @@ def _rows_of_changes(result: StepResult) -> list[LogRow]:
     for script in result.cleaning_scripts:
         record_action(rows, "cleaning_script_run",
                       parameters={"script": script.file_name, "sha256": script.script_hash,
-                                  "source": script.raw_source},
+                                  "source": script.raw_source, "rows_in": script.rows_in,
+                                  "rows_out": script.rows_out,
+                                  "columns_added": script.columns_added,
+                                  "columns_removed": script.columns_removed,
+                                  "columns_changed": script.columns_changed},
                       reason="The Run file names this Cleaning script.")
     for record in result.change_records:
+        parameters = {"sources": record.raw_columns, "proposal": record.proposal_id}
+        if record.kind:
+            parameters |= {"kind": record.kind, "settings": record.settings}
         record_action(rows, "column_changed", column=record.column, evidence=record.artifact_id,
-                      parameters={"sources": record.raw_columns,
-                                  "proposal": record.proposal_id}, reason=record.reason)
+                      parameters=parameters, reason=record.reason)
     return rows
 
 

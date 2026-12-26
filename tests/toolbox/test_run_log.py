@@ -271,11 +271,12 @@ def test_the_packet_s_readme_points_to_the_log_and_says_what_it_leaves_out(
     readme = " ".join((packet / "README.md").read_text(encoding="utf-8").split())
     assert "`run-log.csv`" in readme and "`run-log-actions.csv`" in readme
     assert "levels of a category" in readme
-    assert ("isn't the whole list" in readme) == (workflow == "prepare")
-    assert ("how the Split was drawn" in readme) == (workflow == "prepare")
+    # Prepare's log holds how the Split was drawn since 0.6's ticket 25.
+    assert "how the Split was drawn" not in readme
 
 
-@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS if name != "explore"])
+@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS
+                                      if name not in ("prepare", "explore")])
 def test_each_workflow_that_logs_only_part_says_so(workflow: str) -> None:
     said = about_the_log(workflow)
     assert "isn't the whole list" in said

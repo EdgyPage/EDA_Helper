@@ -42,7 +42,7 @@ from .links import (COUNT_SUMMARY, SUMMARIZED_TYPES, SUMMARY_LISTS, TIME_SUMMARY
                     summaries_of, typical_lead_of)
 from .model_cards import with_top_levels
 from .paths import RUN_FILE, derived_set_names
-from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, Proposal, StepInputs,
+from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, StepInputs,
                       StepResult)
 from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
@@ -57,7 +57,7 @@ from .steps_explore import (
     _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
 from .steps_explore_run_log import log_datasets
-from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _kept_change
+from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _changes_made_of
 from .suite_transforms import numbers_of
 from .wording import count_of, joined_as_list, sample_size_text
 
@@ -675,18 +675,9 @@ def _transform_changes_of(prepare_run_file: dict[str, object],
     """The change each transform prepare made kept, by the column it made: its Proposal's,
     or as its Decision changed it, such as `{"transform": "box_cox", "lambda": 0.0}`, which a
     Model card shows beside the Predictor."""
-    proposals = {entry["id"]: entry for entry in prepare_run_file["proposals"]}
-    changes = {}
-    for entry in lineage:
-        made = (entry.decision_id is not None and entry.decision_id.startswith("transform:")
-                and not entry.left_as_it_was and entry.decision_id in proposals)
-        if not made:
-            continue
-        decision = decision_in(prepare_run_file["decisions"], entry.decision_id)
-        if decision is not None:
-            changes[entry.column] = _kept_change(Proposal(**proposals[entry.decision_id]),
-                                                 decision)
-    return changes
+    return {name: made.change
+            for name, made in _changes_made_of(prepare_run_file, lineage).items()
+            if made.proposal.id.startswith("transform:")}
 
 
 def _top_levels_of(prepare_run_file: dict[str, object],

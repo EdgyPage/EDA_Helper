@@ -31,6 +31,9 @@ class Action:
 
 # What parameters of the same name hold, in each action that has them.
 _PROPOSAL = {"proposal": "the Proposal's id in the Run file"}
+_HOW_MADE = {"kind": "how prepare made it, such as box_cox, day_of_week or combination; not "
+                     "there where it didn't",
+             "settings": "what that was given, such as box_cox's lambda"}
 _COMPARED_WITH = "the other options it was compared with; empty where it was the only one"
 _LOSSES = ("the Validation loss of each option tried, by its name, where smaller is better, to "
            "4 significant digits")
@@ -62,9 +65,6 @@ _CONSTANTS = (
 
 # What each Workflow's log leaves out: the choices its steps make and don't log.
 _NOT_LOGGED = {
-    "prepare": "the choices inside prepare's steps: how missing values were filled, which type "
-               "each column got, how the Split was drawn, which rows were left out, and what a "
-               "Cleaning script changed, such as a column it removed",
     "effects": "the choices inside effects' steps, such as which columns an estimate adjusts "
                "for",
     "experiment": "the choices inside experiment's steps, such as how it fitted each effect",
@@ -72,9 +72,6 @@ _NOT_LOGGED = {
                 "fitted to a column",
     "periods": "the choices inside periods' steps, such as which Periods it kept",
     "forecast": "the choices inside forecast's steps, such as which method it kept"}
-# What else a Workflow's log holds, where a reader could take it for left out.
-_ALSO_HELD = {
-    "prepare": "A column that you left out by accepting its Proposal is among your answers. "}
 _ABOUT_THE_LOG = """
 ## What was decided in this run
 
@@ -87,7 +84,8 @@ later row overrules an earlier one, its `replaces` gives the earlier row's `numb
 {held}
 
 The log holds no row of the data. It can hold levels of a category, such as the order of an
-ordinal's levels, and any value or reason you typed. Read it before you share it.
+ordinal's levels, the values that mean missing, and any value or reason you typed. Read it
+before you share it.
 """
 _HELD_BY_EXPLORE = """\
 It holds the Proposals and your answers, the checks and the plan before the search, what the
@@ -95,10 +93,16 @@ models read, the search's choices, and each model fitted, scored, kept, dropped 
 doesn't hold each group of settings the search tried and didn't take, or what the steps on
 tests, Segments and Leads chose. A column that prepare left out isn't in the Clean dataset: the
 prepare run's own log says who left it out."""
+_HELD_BY_PREPARE = """\
+It holds the Proposals and your answers, the type each column was read as, what each Cleaning
+script changed, each column made and what it was made from, each column left out, how many rows
+were left out for each reason, and the Split: how it was drawn and the rows of each part.
+Prepare fills no missing value: explore does, and its own log says how. It doesn't hold what
+prepare's checks measured, such as how skewed a number is: the Report does."""
 _HELD_BY_OTHERS = """\
 {strong}It isn't the whole list of what this run decided.{strong} It holds the
 Proposals and your answers, the columns a Proposal changed, the Cleaning scripts run, and that
-Confirmation was opened, where the run had them. {also_held}It doesn't hold {left_out}.
+Confirmation was opened, where the run had them. It doesn't hold {left_out}.
 The Report describes what came of those."""
 
 
@@ -107,8 +111,9 @@ def log_contents_text(workflow: str, strong: str = "") -> str:
     each side of its warning."""
     if workflow == "explore":
         return _HELD_BY_EXPLORE
-    return _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow], strong=strong,
-                                  also_held=_ALSO_HELD.get(workflow, ""))
+    if workflow == "prepare":
+        return _HELD_BY_PREPARE
+    return _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow], strong=strong)
 
 
 def about_the_log(workflow: str) -> str:
@@ -146,7 +151,8 @@ ACTIONS: dict[str, Action] = {
                        "empty where prepare saved too little to make a Replay script",
             "has_left_out": "whether it marks rows the Split left out",
             "has_weights": "whether it holds each row's stratum weight",
-            "cleaning_scripts": "the Cleaning scripts prepare ran on its Raw data",
+            "cleaning_scripts": "for each Raw data source prepare ran a Cleaning script on, "
+                                "the script's file name and SHA-256 hash",
             "is_one_of_several": "whether the Run file names more than one Clean dataset"}),
     "dataset_left_out": Action(
         meaning="The run goes on without some Predictors, since their dataset can't be linked.",
@@ -175,7 +181,7 @@ ACTIONS: dict[str, Action] = {
     "levels_kept": Action(
         meaning="A category is read with its most common levels, and the rest as one level.",
         columns=("target", "column", "evidence"), parameters={
-            "levels": "how many levels are kept",
+            "levels": "the levels kept",
             "other": "the name the rest are read as"}),
     "column_read": Action(
         meaning="A column of the Clean dataset is read for a Target's models: as a Predictor, "
@@ -184,20 +190,63 @@ ACTIONS: dict[str, Action] = {
         parameters={
             "type": "its type as prepare kept it, with the order of an ordinal's levels or a "
                     "date's format",
-            "sources": "the date it was made from, where it is a day of the week",
+            "sources": "the columns prepare made it from; empty where it comes straight from "
+                       "the Raw data",
             "is_in_dataset": "whether the Clean dataset holds it",
-            "changes": "what else prepare did to it, a sentence each",
-            "read_as": "the type explore read it as; empty where no model was offered it"}),
+            "changes": "what else was done to it, a sentence each",
+            "read_as": "the type explore read it as; empty where no model was offered it"},
+        may_fill=_HOW_MADE),
     "cleaning_script_run": Action(
         meaning="A Cleaning script the Run file names changed the Raw data before it was read.",
         parameters={
             "script": "the script's file name", "sha256": "the script's SHA-256 hash",
-            "source": "the Raw data it changed"}),
+            "source": "the Raw data it changed", "rows_in": "how many rows it was given",
+            "rows_out": "how many of them it kept", "columns_added": "the columns it added",
+            "columns_removed": "the columns it removed",
+            "columns_changed": "the columns it changed a value of"}),
+    "type_chosen": Action(
+        meaning="Prepare read a column's text as this type.",
+        columns=("column", "evidence"), parameters=_PROPOSAL | {
+            "type": "the type, with what it was read by: a date's format, the characters "
+                    "removed, the values that mean missing, or the order of an ordinal's "
+                    "levels"}),
+    "column_left_out": Action(
+        meaning="A column of the Raw data isn't in the Clean dataset.",
+        columns=("column", "evidence"),
+        may_fill={"proposal": "the id of the Proposal that was accepted; not there where a "
+                              "Cleaning script removed the column"}),
+    "rows_removed": Action(
+        meaning="Rows of the Raw data aren't in the Clean dataset, for this reason. A row with "
+                "several reasons is counted under each. Rows that a Cleaning script dropped "
+                "are in its own row, as rows_in less rows_out.",
+        by=(PERSON, TOOLBOX), columns=("evidence",), parameters={
+            "cause": "the data quality rule they fail; duplicate_rows for exact copies of an "
+                     "earlier row; or repeated_unit_key and the Unit key they repeat",
+            "rows": "how many rows it was"}),
+    "split_drawn": Action(
+        meaning="Prepare divided the rows into Training, Validation and Confirmation parts.",
+        columns=("evidence",), parameters={
+            "method": "how the parts were drawn, such as blocked_season, whole weeks (or "
+                      "another block) held out throughout the year; the Run file's split "
+                      "section names each",
+            "seed": "the number that starts the draw",
+            "shares": "the share of the rows each part was to get: Training, Validation, then "
+                      "Confirmation",
+            "date_column": "the date the parts were drawn by; empty where there is none",
+            "unit_key": "the Unit key the draw read; empty where there is none",
+            "strata": "the columns whose mix each part keeps alike",
+            "block": "the stretch of time drawn whole, where it was drawn by date",
+            "hold_out_units": "whether Validation and Confirmation hold only Units that "
+                              "Training doesn't",
+            "rows": "how many rows each part got",
+            "left_out": "how many of those rows are in the Clean dataset but left out of "
+                        "fitting and scoring"}),
     "column_changed": Action(
         meaning="A step added or changed a column, as an accepted Proposal said.",
         columns=("column", "evidence"), parameters={
             "sources": "the columns it was made from",
-            "proposal": "the id of the Proposal that was accepted"}),
+            "proposal": "the id of the Proposal that was accepted"},
+        may_fill=_HOW_MADE),
     # The checks and the plan before any model.
     "leakage_checked": Action(
         meaning="Whether a check for a Predictor that gives the Target away ran, not what it "

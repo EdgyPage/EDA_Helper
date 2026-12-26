@@ -8,8 +8,9 @@ Source checked: yes
 ## What it is
 
 A Python script that makes one model and its scores again without the Toolbox. It starts from the
-Raw data, cleans it, makes the model's Predictors, fits the model, predicts, and scores the parts
-of the Split the run scored it on: Validation, and for some models Confirmation too. It then
+Raw data, runs your Cleaning scripts on it where prepare did, and cleans it. It makes the model's
+Predictors, fits the model, predicts, and scores the parts of the Split the run scored it on:
+Validation, and for some models Confirmation too. It then
 prints each score the Report gives beside the one it made. Read it to see how a score was made
 from the Raw data once the run had chosen its model, or run it to check the score. It leaves out
 how the run chose, as "What it can't tell you" says.
@@ -25,19 +26,20 @@ The Toolbox writes it and never runs it. After an explore run, the Data packet's
 holds the two files for each model that has a Model card, and for the baseline of a time until an
 event, which has no card. Beside them is the recipe, the list of steps they were built from. The
 packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
-such as when it needs a column that prepare changed or made (the log of a number, for example), or
-its Raw data went through a Cleaning script. The packet's `README.md` lists those models too. Data prepared
-before version 0.6 needs prepare run again, then explore, before it gets one.
+such as when it needs a column that was joined from another dataset. The packet's `README.md`
+lists those models too. Data prepared before version 0.6 needs prepare run again, then explore,
+before it gets one.
 
 ## What it assumes, and how the Toolbox checks
 
 The script compares each Raw data file's hash with the run's. A hash is a fingerprint that changes
 if one byte does. It also compares the versions of Python and of each package it imports: numpy,
 pandas and those its model needs of SciPy, scikit-learn and statsmodels. A difference is a
-warning, and the script carries on. If a Raw data file isn't found, it starts from the Study's
-Clean dataset and says that the steps before it weren't checked. It ends early only where it has
-nothing to work from, such as when neither is in the folder it looked in, or the packet has no
-`rows.csv`. It then shows the published scores and names what is missing. If its functions file
+warning, and the script carries on. It runs the Data packet's copy of each Cleaning script, and
+warns where that isn't the one prepare ran. If a Raw data file or a Cleaning script isn't found, it
+starts from the Study's Clean dataset and says that the steps before it weren't checked. It ends
+early only where it has nothing to work from, such as when neither the Raw data nor the Clean
+dataset is in the folder it looked in, or the packet has no `rows.csv`. It then shows the published scores and names what is missing. If its functions file
 isn't beside it, Python stops at once and names it.
 
 ## Its effect size, and how to read it

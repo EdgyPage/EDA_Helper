@@ -6,6 +6,7 @@ the values a Replay script needs to make a model again (`replay_recipe.recipe_fr
 from __future__ import annotations
 
 import math
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -20,10 +21,11 @@ from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, CleanOrigin,
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
 from .model_cards import SMOTE_NEIGHBOURS, model_id_of, script_choices_of
+from .paths import RUN_FILE
 from .read import raw_file_hashes
 from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
-from .run_file import COMBINED, SAMPLE_ROWS_SETTING
+from .run_file import COMBINED, SAMPLE_ROWS_SETTING, read_run_file
 from .run_log import record_action
 from .run_log.actions import PERSON
 from .run_log.log import names_behind
@@ -38,12 +40,13 @@ from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
     as_sentence, cards_of, list_name_of, log_judged_models, log_search, settings_of,
 )
-from .steps_prepare import WEIGHT_COLUMN
+from .steps_prepare import (
+    WEIGHT_COLUMN, PreparedChange, _changes_made_of, _kind_and_settings_of,
+)
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
     TREE_LEAF_SHARE, ModelRows,
 )
-from .suite_transforms import DAY_OF_WEEK_ID
 from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list
 
@@ -130,8 +133,17 @@ def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -
         reason="The Run file names this Clean dataset.",
         parameters={"sources": sources, "has_left_out": LEFT_OUT_COLUMN in saved,
                     "has_weights": WEIGHT_COLUMN in saved,
-                    "cleaning_scripts": [script.file_name for script in origin.scripts],
+                    "cleaning_scripts": _scripts_by_source_of(origin),
                     "is_one_of_several": is_one_of_several})
+
+
+def _scripts_by_source_of(origin: CleanOrigin) -> dict[str, dict[str, str]]:
+    """The Cleaning script prepare ran on each Raw data source of `origin` that had one, by the
+    source's path in the Study. One script cleans the source it names in every Batch folder."""
+    scripts = {script.raw_source: {"script": script.file_name, "sha256": script.script_hash}
+               for script in origin.scripts}
+    return {str(source["path"]): scripts[Path(source["path"]).name] for source in origin.sources
+            if Path(source["path"]).name in scripts}
 
 
 def _saved_columns_of(origin: CleanOrigin) -> set[str]:
@@ -169,7 +181,7 @@ def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:
         levels = count_of(len(kept["levels"]), "most common level")
         record_action(rows, "levels_kept", target=read["target"], column=name,
                       evidence=profile.id,
-                      parameters={"levels": len(kept["levels"]), "other": kept["other"]},
+                      parameters={"levels": kept["levels"], "other": kept["other"]},
                       reason=f"A Decision in prepare kept its {levels}. The rest are read as "
                              f"\"{kept['other']}\".")
 
@@ -256,20 +268,25 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
                  setup: dict[str, object], cards: list[dict[str, object]],
                  indicators: dict[str, str]) -> None:
     """Add a row for each column of the Clean dataset the models of `cards` read, or one of
-    their features or interactions is made from: its type as prepare kept it, the date it is the
-    day of the week of, and what else prepare did to it. `indicators` gives the column each
-    fill's indicator marks, which is made while fitting, so it has none."""
+    their features or interactions is made from: its type as prepare kept it, how prepare made
+    it where it did, and what else was done to it. `indicators` gives the column each fill's
+    indicator marks. One is made while fitting, so it has no row, unless prepare made it."""
     origin = read_clean_origin(inputs.study_folder / str(profile["dataset"]))
     saved = _saved_columns_of(origin)
+    prepare = read_run_file(origin.folder / RUN_FILE)
+    made = {name: change for name, change in _changes_made_of(prepare, origin.lineage).items()
+            if name in saved}
+    indicators = {name: column for name, column in indicators.items() if name not in made}
     wanted = _columns_wanted(profile, setup, cards, indicators)
     reasons = _column_reasons_of(profile, wanted, cards)
-    dates = {name: _date_of_day(origin, name) for name in wanted}
-    for name, date in dates.items():
-        _log_column(log, origin, profile, name, saved, reason=reasons[name], date=date)
-    for date in dict.fromkeys(dates.values()):
-        if date is not None and date not in dates:
-            _log_column(log, origin, profile, date, saved, date=None,
-                        reason="No model reads it as it is. The day of the week is made from "
+    for name in wanted:
+        _log_column(log, origin, profile, name, saved, reason=reasons[name],
+                    made=made.get(name))
+    behind = chain.from_iterable(made[name].proposal.columns for name in wanted if name in made)
+    for name in dict.fromkeys(behind):
+        if name not in wanted:
+            _log_column(log, origin, profile, name, saved, made=None,
+                        reason="No model reads it as it is. Prepare made another column from "
                                "it.")
 
 
@@ -338,31 +355,29 @@ def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> 
     return names
 
 
-def _date_of_day(origin: CleanOrigin, column: str) -> str | None:
-    """The date `column` is the day of the week of, or None where prepare didn't make it so."""
-    for entry in origin.lineage:
-        # A day of the week that was declined leaves its row on the date itself.
-        if (entry.column == column and not entry.left_as_it_was
-                and str(entry.decision_id).startswith(DAY_OF_WEEK_ID)):
-            return str(entry.decision_id).removeprefix(DAY_OF_WEEK_ID)
-    return None
-
-
 def _log_column(log: list[LogRow], origin: CleanOrigin, profile: dict[str, object], name: str,
-                saved: set[str], *, reason: str, date: str | None) -> None:
-    """Add the row of the column `name`, for the `reason` the models need it, made from `date`
-    where that is one."""
-    changes = [entry.reason for entry in origin.lineage
-               if entry.column == name and not entry.left_as_it_was and date is None
-               and not str(entry.decision_id).startswith(("type:", "missing:"))]
-    if date is not None:
-        reason = f"{reason} It is the day of the week of {date}, which prepare made."
+                saved: set[str], *, reason: str,
+                made: PreparedChange | None) -> None:
+    """Add the row of the column `name`, for the `reason` the models need it, and how prepare
+    `made` it, None where it was in the Raw data. What a
+    Cleaning script did to it is that script's, which `dataset_used` names."""
+    how_made: dict[str, object] = {"sources": []}
+    changes = []
+    if made is not None:
+        sources = made.proposal.columns
+        kind, settings = _kind_and_settings_of(made.change)
+        how_made = {"sources": sources, "kind": kind, "settings": settings}
+        reason = f"{reason} Prepare made it from {joined_as_list(sources)}."
+    else:
+        changes = [entry.reason for entry in origin.lineage
+                   if entry.column == name and not entry.left_as_it_was
+                   and entry.step != "cleaning_scripts"
+                   and not str(entry.decision_id).startswith(("type:", "missing:"))]
     record_action(log, "column_read", target=str(profile["target"]), column=name,
                   dataset=origin.folder.name, reason=reason,
-                  parameters={"type": origin.types.get(name, {}),
-                              "sources": [] if date is None else [date],
-                              "is_in_dataset": name in saved, "changes": changes,
-                              "read_as": profile["types"].get(name)})
+                  parameters=how_made | {
+                      "type": origin.types.get(name, {}), "is_in_dataset": name in saved,
+                      "changes": changes, "read_as": profile["types"].get(name)})
 
 
 def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, object],

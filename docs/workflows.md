@@ -93,7 +93,7 @@ The models step adds date parts for configured dates, missing indicators and lev
 
 Where a finished run goes on from after you change one of these Run file keys:
 
-- `suite.search`, `suite.rounds`, `suite.budget`, `suite.interaction_models`, `suite.only`: After a change here in a finished explore run, the Run plan is made again and the run goes on from the models step, keeping the steps between.
+- `suite.search`, `suite.rounds`, `suite.budget`, `suite.interaction_models`, `suite.only`, `suite.fit_weights`: After a change here in a finished explore run, the Run plan is made again and the run goes on from the models step, keeping the steps between.
 - `suite.add`: After a change here in a finished explore run, the Run plan is made again and the run goes on from the models step, keeping the steps between. For a control chart (or its run rules) or a capability study, it goes on from the distributions step. For mahalanobis, it goes on from the unusual rows and drift step. For a test, it goes on from the predictors against targets step.
 
 If the new Run plan changes a Proposal you decided on, the run waits for your Decision again. The steps between are not kept where the changed Proposal is to leave out a Predictor: every step after the Run plan then runs again.
@@ -129,7 +129,7 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore_run_plan.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, links, split.unit_key, effects.outcome_time_column, columns.features, columns.known_times, suite.search, suite.rounds, suite.budget, suite.interaction_models, suite.add, suite.only | ◆ |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore_run_plan.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, links, split.unit_key, effects.outcome_time_column, columns.features, columns.known_times, suite.search, suite.rounds, suite.budget, suite.interaction_models, suite.add, suite.only, suite.fit_weights | ◆ |
 | 2 | Read the Clean dataset and the Objective | `steps_explore_dataset.clean_dataset_and_objective` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, links, split.unit_key, effects.outcome_time_column, decisions.leave_out: |  |
 | 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore_distributions.distributions` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
 | 4 | Find unusual rows and measure drift | `steps_explore_drift.unusual_rows_and_drift` | objective.confidence, objective.targets, inputs, suite.add |  |

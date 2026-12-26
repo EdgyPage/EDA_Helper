@@ -213,11 +213,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **A log of decisions.** Each run now writes `packet/run-log.csv`: one row for each decision it
   logs, by you or by the Toolbox, with why. It holds each Proposal and your Decisions, and in
   explore the search's choices, each model fitted, kept or dropped, and each warning. A model's row
-  names the files that hold its weights. The other Workflows don't log the choices inside their
-  steps yet: for prepare, how it filled missing values, chose types, drew the Split, left out
-  columns and rows, and what a Cleaning script changed; and what effects, experiment, describe,
-  periods and forecast chose in their own steps. The log holds no row of your data, but it can hold
-  levels of a category, such as the order of an ordinal's levels, so read it before you share it.
+  names the files that hold its weights. In prepare it holds each column's type, what each Cleaning
+  script changed, each column made or left out, how many rows were left out for each cause, and how
+  the Split was drawn. The other Workflows, effects, experiment, describe, periods and
+  forecast, don't log the choices inside their own steps yet. The log holds no row of your data,
+  but it can hold levels of a category, such as the order of an ordinal's levels, so read it
+  before you share it.
   `run-log-actions.csv` beside it says what each kind of row means and what its parameters hold, and
   the packet's `README.md`, which every run now writes, says how to read the log. When you change an
   answer and go on, the log keeps the old row and adds a new one that names it. Runs before this
@@ -232,14 +233,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
   open its life. The page also says what the log doesn't hold. A new Copilot file,
   `28-the-run-log.md`, explains rows of the log you paste.
-- **A Replay script checks a model without EDA Helper.** An explore run now writes one for every kind
-  of model it fits, in the Data packet's `replay` folder. It is two files that belong together: the
-  script, which has each step in order and is the one to read, and a file of the functions it calls,
-  whose name ends in `_functions.py`. They need only Python, numpy, pandas and those of SciPy,
-  scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the columns,
-  makes the features, fits the model and scores it, then prints each published score beside the one
-  it made and says whether they match. A changed Raw data file or another version is a warning, and
-  the script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
+- **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights yet, so every
+  model is fitted with each row counting the same. The Dashboard's help says so too.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every
   kind of model it fits, in the Data packet's `replay` folder. It is two files that belong together:
   the script, which has each step in order and is the one to read, and a file of the functions it
@@ -253,9 +248,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   the filled values and the interactions that explore made for the model again too. What they
   learned from the Training rows, such as the value a gap is filled with, it learns again there.
   What the run was given or its search found, such as a tree rule's thresholds and levels, it takes
-  as given, and the step of a rule says which of the two it was. A model has none yet if it needs a
-  column that prepare changed or made, such as the log of a number, or its Raw data went through a
-  Cleaning script: the Report and the packet's `README.md` then say why. A model of the time until
+  as given, and the step of a rule says which of the two it was. It makes the columns prepare made
+  too, such as the log of a number, and first runs the packet's copy of each Cleaning script that
+  prepare ran. If that copy has changed since, the script warns and carries on. A model has none
+  yet if it needs a column joined from another dataset: the Report and the packet's `README.md`
+  then say why. A model of the time until
   an event has no Confirmation score, so its script checks the Validation score alone. In the
   packet's `rows.csv`, each row now also has `left_out`, whether the Split left it out, and
   `weight`, how much it counts in a score. Where prepare kept exact copies of a row and a feature is

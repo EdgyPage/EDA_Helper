@@ -621,10 +621,10 @@ _Avoid_: provenance, audit trail, manifest
 The Data packet's `run-log.csv`: one row for each decision a run logs, step after step, with who
 decided it, why, and for a model what a script needs to make it again. In every Workflow it holds
 the Proposals and the person's Decisions. In explore it also holds what the models read, the
-search's choices and what became of each model. The other Workflows don't log the choices inside
-their steps yet: prepare's fills, types, Split and columns and rows left out, what its Cleaning
-scripts changed, and the choices inside the steps of effects, experiment, describe, periods and
-forecast. It holds no row of the data, but it can hold levels of a category, where a script needs
+search's choices and what became of each model. In prepare it also holds each column's type, what
+each Cleaning script changed, each column made or left out, how many rows were left out for each
+cause, and how the Split was drawn. Effects, experiment, describe, periods and forecast don't log
+the choices inside their steps yet. It holds no row of the data, but it can hold levels of a category, where a script needs
 them. The run only adds rows, and a new row can replace an earlier one. A Recipe is made from it.
 _Avoid_: history, audit log, run journal
 
