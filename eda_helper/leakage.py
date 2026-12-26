@@ -9,7 +9,8 @@
   on its Training rows over to its Validation rows, so a model would learn the rows it names,
   not something that holds for new ones.
 - `after_outcome_findings`: a date Predictor later than the outcome's time on any Training row
-  was recorded after the outcome.
+  was recorded after the outcome, and so was a Predictor whose named date is.
+  `rows_known_before` counts the rows where a date shows that a value was known before it.
 - `child_of_target_findings`: a Predictor that measures a child of the Target's Node in the
   drawn Causal graph, a Node an edge from the Target's Node leads into. A Node further down,
   such as a child's child, isn't checked.
@@ -47,7 +48,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .cache import DATE_TYPES, MEASURE_TYPES, exact_quantiles
+from .cache import DATE_TYPES, MEASURE_TYPES, exact_quantiles, holds_only_dates
 from .features import TEXT_TYPE, term_batches_of, term_cross_products_of
 from .graph import CausalGraph, columns_of
 from .graph_data import PartialCorrelation
@@ -145,27 +146,48 @@ def one_column_findings(columns: Mapping[str, pd.Series], types: Mapping[str, st
 
 def after_outcome_findings(columns: Mapping[str, pd.Series], types: Mapping[str, str], *,
                            target: str, predictors: list[str], outcome_time_column: str,
-                           in_training: np.ndarray) -> list[Finding]:
-    """The date Predictors of `target` later than `outcome_time_column`, the time its outcome
-    is recorded at, on any `in_training` row of `columns`: recorded after the outcome. A row
-    missing either date is never later."""
+                           in_training: np.ndarray,
+                           named: Mapping[str, str | None] | None = None) -> list[Finding]:
+    """The Predictors of `target` whose date is later than `outcome_time_column`, the time its
+    outcome is recorded at, on any `in_training` row of `columns`: recorded after the outcome.
+    `named` gives, by Predictor, the date column that says when its values were known, or None
+    for one known before the outcome, which has no date to compare. A date Predictor not in
+    `named` is its own date. A row missing either date is never later."""
+    if named is None:
+        named = {}
     outcome = columns[outcome_time_column].to_numpy()
     findings = []
     for column in predictors:
-        if types[column] not in DATE_TYPES or column == outcome_time_column:
+        known_at = named.get(column, column if types[column] in DATE_TYPES else None)
+        if known_at in (None, outcome_time_column):
             continue
-        later = (columns[column].to_numpy() > outcome) & in_training
+        later = (columns[known_at].to_numpy() > outcome) & in_training
         rows = int(later.sum())
         if rows == 0:
             continue
-        sentence = (f"{column} is later than {outcome_time_column}, the time {target}'s "
+        opening, fix = f"{column} is later than", "check its dates in prepare."
+        if known_at != column:
+            opening = (f"The Run file says that {column} was known at {known_at}, which is "
+                       "later than")
+            fix = f"correct {known_at} if it isn't when {column} was known."
+        sentence = (f"{opening} {outcome_time_column}, the time {target}'s "
                     f"outcome is recorded at, on {count_of(rows, 'Training row')}: a value "
                     f"recorded after the outcome can hold the outcome itself, so it may not "
                     f"predict {target} fairly. Remove {column} from {target}'s Predictors, or "
-                    "check its dates in prepare.")
+                    f"{fix}")
         findings.append(Finding(column=column, target=target, problem=AFTER_OUTCOME,
                                 sentence=sentence))
     return findings
+
+
+def rows_known_before(known_at: pd.Series, outcome_time: pd.Series, in_training: np.ndarray
+                      ) -> int:
+    """On how many `in_training` rows `known_at` is before `outcome_time`. A date with no hour
+    is the end of its day, so one on the outcome's own day isn't shown to be before it."""
+    known = known_at.to_numpy()
+    if holds_only_dates(known):
+        known = known + np.timedelta64(24 * 3600 - 1, "s")
+    return int(np.count_nonzero((known < outcome_time.to_numpy()) & in_training))
 
 
 def child_of_target_findings(graph: CausalGraph, *, target: str,

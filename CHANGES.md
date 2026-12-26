@@ -72,12 +72,22 @@ comes first. The version is the one `eda_helper/version.txt` names.
   linked by the Unit key unless the Run file's `links` names other key columns, and `links` can also
   set an earlier cutoff. A dataset with no dates is read only once `links` says that its values never
   change; until then the run goes on without its columns and warns you. The Run plan says which
-  Predictors come from which dataset, and that the leakage check didn't measure them. It warns
+  Predictors come from which dataset, and its leakage check measures them as the run reads them. It warns
   where a value could be read before it was known, because another date in its dataset is later. The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows
   that read nothing and why, and shows what each link's evidence says. To predict new rows with a
   model that reads such a column, give the new data a column of the name the Report gives it,
   holding the last value known before each new row's cutoff. Where one dataset holds everything,
   nothing changes.
+- **The Run plan asks when each Predictor became known.** A value recorded after the outcome can give
+  the answer away, and no score can tell it from a strong early reading. In explore and effects, the
+  Run plan now lists every Predictor by what is known of its time. A column of the Target's own
+  dataset is listed as not known until you name it in the Run file's `columns.known_times`, with its
+  date column or, on your word alone, as known before the outcome. A column read from another dataset
+  is listed by its link. The plan refuses a column whose named date is later than the outcome's. Where
+  you name nothing and a date Predictor's own dates are later, explore warns you and goes on, and
+  effects refuses it as before. It also says which leakage checks ran for each Target and which
+  couldn't: a column with no warning isn't shown to be safe. A run that names nothing gives the same
+  numbers as before.
 - **Explore shows what each Node adds in turn.** Where a Target's Predictors are read from several
   datasets, the Report now fits the chosen model again on the first dataset's columns, then on the
   first two's, and so on. A figure and a table give each one's gain in the Validation score over the

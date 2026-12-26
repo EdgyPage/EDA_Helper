@@ -34,6 +34,9 @@ from eda_helper.refusals import Refused
 from test_segments import number_candidates
 
 CLEAN = "clean-orders-1"
+# What the plan lists of each Predictor's time, and which leakage checks ran.
+KNOWN_TIMES_ID = "table:run-plan-known-times"
+LEAKAGE_CHECKS_ID = "table:run-plan-leakage-checks"
 TYPES = {
     "order_date": {"type": "date"},
     "site": {"type": "categorical"},
@@ -367,7 +370,8 @@ def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) ->
                                                 run_plan.GROUPS_ARTIFACT_ID,
                                                 run_plan.ESTIMATE_ARTIFACT_ID,
                                                 run_plan.FEATURE_COUNTS_ID,
-                                                run_plan.SEARCH_PLAN_ID]
+                                                run_plan.SEARCH_PLAN_ID,
+                                                KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID]
     artifact = next(artifact for artifact in result.artifacts
                     if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
     groups = artifact.data.set_index("group")
@@ -424,7 +428,7 @@ def test_a_plan_whose_columns_all_pass_has_no_checks(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table({"north": 600, "south": 400}), TYPES)
     proposal = counted_proposal(tmp_path, ["site"])
     assert proposal.refuse == [] and proposal.warn == []
-    assert "Every check passed" in proposal.evidence
+    assert "The checks of each column's role found no problem." in proposal.evidence
     assert proposal.change == {"clean_datasets": [CLEAN], "derived_sets": [],
                                "targets": ["revenue"], "grouping_columns": ["site"],
                                "period_columns": []}
@@ -1496,6 +1500,275 @@ def test_a_child_of_the_target_in_the_drawn_causal_graph_is_refused_as_a_predict
         assert words in refusal
     # Staffing causes Revenue: a parent, not a child.
     assert not any(re.search(r"\bstaff\b", sentence) for sentence in refusals)
+
+
+# When each Predictor became known (0.6's ticket 36)
+
+
+def a_known_time(column: str, known_at: str | None = None) -> dict[str, object]:
+    """The Run file's word on when `column` was known: by the date `known_at`, or, with none,
+    before the outcome."""
+    return {"column": column, "known_at": known_at, "before_outcome": known_at is None,
+            "notes": ""}
+
+
+def timed_run_file(predictors: list[str], *named: dict[str, object], workflow: str = "explore",
+                   scope: str = "full", target: str = "revenue",
+                   outcome_time: str | None = "outcome_date") -> dict[str, object]:
+    """A run of `target` over the leaky orders whose Run file names when columns were known."""
+    content = explore_run_file(targets={target: predictors}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    content["workflow"] = workflow
+    content["analysis"]["explore"] = scope
+    content["effects"]["outcome_time_column"] = outcome_time
+    if named:
+        content["columns"]["known_times"] = list(named)
+    return content
+
+
+def timed_plan(study: Path, content: dict[str, object]) -> StepResult:
+    """The Run plan of `content` over the leaky orders, given only what the runner gives it."""
+    write_clean_dataset(study, leaky_table(), LEAKY_TYPES)
+    workflow = workflows.workflow_of(content)
+    sections = workflows.run_file_sections(workflow.steps[0].reads, content)
+    return plan_of(study, sections, content["workflow"])
+
+
+def table_of(result: StepResult, artifact_id: str) -> ArtifactData:
+    found = [artifact for artifact in result.artifacts if artifact.id == artifact_id]
+    assert len(found) == 1, f"the plan makes no {artifact_id}"
+    assert artifact_id in result.proposals[0].artifact_ids
+    return found[0]
+
+
+def known_times_of(result: StepResult) -> dict[str, dict[str, str]]:
+    """What the plan lists of each Predictor's time, by its name."""
+    table = table_of(result, KNOWN_TIMES_ID).data
+    assert list(table.columns) == ["Target", "Predictor", "Known", "Why"]
+    return {row["Predictor"]: row for row in table.to_dict("records")}
+
+
+def leakage_check_of(result: StepResult, words: str) -> dict[str, str]:
+    """The one row on the check named with `words`: whether it ran for its Target, and why."""
+    table = table_of(result, LEAKAGE_CHECKS_ID).data
+    assert list(table.columns) == ["Target", "Check", "Ran", "Why"]
+    [row] = table[table["Check"].str.contains(words)].to_dict("records")
+    return row
+
+
+# order_date is before every outcome, and billing_date after it on three Training rows.
+@pytest.mark.parametrize("workflow", ["explore", "effects"])
+@pytest.mark.parametrize("column", ["revenue_echo", "review_score"])
+def test_a_column_known_by_a_date_after_the_outcome_is_refused_whatever_its_score(
+        tmp_path: Path, workflow: str, column: str) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff", column], a_known_time(column, "billing_date"), workflow=workflow))
+    [refusal] = result.proposals[0].refuse
+    for words in (column, "billing_date", "outcome_date", "revenue", "3 Training rows"):
+        assert words in refusal
+    assert "later" in known_times_of(result)[column]["Known"]
+
+
+@pytest.mark.parametrize("workflow", ["explore", "effects"])
+@pytest.mark.parametrize("known_at", ["order_date", None])
+def test_the_same_values_named_as_known_early_are_kept(
+        tmp_path: Path, workflow: str, known_at: str | None) -> None:
+    content = timed_run_file(["staff", "revenue_echo"], a_known_time("revenue_echo", known_at),
+                             workflow=workflow)
+    result = timed_plan(tmp_path, content)
+    assert result.proposals[0].refuse == []
+    listed = known_times_of(result)
+    assert "before the outcome" in listed["revenue_echo"]["Known"]
+    if known_at is not None:
+        assert known_at in listed["revenue_echo"]["Why"]
+    # The user's word alone isn't listed as a date that was checked is.
+    is_word = known_at is None
+    assert ("said to be" in listed["revenue_echo"]["Known"]) == is_word
+    assert ("rests on your word" in listed["revenue_echo"]["Why"]) == is_word
+    assert listed["staff"]["Known"] == "not known"
+    if workflow == "explore":
+        read = steps_explore_dataset.clean_dataset_and_objective(
+            StepInputs(run_file=content, study_folder=tmp_path))
+        [profile] = [artifact.data for artifact in read.artifacts
+                     if artifact.id == "profile:explore-revenue"]
+        assert profile["predictors"] == ["staff", "revenue_echo"]
+
+
+@pytest.mark.parametrize(("workflow", "scope"), [("explore", "full"), ("explore", "eda"),
+                                                 ("effects", "full")])
+def test_a_column_with_no_time_is_listed_as_not_known_whatever_its_score(
+        tmp_path: Path, workflow: str, scope: str) -> None:
+    predictors = ["staff", "revenue_echo", "review_score"]
+    result = timed_plan(tmp_path, timed_run_file(predictors, workflow=workflow, scope=scope))
+    listed = known_times_of(result)
+    assert list(listed) == predictors
+    assert {row["Known"] for row in listed.values()} == {"not known"}
+    assert "3 of the 3 listed are not known" in result.proposals[0].evidence
+    assert {row["Target"] for row in listed.values()} == {"revenue"}
+
+
+def test_a_named_date_with_no_outcome_time_to_compare_isn_t_shown_to_be_before_it(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff"], a_known_time("staff", "order_date"), outcome_time=None))
+    row = known_times_of(result)["staff"]
+    assert row["Known"] == "not shown to be before the outcome"
+    assert "order_date" in row["Why"] and "outcome_time_column" in row["Why"]
+    assert "0 of the 1 listed are not known" in result.proposals[0].evidence
+    assert "1 is not shown to be before the outcome" in result.proposals[0].evidence
+
+
+@pytest.mark.parametrize("known_at", ["site", "no_such_date"])
+def test_a_known_time_that_names_no_date_column_is_refused(tmp_path: Path, known_at: str
+                                                           ) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff"], a_known_time("staff", known_at)))
+    [refusal] = result.proposals[0].refuse
+    assert "staff" in refusal and known_at in refusal and "known_times" in refusal
+
+
+def test_a_named_date_on_the_outcome_s_own_day_isn_t_shown_to_be_before_it(tmp_path: Path
+                                                                            ) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff"], a_known_time("staff", "outcome_date")))
+    assert result.proposals[0].refuse == []
+    row = known_times_of(result)["staff"]
+    assert row["Known"] == "not shown to be before the outcome" and "same day" in row["Why"]
+
+
+def test_a_known_time_for_no_predictor_is_warned_of(tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff"], a_known_time("staf")))
+    [warning] = result.proposals[0].warn
+    assert "staf," in warning and "known_times" in warning
+
+
+@pytest.mark.parametrize("workflow", ["explore", "effects"])
+@pytest.mark.parametrize("known_at", ["order_date", None])
+def test_a_late_date_predictor_said_to_be_known_early_is_still_refused(
+        tmp_path: Path, workflow: str, known_at: str | None) -> None:
+    unnamed = timed_plan(tmp_path / "unnamed", timed_run_file(
+        ["staff", "billing_date"], workflow=workflow))
+    assert len(unnamed.proposals[0].refuse) == (workflow == "effects")
+    assert known_times_of(unnamed)["billing_date"]["Known"] == "later than the outcome"
+    named = timed_plan(tmp_path / "named", timed_run_file(
+        ["staff", "billing_date"], a_known_time("billing_date", known_at), workflow=workflow))
+    [refusal] = named.proposals[0].refuse
+    assert "billing_date is later than outcome_date" in refusal and "known_times" in refusal
+    assert known_times_of(named)["billing_date"]["Known"] == "later than the outcome"
+    assert leakage_check_of(named, "named date")["Ran"] == "yes"
+
+
+@pytest.mark.parametrize("scope", ["full", "eda"])
+def test_a_late_date_predictor_nobody_named_is_warned_of_and_the_run_goes_on(
+        tmp_path: Path, scope: str) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", "billing_date"], scope=scope))
+    plan = result.proposals[0]
+    assert plan.refuse == []
+    [warning] = plan.warn
+    for words in ("billing_date", "revenue", "on 3 Training rows", "Only Training rows",
+                  "Remove billing_date", "columns.known_times"):
+        assert words in warning
+    assert "1 is later than the outcome" in plan.evidence
+    assert "found no problem" not in plan.evidence and "found nothing" not in plan.evidence
+
+
+def test_a_date_later_only_on_held_out_rows_isn_t_read(tmp_path: Path) -> None:
+    table = leaky_table()
+    held_out = [row for row in range(len(table)) if row % 2 == 1]
+    table["billing_date"] = table["order_date"]
+    table.loc[held_out, "billing_date"] = "2099-01-01"
+    write_clean_dataset(tmp_path, table, LEAKY_TYPES)
+    result = plan_of(tmp_path, timed_run_file(["staff", "billing_date"]), "explore")
+    assert result.proposals[0].warn == [] and result.proposals[0].refuse == []
+    assert known_times_of(result)["billing_date"]["Known"] == "not known"
+
+
+def test_a_plan_that_names_no_time_asks_the_same_and_a_named_one_is_asked_again(
+        tmp_path: Path) -> None:
+    predictors = ["staff", "review_score"]
+    unnamed = timed_plan(tmp_path / "unnamed", timed_run_file(predictors))
+    assert [proposal.id for proposal in unnamed.proposals] == [run_file.RUN_PLAN_ID]
+    plan = unnamed.proposals[0]
+    assert plan.refuse == [] and plan.warn == [] and "known_times" not in plan.change
+    named = timed_plan(tmp_path / "named", timed_run_file(
+        predictors, a_known_time("staff"))).proposals[0]
+    assert named.change != plan.change
+
+
+@pytest.mark.parametrize("column", ["revenue_echo", "unit_id"])
+def test_a_flagged_column_s_question_asks_when_its_value_was_first_available(
+        tmp_path: Path, column: str) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", column]))
+    [proposal] = left_out_proposals(result, column)
+    asked = " ".join([proposal.evidence, *proposal.warn])
+    assert re.search(r"[Ww]hen [^.?]*first available", asked)
+    assert re.search(r"score (can't|doesn't|can not|cannot)", asked)
+
+
+@pytest.mark.parametrize("known_at", ["order_date", None])
+def test_a_flagged_column_s_question_says_that_naming_a_time_doesn_t_withdraw_it(
+        tmp_path: Path, known_at: str | None) -> None:
+    named = timed_plan(tmp_path / "named", timed_run_file(
+        ["staff", "revenue_echo"], a_known_time("revenue_echo", known_at)))
+    [proposal] = left_out_proposals(named, "revenue_echo")
+    assert re.search(r"doesn't withdraw this Proposal, since", proposal.evidence)
+    unnamed = timed_plan(tmp_path / "unnamed", timed_run_file(["staff", "revenue_echo"]))
+    [proposal] = left_out_proposals(unnamed, "revenue_echo")
+    assert "withdraw" not in proposal.evidence
+
+
+def test_the_plan_s_evidence_names_the_leakage_checks_that_ran_and_what_they_found(
+        tmp_path: Path) -> None:
+    quiet = timed_plan(tmp_path / "quiet", timed_run_file(["staff"])).proposals[0].evidence
+    assert re.search(r"one-column score and the search for a possible child of the Target ran, "
+                     r"and found nothing", quiet)
+    flagged = timed_plan(tmp_path / "flagged", timed_run_file(["staff", "revenue_echo"]))
+    assert "found nothing" not in flagged.proposals[0].evidence
+    assert "found at least one Predictor to look at" in flagged.proposals[0].evidence
+    unscored = timed_plan(tmp_path / "eda", timed_run_file(["staff"], scope="eda"))
+    assert "No leakage check ran" in unscored.proposals[0].evidence
+
+
+def test_the_guide_names_the_leakage_checks_as_the_plan_s_table_does() -> None:
+    entry = Path(__file__).parents[2] / "docs" / "guide" / "leakage-audit.md"
+    words = " ".join(entry.read_text(encoding="utf-8").split()).lower()
+    for check in (run_plan.SCORE_CHECK, run_plan.CHILD_CHECK, run_plan.DATE_CHECK,
+                  run_plan.DRAWN_CHECK):
+        assert f"**{check.lower()}:**" in words
+
+
+def test_the_plan_says_which_leakage_checks_ran_and_that_no_warning_isn_t_safety(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", "review_score"]))
+    for words in ("one-column score", "possible child"):
+        assert leakage_check_of(result, words) | {"Ran": "yes", "Target": "revenue"} == (
+            leakage_check_of(result, words))
+    # No column is named with a date, so none was compared with the outcome's.
+    assert leakage_check_of(result, "named date")["Ran"] == "no"
+    caption = table_of(result, LEAKAGE_CHECKS_ID).caption
+    assert re.search(r"no warning[^.]*(n't|\bnot\b)", caption)
+
+
+def test_a_named_date_that_was_compared_is_said_to_have_been_checked(tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff"], a_known_time("staff", "order_date")))
+    assert leakage_check_of(result, "named date")["Ran"] == "yes"
+
+
+# A score for several classes was measured first: it warns on true early readings, as the
+# yes/no score does, so the plan says that none was made (the ticket's Comments).
+def test_the_plan_says_the_one_column_score_didn_t_run_for_a_target_of_several_classes(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", "revenue"], target="site"))
+    row = leakage_check_of(result, "one-column score")
+    assert row["Ran"] == "no" and "classes" in row["Why"]
+    assert leakage_check_of(result, "possible child")["Ran"] == "yes"
+
+
+def test_a_plan_that_stops_before_any_model_says_that_it_scored_no_column(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff"], scope="eda"))
+    for words in ("one-column score", "possible child"):
+        assert leakage_check_of(result, words)["Ran"] == "no"
 
 
 # suite.only "best": the best of each family in the latest finished run's top slots

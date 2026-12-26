@@ -649,8 +649,9 @@ by Target, Grouping column and **Period** (a span of time whose Predictors are d
 differently from the spans beside it, which the periods Workflow finds), with the checks on
 each column's role. When earlier finished runs give consistent rates and the Run plan counts
 work, it estimates how long that counted work should take. It comes after
-`Step 1 of 9: Propose the Run plan`, and here it ends
-`Every check passed.`
+`Step 1 of 9: Propose the Run plan`, and here it says
+`The checks of each column's role found no problem.` It then lists what is known of when each
+Predictor became known, and which leakage checks ran.
 
 Done when it prints `the run waits here for your Decision`; go to step 18.
 
