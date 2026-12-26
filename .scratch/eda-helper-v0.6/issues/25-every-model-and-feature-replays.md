@@ -485,3 +485,17 @@ examples, on its research branch.
 - 2026-12-26, maintainer. **2b is the build that follows,** cut from dev with 18, 40, 44 and 45 in. Added to it: the Run plan warns
   where `suite.fit_weights` is set, since no fit reads it (0.7's notes hold the making of it), and the Dashboard's example pin
   names a balance that a run can fit. **For ticket 30:** `copilot/08` and `copilot/20` say so of all three row weights.
+
+- 2026-12-26, maintainer. **2b is built in two, one after the other, each through every phase.**
+  - **2b, what prepare does, is the build now under way:** columns prepare changed or made, the category cut to its top levels,
+    `<name>_was_missing` made once, prepare's own choices in the log (fills, types, the Split, columns and rows left out), Cleaning
+    scripts, timestamps with mixed zones, and the warning on `suite.fit_weights`. "For 2b" above says where each piece belongs.
+  - **2c, what comes from other datasets,** is the next one: joined columns, 18's summaries, and the 40 made Studies.
+  - **2b finishes with the Status still `open`,** and the Report says why a model waits for 2c.
+- For 2b: a Cleaning script is the user's own code. The Replay script runs the copy in `packet/cleaning/`, unchanged, as prepare ran it,
+  and names it as a step. Where its hash isn't the logged one, the script warns and goes on (D21).
+- For 2b: what prepare's log now holds goes into the page of 45 (`report_decided.py`), the packet's `README.md`, the glossary and
+  `copilot/28`, which all say today that prepare's log lacks it. You may edit `copilot/28` for this. Teaching is never cut to fit its
+  9,000 characters: split a file or move a part.
+- For 2b: 42 is being built beside this and changes the fits' scaling (`suite_models.py`, the six fit functions of
+  `replay_functions.py`), the search's stages and the pairs in `interactions.py`. Leave those alone.
