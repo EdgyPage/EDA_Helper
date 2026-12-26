@@ -60,3 +60,184 @@ Report's explore pages, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
 - Its cost in fits, time and memory is bounded by a scaling test. The beginner reader has read the change.
 
 ## Comments
+
+- 2026-12-26, measuring, **the rules, written before the main run.** Nothing in the Toolbox is changed: each way is
+  put in memory. A gain is in points: the drop in mean loss on 4,000 fresh rows (average miss, or log loss for
+  yes/no), in percent of the baseline's own. Intervals are 95% bootstrap over Studies. **(b)** is the gain of the
+  best model the whole search picks from every model it is given, trees included. It decides. The same for a
+  default run's models alone (OLS or Logit, the median regression, boosting, one tree), and **(a)**, each model's
+  own gain, are shown beside it.
+  - **Planted:** a curve straight once its skewed column is normalized; a line in a column with 1% extreme values;
+    a product of two skewed columns; a bend; a slope that differs by site, or a column less its site's mean. 24
+    Studies each for a number and for a yes/no Target. **Nothing for scaling to find:** three ordinary lines, or
+    nothing, 60 Studies each for each Target type; and three lines in columns on scales 10^-5 to 10^6, 24 each.
+  - **Harm limit,** as in 18: where there is nothing for scaling to find, the average gain isn't shown below 0, and
+    its interval stays above -0.5.
+  - **Part 1, each model's own preparation.** A way of choosing (the smallest Validation loss, or today's kept
+    unless another is shown better) is worth building if its (b) over always **standard** lies wholly above 0 over
+    the curve and the extreme values together, within the harm limit. If both pass, the one with the larger gain;
+    if neither is shown better than the other, the one that keeps today's. **Normalized** alone, or **robust**
+    alone, replaces the three options if its (b) isn't shown lower than theirs.
+  - **Part 2, features from prepared columns.** For the pairs the interaction stage makes (product, slope by level,
+    deviation from group), over the product and the by-site Studies; for the features a person accepts (spline,
+    clipped copy, group mean and deviation), over the bend and the by-site ones. Prepared alone, or both, is worth
+    building if its (b) over raw lies wholly above 0, within the harm limit. If both pass and neither is shown
+    better, prepared alone, as it is the cheaper.
+  - **Part 3, each scale-dependent model choosing its own rote features,** and their form where there are two:
+    worth building if its (b) over the stand-in's answer lies wholly above 0 over the planted Studies, within the
+    harm limit. By the smallest loss, or kept unless shown better, chosen as in part 1.
+  - A part that helps only a model that another one beats, so (a) and not (b), is not built.
+  - The kernel SVM is fitted alone, at its defaults, on the first 8 Studies of each kind: a fit takes 12 seconds on
+    a number Target. It is in no search here.
+
+- 2026-12-26, **the measuring.** Nothing in the Toolbox was changed. **In short: two small parts earn their place.
+  Products and slopes by level made from straightened columns: +1.20 points where such a pair is planted. Each
+  model may normalize its skewed columns where that is shown better: +0.20. Neither is shown to cost anything where
+  there is nothing to find. Robust scaling, two forms of the accepted features, and a rote-feature choice for each
+  model do not earn theirs.**
+
+  **What ran.** 453 Studies drawn from the 14 kinds of number column of 43's generator, 5 in each, 1,200 Training
+  and 400 Validation rows, 4,000 fresh. Explore's own search ran once for each way. On the first Studies a
+  straightened OLS matched one made by hand from Training alone, and the new features reached the searched models.
+  Every planted kind has its 48 Studies, the three scales too.
+  - **Cut.** I planned 528 Studies but had worked out the time for 408. At 2.5 hours, the limit set beforehand, I
+    stopped the run by the clock. The ordinary lines have 84 Studies and nothing planted 81, not 120 each: 40 to 42
+    for each Target type, not the 60 that the rules say.
+  - **An early look.** I read the tables once at 409 Studies, taking the run for finished. No rule or way was
+    changed after it. One verdict differed then: the smallest loss with normalized alone was past the harm limit
+    (-0.11, -0.21 to -0.01), and it ended just inside.
+
+  **1. What changes no prediction** (3 Studies a model, 1,000 fresh rows). Robust scaling changes none for any
+  plain regression, LDA, QDA, naive Bayes or tree. Normalizing changes none for boosting and the shallow tree. In a
+  random forest it moves a prediction by 0.01 to 0.08 of the predictions' spread, from where a split falls between
+  two values: no reason to try it. It changes every plain regression. All three options matter to elastic net, the
+  linear SVM and SVR, the kernel SVM and kNN. No fit was spent on the rest.
+
+  **2. (b), the best model the search picks**, in points over today's. "Default" is a default run's models alone.
+
+  | Way | Where it should help | Nothing for scaling to find (213) | Rule |
+  |---|---|---|---|
+  | **Own preparation**, over the curve and the extreme values (96) | | | |
+  | Smallest loss | +0.71 (+0.30 to +1.15); default +0.69 | -0.09 (-0.18 to -0.01); default -0.03 (-0.10 to +0.04) | harm |
+  | **Kept unless shown better** | **+0.20 (+0.06 to +0.36); default +0.20** | -0.02 (-0.05 to 0.00); default 0.00 | **passes** |
+  | Smallest loss, normalized alone | +0.53 (+0.19 to +0.87) | -0.07 (-0.16 to +0.01) | just inside the limit, see below |
+  | Smallest loss, robust alone | -0.01 (-0.36 to +0.38) | -0.05 (-0.13 to 0.00) | no gain |
+  | **Pairs**, over the product and the by-site truths (96) | | | |
+  | **From prepared columns alone** | **+1.20 (+0.69 to +1.73); default +1.39** | 0.00 (-0.02 to 0.00) | **passes** |
+  | From both | +1.24 (+0.77 to +1.72); default +1.35 | 0.00 | passes |
+  | **Accepted features**, over raw, the bend and the by-site truths (96) | | of 83 | |
+  | From prepared columns alone | -0.83 (-2.98 to +0.64) | -0.10 (-0.27 to +0.07) | no gain |
+  | Both, the stand-in choosing | -0.44 (-1.76 to +0.43) | -0.12 (-0.34 to +0.06) | no gain |
+  | **Own rote choice**, over all planted (240) | | | |
+  | Smallest loss | -0.01 (-0.04 to +0.01) | -0.07 (-0.18 to 0.00) | no gain |
+  | Kept unless shown better | 0.00: it changed no choice | 0.00 | no gain |
+  | Smallest loss, two forms of the accepted features, over the stand-in's (96) | +0.17 (-0.06 to +0.40) | 0.00, of 83 | no gain |
+
+  - By truth, own preparation kept unless shown better: the curve +0.44 (+0.18 to +0.74), a column less its site's
+    mean and slopes by site +0.43 (+0.12 to +0.78), extreme values -0.03 (-0.10 to 0.00). So **it does nothing for
+    extreme values.** The smallest loss gave +1.35 on the curve: it finds three times as much, and picks wrongly
+    too often elsewhere.
+  - **Normalized alone, by the rule, replaces the three options:** it isn't shown lower than all three (-0.18,
+    -0.51 to +0.02), where robust alone is (-0.71, -1.13 to -0.32). That was measured with the smallest loss only.
+  - **The smallest loss with normalized alone is a close call.** It gives +0.53 where the rule gives +0.20, and its
+    harm isn't shown over all 213. It is shown on the ordinary lines (-0.16, -0.33 to -0.02), and at 409 Studies it
+    was shown over all. So I keep the rule for Predictor lists, as this ticket asks where the smallest loss does
+    harm.
+  - Pairs, prepared alone against both: +0.04 for both (-0.16 to +0.26), so the rule takes the cheaper. By form of
+    the truth: a product or a slope on the straightened scale +2.66 (+1.86 to +3.47) prepared, +2.55 both; a
+    product of the raw columns -0.57 (-1.26 to -0.02) prepared, -0.19 (-0.63 to +0.07) both.
+  - The accepted features' averages rest on two yes/no Studies whose picked model gave very poor chances (53 and 69
+    points worse). Without the worst one: -0.10 (-1.46 to +0.81). A spline of the raw column was kept in 31 of the
+    48 bends and one of the prepared column in 32: its knots are at the same rows either way.
+  - By Target type, pairs prepared: numbers +1.99 (+1.09 to +2.92), yes/no +0.40 (+0.03 to +0.83; AUC times 100
+    +0.31). Own preparation: numbers +0.35 (+0.09 to +0.65), yes/no +0.05 (0.00 to +0.14).
+
+  **3. How often another preparation than today's is taken**, by any model, and the pick's own change:
+
+  | | Curve | Extreme values | Three scales | Ordinary lines | Nothing |
+  |---|---|---|---|---|---|
+  | Smallest loss | 47 of 48 | 44 of 48 | 41 of 48 | 72 of 84 | 78 of 81 |
+  | the pick changed | 30 | 16 | 22 | 30 | 0 |
+  | Kept unless shown better | 16 of 48 | 13 of 48 | 1 of 48 | 0 of 84 | 6 of 81 |
+  | the pick changed | 9 | 1 | 1 | 0 | 0 |
+
+  With nothing planted the search picks the baseline in 80 of 81, so no way cost anything there. The cost is on
+  ordinary lines: -0.17 (-0.34 to -0.02) by the smallest loss, 0.00 by the rule. A pair was kept with nothing
+  planted in 2 of 81 raw, 1 prepared, 2 both.
+
+  **4. (a), each model itself**, points over today's, its settings searched:
+
+  | Model | Curve and extremes: smallest loss | Kept unless shown better | Nothing to find: smallest loss | Kept unless shown better |
+  |---|---|---|---|---|
+  | OLS | +1.17 (+0.64 to +1.79) | +0.38 (0.00 to +0.94) | -0.16 (-0.29 to -0.06) | 0.00 |
+  | Logit | +0.77 (+0.31 to +1.38) | +0.51 (+0.10 to +1.09) | -0.11 (-0.19 to -0.04) | 0.00 |
+  | Median regression | +1.62 (+0.86 to +2.49) | +0.82 (+0.21 to +1.63) | -0.22 (-0.36 to -0.09) | 0.00 |
+  | Elastic net | +1.14 (+0.38 to +1.91) | +0.40 (0.00 to +0.96) | -0.23 (-0.40 to -0.09) | 0.00 |
+  | Linear SVR | +1.55 (+0.77 to +2.42) | +0.87 (+0.26 to +1.69) | -0.20 (-0.33 to -0.08) | 0.00 |
+  | Linear SVM | +0.96 (+0.39 to +1.65) | +0.74 (+0.20 to +1.44) | -0.17 (-0.26 to -0.08) | 0.00 |
+  | kNN | +2.39 (-0.33 to +6.43) | +0.10 (-0.21 to +0.39) | +0.20 (-0.21 to +0.53) | 0.00 |
+
+  Always robust against always standard, at the default settings on every Predictor:
+
+  | Model | Curve | Extreme values | Nothing to find |
+  |---|---|---|---|
+  | kNN | +0.93 (+0.53 to +1.32) | +3.29 (+2.40 to +4.18) | +0.59 (+0.40 to +0.78) |
+  | Kernel SVM (16, 16, 48 Studies) | +0.81 (+0.11 to +1.71) | +4.27 (+2.31 to +6.38) | +1.12 (+0.53 to +1.83) |
+  | Elastic net | +0.06 (+0.02 to +0.12) | -0.34 (-1.00 to +0.08) | +0.02 (0.00 to +0.05) |
+  | Linear SVR, linear SVM | 0.00 | -0.01, 0.00 | 0.00 |
+
+  - **Robust is better for kNN and the kernel SVM themselves, and worth little:** of the three tree models, the
+    best on those same fresh rows beat kNN in 160 of 209 planted Studies, and in 155 with robust offered. The
+    kernel SVM as it stands was, by kind of truth, 1.2 points worse than the baseline to 3.8 better on average.
+  - **Always normalizing is wrong:** it costs OLS 2.24 points (1.82 to 2.68) where there is nothing to
+    find.
+
+  **5. What it costs**, a Study of 1,600 rows. Fits are the search's, in number and yes/no Studies.
+
+  | | Fits | Seconds of fitting |
+  |---|---|---|
+  | Today | 50, 49 | 10.2, 4.1 |
+  | Own preparation, three options | 59, 54 | 11.4, 4.3 |
+  | Own preparation, normalized alone (smallest loss) | 56, 52 | 10.6, 4.4 |
+  | Pairs prepared | the same; no more tests | +0.04 in the pair stage |
+  | Pairs from both | the same; 7 to 9 more tests | +0.2 in the pair stage |
+
+  Memory: one more copy of each skewed column, 8 bytes a value. Learning how to straighten a column takes 7 ms at
+  1,200 rows and 34 ms at 10,000. Robust scaling made the linear SVR's fit slower: 0.9 seconds in place of 0.1, up
+  to 6.8.
+
+  **6. Recommended: the smallest build that gives the user both things asked for.**
+  - **Build: a preparation stage with two options, standard and normalized,** for the plain regressions, elastic
+    net, the linear SVM and SVR, and kNN, after the Predictor lists and before the settings. Today's stays unless
+    normalized is shown better by the paired interval. Trees get no such stage, nor does a model whose list has no
+    column with a skew past 1. Only columns of the dataset are straightened: by Box-Cox at the power that fits
+    best, or Yeo-Johnson where there is a zero or a negative value.
+  - **Build: the pairs the interaction stage makes from a skewed number column (product, slope by level, deviation
+    from group) made from the straightened column in place of the raw one.** One more step in how a pair is made,
+    saved with the feature.
+  - **Don't build: robust scaling.** By the rule it goes. The user did ask for models to pick a scaling, and D27
+    and the first test of "Done when" name this one, so **the maintainer has to settle that.** If it is kept, keep
+    it for kNN and the kernel SVM alone.
+  - **Don't build: accepted features in two forms, or a rote choice for each model.** Splines, clipped copies and
+    group means stay raw. Date parts, counts, bins and ranks can't change. Location clusters read degrees, and
+    kNN's components follow its own preparation.
+  - **To 0.7's notes, with these figures:** robust for kNN and the kernel SVM; pairs from both forms; the
+    preparation for the kernel SVM, which no search here held; and a rule that finds more than 9 of 48 curves
+    without the smallest loss's harm.
+
+  **What weakens this.**
+  - **The gains are small** beside the 11.3 points the search already has over the baseline, and own preparation's
+    rests on 10 Studies of 96 whose pick changed.
+  - **The exact build wasn't run.** Normalized alone was measured with the smallest loss, not with the rule. Own
+    preparation with the rule was joined only to pairs from both (+0.80, +0.57 to +1.05, over all planted; -0.02
+    where there is nothing to find).
+  - **Prepared alone or both is a close call.** The rule takes prepared alone, and it can lose a product that works
+    on the raw scale. Both cost 0.2 seconds more. Seen after the results, both looks the safer.
+  - Seen after the results: with the rule, the pick turned to a robust model once in 453 Studies, and lost 3.6
+    points there. It is the whole harm in the table above.
+  - Half of the curves and products and all of the slopes by site are planted on the scale that normalizing aims
+    at, so they favour it.
+  - The accepted features left out bins, and took a person to accept every spline, clipped copy and group column
+    that was proposed.
+  - Not measured: Poisson, Gamma, robust regression, LDA, QDA and naive Bayes; Targets of several classes; columns
+    with missing values; more than 1,200 Training rows. More Validation rows would let the rule show more.
