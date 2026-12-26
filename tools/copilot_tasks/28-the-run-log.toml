@@ -221,3 +221,43 @@ For the tree, the search tried 6 groups of settings and took a max_depth of 4, w
 0.398, the smallest (row 80, table:search-rungs-late). The log doesn't hold the groups it tried and
 didn't take.
 '''
+
+[[task]]
+id = "T2811"
+split = "dev"
+kind = "report_explanation"
+prompt = '''
+Why don't the linear models of scrap read oven_age? Did somebody take it out?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+48,models,scrap,,,,predictor_list_chosen,toolbox,pruned,"{""stage"": ""family_predictors"", ""family"": ""linear"", ""compared_with"": [""full""], ""columns_left_out"": [""oven_age"", ""shift_code""]}","For the linear Family, the pruned list was shown better than the full list (every Predictor) on these Validation rows. The linear models that the search fits read this list.",profile:models-scrap,
+49,models,scrap,,,,predictor_list_chosen,toolbox,full,"{""stage"": ""family_predictors"", ""family"": ""forests"", ""compared_with"": [""pruned""], ""columns_left_out"": []}","For the forests Family, the pruned list was not shown better than the full list (every Predictor). The forests models that the search fits read this list.",profile:models-scrap,
+'''
+must_cite = ["profile:models-scrap"]
+good_answer = '''
+EDA Helper's search did, not a person: for the linear Family it chose the pruned list, whose
+`columns_left_out` names oven_age (row 48, profile:models-scrap). The reason: that list was shown better
+than the full list on these Validation rows. The choice holds for the linear models that the search fits.
+The forests Family read the full list, which leaves nothing out (row 49, profile:models-scrap).
+'''
+
+[[task]]
+id = "T2812"
+split = "held_out"
+kind = "report_explanation"
+prompt = '''
+region isn't used for the Target returned, and k-nearest neighbours doesn't read weight_kg. Who decided each?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+17,clean_dataset_and_objective,returned,,,clean-orders-3,columns_not_offered,person,,"{""columns"": [""region"", ""fax_number""]}",The Run file's Objective doesn't name them as Predictors of returned.,,
+58,models,returned,,,,predictor_list_chosen,toolbox,grid,"{""stage"": ""knn_predictors"", ""stand_in"": ""knn"", ""compared_with"": [""full""], ""columns_left_out"": [""weight_kg""]}",knn chose a list of Predictors. This one is those the one-Predictor tests keep: 4 Predictors.,table:search-stages-returned,
+'''
+must_cite = ["table:search-stages-returned"]
+good_answer = '''
+A person decided on region: the Run file's Objective doesn't name it as a Predictor of returned (row 17).
+EDA Helper's search decided on weight_kg: k-nearest neighbours chose the list "grid", those the
+one-Predictor tests keep, and that list leaves weight_kg out (row 58, table:search-stages-returned). That
+holds for k-nearest neighbours alone. These rows don't say that another model goes without it.
+'''

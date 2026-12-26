@@ -6,6 +6,7 @@ the values a Replay script needs to make a model again (`replay_recipe.recipe_fr
 from __future__ import annotations
 
 import math
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +15,9 @@ import pandas as pd
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import _WORKING_BYTES as BALANCE_BYTES
 from .cache import read_column_index
-from .clean_dataset import LEFT_OUT_COLUMN, PARTS, CleanOrigin, read_clean_origin
+from .clean_dataset import (
+    LEFT_OUT_COLUMN, PART_COLUMN, PARTS, CleanOrigin, read_clean_origin,
+)
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
 from .model_cards import CARD_PREFIX, SMOTE_NEIGHBOURS, model_id_of, script_choices_of
@@ -23,12 +26,14 @@ from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
 from .run_file import SAMPLE_ROWS_SETTING
 from .run_log import record_action
-from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
+from .run_log.actions import PERSON
+from .run_plan import BASELINE_ROW, KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
 from .search import (
-    EVERY_PREDICTOR, LIST_WORDS, NEIGHBOUR_STAGE, PINNED_LIST, PREDICTORS_STAGE,
-    REDUCED_LIST, budget_minutes_of, budget_text, loss_name_of,
+    EVERY_PREDICTOR, FAMILY_STAGE, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE, PINNED_LIST,
+    PREDICTORS_STAGE, REDUCED_LIST, budget_minutes_of, budget_text, loss_name_of,
 )
+from .segments import ranked_rows_of
 from .steps_explore import (
     MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES, SEED,
 )
@@ -37,11 +42,11 @@ from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
-    TREE_LEAF_SHARE, ModelRows,
+    TREE_LEAF_SHARE, ModelRows, model_row,
 )
 from .suite_transforms import DAY_OF_WEEK_ID
 from .target_gate import TARGET_GATE
-from .text import number_text
+from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list, level_words
 
 LINKS_RECORD_PREFIX = "record:links-"
@@ -66,6 +71,19 @@ _LIST_RULE = ("The search keeps the list of every Predictor unless another is sh
               "better, by an interval for how much lower its loss is that lies wholly above 0. "
               "Where no such interval can be made, it takes the smallest loss.")
 _KEEP_RULE = "A model stays only where that whole interval is above 0."
+# Why k-nearest neighbours' check reads more columns than its list has Predictors.
+_COLUMNS_RULE = ("A number Predictor is one of the columns the check read, and a category is "
+                 "one for each of its levels but the first.")
+# The columns prepare adds to a Clean dataset to say how the Split was drawn.
+_SPLIT_COLUMNS = (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
+# The scores a leaderboard ranks by, in words: the first, then the one that breaks its ties.
+# Each has whether a larger one is better; None where the nearest to 0 is.
+RANKED_BY = (("harrell_c", "Harrell's C", True), ("median_error", "median error", False),
+              ("p90_error", "90th-percentile error", False), ("auc", "AUC", True),
+              ("calibration", "calibration", None))
+# The scores table's column for each measure the rounds judge a model by.
+_JUDGED_COLUMNS = {"mean absolute miss": "mean_absolute_error", "log loss": "log_loss",
+                   "AUC": "auc"}
 
 
 def _as_sentence(text: str) -> str:
@@ -136,6 +154,7 @@ def log_datasets(inputs: StepInputs, result: StepResult) -> None:
     for artifact in result.artifacts:
         if artifact.id.startswith(f"{PROFILE}-"):
             _log_target(rows, artifact)
+            _log_not_offered(rows, inputs, artifact.data)
 
 
 def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -> None:
@@ -195,6 +214,24 @@ def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:
                       parameters={"levels": len(kept["levels"]), "other": kept["other"]},
                       reason=f"A Decision in prepare kept its {levels}. The rest are read as "
                              f"\"{kept['other']}\".")
+
+
+def _log_not_offered(rows: list[LogRow], inputs: StepInputs, read: dict[str, object]) -> None:
+    """Add a row for the columns of a Target's Clean dataset the Run file doesn't offer it, from
+    its explore profile `read`."""
+    target = read["target"]
+    needed = {target, read["unit_key"], *(read["time_to_event"] or {}).values(),
+              *_SPLIT_COLUMNS, *read["predictors"]}
+    for named in inputs.run_file["objective"]["targets"]:
+        if named.get("target") == target:
+            needed.update(named.get("predictors", []))
+    index = read_column_index(inputs.study_folder / str(read["dataset"]))
+    columns = [entry["name"] for entry in index["columns"] if entry["name"] not in needed]
+    if columns:
+        record_action(rows, "columns_not_offered", by=PERSON, target=target,
+                      dataset=read["dataset"], parameters={"columns": columns},
+                      reason=f"The Run file's Objective doesn't name them as Predictors of "
+                             f"{target}.")
 
 
 # --- The models -------------------------------------------------------------------------------
@@ -458,10 +495,15 @@ def _log_search(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
     measure = loss_name_of(rows.target_type)
     stages = artifact_of(result, artifact_id_of(SEARCH_STAGES, target), missing_ok=True)
     if stages is not None:
+        family_lists = setup["search"].get("family_lists", {})
+        neighbours = family_lists.get(model_row(NEIGHBOUR_MODEL).family, {})
         cycle = _cycles_of(target, result)
         for (stage, stand_in), tried in stages.data.groupby(["stage", "stand_in"], sort=False):
             _log_stage(log, target, stages.id, stage, stand_in, tried, measure=measure,
-                       cycle=cycle)
+                       cycle=cycle, made=_features_made_in(setup),
+                       neighbours_left_out=neighbours.get("columns_left_out", []))
+        _log_family_lists(log, target, family_lists,
+                          has_neighbour_stage=(stages.data["stage"] == NEIGHBOUR_STAGE).any())
     rungs = artifact_of(result, artifact_id_of(SEARCH_RUNGS, target), missing_ok=True)
     searched = {model_id_of(target, item["name"]): item["name"]
                 for item in setup["search"]["candidates"]}
@@ -476,6 +518,37 @@ def _log_search(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
                           parameters={"settings": _settings_of(card), "tried": tried,
                                       "loss": _as_said(loss)},
                           reason=_settings_reason_of(card["model"], tried, loss, measure))
+
+
+def _features_made_in(setup: dict[str, object]) -> list[str]:
+    """The name of each Predictor explore made, in order."""
+    return list(chain.from_iterable(item["names"] for item in setup.get("features", [])))
+
+
+def _log_family_lists(log: list[LogRow], target: str,
+                      family_lists: dict[str, dict[str, object]], *,
+                      has_neighbour_stage: bool) -> None:
+    """Add a row for the list each Family's models read, but k-nearest neighbours' own where
+    its stage has a row."""
+    own = model_row(NEIGHBOUR_MODEL).family if has_neighbour_stage else None
+    for family, found in family_lists.items():
+        if family == own:
+            continue
+        chosen, cycle = found["family_list"], found["cycle"]
+        meaning = ""
+        if chosen != EVERY_PREDICTOR:
+            meaning = f" The {chosen} list is {_LIST_WORDS[chosen]}."
+        record_action(
+            log, "predictor_list_chosen", target=target,
+            answer=_list_name_of(chosen, without_rote=False, cycle=cycle),
+            evidence=artifact_id_of(MODELS_PROFILE, target),
+            parameters={"stage": FAMILY_STAGE, "family": family,
+                        "compared_with": [_list_name_of(other, without_rote=False, cycle=cycle)
+                                          for other in found["compared_with"]],
+                        "columns_left_out": found["columns_left_out"]},
+            reason=f"{found['reason']}{meaning} The {family} models that the search fits read "
+                   "this list, less the rote features where the search turned those off for "
+                   "them.")
 
 
 def _cycles_of(target: str, result: StepResult) -> int:
@@ -497,9 +570,12 @@ def _settings_reason_of(model: str, tried: int, loss: float | None, measure: str
 
 
 def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_in: str,
-               tried: pd.DataFrame, *, measure: str, cycle: int) -> None:
+               tried: pd.DataFrame, *, measure: str, cycle: int, made: list[str],
+               neighbours_left_out: list[str]) -> None:
     """Add a row for the option the `stage` chose for `stand_in`, of those `tried`, each with
-    its Validation loss in `measure`. A Predictor list is named for its `cycle`."""
+    its Validation loss in `measure`. A Predictor list is named for its `cycle`. `made` names
+    the Predictors explore made, which a model can go without, and `neighbours_left_out` those
+    k-nearest neighbours' own list leaves out."""
     names = tried["option"].astype(str).tolist()
     is_list = stage in (PREDICTORS_STAGE, NEIGHBOUR_STAGE)
     if is_list:
@@ -516,11 +592,14 @@ def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_
                                  meant=dict(zip(names, tried["option"], strict=True)))
         if is_list:
             held = _list_text_of(tried.iloc[place])
-            whose = "" if stage == NEIGHBOUR_STAGE else ", for the models that take its choice"
-            reason = (f"{stand_in} chose a list of Predictors{whose}. This one is {held}. "
-                      f"{scored}")
+            reason = f"{stand_in} chose a list of Predictors. This one is {held}. {scored}"
             if others:
                 reason = f"{reason} {_LIST_RULE}"
+            if stage == NEIGHBOUR_STAGE:
+                parameters["columns_left_out"] = neighbours_left_out
+            else:
+                reason = (f"{reason} The models the search fits read their Family's list, "
+                          "which has a row of its own.")
             record_action(log, "predictor_list_chosen", target=target, answer=chosen,
                           evidence=evidence, parameters=parameters, reason=reason)
             continue
@@ -528,6 +607,9 @@ def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_
                   f"choice. {scored}")
         if others:
             reason = f"{reason} The search takes the smallest loss here."
+        if stage == "rote_features" and chosen == "off":
+            reason = f"{reason} It chose to go without them."
+            parameters["columns_left_out"] = made
         record_action(log, "search_option_chosen", target=target, answer=chosen,
                       evidence=evidence, parameters=parameters, reason=reason)
 
@@ -567,10 +649,15 @@ def _log_judged_models(log: list[LogRow], target: str, setup: dict[str, object],
     evidence = artifact_id_of(MODELS_PROFILE, target)
     refusals, ruled_out = setup.get("refusals", {}), setup.get("ruled_out", {})
     named = list(dict.fromkeys([*refusals, *ruled_out]))
+    refused_by_check = {card["model_id"] for card in _cards_of(result)
+                        if card.get("refused_by_neighbour_check")}
     for name, why in refusals.items():
-        record_action(log, "model_refused", target=target, model=model_id_of(target, name),
-                      evidence=evidence,
-                      reason=_as_sentence(_with_identifiers(why, target, named)))
+        model = model_id_of(target, name)
+        reason = _as_sentence(_with_identifiers(why, target, named))
+        if model in refused_by_check and "principal component" not in why:
+            reason = f"{reason} {_COLUMNS_RULE}"
+        record_action(log, "model_refused" if model in refused_by_check else "model_not_scored",
+                      target=target, model=model, evidence=evidence, reason=reason)
     judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
     if judged is not None:
         named = list(dict.fromkeys(
@@ -594,9 +681,46 @@ def _log_judged_models(log: list[LogRow], target: str, setup: dict[str, object],
                             for name in ("gain", "gain_low", "gain_high")},
                 reason=_judged_reason_of(found, model, judged.data["measure"]))
     for name, why in ruled_out.items():
+        reason = _dropped_with_its_model(name, target, result)
+        if not reason:
+            reason = _as_sentence(_with_identifiers(why, target, named))
         record_action(log, "model_unranked", target=target, model=model_id_of(target, name),
-                      evidence=evidence,
-                      reason=_as_sentence(_with_identifiers(why, target, named)))
+                      evidence=evidence, reason=reason)
+
+
+def _dropped_with_its_model(name: str, target: str, result: StepResult) -> str:
+    """Why the fit `name` has no rank where the rounds dropped its model, with the fit's own
+    score where another fit of the model was the one judged; empty where they didn't drop it."""
+    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
+    if judged is None:
+        return ""
+    for found in judged.data["models"]:
+        if not found["dropped"] or not name.startswith(f"{found['model']} ("):
+            continue
+        without = "It has no importance intervals and no Segment tables."
+        model = model_id_of(target, name)
+        if name == found["fit"]:
+            return f"{model} has no rank, since the search dropped its model. {without}"
+        own = _own_score_text_of(name, target, judged.data["measure"], result)
+        return (f"{model} has no rank, since the search dropped its model, {found['model']}, "
+                f"judged by its best fit, {model_id_of(target, found['fit'])}. "
+                f"{own}{without}")
+    return ""
+
+
+def _own_score_text_of(name: str, target: str, measure: str, result: StepResult) -> str:
+    """The score of the fit `name` on Validation by the `measure` the rounds judge by, beside
+    the baseline's, as a sentence; empty where the scores hold none."""
+    scores = artifact_of(result, artifact_id_of(SCORES_PREFIX, target), missing_ok=True)
+    column = _JUDGED_COLUMNS.get(measure)
+    if scores is None or column not in scores.data:
+        return ""
+    own = scores.data.loc[scores.data["model"] == name, column]
+    baseline = scores.data.loc[scores.data["row"] == BASELINE_ROW, column]
+    if own.empty or baseline.empty:
+        return ""
+    return (f"This fit's own {measure} on Validation was {number_text(own.iloc[0])}, against "
+            f"the baseline's {number_text(baseline.iloc[0])}. ")
 
 
 def _log_list_comparison(log: list[LogRow], target: str, evidence: str,
@@ -616,10 +740,10 @@ def _log_list_comparison(log: list[LogRow], target: str, evidence: str,
                               "gain_low": _as_said(made["gain_low"]),
                               "gain_high": _as_said(made["gain_high"]), "cycle": made["cycle"]},
                   reason=f'On Validation, "{alternative}"{held} {shown} than "{current}" for '
-                         f"{made['model']}: its loss is {number_text(made['gain'])} lower, "
-                         f"with an interval from {number_text(made['gain_low'])} to "
-                         f"{number_text(made['gain_high'])}. The search changes its list only "
-                         "for an interval wholly above 0.")
+                         f"{made['model']}: its loss is {signed_number_text(made['gain'])} "
+                         f"lower, with an interval from {signed_number_text(made['gain_low'])} "
+                         f"to {signed_number_text(made['gain_high'])}. The search changes its "
+                         "list only for an interval wholly above 0.")
 
 
 def _judged_reason_of(found: dict[str, object], fit: str, measure: str) -> str:
@@ -630,10 +754,12 @@ def _judged_reason_of(found: dict[str, object], fit: str, measure: str) -> str:
     if found["gain"] is None or found["gain_low"] is None:
         return (f"{judged} The fit couldn't be compared with the baseline on Validation, and a "
                 "model stays only where it is shown better.")
+    than_baseline = "It did worse than the baseline there. " if found["gain"] < 0 else ""
     return (f"{judged} On Validation, that fit's gain over the baseline in {measure} is "
-            f"{number_text(found['gain'])} "
-            f"({level_words(found['gain_level'], 'interval')} {number_text(found['gain_low'])} "
-            f"to {number_text(found['gain_high'])}). {_KEEP_RULE}")
+            f"{signed_number_text(found['gain'])} "
+            f"({level_words(found['gain_level'], 'interval')} "
+            f"{signed_number_text(found['gain_low'])} to "
+            f"{signed_number_text(found['gain_high'])}). {than_baseline}{_KEEP_RULE}")
 
 
 # --- The fits ---------------------------------------------------------------------------------
@@ -766,13 +892,68 @@ def _log_picks(log: list[LogRow], target: str, result: StepResult) -> None:
     """Add a row for the first model of each of the Target's leaderboards, one for each class
     of a Target of several, which says so where no model was shown to beat the baseline."""
     start = artifact_id_of("table:leaderboard", target)
+    class_of = _class_of_each_board(target, result)
     for board in result.artifacts:
         if (board.id == start or board.id.startswith(f"{start}-")) and len(board.data):
             first = board.data["model_id"].iloc[0]
             note = _against_baseline_text_of(target, board.data, result)
+            opening, parameters = first, {}
+            if board.id in class_of:
+                parameters = {"class": class_of[board.id]}
+                opening = f"For the class {class_of[board.id]}, {first}"
             record_action(log, "model_picked", target=target, model=first, evidence=board.id,
-                          reason=f"{first} ranks first on Validation, the part that chooses "
-                                 f"the model. {note}".strip())
+                          parameters=parameters,
+                          reason=f"{opening} ranks first on Validation, the part that chooses "
+                                 f"the model. {_lead_text_of(board.data)} {note}".strip())
+
+
+def _class_of_each_board(target: str, result: StepResult) -> dict[str, str]:
+    """The class each leaderboard of a Target of several is for, by the leaderboard's id."""
+    scores = artifact_of(result, artifact_id_of(SCORES_PREFIX, target), missing_ok=True)
+    if scores is None or "class" not in scores.data:
+        return {}
+    labels = [str(label) for label in scores.data["class"].dropna().unique() if label != ""]
+    return {artifact_id_of("table:leaderboard", target, label): label for label in labels}
+
+
+def _lead_text_of(board: pd.DataFrame) -> str:
+    """How far the first model of a leaderboard is ahead of the next one, by the score that
+    ranks them, or that they tie, and whether their intervals overlap."""
+    leading, *breakers = [ranked for ranked in RANKED_BY if ranked[0] in board]
+    ranked = ranked_rows_of(board)
+    first = ranked.iloc[0]
+    column, words, larger_is_better = leading
+    own = number_text(first[column])
+    if len(ranked) == 1:
+        return f"Its {words} is {own}. No other model has a rank."
+    second = ranked.iloc[1]
+    name = second["model_id"]
+    if not math.isfinite(second[column]):
+        return f"Its {words} is {own}. The next model, {name}, has none."
+    if math.isclose(first[column], second[column], rel_tol=1e-9):
+        return _tie_text_of(first, second, f"Its {words}, {own}, ties with that of {name}",
+                            breakers)
+    apart = signed_number_text(abs(first[column] - second[column]))
+    better = "higher" if larger_is_better else "lower"
+    text = (f"Its {words} is {own}. The next model, {name}, has {number_text(second[column])}, "
+            f"so the first is {apart} {better}, which is better.")
+    if second["tied_with_winner"]:
+        text = (f"{text} Their intervals overlap, so this doesn't show that the first is the "
+                "better model.")
+    return text
+
+
+def _tie_text_of(first: pd.Series, second: pd.Series, opening: str,
+                 breakers: list[tuple[str, str, bool | None]]) -> str:
+    """`opening`, that the two first models tie, and what put the `first` before the `second`:
+    one of the `breakers`, or only the order they were fitted in."""
+    for column, words, _ in breakers:
+        held = [float(row[column]) for row in (first, second)]
+        if all(map(math.isfinite, held)) and not math.isclose(*map(abs, held), rel_tol=1e-9):
+            nearest = "nearer 0" if column == "calibration" else "smaller"
+            return (f"{opening}. The first has the {nearest} {words}, "
+                    f"{signed_number_text(held[0])} against {signed_number_text(held[1])}.")
+    return f"{opening}, and no other score it is ranked by differs. It was listed first."
 
 
 def _against_baseline_text_of(target: str, board: pd.DataFrame, result: StepResult) -> str:

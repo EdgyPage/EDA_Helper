@@ -19,15 +19,11 @@ Report's own words on what explore left out, `26-what-explore-left-out.md`.
 - **Proposal**: a change a step offers, which waits for a person's answer.
 - **Identifier**: a model's one name in the log, such as `cost-ols-full`: its Target, its kind of
   model and its set of Predictors.
-- **Leaderboard**: a Target's models, best first. **Model card**: one model's record.
 - **Validation part**: the rows models are judged on.
 - **Baseline**: the model that reads no Predictor.
-- **Search**: explore's comparison of ways to prepare and fit models, one choice at a time.
-- **Segment**: a group of rows analysed on its own. **Lead**: a place, such as a Segment, worth
-  looking into in person; never a finding.
-- **Period**: a span of time whose Predictors differ from those beside it.
-- **Cleaning script**: a short Python file you write to fix Raw data before prepare types it.
 - **Artifact**: a file the run wrote, with an id such as `table:leaderboard-cost`.
+
+Any other word is defined in `17-what-a-word-means.md`.
 
 ## The columns
 
@@ -66,26 +62,36 @@ Report's own words on what explore left out, `26-what-explore-left-out.md`.
 - **R4** If the person gives a name such as "ols (full)", ask for the identifier: it is `model_id`
   in the Leaderboard's file and on the Model card. The same kind of model can have several
   fits and several Targets, each with an identifier of its own.
-- **R5** If the row is `model_dropped`, the model's gain over the baseline wasn't shown: its whole
-  interval, `gain_low` to `gain_high`, must be above 0 to stay. Quote the row's `reason`. If it is
-  `model_unranked`, the fit has a score and no rank. If it is `model_refused`, it was never fitted.
-- **R6** For a column left out, say who decided from `by`. If the row is `predictor_removed`, the
-  search did, and `by` is "toolbox". If it is `proposal_accepted` for a Proposal whose id starts
-  with `drop:` or `leave_out:`, a person did: give their `reason`. If the id starts with `prune:`,
-  it names a whole group of overlapping columns: a person dropped only those in the parameter
-  `columns_dropped`, and only from the "pruned" models. If that parameter isn't there, say the row
-  doesn't say which was dropped. If the row is `proposal_changed`, a person chose `new_value`
-  instead: for `prune:`, the columns to keep. If it is `proposal_rejected`, the column was kept.
+- **R5** Quote the row's `reason`, and say what its action means:
+  - `model_dropped`: the model's gain over the baseline wasn't shown. To stay, its whole interval,
+    `gain_low` to `gain_high`, must be above 0;
+  - `model_unranked`: the fit has a score and no rank;
+  - `model_refused`: a check refused k-nearest neighbours for the Target. The fit was made, then
+    left out of the scores, the ranking and the saved models. A score in the `reason` is the
+    check's own, not the fit's;
+  - `model_not_scored`: the fit couldn't be scored, so it has no score and no rank.
+- **R6** For a column left out, say who decided from `by`:
+  - `predictor_removed`: the search did, so `by` is "toolbox";
+  - a row whose `columns_left_out` names it: the search's choice, only for the models of the
+    `family` (models of one kind), or that follow the `stand_in`, the row names;
+  - `columns_not_offered`: the person's Run file never offered it;
+  - `proposal_accepted`, the Proposal's id starting with `drop:` or `leave_out:`: a person did. Give
+    their `reason`. An id starting with `prune:` names a whole group of overlapping columns: a
+    person dropped only those in `columns_dropped`, and only from the "pruned" models. Without it,
+    say the row doesn't say which;
+  - `proposal_changed`: a person chose `new_value` instead: for `prune:`, the columns to keep;
+  - `proposal_rejected`: the column was kept.
 - **R7** On `leakage_checked`, "yes" says that the check ran, not that it found a leak. The
   Artifact in `evidence` holds what it found.
 - **R8** `weight_files`, in a model's parameters, names the files that hold its weights.
-- **R9** If no pasted row answers, say "the rows you pasted don't hold it" and name the action
+- **R9** If no row answers, say "the rows you pasted don't hold it" and name the action
   whose rows would. If the log never logs it (R10), say "the log doesn't hold it".
 - **R10** What a log leaves out goes by the run's Workflow:
   - explore: its log doesn't hold each group of settings tried and not taken, or what the steps on
     tests, Segments and Leads chose;
-  - prepare: its log doesn't hold how blanks were filled, the types chosen, how the data was split,
-    or what a Cleaning script changed: look in the Report;
+  - prepare: its log holds each column a person left out by accepting its Proposal. It doesn't hold
+    how blanks were filled, the types chosen, how the data was split, which rows were left out, or
+    what a Cleaning script changed, such as a column it removed: look in the Report;
   - effects: its log doesn't hold what an estimate adjusts for: look in the Report;
   - experiment: its log doesn't hold how each effect was fitted: look in the Report;
   - describe: its log doesn't hold the distributions chosen: look in the Report;

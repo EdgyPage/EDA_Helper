@@ -101,3 +101,64 @@ guide, `CONTEXT.md`, `CHANGES.md`.
   prepare's and periods' pages past 60 words before the first Headline. `guide.html` made again.
   - `test_report_explore.py`'s byte-for-byte test now gives its rebuild the run's own log. It rebuilt in a folder with none, so the
     links to each model's life came out as plain text. What it asserts is unchanged.
+- 2026-12-26. **Finish phase, on the maintainer's answers to the reader's stops.** What the code does, where a stop asked:
+  - Stop 1. Two things shared `model_refused`. A check of k-nearest neighbours refuses the model for a Target: its fits are made, then kept out of
+    the scores, the ranking and the saved models, and the score in the reason is the check's own. That keeps the name. A fit with a missing chance on
+    Validation can't be scored: that is `model_not_scored` now.
+  - Stop 3. A model the search fits reads its Family's list, not the list its stand-in chose, and the log held no Family's choice. It has a
+    `predictor_list_chosen` row for each Family now, with `family` and `columns_left_out`. k-nearest neighbours' own list and a choice to go without the
+    rote features have `columns_left_out` too. `columns_not_offered`, by the person, names the columns the Run file doesn't offer a Target. The column
+    filter finds every row about several columns. On the example's searched run, `distance_km` has 12 rows. A column prepare left out is on prepare's page. Every other column of the example's Clean dataset
+    is read or named for each Target, but the three that say how the Split was drawn.
+  - Stop 4. Prepare's log holds each column a person left out by accepting its Proposal, the only way prepare's export drops one. It doesn't hold
+    the rows left out, nor a column a Cleaning script removed. The page, the packet's README and file 28 say so.
+  - Stop 5. Another fit of a dropped model gives its own score and the baseline's. Stop 9: a category is one column for each level but its first
+    (`reduction.fit_neighbour_space`). The log's reason says it, not the Model card's, which a test holds to 130 words.
+  - Outside Files, needed for the log to name the columns: `steps_explore_search_families.py` and `steps_explore_search_rounds.py` (a Family's reason and
+    what its list leaves out, saved with the search's record), `text.py` (`signed_number_text`), `run_log/log.py` (one word), `report_pages.py` (one style).
+    That record is in the packet's `profile/models-<target>.json`, so the byte check shows it changed there.
+  - For 25: `actions.py` gains two actions, `columns_not_offered` and `model_not_scored`; `log.py`'s `_WHICH_CHOICE` gains "family".
+  - Expectations changed: `answers_to` in `test_run_log.py` passes over a person's row that answers no Proposal; the "no log" sentence names no version.
+  - `test_report_explore.py::test_each_topic_draws_its_essential_graph` and the byte-for-byte test beside it ran by node id: both passed.
+  - The Topic's two scaling tests, run on a busy machine. Time, 1,000 to 2,000 rows (bound 2.5x): 2.54x, 1.87x and 1.18x with both tests; alone after that
+    miss, 2.01x, 1.95x, 2.03x and 1.77x. Memory (bound 2.5x) passed three times, and measured three times more it grew 2.00x each time.
+  - In Chrome, on the example's searched run (390 rows): each of the five filters leaves the right rows, by script and by the keyboard alone (Tab, then the
+    arrows); Enter on a leaderboard's link opens that model's life and going back returns to the row; it prints, filtered or not, with folds as they stand. The
+    life's title was hidden under the view bar: a link now stops below it. Alt+Left itself wasn't tried, since the headless browser doesn't take it.
+
+| Where | Before | After |
+|---|---|---|
+| `model_refused` | A fit was refused, so it has no score. | A check of k-nearest neighbours refused that model for a Target. The fit was made, and was then left out of the scores, the ranking and the saved models. A score in the reason is the check's own, on a sample or a list that can differ from the fit's. |
+| `model_not_scored` | (the same action) | A model was fitted but couldn't be scored on Validation, so it has no score and no rank. |
+| File 28, R5 | If it is `model_refused`, it was never fitted. | `model_refused`: a check refused k-nearest neighbours for the Target. The fit was made, then left out of the scores, the ranking and the saved models. |
+| A pick | X ranks first on Validation, the part that chooses the model. | ... Its median error is 45.33. The next model, Y, has 45.53, so the first is 0.2016 lower, which is better. Their intervals overlap, so this doesn't show that the first is the better model. |
+| A pick for a class | X ranks first on Validation ... | For the class Low, X ranks first on Validation ... |
+| A dropped model | gain ... is above −0.001 (95% interval ...) | gain ... is −0.0002835 (95% interval ...). It did worse than the baseline there. |
+| Its unranked fit | This run dropped M: its best fit, X, wasn't shown to beat the baseline ... (X's numbers) | Y has no rank, since the search dropped its model, M, judged by its best fit, X. This fit's own log loss on Validation was 1.224, against the baseline's 0.9773. |
+| The check's columns | by the 22 columns of its full list | ... A number Predictor is one of the columns the check read, and a category is one for each of its levels but the first. |
+| A stand-in's list | chose a list of Predictors, for the models that take its choice | chose a list of Predictors ... The models the search fits read their Family's list, which has a row of its own. |
+| Prepare's log | doesn't hold ... which columns and rows were left out, and what a Cleaning script changed | A column that you left out by accepting its Proposal is among your answers. It doesn't hold ... which rows were left out, and what a Cleaning script changed, such as a column it removed |
+| Explore's log | (nothing) | A column that prepare left out isn't in the Clean dataset: the prepare run's own log says who left it out. |
+| No log | Runs before EDA Helper 0.6 wrote none. | Runs before the run log was added wrote none. |
+| Left-out models | two lines for one model | one line: model dropped, by the Toolbox, row 183, and model unranked, by the Toolbox, row 186 |
+| Under Columns | (nothing) | What the search chose leaves a column out only for the models that read that choice. Another model can still read it. |
+| Filter note | The column filter doesn't find a Proposal about several columns: look for its id ... | The column filter also finds the rows about several columns, such as a choice that left some out. |
+| A life | its rows alone | opens on what it reads, its settings in words (those changed first, each with its default), its gain and the score that ranks it |
+
+  - **`copilot/00-start-here.md`**, each line the build trimmed, against the base. All are back word for word. `28-the-run-log.md`'s line and P27 stay.
+
+| Line | What the trim lost | Verdict |
+|---|---|---|
+| 02, 03, 05, 06, 19 | words that repeat the file's name | no fact lost; put back |
+| 10 | the case: a cell that shows a Model card | lost; put back |
+| 11 | what is compared: runs | lost; put back |
+| 12, 13 | that the file covers the run, not only its Run file and Report | lost; put back |
+| 20 | the Guided search's name | lost; put back |
+| 21, 22 | what the file is for: a Clean dataset as CSV, a periods run | lost; put back |
+| 23 | the heading's own words, "Questions worth asking" | lost; put back |
+| 24 | the pointer: loaded with this file | weakened; put back |
+
+  - Moved from file 00's Index: P15's "use 05 and 15 together" and P22's "use 01" to start a run alone. Both are rules between two Index lines, and file 24 holds
+    both (R6 and R7). With line ends counted as the test does, 00 is 8,966 characters, and 8,975 once dev's "Notes" is merged in.
+  - From file 28 to 17: Segment, Lead and Period. Search, Leaderboard, Model card and Cleaning script were there already. 28 points there. 28 has two more tasks,
+    T2811 (dev) and T2812 (held out), on a column a choice left out.

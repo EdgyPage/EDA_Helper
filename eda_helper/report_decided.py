@@ -16,6 +16,7 @@ import html
 import json
 import re
 from collections.abc import Mapping
+from itertools import chain
 
 import pandas as pd
 
@@ -27,26 +28,31 @@ from .report_topics import Contribution
 from .run_log import ACTIONS
 from .run_log.actions import PERSON, TOOLBOX, log_contents_text
 from .run_log.log import standing_rows
+from .run_file import SETTINGS
 from .run_plan import LEADERBOARD_PREFIX, LEAVE_OUT_PREFIX
-from .text import number_text
+from .steps_explore_run_log import RANKED_BY
+from .text import number_text, signed_number_text
 from .wording import joined_as_list
 
 KEY = "how_this_run_decided"
 # What the Report of a run that holds no run log says of it.
-NO_LOG = ("This run holds no run log, the list of decisions a run writes down. Runs before "
-          "EDA Helper 0.6 wrote none.")
+NO_LOG = ("This run holds no run log, the list of decisions a run writes down. Runs before the "
+          "run log was added wrote none.")
 # What each of the page's filters is labelled, by the log's column it reads.
 FILTERS = {"action": "Action", "target": "Target", "model": "Model", "column": "Column",
            "by": "Who decided"}
 # The actions that leave something out, by what they leave out.
-_LEFT_OUT = {"Models": ("model_dropped", "model_refused", "model_unranked"),
-             "Columns": ("predictor_removed",),
+_LEFT_OUT = {"Models": ("model_dropped", "model_refused", "model_not_scored", "model_unranked"),
+             "Columns": ("columns_not_offered", "predictor_removed"),
              "Datasets": ("dataset_left_out",),
              "Rows": ("rows_left_out",)}
 # Who took an action, as a line names them.
 _WHO = {PERSON: "person", TOOLBOX: "Toolbox"}
 # What can become of a model, the one that says most first.
-_OUTCOMES = ("model_picked", "model_dropped", "model_refused", "model_unranked", "model_kept")
+_OUTCOMES = ("model_picked", "model_dropped", "model_refused", "model_not_scored",
+             "model_unranked", "model_kept")
+# The parameters that name the columns a row about several is about.
+_SEVERAL_COLUMNS = ("columns", "columns_dropped", "columns_left_out")
 # How the id of a Proposal to leave columns out starts, and the answers that let it go ahead.
 _LEAVES_COLUMNS_OUT = ("drop:", "prune:", LEAVE_OUT_PREFIX)
 _WENT_AHEAD = ("proposal_accepted", "proposal_changed")
@@ -132,7 +138,11 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
         rows = [row for row in standing if row.action in actions
                 or what == "Columns" and _leaves_columns_out(row)]
         if rows:
-            parts.append(f"<h3>{what}</h3>{_listed(rows, links)}")
+            note = ""
+            if any("columns_left_out" in row.parameters for row in rows):
+                note = ("<p>What the search chose leaves a column out only for the models that "
+                        "read that choice. Another model can still read it.</p>")
+            parts.append(f"<h3>{what}</h3>{note}{_listed(rows, links)}")
     if not parts:
         parts = ["<p>The log holds no row that leaves out a model, a column, a dataset or "
                  "rows.</p>"]
@@ -141,9 +151,11 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
 
 
 def _leaves_columns_out(row: LogRow) -> bool:
-    """Whether `row` is a person's answer that lets a Proposal to leave columns out go ahead."""
-    return (row.action in _WENT_AHEAD
-            and str(row.parameters["proposal"]).startswith(_LEAVES_COLUMNS_OUT))
+    """Whether `row` is a person's answer that lets a Proposal to leave columns out go ahead, or
+    a choice of the search that leaves some out."""
+    if row.action in _WENT_AHEAD:
+        return str(row.parameters["proposal"]).startswith(_LEAVES_COLUMNS_OUT)
+    return bool(row.parameters.get("columns_left_out"))
 
 
 def _contents_section(workflow: str) -> Section:
@@ -163,6 +175,11 @@ def _by_and_row(row: LogRow) -> str:
     return f"by the {_WHO[row.by]}, row {number_text(row.number)}"
 
 
+def _columns_of(row: LogRow) -> list[str]:
+    """The columns `row` is about, where it is about several."""
+    return list(chain.from_iterable(row.parameters.get(name, []) for name in _SEVERAL_COLUMNS))
+
+
 def _proposal_of(row: LogRow) -> str:
     """The id of the Proposal `row` is about; empty for any other row."""
     return str(row.parameters.get("proposal", ""))
@@ -179,40 +196,70 @@ def _evidence_html(row: LogRow, links: report.ReportLinks) -> str:
 
 
 def _about_html(row: LogRow) -> str:
-    """What `row` is about: its model, its column, its dataset, the columns an accepted
-    Proposal dropped, or else the Proposal; empty where it is about none of them."""
+    """What `row` is about: its model, its column, the columns it leaves out, its dataset, or
+    else the Proposal; empty where it is about none of them."""
     if row.model:
         return life_link(row.model, row.model)
     if row.column:
         return page.escaped_text(row.column)
+    if _columns_of(row):
+        return page.escaped_text(joined_as_list(_columns_of(row)))
     if row.dataset:
         return page.escaped_text(row.dataset)
-    if "columns_dropped" in row.parameters:
-        return page.escaped_text(joined_as_list(row.parameters["columns_dropped"]))
     return page.escaped_text(_proposal_of(row))
 
 
 def _listed(rows: list[LogRow], links: report.ReportLinks) -> str:
     """Each of `rows` as a line: what it is about, what was decided and by whom, then its reason
-    and its evidence."""
-    items = []
+    and its evidence. What the rows say of one model is one line."""
+    lines: dict[object, list[LogRow]] = {}
     for row in rows:
-        about = _about_html(row)
-        parts = [f"<b>{about}</b>"] if about else []
-        if row.target:
-            parts.append(f"Target {page.escaped_text(row.target)}")
-        if "columns_dropped" in row.parameters:
-            parts.append(f"Proposal {page.escaped_text(_proposal_of(row))}")
-        parts.append(_in_words(row.action))
-        if "new_value" in row.parameters:
-            new_value = _value_text(row.parameters["new_value"])
-            # A pruning Proposal's new value is what stays, here among what was left out.
-            kept = ", the columns to keep" if _proposal_of(row).startswith("prune:") else ""
-            parts.append(f"new value {page.escaped_text(new_value)}{kept}")
-        parts.append(_by_and_row(row))
-        items.append(f"<li>{', '.join(parts)}: {page.escaped_text(row.reason)} "
-                     f"{_evidence_html(row, links)}</li>")
-    return f"<ul>{''.join(items)}</ul>"
+        # A model picked for several classes is a pick for each.
+        about = row.number
+        if row.model and row.action != "model_picked":
+            about = (row.target, row.model)
+        lines.setdefault(about, []).append(row)
+    return f"<ul>{''.join(_line_html(line, links) for line in lines.values())}</ul>"
+
+
+def _line_html(rows: list[LogRow], links: report.ReportLinks) -> str:
+    """The line of `_listed` for `rows`, which are about one thing."""
+    if len(rows) > 1:
+        # What says most of a model comes first.
+        rows = sorted(rows, key=lambda row: _OUTCOMES.index(row.action))
+    said = _parts_html(rows[0])
+    for other in rows[1:]:
+        said.append(f"and {_in_words(other.action)}, {_by_and_row(other)}")
+    reasons = " ".join(page.escaped_text(each.reason) for each in rows)
+    evidence = " ".join(dict.fromkeys(_evidence_html(each, links) for each in rows))
+    return f"<li>{', '.join(said)}: {reasons} {evidence}</li>"
+
+
+def _parts_html(row: LogRow) -> list[str]:
+    """What the line of `row` says before its reason, part by part."""
+    about = _about_html(row)
+    parts = [f"<b>{about}</b>"] if about else []
+    if row.target:
+        parts.append(f"Target {page.escaped_text(row.target)}")
+    if row.parameters.get("class"):
+        parts.append(f"class {page.escaped_text(row.parameters['class'])}")
+    if "columns_dropped" in row.parameters:
+        parts.append(f"Proposal {page.escaped_text(_proposal_of(row))}")
+    if row.parameters.get("family"):
+        parts.append(f"for the {page.escaped_text(row.parameters['family'])} Family")
+    elif row.parameters.get("stand_in"):
+        parts.append(f"for {page.escaped_text(row.parameters['stand_in'])}")
+        if row.action == "search_option_chosen":
+            parts[-1] = f"{parts[-1]} and the models that take its choice"
+    parts.append(_in_words(row.action))
+    if "columns_left_out" in row.parameters:
+        parts.append(f"chosen: {page.escaped_text(row.answer)}")
+    if "new_value" in row.parameters:
+        new_value = _value_text(row.parameters["new_value"])
+        # A pruning Proposal's new value is what stays, here among what was left out.
+        kept = ", the columns to keep" if _proposal_of(row).startswith("prune:") else ""
+        parts.append(f"new value {page.escaped_text(new_value)}{kept}")
+    return [*parts, _by_and_row(row)]
 
 
 # --- The whole log ----------------------------------------------------------------------------
@@ -232,8 +279,8 @@ def _log_section(rows: list[LogRow], links: report.ReportLinks) -> Section:
     how = ("<p>A filter leaves the rows that hold the value chosen, and several filters leave "
            "the rows that match them all. A row is never changed: one that a later row "
            "replaced no longer holds, and its last cell gives the later row's number. The "
-           "column filter doesn't find a Proposal about several columns: look for its id under "
-           "Proposal, among the rows of its action. What an answer such as yes or no means "
+           "column filter also finds the rows about several columns, such as a choice that "
+           "left some out. What an answer such as yes or no means "
            "depends on the action: read it under What each action means. The Data packet's "
            "run-log.csv holds the same rows, with every parameter of each.</p>")
     return Section(key="log", label="The whole log", finding=finding, how_we_know=how)
@@ -243,8 +290,11 @@ def _cells_of(row: LogRow, replaced_by: int | None, links: report.ReportLinks
               ) -> dict[str, object]:
     """One row of the log's table, by its column's header."""
     model = page.HtmlCell(html=life_link(row.model, row.model)) if row.model else ""
+    columns = row.column
+    if not columns and _columns_of(row):
+        columns = joined_as_list(_columns_of(row))
     return {"row": row.number, "step": row.step, "Target": row.target, "model": model,
-            "column": row.column, "dataset": row.dataset, "Proposal": _proposal_of(row),
+            "column": columns, "dataset": row.dataset, "Proposal": _proposal_of(row),
             "action": _in_words(row.action), "who decided": row.by, "answer": row.answer,
             "reason": row.reason, "evidence": page.HtmlCell(html=_evidence_html(row, links)),
             "replaced by row": replaced_by}
@@ -253,7 +303,10 @@ def _cells_of(row: LogRow, replaced_by: int | None, links: report.ReportLinks
 def _row_data_of(row: LogRow) -> dict[str, str]:
     """The `data-` attributes of one row of the log's table: its number and what each filter
     reads."""
-    return {"row": str(row.number)} | {name: getattr(row, name) for name in FILTERS}
+    data = {"row": str(row.number)} | {name: getattr(row, name) for name in FILTERS}
+    if _columns_of(row):
+        data["columns"] = json.dumps(_columns_of(row), ensure_ascii=False)
+    return data
 
 
 def _replaced_by(rows: list[LogRow]) -> dict[int, int]:
@@ -263,9 +316,11 @@ def _replaced_by(rows: list[LogRow]) -> dict[int, int]:
 
 def _filter_html(name: str, rows: list[LogRow]) -> str:
     """The filter on the log's column `name`: every row, or those of one value it holds."""
-    values = sorted({getattr(row, name) for row in rows} - {""})
+    values = {getattr(row, name) for row in rows} - {""}
+    if name == "column":
+        values.update(chain.from_iterable(map(_columns_of, rows)))
     options = ['<option value="">all</option>']
-    for value in values:
+    for value in sorted(values):
         shown = _in_words(value) if name == "action" else value
         options.append(f'<option value="{page.escaped_text(value)}">'
                        f"{page.escaped_text(shown)}</option>")
@@ -286,9 +341,10 @@ def _lives_sections(rows: list[LogRow], links: report.ReportLinks) -> list[Secti
     replaced_by = _replaced_by(rows)
     intro = ("<p>Open a model to read every row the log holds of it, in order. A model is "
              "named by its identifier, which its Model card and the Leaderboard's file give "
-             "too. After it comes what became of the model, where the log says. A step's "
-             "parameters are its details, by their names in the log, and the Data packet's "
-             "run-log-actions.csv says what each holds.</p>")
+             "too. After it comes what became of the model, where the log says. A life opens "
+             "on the model's settings and its score. A step's parameters are the same details "
+             "by their names in the log, and the Data packet's run-log-actions.csv says what "
+             "each holds.</p>")
     sections = []
     for target, models in lives.items():
         place = _place_html(target, links)
@@ -328,8 +384,78 @@ def _life_html(model: str, rows: list[LogRow], replaced_by: dict[int, int],
     steps = "".join(_life_step_html(row, replaced_by.get(row.number), links) for row in rows)
     named = page.escaped_text(model)
     # The anchor sits inside the closed section, so a link to it opens the section.
-    life = f'<div id="{_LIFE}{named}" data-life="{named}"><ol>{steps}</ol>{place}</div>'
+    life = (f'<div id="{_LIFE}{named}" data-life="{named}">{_in_short_html(rows, replaced_by)}'
+            f"<ol>{steps}</ol>{place}</div>")
     return page.collapsed(title, life)
+
+
+def _in_short_html(rows: list[LogRow], replaced_by: dict[int, int]) -> str:
+    """What a life of the model whose `rows` these are opens on, from the rows that still stand:
+    what it reads, its settings and its scores."""
+    said = []
+    for row in rows:
+        if row.number in replaced_by:
+            continue
+        if row.action == "model_fitted":
+            read = row.parameters["predictors"]
+            said.append(f"Reads: {joined_as_list(read) if read else 'no Predictor'}")
+            said.append(f"Settings: {_settings_text(row)}")
+        elif row.action == "model_scored" and row.parameters["part"] == "validation":
+            score = _ranking_score_text(row.parameters["scores"])
+            if score:
+                said.append(f"Score that ranks it, on Validation: {score}")
+        elif row.parameters.get("gain") is not None:
+            held = [signed_number_text(row.parameters[name])
+                    for name in ("gain", "gain_low", "gain_high")
+                    if row.parameters[name] is not None]
+            interval = f" (interval {held[1]} to {held[2]})" if len(held) == 3 else ""
+            said.append("Gain over the baseline on Validation, which decided whether the "
+                        f"search kept it: {held[0]}{interval}")
+    items = "".join(f"<li>{page.escaped_text(line)}</li>" for line in said)
+    return f"<ul>{items}</ul>" if items else ""
+
+
+def _settings_text(fitted: LogRow) -> str:
+    """The settings of the model whose fit `fitted` is, as a Report names them: those that
+    differ from their defaults first."""
+    vetted = SETTINGS.get(fitted.parameters["row"], {})
+    changed, at_default = [], []
+    for name, value in fitted.parameters["settings"].items():
+        if name not in vetted:
+            changed.append(f"{name} {_value_text(value)}")
+        elif value == vetted[name].default:
+            at_default.append(vetted[name].shown_as(value))
+        else:
+            changed.append(f"{vetted[name].shown_as(value)} (the default is "
+                           f"{vetted[name].default_text})")
+    if fitted.parameters["class_balance"] != "none":
+        changed.append(f"classes balanced by {fitted.parameters['class_balance']}")
+    if fitted.parameters["reads_interactions"]:
+        changed.append("with interactions")
+    if not changed and not at_default:
+        return "it has none to choose"
+    kept = f"at the default, {joined_as_list(at_default)}" if at_default else ""
+    return "; ".join(filter(None, [joined_as_list(changed) if changed else "", kept]))
+
+
+def _ranking_score_text(scores: list[dict[str, object]]) -> str:
+    """The score that ranks a model among its `scores`, with its interval, for each class where
+    a Target has several; empty where it has none."""
+    by_class: dict[str, dict[str, float]] = {}
+    for score in scores:
+        by_class.setdefault(score.get("class", ""), {})[score["measure"]] = score["value"]
+    texts = []
+    for label, held in by_class.items():
+        for column, words, _ in RANKED_BY:
+            if column not in held:
+                continue
+            text = f"{words} {number_text(held[column])}"
+            if {f"{column}_low", f"{column}_high"} <= held.keys():
+                text = (f"{text} (interval {number_text(held[f'{column}_low'])} to "
+                        f"{number_text(held[f'{column}_high'])})")
+            texts.append(f"{text} for {label}" if label else text)
+            break
+    return "; ".join(texts)
 
 
 def _life_step_html(row: LogRow, replaced_by: int | None, links: report.ReportLinks) -> str:

@@ -35,7 +35,7 @@ ACTIONS_FILE = "run-log-actions.csv"
 ANSWERS = {"accept": "proposal_accepted", "change": "proposal_changed",
            "reject": "proposal_rejected"}
 # The parameters that say, with a row's columns, which choice it is about.
-_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model")
+_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family")
 WITHDRAWN = "choice_withdrawn"
 
 

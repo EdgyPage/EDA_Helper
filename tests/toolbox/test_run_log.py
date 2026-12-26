@@ -54,7 +54,7 @@ from eda_helper.run import Run
 from eda_helper.run_log.actions import about_the_log
 from eda_helper.run_log.log import with_answers, with_step_rows
 from eda_helper.steps_explore_run_log import (
-    _log_judged_models, _log_stage, _settings_reason_of,
+    _lead_text_of, _log_judged_models, _log_picks, _log_stage, _settings_reason_of,
 )
 from eda_helper.text import number_text
 from eda_helper.workflows import WORKFLOWS
@@ -544,7 +544,8 @@ def stage_rows(tried: list[dict[str, object]], stage: str) -> list[run_log.LogRo
     """The rows `_log_stage` adds for the options `tried` at `stage`."""
     rows = []
     _log_stage(rows, "late", "table:stages", stage, "ols", pd.DataFrame(tried),
-               measure="log loss", cycle=2)
+               measure="log loss", cycle=2, made=["day_month", "hub_count"],
+               neighbours_left_out=["depot", "site, zone"])
     return rows
 
 
@@ -572,6 +573,139 @@ def test_a_later_cycle_s_lists_have_names_of_their_own() -> None:
     (row,) = stage_rows(tried, "predictors")
     assert row.answer == "full in cycle 2"
     assert row.parameters["compared_with"] == ["grid in cycle 2"]
+
+
+def test_a_choice_that_leaves_predictors_out_names_them() -> None:
+    tried = [{"option": name, "validation_score": loss, "chosen": name == "grid",
+              "rote_features_left_out": False, "predictor_count": 3.0}
+             for name, loss in (("full", 0.5), ("grid", 0.4))]
+    (row,) = stage_rows(tried, "knn_predictors")
+    assert row.parameters["columns_left_out"] == ["depot", "site, zone"]
+    # A stand-in's list only says which the Family's fits compare, so it leaves none out.
+    (row,) = stage_rows(tried, "predictors")
+    assert "columns_left_out" not in row.parameters and "Family's list" in row.reason
+    for chosen, left_out in (("off", ["day_month", "hub_count"]), ("on", None)):
+        (row,) = stage_rows([{"option": name, "validation_score": 0.5, "chosen": name == chosen}
+                             for name in ("off", "on")], "rote_features")
+        assert row.parameters.get("columns_left_out") == left_out
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_who_left_a_column_out_has_a_row_for_every_column_of_the_dataset(
+        walk: Logged, target: str) -> None:
+    """Each column of the Clean dataset is read by a model or is one a row says was left out,
+    and each Predictor a searched model goes without is one a choice left out."""
+    standing = walk.having(target=target)
+    (not_offered,) = walk.of("columns_not_offered", target=target)
+    assert not_offered.by == "person"
+    read = {row.column for row in standing if row.action == "column_read"}
+    everything = {"order_id", "order_date", "site", "priority", "distance_km", "weight_kg",
+                  "order_value", "order_date_day_of_week"}
+    assert everything <= read | set(not_offered.parameters["columns"])
+    left_out = {column for row in standing
+                for column in row.parameters.get("columns_left_out", [])}
+    fitted = {row.model: set(row.parameters["predictors"]) for row in standing
+              if row.action == "model_fitted" and row.parameters["row"] != "baseline"}
+    offered = set().union(*fitted.values())
+    for model, predictors in fitted.items():
+        if "-searched-" in model:
+            assert offered - predictors <= left_out, model
+
+
+def test_each_family_s_list_has_a_row_with_the_leaderboard_s_list(walk: Logged) -> None:
+    target = EXPLAINED
+    given = {row["family"]: row["family_list"] for row in walk.table(f"leaderboard-{target}")
+             if row["family_list"]}
+    rows = {row.parameters["family"]: row for row in walk.of(
+        "predictor_list_chosen", target=target) if "family" in row.parameters}
+    assert given and given.keys() == rows.keys()
+    lists = walk.profile(f"ruled-out-{target}")["cycles"][-1]["lists"]
+    for family, row in rows.items():
+        assert row.answer.partition(" in cycle ")[0] == given[family]
+        assert family in row.reason
+        assert row.parameters["columns_left_out"] == [
+            name for name in lists["full"] if name not in lists[given[family]]]
+
+
+def test_a_refused_check_and_a_fit_with_no_score_are_two_actions() -> None:
+    cards = [ArtifactData(id="model-card:late-knn-full", kind="model card", title="",
+                          caption="", n=1, data={"model_id": "late-knn-full",
+                                     "refused_by_neighbour_check": True})]
+    rows = []
+    _log_judged_models(rows, "late", {"refusals": {
+        "knn (full)": "The search refused it.", "logit (full)": "A chance is missing."}},
+        StepResult(artifacts=cards))
+    assert [(row.action, row.model) for row in rows] == [
+        ("model_refused", "late-knn-full"), ("model_not_scored", "late-logit-full")]
+    # A category is several columns, so the check reads more of them than there are Predictors.
+    assert "a category is one for each of its levels but the first" in rows[0].reason
+    assert "category" not in rows[1].reason
+
+
+def dropped_rows() -> dict[str, run_log.LogRow]:
+    """The rows of a model dropped by its best fit, and of its other fit, by action and
+    model."""
+    found = {"model": "ols", "fit": "ols (full)", "gain": -0.0003, "gain_low": -0.02,
+             "gain_high": 0.0004, "gain_level": 0.95, "dropped": True}
+    scores = pd.DataFrame({"model": ["baseline (full)", "ols (full)", "ols (pruned)"],
+                           "row": ["baseline", "ols", "ols"], "log_loss": [0.5, 0.5003, 0.61]})
+    rows = []
+    _log_judged_models(rows, "late", {"ruled_out": {"ols (full)": "x", "ols (pruned)": "x"}},
+                       StepResult(artifacts=[
+        ArtifactData(id="profile:ruled-out-late", kind="test result", title="", caption="", n=1,
+                     data={"measure": "log loss", "models": [found], "list_comparisons": [],
+                           "cycles": []}),
+        ArtifactData(id="table:model-scores-late", kind="table", title="", caption="", n=1,
+                     data=scores)]))
+    return {f"{row.action} {row.model}": row for row in rows}
+
+
+def test_each_reason_of_a_dropped_model_gives_its_own_fit_s_numbers() -> None:
+    rows = dropped_rows()
+    other = rows["model_unranked late-ols-pruned"].reason
+    assert "own log loss on Validation was 0.61, against the baseline's 0.5." in other
+    assert "late-ols-full" in other and "0.0003" not in other
+    judged = rows["model_unranked late-ols-full"].reason
+    assert "since the search dropped its model" in judged and "0.0003" not in judged
+
+
+def test_a_tiny_loss_can_t_be_read_as_a_gain() -> None:
+    reason = dropped_rows()["model_dropped late-ols-full"].reason
+    assert "is −0.0003 (95% interval −0.02 to 0.0004)" in reason
+    assert "did worse than the baseline" in reason and "above −" not in reason
+
+
+def board_of(medians: list[float], p90s: list[float], tied: bool) -> pd.DataFrame:
+    """A leaderboard of two models of a number Target."""
+    return pd.DataFrame({"slot": [1, 2], "model_id": ["late-a-full", "late-b-full"],
+                         "median_error": medians, "p90_error": p90s,
+                         "tied_with_winner": [False, tied]})
+
+
+def test_the_lead_of_a_pick_gives_both_scores_and_the_margin_or_says_it_is_a_tie() -> None:
+    said = _lead_text_of(board_of([45.0, 45.5], [9, 9], tied=True))
+    assert "median error is 45. The next model, late-b-full, has 45.5" in said
+    assert "0.5 lower" in said and "intervals overlap" in said
+    assert "overlap" not in _lead_text_of(board_of([45.0, 45.5], [9, 9], tied=False))
+    by_the_second = _lead_text_of(board_of([45.0, 45.0], [8, 9], tied=True))
+    assert "ties with that of late-b-full" in by_the_second
+    assert "smaller 90th-percentile error, 8 against 9" in by_the_second
+    assert "It was listed first." in _lead_text_of(board_of([45.0, 45.0], [9, 9], tied=True))
+    alone = _lead_text_of(board_of([45.0, 45.5], [9, 9], tied=True).iloc[:1])
+    assert "No other model has a rank." in alone
+
+
+def test_a_pick_for_a_class_names_it() -> None:
+    result = StepResult(artifacts=[
+        ArtifactData(id="table:model-scores-late", kind="table", title="", caption="", n=1,
+                     data=pd.DataFrame({"class": ["Low", "High"]})),
+        *(ArtifactData(id=f"table:leaderboard-late-{label}", kind="table", title="", caption="",
+                       n=1, data=board_of([1.0, 2.0], [1, 1], tied=False))
+          for label in ("Low", "High"))])
+    rows = []
+    _log_picks(rows, "late", result)
+    assert [row.parameters["class"] for row in rows] == ["Low", "High"]
+    assert rows[0].reason.startswith("For the class Low, late-a-full ranks first")
 
 
 def test_a_row_that_replaces_another_says_something_else(walk: Logged) -> None:
@@ -872,7 +1006,7 @@ def prepare_run(folder: Path) -> Run:
 def answers_to(rows: list[run_log.LogRow], proposal: str) -> list[run_log.LogRow]:
     """A person's rows about `proposal`."""
     return [row for row in rows
-            if row.by == "person" and row.parameters["proposal"] == proposal]
+            if row.by == "person" and row.parameters.get("proposal") == proposal]
 
 
 def test_an_answer_changed_in_the_run_file_is_a_new_row_that_overrules_the_first(
@@ -1008,7 +1142,7 @@ def test_a_study_from_before_0_6_opens_and_its_report_says_it_has_no_log(
         assert "no step ran" in printed_by(run.go)
     assert run_log.read_log(run._folder / "packet") is None
     assert "holds no run log" in report_words(run)
-    assert "Runs before EDA Helper 0.6 wrote none" in report_words(run)
+    assert "Runs before the run log was added wrote none" in report_words(run)
     assert "holds no run log" not in report_words(opened_run(walk.study_folder, "models"))
 
 

@@ -95,14 +95,22 @@ def _stages_with_choices(found: _SearchRows, stages: list[SearchStageResult]
             choices_so_far.setdefault(stand_in, {})[stage.stage] = option
 
 
-def _family_lists_of(stages: list[SearchStageResult]) -> dict[str, dict[str, str]]:
+def _family_lists_of(stages: list[SearchStageResult], lists: dict[str, list[str]]
+                     ) -> dict[str, dict[str, object]]:
     """Each Family's Predictor list ("family_list") and its best fits on the full list and on
     another, the fit whose list was taken named first ("family_list_decided_by"), for the
-    leaderboard's columns of those names. kNN's own comparison is its Family's."""
+    leaderboard's columns of those names; and for the run log, why ("reason"; empty for
+    kNN's, whose own stage says it) and the Predictors of the full list that its list, one of
+    `lists`, leaves out ("columns_left_out"), with the other list its best fits compared, if
+    any ("compared_with"). kNN's own comparison is its Family's."""
     found = {}
+    reasons = _comparison_reasons_of(stages)
     for stage in stages:
+        why = {}
         if stage.stage == search.FAMILY_STAGE:
             choices = stage.choices
+            why = {family: reasons.get(family) or _kept_full_reason(family, stages)
+                   for family in choices}
         elif stage.stage == search.NEIGHBOUR_STAGE:
             choices = {model_row(model).family: option
                        for model, option in stage.choices.items()}
@@ -116,8 +124,20 @@ def _family_lists_of(stages: list[SearchStageResult]) -> dict[str, dict[str, str
             found[family] = {
                 "family_list": option,
                 "family_list_decided_by": ", against ".join(
-                    f"{trial.stand_in} on the {trial.option} list" for trial in decided_by)}
+                    f"{trial.stand_in} on the {trial.option} list" for trial in decided_by),
+                "reason": why.get(family, ""),
+                "compared_with": [trial.option for trial in decided_by
+                                  if trial.option != option],
+                "columns_left_out": _columns_left_out_by(option, lists)}
     return found
+
+
+def _columns_left_out_by(option: str, lists: dict[str, list[str]]) -> list[str]:
+    """The Predictors of the full list, one of `lists`, that the list `option` leaves out: none
+    for kNN's principal components, which read every one."""
+    full = lists[search.EVERY_PREDICTOR]
+    kept = set(lists.get(option, full))
+    return [name for name in full if name not in kept]
 
 
 def _add_list_choices(record: dict[str, object], found: _SearchRows,

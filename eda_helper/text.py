@@ -109,6 +109,15 @@ def number_text(value: float, *, pastable: bool = False, decimals: int | None = 
     return text.replace("-", MINUS)
 
 
+def signed_number_text(value: float) -> str:
+    """A number whose sign matters, such as a gain, as `number_text` writes it, but one nearer 0
+    than it writes with its own digits: "above −0.001" of a gain of
+    −0.0003 reads as a gain."""
+    if 0 < abs(value) < TINY_NUMBER:
+        return number_text(value, pastable=True).replace("-", MINUS)
+    return number_text(value)
+
+
 def texts_at_one_precision(first: float, *rest: float) -> list[str]:
     """The texts of numbers one sentence holds, at one precision: `first` as `number_text`
     writes it, each of `rest` to as many decimal places, so an estimate and its interval

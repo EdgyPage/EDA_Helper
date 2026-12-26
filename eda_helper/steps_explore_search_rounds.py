@@ -40,7 +40,7 @@ from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
     predictions_of, row_losses_of,
 )
-from .text import number_text
+from .text import number_text, signed_number_text
 from .wording import level_words
 
 
@@ -149,7 +149,7 @@ def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedM
                                                             saved)
     found.lines.end_stage()
     record = {"lists": lists, "candidates": [], "choices": {}, "taken": {},
-              "family_lists": _family_lists_of(stages)}
+              "family_lists": _family_lists_of(stages, found.lists)}
     fits, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates), plain,
                                            record)
     _add_list_choices(record, found, stages, pinned)
@@ -204,8 +204,9 @@ def _keep_last_fits(saved: dict[str, object], cycles: list[_SearchCycle]
     kept = []
     list_choices = {}
     family_lists = {}
-    for cycle in cycles:
-        family_lists |= cycle.saved["family_lists"]
+    for number, cycle in enumerate(cycles, start=1):
+        family_lists |= {family: found | {"cycle": number}
+                         for family, found in cycle.saved["family_lists"].items()}
         for candidate, fit in zip(cycle.saved["candidates"], cycle.fits, strict=True):
             kept.append(fit)
             saved["candidates"].append(candidate)
@@ -294,9 +295,9 @@ def _why_not_shown(rows: ModelRows, measured: tuple[float, tuple[float, float]] 
     also_called = " (the mean absolute error)" if rows.target_type in NUMBER_TYPES else ""
     return (f"{opening} wasn't shown to beat the baseline, which reads no Predictor. Its gain "
             f"in {_judged_by(rows.target_type)}{also_called} on Validation was "
-            f"{number_text(gain)} ({level_words(rows.level, 'interval')} {number_text(low)} to "
-            f"{number_text(high)}), and a model stays only where the whole interval is above "
-            "0.")
+            f"{signed_number_text(gain)} ({level_words(rows.level, 'interval')} "
+            f"{signed_number_text(low)} to {signed_number_text(high)}), and a model stays only "
+            "where the whole interval is above 0.")
 
 
 def _judged_by(target_type: str) -> str:

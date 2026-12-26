@@ -586,7 +586,8 @@ life. It adds nothing to the log, and says what the log doesn't hold.
 
 **Model's life**:
 Every row of the Run log that names one model, by its identifier, in order: from its first fit to
-what became of it. A Leaderboard row and a Model card link to it.
+what became of it, after its settings and its scores in words. A Leaderboard row and a Model card
+link to it.
 _Avoid_: model history
 
 **How this run ran**:

@@ -18,6 +18,7 @@ walk a Workflow. `test_run_log.py` holds the page of a real explore run, and the
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
@@ -140,9 +141,9 @@ def _fitted(rows: list[LogRow], target: str, model: str, reason: str,
 
 def explore_rows() -> list[LogRow]:
     """The log of a small explore run of two Targets. `cost` has a model picked, which was
-    fitted twice, and one left out of the ranking. `late` has a model dropped, one refused, so
-    never fitted, and its baseline picked. A Predictor, a dataset and an earlier pick were left
-    behind."""
+    fitted twice, and one left out of the ranking. `late` has a model dropped, one refused,
+    whose fit this short log leaves out, and its baseline picked. A Predictor, a dataset
+    and an earlier pick were left behind."""
     rows: list[LogRow] = []
     record_action(rows, "dataset_used", dataset="clean-orders-1", step="search",
                   reason="The Run file names this Clean dataset.",
@@ -316,7 +317,7 @@ def test_the_page_s_script_reads_the_filters_and_the_rows(explored: Path) -> Non
                                    "late-knn-full", "late-baseline-full"])
 def test_a_model_s_life_holds_every_row_of_its_identifier_in_order(explored: Path, model: str
                                                                    ) -> None:
-    """`late-knn-full` was refused, so the log holds no fit of it, only why."""
+    """This log holds no fit of `late-knn-full`, only why it was refused."""
     rows = [row for row in explore_rows() if row.model == model]
     assert rows
     life = lives_of(pages_of(explored))[model]
@@ -438,6 +439,115 @@ def test_a_pruning_answer_names_the_column_it_dropped_and_not_the_one_it_kept(tm
             'the columns to keep') in opening
 
 
+def _choice_rows() -> list[LogRow]:
+    """The log of a run whose choices leave columns out in each way a run can: what the Run file
+    doesn't offer, a Family's list, k-nearest neighbours' own, and the rote features."""
+    rows: list[LogRow] = []
+    record_action(rows, "columns_not_offered", by="person", target="cost",
+                  dataset="clean-orders-1", parameters={"columns": ["fax", "late"]},
+                  reason="The Run file's Objective doesn't name them as Predictors of cost.")
+    record_action(rows, "search_option_chosen", target="cost", answer="off",
+                  evidence=LEADERBOARD, reason="It chose to go without them.",
+                  parameters={"stage": "rote_features", "stand_in": "ols",
+                              "compared_with": ["on"], "columns_left_out": ["day_month"]})
+    record_action(rows, "predictor_list_chosen", target="cost", answer="pruned",
+                  evidence=LEADERBOARD, reason="The linear Family's best fit is on it.",
+                  parameters={"stage": "family_predictors", "family": "linear",
+                              "compared_with": ["full"], "columns_left_out": ["hub"]})
+    record_action(rows, "predictor_list_chosen", target="cost", answer="relief",
+                  evidence=LEADERBOARD, reason="Its loss was the smallest.",
+                  parameters={"stage": "knn_predictors", "stand_in": "knn",
+                              "compared_with": ["full"], "columns_left_out": ["depot", "hub"]})
+    record_action(rows, "predictor_list_chosen", target="cost", answer="full",
+                  evidence=LEADERBOARD, reason="No other list was shown better.",
+                  parameters={"stage": "family_predictors", "family": "forests",
+                              "compared_with": ["pruned"], "columns_left_out": []})
+    return rows
+
+
+def test_each_column_a_choice_left_out_is_named_first_with_whose_choice_it_was(
+        tmp_path: Path) -> None:
+    opening = _opening_of(_published(tmp_path / "run", "explore", _choice_rows()))
+    assert ("fax and late , Target cost, columns not offered, by the person, row 1: The Run "
+            "file's Objective doesn't name them") in opening
+    assert ("day_month , Target cost, for ols and the models that take its choice, search "
+            "option chosen, chosen: off, by the Toolbox, row 2: ") in opening
+    assert ("hub , Target cost, for the linear Family, predictor list chosen, chosen: pruned, "
+            "by the Toolbox, row 3: ") in opening
+    assert "depot and hub , Target cost, for knn, predictor list chosen, " in opening
+    assert "Another model can still read it." in opening
+    # This Family's list leaves nothing out.
+    assert "No other list was shown better." not in opening
+
+
+def test_the_column_filter_finds_each_row_that_leaves_the_column_out(tmp_path: Path) -> None:
+    roots = pages_of(_published(tmp_path / "run", "explore", _choice_rows()))
+    assert filters_of(roots)["column"] == ["", "day_month", "depot", "fax", "hub", "late"]
+    named = {int(row.attributes["data-row"]): json.loads(row.attributes["data-columns"])
+             for row in table_rows(roots) if "data-columns" in row.attributes}
+    assert named == {1: ["fax", "late"], 2: ["day_month"], 3: ["hub"], 4: ["depot", "hub"]}
+    assert all("depot" in text_of(row) for row in table_rows(roots)
+               if "depot" in row.attributes.get("data-columns", ""))
+    html = page.LOG_FILTERS_SCRIPT
+    assert "dataset.columns" in html and "'column'" in html
+
+
+def test_a_model_dropped_and_unranked_is_one_line_with_both_reasons(tmp_path: Path) -> None:
+    rows: list[LogRow] = []
+    record_action(rows, "model_unranked", target="late", model="late-ols-full",
+                  evidence=JUDGED, reason="It has no rank, since the search dropped its model.")
+    # A choice made again can come after what followed from it.
+    record_action(rows, "model_dropped", target="late", model="late-ols-full", evidence=JUDGED,
+                  parameters={"gain": -0.02, "gain_low": -0.05, "gain_high": 0.01},
+                  reason="Its gain's interval holds 0.")
+    opening = _opening_of(_published(tmp_path / "run", "explore", rows))
+    assert ("late-ols-full , Target late, model dropped, by the Toolbox, row 2, and model "
+            "unranked, by the Toolbox, row 1: Its gain's interval holds 0. It has no rank, "
+            "since the search dropped its model.") in opening
+    assert opening.count("late-ols-full ,") == 1
+
+
+def test_a_pick_for_a_class_names_the_class(tmp_path: Path) -> None:
+    rows: list[LogRow] = []
+    for label in ("Low", "High"):
+        record_action(rows, "model_picked", target="cost", model="cost-ols-full",
+                      evidence=LEADERBOARD, parameters={"class": label},
+                      reason=f"For the class {label}, it ranks first.")
+    opening = _opening_of(_published(tmp_path / "run", "explore", rows))
+    for label in ("Low", "High"):
+        assert f"Target cost, class {label}, model picked" in opening
+
+
+def test_a_life_opens_on_its_settings_those_changed_first_and_the_score_that_ranks_it(
+        tmp_path: Path) -> None:
+    rows: list[LogRow] = explore_rows()[:7]
+    record_action(rows, "model_fitted", target="cost", model="cost-knn-full", reason="Fitted.",
+                  parameters={"row": "gradient_boosting", "predictor_set": "full",
+                              "predictors": ["depot"], "rows_read": {"training": 9},
+                              "settings": {"iterations": 100, "leaves": 7},
+                              "class_balance": "none", "reads_interactions": False,
+                              "filled": [], "run_made_predictors": False})
+    record_action(rows, "model_dropped", target="cost", model="cost-knn-full", evidence=JUDGED,
+                  parameters={"gain": -0.0003, "gain_low": -0.05, "gain_high": 0.01},
+                  reason="Dropped.")
+    record_action(rows, "model_scored", target="cost", model="cost-knn-full",
+                  evidence=LEADERBOARD, reason="Scored.",
+                  parameters={"part": "validation", "scores": [
+                      {"part": "validation", "measure": f"{name}{end}", "value": value}
+                      for name in ("p90_error", "median_error")
+                      for end, value in (("", 5.0), ("_low", 4.0), ("_high", 6.0))]})
+    (life,) = having(pages_of(_published(tmp_path / "run", "explore", rows)), "data-life")
+    said = plain(text_of(life))
+    opening = said[:said.index("model fitted")]
+    assert "Reads: depot" in opening
+    assert ("Settings: 7 leaves a tree (the default is 31); at the default, 100 iterations"
+            in opening)
+    assert "Score that ranks it, on Validation: median error 5 (interval 4 to 6)" in opening
+    assert "−0.0003 (interval −0.05 to 0.01)" in opening
+    # The parameters by their names in the log stay, folded.
+    assert "Its parameters" in said and "predictor_set: full" in said
+
+
 # --- It reads the log and adds nothing --------------------------------------------------------
 
 
@@ -476,7 +586,7 @@ def test_each_workflow_s_page_shows_its_log_and_what_the_log_leaves_out(
 def test_a_run_with_no_log_still_publishes_and_says_it_has_none(tmp_path: Path) -> None:
     folder = _published(tmp_path / "run", "explore", None)
     text = report_checks.published_text(folder)
-    assert "holds no run log" in text
+    assert "holds no run log" in text and "before the run log was added" in text
     assert "data-life=" not in text and "<select data-filter=" not in text
     assert report_checks.problems_in_report(folder / report_checks.OVERVIEW,
                                             is_effects=False) == []

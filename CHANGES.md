@@ -225,9 +225,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   leaderboard's table now give each model's `model_id`, the name the log uses.
 - **How this run decided, a page in every Report.** It shows the run's log: first the model picked
   for each Target and what was left out, with who decided and why, then the whole log, which you can
-  filter by action, Target, model, column and who decided. Under it is each model's life: every
-  decision on that model, in order, from its first fit to what became of it, each with its reason
-  and a link to its evidence. A model's name on a leaderboard, and its identifier on its Model card,
+  filter by action, Target, model, column and who decided. A column left out is listed whether a
+  person dropped it, the Run file never offered it, or a choice of the search left it out for some
+  models. Under it is each model's life: its settings and its score, then every decision on that
+  model, in order, from its first fit to what became of it, each with its reason and a link to its
+  evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
   open its life. The page also says what the log doesn't hold. A new Copilot file,
   `28-the-run-log.md`, explains rows of the log you paste.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every kind

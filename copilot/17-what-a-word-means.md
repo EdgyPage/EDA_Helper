@@ -20,8 +20,8 @@ alone, in a new chat.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does: its
   **Targets** (columns it explains), the **Predictors** offered for each, its **Grouping
   columns** (each value analysed apart) and how its **Split** divides the rows.
-- **Time-to-event** Target: how long each thing followed waits for an event, such as days
-  until an order ships.
+- **Time-to-event** Target: how long each thing followed, such as a customer, waits for an
+  event, such as days until an order ships.
 - **Dashboard**: a page, opened in a browser, that edits a Run file and draws a Causal graph.
 - **Take-away Dashboard**: a run's own Dashboard, one page in its folder holding its Run file,
   to edit the run on a computer whose browser runs scripts.
@@ -32,6 +32,9 @@ alone, in a new chat.
   with an id such as `table:types-form`.
 - **Run summary**: the part of a Report saying how long each step took, the memory it used
   and a rough count of its operations.
+- **Segment**: a group of rows analysed on its own. **Lead**: a place, such as a Segment, worth
+  looking into in person; never a finding.
+- **Period**: a span of time whose Predictors differ from those beside it.
 - **Analyst note**: text you write beside a part of a Report, shown as yours and never cited
   as evidence.
 - **Detectable difference**: the difference a Report's rows would have detected 80% of the

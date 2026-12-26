@@ -76,8 +76,9 @@ class PageAssets:
         body = f"{body}{self.names}"
         styles = [PRINT_CSS] if needs_print_notice(body) else []
         scripts = [CITATION_SCRIPT] if self.artifacts else []
-        if " data-filter=" in body:
+        if " data-filter=" in body or " data-life=" in body:
             styles.append(LOG_FILTERS_CSS)
+        if " data-filter=" in body:
             scripts.append(LOG_FILTERS_SCRIPT)
         return page(title, body, [*self.css, *styles], scripts, views=True)
 

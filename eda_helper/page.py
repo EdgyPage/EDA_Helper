@@ -207,21 +207,29 @@ document.querySelectorAll('a.cite[data-preview]').forEach(chip => {
 });
 """
 
-# The run log's filters, on the page that shows the log: their CSS and script.
+# The run log's filters, on the page that shows the log: their CSS and script. A link to a
+# model's life stops below the view bar, with the life's title in sight.
 LOG_FILTERS_CSS = """\
 .log-filters{display:flex;flex-wrap:wrap;gap:6px 16px}
-.log-filters select{max-width:240px;font:inherit}"""
+.log-filters select{max-width:240px;font:inherit}
+[data-life]{scroll-margin-top:96px}"""
 LOG_FILTERS_SCRIPT = """\
 // The run log's filters: each <select data-filter="model"> leaves the table's rows whose
-// data-model is the value chosen, or every row at "all". With scripts off, every row shows.
+// data-model is the value chosen, or every row at "all". A row about several columns lists them
+// in its data-columns. With scripts off, every row shows.
 (() => {
   const filters = [...document.querySelectorAll('select[data-filter]')];
   const rows = [...document.querySelectorAll('tr[data-row]')];
   const count = document.getElementById('log-shown');
+  const columnsOf = new Map(rows.map(row => [row, JSON.parse(row.dataset.columns || '[]')]));
+  function matches(row, filter) {
+    const name = filter.dataset.filter;
+    return filter.value === '' || row.dataset[name] === filter.value
+      || name === 'column' && columnsOf.get(row).includes(filter.value);
+  }
   function showMatches() {
     for (const row of rows) {
-      row.hidden = !filters.every(filter =>
-        filter.value === '' || row.dataset[filter.dataset.filter] === filter.value);
+      row.hidden = !filters.every(filter => matches(row, filter));
     }
     const shown = rows.filter(row => !row.hidden).length;
     count.textContent = `Showing ${shown} of ${rows.length} rows`;
