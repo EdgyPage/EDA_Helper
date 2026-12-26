@@ -148,7 +148,7 @@ def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedM
     stages, candidates, past_budget = _searched_with_budget(inputs, found, models, pinned,
                                                             saved)
     found.lines.end_stage()
-    record = {"lists": lists, "candidates": [], "choices": {},
+    record = {"lists": lists, "candidates": [], "choices": {}, "taken": {},
               "family_lists": _family_lists_of(stages)}
     fits, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates), plain,
                                            record)
@@ -210,6 +210,7 @@ def _keep_last_fits(saved: dict[str, object], cycles: list[_SearchCycle]
             kept.append(fit)
             saved["candidates"].append(candidate)
             saved["choices"][fit.name] = cycle.saved["choices"][fit.name]
+            saved["taken"][fit.name] = cycle.saved["taken"][fit.name]
             saved["lists"][candidate["set"]] = cycle.saved["lists"][candidate["set"]]
             if fit.name in cycle.saved.get("list_choices", {}):
                 list_choices[fit.name] = cycle.saved["list_choices"][fit.name]
@@ -433,12 +434,13 @@ def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult], cy
         for made in stage.comparisons:
             if made.gain is None or made.interval is None:
                 continue
-            before, after = (tuple(found.listed(choices_so_far.get(made.stand_in, {})
-                                                | {search.PREDICTORS_STAGE: option}))
+            choices = choices_so_far.get(made.stand_in, {})
+            before, after = (tuple(found.listed(choices | {search.PREDICTORS_STAGE: option}))
                              for option in (made.current, made.alternative))
             yield ListComparison(model=made.stand_in, before=before, after=after,
                                  gain=made.gain, interval=made.interval,
-                                 names=(made.current, made.alternative), cycle=cycle)
+                                 names=(made.current, made.alternative), cycle=cycle,
+                                 rote_features_left_out=found.leaves_out_rote(choices))
 
 
 def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
@@ -507,10 +509,12 @@ def _compared_record_of(judged: _JudgedModel) -> dict[str, object]:
 
 def _saved_comparisons_of(comparisons: list[ListComparison]) -> list[dict[str, object]]:
     """Each comparison of two Predictor lists as the Data packet holds it: its cycle and model,
-    the current list and the alternative set against it, the alternative's gain with its
-    interval, and how many Predictors are in one list and not the other."""
+    the current list and the alternative set against it, whether both leave the rote features
+    out, the alternative's gain with its interval, and how many Predictors are in one list and
+    not the other."""
     return [{"cycle": made.cycle, "model": made.model, "current_list": made.names[0],
-             "alternative_list": made.names[1], "gain": made.gain,
+             "alternative_list": made.names[1],
+             "rote_features_left_out": made.rote_features_left_out, "gain": made.gain,
              "gain_low": made.interval[0], "gain_high": made.interval[1],
              "differing_predictor_count": len(set(made.before) ^ set(made.after))}
             for made in comparisons]

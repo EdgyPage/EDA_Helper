@@ -8,7 +8,7 @@ from dataclasses import asdict, replace
 
 from . import bayesian_network, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of
-from .lineage import lineage_of, read_lineage
+from .run_log.lineage import lineage_of, read_lineage
 from .model_cards import (
     FittedWith, conformal_of, decisions_of, design_record_of, model_card_of,
 )

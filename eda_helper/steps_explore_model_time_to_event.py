@@ -16,13 +16,14 @@ from .clean_dataset import (
     LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, VALIDATION, open_clean_dataset, rows_in_parts,
     unit_key_text_ranks_of,
 )
-from .lineage import lineage_of, read_lineage
-from .model_cards import cox_card_of
+from .run_log.lineage import lineage_of, read_lineage
+from .model_cards import cox_card_of, model_id_of
 from .records import ArtifactData, LineageEntry, ModelToWrite, StepInputs, StepResult
 from .steps_explore import SEED, _opened_columns, _table_artifact
 from .steps_explore_model_details import (
     _model_warnings_table, _pooled_levels_id, _pruned_sentence_of,
 )
+from .steps_explore_run_log import log_time_to_event_models
 from .suite_models import (
     FittedModel, TimeToEventScores, complete_follow_up_of, cox_pooled_levels_of, model_row,
     pooled_levels_lineage_of, time_to_event_fits_of, time_to_event_scores_of,
@@ -112,6 +113,8 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     result.artifacts.extend(_cox_cards_of(inputs, profile, saved, level, chosen,
                                           result.lineage_entries))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in saved)
+    log_time_to_event_models(inputs, profile, {TRAINING: int(training.sum()),
+                                               VALIDATION: int((~training).sum())}, result)
     return result
 
 
@@ -178,7 +181,7 @@ def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
                      "largest Harrell's C, each with its interval and its family. "
                      "tied_with_winner marks a model whose interval overlaps the winner's; "
                      "family_best, the best of each family."),
-            n=validation, data=_time_to_event_leaderboard_of(scores.table)),
+            n=validation, data=_time_to_event_leaderboard_of(target, scores.table)),
         ArtifactData(
             id=artifact_id_of(HORIZON_CALIBRATION, target), kind="table",
             title=f"Each model of {target}: its predicted share without the event at each "
@@ -190,15 +193,16 @@ def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
             n=validation, data=scores.calibration)]
 
 
-def _time_to_event_leaderboard_of(table: pd.DataFrame) -> pd.DataFrame:
-    """Every model of a time-to-event Target's scores `table`, best first by the largest
-    Harrell's C (a tie goes to the model first in `table`, an undefined C last), each at its
-    `slot` from 1, with its family, `tied_with_winner` where its interval overlaps the
+def _time_to_event_leaderboard_of(target: str, table: pd.DataFrame) -> pd.DataFrame:
+    """Every model of the time-to-event Target `target`'s scores `table`, best first by the
+    largest Harrell's C (a tie goes to the model first in `table`, an undefined C last), each at
+    its `slot` from 1, with its family, `tied_with_winner` where its interval overlaps the
     winner's (never the winner's own row) and `family_best`, the best of each family."""
     order = np.argsort(-table["harrell_c"].fillna(-np.inf).to_numpy(), kind="stable")
     board = table.iloc[order].reset_index(drop=True)
     board = pd.DataFrame({
         "slot": np.arange(1, len(board) + 1), "model": board["model"],
+        "model_id": [model_id_of(target, name) for name in board["model"]],
         "family": [model_row(row).family for row in board["row"]],
         "harrell_c": board["harrell_c"], "harrell_c_low": board["harrell_c_low"],
         "harrell_c_high": board["harrell_c_high"]})

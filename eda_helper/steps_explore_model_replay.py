@@ -19,7 +19,9 @@ from .model_cards import (
 )
 from .records import StepInputs, StepResult
 from .refusals import Refused, refuse
-from .steps_explore import MODELS_PROFILE, SEED, WITH_INTERACTIONS, _column_types_of
+from .steps_explore import (
+    MODELS_PROFILE, SEED, WITH_INTERACTIONS, _column_types_of, _opened_columns,
+)
 from .steps_explore_features import _rote_inputs
 from .steps_explore_interactions import (
     _kept_interaction_fits_again, _read_interaction_sources, _replayed_interactions,
@@ -32,7 +34,7 @@ from .steps_explore_model_rows import (
 )
 from .suite_models import (
     QUANTILE_ROWS, FittedModel, ModelFits, ModelRows, fitting_rows_of, merged_fits,
-    model_name_of, model_row, quantile_model_of,
+    model_name_of, model_row, quantile_model_of, with_numbers_beside,
 )
 
 
@@ -41,6 +43,9 @@ def _replay_model_columns(study_folder: Path, profile: dict[str, object],
                           ) -> dict[str, pd.Series]:
     """Read the original columns and replay the feature settings saved by the models step."""
     columns = _model_columns_of(study_folder, profile, setup["predictor_sets"])
+    summaries = setup.get("search", {}).get("summaries", [])
+    if summaries:
+        columns |= _opened_columns(study_folder, profile, summaries)
     made = feature_recipes_of(setup)
     if made:
         sources = []
@@ -225,16 +230,17 @@ def _quantile_coefficients_of(models_result: StepResult, target: str,
 
 def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[str, object],
                     *, reader: TargetFits | None) -> tuple[ModelRows, list[FittedModel]]:
-    """Rebuild the search's rows, interactions and lists. With a reader, also recover each
-    searched fit, using its saved settings and class balance or quantile coefficients where
-    the fit file is unavailable."""
+    """Rebuild the search's rows, interactions, summaries and lists. With a reader, also
+    recover each searched fit, using its saved settings and class balance or quantile
+    coefficients where the fit file is unavailable."""
     saved = setup.get("search", {})
     if not saved.get("candidates"):
         return rows, []
     added = with_interaction_columns(rows, columns, saved["interactions"])
     if added.refusals:
         refuse(" ".join(["The search's interactions could not be rebuilt.", *added.refusals]))
-    rows = _with_lists(added.rows, setup)
+    rows, _ = with_numbers_beside(added.rows, columns, saved.get("summaries", []))
+    rows = _with_lists(rows, setup)
     if reader is None:
         return rows, []
     training = None

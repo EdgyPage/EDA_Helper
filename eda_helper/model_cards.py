@@ -133,6 +133,20 @@ def card_id_of(target: str, model: str = "") -> str:
     return artifact_id_of(f"{CARD_PREFIX}:{id_name_of(target)}", model)
 
 
+def model_id_of(target: str, model: str) -> str:
+    """The one identifier of `target`'s fitted model `model`, such as "ols (full)":
+    `<target>-ols-full`, its Model card's name in the Data packet, which the run log, the
+    leaderboard and its Replay script give it too. Its card names its weights' files."""
+    return card_id_of(target, model).removeprefix(f"{CARD_PREFIX}:")
+
+
+def script_choices_of(card: dict[str, object]) -> dict[str, object]:
+    """What the search chose for the model of `card` that decides whether a Replay script can
+    make it: its class balance, and whether it reads interactions."""
+    return {"class_balance": card.get("weights", {}).get("class_balance", "none"),
+            "reads_interactions": bool(card.get("interactions"))}
+
+
 def design_record_of(profile: dict[str, object], setup: dict[str, object],
                      weights: str | None) -> dict[str, object]:
     """The record every model of a Target was fitted on, as its cards hold it, from explore's
@@ -413,11 +427,13 @@ def _sample_json(sample: Sample | None) -> dict[str, object] | None:
 def _card_head_of(fit: FittedModel, *, target: str, seed: int, level: float,
                   chosen_by_only: bool, settings: list[dict[str, object]],
                   predictors: list[dict[str, object]]) -> dict[str, object]:
-    """What every card holds first: its Target, model, list, seed, confidence level, sample,
-    whether `suite.only` chose it, its `settings` beside their defaults, its Predictors in
-    order (`_predictor_json`), the software versions it was fitted on, and for a model that
-    fits by iterating how each of its fits ended (`suite_models.SolverStop`)."""
-    head = {"target": target, "model": fit.row, "predictor_set": fit.predictor_set,
+    """What every card holds first: its identifier (`model_id_of`), Target, model, list, seed,
+    confidence level, sample, whether `suite.only` chose it, its `settings` beside their
+    defaults, its Predictors in order (`_predictor_json`), the software versions it was fitted
+    on, and for a model that fits by iterating how each of its fits ended
+    (`suite_models.SolverStop`)."""
+    head = {"model_id": model_id_of(target, fit.name), "target": target, "model": fit.row,
+            "predictor_set": fit.predictor_set,
             "seed": seed, "level": level, "sample": _sample_json(fit.sample),
             "chosen_by_only": chosen_by_only, "settings": settings, "predictors": predictors,
             "versions": dict(software_versions())}

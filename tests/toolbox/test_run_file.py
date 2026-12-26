@@ -2283,7 +2283,7 @@ def test_shared_names_have_one_import_route() -> None:
              "CITED": "report_pages"}
     folder = Path(run_file.__file__).parent
     routes = set()
-    for path in folder.glob("*.py"):
+    for path in folder.rglob("*.py"):
         source = path.read_text(encoding="utf-8")
         assert "_sha256_of_file" not in source, path.name
         for node in ast.walk(ast.parse(source)):

@@ -185,7 +185,7 @@ def test_the_publisher_keeps_the_folder_switch_and_calls_the_rest() -> None:
 def test_the_publication_record_is_read_in_one_place() -> None:
     defining = {}
     reading = set()
-    for path in sorted(TOOLBOX.glob("*.py")):
+    for path in sorted(TOOLBOX.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source)
         for name in defined_names(tree) & set(RECORD_NAMES):

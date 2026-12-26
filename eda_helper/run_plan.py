@@ -138,10 +138,10 @@ from .intervals import resamples_of
 from .leakage import (POSSIBLE_CHILD, TOO_GOOD, YES_NO_TYPE, Finding, after_outcome_findings,
                       child_of_target_findings, one_column_findings, possible_child_findings,
                       rows_known_before)
-from .links import (Home, Link, LinkableDataset, LinkedRead, LinkedReads, cutoff_bounds_of,
-                    home_of, lacking_by_home, linked_reads_of, matches_of,
-                    no_predictor_left_text)
-from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
+from .links import (SUMMARY_LISTS, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
+                    Summary, cutoff_bounds_of, has_summaries, home_of, lacking_by_home,
+                    linked_reads_of, matches_of, no_predictor_left_text, summary_lists_of)
+from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX, dataset_name_of
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
@@ -523,7 +523,7 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
         best = best_of_latest_run(inputs.run_file, inputs.study_folder)
     if workflow in SUITE_WORKFLOWS and len(suite) > 0 and suite.get("search") != SEARCH_OFF:
         _add_search_plan(result, suite, sizes, roles, datasets, inputs.study_folder, workflow,
-                         best_models=None if best is None else best.models)
+                         best_models=None if best is None else best.models, links=links)
     if best is not None:
         plan = result.proposals[0]
         result.proposals[0] = dataclasses.replace(
@@ -701,6 +701,59 @@ def linked_column_name_of(link: Link, column: str, *, is_timed: bool) -> str:
     return f"{dataset}_{column}{rule}_by_{'_and_'.join(link.keys)}"
 
 
+def summary_column_name_of(link: Link, summary: Summary) -> str:
+    """What a summary of another dataset's rows is called on the Target's rows, as
+    `linked_column_name_of` names their last value: `bakes_oven_temp_mean_by_order_id`,
+    `bakes_count_by_order_id` or `bakes_hours_since_last_by_order_id`."""
+    if summary.column is not None:
+        summary_name = f"{summary.column}_{summary.kind}"
+    elif summary.unit:
+        summary_name = f"{summary.unit}_since_last"
+    else:
+        summary_name = summary.kind
+    return linked_column_name_of(link, summary_name, is_timed=False)
+
+
+def _summary_lists_by_target(links: _PlannedLinks, datasets: list[_Dataset]
+                             ) -> dict[str, list[str]]:
+    """The Predictor lists that add a summary of a linked dataset's rows, for each Target the
+    next step reads one for (`links.has_summaries`), read on its Training rows as that step
+    reads them. A time-to-event Target, which no search reads, has none."""
+    by_name = {dataset.name: dataset for dataset in datasets}
+    found: dict[str, set[str]] = {}
+    for home_name, reads in links.reads.items():
+        home = by_name[home_name]
+        searched = [target for target in links.columns_by_target
+                    if links.homes[target] == home_name and target in home.types]
+        if not searched:
+            continue
+        training = np.flatnonzero(home.columns[PART_COLUMN] == TRAINING_PART)
+        targets, (_, cutoffs) = link_rows_and_cutoffs_of(home, reads, training)
+        for read in reads.reads:
+            dataset = by_name[read.link.dataset]
+            matches = matches_of(read.link, targets, _matching_columns_of(dataset, read),
+                                 cutoffs, time_column=read.known_at)
+            if not has_summaries(matches, np.ones(len(training), dtype=bool)):
+                continue
+            for target in searched:
+                types = [dataset.types[name] for name in read.columns
+                         if name in links.columns_by_target[target]]
+                if types:
+                    found.setdefault(target, set()).update(
+                        summary_lists_of(types, is_timed=read.known_at is not None))
+    lists_by_target = {}
+    for target, lists in found.items():
+        lists_by_target[target] = [name for name in SUMMARY_LISTS if name in lists]
+    return lists_by_target
+
+
+def _matching_columns_of(dataset: _Dataset, read: LinkedRead) -> pd.DataFrame:
+    """The columns of `dataset` that `read` matches its rows by: its keys and when each was
+    known."""
+    matched = [*read.link.keys, *([] if read.known_at is None else [read.known_at])]
+    return pd.DataFrame({name: dataset.columns[name] for name in matched}, copy=False)
+
+
 def link_rows_and_cutoffs_of(home: LinkableDataset, reads: LinkedReads,
                              sampled: np.ndarray | None = None
                              ) -> tuple[pd.DataFrame, tuple[np.ndarray, np.ndarray]]:
@@ -751,9 +804,7 @@ def _with_linked_columns(home: _Dataset, datasets: list[_Dataset], links: _Plann
     types, sources, names = dict(home.types), dict(home.column_sources), {}
     for read in reads.reads:
         dataset = by_name[read.link.dataset]
-        matched = [*read.link.keys, *([] if read.known_at is None else [read.known_at])]
-        table = pd.DataFrame({name: dataset.columns[name] for name in matched}, copy=False)
-        rows = matches_of(read.link, targets, table, cutoffs,
+        rows = matches_of(read.link, targets, _matching_columns_of(dataset, read), cutoffs,
                           time_column=read.known_at).last_rows
         for offered in read.columns:
             name = linked_column_name_of(read.link, offered, is_timed=read.known_at is not None)
@@ -1261,6 +1312,9 @@ def add_result(result: StepResult, other: StepResult) -> None:
     for each in dataclasses.fields(StepResult):
         if each.name == "sizes":
             result.sizes.update(gathered_sizes([result.sizes, other.sizes]))
+        elif each.name == "log_rows" and other.log_rows is None:
+            # A piece saved before the run log, among pieces of a version that has it.
+            continue
         else:
             getattr(result, each.name).extend(getattr(other, each.name))
 
@@ -1585,7 +1639,8 @@ def _measured(history: list[EarlierRun]) -> list[tuple[EarlierRun, dict[str, obj
 
 def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[str, float],
                      roles: _Roles, datasets: list[_Dataset], study_folder: Path,
-                     workflow: str, *, best_models: dict[str, list[str]] | None) -> None:
+                     workflow: str, *, best_models: dict[str, list[str]] | None,
+                     links: _PlannedLinks | None) -> None:
     """Add the Search plan (`search_plan_artifact`) to the plan `result`, named in its
     Proposal's evidence."""
     counted = artifact_of(result, FEATURE_COUNTS_ID, missing_ok=True)
@@ -1597,6 +1652,7 @@ def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[s
         suite, sizes, roles, datasets, _latest_step_rate(study_folder, workflow),
         planned_features=planned_features, best_models=best_models,
         part_rows=_part_rows_of(roles, datasets),
+        summary_lists=None if links is None else _summary_lists_by_target(links, datasets),
         shuffles_units=any(dataset.unit_keys for dataset in datasets))
     result.artifacts.append(artifact)
     plan = result.proposals[0]
@@ -1637,17 +1693,22 @@ def _latest_step_rate(study_folder: Path, workflow: str) -> float | None:
 
 class _SearchWork:
     """The Search plan's counts by stage, added up over every Target: the `options` tried, the
-    model `fits` and the stated `operations`."""
+    model `fits` and the stated `operations`; and `summary_fits`, how many of the fits are on a
+    list that adds a summary of a linked dataset's rows."""
 
     def __init__(self) -> None:
         self.options: dict[str, list[str]] = {}
         self.fits: dict[str, int] = {}
         self.operations: dict[str, float] = {}
+        self.summary_fits = 0
 
     def add(self, stage: str, options: list[str], *, fits: int, operations: float) -> None:
         """Add one Target's work at `stage`, or, for the halving, every Target's."""
         stage_options = self.options.setdefault(stage, [])
         stage_options += [option for option in options if option not in stage_options]
+        if options:
+            self.summary_fits += (sum(option in SUMMARY_LISTS for option in options) * fits
+                                  // len(options))
         self.fits[stage] = self.fits.get(stage, 0) + fits
         self.operations[stage] = self.operations.get(stage, 0.0) + operations
 
@@ -1665,6 +1726,7 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                          planned_features: dict[str, int] | None = None,
                          best_models: dict[str, list[str]] | None = None,
                          part_rows: dict[str, dict[str, float]] | None = None,
+                         summary_lists: dict[str, list[str]] | None = None,
                          shuffles_units: bool = False) -> ArtifactData:
     """The Search plan, before anything runs: a row for each stage the search can try (its
     options over every Target, two stand-in fits each, or kNN's own fit of each of its lists)
@@ -1678,6 +1740,7 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
     `planned_features` counts the
     Predictors each Target's rote features add, none where it isn't given; `best_models`
     names, where `suite.only` is "best", the models it fits for each Target beside those added;
+    `summary_lists` names the lists that add a summary of a linked dataset's rows, by Target;
     and `shuffles_units` says whether a shuffle test moves whole Units."""
     pinned = suite.get("pin", {})
     # The search never tries the Bayesian network, which reads the graph's columns alone.
@@ -1701,7 +1764,8 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
         if fitted:
             made_features = (planned_features or {}).get(target, 0)
             stage_options = _stage_options_of(suite, target_type, holding[0].columns[target],
-                                              len(predictors), made_features)
+                                              len(predictors), made_features,
+                                              (summary_lists or {}).get(target, []))
             _add_target_stages(work, target_type, target_sizes, stage_options)
             _add_screens(work, list(SCREEN_METHODS), target_sizes, types,
                          shuffles_units=shuffles_units)
@@ -1758,7 +1822,8 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
             "adds rows, where k-nearest neighbours fails its own check, or where a model can't "
             "be fitted. "
             "Halving tries as many settings of the models as the budget leaves after the "
-            "stages, at least each model's default. The plan can make fewer fits than the "
+            "stages, at least each model's default, so the plan can make more fits than a "
+            "small budget's. The plan can make fewer fits than the "
             f"budget's {fits} for a Target, since a setting that makes a fit cost more than "
             "the model's default counts as more than one; a cheaper one counts as less. "
             f"{_halving_rounds_text(halvings)}"
@@ -1879,10 +1944,21 @@ def _lists_text(work: _SearchWork) -> str:
     if search.NEIGHBOUR_STAGE in work.options:
         neighbour_sentence = (f" The {search.NEIGHBOUR_STAGE} row is k-nearest neighbours' own "
                               "comparison of the lists, not the stand-ins', one fit each.")
+    summary_sentence = ""
+    if work.summary_fits:
+        added = [name for name in work.options[search.PREDICTORS_STAGE]
+                 if name in SUMMARY_LISTS]
+        fitted = "for each Target, each stand-in fits each of these lists once"
+        if search.NEIGHBOUR_STAGE in work.options:
+            fitted = f"{fitted}, and k-nearest neighbours does too where it can be fitted"
+        summary_sentence = (f" The lists {joined_as_list(added)} each add one kind of summary "
+                            "of a linked dataset's rows to the last values, and "
+                            f"{number_text(work.summary_fits)} of the plan's fits are on "
+                            f"them: {fitted}.")
     return ("The plan counts as if no two Predictor lists came out the same, each for the "
             "Targets it applies to. The predictors row's cost also holds the work of the four "
             "screens that make "
-            f"lists.{neighbour_sentence} ")
+            f"lists.{neighbour_sentence}{summary_sentence} ")
 
 
 def interaction_options_of(count: int) -> list[str]:
@@ -1904,13 +1980,18 @@ def has_rare_class(counts: np.ndarray) -> bool:
 
 
 def _stage_options_of(suite: dict[str, object], target_type: str, values: pd.Series,
-                      predictor_count: int, made_features: int) -> dict[str, list[str]]:
+                      predictor_count: int, made_features: int, summary_lists: list[str]
+                      ) -> dict[str, list[str]]:
     """Each stage's options the search can try for a Target of `target_type` with `values` and
-    `predictor_count` Predictors, `made_features` rote features beside them: two or more, as
-    far as `suite` and the data say before the run. The missing values stage has none yet."""
+    `predictor_count` Predictors, `made_features` rote features beside them, and
+    `summary_lists`, those of its lists that add a linked dataset's summary: two or more, as far
+    as `suite` and the data say before the run. The missing values stage has none yet."""
+    not_tried = {search.PINNED_LIST}
+    not_tried.update(name for name in SUMMARY_LISTS if name not in summary_lists)
+    if target_type not in NUMBER_TYPES:
+        not_tried.add(ELASTIC_NET_LIST)
     listed = [name for name in search.stage_options_of(target_type)[search.PREDICTORS_STAGE]
-              if name != search.PINNED_LIST
-              and (name != ELASTIC_NET_LIST or target_type in NUMBER_TYPES)]
+              if name not in not_tried]
     kept = int(suite.get("interactions", DEFAULT_INTERACTIONS))
     options = {}
     if made_features:

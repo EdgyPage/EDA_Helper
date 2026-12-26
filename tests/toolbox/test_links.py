@@ -654,6 +654,45 @@ def test_a_link_s_evidence_scales_with_the_rows() -> None:
     scaling.check_peak_grows_at_most(job_at, scaling.ROWS, 2 * scaling.COLUMN_COPIES_BYTES)
 
 
+def summing_up(count: int, columns: int) -> Callable[[], list[links.Summary]]:
+    """The summaries of that many number columns over the two bakes of each of `count`
+    orders."""
+    orders, bakes = many_orders_and_bakes(count)
+    cutoffs = links.cutoffs_of(orders, "shipped", None)
+    matches = links.matches_of(a_link(), orders, bakes, cutoffs, time_column="baked")
+    rng = np.random.default_rng(23)
+    numbers = {f"temp_{number}": rng.normal(size=len(bakes)) for number in range(columns)}
+
+    def sum_up() -> list[links.Summary]:
+        return links.summaries_of(matches, numbers, bakes["baked"], cutoffs, in_days=False)
+
+    # Three of each number column, the count and the time since the last.
+    assert len(sum_up()) == 3 * columns + 2
+    return sum_up
+
+
+@pytest.mark.scaling
+def test_summing_up_a_link_s_rows_scales_with_the_rows() -> None:
+    def job_at(count: int) -> Callable[[], list[links.Summary]]:
+        return summing_up(count, columns=1)
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    scaling.check_peak_grows_at_most(job_at, scaling.ROWS, scaling.COLUMN_COPIES_BYTES)
+
+
+@pytest.mark.scaling
+def test_summing_up_a_link_s_rows_scales_with_its_number_columns() -> None:
+    orders = 50_000
+
+    def job_at(columns: int) -> Callable[[], list[links.Summary]]:
+        return summing_up(orders, columns)
+
+    scaling.check_time_scales(job_at, (8, 16))
+    # Each column more holds its three summaries, a number an order each, and nothing it was
+    # worked out from.
+    scaling.check_peak_grows_at_most(job_at, (8, 16), 3 * 8 * orders + 10_000)
+
+
 def a_wide_link(*, keys: int = 1, kinds: int = 1, gapped: int = 1) -> Callable[[], object]:
     """A link's evidence over 50,000 orders and two bakes of each, with that many key columns,
     columns of kinds and columns with gaps."""

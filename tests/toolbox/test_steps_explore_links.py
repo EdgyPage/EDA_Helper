@@ -26,7 +26,7 @@ import eda_helper as eh
 from eda_helper import (cache, clean_dataset, dashboard, graph, predictions,
                         report_explore_opening, run_file, run_plan, steps_explore_dataset,
                         workflows)
-from eda_helper.lineage import lineage_of, read_lineage
+from eda_helper.run_log.lineage import lineage_of, read_lineage
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run, step_fingerprints_of
@@ -174,8 +174,10 @@ def joined_columns(study: Path) -> dict[str, pd.Series]:
 
 
 def joined(study: Path, raw_column: str) -> pd.Series:
-    """The one column read onto the orders from `raw_column`."""
-    [name] = [name for name in joined_columns(study) if raw_column in name]
+    """The one column read onto the orders that holds `raw_column`'s own (last) value, not a
+    summary of it."""
+    [name] = [name for name in joined_columns(study)
+              if re.search(rf"_{raw_column}(_last)?_by_", name)]
     return joined_columns(study)[name]
 
 
@@ -242,7 +244,11 @@ def test_an_order_that_reads_nothing_keeps_its_place_and_part(joined_run: Joined
 
 def test_only_offered_columns_the_orders_lack_are_read_onto_them(joined_run: JoinedRun) -> None:
     study, _, _ = joined_run
-    assert len(joined_columns(study)) == 2, "site and amount are the orders' own"
+    lineage, _ = read_lineage(derived_sets_of(study)[-1])
+    raw_columns = {name for entry in lineage if entry.column in joined_columns(study)
+                   for name in entry.raw_columns}
+    assert {"oven_temp", "crew"} <= raw_columns
+    assert raw_columns.isdisjoint({"site", "amount"}), "they are the orders' own"
 
 
 @pytest.mark.parametrize(("raw_column", "dataset", "key"), [
@@ -694,7 +700,11 @@ def test_a_dataset_with_no_times_is_left_out_with_a_warning_and_the_run_goes_on(
     [profile] = [item.data for item in result.artifacts if item.id == "profile:explore-value"]
     assert profile["predictors"] == ["amount", "bakes_oven_temp_last_by_order_id"]
     [item] = result.study_items
-    assert list(item.linked_columns) == ["bakes_oven_temp_last_by_order_id"]
+    # The last value and its summaries, all of the bakes: nothing of the dataset left out.
+    assert list(item.linked_columns) == [
+        "bakes_oven_temp_last_by_order_id", "bakes_oven_temp_mean_by_order_id",
+        "bakes_oven_temp_lowest_by_order_id", "bakes_oven_temp_highest_by_order_id",
+        "bakes_count_by_order_id", "bakes_hours_since_last_by_order_id"]
 
 
 def test_a_run_whose_only_linked_dataset_is_left_out_writes_no_derived_set(

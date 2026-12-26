@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import dataclasses
 import json
 import math
 import re
@@ -41,11 +42,11 @@ import pytest
 import scaling
 
 from eda_helper import (replay_functions, replay_recipe, replay_script, report_publish,
-                        suite_models)
+                        steps_explore_run_log, suite_models)
 from eda_helper.artifacts import id_name_of
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_dataset
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
-from eda_helper.records import LineageEntry, StepInputs
+from eda_helper.records import ArtifactData, LineageEntry, LogRow, StepInputs
 from eda_helper.report_history import published_generation
 from eda_helper.run_file import starting_run_file, target_name
 from eda_helper.steps_explore import WITH_INTERACTIONS
@@ -55,6 +56,7 @@ from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_
                            narrowed_run_file, new_explore_run, opened_run, prepared_study)
 from test_replay_script import (RAW_FILE, TOLERANCE, Replayed, fresh_python,
                                 functions_file_of)
+from test_run_log import files_not_made_again
 from test_run_plan import write_clean_dataset
 
 ROWS = 1_200
@@ -437,20 +439,31 @@ def waiting_model(folder: Path, card: dict[str, object] | None = None, *,
                   types: dict[str, str] | None = None) -> replay_recipe.ReplayedModel:
     """An OLS of `order_value` on the column `name` of the Clean dataset in `folder`,
     with these parts of its Model card, of prepare's Lineage and types, and of the levels
-    explore read."""
+    explore read, as the run log's rows give them."""
     kinds = {"order_value": "numeric"} | (types or {})
-    return replay_recipe.ReplayedModel(
-        profile={"target": "order_value", "target_type": "numeric", "unit_key": None,
-                 "top_levels": {name: top_levels} if top_levels else {},
-                 "dataset": "clean-orders-1"},
-        setup={}, level=0.95, versions={}, is_shared=False,
-        card={"model": "ols", "predictor_set": "full", "predictors": [{"name": name}],
-              "settings": []} | (card or {}),
-        scores={"validation": pd.DataFrame([
-            {"row": "ols", "predictor_set": "full", "units": 9, "median_error": 1.0}])},
-        origin=CleanOrigin(folder=folder, sources=[], scripts=[],
-                           types={column: {"type": kind} for column, kind in kinds.items()},
-                           lineage=lineage or []))
+    origin = CleanOrigin(folder=folder, sources=[], scripts=[],
+                         types={column: {"type": kind} for column, kind in kinds.items()},
+                         lineage=lineage or [])
+    profile = {"target": "order_value", "target_type": "numeric", "unit_key": None,
+               "time_to_event": None, "types": kinds, "dataset": "clean-orders-1",
+               "top_levels": {name: top_levels} if top_levels else {}}
+    fitted = {"model_id": "order_value-ols-full", "target": "order_value", "model": "ols",
+              "predictor_set": "full", "predictors": [{"name": name}], "settings": []}
+    rows: list[LogRow] = []
+    saved = steps_explore_run_log._saved_columns_of(origin)
+    steps_explore_run_log._log_dataset(rows, folder, is_one_of_several=False)
+    steps_explore_run_log._log_target(rows, ArtifactData(
+        id="profile:explore-order_value", kind="test result", title="", caption="", n=2,
+        data=profile))
+    for column in ("order_value", name):
+        steps_explore_run_log._log_column(rows, origin, profile, column, saved, date=None,
+                                          reason="It was so.")
+    steps_explore_run_log._log_constants(
+        rows, StepInputs(run_file=starting_run_file("explore")), "order_value")
+    steps_explore_run_log._log_fit(rows, fitted | (card or {}), {}, {"training": 2})
+    model = replay_recipe.replayed_model_of(rows, "order_value-ols-full")
+    return dataclasses.replace(model, scores=[
+        {"part": "validation", "measure": "median_error", "value": 1.0}])
 
 
 def test_the_reason_names_the_change_prepare_made_to_a_column(orders_dataset: Path) -> None:
@@ -489,7 +502,7 @@ def test_a_model_with_class_weights_says_on_its_card_and_in_the_readme_it_has_no
     model = waiting_model(orders_dataset, card)
     reason = replay_recipe.reason_without_script_of(model)
     assert words in reason and method in reason
-    assert replay_recipe.reason_in_the_card_of(model.card) == reason
+    assert replay_recipe.reason_in_the_card_of(card) == reason
     replay_recipe._write_replay_files(tmp_path, {"order_value-ols-full": model})
     readme = " ".join((tmp_path / "README.md").read_text(encoding="utf-8").split())
     assert f"`order_value-ols-full` has no Replay script yet, because {reason}." in readme
@@ -639,6 +652,11 @@ def test_the_rows_a_mark_reads_again_scale_with_the_rows(tmp_path: Path, read: s
 # --- What a script holds ----------------------------------------------------------------------
 
 
+def test_every_kind_of_model_s_script_is_made_again_from_the_run_log(walk: Explored,
+                                                                     tmp_path: Path) -> None:
+    assert files_not_made_again(walk.packet, tmp_path / "again") == []
+
+
 def functions_in(text: str) -> dict[str, str]:
     """The source of each function the module text `text` defines outside a class, by name."""
     lines = text.splitlines()
@@ -720,7 +738,7 @@ def test_a_script_s_copy_of_the_toolbox_s_code_is_the_original_s_text(walk: Expl
     letter for letter. The ordered Logit's fit is the Toolbox's own, so its file holds one."""
     own = Path(replay_functions.__file__).resolve()
     originals = {}
-    for path in TOOLBOX.glob("*.py"):
+    for path in TOOLBOX.rglob("*.py"):
         if path != own:
             for name, source in functions_in(path.read_text(encoding="utf-8")).items():
                 originals.setdefault(name, set()).add(source)

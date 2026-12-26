@@ -1,5 +1,5 @@
-"""Lineage, `eda_helper/lineage.py`: every final Predictor's steps back to its Raw data columns
-(v1-16 Q104, v1-14 Q98 and Q100, v1-13).
+"""Lineage, `eda_helper/run_log/lineage.py`: every final Predictor's steps back to its Raw
+data columns (v1-16 Q104, v1-14 Q98 and Q100, v1-13).
 
 Each test plays the runner on synthetic change records, Proposals and Decisions made here, and
 on a Clean dataset's folder in `tmp_path`: price and qty arrive as Raw data strings, are cast,
@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from eda_helper import lineage
+from eda_helper.run_log import lineage
 from eda_helper.records import (
     ChangeRecord,
     CleaningScriptRecord,

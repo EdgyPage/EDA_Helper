@@ -6,7 +6,7 @@ import json
 
 from . import page
 from .effect_sizes import TWO_SIDED, direction_of
-from .lineage import is_open
+from .run_log.lineage import is_open
 from .records import Claim, Decision, LedgerEntry, Proposal
 from .report import (
     ReportLinks, citation_chips, columns_html, guide_link, ledger_link, proposal_anchor_of,

@@ -410,6 +410,11 @@
      "mutual_information",
      "relief",
      "stability",
+     "mean",
+     "lowest",
+     "highest",
+     "count",
+     "time_since_last",
      "blanket"
     ],
     "reduction": [

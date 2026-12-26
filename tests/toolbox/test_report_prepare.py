@@ -42,12 +42,13 @@ from test_report_describe import example as describe_example  # noqa: F401 (a fi
 from test_report_describe import (
     draws_raw_against_clean, headlines_not_drawn_in, sections_of, topic_pages_without_a_figure,
 )
-from eda_helper import (clean_dataset, column_types, lineage, report, report_prepare,
+from eda_helper import (clean_dataset, column_types, report, report_prepare,
                         report_overview, report_prepare_shared, report_shared_topics,
                         report_topics, run_file, report_publish, workflows)
 from eda_helper.records import StepInputs
 from eda_helper.report_pages import Section
 from eda_helper.refusals import Refused
+from eda_helper.run_log import lineage
 from eda_helper.text import number_text
 from eda_helper.run import Run
 

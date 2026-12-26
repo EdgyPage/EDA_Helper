@@ -28,7 +28,7 @@ OVERLAY_DATA = re.compile(
     r'<script type="application/json" id="reader-notes-data">(.*?)</script>', re.DOTALL)
 PAGE = "run-explore-first-1/report-abcd1234/errors.html"
 OTHER = "run-explore-first-1/report-abcd1234/library.html"
-POINTER = re.compile(r"eda_helper/\w+\.py:\d+")
+POINTER = re.compile(r"eda_helper/[\w/]+\.py:\d+")
 
 sys.path.insert(0, str(ROOT / "tests" / "toolbox"))
 
@@ -38,6 +38,13 @@ import explore_walks  # noqa: E402  (tests/toolbox, put on the path above)
 def _files(folder: Path) -> dict[Path, bytes]:
     return {file.relative_to(folder): file.read_bytes()
             for file in folder.rglob("*") if file.is_file()}
+
+
+def test_an_id_written_in_a_folder_of_the_toolbox_is_found_at_its_path() -> None:
+    """Such as the run log's file, which `run_log/log.py` writes."""
+    text = (ROOT / "eda_helper/run_log/log.py").read_text(encoding="utf-8")
+    line = text[:text.index('"run-log.csv"')].count("\n") + 1
+    assert f"eda_helper/run_log/log.py:{line}" in review_output._locations()["run-log.csv"]
 
 
 def test_mark_links_copies_of_both_runs_and_keeps_notes_and_evidence(tmp_path: Path) -> None:

@@ -382,7 +382,7 @@ def test_the_preparation_comparison_is_worded_once_in_the_shared_module(name: st
     assert callable(wording), f"report_shared_topics has no {name}"
     assert wording.__module__ == report_shared_topics.__name__
     homes = []
-    for path in sorted(Path(eda_helper.__file__).parent.glob("*.py")):
+    for path in sorted(Path(eda_helper.__file__).parent.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         if any(isinstance(node, ast.FunctionDef) and node.name == name for node in tree.body):
             homes.append(path.stem)

@@ -36,7 +36,7 @@ from .segments import (
 from .steps_explore import (
     MODELS_PROFILE, SEED, SEGMENTS_PROFILE,
     YEARS_TO_TEST_PERSISTENCE, _for_each_target, _interval_of, _profile_of, _table_artifact,
-    _whose_of,
+    _targets_of, _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile
 from .steps_explore_model_rows import (
@@ -56,6 +56,7 @@ from .steps_explore_model_intervals import (
 from .steps_explore_model_leaderboards import _mapped_model_names_of
 from .steps_explore_model_replay import _rows_and_fits_again_of
 from .steps_explore_model_rows import _filled_n_sentence_of
+from .steps_explore_run_log import log_confirmation
 from .steps_explore_segments import (
     _PartRows, _View, _class_views_of, _compared_predictions_of,
     _found_segments_of, _leads_artifact, _models_in_fit_order, _part_rows_of,
@@ -103,7 +104,10 @@ CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 
 def confirmation(inputs: StepInputs, *, saved: FitCheckpoints | None = None) -> StepResult:
     """The chosen models scored once on the Confirmation part."""
-    return _for_each_target(inputs, partial(_confirmation_of, saved=saved))
+    result = _for_each_target(inputs, partial(_confirmation_of, saved=saved))
+    for target in _targets_of(inputs):
+        log_confirmation(target, inputs, result)
+    return result
 
 
 # --- Confirmation -----------------------------------------------------------------------------

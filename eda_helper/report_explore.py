@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import chain
 
 import pandas as pd
 
@@ -19,7 +20,7 @@ from .artifacts import artifact_id_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import CSS as FINDINGS_CSS
 from .charts_models import CSS as MODEL_CSS
-from .lineage import add_lineage_entry
+from .run_log.lineage import add_lineage_entry
 from .records import Claim, LineageEntry, StepInputs
 from .report_explore_cards import cards_html
 from .report_explore_confirmation import _chosen_score, _confirmation_html
@@ -483,12 +484,13 @@ def _views_of(links: report.ReportLinks, profile: dict[str, object]) -> list[_Vi
 
 def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) -> list[str]:
     """The columns the page gives a Lineage: each Target (a time-to-event Target's two
-    columns), its Predictors and the column each one's transform pairs it with, in the order
-    first named."""
+    columns), its Predictors, the column each one's transform pairs it with and the summaries of
+    linked datasets' rows, in the order first named."""
     columns = []
     for profile in profiles:
         target = _target_columns_of(str(profile["target"]), profile["time_to_event"])
-        columns += [*target, *profile["predictors"], *_partners_of(profile)]
+        columns += [*target, *profile["predictors"], *_partners_of(profile),
+                    *chain.from_iterable(profile.get("summary_lists", {}).values())]
     for artifact in inputs.earlier[RUN_PLAN_STEP].artifacts:
         if artifact.id.startswith(f"{BLANKET_SOURCE}-"):
             columns.extend(artifact.data["selected_predictors"])

@@ -3,6 +3,10 @@ again, one JSON file of the model's steps in order, with the scores the run publ
 versions it ran on. A recipe holds no row of the data. `replay_script` says what a recipe
 holds, and builds the script from it.
 
+A recipe is made from the run log alone (`recipe_from_log`): the rows that made the model hold
+every value it needs, the Toolbox's own numbers among them. One the log doesn't hold is a fault
+in the log, and is refused by name. So the log can't differ from what a script does.
+
 Every kind of model explore fits can have one (`_FITS`), of any Target type, where it reads
 Predictors taken straight from the Raw data or made from them by the features in
 `_FEATURE_STEPS`. Where a model reads anything else, `reason_without_script_of` says what, and
@@ -12,37 +16,25 @@ it gets no recipe: a script that skipped a step would score another model.
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-import pandas as pd
-
 from .artifacts import artifact_id_of
-from .augmentation import _WORKING_BYTES as BALANCE_BYTES
 from .augmentation import OVERSAMPLING
-from .cache import read_column_index
-from .clean_dataset import LEFT_OUT_COLUMN, CleanOrigin
-from .comparing import SCORES_PREFIX
-from .intervals import confidence_of, interval_ends_of, resamples_of
-from .model_cards import SMOTE_NEIGHBOURS, card_id_of
+from .clean_dataset import PARTS
+from .model_cards import script_choices_of
 from .page import escaped_text
 from .paths import CLEANING_FOLDER, PACKET_FOLDER
-from .read import raw_file_hashes
-from .records import StepInputs
-from .reduction import _WORKING_BYTES as NEAREST_BYTES
+from .records import LogRow, StepInputs
+from .refusals import refuse
 from .replay_script import MODELS_READ, RECIPE_VERSION, write_script
 from .report import ReportLinks, guide_link
-from .run_file import SAMPLE_ROWS_SETTING
-from .steps_explore import MODELS_PROFILE, PROFILE, SEED
-from .steps_prepare import WEIGHT_COLUMN
-from .suite_models import (
-    BAYESIAN_NETWORK_ROW, ELASTIC_NET_FOLDS, EXPLANATORY_ROWS, KERNEL_SVM,
-    NUMBER_TYPES, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
-    TREE_LEAF_SHARE,
-)
-from .suite_transforms import DAY_OF_WEEK_ID
+from .run_log import follow_model
+from .run_log.actions import about_the_log
+from .run_log.log import standing_rows
+from .steps_explore import MODELS_PROFILE, PROFILE
+from .suite_models import BAYESIAN_NETWORK_ROW, EXPLANATORY_ROWS, KERNEL_SVM, NUMBER_TYPES
 from .wording import count_of, joined_as_list
 
 # In the Data packet: the folder of the recipes and their scripts, and the file that says how
@@ -54,13 +46,6 @@ GUIDE_ENTRY = "replay-script"
 # are.
 _CLEANED_TYPES = ("numeric", "integer", "date", "timestamp", "boolean", "categorical",
                   "ordinal", "identifier")
-# The last of a scores table's columns before its measures: the Units scored, or the events seen
-# for a time to event.
-_LAST_LABELS = ("units", "events")
-# The scores a table gives on each class's row that are of the whole Target.
-_WHOLE_TARGET_SCORES = ("accuracy", "balanced_accuracy", "log_loss")
-# How the id of the models' scores on the Confirmation part starts, before a Target's name.
-CONFIRMED_SCORES = "table:confirmation-scores"
 # What each class balance a script can't repeat did to the fit.
 _WEIGHTED_CLASSES = {
     "balanced": "its Training rows were weighted so that each class counts alike",
@@ -84,12 +69,12 @@ def _no_parameters_of(feature: dict[str, object]) -> dict[str, object]:
 
 def _threshold_parameters_of(feature: dict[str, object]) -> dict[str, object]:
     """The level a threshold indicator is cut at, which the run chose."""
-    return {"level": feature["parameters"]["threshold"]}
+    return {"level": feature["settings"]["threshold"]}
 
 
 def _bins_parameters_of(feature: dict[str, object]) -> dict[str, object]:
     """How many bins, whose edges the script works out again."""
-    return {"bins": len(feature["parameters"]["edges"]) - 1}
+    return {"bins": feature["settings"]["bins"]}
 
 
 # Each kind of feature a script can make: its step's function, and what gives its parameters.
@@ -107,107 +92,135 @@ _FEATURE_STEPS: dict[str, tuple[str, Callable[[dict[str, object]], dict[str, obj
 
 @dataclass(frozen=True, kw_only=True)
 class ReplayedModel:
-    """What a recipe is made from. Of the model: its Target's explore `profile`, the models
-    step's `setup` (empty for a time to event) and its Model `card`. Of the run: its confidence
-    `level`, its `versions`, and the `scores` tables it published, by part of the Split. Its
-    Clean dataset's `origin`, and whether the packet's rows file `is_shared` with other Clean
-    datasets."""
+    """What a recipe is made from, each part the `parameters` of its row of the run log: the
+    model's `fitted`, its Target's `target_read` and the `constants` its fits used; of its Clean
+    dataset, `dataset_used` and, by name, the `columns` the models read; the `features` explore
+    made for it, each with its `name`, by name; how many `levels_kept` of a category, by name;
+    the software `versions`; and the `scores` published of it."""
 
-    profile: dict[str, object]
-    setup: dict[str, object]
-    card: dict[str, object]
-    level: float
-    versions: dict[str, str]
-    scores: dict[str, pd.DataFrame]
-    origin: CleanOrigin
-    is_shared: bool
+    name: str
+    target: str
+    dataset: str
+    fitted: dict[str, object]
+    target_read: dict[str, object]
+    dataset_used: dict[str, object]
+    constants: dict[str, object] = field(default_factory=dict)
+    versions: dict[str, str] = field(default_factory=dict)
+    columns: dict[str, dict[str, object]] = field(default_factory=dict)
+    features: dict[str, dict[str, object]] = field(default_factory=dict)
+    levels_kept: dict[str, dict[str, object]] = field(default_factory=dict)
+    scores: list[dict[str, object]] = field(default_factory=list)
 
     @property
     def row(self) -> str:
         """The models table's row that fits it: its own, or, for a Bayesian network, that of its
         regression of the Target on the graph's columns."""
         if self.is_network:
-            return EXPLANATORY_ROWS[self.profile["target_type"]]
-        return self.card["model"]
+            return EXPLANATORY_ROWS[self.target_read["target_type"]]
+        return self.fitted["row"]
 
     @property
     def is_network(self) -> bool:
         """Whether it is a Bayesian network, which reads the graph's columns as they are."""
-        return self.card["model"] == BAYESIAN_NETWORK_ROW
+        return self.fitted["row"] == BAYESIAN_NETWORK_ROW
 
     @property
     def follow_up(self) -> dict[str, str]:
         """A time to event's columns, by what each says; none for any other Target."""
-        columns = self.profile.get("time_to_event")
-        if columns is None:
-            return {}
-        return columns
+        columns = self.target_read["time_to_event"]
+        return {} if columns is None else columns
 
     def predictors(self) -> list[str]:
         """Every Predictor it reads, in order."""
-        return [each["name"] for each in self.card["predictors"]]
+        return self.fitted["predictors"]
 
-    def features(self) -> list[dict[str, object]]:
-        """Each feature explore made that it reads."""
+    def settings(self) -> dict[str, object]:
+        """Each of its settings, by name."""
+        return self.fitted["settings"]
+
+    def features_read(self) -> dict[str, dict[str, object]]:
+        """Each feature explore made that it reads, by name, in the order it reads them."""
         if self.is_network:
-            return []
-        wanted = set(self.predictors())
-        return [feature for feature in self.setup.get("features", [])
-                if wanted.intersection(feature["names"])]
+            return {}
+        return {name: self.features[name] for name in self.predictors()
+                if name in self.features}
 
     def made_predictors(self) -> list[str]:
         """Its Predictors that explore made."""
-        names = set()
-        for feature in self.features():
-            names.update(feature["names"])
-        return [name for name in self.predictors() if name in names]
+        made = self.features_read()
+        return [name for name in self.predictors() if name in made]
 
-    def columns(self) -> list[str]:
+    def columns_read(self) -> list[str]:
         """Each column of the Clean dataset the script reads: the Target's, the Unit key, and
         the Predictors and what the features are made from."""
         names = dict.fromkeys(self.follow_up.values())
         if not names:
-            names[self.profile["target"]] = None
-        if self.profile["unit_key"] is not None:
-            names[self.profile["unit_key"]] = None
-        made = self.made_predictors()
+            names[self.target] = None
+        if self.target_read["unit_key"] is not None:
+            names[self.target_read["unit_key"]] = None
+        made = self.features_read()
         names |= dict.fromkeys(name for name in self.predictors() if name not in made)
-        for feature in self.features():
+        for feature in made.values():
             names |= dict.fromkeys(feature["sources"])
         return list(names)
 
-    def settings(self) -> dict[str, object]:
-        """Each of its settings, by name."""
-        return {entry["setting"]: entry["value"] for entry in self.card["settings"]}
+    def column(self, name: str) -> dict[str, object]:
+        """What the log says of the column `name`, refused where it says nothing."""
+        if name not in self.columns:
+            _refuse_short_log(self.name, f"how its column {name} is read or made")
+        return self.columns[name]
 
-    def class_balance(self) -> str:
-        """How the search balanced the classes for it, or "none"."""
-        return self.card.get("weights", {}).get("class_balance", "none")
-
-    def saved_columns(self) -> set[str]:
-        """Every column of the Clean dataset."""
-        index = read_column_index(self.origin.folder)
-        return {entry["name"] for entry in index["columns"]}
-
-    def source_of_day(self, column: str) -> str | None:
-        """The date `column` is the day of the week of, or None where prepare didn't make it
-        so."""
-        for entry in self.origin.lineage:
-            if entry.column == column and str(entry.decision_id).startswith(DAY_OF_WEEK_ID):
-                return str(entry.decision_id).removeprefix(DAY_OF_WEEK_ID)
-        return None
-
-    def raw_column_of(self, column: str) -> str:
-        """The column of the Raw data `column` is read from: itself, or the date it is the day
-        of the week of."""
-        date = self.source_of_day(column)
-        if date is None:
-            return column
-        return date
+    def raw_column_of(self, name: str) -> str:
+        """The column of the Raw data `name` is read from: itself, or the date it is the day of
+        the week of."""
+        dates = self.column(name)["sources"]
+        return dates[0] if dates else name
 
     def raw_columns(self) -> list[str]:
         """Each column the script reads from the Raw data."""
-        return list(dict.fromkeys(self.raw_column_of(name) for name in self.columns()))
+        return list(dict.fromkeys(self.raw_column_of(name) for name in self.columns_read()))
+
+
+def _refuse_short_log(model: str, what: str) -> None:
+    """Refuse a recipe of `model` whose run log doesn't say `what`."""
+    refuse(f"The run log doesn't say {what}, so the recipe of {model} can't be made from it. "
+           "Restore the run's Data packet, or make a new run.")
+
+
+def replayed_model_of(rows: list[LogRow], model: str) -> ReplayedModel:
+    """What the run log's `rows` hold of the model `model`, by its identifier."""
+    followed = follow_model(rows, model)
+    fitted = _one_row(followed, "model_fitted", model)
+    target_read = _one_row(followed, "target_read", model)
+    # A run can read several datasets. The Target's row names the one its models read.
+    datasets = [row for row in followed if row.dataset == target_read.dataset]
+    constants = _one_row(followed, "constants_used", model).parameters
+    by_column: dict[str, dict[str, dict[str, object]]] = {
+        "column_read": {}, "feature_made": {}, "levels_kept": {}}
+    for row in followed:
+        if row.action in by_column:
+            by_column[row.action][row.column] = row.parameters
+    # A models step that ran again can log its scores after the Confirmation part's.
+    scored = {row.parameters["part"]: row.parameters["scores"]
+              for row in followed if row.action == "model_scored"}
+    scores = []
+    for part in PARTS:
+        scores += scored.get(part, [])
+    return ReplayedModel(
+        name=model, target=fitted.target, dataset=target_read.dataset,
+        fitted=fitted.parameters, target_read=target_read.parameters,
+        dataset_used=_one_row(datasets, "dataset_used", model).parameters,
+        constants=constants["constants"], versions=constants["versions"],
+        columns=by_column["column_read"], features=by_column["feature_made"],
+        levels_kept=by_column["levels_kept"], scores=scores)
+
+
+def _one_row(rows: list[LogRow], action: str, model: str) -> LogRow:
+    """The row of `action` in `rows`, which made `model`, refused where there is none."""
+    found = [row for row in rows if row.action == action]
+    if not found:
+        _refuse_short_log(model, f'anything of the action "{action}"')
+    return found[-1]
 
 
 def reason_without_script_of(model: ReplayedModel) -> str | None:
@@ -216,10 +229,10 @@ def reason_without_script_of(model: ReplayedModel) -> str | None:
     reason = _reason_in_the_fit_of(model)
     if reason is not None:
         return reason
-    for feature in model.features():
-        if feature["kind"] not in _FEATURE_STEPS or "source_fill" in feature["parameters"]:
-            return f"it reads the feature {feature['names'][0]}, which a script can't make yet"
-    for name in model.columns():
+    for name, feature in model.features_read().items():
+        if feature["kind"] not in _FEATURE_STEPS or feature["fills_its_source"]:
+            return f"it reads the feature {name}, which a script can't make yet"
+    for name in model.columns_read():
         change = _change_no_script_makes(model, name)
         if change is not None:
             return f"it needs {name}, which a script can't make yet: {change}"
@@ -228,30 +241,35 @@ def reason_without_script_of(model: ReplayedModel) -> str | None:
 
 def reason_in_the_card_of(card: dict[str, object]) -> str | None:
     """`reason_without_script_of`, as far as the Model `card` alone gives one."""
-    if card.get("interactions"):
+    return _reason_in_the_choices_of(**script_choices_of(card))
+
+
+def _reason_in_the_choices_of(*, reads_interactions: bool, class_balance: str) -> str | None:
+    """`reason_without_script_of`, from what the search chose."""
+    if reads_interactions:
         return "it reads interactions"
-    balance = card.get("weights", {}).get("class_balance", "none")
-    if balance in ("none", *OVERSAMPLING):
+    if class_balance in ("none", *OVERSAMPLING):
         return None
-    how = _WEIGHTED_CLASSES.get(balance, "the search balanced its classes")
-    return f"{how} (the class balance {balance!r}), which a script can't do yet"
+    how = _WEIGHTED_CLASSES.get(class_balance, "the search balanced its classes")
+    return f"{how} (the class balance {class_balance!r}), which a script can't do yet"
 
 
 def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
     """`reason_without_script_of`, from how the data were cleaned and the model fitted."""
-    if model.origin.scripts:
-        named = joined_as_list([script.file_name for script in model.origin.scripts])
-        return f"its Raw data went through a Cleaning script ({CLEANING_FOLDER}/{named})"
-    reason = reason_in_the_card_of(model.card)
+    scripts = model.dataset_used["cleaning_scripts"]
+    if scripts:
+        return ("its Raw data went through a Cleaning script "
+                f"({CLEANING_FOLDER}/{joined_as_list(scripts)})")
+    reason = _reason_in_the_choices_of(
+        reads_interactions=model.fitted["reads_interactions"],
+        class_balance=model.fitted["class_balance"])
     if reason is not None:
         return reason
     if model.row not in _FITS:
         return f"a script can't fit {model.row} yet"
-    filled = [each["name"] for each in model.card["predictors"]
-              if each["name"] in model.setup.get("fills", {})]
-    if filled and not model.is_network:
-        return f"missing numbers were filled ({joined_as_list(filled)})"
-    if not published_scores_of(model.scores, model.card):
+    if model.fitted["filled"] and not model.is_network:
+        return f"missing numbers were filled ({joined_as_list(model.fitted['filled'])})"
+    if not model.scores:
         return "the run gives it no score to check"
     return None
 
@@ -261,22 +279,19 @@ def _change_no_script_makes(model: ReplayedModel, name: str) -> str | None:
     or None where a script can make it: read from the Raw data as its type and no more, or the
     day of the week of one that is."""
     # The network reads each category whole, where the other models read its top levels.
-    kept = model.profile["top_levels"].get(name)
+    kept = model.levels_kept.get(name)
     if kept and not model.is_network:
-        levels = count_of(len(kept["levels"]), "most common level")
+        levels = count_of(kept["levels"], "most common level")
         return f'it was read with its {levels} and the rest as "{kept["other"]}"'
-    raw = model.raw_column_of(name)
-    changes = [entry.reason.removesuffix(".") for entry in model.origin.lineage
-               if entry.column == raw and not entry.left_as_it_was
-               and not str(entry.decision_id).startswith(("type:", "missing:"))]
-    if changes:
-        return "; ".join(changes)
-    kind = model.origin.types.get(raw, {}).get("type")
+    raw = model.column(model.raw_column_of(name))
+    if raw["changes"]:
+        return "; ".join(change.removesuffix(".") for change in raw["changes"])
+    kind = raw["type"].get("type")
     if kind is not None and kind not in _CLEANED_TYPES:
         return f"its type is {kind}"
-    if kind is None or not {name, raw} <= model.saved_columns():
-        return (f"{model.origin.folder.name} doesn't hold it, so it was made or read from "
-                "another dataset after prepare")
+    if kind is None or not (raw["is_in_dataset"] and model.column(name)["is_in_dataset"]):
+        return (f"{model.dataset} doesn't hold it, so it was made or read from another dataset "
+                "after prepare")
     return None
 
 
@@ -290,9 +305,7 @@ def _step(function: str, **parameters: object) -> dict[str, object]:
 
 def _sample_of(model: ReplayedModel) -> dict[str, object]:
     """The stated sample a fit that can't stream reads."""
-    settings = model.setup["settings"]
-    return {"sample_rows": settings.get(SAMPLE_ROWS_SETTING.name, SAMPLE_ROWS_SETTING.default),
-            "seed": SEED}
+    return {"sample_rows": model.constants["sample_rows"], "seed": model.constants["seed"]}
 
 
 def _line_steps_builder(function: str, **parameters: object
@@ -318,7 +331,8 @@ def _quantile_steps_builder(quantile: float
     """What gives the steps of quantile regression at `quantile`."""
     def steps_of(model: ReplayedModel) -> list[dict[str, object]]:
         sample = _sample_of(model)
-        sample["sample_rows"] = min(sample["sample_rows"], QUANTILE_SAMPLE_ROWS)
+        sample["sample_rows"] = min(sample["sample_rows"],
+                                    model.constants["quantile_sample_rows"])
         return [_step("fit_quantile_line", quantile=quantile, predictors=model.predictors(),
                       made_predictors=model.made_predictors(), **sample),
                 _step("predict_on_line")]
@@ -348,9 +362,9 @@ def _elastic_net_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """Elastic net's steps."""
     chosen = model.settings()
     return [_step("fit_by_elastic_net", predictors=model.predictors(),
-                  l1_ratio=chosen["l1_ratio"], folds=ELASTIC_NET_FOLDS,
-                  by_unit=model.profile["unit_key"] is not None, most_rows=chosen["rows"],
-                  seed=SEED),
+                  l1_ratio=chosen["l1_ratio"], folds=model.constants["elastic_net_folds"],
+                  by_unit=model.target_read["unit_key"] is not None, most_rows=chosen["rows"],
+                  seed=model.constants["seed"]),
             _step("predict_from_design")]
 
 
@@ -388,12 +402,16 @@ def _bell_curve_steps_builder(function: str
 def _kernel_svm_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """The approximate kernel SVM's steps. The card gives how many kernel columns the fit made
     where the rows allowed fewer than the setting asks for."""
-    chosen = model.settings()
-    is_number = model.profile["target_type"] in NUMBER_TYPES
-    return [_step("fit_by_kernel_svm", predictors=model.predictors(),
-                  columns=model.card.get("kernel_columns", chosen["components"]),
-                  gamma=chosen["gamma"], miss_weight=SVR_C if is_number else SVM_C,
-                  epsilon=SVR_EPSILON, most_rows=chosen["rows"], seed=SEED),
+    chosen, constants = model.settings(), model.constants
+    is_number = model.target_read["target_type"] in NUMBER_TYPES
+    columns = model.fitted["kernel_columns"]
+    if columns is None:
+        columns = chosen["components"]
+    return [_step("fit_by_kernel_svm", predictors=model.predictors(), columns=columns,
+                  gamma=chosen["gamma"],
+                  miss_weight=constants["svr_c"] if is_number else constants["svm_c"],
+                  epsilon=constants["svr_epsilon"], most_rows=chosen["rows"],
+                  seed=constants["seed"]),
             _step("predict_from_kernel")]
 
 
@@ -401,18 +419,20 @@ def _nearest_rows_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """kNN's steps, on the principal components where the fit read those."""
     chosen = model.settings()
     function, predict = "fit_by_nearest_rows", "predict_from_nearest_rows"
-    if model.card["neighbour_space"]["kept_components"] is not None:
+    if model.fitted["reads_components"]:
         function, predict = "fit_by_nearest_rows_on_components", "predict_from_components"
     return [_step(function, predictors=model.predictors(), neighbours=chosen["neighbours"],
-                  most_rows=chosen["rows"], seed=SEED, working_bytes=NEAREST_BYTES),
+                  most_rows=chosen["rows"], seed=model.constants["seed"],
+                  working_bytes=model.constants["nearest_bytes"]),
             _step(predict)]
 
 
 def _tree_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """The shallow tree's steps."""
     return [_step("fit_by_one_tree", predictors=model.predictors(),
-                  depth=model.settings()["depth"], leaf_rows=TREE_LEAF_ROWS,
-                  leaf_share=TREE_LEAF_SHARE, **_sample_of(model)),
+                  depth=model.settings()["depth"],
+                  leaf_rows=model.constants["tree_leaf_rows"],
+                  leaf_share=model.constants["tree_leaf_share"], **_sample_of(model)),
             _step("predict_from_trees")]
 
 
@@ -436,7 +456,7 @@ def _forest_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
 
 def _cox_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """Cox's steps."""
-    types = {name: model.profile["types"][name] for name in model.predictors()}
+    types = {name: model.column(name)["read_as"] for name in model.predictors()}
     return [_step("fit_hazards", predictors=model.predictors(), types=types),
             _step("predict_risk")]
 
@@ -477,7 +497,7 @@ def _fit_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     are those of one regression."""
     steps = _FITS[model.row](model)
     if model.is_network:
-        graph = model.setup["causal_graph"]
+        graph = model.fitted["causal_graph"]
         steps[0]["note"] = (
             f"This is the Bayesian network of the graph you drew or accepted ({graph}). It "
             "fits each column of the graph by a regression of its own, on the columns of the "
@@ -487,108 +507,85 @@ def _fit_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     return steps
 
 
-def recipe_of(name: str, model: ReplayedModel) -> dict[str, object]:
-    """The recipe of `model`, called `name`, one `reason_without_script_of` finds nothing
-    against."""
-    published = published_scores_of(model.scores, model.card)
-    scoring = {"seed": SEED, "resamples": resamples_of(model.level),
-               "interval_ends": list(interval_ends_of(model.level))}
+def recipe_from_log(rows: list[LogRow], model: str) -> dict[str, object]:
+    """The recipe of the model `model`, by its identifier, from the run log's `rows` alone."""
+    return recipe_of(replayed_model_of(rows, model))
+
+
+def recipe_of(model: ReplayedModel) -> dict[str, object]:
+    """The recipe of `model`, one `reason_without_script_of` finds nothing against."""
+    constants = model.constants
+    scoring = {"seed": constants["seed"], "resamples": constants["resamples"],
+               "interval_ends": constants["interval_ends"]}
     if model.follow_up:
         scored = _step("score_follow_up", **scoring)
     else:
         function = "score_classes"
-        if model.profile["target_type"] in NUMBER_TYPES:
+        if model.target_read["target_type"] in NUMBER_TYPES:
             function = "score_number_target"
-        parts = list(dict.fromkeys(score["part"] for score in published))
+        parts = list(dict.fromkeys(score["part"] for score in model.scores))
         scored = _step(function, parts=parts, **scoring)
-    return {"version": RECIPE_VERSION, "model": name,
+    return {"version": RECIPE_VERSION, "model": model.name,
             "steps": [*_data_steps_of(model), *_fit_steps_of(model), scored],
-            "published": published, "versions": model.versions}
+            "published": model.scores, "versions": model.versions}
 
 
 def _data_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """The steps of `model` from the Raw data to the rows it is fitted on."""
-    sources = {}
-    for source in model.origin.sources:
-        files = raw_file_hashes(str(source["path"]), source["files"])
-        sources[str(source["path"])] = {path: file["sha256"] for path, file in files.items()}
-    saved = model.saved_columns()
-    target = model.profile["target"]
+    used, target = model.dataset_used, model.target
     steps = [
-        _step("read_split", sources=list(sources),
-              clean_dataset=model.origin.folder.name if model.is_shared else None,
-              left_out=LEFT_OUT_COLUMN in saved, weighted=WEIGHT_COLUMN in saved,
-              read_by=rows_mark_of(target, model.card["model"]),
+        _step("read_split", sources=list(used["sources"]),
+              clean_dataset=model.dataset if used["is_one_of_several"] else None,
+              left_out=used["has_left_out"], weighted=used["has_weights"],
+              read_by=rows_mark_of(target, model.fitted["row"]),
               baseline_read_by=rows_mark_of(target)),
-        _step("read_columns", sources=sources, clean_dataset=model.origin.folder.name,
-              columns={name: model.origin.types[name] for name in model.raw_columns()})]
-    for name in model.columns():
-        day_source = model.source_of_day(name)
-        if day_source is not None:
-            steps.append(_step("add_day_of_week", name=name, source=day_source))
+        _step("read_columns", sources=used["sources"], clean_dataset=model.dataset,
+              columns={name: model.column(name)["type"] for name in model.raw_columns()})]
+    for name in model.columns_read():
+        for date in model.column(name)["sources"]:
+            steps.append(_step("add_day_of_week", name=name, source=date))
     # No feature is made from another, so those of one function can follow each other.
     functions = list(dict.fromkeys(function for function, _ in _FEATURE_STEPS.values()))
-    features = sorted(model.features(),
-                      key=lambda feature: functions.index(_FEATURE_STEPS[feature["kind"]][0]))
+    features = model.features_read()
     unpooled = []
-    for feature in features:
-        function, parameters_of = _FEATURE_STEPS[feature["kind"]]
-        steps.append(_step(function, name=feature["names"][0], source=feature["sources"][0],
-                           **parameters_of(feature)))
-        if feature["kind"] == "quantile bins":
-            unpooled += feature["names"]
-    unit = model.profile["unit_key"]
+    for name in sorted(features, key=lambda name: functions.index(
+            _FEATURE_STEPS[features[name]["kind"]][0])):
+        function, parameters_of = _FEATURE_STEPS[features[name]["kind"]]
+        steps.append(_step(function, name=name, source=features[name]["sources"][0],
+                           **parameters_of(features[name])))
+        if features[name]["kind"] == "quantile bins":
+            unpooled.append(name)
+    return [*steps, *_row_steps_of(model, unpooled)]
+
+
+def _row_steps_of(model: ReplayedModel, unpooled: list[str]) -> list[dict[str, object]]:
+    """The steps that make the rows `model` is fitted on from its columns, those in `unpooled`
+    keeping every level."""
+    unit, predictors = model.target_read["unit_key"], model.predictors()
     if model.follow_up:
-        predictors = model.predictors()
-        types = {name: model.profile["types"][name] for name in predictors}
-        return [*steps, _step("follow_units", time_to_event=model.follow_up, unit=unit,
-                              predictors=predictors, types=types)]
+        types = {name: model.column(name)["read_as"] for name in predictors}
+        return [_step("follow_units", time_to_event=model.follow_up, unit=unit,
+                      predictors=predictors, types=types)]
     # The models pool a category's levels another way once explore has made any Predictor.
-    has_made = not model.is_network and bool(
-        model.setup.get("features") or model.setup.get("interaction_names"))
-    steps.append(_step("prepare_rows", target=target,
-                       target_type=model.profile["target_type"], unit=unit,
-                       predictors=model.predictors(), unpooled=unpooled, features=has_made))
-    if model.class_balance() != "none":
-        steps.append(_step("balance_classes", predictors=model.predictors(),
-                           method=model.class_balance(), neighbours=SMOTE_NEIGHBOURS,
-                           seed=SEED, working_bytes=BALANCE_BYTES))
+    has_made = not model.is_network and model.fitted["run_made_predictors"]
+    steps = [_step("prepare_rows", target=model.target,
+                   target_type=model.target_read["target_type"], unit=unit,
+                   predictors=predictors, unpooled=unpooled, features=has_made)]
+    if model.fitted["class_balance"] != "none":
+        constants = model.constants
+        steps.append(_step("balance_classes", predictors=predictors,
+                           method=model.fitted["class_balance"],
+                           neighbours=constants["smote_neighbours"], seed=constants["seed"],
+                           working_bytes=constants["balance_bytes"]))
     return steps
 
 
-def published_scores_of(scores: dict[str, pd.DataFrame], card: dict[str, object]
-                        ) -> list[dict[str, object]]:
-    """Each score the run published of the model of `card`, from its `scores` tables by part,
-    interval ends included. One class's has its `class`; a score of the whole Target, which a
-    table repeats on each class's row, is given once. One with no finite value is left out,
-    such as R squared where every row of a part holds the same Target value: there is no number
-    to compare."""
-    published = []
-    for part, table in scores.items():
-        rows = table[(table["row"] == card["model"])
-                     & (table["predictor_set"] == card["predictor_set"])]
-        names = list(table.columns)
-        (last_label,) = [names.index(label) for label in _LAST_LABELS if label in names]
-        for position, row in enumerate(rows.to_dict("records")):
-            label = row.get("class", "")
-            if pd.isna(label):
-                label = ""
-            for measure in names[last_label + 1:]:
-                score = {"part": part, "measure": measure, "value": float(row[measure])}
-                stem = measure.removesuffix("_low").removesuffix("_high")
-                if label and stem not in _WHOLE_TARGET_SCORES:
-                    score["class"] = label
-                elif position > 0:
-                    continue
-                if math.isfinite(score["value"]):
-                    published.append(score)
-    return published
-
-
-def _write_replay_files(packet: Path, models: dict[str, ReplayedModel]) -> dict[str, str]:
+def _write_replay_files(packet: Path, models: dict[str, ReplayedModel], about_log: str = ""
+                        ) -> dict[str, str]:
     """Write to `packet` the recipe and the two files of the Replay script of each of
-    `models`, by name, that can have one, and a README that says how to run them and why each
-    of the others has none. Return those reasons."""
+    `models`, by name, that can have one, and a README that says what the run log is
+    (`about_log`), how to run the scripts and why each of the other models has none. Return
+    those reasons."""
     folder = packet / REPLAY_FOLDER
     reasons = {}
     scripts = []
@@ -599,14 +596,13 @@ def _write_replay_files(packet: Path, models: dict[str, ReplayedModel]) -> dict[
             continue
         folder.mkdir(exist_ok=True)
         recipe = folder / f"{name}.json"
-        recipe.write_text(json.dumps(recipe_of(name, model), ensure_ascii=False, indent=1),
+        recipe.write_text(json.dumps(recipe_of(model), ensure_ascii=False, indent=1),
                           encoding="utf-8", newline="\n")
         script, _ = write_script(recipe)
         scripts.append(script)
-    if models:
-        (packet / README_FILE).write_text(
-            _readme_of([script.name for script in scripts], reasons),
-            encoding="utf-8", newline="\n")
+    (packet / README_FILE).write_text(
+        _readme_of([script.name for script in scripts], reasons, about_log),
+        encoding="utf-8", newline="\n")
     return reasons
 
 
@@ -667,10 +663,10 @@ A Replay script makes a model and its scores again without EDA Helper. These mod
 """
 
 
-def _readme_of(scripts: list[str], reasons: dict[str, str]) -> str:
-    """The packet's README: what each of `scripts` does and how to run it, and why each model
-    in `reasons` has none."""
-    text = _README_OPENING
+def _readme_of(scripts: list[str], reasons: dict[str, str], about_log: str) -> str:
+    """The packet's README: what the run log is (`about_log`), what each of `scripts` does and
+    how to run it, and why each model in `reasons` has none."""
+    text = _README_OPENING + about_log
     if scripts:
         text += _readme_scripts_of(scripts)
     if reasons:
@@ -763,47 +759,20 @@ def rows_mark_of(target: str, row: str = "") -> str:
     return f"{MODELS_READ}{target}"
 
 
-def _cards_of(target: str, data_by_id: dict[str, object], validation: pd.DataFrame | None,
-              *, is_followed: bool) -> dict[str, dict[str, object]]:
-    """Each Model card of `target`, by the name its script takes. The baseline of a time to
-    event (`is_followed`) has none, so its row of the `validation` scores stands in."""
-    start = f"{card_id_of(target)}-"
-    cards = {artifact_id.partition(":")[2]: card for artifact_id, card in data_by_id.items()
-             if artifact_id.startswith(start) and card["target"] == target}
-    if is_followed and validation is not None:
-        for scored in validation.to_dict("records"):
-            name = card_id_of(target, scored["model"]).partition(":")[2]
-            cards.setdefault(name, {
-                "target": target, "model": scored["row"],
-                "predictor_set": scored["predictor_set"], "predictors": [], "settings": []})
-    return cards
-
-
-def write_replay_scripts(packet: Path, inputs: StepInputs, origins: list[CleanOrigin],
-                         versions: dict[str, str], links: ReportLinks) -> str:
-    """Write to `packet` the Replay script of each model that can have one, with its recipe,
-    and return the Report's paragraph on them, or no text where the run fitted no model on a
-    Clean dataset in the Study."""
-    by_name = {origin.folder.name: origin for origin in origins}
-    data_by_id = _artifact_data_of(inputs)
+def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks, *,
+                         workflow: str) -> str:
+    """Write to `packet` its README, for a run of `workflow`, and the Replay script of each
+    model the run log's `rows` hold that can have one, with its recipe. Return the Report's
+    paragraph on the scripts, or no text where the run fitted no model."""
+    standing = standing_rows(rows)
     models = {}
     older = []
-    for profile, setup in modelled_targets(inputs, list(by_name)):
-        origin = by_name[profile["dataset"]]
-        if not origin.is_replayable():
-            older.append(origin.folder.name)
-            continue
-        target = profile["target"]
-        tables = {"validation": artifact_id_of(SCORES_PREFIX, target),
-                  "confirmation": artifact_id_of(CONFIRMED_SCORES, target)}
-        scores = {part: data_by_id[table_id] for part, table_id in tables.items()
-                  if table_id in data_by_id}
-        cards = _cards_of(target, data_by_id, scores.get("validation"),
-                          is_followed=bool(profile.get("time_to_event")))
-        for name, card in cards.items():
-            models[name] = ReplayedModel(
-                profile=profile, setup=setup, card=card, scores=scores, versions=versions,
-                level=confidence_of(inputs.run_file), origin=origin,
-                is_shared=len(origins) > 1)
-    reasons = _write_replay_files(packet, models)
+    # By name, since a models step that ran again logs only the fits that changed.
+    for name in sorted(row.model for row in standing if row.action == "model_fitted"):
+        model = replayed_model_of(standing, name)
+        if model.dataset_used["sources"]:
+            models[name] = model
+        else:
+            older.append(model.dataset)
+    reasons = _write_replay_files(packet, models, about_the_log(workflow))
     return _replay_html(models, reasons, list(dict.fromkeys(older)), links)

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .clean_dataset import CONFIRMATION, VALIDATION, rows_in_parts
-from .lineage import raw_columns_of
+from .run_log.lineage import raw_columns_of
 from .paths import OVERVIEW, REPORT_FILE, next_version_name
 from .records import Exposure, ExposureScope
 from .run_file import runs_of

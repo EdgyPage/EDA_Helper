@@ -28,7 +28,7 @@ import report_checks
 import scaling
 from scaling import check_peak_flat
 from eda_helper import charts_distributions as charts
-from eda_helper import (cache, clean_dataset, lineage, page, paths, report, report_publish,
+from eda_helper import (cache, clean_dataset, page, paths, report, report_publish,
                         run_summary, steps_prepare, suite_transforms, wording, workflows)
 from eda_helper.report_explore_models import model_predictors_html
 from eda_helper.report_explore_shared import how_computed
@@ -52,6 +52,7 @@ from eda_helper.report_pages import Section, render_topic
 from eda_helper.report_gallery import graph_gallery
 from eda_helper.report_topics import Contribution, TOPICS
 from eda_helper.run_file import starting_run_file
+from eda_helper.run_log import lineage
 from eda_helper.text import p_value_text
 from test_graph_menu import calibration_table
 

@@ -568,7 +568,7 @@ def toolbox_functions() -> set[str]:
     """Each function defined at the top of a Toolbox file, as an entry's "Runs as" names
     one, such as "collinearity.vif_table", read from the files' text."""
     functions = set()
-    for path in sorted((ROOT / "eda_helper").glob("*.py")):
+    for path in sorted((ROOT / "eda_helper").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         functions |= {f"{path.stem}.{node.name}" for node in tree.body
                       if isinstance(node, ast.FunctionDef)}
@@ -769,6 +769,8 @@ def avoided_words_in(text: str) -> list[str]:
     text = re.sub(r"`columns\.features\.(?:date_pairs|holidays)`", "", text)
     text = re.sub(r"\bdocs\.python\.org/3/library/datetime\.html#datetime\.date"
                   r"(?:\.isocalendar)?\b", "", text)
+    # The plural of the glossary's own term, Rote feature.
+    text = re.sub(r"\b[Rr]ote\s+features\b", "", text)
     # Statistics' own name for how many directions rows spread in, not a Grouping column.
     text = re.sub(r"\b[Ii]ntrinsic\s+dimension\b", "", text)
     return [word for word in avoided_words() if re.search(rf"\b{re.escape(word)}\b", text)]

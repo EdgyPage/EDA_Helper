@@ -21,7 +21,7 @@ from .model_cards import fitted_on_list
 from .records import ArtifactData, LineageEntry, StepInputs
 from .run_plan import BASELINE_ROW
 from .segments import ranked_rows_of
-from .steps_explore import SEED, STEP_TWO
+from .steps_explore import NODE_GAINS, SEED, STEP_TWO
 from .steps_explore_dataset import LINKS_RECORD
 from .steps_explore_model_rows import _part_positions_of, _units_at
 from .steps_explore_model_sizes import _leading_measure_of
@@ -33,7 +33,6 @@ from .text import number_text
 from .wording import count_of, joined_as_list
 
 
-NODE_GAINS = "table:node-gains"
 # What the table names as setting the order where no Causal graph did.
 ORDERED_BY_TIME = "time"
 
@@ -108,13 +107,16 @@ def _node_gains_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRo
 
 def nodes_of_predictors(profile: dict[str, object], record: dict[str, object]
                         ) -> dict[str, str]:
-    """The dataset each Predictor offered for the Target of `profile` is read from, by the name
-    it is read under, given the `record` of its dataset's links."""
+    """The dataset each Predictor offered for the Target of `profile` is read from, and each
+    summary the search may add, by the name it is read under, given the `record` of its
+    dataset's links."""
     linked = {}
     for link in record["links"]:
-        linked.update(dict.fromkeys(link["columns"].values(), link["dataset"]))
+        linked.update(dict.fromkeys([*link["columns"].values(), *link["summaries"]],
+                                    link["dataset"]))
     offered = [*profile["predictors"], *profile["text_predictors"],
-               *profile["place_predictors"]]
+               *profile["place_predictors"],
+               *chain.from_iterable(profile.get("summary_lists", {}).values())]
     return {name: linked.get(name, profile["dataset"]) for name in offered}
 
 

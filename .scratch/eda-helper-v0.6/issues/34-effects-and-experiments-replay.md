@@ -34,3 +34,9 @@ tests, a guide entry, `CHANGES.md`.
 
 - 2026-12-25, maintainer. A script is two files, a short one to read and its functions beside it:
   [D30](../decisions.md#d30---a-replay-script-is-two-files).
+- 2026-12-26, from 44, by the maintainer's answer. **The run log waits for this ticket's choices.** Today the logs of effects and experiment hold
+  Proposals, answers, changed columns, Cleaning scripts and the opening of Confirmation, and not the choices
+  inside their steps, such as an effect's adjustment set or how each Factor's effects were fitted.
+  Record each with `run_log.record_action(result.log_rows, "<action>", ...)` in the step that makes it, with a new action in
+  `run_log/actions.py` where none fits. A script's recipe is then made from those rows. Take what is logged out of `_NOT_LOGGED`
+  there, which the packet's README prints, and out of **Run log** in `CONTEXT.md` and "A log of decisions" in `CHANGES.md`.

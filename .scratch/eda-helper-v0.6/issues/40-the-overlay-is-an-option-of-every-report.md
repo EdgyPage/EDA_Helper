@@ -206,3 +206,6 @@ A new module and template for the overlay, `tools/toolbox_registry.py`, `page.py
 | Copying a published Report, checked against its record | `report_history.copy_publication` (0.6's 40) |
 | The size of every page in an overview's notice | `report_publish.with_page_total` (0.6's 40) |
 | Saving a copy of a Report as a new folder, whole or not at all | `report_share._save_copy` (0.6's 40) |
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/776bd6ab-26a5d07b.md) finds 100 of 3,164 files different: the overlay
+  on each page, `report.reader_notes` in each Run file, and a line in each notebook. No file of a Data packet differs.

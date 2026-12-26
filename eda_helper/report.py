@@ -17,7 +17,7 @@ from .artifacts import packet_path_of
 from .charts_distributions import Chart
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of
 from .intervals import confidence_of, level_text
-from .lineage import is_open
+from .run_log.lineage import is_open
 from .paths import PACKET_FOLDER
 from .records import (
     ArtifactData, ExposureScope, GraphRequest, LedgerEntry, LineageEntry, StepInputs,

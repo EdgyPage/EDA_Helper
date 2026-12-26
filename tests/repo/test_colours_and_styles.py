@@ -157,7 +157,7 @@ def files_read() -> list[str]:
     """The files the test reads, as paths from the repo's top: every Toolbox file and the
     guide's builder."""
     toolbox = sorted(path.relative_to(ROOT).as_posix()
-                     for path in (ROOT / "eda_helper").glob("*.py"))
+                     for path in (ROOT / "eda_helper").rglob("*.py"))
     return [*toolbox, *TOOLS_READ]
 
 
