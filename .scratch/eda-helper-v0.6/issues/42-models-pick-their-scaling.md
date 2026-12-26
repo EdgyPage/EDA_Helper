@@ -257,3 +257,13 @@ Report's explore pages, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
   - The build itself was never run as one. Run it on 24 fresh Studies of each planted kind it should help and 60 of ordinary
     lines, and record the gain, before the ticket closes.
   - Build after 25's second half: each preparation and each new pair needs its step in a Replay script and its log row.
+
+- 2026-12-26, maintainer. **The build starts now,** as set out in the entry on what is built: the two-option preparation stage, and pairs in
+  both forms. 25's parts 1 and 2a are merged, and its Comments say under "For 42" how a new scaling and a feature of a
+  scaled column get their step in a Replay script. 44's log takes a row for the stage's choice, with what the other option
+  scored, and 45's page and `copilot/20` name the stage. You may edit `copilot/20` for this. Teaching is never cut to fit its
+  9,000 characters: split a file or move a part.
+- 25's 2b is being built beside this and changes prepare's steps, `replay_recipe.py`'s tables of columns and
+  `steps_explore_run_log.py`'s rows on columns. Keep to the search's rows (`steps_explore_run_log_search.py`), the fits and the pairs.
+- A Model card gives effects in the column's own units, and says in one sentence when a column was straightened first.
+- The gain is measured once more by the maintainer on fresh Studies when the build is done: don't run that here.
