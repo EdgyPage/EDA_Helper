@@ -40,3 +40,21 @@ tests, a guide entry, `CHANGES.md`.
   Record each with `run_log.record_action(result.log_rows, "<action>", ...)` in the step that makes it, with a new action in
   `run_log/actions.py` where none fits. A script's recipe is then made from those rows. Take what is logged out of `_NOT_LOGGED`
   there, which the packet's README prints, and out of **Run log** in `CONTEXT.md` and "A log of decisions" in `CHANGES.md`.
+
+- 2026-12-26, maintainer. **Built in two parts, each through every phase.**
+  - **Part 1, the log, is the build now under way.** It needs nothing of 25's last part, 26 or 27, which are being built beside it.
+    - Every choice inside effects' and experiment's steps gets a row, by the entry above from 44: for effects, the graph read, the Nodes
+      used and left out, each link and same-day warning, each Node's adjustment set with the reason for each column, the model
+      and its standard errors, the contrast compared, 28's and 29's tests, the graph search's Proposal, Confirmation's re-check and
+      every "no estimate" with its reason; for experiment, the design read, each Factor's model, the terms kept, the randomization
+      checks and what was refused.
+    - A row holds what a script needs to do the same again. `by` is the person where the Run file or their answer settled it, as the
+      docstring of `run_log/actions.py` says.
+    - 45's page, the packet's `README.md`, the glossary and `copilot/28` say what those logs now hold. You may edit `copilot/28`;
+      teaching is never cut to fit its 9,000 characters.
+    - **Then say in the Comments, as a table, which published numbers of effects and experiment a script can cover from the log,** which
+      it can't and why. That table is part 2's plan.
+    - No number, Report sentence or Artifact of either Workflow changes but for the page of the log.
+  - **Part 1 finishes with the Status still `open`.** Part 2, the scripts, waits for 27.
+- Keep out of `replay_recipe.py`, `replay_script.py` and `replay_functions.py`, and make edits to `run_log/actions.py` additions only: 25 and 26 are at work
+  there.
