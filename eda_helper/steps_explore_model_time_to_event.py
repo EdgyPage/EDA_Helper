@@ -13,7 +13,8 @@ import pandas as pd
 from . import intervals, survival
 from .artifacts import artifact_id_of
 from .clean_dataset import (
-    PART_COLUMN, TRAINING, VALIDATION, open_clean_dataset, unit_key_text_ranks_of,
+    LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, VALIDATION, open_clean_dataset, rows_in_parts,
+    unit_key_text_ranks_of,
 )
 from .lineage import lineage_of, read_lineage
 from .model_cards import cox_card_of
@@ -35,8 +36,9 @@ HORIZON_CALIBRATION = "table:horizon-calibration"
 @dataclass(frozen=True, kw_only=True)
 class _FollowedUnits:
     """The follow-up a time-to-event Target's models read: each Unit's `durations`, whether each
-    is in Training (`training`), and of the Training and Validation rows, their `positions` in
-    the Clean dataset's `row_count` rows, their `columns` and each one's Unit (`units`)."""
+    is in Training (`training`), and of the Training and Validation rows the Split kept, their
+    `positions` in the Clean dataset's `row_count` rows, their `columns` and each one's Unit
+    (`units`)."""
 
     durations: survival.Durations
     training: np.ndarray
@@ -48,14 +50,15 @@ class _FollowedUnits:
 
 def _followed_units_of(study_folder: Path, profile: dict[str, object]) -> _FollowedUnits:
     """Read the follow-up the models of the time to event in `profile` are fitted and scored
-    on: one row per Unit, its first, where the profile names a Unit key, and only the Units
-    with every number Predictor offered present, so every model reads the same Units."""
+    on, from the Training and Validation rows the Split didn't leave out: one row per Unit, the
+    first of those, where the profile names a Unit key, and only the Units with every number
+    Predictor offered present, so every model reads the same Units. A Unit whose rows in
+    another part's time were left out is so followed in its own part alone."""
     unit = profile["unit_key"]
     names = list(dict.fromkeys([*profile["time_to_event"].values(), *profile["predictors"]]))
     folder = study_folder / profile["dataset"]
-    part = open_clean_dataset(folder, [PART_COLUMN])
-    labels = np.asarray(part[PART_COLUMN].astype(str))
-    positions = np.flatnonzero(np.isin(labels, [TRAINING, VALIDATION]))
+    split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    positions = np.flatnonzero(rows_in_parts(split, [TRAINING, VALIDATION]))
     columns = _opened_columns(study_folder, profile, names, positions)
     if unit is not None:
         columns[unit] = unit_key_text_ranks_of(folder, unit, positions)
@@ -64,8 +67,10 @@ def _followed_units_of(study_folder: Path, profile: dict[str, object]) -> _Follo
     durations = durations.at(complete_follow_up_of(durations, columns, profile["predictors"],
                                                    profile["types"]))
     units = np.asarray(columns[unit]) if unit is not None else np.arange(len(positions))
-    return _FollowedUnits(durations=durations, positions=positions, row_count=len(labels),
-                          training=labels[positions][durations.rows] == TRAINING,
+    in_training = (split[PART_COLUMN] == TRAINING).to_numpy()
+    return _FollowedUnits(durations=durations, positions=positions,
+                          row_count=len(split[PART_COLUMN]),
+                          training=in_training[positions[durations.rows]],
                           columns=columns, units=units)
 
 

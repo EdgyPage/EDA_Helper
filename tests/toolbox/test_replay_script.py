@@ -373,6 +373,36 @@ def test_an_unknown_step_or_version_is_refused_by_name(
     assert not explored.functions_file.exists()
 
 
+def one_step_script(folder: Path, function: str, **more: object) -> tuple[str, str]:
+    """The texts of the script and the functions file of a recipe with one step, a call of
+    `function`, which `more` adds to."""
+    recipe = folder / "value-ols-full.json"
+    recipe.write_text(json.dumps({
+        "version": replay_script.RECIPE_VERSION, "model": "value-ols-full", "published": [],
+        "versions": {}, "steps": [{"function": function, "parameters": {}} | more]}),
+        encoding="utf-8")
+    script, functions = replay_script.write_script(recipe)
+    return script.read_text(encoding="utf-8"), functions.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("function", "named"), [
+    ("score_number_target", ["number_scores_of"]),
+    ("score_classes", ["class_scores_of", "every_class_scores_of"]),
+    ("score_follow_up", ["follow_up_scores_of"])])
+def test_the_functions_file_names_the_functions_that_say_what_its_scores_are(
+        tmp_path: Path, function: str, named: list[str]) -> None:
+    _, text = one_step_script(tmp_path, function)
+    comment = text.partition("# What the run published")[2].partition("PUBLISHED =")[0]
+    assert re.findall(r"`(\w+_scores_of)`", comment) == named
+    for name in named:
+        assert f"\ndef {name}(" in text
+
+
+def test_a_step_s_note_opens_its_comment(tmp_path: Path) -> None:
+    text, _ = one_step_script(tmp_path, "score_number_target", note="Only for this model.")
+    assert "# 1. Only for this model. Score the predictions." in text
+
+
 def test_no_two_models_share_a_functions_file() -> None:
     """Names that differ in little, that Python can't import, or that are long."""
     long = "a" * 200

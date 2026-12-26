@@ -43,9 +43,9 @@ import scaling
 from eda_helper import (replay_functions, replay_recipe, replay_script, report_publish,
                         suite_models)
 from eda_helper.artifacts import id_name_of
-from eda_helper.clean_dataset import LEFT_OUT_COLUMN, open_clean_dataset
+from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_dataset
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
-from eda_helper.records import StepInputs
+from eda_helper.records import LineageEntry, StepInputs
 from eda_helper.report_history import published_generation
 from eda_helper.run_file import starting_run_file, target_name
 from eda_helper.steps_explore import WITH_INTERACTIONS
@@ -399,6 +399,116 @@ def report_text_of(run_folder: Path) -> str:
     return " ".join(text.split())
 
 
+def test_a_bayesian_network_s_script_says_why_it_fits_one_regression(walk: Explored) -> None:
+    """A reader who opens a Bayesian network's script finds a plain regression, so it says that
+    this is the network's part for the Target, on the columns the graph gives it."""
+    for target in TARGETS:
+        model = model_of(target, f"{NETWORK} (full)")
+        said = said_in(walk.scripts[model])
+        assert f"the graph you drew or accepted ({GRAPH})" in said, model
+        assert "its Predictors come from that graph" in said, model
+    assert "the graph you drew" not in said_in(walk.scripts["order_value-ols-full"])
+
+
+def said_in(script: Path) -> str:
+    """The comments of `script`, on one line."""
+    lines = script.read_text(encoding="utf-8").splitlines()
+    return " ".join(line.strip().removeprefix("# ") for line in lines
+                    if line.strip().startswith("#"))
+
+
+# --- Why a model has no script ----------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def orders_dataset(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A Clean dataset of three columns."""
+    table = pd.DataFrame({"order_value": ["1", "2"], "distance_km": ["3", "4"],
+                          "site": ["north", "south"]})
+    types = {"order_value": {"type": "numeric"}, "distance_km": {"type": "numeric"},
+             "site": {"type": "categorical"}}
+    return write_clean_dataset(tmp_path_factory.mktemp("waiting"), table, types,
+                               name="clean-orders-1", unit_key=None)
+
+
+def waiting_model(folder: Path, card: dict[str, object] | None = None, *,
+                  name: str = "distance_km",
+                  lineage: list[LineageEntry] | None = None, top_levels: object = None,
+                  types: dict[str, str] | None = None) -> replay_recipe.ReplayedModel:
+    """An OLS of `order_value` on the column `name` of the Clean dataset in `folder`,
+    with these parts of its Model card, of prepare's Lineage and types, and of the levels
+    explore read."""
+    kinds = {"order_value": "numeric"} | (types or {})
+    return replay_recipe.ReplayedModel(
+        profile={"target": "order_value", "target_type": "numeric", "unit_key": None,
+                 "top_levels": {name: top_levels} if top_levels else {},
+                 "dataset": "clean-orders-1"},
+        setup={}, level=0.95, versions={}, is_shared=False,
+        card={"model": "ols", "predictor_set": "full", "predictors": [{"name": name}],
+              "settings": []} | (card or {}),
+        scores={"validation": pd.DataFrame([
+            {"row": "ols", "predictor_set": "full", "units": 9, "median_error": 1.0}])},
+        origin=CleanOrigin(folder=folder, sources=[], scripts=[],
+                           types={column: {"type": kind} for column, kind in kinds.items()},
+                           lineage=lineage or []))
+
+
+def test_the_reason_names_the_change_prepare_made_to_a_column(orders_dataset: Path) -> None:
+    change = LineageEntry(
+        column="km_boxcox", step="suite_transforms", raw_columns=["km"],
+        decision_id="transform:km", reason="km by Box–Cox with λ 0.5 (its square root), so its "
+                                           "long tail pulls less on a straight-line fit.")
+    reason = replay_recipe.reason_without_script_of(
+        waiting_model(orders_dataset, name="km_boxcox", lineage=[change]))
+    assert "km_boxcox" in reason and "km by Box–Cox with λ 0.5 (its square root)" in reason
+    assert not reason.endswith(".")
+
+
+def test_the_reason_says_how_many_levels_explore_read(orders_dataset: Path) -> None:
+    reason = replay_recipe.reason_without_script_of(waiting_model(
+        orders_dataset, name="site", types={"site": "categorical"},
+        top_levels={"levels": ["north", "south"], "other": "elsewhere"}))
+    assert "site" in reason and "2 most common levels" in reason and '"elsewhere"' in reason
+
+
+def test_the_reason_says_what_a_column_a_script_cannot_read_is(orders_dataset: Path) -> None:
+    text = replay_recipe.reason_without_script_of(waiting_model(
+        orders_dataset, name="remarks", types={"remarks": "free text"}))
+    assert "remarks" in text and "free text" in text
+    added = replay_recipe.reason_without_script_of(waiting_model(
+        orders_dataset, name="visits_last"))
+    assert "visits_last" in added and "after prepare" in added
+
+
+@pytest.mark.parametrize(("method", "words"), [
+    ("balanced", "each class counts alike"),
+    ("rare_class_sample", "every row of the rare classes")])
+def test_a_model_with_class_weights_says_on_its_card_and_in_the_readme_it_has_no_script(
+        orders_dataset: Path, tmp_path: Path, method: str, words: str) -> None:
+    card = {"weights": {"class_balance": method}}
+    model = waiting_model(orders_dataset, card)
+    reason = replay_recipe.reason_without_script_of(model)
+    assert words in reason and method in reason
+    assert replay_recipe.reason_in_the_card_of(model.card) == reason
+    replay_recipe._write_replay_files(tmp_path, {"order_value-ols-full": model})
+    readme = " ".join((tmp_path / "README.md").read_text(encoding="utf-8").split())
+    assert f"`order_value-ols-full` has no Replay script yet, because {reason}." in readme
+    assert "python replay/" not in readme
+
+
+def test_the_readme_and_the_card_name_each_model_that_reads_interactions(
+        walk: Explored) -> None:
+    readme = " ".join((walk.packet / "README.md").read_text(encoding="utf-8").split())
+    text = report_text_of(walk.run_folder)
+    waiting = [model for model, card in walk.cards().items() if card.get("interactions")]
+    assert waiting
+    for model in waiting:
+        said = f"`{model}` has no Replay script yet, because it reads interactions."
+        assert said in readme, model
+    said = "This model has no Replay script yet, because it reads interactions."
+    assert text.count(said) == len(waiting)
+
+
 # --- Cox, which has no Confirmation score -----------------------------------------------------
 
 
@@ -434,13 +544,16 @@ def rows_and_columns_of(walk: Explored, names: list[str]
 
 
 def test_the_rows_file_marks_the_rows_a_time_to_event_s_models_read(walk: Explored) -> None:
-    """Its models read each Training and Validation row that holds every number, the rows the
-    Split left out too, so the mark is of what they read and not of what other Targets' do."""
-    rows, columns, _ = rows_and_columns_of(walk, ["order_date", *NUMBERS])
+    """Its models read each Training and Validation row that the Split kept and that holds
+    every number, so the mark is of what they read and not of what other Targets' do."""
+    rows, columns, kept = rows_and_columns_of(walk, ["order_date", *NUMBERS])
     mark = f"models_read:{UNTIL_CLOSED}"
     assert mark in rows, list(rows)
     whole = np.logical_and.reduce([columns[name].notna() for name in ["order_date", *NUMBERS]])
     assert not (rows[mark] & ~whole).any()
+    # The study's own check: the Split left out rows the models would otherwise read.
+    assert (whole & ~kept & (rows["part"] == "training")).any()
+    assert not (rows[mark] & ~kept).any()
     card = walk.cards()[model_of(UNTIL_CLOSED, "cox (full)")]
     assert (rows[mark] & (rows["part"] == "training")).sum() == card["training_units"]
     scored = walk.table("model-scores", UNTIL_CLOSED)["rows"].astype(int)

@@ -11,8 +11,9 @@ later, with no run:
     from eda_helper import replay_script
     replay_script.write_script(Path("order_value-shallow_tree-full.json"))
 
-A recipe holds `version`; `model`, its name; `steps`, in order, each a `function` and its
-`parameters`; `published`, each score as its `part`, `class` (only where it is one class's),
+A recipe holds `version`; `model`, its name; `steps`, in order, each a `function`, its
+`parameters` and, where this model's reason isn't every model's, a `note` that opens the step's
+comment; `published`, each score as its `part`, `class` (only where it is one class's),
 `measure` and `value`; and `versions`, the software the run used. `STEPS` says how each step is
 written: the names it reads and gives, and why it is there. A new kind of step is one more
 function in `replay_functions` and one more entry here.
@@ -38,6 +39,7 @@ from functools import cache
 from pathlib import Path
 
 from . import replay_functions as functions
+from .reduction import NEIGHBOUR_COLUMNS_AS_IS
 from .refusals import Refused, refuse
 from .suite_models import MOST_LEVELS, RARE_LEVEL_ROWS
 from .wording import joined_as_list
@@ -81,8 +83,10 @@ _MOST_ROWS = "It is fitted on at most `most_rows` Training rows, drawn at random
 _REPEATS_LEFT_OUT = ("If the run made Predictors (`made_predictors` lists them), a column of "
                      "theirs that only repeats a mix of the others is left out.")
 _PREDICT = "Predict the Validation and Confirmation rows, which the fit never read."
-_SCORE = ("Score the predictions, and how far each score could move with other rows. The same "
-          "`seed` gives the same random draws as the run's.")
+_SCORE = ("Score the predictions. A score's `_low` and `_high` are the ends of its interval: "
+          "how far it moves when the rows scored are drawn again at random, a whole Unit at a "
+          "time. The model isn't fitted again, so an interval doesn't show what other Training "
+          "rows would change. The same `seed` gives the same random draws as the run's.")
 _SCORE_PARTS = f"{_SCORE} `parts` are the parts of the Split the run scored this model on."
 _WORKING_BYTES = "`working_bytes` is about how much memory it works in at a time."
 
@@ -135,7 +139,8 @@ STEPS = {step.function.__name__: step for step in (
               "itself, so they keep every level. The run numbers the levels another way once "
               "it has made any Predictor, so `features` says whether it had."),
     _Step(function=functions.balance_classes, reads="rows", gives="rows",
-          why="Add Training rows of the rarer classes, so the fit doesn't look past them. By "
+          why="Add Training rows of the rarer classes, until the fit reads as many of each "
+              "class as of the largest. By "
               "`method` \"random_oversampling\" each is a copy of a row, and by the others it "
               "is made up from rows near each other. No added row is ever scored or counted. "
               f"{_WORKING_BYTES}"),
@@ -145,7 +150,7 @@ STEPS = {step.function.__name__: step for step in (
               "long. Only Training and Validation rows are read, and one row for each Unit."),
     _Step(function=functions.fit_constant, reads="rows", gives="model",
           why="Work out the baseline's one answer from the Training rows. It reads no "
-              "Predictor: a model worth using does better."),
+              "Predictor. The run measures its other models against it."),
     _Step(function=functions.predict_constant, reads="model, rows", gives="predictions",
           why="Give every Validation and Confirmation row that answer."),
     _fit(functions.fit_least_squares,
@@ -199,10 +204,12 @@ STEPS = {step.function.__name__: step for step in (
          "it keeps them, and answers for a new row with its `neighbours` nearest. It keeps at "
          f"most `most_rows`, drawn at random. {_WORKING_BYTES}"),
     _fit(functions.fit_by_nearest_rows_on_components,
-         "it keeps them, and answers for a new row with its `neighbours` nearest. With this "
-         "many columns every row is about as far as any other, so distances are measured on a "
-         "few mixes of them. It keeps at most `most_rows`, drawn at random. "
-         f"{_WORKING_BYTES}"),
+         "it keeps them, and answers for a new row with its `neighbours` nearest. The "
+         "more columns a distance adds up, the less it can tell near rows from far ones. So "
+         "past "
+         f"{NEIGHBOUR_COLUMNS_AS_IS} columns, with one for each number and for each level of a "
+         "category but its first, distances are measured on a few mixes of them. It keeps at "
+         f"most `most_rows`, drawn at random. {_WORKING_BYTES}"),
     _prediction(functions.predict_from_nearest_rows),
     _prediction(functions.predict_from_components),
     _fit(functions.fit_by_one_tree,
@@ -231,6 +238,9 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.score_follow_up, reads="rows, predictions", gives="scores",
           why=_SCORE),
 )}
+# The functions whose docstrings say what each score is, as a functions file points to them.
+_SCORE_FUNCTIONS = (functions.number_scores_of, functions.follow_up_scores_of,
+                    functions.class_scores_of, functions.every_class_scores_of)
 # What every script needs, whatever its steps.
 _ALWAYS = (functions.tell, functions.version_differences_of, functions.compared_scores_of,
            functions.score_differences_of, functions.replay_verdict_of, functions.report_result)
@@ -274,9 +284,8 @@ TOLERANCE = {tolerance}
 VERSIONS = {versions}
 PACKAGES = {packages}
 # What the run published, by part of the Split, then by class: "" is the whole Target. A score's
-# _low and _high are the ends of its interval. The function below that works a score out says
-# what it is: `number_scores_of`, `follow_up_scores_of`, or for classes `class_scores_of` and
-# `every_class_scores_of`.
+# _low and _high are the ends of its interval. The docstring that says what each score is:
+# {score_functions}, below.
 PUBLISHED = {published}
 
 
@@ -421,7 +430,11 @@ def _functions_text_of(recipe: dict[str, object], copied: list[_Copied]) -> str:
         f"Keep this file beside {recipe['model']}.py, which calls the functions in it.",
         "You can skip it: the script has every step in order. This file holds how each step is "
         "done, what the run published, and the comparison with it.")
+    names = {each.name for each in copied}
+    says_what = [f"`{function.__name__}`" for function in _SCORE_FUNCTIONS
+                 if function.__name__ in names]
     return _FUNCTIONS.format(
+        score_functions=joined_as_list(says_what),
         opening=opening, name=_literal_of(recipe["model"], 0),
         imports=_imports_text_of(imports), stops=stops,
         packages=_literal_of(_packages_of(imports), 0),
@@ -645,7 +658,8 @@ def _steps_text_of(steps: list[dict[str, object]]) -> str:
         written = STEPS[step["function"]]
         if step["function"] != before:
             number += 1
-            lines += ["", *_comment_lines_of(f"{number}. {written.why}")]
+            why = " ".join([*([step["note"]] if "note" in step else []), written.why])
+            lines += ["", *_comment_lines_of(f"{number}. {why}")]
         before = step["function"]
         lines += _call_lines_of(written, step["parameters"])
     return "\n".join(lines[1:])

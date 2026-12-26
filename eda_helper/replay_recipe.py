@@ -43,7 +43,7 @@ from .suite_models import (
     TREE_LEAF_SHARE,
 )
 from .suite_transforms import DAY_OF_WEEK_ID
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 # In the Data packet: the folder of the recipes and their scripts, and the file that says how
 # to run one.
@@ -61,6 +61,13 @@ _LAST_LABELS = ("units", "events")
 _WHOLE_TARGET_SCORES = ("accuracy", "balanced_accuracy", "log_loss")
 # How the id of the models' scores on the Confirmation part starts, before a Target's name.
 CONFIRMED_SCORES = "table:confirmation-scores"
+# What each class balance a script can't repeat did to the fit.
+_WEIGHTED_CLASSES = {
+    "balanced": "its Training rows were weighted so that each class counts alike",
+    "rare_class_sample": ("it was fitted on every row of the rare classes and a weighted "
+                          "sample of the others")}
+# What the Report, its Model cards and the README say of a model with no script, before why.
+_NONE_YET = "has no Replay script yet, because"
 # The most Replay scripts the Report and the packet's README name one by one.
 _MOST_NAMED = 3
 
@@ -213,12 +220,21 @@ def reason_without_script_of(model: ReplayedModel) -> str | None:
         if feature["kind"] not in _FEATURE_STEPS or "source_fill" in feature["parameters"]:
             return f"it reads the feature {feature['names'][0]}, which a script can't make yet"
     for name in model.columns():
-        # The network reads each category whole, where the other models read its top levels.
-        is_cut = not model.is_network and model.profile["top_levels"].get(name)
-        if is_cut or not _is_made_again(model, name):
-            return (f"it needs {name}, which EDA Helper changed after reading it, in a way a "
-                    "script can't repeat yet")
+        change = _change_no_script_makes(model, name)
+        if change is not None:
+            return f"it needs {name}, which a script can't make yet: {change}"
     return None
+
+
+def reason_in_the_card_of(card: dict[str, object]) -> str | None:
+    """`reason_without_script_of`, as far as the Model `card` alone gives one."""
+    if card.get("interactions"):
+        return "it reads interactions"
+    balance = card.get("weights", {}).get("class_balance", "none")
+    if balance in ("none", *OVERSAMPLING):
+        return None
+    how = _WEIGHTED_CLASSES.get(balance, "the search balanced its classes")
+    return f"{how} (the class balance {balance!r}), which a script can't do yet"
 
 
 def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
@@ -226,11 +242,11 @@ def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
     if model.origin.scripts:
         named = joined_as_list([script.file_name for script in model.origin.scripts])
         return f"its Raw data went through a Cleaning script ({CLEANING_FOLDER}/{named})"
-    if model.card.get("interactions"):
-        return "it reads interactions"
-    if model.row not in _FITS or model.class_balance() not in ("none", *OVERSAMPLING):
-        return (f"a script can't fit {model.row} yet with the class balance "
-                f"{model.class_balance()}")
+    reason = reason_in_the_card_of(model.card)
+    if reason is not None:
+        return reason
+    if model.row not in _FITS:
+        return f"a script can't fit {model.row} yet"
     filled = [each["name"] for each in model.card["predictors"]
               if each["name"] in model.setup.get("fills", {})]
     if filled and not model.is_network:
@@ -240,15 +256,28 @@ def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
     return None
 
 
-def _is_made_again(model: ReplayedModel, name: str) -> bool:
-    """Whether a script can make the column `name`: read from the Raw data as its type and no
-    more, or the day of the week of one that is."""
+def _change_no_script_makes(model: ReplayedModel, name: str) -> str | None:
+    """What was done to the column `name` that a script can't do yet, as the Lineage words it,
+    or None where a script can make it: read from the Raw data as its type and no more, or the
+    day of the week of one that is."""
+    # The network reads each category whole, where the other models read its top levels.
+    kept = model.profile["top_levels"].get(name)
+    if kept and not model.is_network:
+        levels = count_of(len(kept["levels"]), "most common level")
+        return f'it was read with its {levels} and the rest as "{kept["other"]}"'
     raw = model.raw_column_of(name)
-    if model.origin.types.get(raw, {}).get("type") not in _CLEANED_TYPES:
-        return False
-    return {name, raw} <= model.saved_columns() and all(
-        entry.left_as_it_was or str(entry.decision_id).startswith(("type:", "missing:"))
-        for entry in model.origin.lineage if entry.column == raw)
+    changes = [entry.reason.removesuffix(".") for entry in model.origin.lineage
+               if entry.column == raw and not entry.left_as_it_was
+               and not str(entry.decision_id).startswith(("type:", "missing:"))]
+    if changes:
+        return "; ".join(changes)
+    kind = model.origin.types.get(raw, {}).get("type")
+    if kind is not None and kind not in _CLEANED_TYPES:
+        return f"its type is {kind}"
+    if kind is None or not {name, raw} <= model.saved_columns():
+        return (f"{model.origin.folder.name} doesn't hold it, so it was made or read from "
+                "another dataset after prepare")
+    return None
 
 
 # --- The steps --------------------------------------------------------------------------------
@@ -443,6 +472,21 @@ _FITS: dict[str, Callable[[ReplayedModel], list[dict[str, object]]]] = {
 }
 
 
+def _fit_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
+    """The steps of `model` from the fit to the predictions. A Bayesian network's say why they
+    are those of one regression."""
+    steps = _FITS[model.row](model)
+    if model.is_network:
+        graph = model.setup["causal_graph"]
+        steps[0]["note"] = (
+            f"This is the Bayesian network of the graph you drew or accepted ({graph}). It "
+            "fits each column of the graph by a regression of its own, on the columns of the "
+            "Nodes with an arrow into that column's Node. Predicting the Target takes only the "
+            "Target's own regression, so this script fits that one alone, and its Predictors "
+            "come from that graph, not from the lists the run's other models read.")
+    return steps
+
+
 def recipe_of(name: str, model: ReplayedModel) -> dict[str, object]:
     """The recipe of `model`, called `name`, one `reason_without_script_of` finds nothing
     against."""
@@ -458,7 +502,7 @@ def recipe_of(name: str, model: ReplayedModel) -> dict[str, object]:
         parts = list(dict.fromkeys(score["part"] for score in published))
         scored = _step(function, parts=parts, **scoring)
     return {"version": RECIPE_VERSION, "model": name,
-            "steps": [*_data_steps_of(model), *_FITS[model.row](model), scored],
+            "steps": [*_data_steps_of(model), *_fit_steps_of(model), scored],
             "published": published, "versions": model.versions}
 
 
@@ -543,8 +587,8 @@ def published_scores_of(scores: dict[str, pd.DataFrame], card: dict[str, object]
 
 def _write_replay_files(packet: Path, models: dict[str, ReplayedModel]) -> dict[str, str]:
     """Write to `packet` the recipe and the two files of the Replay script of each of
-    `models`, by name, that can have one, and a README that says how to run them. Return why
-    each of the others has none."""
+    `models`, by name, that can have one, and a README that says how to run them and why each
+    of the others has none. Return those reasons."""
     folder = packet / REPLAY_FOLDER
     reasons = {}
     scripts = []
@@ -559,18 +603,21 @@ def _write_replay_files(packet: Path, models: dict[str, ReplayedModel]) -> dict[
                           encoding="utf-8", newline="\n")
         script, _ = write_script(recipe)
         scripts.append(script)
-    if scripts:
-        (packet / README_FILE).write_text(_readme_of([script.name for script in scripts]),
-                                          encoding="utf-8", newline="\n")
+    if models:
+        (packet / README_FILE).write_text(
+            _readme_of([script.name for script in scripts], reasons),
+            encoding="utf-8", newline="\n")
     return reasons
 
 
-# The packet's README, but for its commands, which `_readme_of` fills in.
-_README = """# This Data packet
+# The packet's README: how it opens; how to run a script, but for the commands, which
+# `_readme_of` fills in; and what comes before the models that have none.
+_README_OPENING = """# This Data packet
 
 It holds the data behind each result of the Report. `trace.json` lists each file and the step
 that made it.
-
+"""
+_README_SCRIPTS = """
 ## Check a model with its Replay script
 
 A Replay script makes one model and its scores again from the Raw data, and compares the scores
@@ -612,18 +659,43 @@ can hold the name of the folder you ran the script in.
 The `.json` file of the script's name is its recipe: the list of steps both files were built
 from.
 """
+_README_WAITING = """
+## Models with no Replay script yet
+
+A Replay script makes a model and its scores again without EDA Helper. These models have none:
+
+"""
 
 
-def _readme_of(scripts: list[str]) -> str:
-    """The packet's README: what each of `scripts` does and how to run it."""
+def _readme_of(scripts: list[str], reasons: dict[str, str]) -> str:
+    """The packet's README: what each of `scripts` does and how to run it, and why each model
+    in `reasons` has none."""
+    text = _README_OPENING
+    if scripts:
+        text += _readme_scripts_of(scripts)
+    if reasons:
+        lines = [f"- `{name}` {_NONE_YET} {reason}.\n" for name, reason in reasons.items()]
+        text += _README_WAITING + "".join(lines)
+    return text
+
+
+def _readme_scripts_of(scripts: list[str]) -> str:
+    """The README's section on running each of `scripts`."""
     commands = "\n".join(f"       python {REPLAY_FOLDER}/{script}"
                          for script in scripts[:_MOST_NAMED])
     others = ""
     if len(scripts) > _MOST_NAMED:
         others = (f"\n   The `{REPLAY_FOLDER}` folder holds {len(scripts)} scripts, one for "
                   "each model. Run any of them the same way.\n")
-    return _README.format(commands=commands, others=others, folder=REPLAY_FOLDER,
-                          first=scripts[0])
+    return _README_SCRIPTS.format(commands=commands, others=others, folder=REPLAY_FOLDER,
+                                  first=scripts[0])
+
+
+def no_script_text_of(card: dict[str, object]) -> str:
+    """What the Report says beside the Model `card` of a model that has no Replay script for a
+    reason the card gives, or no text."""
+    reason = reason_in_the_card_of(card)
+    return "" if reason is None else f"This model {_NONE_YET} {reason}."
 
 
 def _replay_html(models: dict[str, ReplayedModel], reasons: dict[str, str],
@@ -645,7 +717,7 @@ def _replay_html(models: dict[str, ReplayedModel], reasons: dict[str, str],
         sentences.append(f"The Data packet has one for {held}. The packet's {README_FILE} says "
                          "how to run one. Each is two files: the script, which is the one to "
                          "read, and the functions it calls. The Toolbox hasn't run any.")
-    sentences += [f"{name} has no Replay script yet, because {reason}."
+    sentences += [f"{name} {_NONE_YET} {reason}."
                   for name, reason in reasons.items()]
     if older_datasets:
         named = joined_as_list(older_datasets)

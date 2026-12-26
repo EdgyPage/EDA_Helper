@@ -300,7 +300,8 @@ class _Dataset:
 
     Records each column's type and source, which columns come from Period sets, and the
     Lineage and Unit keys from Prepare. Unit codes use -1 for missing values. With no Unit
-    key the codes are None. The part masks identify Training and Validation rows.
+    key the codes are None. The part masks identify the Training and Validation rows that
+    models can be fitted and scored on: those the Split didn't leave out.
     """
 
     name: str
@@ -968,8 +969,8 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
                     period_set_columns=period_set_columns, unit_keys=unit_keys,
                     lineage=read_lineage(folder)[0], unit_codes=unit_codes,
                     unit_count=unit_count,
-                    in_training=(columns[PART_COLUMN] == TRAINING_PART).to_numpy(),
-                    in_validation=(columns[PART_COLUMN] == FLOOR_PART).to_numpy())
+                    in_training=eligible_part_rows(columns, TRAINING_PART),
+                    in_validation=eligible_part_rows(columns, FLOOR_PART))
 
 
 def _columns_and_types(study_folder: Path, name: str, derived_sets: list[str]
@@ -1192,8 +1193,6 @@ def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles:
     """Count available default and named outputs without materializing model columns.
     `linked_types` are the types of the Predictors read from other datasets, by name."""
     training = dataset.in_training
-    if LEFT_OUT_COLUMN in dataset.columns:
-        training = training & ~dataset.columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
     if not training.any():
         return 0
     date = prepare["split"]["date_column"]

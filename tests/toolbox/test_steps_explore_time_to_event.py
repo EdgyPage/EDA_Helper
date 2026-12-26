@@ -13,20 +13,27 @@ have no churn date, so their follow-up is censored there."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from eda_helper.artifacts import artifact_id_of
-from eda_helper.records import ArtifactData, StepResult
+from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.run_file import target_name
+from eda_helper.steps_explore_dataset import clean_dataset_and_objective
+from eda_helper.steps_explore_confirmation import _confirmation_of
+from eda_helper.steps_explore_model_time_to_event import (_time_to_event_models_of,
+                                                          followed_rows_mark_of)
+from eda_helper.steps_explore_segments import _segments_of_kind
 
 from explore_walks import (
     Written, edit_run_file, fewer_resamples, go_to_the_end, decide_warned, new_explore_run,
     opened_run, prepared_study, report_written,
 )
 from test_report_explore import part_of
+from test_run_plan import CLEAN, explore_run_file, write_clean_dataset
 
 CUSTOMERS = 3_000
 TARGET = {"start": "signup_date", "end": "churn_date"}
@@ -260,3 +267,95 @@ def test_the_report_s_model_cards_part_shows_cox_s_card_and_not_no_model(
     assert "come in a later version" not in cards
     assert "cox-full.json" in cards
     assert "log hazard ratio" in cards and "monthly_spend" in cards
+
+
+# --- The rows the Split left out --------------------------------------------------------------
+
+VISIT_TYPES = {"customer_id": {"type": "identifier"}, "signup_date": {"type": "date"},
+               "churn_date": {"type": "date"}, "region": {"type": "categorical"},
+               "monthly_spend": {"type": "numeric"}}
+
+
+def visits() -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """Three rows for each of 900 customers, a row's dates and spend its own, with each row's
+    part and whether the Split left it out. A third of the customers have rows in Training
+    and Validation, and the Split left out those in Training, which come first; a third have
+    all their rows in Training, the first of them in a buffer; and the rest are whole, in
+    each part in turn."""
+    customers = churn_table().head(900)
+    table = customers.loc[customers.index.repeat(3)].reset_index(drop=True)
+    rng = np.random.default_rng(4)
+    table["monthly_spend"] = np.round(table["monthly_spend"] + rng.normal(0, 4, 2_700), 2)
+    signup = pd.to_datetime(table["signup_date"]) + pd.to_timedelta(
+        np.tile([0, 20, 40], 900), "D")
+    churn = pd.to_datetime(table["churn_date"])
+    table["signup_date"] = signup.dt.strftime("%Y-%m-%d")
+    table["churn_date"] = churn.where(churn > signup).dt.strftime("%Y-%m-%d")
+    table = table.astype({"monthly_spend": str}).where(table.notna(), None)
+    kind, place = np.arange(2_700) // 3 % 3, np.arange(2_700) % 3
+    whole = np.array(["training", "validation", "confirmation"])[np.arange(2_700) // 9 % 3]
+    part = np.select([(kind == 0) & (place == 2), kind == 2], ["validation", whole],
+                     "training")
+    return table, part, ((kind == 0) & (place < 2)) | ((kind == 1) & (place == 0))
+
+
+def explored_visits(study: Path, table: pd.DataFrame, part: np.ndarray, left_out: np.ndarray
+                    ) -> tuple[StepInputs, dict[str, object]]:
+    """The inputs of explore's steps after its first, on a Clean dataset of `table`, and the
+    profile the first step gives the time until a customer churns."""
+    study.mkdir()
+    write_clean_dataset(study, table, VISIT_TYPES, unit_key="customer_id", part=part,
+                        left_out=left_out)
+    content = explore_run_file(targets={}, grouping=["region"], periods=[],
+                               clean_datasets=[CLEAN])
+    content["objective"]["targets"] = [
+        {"target": dict(TARGET), "predictors": list(PREDICTORS), "notes": ""}]
+    inputs = StepInputs(run_file=content, study_folder=study)
+    first = clean_dataset_and_objective(inputs)
+    inputs.earlier["clean_dataset_and_objective"] = first
+    (profile,) = [artifact.data for artifact in first.artifacts
+                  if isinstance(artifact.data, dict) and artifact.data.get("time_to_event")]
+    return inputs, profile
+
+
+def tables_of(inputs: StepInputs, profile: dict[str, object]) -> dict[str, str]:
+    """What the models step, the Segments and the Confirmation step give the Target, as text."""
+    with fewer_resamples():
+        models = _time_to_event_models_of(inputs, profile, {"full": list(PREDICTORS)}, [], None)
+        segments = _segments_of_kind(inputs, NAME, saved=None)
+        inputs.earlier["segments_and_leads"] = segments
+        confirmed = _confirmation_of(inputs, NAME, saved=None)
+    return {artifact.id: artifact.data.to_csv() if isinstance(artifact.data, pd.DataFrame)
+            else repr(artifact.data)
+            for result in (models, segments, confirmed) for artifact in result.artifacts}
+
+
+def test_a_row_the_split_left_out_moves_no_fit_score_or_segment(tmp_path: Path) -> None:
+    table, part, left_out = visits()
+    # Some rows of each part are left out, the first of the whole customers' among them.
+    left_out = left_out | (np.arange(len(table)) % 24 == 6)
+    assert set(part[left_out]) == {"training", "validation", "confirmation"}
+    changed = table.copy()
+    changed.loc[left_out, "monthly_spend"] = "500"
+    changed.loc[left_out, "region"] = "north"
+    changed.loc[left_out, "signup_date"] = "2020-01-01"
+    changed.loc[left_out, "churn_date"] = "2029-01-01"
+    first = tables_of(*explored_visits(tmp_path / "first", table, part, left_out))
+    second = tables_of(*explored_visits(tmp_path / "second", changed, part, left_out))
+    assert len(first) >= 7, list(first)
+    assert {name for name in first if first[name] != second[name]} == set()
+
+
+def test_a_unit_is_followed_from_its_first_row_the_split_kept(tmp_path: Path) -> None:
+    """A Unit the Split keeps for Validation has its Training rows left out, so no model
+    learns from it; one with a row in a buffer is followed from its next row."""
+    table, part, left_out = visits()
+    inputs, profile = explored_visits(tmp_path / "study", table, part, left_out)
+    read = followed_rows_mark_of(inputs.study_folder, profile)
+    kept = pd.Series(~left_out & (part != "confirmation"))
+    first_kept = kept & ~table["customer_id"].where(kept).duplicated()
+    assert read.tolist() == first_kept.tolist()
+    fits = _time_to_event_models_of(inputs, profile, {"full": list(PREDICTORS)}, [], None)
+    (scores,) = [artifact.data for artifact in fits.artifacts
+                 if artifact.id.startswith("table:model-scores")]
+    assert set(scores["rows"]) == {int((read & (part == "validation")).sum())}

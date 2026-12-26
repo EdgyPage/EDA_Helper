@@ -12,6 +12,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   picks one; the Statistics guide's entry on quantile regression gives it. The numbers of the
   median and 90th-percentile models can change. When most of a Target is 0, a coefficient that
   had no standard error can now have one.
+- **Models of a time to event no longer read rows the Split left out.** The Split leaves out a row
+  that is too close to another part: by its date, or since its Unit has rows in another part too. In
+  0.5, the Cox model and its baseline were fitted on such rows and scored on them, though no other
+  model was. A Unit held out for Validation could so be learned from in Training, which can make a
+  Validation score too good. The models, and the table of how long until the event in each Segment,
+  now read only the rows the Split kept. A Unit with several rows is followed from the first of its
+  rows that was kept. So Harrell's C, the calibration, the hazard ratios and the Segments of a time
+  to event can differ from 0.5's, for better or worse. Where the Split left out no row, nothing
+  changes.
+- **The Run plan's checks no longer read rows the Split left out.** They are the check for a
+  Predictor that gives its Target away, the difference in a Target's mean that the data could show,
+  and the counts of Validation rows and Units in each group. In 0.5 they read those rows too, so
+  which Predictors the plan proposes leaving out, and those numbers, can change.
 - **Prediction intervals.** Those of every skewed Target come from quantile regressions, so they
   can change too. A few of them had the same width at every row, because a fit didn't converge.
   Where that fit now converges, their width can differ from row to row. With a long Predictor
@@ -107,10 +120,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   means the Target's models were fitted on the row or scored on it, and False means the Split left
   the row out, or the row lacks a value the models need. A Bayesian network can read other rows than
   a Target's other models, so it has a column of its own, such as
-  `models_read:order_value:bayesian_network`. The models of a time to event also read rows the Split
-  left out. `cleaning/` holds each Cleaning script as prepare ran it. `trace.json` and `rows.csv`
-  hold no value from your data. To get all of this, run prepare again with this version, then run
-  explore on the Clean dataset it exports.
+  `models_read:order_value:bayesian_network`. `cleaning/` holds each Cleaning script as prepare ran
+  it. `trace.json` and `rows.csv` hold no value from your data. To get all of this, run prepare again
+  with this version, then run explore on the Clean dataset it exports.
 - **Prepare warns when a Raw data file changes while the run is under way.** The run and its Report
   name the file, since the Clean dataset may mix two versions of it: start a new prepare run. That
   run now reads a file you edited under its old name again, where it could reuse the columns an
@@ -148,8 +160,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   the script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
   isn't found either, the script says "Not reproduced", which folder it looked in and how to name
   another. The packet's new `README.md` says how to run it. A model has none yet if it needs a step
-  the script can't make, such as an interaction, a Cleaning script or a group average: the Report
-  then says why. A model of the time until an event has no Confirmation score, so its script checks
+  the script can't make, such as an interaction, a Cleaning script, a group average or classes
+  weighted to count alike: the Report and the packet's `README.md` then say why. A model of the time until an event has no Confirmation score, so its script checks
   the Validation score alone. In the packet's `rows.csv`, each row now also has `left_out`, whether
   the Split left it out, and `weight`, how much it counts in a score. For a Study from an earlier
   version, run prepare again, then explore.

@@ -1042,12 +1042,13 @@ def predict_from_trees(model: dict[str, object], rows: dict[str, object]) -> np.
 def follow_units(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
                  time_to_event: dict[str, str], unit: str | None, predictors: list[str],
                  types: dict[str, str]) -> dict[str, object]:
-    """The Training and Validation rows a model of the time until an event reads: each one's
-    days followed (`time`), whether the `event` was seen by then, its `part`, -1 where the
-    models left it out, its Unit, numbered in the order of the Units' text, and its Predictors,
-    as `columns`. `time_to_event` names the columns the days are worked out from: the `start`
-    and `end` dates, or the days (`duration`) and whether the `event` was seen."""
-    at = np.flatnonzero(np.isin(split["part"], [0, 1]))
+    """The Training and Validation rows a model of the time until an event reads, of those the
+    Split didn't leave out: each one's days followed (`time`), whether the `event` was seen by
+    then, its `part`, -1 where the models left it out, its Unit, numbered in the order of the
+    Units' text, and its Predictors, as `columns`. `time_to_event` names the columns the days
+    are worked out from: the `start` and `end` dates, or the days (`duration`) and whether the
+    `event` was seen."""
+    at = np.flatnonzero(np.isin(split["part"], [0, 1]) & ~split["left_out"])
     names = dict.fromkeys([*time_to_event.values(), *predictors])
     if unit is not None:
         names[unit] = None
@@ -1308,10 +1309,10 @@ def scores_with_intervals_of(measure: Callable[[np.ndarray], dict[str, np.ndarra
                              units: np.ndarray, *, seed: int, resamples: int,
                              interval_ends: list[float]) -> dict[str, float]:
     """Each score `measure` gives, and the two ends of its interval (`_low`, `_high`): the
-    range it falls in over `resamples` sets of Units drawn at random with `seed`, so it shows
-    how far the score could move with other rows. Each set draws as many Units as there are,
-    some more than once, and takes all of a Unit's rows each time. A few sets are worked out at
-    a time, so memory stays small."""
+    range it falls in over `resamples` sets of Units drawn at random with `seed`. The model
+    isn't fitted again, so it shows how far the score moves with the rows scored alone. Each set
+    draws as many Units as there are, some more than once, and takes all of a Unit's rows each
+    time. A few sets are worked out at a time, so memory stays small."""
     once = np.ones((1, len(units)), dtype=np.int64)
     scores = {name: float(value[0]) for name, value in measure(once).items()}
     units = np.unique(units, return_inverse=True)[1]

@@ -10,8 +10,9 @@ Source checked: yes
 A Python script that makes one model and its scores again without the Toolbox. It starts from the
 Raw data, cleans it, makes the model's Predictors, fits the model, predicts, and scores the parts
 of the Split the run scored it on: Validation, and for some models Confirmation too. It then
-prints each score the Report gives beside the one it made. Read it to see every step behind a
-number, or run it to check the number.
+prints each score the Report gives beside the one it made. Read it to see how a score was made
+from the Raw data once the run had chosen its model, or run it to check the score. It leaves out
+how the run chose, as "What it can't tell you" says.
 
 It is two files that belong together. The script is the one to read: it has each step in order,
 with the reason for it. The file beside it, whose name ends in `_functions.py`, holds the
@@ -24,7 +25,8 @@ The Toolbox writes it and never runs it. After an explore run, the Data packet's
 holds the two files for each model that has a Model card, and for the baseline of a time until an
 event, which has no card. Beside them is the recipe, the list of steps they were built from. The
 packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
-such as when it reads interactions or a kind of Predictor the script can't make yet. Data prepared
+such as when it reads interactions, or a kind of Predictor or a weighting of the classes that a
+script can't make yet. The packet's `README.md` lists those models too. Data prepared
 before version 0.6 needs prepare run again, then explore, before it gets one.
 
 ## What it assumes, and how the Toolbox checks

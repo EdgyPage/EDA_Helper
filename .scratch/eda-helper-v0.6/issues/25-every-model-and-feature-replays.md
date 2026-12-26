@@ -54,7 +54,9 @@ examples, on its research branch.
     and a Bayesian network read.
   - **Part 2, the columns:** every other feature kind, fill, interaction, reduced or blanket list and Cleaning script,
     timestamps with mixed zones, and columns joined from another dataset (17's `links.py`). The synthetic Studies made
-    to break it come with this part, on 43's generator if it is in.
+    to break it come with this part, on 43's generator if it is in. Added 2026-12-25, after part 1: the class balances
+    `balanced` and `rare_class_sample`, which no script can fit yet, and the three models of the tests' run that read
+    interactions (`order_value` and `items` by `linear_svr`, `late` by `logit`).
   - **The build now under way is part 1 alone.** Leave the ticket's Status `open` at its end, and say in the Report why
     a model waits for part 2, as 24 does now. The finish commits with the Status still open.
 - The script's shape is 24's: `make_again` first, short, in numbered steps an analyst can follow, with the working
@@ -153,3 +155,103 @@ examples, on its research branch.
 - **Finish phase, part 1.** Status stays `open` for part 2, as the maintainer's note above says. Outside Files:
   `tests/file_seconds.json` gains `test_replay_models.py`'s time, 660 seconds with `--full` on Windows, its two scaling tests
   included (559 of them the one explore run, longer than the 5 minutes noted above); `decisions.md` holds D30.
+- 2026-12-25. **The maintainer's answers after part 1.**
+  - **The fault, mended:** the models of a time to event read every Training and Validation row by its part alone. No doc,
+    decision, ticket or commit message gives a reason: 0.4's ticket 26 says only "Training and Validation rows only". They now
+    read the rows through `clean_dataset.rows_in_parts`, as the other models do, and `follow_units` in a script does too.
+  - **How the marks fall within a Unit.** A mark is a row's, not a Unit's. (1) A buffer marks rows by their date, or by the
+    Unit's first date where the Unit is placed whole, so a long-lived Unit can lose some rows and keep others. (2) Under
+    `hold_out_units`, a Unit belongs to one part and only its rows in another part's time are marked; where a column
+    names the parts, a Unit with any held-out row has its Training rows marked. Before, a Unit was
+    followed from its first row, marked or not, so in (2) one held out for Validation could be fitted on in Training. Now it
+    is followed from its first unmarked row, which in (2) is never in Training if the Unit is held out. A Unit whose rows are all marked is not
+    followed. Where dates give the time, the last date that censors is the last of the rows read.
+  - **The made Study's Harrell's C** (`test_replay_models.py`, Cox on the full list, one row an order): 0.5865
+    (0.5365 to 0.6383) before, fitted on 706 Training rows, and 0.5889 (0.5382 to 0.6410) after, on 595. Both score the
+    same 223 Validation rows, so the difference is from the fit alone. The baseline is 0.5 both times.
+  - **Every other reader of the part column in `eda_helper/`:**
+
+    | Reader | Verdict |
+    |---|---|
+    | A time to event's Segments, on Validation and Confirmation (`steps_explore_segments.py`) | The same fault. Mended |
+    | The Run plan's leakage audit, which fits on Training and scores on Validation (`run_plan.py`, `leakage.py`) | The same fault. Mended |
+    | The Run plan's detectable difference and Validation floors, from the same two masks | The same fault. Mended with it |
+    | The effects check for a date after the outcome, from the same mask | Reads only unmarked Training rows now. It counts rows and scores nothing |
+    | The Run plan's count of features and its Markov blanket | Right already |
+    | Models, search, screens, interactions, kept fits, fills, conformal intervals (`suite_models.model_rows_of`) | Right already |
+    | Confirmation of every other Target, predictions and refits from a Model card | Right already |
+    | Bayesian network, effects' Unit table (a marked row has part -1) | Right already |
+    | Explore's grid, distributions, features, control charts, drift, unusual rows, Target by part | Right already |
+    | Describe, and periods' Leads | Right already |
+    | `rows.csv`'s marks for a time to event (`followed_rows_mark_of`) | Follows the models, so mended with them |
+    | Periods' week by week grid (`steps_periods._grid_artifact`) | Counts marked Validation rows, fits nothing. Left: its caption says Leads are measured on those rows, and they are measured on fewer |
+    | Graph requests of a Run file with no `analysis` section, as older ones are (`report_figures.py`) | Draws marked rows, fits nothing. Left |
+    | The cost estimate's row counts, the Split's own tables, the older forward Split's date ranges, `to_csv`, the exposure record | Counts, dates or copies, or right already. Left |
+
+  - **Item 3** had its names already, from the wording phase. The functions file now names only those it holds.
+  - **Item 6:** the Model card in the Report and the packet's `README.md` now give the reason too, for each model that reads
+    interactions or has either class balance. A packet with no script at all gets a README when a model waits.
+  - Outside Files: `steps_explore_segments.py`, `run_plan.py`, `leakage.py`, `report_explore_cards.py`, `CHANGES.md`,
+    `docs/main-readme.md`, `docs/guide/cox.md`, `docs/guide/replay-script.md` and `guide.html`. The test that held the old
+    rule, `test_the_rows_file_marks_the_rows_a_time_to_event_s_models_read`, now holds the mended one, by the
+    maintainer's answer.
+- 2026-12-25. **Each sentence changed for a reader.**
+
+  | Where | Before | After |
+  |---|---|---|
+  | A Bayesian network's script, its fit | Nothing said why | "This is the Bayesian network of the graph you drew or accepted (causal-graph-1). It fits each column of the graph by a regression of its own, on the columns of the Nodes with an arrow into that column's Node. Predicting the Target takes only the Target's own regression, so this script fits that one alone, and its Predictors come from that graph, not from the lists the run's other models read." |
+  | Functions file, above `PUBLISHED` | "The function below that works a score out says what it is: `number_scores_of`, `follow_up_scores_of`, or for classes `class_scores_of` and `every_class_scores_of`." | "The docstring that says what each score is: `number_scores_of`, below.", with the names that file holds |
+  | The reason, a column prepare changed | "it needs X, which EDA Helper changed after reading it, in a way a script can't repeat yet" | "it needs X, which a script can't make yet: " and the change in the Lineage's words, the levels it was read with, its type, or that it came after prepare |
+  | The reason, a class balance | "a script can't fit logit yet with the class balance balanced" | "its Training rows were weighted so that each class counts alike (the class balance 'balanced'), which a script can't do yet", or "it was fitted on every row of the rare classes and a weighted sample of the others (the class balance 'rare_class_sample'), ..." |
+  | Model card | Nothing | "This model has no Replay script yet, because it reads interactions." |
+  | Packet's README | Nothing on models with no script | "## Models with no Replay script yet", with a line for each |
+  | Guide entry | "Read it to see every step behind a number, or run it to check the number." | "Read it to see how a score was made from the Raw data once the run had chosen its model, or run it to check the score. It leaves out how the run chose, as "What it can't tell you" says." |
+  | Guide entry, no script | "such as when it reads interactions or a kind of Predictor the script can't make yet" | "such as when it reads interactions, or a kind of Predictor or a weighting of the classes that a script can't make yet. The packet's `README.md` lists those models too." |
+  | The baseline's fit | "It reads no Predictor: a model worth using does better." | "It reads no Predictor. The run measures its other models against it." |
+  | kNN on components | "With this many columns every row is about as far as any other, so distances are measured on a few mixes of them." | "The more columns a distance adds up, the less it can tell near rows from far ones. So past 15 columns, with one for each number and for each level of a category but its first, distances are measured on a few mixes of them." |
+  | Added rows of rarer classes | "so the fit doesn't look past them" | "until the fit reads as many of each class as of the largest" |
+  | Scoring step | "Score the predictions, and how far each score could move with other rows." | "Score the predictions. A score's `_low` and `_high` are the ends of its interval: how far it moves when the rows scored are drawn again at random, a whole Unit at a time. The model isn't fitted again, so an interval doesn't show what other Training rows would change." |
+  | `CHANGES.md`, `docs/main-readme.md` | The models of a time to event "also read rows the Split left out" | Gone. `CHANGES.md` has two new entries, on those models and on the Run plan's checks |
+  | Guide entry on Cox | Nothing | "Neither the fit nor the score reads a row the Split left out, and a Unit with several rows is followed from the first the Split kept." |
+
+- 2026-12-25. **For ticket 44: what a recipe holds today, and where each value comes from.** `replay_recipe.recipe_of` makes it
+  when the Report is published, from the steps' saved results, never from a log.
+
+  | In the recipe | Comes from |
+  |---|---|
+  | `model` | The Model card's id. The baseline of a time to event has no card, so its row of the scores table |
+  | `versions` | The run's saved software versions (`packet/versions.json`) |
+  | `published` | The tables `model-scores` and `confirmation-scores` of the Target, each finite score |
+  | `read_split`: sources, `clean_dataset`, `left_out`, `weighted` | What prepare saved in the Clean dataset's `profile.json`, its folder's name where the run read several, and its `columns.json` |
+  | `read_split`: `read_by`, `baseline_read_by` | Made from the Target's and model's names. The marks themselves are in `rows.csv`, made again at publishing by reading the models' rows a second time. **No step saves which rows a model read** |
+  | `read_columns`: hashes, each column's type, format, missing markers and levels | `profile.json`, as the Decisions kept them |
+  | `add_day_of_week` | The Lineage's `decision_id`, which starts with the Proposal's id. The date's name is cut from that text |
+  | Every other `add_...` | `features` in the models step's record (`setup`): kind, name, sources and parameters. The bins' edges are not copied: the script works them out again from their number |
+  | `prepare_rows`, `follow_units`: Target, its type, Unit key, types, start and end | Explore's profile of the Target |
+  | `prepare_rows`: `unpooled`, `features` | Worked out from `setup`: which features are quantile bins, and whether the run made any Predictor |
+  | `predictors`, in order | The Model card. `made_predictors` are those `setup` lists as features |
+  | `balance_classes`: `method` | The Model card's `weights` |
+  | A fit's own settings | The Model card's `settings`, with `kernel_columns` and `neighbour_space` where the fit changed or chose something |
+  | `sample_rows` | `setup`'s copy of the Run file's `suite.settings`, else the default |
+  | `folds`, `leaf_rows`, `leaf_share`, `quantile`, `neighbours` of SMOTE, `miss_weight` and `epsilon` of the kernel SVM, `working_bytes`, `seed` | Constants of the Toolbox, read when the Report is published. **No step saves them**, so a Report made again by a later version could give other values |
+  | `note` | Written by `replay_recipe`, with the graph's version from `setup` |
+  | `score_...`: `resamples`, `interval_ends`, `parts` | Worked out from the Run file's confidence level, and from which parts `published` has |
+
+  The reasons for no script come from the card (interactions, class balance), `setup` (fills, features), the profile (levels cut),
+  the Lineage (changes, in its own words) and the saved Cleaning scripts. A log would need the rows, the constants and the
+  order of the steps, which today is fixed in `_data_steps_of`.
+- 2026-12-25. **For ticket 30: what the Copilot files should say.** `copilot/` is unchanged.
+  - An explore run writes a Replay script for most models: `packet/replay/<model>.py`, and beside it the file it takes its functions from.
+    Read the first. Keep the two together, and run the first with `python`, giving the Study's folder if the packet was moved.
+  - It checks that the published scores follow from the data and the run's choices. It doesn't say the choices were good, and it
+    doesn't repeat the search. How to read its last line: "matches", "doesn't match", "Not reproduced".
+  - A model with no script has a reason in the Report, on its Model card where the card gives it, and in the packet's `README.md`. Never write
+    one by hand to fill the gap: say the reason. Today's reasons include interactions, class balances `balanced` and
+    `rare_class_sample`, filled numbers, a Cleaning script, and columns prepare made. Part 2 shortens this list, so write it after.
+  - A Bayesian network's script fits one ordinary regression, on the columns the graph points at the Target. That is right.
+  - A model of a time to event has no Confirmation score. Its numbers can differ from 0.5's, since it no longer reads rows the Split
+    left out. The Run plan's leave-out Proposals can differ for the same reason.
+- 2026-12-25. **Checks of the answers.** `test_replay_models.py` with `--full` passes, its two scaling tests included, and
+  `run_tests.py near 099a268a` passed but for the standard's line widths and one function's branches, since mended; the
+  standard's test then passed. New tests change the values of rows the Split left out and find the fit, the score, the
+  Segments, the leakage audit and the detectable difference unmoved. A second reader has not read the changed sentences.
