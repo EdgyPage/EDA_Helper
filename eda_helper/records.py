@@ -103,7 +103,9 @@ class ChangeRecord:
 
     `column` is the new or changed column; `raw_columns` are the Raw data columns it is made
     from; `reason` says why, in a plain sentence; `artifact_id` is the Artifact that is its
-    evidence; `proposal_id` is the Proposal whose Decision accepted it.
+    evidence; `proposal_id` is the Proposal whose Decision accepted it. For a column a script
+    can make again from those, `kind` is how it was made, by the name in
+    `suite_transforms.TRANSFORMS` or "was_missing", and `settings` what that was given.
     """
 
     column: str
@@ -111,6 +113,8 @@ class ChangeRecord:
     reason: str
     artifact_id: str
     proposal_id: str
+    kind: str = ""
+    settings: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)

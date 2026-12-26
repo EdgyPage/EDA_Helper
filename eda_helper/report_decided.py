@@ -32,7 +32,7 @@ from .run_file import SETTINGS
 from .run_plan import LEADERBOARD_PREFIX, LEAVE_OUT_PREFIX
 from .steps_explore_run_log import RANKED_BY
 from .text import number_text, signed_number_text
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 KEY = "how_this_run_decided"
 # What the Report of a run that holds no run log says of it.
@@ -43,9 +43,10 @@ FILTERS = {"action": "Action", "target": "Target", "model": "Model", "column": "
            "by": "Who decided"}
 # The actions that leave something out, by what they leave out.
 _LEFT_OUT = {"Models": ("model_dropped", "model_refused", "model_not_scored", "model_unranked"),
-             "Columns": ("columns_not_offered", "predictor_removed"),
+             "Columns": ("column_left_out", "columns_not_offered", "repeated_mark_left_out",
+                         "predictor_removed"),
              "Datasets": ("dataset_left_out",),
-             "Rows": ("rows_left_out",)}
+             "Rows": ("rows_removed", "rows_left_out")}
 # Who took an action, as a line names them.
 _WHO = {PERSON: "person", TOOLBOX: "Toolbox"}
 # What can become of a model, the one that says most first.
@@ -135,19 +136,31 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
     """What still stands as left out: each model, column, dataset and group of rows."""
     parts = []
     for what, actions in _LEFT_OUT.items():
-        rows = [row for row in standing if row.action in actions
-                or what == "Columns" and _leaves_columns_out(row)]
+        rows = []
+        for row in standing:
+            if (row.action in actions or (what == "Columns" and _leaves_columns_out(row))
+                    or (what == "Rows" and _rows_cleaned_out_of(row) > 0)):
+                rows.append(row)
         if rows:
             note = ""
             if any("columns_left_out" in row.parameters for row in rows):
                 note = ("<p>What the search chose leaves a column out only for the models that "
                         "read that choice. Another model can still read it.</p>")
+            if any(row.action == "rows_removed" for row in rows):
+                note = "<p>A row removed for several reasons is counted under each.</p>"
             parts.append(f"<h3>{what}</h3>{note}{_listed(rows, links)}")
     if not parts:
         parts = ["<p>The log holds no row that leaves out a model, a column, a dataset or "
                  "rows.</p>"]
     return Section(key="left_out", label="What was left out, by whom and why",
                    finding="".join(parts))
+
+
+def _rows_cleaned_out_of(row: LogRow) -> int:
+    """How many rows the Cleaning script that `row` is about dropped; 0 for any other row."""
+    if row.action != "cleaning_script_run":
+        return 0
+    return int(row.parameters["rows_in"]) - int(row.parameters["rows_out"])
 
 
 def _leaves_columns_out(row: LogRow) -> bool:
@@ -206,18 +219,21 @@ def _about_html(row: LogRow) -> str:
         return page.escaped_text(joined_as_list(_columns_of(row)))
     if row.dataset:
         return page.escaped_text(row.dataset)
-    return page.escaped_text(_proposal_of(row))
+    return page.escaped_text(_proposal_of(row) or row.parameters.get("script", ""))
 
 
 def _listed(rows: list[LogRow], links: report.ReportLinks) -> str:
     """Each of `rows` as a line: what it is about, what was decided and by whom, then its reason
-    and its evidence. What the rows say of one model is one line."""
+    and its evidence. What the rows say of one model is one line, and so is what they say of one
+    Proposal: the column it left out, and the person's answer."""
     lines: dict[object, list[LogRow]] = {}
     for row in rows:
         # A model picked for several classes is a pick for each.
         about = row.number
         if row.model and row.action != "model_picked":
             about = (row.target, row.model)
+        elif _proposal_of(row):
+            about = _proposal_of(row)
         lines.setdefault(about, []).append(row)
     return f"<ul>{''.join(_line_html(line, links) for line in lines.values())}</ul>"
 
@@ -225,14 +241,27 @@ def _listed(rows: list[LogRow], links: report.ReportLinks) -> str:
 def _line_html(rows: list[LogRow], links: report.ReportLinks) -> str:
     """The line of `_listed` for `rows`, which are about one thing."""
     if len(rows) > 1:
-        # What says most of a model comes first.
-        rows = sorted(rows, key=lambda row: _OUTCOMES.index(row.action))
+        # What says most comes first.
+        rows = sorted(rows, key=lambda row: (*_OUTCOMES, "column_left_out", *_WENT_AHEAD
+                                             ).index(row.action))
     said = _parts_html(rows[0])
     for other in rows[1:]:
         said.append(f"and {_in_words(other.action)}, {_by_and_row(other)}")
     reasons = " ".join(page.escaped_text(each.reason) for each in rows)
     evidence = " ".join(dict.fromkeys(_evidence_html(each, links) for each in rows))
     return f"<li>{', '.join(said)}: {reasons} {evidence}</li>"
+
+
+def _rows_gone_html(row: LogRow) -> list[str]:
+    """How many rows the choice of `row` took out of the data, and why or from where; empty
+    where it took none."""
+    if row.action == "rows_removed":
+        count = count_of(row.parameters["rows"], "row")
+        return [f"{count}, reason: {page.escaped_text(row.parameters['cause'])}"]
+    if _rows_cleaned_out_of(row) > 0:
+        return [f"{count_of(_rows_cleaned_out_of(row), 'row')} dropped from "
+                f"{page.escaped_text(row.parameters['source'])}"]
+    return []
 
 
 def _parts_html(row: LogRow) -> list[str]:
@@ -252,6 +281,7 @@ def _parts_html(row: LogRow) -> list[str]:
         if row.action == "search_option_chosen":
             parts[-1] = f"{parts[-1]} and the models that take its choice"
     parts.append(_in_words(row.action))
+    parts += _rows_gone_html(row)
     if "columns_left_out" in row.parameters:
         parts.append(f"chosen: {page.escaped_text(row.answer)}")
     if "new_value" in row.parameters:

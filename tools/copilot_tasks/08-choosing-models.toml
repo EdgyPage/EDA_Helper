@@ -271,7 +271,7 @@ start_sections = """{"objective": {"question": "What goes with a late order?",
   "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
 `suite.fit_weights` "stratum" gives each stratum its original share of the fit. A change to
-`suite` reruns explore from its models step.
+`suite.fit_weights` makes the Run plan again, then explore goes on from its models step.
 
 ```json
 {

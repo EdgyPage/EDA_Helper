@@ -16,6 +16,7 @@ from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
 from .model_cards import CARD_PREFIX, model_id_of
 from .records import LogRow, StepResult
 from .run_log import record_action
+from .run_log.actions import PERSON, TOOLBOX
 from .run_plan import BASELINE_ROW
 from .search import (
     EVERY_PREDICTOR, FAMILY_STAGE, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE, PINNED_LIST,
@@ -133,7 +134,8 @@ def log_search(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
                                  & (rungs.data["rung"] == rungs.data["rung"].min())]
             tried = int(entered["entered"].sum())
             loss = setup["search"]["taken"][searched[card["model_id"]]]["loss"]
-            record_action(log, "settings_chosen", target=target, model=card["model_id"],
+            record_action(log, "settings_chosen", by=TOOLBOX if tried else PERSON,
+                          target=target, model=card["model_id"],
                           evidence=rungs.id,
                           parameters={"settings": settings_of(card), "tried": tried,
                                       "loss": _as_said(loss)},

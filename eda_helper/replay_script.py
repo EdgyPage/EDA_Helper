@@ -50,7 +50,7 @@ from .text_features import PRIVACY_ROWS, PRIVACY_UNITS, TERM_FLOOR_ROWS, TERM_FL
 from .wording import joined_as_list
 
 # The recipe's shape, raised by one when a script built from an older recipe would differ.
-RECIPE_VERSION = 2
+RECIPE_VERSION = 3
 # How far a score may be from the published one, as a share of it, and still match.
 TOLERANCE = 1e-6
 # The Data packet's file of each row's place in the Raw data and part of the Split, which a
@@ -156,10 +156,42 @@ STEPS = {step.function.__name__: step for step in (
               "models on the same rows, so the file also marks the rows this model read "
               "(`read_by`), and those read by the baseline it is measured against "
               "(`baseline_read_by`)."),
+    _Step(function=functions.load_cleaning_scripts, reads="packet, split, differences",
+          gives="",
+          why="Load each Cleaning script, the Study's own code that changed the Raw data "
+              "before prepare read it. The next step runs it, a block of rows at a time as "
+              "prepare did. It is the copy in the Data packet, and `sha256` is the hash of the "
+              "one prepare ran."),
     _Step(function=functions.read_columns, reads="study, split, differences", gives="columns",
           why="Read the columns this model needs, and clean them as the run did: each value is "
               "read as a number, a date or a level, and one that can't be is missing. Where a "
-              "Raw data file isn't found, the run's Clean dataset is read instead."),
+              "Raw data file or a Cleaning script isn't found, or a Cleaning script stops with "
+              "an error, the run's Clean dataset is read instead."),
+    _columns_step(
+        functions.add_was_missing,
+        "Add prepare's yes/no column of whether the value is missing, since a value nobody "
+        "wrote down can say something itself."),
+    _columns_step(
+        functions.add_box_cox,
+        "Add the number by a Box–Cox transform, which draws in its long tail so that it pulls "
+        "less on a straight line. A `power`, which the log calls `lambda`, of 0 is its log, "
+        "0.5 its square root and -1 is 1 over it, which turns its order round. Any other is "
+        "(x^power - 1) / power."),
+    _columns_step(
+        functions.add_yeo_johnson,
+        "Add the number by a Yeo–Johnson transform, which does what Box–Cox does for a number "
+        "with zeros or negatives. The log calls the `power` `lambda`."),
+    _columns_step(
+        functions.add_days_since,
+        "Add the days since the first date, so the model can follow a slow drift."),
+    _columns_step(
+        functions.add_combination,
+        "Add the combination of several numbers that prepare's Run file named. A difference is "
+        "the first less the second, and a ratio the first over the second."),
+    _columns_step(
+        functions.keep_top_levels,
+        "Keep the category's most common levels, as chosen in prepare, and read every other "
+        "level as one, `other`. The steps above used every level."),
     _columns_step(
         functions.note_targets_and_units,
         "Note each row's Target and its Unit, which later steps read.", "columns, split", {
@@ -183,7 +215,7 @@ STEPS = {step.function.__name__: step for step in (
         "Add whether the date is a holiday. `dates` are those of the Study's holiday file."),
     _columns_step(
         functions.add_missing_mark,
-        "Add whether the number is missing, since a value nobody wrote down can say "
+        "Add whether the number is missing, as 1 or 0, since a value nobody wrote down can say "
         "something itself."),
     _columns_step(
         functions.add_group_count,
@@ -589,7 +621,7 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
         f'- "matches": every score is within 1 part in {1 / TOLERANCE:,.0f} of the published '
         "one. What else differs from the run, if anything, is named after it.\n"
         '- "doesn\'t match": at least one score differs by more.\n'
-        '- "Not reproduced": it had nothing to work from, and the line says what is missing.')
+        '- "Not reproduced": it couldn\'t go on, and the line says what is missing.')
     names = {function.__name__ for function in _functions_called_by(recipe)}
     return _SCRIPT.format(
         opening=opening, steps=_steps_text_of(recipe["steps"]),
@@ -651,6 +683,11 @@ class _Copied:
     node: ast.stmt
 
 
+def _name_bound_by(alias: ast.alias) -> str:
+    """The name that an import of `alias` gives: `import importlib.util` gives importlib."""
+    return alias.asname or alias.name.partition(".")[0]
+
+
 @cache
 def _lines_and_nodes_of(module: str) -> tuple[list[str], dict[str, ast.stmt]]:
     """The lines of the loaded `module`'s file, and what defines each of its names."""
@@ -660,7 +697,7 @@ def _lines_and_nodes_of(module: str) -> tuple[list[str], dict[str, ast.stmt]]:
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
             nodes[node.name] = node
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            nodes |= {alias.asname or alias.name: node for alias in node.names}
+            nodes |= {_name_bound_by(alias): node for alias in node.names}
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:
@@ -681,7 +718,7 @@ def _definition_of(name: str, module: str) -> _Copied | None:
         if node.module is None:
             refuse(f"A Replay script can't copy code that reads the whole module {name}.")
         (original,) = [alias.name for alias in node.names
-                       if (alias.asname or alias.name) == name]
+                       if _name_bound_by(alias) == name]
         return _definition_of(original, f"{__package__}.{node.module}")
     return _Copied(name=name, module=module, node=node)
 
@@ -751,7 +788,7 @@ def _import_line_of(copied: _Copied) -> tuple[str, str]:
     """The module an import reads and what it takes from it, such as ("scipy", "special"), or
     "" for the module itself, with the name it goes by where that differs."""
     (alias,) = [each for each in copied.node.names
-                if (each.asname or each.name) == copied.name]
+                if _name_bound_by(each) == copied.name]
     renamed = f" as {alias.asname}" if alias.asname else ""
     if isinstance(copied.node, ast.Import):
         return f"{alias.name}{renamed}", ""

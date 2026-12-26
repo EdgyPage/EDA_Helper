@@ -64,7 +64,7 @@ from .steps_explore import (
     CATEGORY_TYPES, DATE_TYPES, PREDICTOR_TYPES, YES_NO_TYPES,
     add_drift_findings, add_unusual_row_findings,
 )
-from .steps_prepare import LEFT_OUT_COLUMN, TEXT_TYPE, WEIGHT_COLUMN
+from .steps_prepare import LEFT_OUT_COLUMN, TEXT_TYPE, WAS_MISSING_PREFIX, WEIGHT_COLUMN
 from .suite_control_charts import ControlChart, chart_table_of, weekly_chart_of
 from .suite_distributions import (
     DistributionFits,
@@ -105,9 +105,6 @@ CAPABILITY_PREFIX = "capability:"
 CAPABILITY_ID = "table:capability"
 CAPABILITY_READ_ID = "profile:capability"
 TOP_TERMS_ID = "table:top-terms"
-# The start of the id of the Decision that makes a missing indicator, such as
-# `was_missing:distance_km`.
-WAS_MISSING_PREFIX = "was_missing:"
 # Each association measure's Statistics guide entry.
 MEASURE_ENTRIES = {"Pearson r": "pearson-r", "Spearman rho": "spearman-rho",
                    "point-biserial r": "point-biserial",

@@ -14,8 +14,10 @@ A script hands these on from step to step:
 - `split`, each row's place in the Raw data (`source`, `row`), its `part` of the Split (0
   Training, 1 Validation, 2 Confirmation, -1 none), whether it was `left_out`, whether the model
   read it (`is_read`), whether the baseline did (`is_read_by_baseline`), and its `weight`, or
-  None where the Split has no weights; and, once `note_targets_and_units` has run, its Target
-  and Unit;
+  None where the Split has no weights; once `load_cleaning_scripts` has run, the file and the
+  function of each Raw data source's Cleaning script (`clean_functions`), and why any can't be
+  run (`cleaning_stopped`); and, once `note_targets_and_units` has run, each row's Target and
+  Unit;
 - `columns`, each cleaned column by name, one row for each row of `split`;
 - `differences`, a sentence for each thing that differs from the run;
 - `rows`, `model` and `scores`, each under the function that returns it.
@@ -63,7 +65,8 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from statsmodels.duration.hazard_regression import PHReg
 
 from .augmentation import Oversampling, _extra_by_class, _increased_fit_of
-from .cache import COORDINATE_LIMITS, exact_quantiles, stated_sample
+from .cache import COORDINATE_LIMITS, _date_values, exact_quantiles, stated_sample
+from .cleaning import clean_function_of
 from .encodings import (identifier_length_of, identifier_prefix_of, target_encoding_of)
 from .features import (CLIPPING_QUANTILES, _SPLINE_KNOT_COUNT, _bin_numbers, _spline_basis,
                        distinct_columns_of, term_cross_products_of)
@@ -75,10 +78,14 @@ from .locations import (SITE_COLUMNS, fit_location_clusters, grid_cells, haversi
                         nearest_sites)
 from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, _fill_value_of,
                            indicator_name)
-from .model_cards import _placed_values_filled_in, target_signal
+from .model_cards import _placed_values_filled_in, target_signal, with_top_levels
+from .read import (ASSUMED_FREE_BYTES, _average_line_bytes, _chunks_of_one_csv,
+                   _mark_missing_values, rows_per_chunk)
 from .reduction import (NEIGHBOUR_SAMPLE_ROWS, _batch_rows_of, _Blocks, _design_block,
                         _intrinsic_dimension_of, _neighbour_levels_of, _neighbour_weights_of,
                         _number_scale_of, _Predictor, _scores_of)
+from .refusals import Refused
+from .run_log.lineage import script_hash_of
 from .segments import _resampled_aucs_of, p90_miss_of
 from .split import unit_codes_for
 from .streamed_fits import (_chunk_rows_of, _irls_solution, _least_squares_triangle,
@@ -89,9 +96,10 @@ from .suite_models import (COX_ITERATIONS, ELASTIC_NET_ITERATIONS, KNN_WORKING_M
                            _cox_terms_of, _huber_fit, _kernel_columns_fitted_on,
                            _level_ranks_of, _linear_svr, _log_losses_of, _OrderedLogit,
                            _pooled_predictors_of, complete_follow_up_of, least_loss_line_of)
-from .suite_transforms import (_arithmetic_combination_of, _commonest_joined_of,
-                               _joint_codes_of, _slopes_by_level, numbers_of,
-                               ranked_training_levels_of, smeared_means, training_centers_of)
+from .suite_transforms import (_arithmetic_combination_of, _box_cox_of, _commonest_joined_of,
+                               _days_since, _joint_codes_of, _slopes_by_level, _yeo_johnson_of,
+                               numbers_of, ranked_training_levels_of, smeared_means,
+                               training_centers_of)
 from .survival import _harrell_c, durations_of
 from .text_features import basic_features_of, fit_bag_of_words, fit_tfidf
 
@@ -116,9 +124,9 @@ def version_differences_of(versions: dict[str, str], packages: list[str]) -> lis
 # --- Reading and cleaning the data ------------------------------------------------------------
 
 
-def csv_blocks_of(handle: io.BufferedIOBase, file_name: str, names: list[str]
+def csv_blocks_of(handle: io.BufferedIOBase, file_name: str, names: list[str], rows: int
                   ) -> Iterator[dict[str, np.ndarray]]:
-    """The columns `names` of an opened CSV file, every value as its text, 20,000 rows at a
+    """The columns `names` of an opened CSV file, every value as its text, `rows` rows at a
     time so a large file isn't held whole. Blank lines aren't rows."""
     csv.field_size_limit(2**31 - 1)
     with io.TextIOWrapper(handle, encoding="utf-8-sig", newline="") as text:
@@ -130,14 +138,14 @@ def csv_blocks_of(handle: io.BufferedIOBase, file_name: str, names: list[str]
                 raise ValueError(f'The file {file_name} has no column named "{absent[0]}", '
                                  "which this script needs.")
             places = {name: header.index(name) for name in names}
-            block = list(islice(lines, 20_000))
+            block = list(islice(lines, rows))
             while block:
                 read = {}
                 for name, place in places.items():
                     read[name] = np.array([line[place] if place < len(line) else ""
                                            for line in block], dtype=object)
                 yield read
-                block = list(islice(lines, 20_000))
+                block = list(islice(lines, rows))
 
 
 def name_order_of(name: str) -> list[str | int]:
@@ -145,22 +153,75 @@ def name_order_of(name: str) -> list[str | int]:
     return [int(piece) if piece.isdigit() else piece for piece in re.split(r"(\d+)", name)]
 
 
-def raw_blocks_of(path: Path, names: list[str]) -> Iterator[dict[str, np.ndarray]]:
-    """`csv_blocks_of` a Raw data file: a CSV file, or each CSV file in a zip, in name order."""
+def opened_csv_files_of(path: Path) -> Iterator[tuple[str, io.BufferedIOBase]]:
+    """A Raw data file, opened, with its name: a CSV file, or each CSV file in a zip, in name
+    order."""
+    if path.suffix.lower() != ".zip":
+        with path.open("rb") as handle:
+            yield path.name, handle
+        return
+    with zipfile.ZipFile(path) as archive:
+        # A Mac adds the folder __MACOSX, which holds no data.
+        members = [name for name in archive.namelist()
+                   if name.lower().endswith(".csv") and not name.startswith("__MACOSX/")]
+        for name in sorted(members, key=name_order_of):
+            with archive.open(name) as handle:
+                yield name, handle
+
+
+def raw_blocks_of(path: Path, names: list[str], first: int,
+                  script: tuple[str, Callable[[pd.DataFrame], pd.DataFrame]] | None,
+                  stopped: list[str]) -> Iterator[pd.DataFrame]:
+    """The columns `names` of a Raw data file as text, NULL and empty as missing, a block of
+    rows at a time. The blocks are prepare's, since what is read can depend on them. `script` is
+    the file and the function of the source's Cleaning script, or None. The function gets each
+    block whole, with its rows numbered on from `first`, and a row it drops is missing
+    throughout. Where it can't clean a block, why is added to `stopped`."""
     try:
-        if path.suffix.lower() != ".zip":
-            with path.open("rb") as handle:
-                yield from csv_blocks_of(handle, path.name, names)
-            return
-        with zipfile.ZipFile(path) as archive:
-            # A Mac adds the folder __MACOSX, which holds no data.
-            members = [name for name in archive.namelist()
-                       if name.lower().endswith(".csv") and not name.startswith("__MACOSX/")]
-            for name in sorted(members, key=name_order_of):
-                with archive.open(name) as handle:
-                    yield from csv_blocks_of(handle, name, names)
+        for file_name, handle in opened_csv_files_of(path):
+            rows = rows_per_chunk(_average_line_bytes(handle), ASSUMED_FREE_BYTES)
+            if script is None:
+                for block in csv_blocks_of(handle, file_name, names, rows):
+                    table = pd.DataFrame(block, dtype=object)
+                    _mark_missing_values(table)
+                    yield table
+                continue
+            for table in _chunks_of_one_csv(file_name, handle, rows):
+                places = pd.RangeIndex(first, first + len(table))
+                first += len(table)
+                table.index = places
+                _mark_missing_values(table)
+                yield cleaned_block_of(table, names, script, file_name, stopped)
     except (UnicodeDecodeError, csv.Error, zipfile.BadZipFile):
         raise ValueError(f"{path.name} can't be read as the CSV data it was in the run.")
+
+
+def cleaned_block_of(table: pd.DataFrame, names: list[str],
+                     script: tuple[str, Callable[[pd.DataFrame], pd.DataFrame]],
+                     file_name: str, stopped: list[str]) -> pd.DataFrame:
+    """The columns `names` of `table`, a block of the file `file_name`, once the function of
+    `script` has run on it, a row for each it had. Where it can't, why is added to `stopped`, as
+    a sentence with no full stop, and raised."""
+    script_file, clean = script
+    named = f"The Data packet's copy of the Cleaning script {script_file}"
+    places = table.index
+    try:
+        cleaned = clean(table).reindex(places)
+        absent = [name for name in names if name not in cleaned.columns]
+    except Exception as error:
+        stopped.append(f"{named} stopped with an error on {file_name} "
+                       f"({error_text_of(error)})")
+        raise ValueError(stopped[-1])
+    if absent:
+        stopped.append(f'{named} gave no column named "{absent[0]}" for {file_name}, which '
+                       "this script needs")
+        raise ValueError(stopped[-1])
+    return cleaned[names]
+
+
+def error_text_of(error: BaseException) -> str:
+    """What Python calls `error`, and what it says, on one line."""
+    return " ".join(f"{type(error).__name__}: {error}".split()).removesuffix(".")
 
 
 def typed_split_block_of(block: dict[str, np.ndarray], sources: list[str],
@@ -208,7 +269,7 @@ def read_split(path: Path, *, sources: list[str], clean_dataset: str | None, lef
         names.append("clean_dataset")
     found = {name: [] for name in names}
     with path.open("rb") as handle:
-        for block in csv_blocks_of(handle, path.name, names):
+        for block in csv_blocks_of(handle, path.name, names, rows=20_000):
             typed = typed_split_block_of(block, sources, clean_dataset, numbers)
             for name, values in typed.items():
                 found[name].append(values)
@@ -227,12 +288,15 @@ def typed_values_of(text: np.ndarray, column: dict[str, object], codes: dict[str
                     ) -> np.ndarray:
     """A column's text cleaned as the run cleaned it: a number, a date, or its level's place in
     `codes`, which gains each new level of a category as it first appears. Text that can't be
-    read as the column's type is missing (NaN, NaT or -1). Each different text is read once."""
-    places, different = pd.factorize(text)
+    read as the column's type is missing (NaN, NaT or -1). Each different text is read once, but
+    for dates: pandas reads a time with no zone by the zone of the time before it."""
     kind = column["type"]
-    empty = {"", "NULL", *column.get("missing", [])}
+    if kind in ("date", "timestamp"):
+        times = pd.Series(text, dtype=object)
+        return _date_values(times.mask(times.isin(column.get("missing", []))), column)
+    places, different = pd.factorize(text)
     texts = pd.Series(different, dtype=object)
-    present = ~(texts.isin(list(empty)) | texts.str.isspace().astype(bool)).to_numpy()
+    present = ~texts.isin(column.get("missing", [])).to_numpy()
     if kind in ("numeric", "integer", *COORDINATE_LIMITS):
         # Take out the marks around a number, such as $ and the comma in 1,200.
         marks = "|".join(re.escape(mark) for mark in column.get("strip", []))
@@ -247,20 +311,19 @@ def typed_values_of(text: np.ndarray, column: dict[str, object], codes: dict[str
         elif kind in COORDINATE_LIMITS:
             # A latitude or longitude of 0 is most often a place nobody filled in.
             values[(values == 0) | (np.abs(values) > COORDINATE_LIMITS[kind])] = np.nan
-    elif kind in ("date", "timestamp"):
-        dates = pd.to_datetime(np.where(present, different, None), errors="coerce", utc=True,
-                               format=column.get("format", "ISO8601"))
-        values = dates.tz_convert(None).to_numpy(dtype="datetime64[s]")
+        missing = np.nan
     else:
-        values = np.full(len(different), -1)
+        missing = -1
+        values = np.full(len(different), missing)
         for place in np.flatnonzero(present):
             level = different[place]
             if kind == "boolean":
                 level = level.strip().lower()
             elif kind != "ordinal":
                 codes.setdefault(level, len(codes))
-            values[place] = codes.get(level, -1)
-    return values[places]
+            values[place] = codes.get(level, missing)
+    # A missing text's place is -1, which reads the last value.
+    return np.append(values, missing)[places]
 
 
 def starting_codes_of(column: dict[str, object]) -> dict[str, int]:
@@ -283,28 +346,33 @@ def finished_column_of(values: np.ndarray, column: dict[str, object], levels: li
                                                ordered=column["type"] == "ordinal"))
 
 
-def cleaned_raw_columns(study: Path, split: dict[str, np.ndarray],
+def cleaned_raw_columns(study: Path, split: dict[str, object],
                         sources: dict[str, dict[str, str]],
                         columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
-    """Each of `columns` read from the Raw data and cleaned, for the rows of `split`. A row the
-    Raw data no longer holds is missing throughout."""
+    """Each of `columns` read from the Raw data and cleaned, for the rows of `split`, by the
+    source's Cleaning script first where `split` has one. A row the Raw data no longer holds is
+    missing throughout. Where a Cleaning script stops, `split` says why (`cleaning_stopped`)."""
+    stopped = split.setdefault("cleaning_stopped", [])
     starts = dict.fromkeys(("numeric", "integer", *COORDINATE_LIMITS), np.nan)
     starts |= dict.fromkeys(("date", "timestamp"), np.datetime64("NaT", "s"))
     values = {name: np.full(len(split["row"]), starts.get(column["type"], -1))
               for name, column in columns.items()}
     codes = {name: starting_codes_of(column) for name, column in columns.items()}
-    for source, files in enumerate(sources.values()):
+    for source, (source_name, files) in enumerate(sources.items()):
+        script = split.get("clean_functions", {}).get(source_name)
         rows = np.flatnonzero(split["source"] == source)
+        # A Cleaning script can put the rows of a block in another order, which prepare kept.
+        rows = rows[np.argsort(split["row"][rows], kind="stable")]
         numbers = split["row"][rows]
         first = 0
         for file in files:
-            for block in raw_blocks_of(study / file, list(columns)):
-                count = len(block[list(columns)[0]])
-                low, high = np.searchsorted(numbers, [first, first + count])
+            for block in raw_blocks_of(study / file, list(columns), first, script, stopped):
+                low, high = np.searchsorted(numbers, [first, first + len(block)])
+                own = np.sort(rows[low:high])
                 for name, column in columns.items():
-                    text = block[name][numbers[low:high] - first]
-                    values[name][rows[low:high]] = typed_values_of(text, column, codes[name])
-                first += count
+                    text = block[name].to_numpy(dtype=object)[split["row"][own] - first]
+                    values[name][own] = typed_values_of(text, column, codes[name])
+                first += len(block)
     return {name: finished_column_of(values[name], column, list(codes[name]))
             for name, column in columns.items()}
 
@@ -352,31 +420,70 @@ def raw_differences_of(study: Path, sources: dict[str, dict[str, str]]) -> list[
     return sentences
 
 
-def read_columns(study: Path, split: dict[str, np.ndarray], differences: list[str], *,
+def load_cleaning_scripts(packet: Path, split: dict[str, object], differences: list[str],
+                          *, scripts: dict[str, dict[str, str]]) -> None:
+    """Add to `split` the file and the function of the Cleaning script of each Raw data source
+    in `scripts` (`clean_functions`), from the Data packet, and why each one that can't be run
+    can't (`cleaning_stopped`). Name each that isn't as prepare ran it, by its hash."""
+    split["clean_functions"], split["cleaning_stopped"] = {}, []
+    for source, script in scripts.items():
+        file = packet / script["file"]
+        if not file.is_file():
+            split["cleaning_stopped"].append(
+                f"The Cleaning script {script['file']} was not found in the Data packet")
+            continue
+        if script_hash_of(file) != script["sha256"]:
+            tell(differences, f"The Cleaning script {script['file']} has changed since prepare "
+                              "ran it. This runs it as it is now.")
+        try:
+            split["clean_functions"][source] = (script["file"], clean_function_of(file))
+        except Refused as refusal:
+            why = "it has no function `clean`"
+            if refusal.__context__ is not None:
+                why = error_text_of(refusal.__context__)
+            split["cleaning_stopped"].append(
+                f"The Data packet's copy of the Cleaning script {script['file']} can't be run "
+                f"({why})")
+
+
+def read_columns(study: Path, split: dict[str, object], differences: list[str], *,
                  sources: dict[str, dict[str, str]], clean_dataset: str,
                  columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
     """Read and clean `columns` from the Raw data, and name each file that isn't as the run
-    read it, by its hash in `sources`. Where a file isn't found, start from the Clean dataset
-    instead."""
+    read it, by its hash in `sources`. Where a file isn't found, or a Cleaning script isn't or
+    stops with an error, start from the Clean dataset instead."""
     changed = raw_differences_of(study, sources)
     for sentence in changed:
         tell(differences, sentence)
     listed = []
     for files in sources.values():
         listed += files
+    stopped = []
     absent = ", ".join(file for file in listed if not (study / file).is_file())
     if absent:
-        if not (study / clean_dataset).is_dir():
-            raise ValueError(f"This script looked in the folder {study.resolve()} for "
-                             f"{absent}, or else the Clean dataset {clean_dataset}, and they "
-                             "were not found there. If the Study is somewhere else, run the "
-                             "script again with the Study's folder after its name, in quotes.")
-        tell(differences, f"{absent} was not found in the Study's folder, so this starts from "
-                          f"the Clean dataset {clean_dataset} and the cleaning wasn't checked.")
-        return clean_dataset_columns(study / clean_dataset, columns, len(split["row"]))
-    if not changed:
-        print("Each Raw data file is the one the run read.")
-    return cleaned_raw_columns(study, split, sources, columns)
+        stopped.append(f"{absent} was not found in the Study's folder")
+    stopped += split.get("cleaning_stopped", [])
+    if not stopped:
+        try:
+            cleaned = cleaned_raw_columns(study, split, sources, columns)
+        except ValueError:
+            if not split["cleaning_stopped"]:
+                raise
+            stopped += split["cleaning_stopped"]
+        else:
+            if not changed:
+                print("Each Raw data file is the one the run read.")
+            return cleaned
+    why = ". ".join(stopped)
+    if not (study / clean_dataset).is_dir():
+        raise ValueError(f"{why}. This script looked in the folder {study.resolve()} for the "
+                         f"Clean dataset {clean_dataset} instead, and it was not found there. "
+                         "If the Study is somewhere else, run the script again with the "
+                         "Study's folder after its name, in quotes.")
+    tell(differences, f"{why}. So this makes the model again from the Clean dataset "
+                      f"{clean_dataset}, and the cleaning wasn't checked, since it wasn't made "
+                      "again.")
+    return clean_dataset_columns(study / clean_dataset, columns, len(split["row"]))
 
 
 # --- Making the features ----------------------------------------------------------------------
@@ -400,7 +507,7 @@ def targets_and_units_of(columns: dict[str, pd.Series], target: str, unit: str |
     return values, units, present
 
 
-def note_targets_and_units(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def note_targets_and_units(columns: dict[str, pd.Series], split: dict[str, object], *,
                            target: str, unit: str | None, split_unit: str | None = None
                            ) -> None:
     """Add to `split` each row's Target, as a number or its class's place (`target`), its Unit
@@ -414,12 +521,12 @@ def note_targets_and_units(columns: dict[str, pd.Series], split: dict[str, np.nd
     split["is_filled_from"] = present & training_rows_of(split)
 
 
-def training_rows_of(split: dict[str, np.ndarray]) -> np.ndarray:
+def training_rows_of(split: dict[str, object]) -> np.ndarray:
     """Which rows are in Training and weren't left out by the Split."""
     return (split["part"] == 0) & ~split["left_out"]
 
 
-def training_numbers_of(columns: dict[str, pd.Series], split: dict[str, np.ndarray],
+def training_numbers_of(columns: dict[str, pd.Series], split: dict[str, object],
                         source: str) -> np.ndarray:
     """The numbers of `source` that Training rows hold."""
     values = columns[source].to_numpy()[training_rows_of(split)]
@@ -430,7 +537,7 @@ def training_numbers_of(columns: dict[str, pd.Series], split: dict[str, np.ndarr
     return values
 
 
-def filled_numbers_of(columns: dict[str, pd.Series], split: dict[str, np.ndarray], source: str,
+def filled_numbers_of(columns: dict[str, pd.Series], split: dict[str, object], source: str,
                       fill: str | None) -> np.ndarray:
     """The numbers of `source`, those missing given its Training "mean", "median" or "mode" by
     `fill`, or left missing where it is None."""
@@ -448,6 +555,40 @@ def add_day_of_week(columns: dict[str, pd.Series], *, name: str, source: str) ->
     """Add the day of the week of the date `source`, as a category from Monday to Sunday."""
     days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
     columns[name] = pd.Series(pd.Categorical(columns[source].dt.day_name(), categories=days))
+
+
+def add_was_missing(columns: dict[str, pd.Series], *, name: str, source: str) -> None:
+    """Add whether `source` is missing, as a yes/no column."""
+    is_missing = columns[source].isna().to_numpy()
+    columns[name] = pd.Series(pd.Categorical(is_missing, categories=[False, True]))
+
+
+def add_box_cox(columns: dict[str, pd.Series], *, name: str, source: str, power: float) -> None:
+    """Add the Box–Cox transform of the number `source`: its log for a `power` of 0, its square
+    root for 0.5, 1 over it for -1, and (x^power - 1) / power for any other."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        columns[name] = pd.Series(_box_cox_of(columns[source].to_numpy(), power))
+
+
+def add_yeo_johnson(columns: dict[str, pd.Series], *, name: str, source: str, power: float
+                    ) -> None:
+    """Add the Yeo–Johnson transform of the number `source`, which takes zeros and negatives
+    too."""
+    columns[name] = pd.Series(_yeo_johnson_of(columns[source].to_numpy(), power))
+
+
+def add_days_since(columns: dict[str, pd.Series], *, name: str, source: str, first_date: str
+                   ) -> None:
+    """Add the whole days from `first_date` to the date `source`."""
+    columns[name] = pd.Series(_days_since(columns[source], pd.Timestamp(first_date)))
+
+
+def add_combination(columns: dict[str, pd.Series], *, name: str, numbers: list[str],
+                    operation: str) -> None:
+    """Add the "ratio", "difference", "product" or "sum" of the columns `numbers`, in order. A
+    ratio is missing where it would divide by 0."""
+    columns[name] = pd.Series(_arithmetic_combination_of(
+        operation, [columns[number].to_numpy() for number in numbers]))
 
 
 def add_date_part(columns: dict[str, pd.Series], *, name: str, source: str, part: str) -> None:
@@ -486,7 +627,7 @@ def add_missing_mark(columns: dict[str, pd.Series], *, name: str, source: str) -
     columns[name] = columns[source].isna().astype(np.float64)
 
 
-def add_clipped(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
+def add_clipped(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
                 source: str, fill: str | None = None) -> None:
     """Add the number `source` with its lowest 1 in 100 raised, and its highest 1 in 100
     lowered, to where those begin on Training rows."""
@@ -496,7 +637,7 @@ def add_clipped(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, 
                                       high))
 
 
-def add_quantile_bins(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
+def add_quantile_bins(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
                       source: str, bins: int, fill: str | None = None) -> None:
     """Add which of `bins` equally filled ranges each number of `source` falls in. The ranges
     are cut on Training rows."""
@@ -509,7 +650,7 @@ def add_quantile_bins(columns: dict[str, pd.Series], split: dict[str, np.ndarray
         ordered=True))
 
 
-def add_splines(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_splines(columns: dict[str, pd.Series], split: dict[str, object], *,
                 names: list[str], source: str, fill: str | None = None) -> None:
     """Add the columns `names`, whose mixes give any smooth curve of the number `source` that
     bends at its Training thirds."""
@@ -521,7 +662,7 @@ def add_splines(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
         columns[name] = pd.Series(curves[:, place].copy())
 
 
-def add_level_counts(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
+def add_level_counts(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
                      source: str) -> None:
     """Add how many Training rows hold each row's level of `source`. Missing counts as a level
     of its own."""
@@ -531,7 +672,7 @@ def add_level_counts(columns: dict[str, pd.Series], split: dict[str, np.ndarray]
                               .astype(np.float64))
 
 
-def add_group_count(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
+def add_group_count(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
                     source: str) -> None:
     """Add how many Training rows are in each row's group of `source`, missing where the group
     is."""
@@ -539,7 +680,7 @@ def add_group_count(columns: dict[str, pd.Series], split: dict[str, np.ndarray],
     columns[name] = columns[name].mask(columns[source].isna())
 
 
-def add_group_summaries(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_group_summaries(columns: dict[str, pd.Series], split: dict[str, object], *,
                         names: list[str], source: str, group: str, fill: str | None = None
                         ) -> None:
     """Add three columns `names`: the mean of `source` over the Training rows of each row's
@@ -557,7 +698,7 @@ def add_group_summaries(columns: dict[str, pd.Series], split: dict[str, np.ndarr
         columns[name] = made[f"{source}_by_{group}_{end}"]
 
 
-def add_target_means(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_target_means(columns: dict[str, pd.Series], split: dict[str, object], *,
                      names: list[str], source: str, classes: list[int | None]) -> None:
     """Add the mean Target of the Training rows at each row's level of `source`, or for each
     class of `classes`, by its place, the share of them in it. A row's own Unit is left out,
@@ -603,7 +744,7 @@ def add_text_part(columns: dict[str, pd.Series], *, name: str, source: str, part
     columns[name] = parts[part.replace(" ", "_")].astype(np.float64)
 
 
-def add_bag_of_words(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_bag_of_words(columns: dict[str, pd.Series], split: dict[str, object], *,
                      source: str, most_terms: int, pairs: bool, stop_words: list[str]) -> None:
     """Add a column of 0 and 1 for each word the text `source` often holds on Training rows,
     named after it. The `most_terms` words in the most rows are taken, with pairs of words where
@@ -622,7 +763,7 @@ def add_bag_of_words(columns: dict[str, pd.Series], split: dict[str, np.ndarray]
         columns[f"{source}_term_{term.replace(' ', '_')}"] = held[term].astype(np.float64)
 
 
-def add_text_components(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_text_components(columns: dict[str, pd.Series], split: dict[str, object], *,
                         source: str, stop_words: list[str]) -> None:
     """Add a few mixes of the words of the text `source`, each word counting for more the fewer
     Training rows hold it (TF-IDF, then its main components), named `<source>_tfidf_1` on."""
@@ -680,7 +821,7 @@ def add_grid_cell(columns: dict[str, pd.Series], *, name: str, lat: str, lon: st
     columns[name] = _placed_values_filled_in(name, cells, present, sorted(set(cells)))
 
 
-def add_place_cluster(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
+def add_place_cluster(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
                       lat: str, lon: str, clusters: int, seed: int) -> None:
     """Add which of `clusters` groups of near places each row's place is in. The groups are
     found on Training rows."""
@@ -695,7 +836,7 @@ def add_place_cluster(columns: dict[str, pd.Series], split: dict[str, np.ndarray
 # --- Reading a Unit's earlier rows ------------------------------------------------------------
 
 
-def add_history(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_history(columns: dict[str, pd.Series], split: dict[str, object], *,
                 names: list[str], source: str, unit: str, date: str, cuts: list[str]) -> None:
     """Add the columns `names` of what the row's Unit held before the row's date: its last value
     of `source`, then the mean, and the count, of its values in the 7 and the 28 days before.
@@ -723,7 +864,7 @@ def with_missing_level(column: pd.Series, training: np.ndarray) -> pd.Series:
                                                levels))
 
 
-def fill_missing(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
+def fill_missing(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
                  how: str, mark: bool = True) -> None:
     """Give the missing values of `name` its Training "mean", "median" or "mode" and, where
     `mark`, add a column that is 1 where one was missing, named after it with `_was_missing` at
@@ -736,10 +877,16 @@ def fill_missing(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
     columns[name] = pd.Series(filled_numbers_of(columns, split, name, how))
 
 
+def keep_top_levels(columns: dict[str, pd.Series], *, name: str, levels: list[str], other: str
+                    ) -> None:
+    """Read each level of the category `name` that isn't one of `levels` as `other`."""
+    columns[name] = with_top_levels(columns[name], levels, other)
+
+
 # --- Making the interactions ------------------------------------------------------------------
 
 
-def interaction_rows_of(split: dict[str, np.ndarray]) -> np.ndarray:
+def interaction_rows_of(split: dict[str, object]) -> np.ndarray:
     """Which rows an interaction is fitted on: Training rows that hold the Target."""
     return training_rows_of(split) & ~np.isnan(split["target"])
 
@@ -752,7 +899,7 @@ def add_ratio(columns: dict[str, pd.Series], *, name: str, number: str, divided_
             "ratio", [numbers_of(columns[number]), numbers_of(columns[divided_by])]))
 
 
-def add_centered_product(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_centered_product(columns: dict[str, pd.Series], split: dict[str, object], *,
                          name: str, numbers: list[str], centers: list[float] | None) -> None:
     """Add the product of the columns `numbers`, once each has its own of `centers` taken from
     it, or, where that is None, its median over the Training rows that weren't filled."""
@@ -770,7 +917,7 @@ def add_centered_product(columns: dict[str, pd.Series], split: dict[str, np.ndar
         columns[name] = pd.Series(_arithmetic_combination_of("product", centered))
 
 
-def add_slopes_by_level(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_slopes_by_level(columns: dict[str, pd.Series], split: dict[str, object], *,
                         name: str, number: str, category: str) -> None:
     """Add a column for each of the levels of `category` that most Training rows hold, named
     `<name>=<level>`: the column `number` on its rows and 0 on the others. A last one,
@@ -782,7 +929,7 @@ def add_slopes_by_level(columns: dict[str, pd.Series], split: dict[str, np.ndarr
         columns[column] = pd.Series(values)
 
 
-def add_deviation_from_group(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_deviation_from_group(columns: dict[str, pd.Series], split: dict[str, object], *,
                              name: str, number: str, category: str) -> None:
     """Add how far the column `number` is above its mean over the Training rows of the same
     level of `category`."""
@@ -792,7 +939,7 @@ def add_deviation_from_group(columns: dict[str, pd.Series], split: dict[str, np.
     columns[name] = pd.Series(deviations)
 
 
-def add_combined(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
+def add_combined(columns: dict[str, pd.Series], split: dict[str, object], *, name: str,
                  categories: list[str]) -> None:
     """Add the levels of `categories` a row holds, joined into one: each of the
     `COMBINED_LEVELS` commonest on Training rows, and "Other" for the rest."""
@@ -802,7 +949,7 @@ def add_combined(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
     columns[name] = pd.Series(_commonest_joined_of(sources, codes, count, ranked))
 
 
-def add_combined_means(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_combined_means(columns: dict[str, pd.Series], split: dict[str, object], *,
                        name: str, categories: list[str]) -> None:
     """Add the mean Target of the Training rows that hold the same levels of `categories` as the
     row, those of its own Unit left out. Levels that no other Unit holds together take the mean
@@ -835,7 +982,7 @@ def rule_marks_of(conditions: list[dict[str, object]], values: dict[str, np.ndar
     return rule_indicator_of(asked, values).astype(np.float64)
 
 
-def add_rule_on_pooled_levels(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def add_rule_on_pooled_levels(columns: dict[str, pd.Series], split: dict[str, object], *,
                               name: str, conditions: list[dict[str, object]],
                               unpooled: list[str], features: bool) -> None:
     """`add_rule`, for a tree that read each category after its rare levels were pooled into
@@ -857,7 +1004,7 @@ def add_rule_on_pooled_levels(columns: dict[str, pd.Series], split: dict[str, np
 # --- The rows the model reads -----------------------------------------------------------------
 
 
-def prepare_rows(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, target: str,
+def prepare_rows(columns: dict[str, pd.Series], split: dict[str, object], *, target: str,
                  target_type: str, unit: str | None, predictors: list[str],
                  unpooled: list[str], features: bool, tested: list[str] | None = None
                  ) -> dict[str, object]:
@@ -1483,7 +1630,7 @@ def predict_from_trees(model: dict[str, object], rows: dict[str, object]) -> np.
 # --- The time until an event ------------------------------------------------------------------
 
 
-def follow_units(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+def follow_units(columns: dict[str, pd.Series], split: dict[str, object], *,
                  time_to_event: dict[str, str], unit: str | None, predictors: list[str],
                  types: dict[str, str]) -> dict[str, object]:
     """The Training and Validation rows a model of the time until an event reads, of those the

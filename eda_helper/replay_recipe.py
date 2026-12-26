@@ -8,10 +8,11 @@ every value it needs, the Toolbox's own numbers among them. One the log doesn't 
 in the log, and is refused by name. So the log can't differ from what a script does.
 
 Every kind of model explore fits can have one (`_FITS`), of any Target type, where the columns
-behind its Predictors come straight from the Raw data. What explore made of those is made
-again: each feature (`_FEATURE_STEPS`), each fill and each interaction (`_INTERACTION_STEPS`).
-Where a model needs a column prepare changed or made, `reason_without_script_of` says so, and it
-gets no recipe: a script that skipped a step would score another model.
+behind its Predictors come from its own dataset's Raw data. What was made of those is made
+again: each column prepare made (`_PREPARED_STEPS`), each feature of explore's
+(`_FEATURE_STEPS`), each fill and each interaction (`_INTERACTION_STEPS`). Where a model needs a
+column joined from another dataset, `reason_without_script_of` says so, and it gets no recipe: a
+script that skipped a step would score another model.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 
 from .artifacts import artifact_id_of
@@ -38,11 +40,12 @@ from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, write_script
 from .report import ReportLinks, guide_link
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .run_log import follow_model
-from .run_log.actions import about_the_log
+from .run_log.actions import PERSON, TOOLBOX, about_the_log
 from .run_log.log import names_behind, standing_rows
 from .steps_explore import MODELS_PROFILE, PROFILE
+from .steps_prepare import WAS_MISSING
 from .suite_models import BAYESIAN_NETWORK_ROW, EXPLANATORY_ROWS, KERNEL_SVM, NUMBER_TYPES
-from .wording import count_of, joined_as_list
+from .wording import joined_as_list
 
 # In the Data packet: the folder of the recipes and their scripts, and the file that says how
 # to run one.
@@ -88,6 +91,23 @@ class _MadeStep:
         return _step(self.function, **given, **self.fixed, **more)
 
 
+# Each way prepare makes a column, by its name in the log, in the order a script makes them.
+_PREPARED_STEPS: dict[str, _MadeStep] = {
+    WAS_MISSING: _MadeStep(function="add_was_missing"),
+    "box_cox": _MadeStep(function="add_box_cox", settings={"power": "lambda"}),
+    "yeo_johnson": _MadeStep(function="add_yeo_johnson", settings={"power": "lambda"}),
+    "day_of_week": _MadeStep(function="add_day_of_week"),
+    "days_since_first_date": _MadeStep(function="add_days_since",
+                                       settings={"first_date": "first_date"}),
+    "combination": _MadeStep(function="add_combination", sources="numbers",
+                             settings={"operation": "operation"}),
+}
+# Those of them that a power makes, and who chose it, as the step's comment says.
+_POWER_KINDS = ("box_cox", "yeo_johnson")
+_POWER_FROM = {
+    TOOLBOX: ("Prepare's Proposal worked out this power without reading the Target, and a "
+              "person accepted it."),
+    PERSON: "A person gave this power in prepare, in place of the one its Proposal gave."}
 _PLACE = ("lat", "lon")
 # Each kind of feature a script can make, in the order a script makes them.
 _FEATURE_STEPS: dict[str, _MadeStep] = {
@@ -160,8 +180,8 @@ class ReplayedModel:
     model's `fitted`, its Target's `target_read` and the `constants` its fits used; of its Clean
     dataset, `dataset_used` and, by name, the `columns` the models read; by the name of each
     Predictor made, the `features` and the `interactions`; by the column filled, the `fills`,
-    each with `how`; how many `levels_kept` of a category, by name; the software `versions`; and
-    the `scores` published of it."""
+    each with `how`; the `levels_kept` of a category, by name; the software `versions`; and the
+    `scores` published of it."""
 
     name: str
     target: str
@@ -210,10 +230,7 @@ class ReplayedModel:
         Bayesian network reads the graph's columns as they are, so nothing is behind them."""
         if self.is_network:
             return names_behind(self.predictors(), {})
-        sources = {}
-        for name, fill in self.fills.items():
-            if fill.get("indicator"):
-                sources[fill["indicator"]] = [name]
+        sources = {mark: [name] for mark, name in self.marks_of_fills().items()}
         for name, made in self.interactions.items():
             sources[name] = made["sources"]
         for name, feature in self.features.items():
@@ -222,6 +239,13 @@ class ReplayedModel:
             if settings.get("unit") and not settings.get("groups_copies"):
                 sources[name].append(settings["unit"])
         return names_behind(self.predictors(), sources)
+
+    def marks_of_fills(self) -> dict[str, str]:
+        """The column filled, by the name of the column a fill makes to mark its rows. One that
+        prepare made is a column of the Clean dataset, not the fill's."""
+        return {fill["indicator"]: name for name, fill in self.fills.items()
+                if fill.get("indicator")
+                and not self.columns.get(fill["indicator"], {}).get("sources")}
 
     def features_read(self) -> dict[str, dict[str, object]]:
         """Each feature explore made that is behind its Predictors, by name."""
@@ -254,12 +278,14 @@ class ReplayedModel:
         paired = set()
         for made in self.interactions_read().values():
             paired.update(made["sources"])
+        marks = self.marks_of_fills()
+        marked = {marks[name] for name in self.predictors() if name in marks}
         fills = {}
         for name in self.names_behind():
             if name not in self.fills:
                 continue
             fill = self.fills[name]
-            is_read = name in self.predictors() or fill.get("indicator") in self.predictors()
+            is_read = name in self.predictors() or name in marked
             if name in paired or (is_read and fill["how"] != MISSING_LEVEL_FILL):
                 fills[name] = fill["how"]
         return fills
@@ -279,8 +305,7 @@ class ReplayedModel:
             names[self.target] = None
         if self.target_read["unit_key"] is not None:
             names[self.target_read["unit_key"]] = None
-        made = {*self.features, *self.interactions,
-                *(fill.get("indicator") for fill in self.fills.values())}
+        made = {*self.features, *self.interactions, *self.marks_of_fills()}
         if self.is_network:
             made = set()
         names |= dict.fromkeys(name for name in self.names_behind() if name not in made)
@@ -292,15 +317,28 @@ class ReplayedModel:
             _refuse_short_log(self.name, f"how its column {name} is read or made")
         return self.columns[name]
 
-    def raw_column_of(self, name: str) -> str:
-        """The column of the Raw data `name` is read from: itself, or the date it is the day of
-        the week of."""
-        dates = self.column(name)["sources"]
-        return dates[0] if dates else name
+    def raw_columns_of(self, name: str) -> list[str]:
+        """The columns of the Raw data `name` is read from: itself, or those prepare made it
+        from."""
+        sources = self.column(name)["sources"]
+        if sources:
+            return sources
+        return [name]
 
     def raw_columns(self) -> list[str]:
         """Each column the script reads from the Raw data."""
-        return list(dict.fromkeys(self.raw_column_of(name) for name in self.columns_read()))
+        return list(dict.fromkeys(chain.from_iterable(
+            self.raw_columns_of(name) for name in self.columns_read())))
+
+    def categories_cut(self) -> list[str]:
+        """Each category it reads, or an interaction it reads is made from, that is cut to its
+        most common levels. A feature is made from every level, and a Bayesian network reads
+        them all."""
+        if self.is_network:
+            return []
+        read = {*self.predictors(), *chain.from_iterable(
+            made["sources"] for made in self.interactions_read().values())}
+        return [name for name in self.levels_kept if name in read]
 
 
 def _refuse_short_log(model: str, what: str) -> None:
@@ -397,11 +435,7 @@ def _reason_in_the_balance_of(class_balance: str) -> str | None:
 
 
 def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
-    """`reason_without_script_of`, from how the data were cleaned and the model fitted."""
-    scripts = model.dataset_used["cleaning_scripts"]
-    if scripts:
-        return ("its Raw data went through a Cleaning script "
-                f"({CLEANING_FOLDER}/{joined_as_list(scripts)})")
+    """`reason_without_script_of`, from how the model was fitted."""
     reason = _reason_in_the_balance_of(model.fitted["class_balance"])
     if reason is not None:
         return reason
@@ -414,23 +448,24 @@ def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
 
 def _change_no_script_makes(model: ReplayedModel, name: str) -> str | None:
     """What was done to the column `name` that a script can't do yet, as the Lineage words it,
-    or None where a script can make it: read from the Raw data as its type and no more, or the
-    day of the week of one that is."""
-    # The network reads each category whole, where the other models read its top levels.
-    kept = model.levels_kept.get(name)
-    if kept and not model.is_network:
-        levels = count_of(kept["levels"], "most common level")
-        return f'it was read with its {levels} and the rest as "{kept["other"]}"'
-    raw = model.column(model.raw_column_of(name))
-    if raw["changes"]:
-        return "; ".join(change.removesuffix(".") for change in raw["changes"])
-    kind = raw["type"].get("type")
-    read_types = _READ_TYPES if name in model.predictors() else _SOURCE_TYPES
-    if kind is not None and kind not in read_types:
-        return f"its type is {kind}"
-    if kind is None or not (raw["is_in_dataset"] and model.column(name)["is_in_dataset"]):
-        return (f"{model.dataset} doesn't hold it, so it was made or read from another dataset "
-                "after prepare")
+    or None where a script can make it: read from the Raw data as its type and no more, or made
+    by prepare, in a way of `_PREPARED_STEPS`, from columns that are."""
+    read = model.column(name)
+    if read["sources"] and read.get("kind") not in _PREPARED_STEPS:
+        return (f"prepare made it from {joined_as_list(read['sources'])}, and the log doesn't "
+                "say how. Run prepare again, then explore on the new Clean dataset, and the "
+                "log will")
+    is_read = not read["sources"] and name in model.predictors()
+    for raw_name in model.raw_columns_of(name):
+        raw = model.column(raw_name)
+        if raw["changes"]:
+            return "; ".join(change.removesuffix(".") for change in raw["changes"])
+        kind = raw["type"].get("type")
+        if kind is not None and kind not in (_READ_TYPES if is_read else _SOURCE_TYPES):
+            return f"its type is {kind}"
+        if kind is None or not (raw["is_in_dataset"] and read["is_in_dataset"]):
+            return (f"{model.dataset} doesn't hold it, so it was made or read from another "
+                    "dataset after prepare")
     return None
 
 
@@ -681,21 +716,50 @@ def _data_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
               left_out=used["has_left_out"], weighted=used["has_weights"],
               read_by=rows_mark_of(target, model.fitted["row"]),
               baseline_read_by=rows_mark_of(target), **units),
+        *_cleaning_steps_of(model),
         _step("read_columns", sources=used["sources"], clean_dataset=model.dataset,
               columns={name: model.column(name)["type"] for name in model.raw_columns()})]
     if units:
         steps[0]["note"] = ("Prepare kept rows that are exact copies of each other as one "
                             "Unit, so `split_unit` names the file's column that numbers the "
                             "Units.")
-    for name in model.columns_read():
-        for date in model.column(name)["sources"]:
-            steps.append(_step("add_day_of_week", name=name, source=date))
-    return [*steps, *_made_steps_of(model), *_row_steps_of(model)]
+    return [*steps, *_prepared_steps_of(model), *_made_steps_of(model), *_row_steps_of(model)]
+
+
+def _cleaning_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
+    """The step that loads the packet's copy of each Cleaning script prepare ran on the Raw data
+    of `model`; none where it ran none."""
+    used = model.dataset_used
+    if not used["cleaning_scripts"]:
+        return []
+    folder = CLEANING_FOLDER
+    if used["is_one_of_several"]:
+        folder = f"{CLEANING_FOLDER}/{model.dataset}"
+    scripts = {source: {"file": f"{folder}/{ran['script']}", "sha256": ran["sha256"]}
+               for source, ran in used["cleaning_scripts"].items()}
+    return [_step("load_cleaning_scripts", scripts=scripts)]
+
+
+def _prepared_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
+    """The step of each column prepare made that `model` reads, those of one kind together, and
+    of those, each power a person gave after those they accepted."""
+    kinds = list(_PREPARED_STEPS)
+    made = {name: model.column(name) for name in model.columns_read()
+            if model.column(name)["sources"]}
+    steps = []
+    for name, each in sorted(made.items(), key=lambda item: (
+            kinds.index(item[1]["kind"]), item[1]["settings_from"] == PERSON)):
+        step = _PREPARED_STEPS[each["kind"]].step_of(each, [name])
+        if each["kind"] in _POWER_KINDS:
+            step["note"] = _POWER_FROM[each["settings_from"]]
+        steps.append(step)
+    return steps
 
 
 def _made_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     """The steps that make what explore made for `model`: its features, from the columns as they
-    were read, then its fills, and its interactions of the columns filled."""
+    were read, then its categories cut to their top levels, its fills, and its interactions of
+    the columns filled."""
     features, fills = _feature_steps_of(model), model.fills_read()
     interactions = model.interactions_read()
     interaction_columns = {name for name, each in model.interactions.items()
@@ -706,7 +770,9 @@ def _made_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
         for step in first_fills:
             step["note"] = ("The steps above come first, so that they read each column as it "
                             "was, with its missing values missing.")
-    steps = [*features, *first_fills,
+    cuts = [_step("keep_top_levels", name=name, levels=model.levels_kept[name]["levels"],
+                  other=model.levels_kept[name]["other"]) for name in model.categories_cut()]
+    steps = [*features, *cuts, *first_fills,
              *(_interaction_step_of(model, each) for each in interactions.values()),
              *(_fill_step_of(model, name, how) for name, how in fills.items()
                if name in interaction_columns)]
@@ -721,9 +787,9 @@ def _made_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
 
 
 def _fill_step_of(model: ReplayedModel, name: str, how: str) -> dict[str, object]:
-    """The step that fills `name`. It marks the rows filled unless a feature of `model` is that
-    mark already, so a script makes the column once."""
-    if model.fills[name].get("indicator") in model.features_read():
+    """The step that fills `name`. It marks the rows filled unless a feature of `model`, or a
+    column prepare made, is that mark already, so a script makes the column once."""
+    if model.fills[name].get("indicator") in {*model.features_read(), *model.columns_read()}:
         return _step("fill_missing", name=name, how=how, mark=False)
     return _step("fill_missing", name=name, how=how)
 
@@ -841,7 +907,8 @@ with the ones the Report gives. It takes as given what the run chose (the Split,
 each column, the list of Predictors and every setting), and works out again the cleaned values,
 the Predictors made from them, the fit, the predictions and the scores.
 
-It doesn't need EDA Helper. The Toolbox hasn't run it. A script's name gives the Target, the
+It doesn't need EDA Helper. The Toolbox hasn't run it. Where prepare ran a Cleaning script, it
+runs the copy in this packet's `cleaning` folder. A script's name gives the Target, the
 model and its set of Predictors: "full" is every Predictor explore offered the models, and
 "searched" a list and settings the search chose. The number after "searched" tells a model's
 searched lists apart.
@@ -860,15 +927,16 @@ searched lists apart.
    such as `python {folder}/{first} "C:/work/my study"`.
 3. Read the last line. "matches" alone means that every score is within 1 part in 1,000,000 of
    the published one, on the same Raw data and the same versions of Python and the packages it
-   needs. "Not reproduced" means that the script had nothing to work from, and the line says
-   what is missing. Otherwise the line says what differs. The table above it gives each score
+   needs. "Not reproduced" means that the script couldn't go on, and the line says what is
+   missing. Otherwise the line says what differs. The table above it gives each score
    both ways. In the functions file, the function that works a score out says what it is:
    `number_scores_of`, `follow_up_scores_of` for the time until an event, or for classes
    `class_scores_of` and `every_class_scores_of`. A model of the time until an
    event has no Confirmation score, and its script says so.
 
 The script writes the same result to a `-result.json` file beside itself. It never changes your
-data. If a Raw data file isn't found, it starts from the Study's Clean dataset and says so.
+data. If a Raw data file or a Cleaning script isn't found, or a Cleaning script stops with an
+error, it starts from the Study's Clean dataset and says so.
 Python also makes a `__pycache__` folder there. Delete it before you share this folder, since it
 can hold the name of the folder you ran the script in.
 

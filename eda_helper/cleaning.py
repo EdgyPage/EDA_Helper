@@ -90,7 +90,8 @@ def cleaning_script_records(sources: list[Path], cleaning_folder: Path,
 def cleaned_raw_chunks(sources: list[Path], cleaning_folder: Path,
                        script_names: list[str], *,
                        as_source: str | None = None,
-                       continuous_rows: bool = False) -> Iterator[tuple[str, pd.DataFrame]]:
+                       continuous_rows: bool = False,
+                       cut_alike: bool = False) -> Iterator[tuple[str, pd.DataFrame]]:
     """Each chunk of every Raw data source in `sources`, as `read.raw_chunks` gives it, with
     the source's name, after its Cleaning script in `script_names` (files in
     `cleaning_folder`) has cleaned it; a source with no script comes as it was read. What
@@ -98,8 +99,9 @@ def cleaned_raw_chunks(sources: list[Path], cleaning_folder: Path,
 
     With `as_source`, a single input uses the script of that original Raw data source,
     even if the new input has a different name. With `continuous_rows`, original row numbers
-    carry on across sources. A script that fails or returns what a Cleaning script may not is
-    refused with its name.
+    carry on across sources. With `cut_alike`, every source is cut into the same chunks
+    whatever memory is free, as one with a script always is. A script that fails or returns
+    what a Cleaning script may not is refused with its name.
     """
     script_sources = sources
     if as_source is not None:
@@ -110,7 +112,7 @@ def cleaned_raw_chunks(sources: list[Path], cleaning_folder: Path,
         scripts = {sources[0].name: scripts[script_sources[0].name]}
     previous = None
     seen = offset = 0
-    for source, raw, cleaned in _chunks_with_cleaned(sources, scripts):
+    for source, raw, cleaned in _chunks_with_cleaned(sources, scripts, cut_alike=cut_alike):
         if continuous_rows:
             if source != previous:
                 previous = source
@@ -262,14 +264,19 @@ def _name_without_ending(source_name: str) -> str:
 def _chunks_with_cleaned(
         sources: list[Path],
         scripts: dict[str, tuple[Path, Callable[[pd.DataFrame], pd.DataFrame]]],
+        *, cut_alike: bool = False,
 ) -> Iterator[tuple[str, pd.DataFrame, pd.DataFrame]]:
     """Each chunk of every source in `sources`, with its source's name, as read and as its
     Cleaning script in `scripts` (by source) returns it; a source with no script comes as it
     was read, twice. Refused if a script returns other columns for a chunk than for the first
-    chunk of its source. The reader is closed as soon as this stops, so a refusal leaves no
-    file open."""
+    chunk of its source. A source with a script, and with `cut_alike` every source, is cut into
+    the same chunks whatever memory is free. The reader is closed as soon as this stops, so a
+    refusal leaves no file open."""
     first_columns: dict[str, list[str]] = {}
-    with closing(raw_chunks(sources, cut_alike=scripts)) as chunks:
+    alike = list(scripts)
+    if cut_alike:
+        alike = [source.name for source in sources]
+    with closing(raw_chunks(sources, cut_alike=alike)) as chunks:
         for source, chunk in chunks:
             if source not in scripts:
                 yield source, chunk, chunk

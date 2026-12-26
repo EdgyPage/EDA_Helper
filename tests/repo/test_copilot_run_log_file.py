@@ -29,9 +29,10 @@ from test_copilot_files_for_0_5 import has_passage, text_of
 ROOT = Path(__file__).resolve().parents[2]
 RUN_LOG = "28-the-run-log.md"
 # An action written in backticks, by the words the log's actions start with.
-ACTION_NAMED = re.compile(r"`((?:choice|column|confirmation|constants|dataset|feature|fill|"
-                          r"interactions|leakage|link|model|node|predictor|proposal|rows|"
-                          r"search|settings|target|warning)_[a-z_]+)`")
+ACTION_NAMED = re.compile(r"`((?:choice|cleaning|column|confirmation|constants|dataset|"
+                          r"feature|fill|interactions|leakage|link|model|node|predictor|"
+                          r"proposal|rows|search|settings|split|target|type|warning)"
+                          r"_[a-z_]+)`")
 
 
 def tasks() -> list[copilot_eval.Task]:
@@ -78,10 +79,18 @@ def test_the_file_teaches_each_way_of_reading_the_log(words: tuple[str, ...]) ->
     assert has_passage(RUN_LOG, *words)
 
 
-@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS if name != "explore"])
+@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS
+                                      if name not in ("prepare", "explore")])
 def test_the_file_says_whose_log_doesn_t_hold_its_steps_choices(workflow: str) -> None:
-    """Only explore logs the choices inside its steps: for the rest, the Report has them."""
+    """Only prepare and explore log the choices inside their steps: for the rest, the Report
+    has them."""
     assert has_passage(RUN_LOG, workflow, "doesn't hold", "Report")
+
+
+def test_the_file_says_which_rows_hold_prepare_s_choices() -> None:
+    assert has_passage(RUN_LOG, "prepare", "`type_chosen`", "`split_drawn`", "`rows_removed`",
+                       "`column_left_out`", "`cleaning_script_run`")
+    assert not has_passage(RUN_LOG, "prepare", "doesn't hold", "how the data was split")
 
 
 # --- The way there ----------------------------------------------------------------------------

@@ -51,7 +51,7 @@ from .segments import SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, NOT_COMPARED_ROWS, PROFILE
 from .steps_explore_model_intervals import _level_labels_of
 from .steps_explore_model_replay import _curve_rows_again_of, _model_rows_again_of
-from .steps_prepare import _decided_types, _kept_change
+from .steps_prepare import WAS_MISSING, _decided_types, _changes_made_of
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
     BAYESIAN_NETWORK_ROW, CLASS_TYPES, NUMBER_TYPES, TRAINING, VALIDATION, CoxModel, CoxTerms,
@@ -887,25 +887,8 @@ def _recipes_of(clean_folder: Path, prepare: dict[str, object], profile: dict[st
 def _transform_recipes_of(prepare: dict[str, object], lineage: list[LineageEntry]
                           ) -> dict[str, _Transform]:
     """The changes prepare actually made, in dependency order."""
-    proposals = {entry["id"]: entry for entry in prepare["proposals"]}
-    transforms = {}
-    for entry in lineage:
-        data = proposals.get(entry.decision_id)
-        if data is None or entry.left_as_it_was:
-            continue
-        proposal = Proposal(**data)
-        decision = decision_in(prepare["decisions"], proposal.id)
-        if decision is None:
-            continue
-        if "transform" in proposal.change:
-            change = _kept_change(proposal, decision)
-        elif proposal.id.startswith("was_missing:"):
-            change = {"transform": "was_missing"}
-        else:
-            continue
-        transforms[entry.column] = _Transform(name=entry.column, proposal=proposal,
-                                               change=change)
-    return transforms
+    return {name: _Transform(name=name, proposal=made.proposal, change=made.change)
+            for name, made in _changes_made_of(prepare, lineage).items()}
 
 
 def _period_recipes_of(clean_folder: Path, derived_sets: list[str]) -> dict[str, _Transform]:
@@ -1025,7 +1008,7 @@ def _prepared_chunk(raw: pd.DataFrame, replay: _Reading,
         name = transform.name
         method = transform.change["transform"]
         proposal = transform.proposal
-        if method == "was_missing":
+        if method == WAS_MISSING:
             columns[name] = columns[proposal.columns[0]].isna()
             continue
         if method == "period":

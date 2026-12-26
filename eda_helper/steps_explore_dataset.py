@@ -18,7 +18,7 @@ Derived set, `links-<dataset>-<n>`, and `record:links-<dataset>` says what each 
 from __future__ import annotations
 
 from collections.abc import Container
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from itertools import chain
 from pathlib import Path
 
@@ -42,13 +42,13 @@ from .links import (COUNT_SUMMARY, SUMMARIZED_TYPES, SUMMARY_LISTS, TIME_SUMMARY
                     summaries_of, typical_lead_of)
 from .model_cards import with_top_levels
 from .paths import RUN_FILE, derived_set_names
-from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, Proposal, StepInputs,
+from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, StepInputs,
                       StepResult)
 from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
 from .run_plan import (LEAVE_OUT_PREFIX, link_rows_and_cutoffs_of, linked_column_name_of,
                        may_have_kept_copies, prepared_split_unit, rows_at,
-                       summary_column_name_of, unit_key_of)
+                       summary_column_name_of, unit_key_of, without_repeated_marks)
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, _analysis_columns, _check_types, _column_types_of,
@@ -57,7 +57,7 @@ from .steps_explore import (
     _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
 from .steps_explore_run_log import log_datasets
-from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _kept_change
+from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _changes_made_of
 from .suite_transforms import numbers_of
 from .wording import count_of, joined_as_list, sample_size_text
 
@@ -130,6 +130,9 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
                'one in the Run file\'s inputs.clean_datasets, such as "clean-orders-1", and '
                "call run.go() again.")
     result = StepResult()
+    named = inputs
+    run_file, marks = without_repeated_marks(inputs.run_file, inputs.study_folder)
+    inputs = replace(inputs, run_file=run_file)
     datasets = _clean_datasets_of(inputs)
     homes = {target: _home_of(inputs, target, datasets) for target in _targets_of(inputs)}
     linked = _linked_by_dataset(inputs, list(homes.values()), datasets)
@@ -169,7 +172,7 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
         result.study_items.append(DerivedSetToWrite(
             name=columns.derived_set, clean_dataset=dataset, columns=[],
             linked_columns=columns.columns))
-    log_datasets(inputs, result)
+    log_datasets(named, result, marks)
     return result
 
 
@@ -675,18 +678,9 @@ def _transform_changes_of(prepare_run_file: dict[str, object],
     """The change each transform prepare made kept, by the column it made: its Proposal's,
     or as its Decision changed it, such as `{"transform": "box_cox", "lambda": 0.0}`, which a
     Model card shows beside the Predictor."""
-    proposals = {entry["id"]: entry for entry in prepare_run_file["proposals"]}
-    changes = {}
-    for entry in lineage:
-        made = (entry.decision_id is not None and entry.decision_id.startswith("transform:")
-                and not entry.left_as_it_was and entry.decision_id in proposals)
-        if not made:
-            continue
-        decision = decision_in(prepare_run_file["decisions"], entry.decision_id)
-        if decision is not None:
-            changes[entry.column] = _kept_change(Proposal(**proposals[entry.decision_id]),
-                                                 decision)
-    return changes
+    return {name: made.change
+            for name, made in _changes_made_of(prepare_run_file, lineage).items()
+            if made.proposal.id.startswith("transform:")}
 
 
 def _top_levels_of(prepare_run_file: dict[str, object],

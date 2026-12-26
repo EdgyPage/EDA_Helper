@@ -44,6 +44,7 @@ from . import column_types, data_quality as quality
 from .artifacts import artifact_id_of, artifact_of
 from .cache import (
     DATE_TYPES,
+    DEFAULT_DATE_FORMAT,
     MEASURE_TYPES,
     NUMBER_TYPES,
     SLICE_ROWS,
@@ -65,7 +66,10 @@ from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import (CLEANING_FOLDER, PROFILE_FILE, RAW_FOLDER, next_version_name,
                     toolbox_version)
 from .read import raw_chunks, raw_file_hashes, raw_files_of, source_places
+from .run_log import record_action
+from .run_log.actions import PERSON, TOOLBOX
 from .run_log.lineage import GOING_AHEAD, decision_in
+from .run_log.log import settled_text
 from .records import (
     ArtifactData,
     ChangeRecord,
@@ -74,6 +78,7 @@ from .records import (
     ColumnCacheToWrite,
     Decision,
     LineageEntry,
+    LogRow,
     Proposal,
     StepInputs,
     StepResult,
@@ -125,6 +130,9 @@ WEIGHT_COLUMN = "split_stratum_weight"
 # A column with at least this share of its rows missing, once read, is offered a "was
 # missing" column beside it.
 WAS_MISSING_SHARE = 0.01
+# How that column is made, as the run log names it, and the start of its Proposal's id.
+WAS_MISSING = "was_missing"
+WAS_MISSING_PREFIX = f"{WAS_MISSING}:"
 # The start of the typed columns' folder name in the Study, and what follows it in the name
 # of the typed columns without the rows the data quality step left out.
 TYPED_COLUMNS = "typed-columns"
@@ -207,8 +215,14 @@ def cleaning_scripts(inputs: StepInputs) -> StepResult:
     artifact_id = _with_batch(CLEANING_SCRIPTS_ID, batch)
     columns_read = {source["source"]: source["columns"] for source in read["sources"]}
     entries = []
+    log_rows: list[LogRow] = []
     for record in records:
         entries += _cleaning_entries(record, columns_read[record.raw_source], artifact_id)
+        for column in record.columns_removed:
+            record_action(log_rows, "column_left_out", by=PERSON, column=column,
+                          evidence=artifact_id,
+                          reason=f"The Cleaning script {record.file_name} removed it from "
+                                 f"{record.raw_source}, before any type was read.")
     table = pd.DataFrame([_cleaning_row(record) for record in records])
     return StepResult(
         artifacts=[ArtifactData(
@@ -217,7 +231,7 @@ def cleaning_scripts(inputs: StepInputs) -> StepResult:
                     "and came out, and the columns it added, removed or changed. Its hash, "
                     "kept in the Lineage, changes with any change to its text.",
             n=sum(record.rows_in for record in records), data=table)],
-        lineage_entries=entries, cleaning_scripts=records, sizes=sizes)
+        lineage_entries=entries, log_rows=log_rows, cleaning_scripts=records, sizes=sizes)
 
 
 def type_proposals(inputs: StepInputs) -> StepResult:
@@ -271,7 +285,7 @@ def column_proposals(inputs: StepInputs) -> StepResult:
             proposals.append(proposal)
     proposals = [replace(proposal, artifact_ids=[COLUMN_SUMMARY_ID]) for proposal in proposals]
     name = _typed_columns_name(inputs.earlier, decided)
-    chunks = _chunks_only(_cleaned_stream(inputs.study_folder, inputs.earlier))
+    chunks = _chunks_to_type(inputs, decided)
     summary = _column_summary(profiles, decided)
     confirmed_form = []
     if any(decided[profile.column]["type"] != profile.proposed_type for profile in profiles):
@@ -294,6 +308,7 @@ def column_proposals(inputs: StepInputs) -> StepResult:
                     "whether every value present is the same, or it is an identifier.",
             n=_rows_of(profiles), data=summary), *confirmed_form],
         lineage_entries=_cast_entries(profiles, decided, decisions),
+        log_rows=_type_log_rows_of(profiles, decided, decisions),
         study_items=[_typed_columns_to_write(inputs, name, chunks, decided)],
         sizes={"n": _rows_of(profiles), "c": len(profiles)})
 
@@ -337,8 +352,7 @@ def data_quality(inputs: StepInputs) -> StepResult:
         kept_name = _kept_rows_name(typed_name, inputs.run_file, proposals)
         seed_name = _kept_rows_name(seed_name, inputs.run_file, proposals, SEED_VERSION)
         if all(decision_in(decisions, proposal.id) is not None for proposal in proposals):
-            chunks = _rows_kept(_chunks_only(_cleaned_stream(inputs.study_folder,
-                                                             inputs.earlier)), left_out)
+            chunks = _rows_kept(_chunks_to_type(inputs, decided), left_out)
             study_items.append(_typed_columns_to_write(inputs, kept_name, chunks, decided))
     found = {"rows": rows, "duplicate_rows": int(duplicates.sum()),
              "repeated_unit_keys": {column: int(repeats.sum())
@@ -347,6 +361,7 @@ def data_quality(inputs: StepInputs) -> StepResult:
              "typed_columns": kept_name, "picked_seed": int(seed_name[-NAME_DIGITS:], 16)}
     return StepResult(
         proposals=proposals, study_items=study_items,
+        log_rows=_removal_log_rows_of(rules, failures.counts, found, decisions),
         artifacts=_data_quality_artifacts(entries, rules, failures.counts, found),
         sizes={"n": rows, "c": len(decided),
                "rule_comparisons": sum(len(rule.comparisons) for rule in rules)})
@@ -482,9 +497,12 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
         columns = open_clean_dataset(folder, proposal.columns) | made
         new = transform_row(str(change["transform"])).function(
             columns, proposal, change, proposal.artifact_ids[0])
-        _add_new_column(made, records, new.values, new.change_record, kept)
+        kind, settings = _kind_and_settings_of(change)
+        _add_new_column(made, records, new.values,
+                        replace(new.change_record, kind=kind, settings=settings), kept)
     for proposal in inputs.earlier["column_proposals"].proposals:
-        if proposal.id.startswith("was_missing:") and _is_going_ahead(proposal.id, decisions):
+        if (proposal.id.startswith(WAS_MISSING_PREFIX)
+                and _is_going_ahead(proposal.id, decisions)):
             values, record = _was_missing_column(folder, proposal)
             _add_new_column(made, records, values, record, kept)
     split, options, named = _split_of_typed_columns(inputs, folder)
@@ -495,7 +513,10 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
     profile = _profile_artifact(inputs.earlier).data
     columns = open_clean_dataset(folder, kept)
     evidence = _preparation_evidence(inputs, split, options, decided, columns)
-    return StepResult(change_records=records, lineage_entries=entries, study_items=[
+    log_rows = _dropped_column_log_rows_of(decided, decisions)
+    _log_split(log_rows, inputs, split)
+    return StepResult(change_records=records, lineage_entries=entries, log_rows=log_rows,
+                      study_items=[
         CleanDatasetToWrite(name=_clean_name_of(inputs), cache_name=folder.name,
                             cached_columns=kept, new_columns=list(made), part=split.part,
                             profile=profile | {"split_cut_dates": split.cut_dates,
@@ -741,6 +762,31 @@ def _data_quality_artifacts(entries: list[dict[str, object]],
             n=rows, data=found)]
 
 
+def _removal_log_rows_of(rules: list[quality.QualityRule], counts: list[int],
+                  found: dict[str, object], decisions: dict[str, dict[str, object]]
+                  ) -> list[LogRow]:
+    """A run log row for each cause that left rows out: each of `rules` with the rows that fail
+    it (`counts`), and each of the step's Proposals that went ahead, with what it `found`."""
+    rows: list[LogRow] = []
+    for rule, count in zip(rules, counts, strict=True):
+        if count > 0:
+            record_action(rows, "rows_removed", by=PERSON, evidence=DATA_QUALITY_ID,
+                          parameters={"cause": rule.text, "rows": count},
+                          reason=f"They fail the data quality rule {rule.text}, which the Run "
+                                 'file marks "leave_out".')
+    repeated = {DUPLICATES_ID: ("in every column", found["duplicate_rows"])}
+    for column, count in found["repeated_unit_keys"].items():
+        repeated[f"{REPEATED_KEY_PREFIX}{column}"] = f"in {column}", count
+    for cause, (where, count) in repeated.items():
+        if count > 0 and _is_going_ahead(cause, decisions):
+            settled = settled_text(decision_in(decisions, cause),
+                                   "the Proposal to leave them out")
+            record_action(rows, "rows_removed", by=PERSON, evidence=DATA_QUALITY_ID,
+                          parameters={"cause": cause, "rows": count},
+                          reason=f"Each repeats an earlier row {where}. {settled}")
+    return rows
+
+
 def _quality_rules_table(entries: list[dict[str, object]], rules: list[quality.QualityRule],
                          counts: list[int]) -> pd.DataFrame:
     """One row per data quality rule: its text, what it does with a failing row, the columns
@@ -876,11 +922,26 @@ def _batches_read(earlier: dict[str, StepResult]) -> list[dict[str, object]]:
     return [artifact.data for artifact in earlier["raw_data_profile"].artifacts]
 
 
-def _cleaned_stream(study_folder: Path,
-                    earlier: dict[str, StepResult]) -> Iterator[tuple[str, pd.DataFrame]]:
+def _chunks_to_type(inputs: StepInputs, decided: dict[str, dict[str, object]]
+                    ) -> Iterator[pd.DataFrame]:
+    """Each chunk of the cleaned Raw data, to be read as the types `decided`. pandas can read an
+    ISO 8601 time with no zone by the zone of a time before it in its chunk. So where a column
+    holds such times, the chunks are the same whatever memory is free, and a Replay script,
+    which cuts them so too, reads the same times."""
+    has_iso_times = any(
+        column["type"] in DATE_TYPES
+        and column.get("format", DEFAULT_DATE_FORMAT) == DEFAULT_DATE_FORMAT
+        for column in decided.values())
+    return _chunks_only(_cleaned_stream(inputs.study_folder, inputs.earlier,
+                                        cut_alike=has_iso_times))
+
+
+def _cleaned_stream(study_folder: Path, earlier: dict[str, StepResult], *,
+                    cut_alike: bool = False) -> Iterator[tuple[str, pd.DataFrame]]:
     """Each chunk of every batch's Raw data, as its Cleaning script leaves it, with its
     source's path in the Study. Its index holds each row's place in the Raw data
-    (`read.source_places`), which the typed columns keep (`read.SOURCE_ROWS_FILE`)."""
+    (`read.source_places`), which the typed columns keep (`read.SOURCE_ROWS_FILE`). With
+    `cut_alike`, the chunks are the same whatever memory is free."""
     before = 0
     records = earlier["cleaning_scripts"].cleaning_scripts
     scripts = sorted({record.file_name for record in records})
@@ -890,7 +951,7 @@ def _cleaned_stream(study_folder: Path,
         positions = {source: before + number for number, source in enumerate(paths)}
         before += len(paths)
         for source, chunk in cleaned_raw_chunks(files, study_folder / CLEANING_FOLDER,
-                                                scripts):
+                                                scripts, cut_alike=cut_alike):
             chunk.index = source_places(positions[source], chunk.index)
             yield paths[source], chunk
 
@@ -1115,6 +1176,22 @@ def _cast_entries(profiles: list[ColumnProfile], decided: dict[str, dict[str, ob
     return entries
 
 
+def _type_log_rows_of(profiles: list[ColumnProfile], decided: dict[str, dict[str, object]],
+               decisions: dict[str, dict[str, object]]) -> list[LogRow]:
+    """A run log row for the type each column is read as, `decided`, and how that was chosen."""
+    rows: list[LogRow] = []
+    for profile in profiles:
+        proposal_id = f"type:{profile.column}"
+        decision = decision_in(decisions, proposal_id)
+        settled = settled_text(decision, "the type proposed from its values")
+        if decision.answer == "reject":
+            settled = f"{settled} So it is read as text, as written."
+        record_action(rows, "type_chosen", by=PERSON, column=profile.column,
+                      evidence=TYPES_FORM_ID, reason=settled,
+                      parameters={"type": decided[profile.column], "proposal": proposal_id})
+    return rows
+
+
 def _typed_columns_name(earlier: dict[str, StepResult],
                         decided: dict[str, dict[str, object]], version: str = "") -> str:
     """The typed columns' folder name in the Study, `typed-columns-<dataset>-<digits>`, the
@@ -1224,7 +1301,7 @@ def _was_missing_proposals(profile: ColumnProfile,
     if sample != "":
         opening = f"{sample} {number_text(missing)} of the {number_text(rows)} rows checked"
     return [Proposal(
-        id=f"was_missing:{column}", step="column_proposals", columns=[column],
+        id=f"{WAS_MISSING_PREFIX}{column}", step="column_proposals", columns=[column],
         change={"new_column": f"{column}_was_missing"},
         evidence=f"{opening} ({percent_text(missing / rows)}, 1% or more) are missing "
                  "once its type is read: NULL or empty, a missing marker, or a value that "
@@ -1458,6 +1535,19 @@ def _clean_name_of(inputs: StepInputs) -> str:
                                    f"clean-{_dataset_name(inputs.earlier)}")
 
 
+def _log_split(log_rows: list[LogRow], inputs: StepInputs, split: Split) -> None:
+    """Add to `log_rows` how `split` was drawn, as its Proposal has it, and what came of it."""
+    (proposal,) = inputs.earlier["split_proposal"].proposals
+    drawn = {name: value for name, value in proposal.change.items()
+             if name != CONFIRMATION_SENTENCE_KEY}
+    settled = settled_text(decision_in(inputs.run_file["decisions"], proposal.id))
+    record_action(log_rows, "split_drawn", by=PERSON, evidence=SPLIT_COVERAGE_ID,
+                  parameters=drawn | {"rows": split.part.value_counts().to_dict(),
+                                      "left_out": int(split.left_out.sum())},
+                  reason="The Split was drawn as the Run file's split section says, with its "
+                         f"seed. {settled}")
+
+
 def _part_entry(named: list[str]) -> LineageEntry:
     """The Lineage entry of `part`, which the Split's Decision accepted, made from the
     columns the Split read (`split_of` refuses a Split that reads none)."""
@@ -1518,6 +1608,60 @@ def _kept_change(proposal: Proposal, decision: Decision) -> dict[str, object]:
            f'such as run.decide("{proposal.id}", {{"transform": "yeo_johnson"}}).')
 
 
+@dataclass(frozen=True, kw_only=True)
+class PreparedChange:
+    """How prepare made a column: the Proposal behind it, the change its Decision kept, such as
+    {"transform": "box_cox", "lambda": 0.0}, and whose that change is (`settings_from`): the
+    Toolbox's, as proposed, or the person's."""
+
+    proposal: Proposal
+    change: dict[str, object]
+    settings_from: str
+
+
+def _kind_and_settings_of(change: dict[str, object]) -> tuple[str, dict[str, object]]:
+    """How a `change` prepare made (`_changes_made_of`) made its column, by its name, and what
+    it was given, such as "box_cox" and {"lambda": 0.0}."""
+    settings = {name: value for name, value in change.items()
+                if name not in ("transform", "name")}
+    return str(change["transform"]), settings
+
+
+def _changes_made_of(prepare: dict[str, object], lineage: list[LineageEntry]
+                    ) -> dict[str, PreparedChange]:
+    """How each column that the prepare run of the Run file `prepare` made was made, by the
+    column's name, in the order of its `lineage`."""
+    proposals = {entry["id"]: entry for entry in prepare["proposals"]}
+    changes = {}
+    for entry in lineage:
+        decision = decision_in(prepare["decisions"], str(entry.decision_id))
+        if entry.left_as_it_was or entry.decision_id not in proposals or decision is None:
+            continue
+        proposal = Proposal(**proposals[entry.decision_id])
+        if "transform" in proposal.change:
+            changes[entry.column] = PreparedChange(
+                proposal=proposal, change=_kept_change(proposal, decision),
+                settings_from=PERSON if decision.answer == "change" else TOOLBOX)
+        elif proposal.id.startswith(WAS_MISSING_PREFIX):
+            changes[entry.column] = PreparedChange(
+                proposal=proposal, change={"transform": WAS_MISSING}, settings_from=TOOLBOX)
+    return changes
+
+
+def _dropped_column_log_rows_of(decided: dict[str, dict[str, object]],
+                  decisions: dict[str, dict[str, object]]) -> list[LogRow]:
+    """A run log row for each column of `decided` that a Decision left out."""
+    rows: list[LogRow] = []
+    for name in decided:
+        if _is_going_ahead(f"drop:{name}", decisions):
+            settled = settled_text(decision_in(decisions, f"drop:{name}"),
+                                   "the Proposal to leave it out")
+            record_action(rows, "column_left_out", by=PERSON, column=name,
+                          evidence=COLUMN_SUMMARY_ID, parameters={"proposal": f"drop:{name}"},
+                          reason=f"It holds one value or none. {settled}")
+    return rows
+
+
 def _lambda_one_entry(proposal: Proposal) -> LineageEntry:
     """The "left as it was" entry for a Box–Cox Decision changed to λ 1, which leaves its
     column as it is."""
@@ -1535,7 +1679,7 @@ def _was_missing_column(folder: Path, proposal: Proposal) -> tuple[pd.Series, Ch
     name = str(proposal.change["new_column"])
     values = open_clean_dataset(folder, [column])[column].isna().rename(name)
     record = ChangeRecord(column=name, raw_columns=[column], artifact_id=COLUMN_SUMMARY_ID,
-                          proposal_id=proposal.id,
+                          proposal_id=proposal.id, kind=WAS_MISSING,
                           reason=f"True where {column} is missing, so a model can learn from "
                                  "which rows lack a value.")
     return values, record

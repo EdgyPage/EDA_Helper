@@ -52,7 +52,7 @@ from eda_helper.refusals import Refused
 from eda_helper.report_share import export_topics
 from eda_helper.run import Run
 from eda_helper.run_log.actions import about_the_log
-from eda_helper.run_log.log import with_answers, with_step_rows
+from eda_helper.run_log.log import ANSWERS, with_answers, with_step_rows
 from eda_helper.steps_explore_run_log import _lead_text_of, _log_picks
 from eda_helper.steps_explore_run_log_search import (
     _log_stage, _settings_reason_of, log_judged_models,
@@ -271,11 +271,12 @@ def test_the_packet_s_readme_points_to_the_log_and_says_what_it_leaves_out(
     readme = " ".join((packet / "README.md").read_text(encoding="utf-8").split())
     assert "`run-log.csv`" in readme and "`run-log-actions.csv`" in readme
     assert "levels of a category" in readme
-    assert ("isn't the whole list" in readme) == (workflow == "prepare")
-    assert ("how the Split was drawn" in readme) == (workflow == "prepare")
+    # Prepare's log holds how the Split was drawn since 0.6's ticket 25.
+    assert "how the Split was drawn" not in readme
 
 
-@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS if name != "explore"])
+@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS
+                                      if name not in ("prepare", "explore")])
 def test_each_workflow_that_logs_only_part_says_so(workflow: str) -> None:
     said = about_the_log(workflow)
     assert "isn't the whole list" in said
@@ -1005,9 +1006,9 @@ def prepare_run(folder: Path) -> Run:
 
 
 def answers_to(rows: list[run_log.LogRow], proposal: str) -> list[run_log.LogRow]:
-    """A person's rows about `proposal`."""
-    return [row for row in rows
-            if row.by == "person" and row.parameters.get("proposal") == proposal]
+    """A person's answers to `proposal`, not what came of them, which is theirs too."""
+    return [row for row in rows if row.action in ANSWERS.values()
+            and row.parameters.get("proposal") == proposal]
 
 
 def test_an_answer_changed_in_the_run_file_is_a_new_row_that_overrules_the_first(
@@ -1093,12 +1094,12 @@ def logged_models(count: int) -> list[run_log.LogRow]:
     fitted a model that reads them all, then `count` models that read one."""
     rows = []
     names = [f"x{number}" for number in range(count)]
-    run_log.record_action(rows, "target_read", target="late", dataset="orders",
+    run_log.record_action(rows, "target_read", by="person", target="late", dataset="orders",
                           evidence="profile:explore-late", reason="It was so.",
                           parameters={"target_type": "binary", "unit_key": None,
                                       "time_to_event": None})
     for number, name in enumerate(names):
-        run_log.record_action(rows, "column_changed", target="late", column=name,
+        run_log.record_action(rows, "column_changed", by="person", target="late", column=name,
                               evidence="table:made", reason="It was so.",
                               parameters={"sources": names[max(number - 1, 0):number],
                                           "proposal": name})

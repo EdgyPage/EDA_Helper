@@ -28,7 +28,8 @@ A step reads a key rather than its whole section where a change to the rest of t
 not run it again: explore reads the models' settings, pins and leaderboard size
 (`suite.settings`, `suite.pin`, `suite.leaderboard`) and `columns.fills` from its models step
 on, so a change to them keeps every step before. Which models it fits (`suite.add`,
-`suite.only`) and the search's settings are read by the Run plan too, which counts their fits.
+`suite.only`) and the search's settings are read by the Run plan too, which counts their fits,
+and so is `suite.fit_weights`, which it warns that no fit reads.
 No step before the models step reads what the plan makes of them, so they are the plan's
 `own_reads`: a change to one makes the Run plan again, then goes on from the models step. A
 step before it that runs some of `suite.add`'s names, such as a control chart, reads those
@@ -149,6 +150,8 @@ RUN_PLAN_READS = (*OBJECTIVE_READS, "inputs", "columns.grouping_columns",
 # no step between them does, but for the names in `suite.add` it runs itself.
 FIT_COUNT_READS = ("suite.search", "suite.rounds", "suite.budget", "suite.interaction_models",
                    "suite.add", "suite.only")
+# Every key a change to makes explore's Run plan again and no step before the models step.
+RUN_PLAN_OWN_READS = (*FIT_COUNT_READS, "suite.fit_weights")
 EFFECTS_READS = ("effects.outcome_time_column", "effects.follow_up_days",
                  "effects.keyless_lag_days", "effects.search_time_limit_minutes",
                  "effects.notes")
@@ -239,8 +242,8 @@ EXPLORE = Workflow(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
              reads=(*RUN_PLAN_READS, "links", "split.unit_key", "effects.outcome_time_column",
-                    "columns.features", "columns.known_times", *FIT_COUNT_READS),
-             decision=True, own_reads=FIT_COUNT_READS),
+                    "columns.features", "columns.known_times", *RUN_PLAN_OWN_READS),
+             decision=True, own_reads=RUN_PLAN_OWN_READS),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
              reads=(*OBJECTIVE_READS, "inputs", "links", "split.unit_key",

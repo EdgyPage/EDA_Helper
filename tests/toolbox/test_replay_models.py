@@ -16,9 +16,9 @@ card, and for the baseline of a time to event, which has none. `<model>` is the 
 - **What a model reads that explore made** (a feature, a fill, an interaction, a list of
   Predictors) is made again by the script from the Training rows. What it learned there, such as
   a bin's edges or a fill's value, is in no recipe.
-- A model that waits for part 2b, one that needs a column prepare changed or made, has no
+- A model that waits for part 2c, one that needs a column joined from another dataset, has no
   script, and the Report says "<model> has no Replay script yet, because ...". No model of this
-  run waits.
+  run waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b).
 
 The orders' Targets fit every kind of model on few columns. The visits' `cost`
 (`replayed_visits.py`) reads a Predictor of every kind explore makes. All the scripts run one
@@ -538,7 +538,7 @@ def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
         id="profile:explore-order_value", kind="test result", title="", caption="", n=2,
         data=profile))
     for column in ("order_value", name):
-        steps_explore_run_log._log_column(rows, origin, profile, column, saved, date=None,
+        steps_explore_run_log._log_column(rows, origin, profile, column, saved, made=None,
                                           reason="It was so.")
     steps_explore_run_log._log_constants(
         rows, StepInputs(run_file=starting_run_file("explore")), "order_value")
@@ -566,11 +566,15 @@ def test_the_reason_names_the_change_prepare_made_to_a_column(orders_dataset: Pa
     assert not reason.endswith(".")
 
 
-def test_the_reason_says_how_many_levels_explore_read(orders_dataset: Path) -> None:
-    reason = replay_recipe.reason_without_script_of(waiting_model(
-        orders_dataset, name="site", types={"site": "categorical"},
-        top_levels={"levels": ["north", "south"], "other": "elsewhere"}))
-    assert "site" in reason and "2 most common levels" in reason and '"elsewhere"' in reason
+def test_a_category_cut_to_its_top_levels_waits_for_nothing(orders_dataset: Path) -> None:
+    """Its script cuts it to the levels the log names (part 2b)."""
+    model = waiting_model(orders_dataset, name="site", types={"site": "categorical"},
+                          top_levels={"levels": ["north", "south"], "other": "elsewhere",
+                                      "in_bulk": False})
+    assert replay_recipe.reason_without_script_of(model) is None
+    recipe = json.dumps(replay_recipe.recipe_of(model))
+    for level in ("north", "south", "elsewhere"):
+        assert f'"{level}"' in recipe
 
 
 def test_the_reason_says_what_a_column_a_script_cannot_read_is(orders_dataset: Path) -> None:
