@@ -27,3 +27,14 @@ guide, `CONTEXT.md`, `CHANGES.md`.
 - The Copilot tasks are measured with 30's sweep.
 
 ## Comments
+
+- 2026-12-26, maintainer. 44 is merged. Its Comments hold a list "For ticket 30" of what the Copilot files should say: this
+  ticket's file takes the log's part of it. `run_log.follow_model`, `follow_column` and `follow_file` are the ways in.
+- The example's searched explore run logs 377 rows, so the page needs its filters from the start, and opens on what a person
+  would ask first: the model picked for each Target and why, and what was left out. The whole log comes after.
+- Only explore's log holds its own choices so far; prepare's come with 25, effects' and experiment's with 34, and the rest with
+  35. For those the page says what the log doesn't hold, in the words of the packet's `README.md`.
+- 40 (the reader's notes) is finishing beside this one and changes the page shell in `page.py` and `report_pages.py`: keep the
+  change there small. The new page takes the overlay as any other page does.
+- The Copilot files' 9,000-character limit is for editing: split or add a file, never cut teaching to fit. The tasks are written
+  here and measured with 30's sweep.
