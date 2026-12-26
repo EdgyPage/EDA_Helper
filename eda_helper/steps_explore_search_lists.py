@@ -121,7 +121,7 @@ def _pinnable_of(options: dict[str, list[str]], lists: Container[str],
     names, and the skewed columns straightened where `powers` holds any. No stand-in tries a
     preparation, so the stages' own `options` have none."""
     return options | {search.PREDICTORS_STAGE: list(lists),
-                      search.PREPARATION_STAGE: [search.NORMALIZED] if powers else []}
+                      search.PREPARATION_STAGE: [search.STRAIGHTENED] if powers else []}
 
 
 def _powers_of(rows: ModelRows, made: Container[str]) -> dict[str, dict[str, object]]:

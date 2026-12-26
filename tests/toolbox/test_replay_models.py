@@ -1015,7 +1015,7 @@ def every_preparation(content: dict[str, object]) -> None:
     content["combinations"] = STRAIGHTENED_PAIRS
     content["suite"] |= {
         "search": "default", "rounds": "off", "budget": "2 minutes", "interactions": 0,
-        "pin": {row: {"preparation": "normalized", "interactions": 0} for row in models}}
+        "pin": {row: {"preparation": "straightened", "interactions": 0} for row in models}}
     # Bins and curves of the same numbers would leave Logit no fit.
     content["decisions"] |= {f"feature:{target}:{kind}:{name}": decided("reject")
                              for target in ("cost", "late") for name in ("amount", "dose")
@@ -1044,11 +1044,11 @@ def test_a_model_that_straightens_its_columns_replays(
     explored, ran = straightened
     models = [model for model, card in explored.cards().items()
               if (card["model"], card["target"]) == (row, target)
-              and card.get("choices", {}).get("preparation") == "normalized"]
+              and card.get("choices", {}).get("preparation") == "straightened"]
     assert_each_replays(models, ran)
     logged = [found for found in run_log.read_log(explored.packet)
               if found.action == "model_fitted" and found.model in models]
-    assert logged and all("normalized" in json.dumps(found.parameters) for found in logged)
+    assert logged and all("straightened" in json.dumps(found.parameters) for found in logged)
 
 
 @pytest.mark.parametrize("pair", [item["name"] for item in STRAIGHTENED_PAIRS])

@@ -262,12 +262,13 @@ def _preparation_html(stages: ArtifactData, rows: pd.DataFrame, profile: dict[st
     the `stages`, with each one's reason, from the search's `profile`, and the rule."""
     scored = " it could score" if skipped else ""
     caption = (f"Each preparation{scored} that a model compared by its own Validation score, "
-               "with its interval; its choice is marked (frozen). standard reads each number "
-               "column as it is, scaled in a model that scales, and normalized first "
-               "straightens each skewed one by a power, such as a log, which draws in its "
-               "long tail. A model compares them only where it reads a skewed column and "
-               "straightening can change its fit: a tree splits a column at the same rows "
-               "either way.")
+               "with its interval; its choice is marked (frozen). as_is reads each number "
+               "column as it is, which a model that scales then scales by its mean and spread. "
+               "straightened first puts each skewed one through a power, such as a log, which "
+               "draws in its long tail. OLS, Logit, the median regression, elastic net, the "
+               "linear SVM, the linear SVR and kNN compare them, each only where it reads a "
+               "skewed column. A tree doesn't: a single or boosted tree splits a column at the "
+               "same rows either way, and a forest at almost the same.")
     table = replace(stages, title="Each model's preparation of its number columns",
                     data=_stage_as_shown(rows), caption=caption)
     return [table_or_collapsed_html(table),

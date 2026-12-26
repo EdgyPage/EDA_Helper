@@ -214,8 +214,8 @@ class _SearchRows:
 
     def straightening_powers(self, choices: dict[str, str]) -> dict[str, dict[str, object]]:
         """The power of each column a candidate with stage `choices` straightens first: the
-        skewed ones on its list where its preparation is "normalized"."""
-        if (self.plain | choices).get(search.PREPARATION_STAGE) != search.NORMALIZED:
+        skewed ones on its list where its preparation is "straightened"."""
+        if (self.plain | choices).get(search.PREPARATION_STAGE) != search.STRAIGHTENED:
             return {}
         return {name: self.powers[name] for name in self.listed(choices) if name in self.powers}
 
@@ -514,9 +514,9 @@ def _models_to_straighten(found: _SearchRows, choices: dict[str, dict[str, str]]
     can gain from it and reads one."""
     # Every comparison of Predictor lists is over, so none needs the fits held for one.
     found.fits_to_compare.clear()
-    normalized = {search.PREPARATION_STAGE: search.NORMALIZED}
-    return [model for model, chosen in choices.items()
-            if search.can_straighten(model) and found.straightening_powers(chosen | normalized)]
+    straightened = {search.PREPARATION_STAGE: search.STRAIGHTENED}
+    return [model for model, chosen in choices.items() if search.can_straighten(model)
+            and found.straightening_powers(chosen | straightened)]
 
 
 def _preparation_loss(found: _SearchRows, stage: str, model: str, choices: dict[str, str],
@@ -525,9 +525,9 @@ def _preparation_loss(found: _SearchRows, stage: str, model: str, choices: dict[
     """`model`'s Validation loss at one preparation, at the Run file's settings as its plain fit
     has them, both fits held until they are compared."""
     settings = found.rows.settings.get(model, {})
-    standard = choices | {search.PREPARATION_STAGE: search.STANDARD}
+    as_is = choices | {search.PREPARATION_STAGE: search.AS_IS}
     keep = partial(_keep_to_compare, found, model,
-                   _fit_key(found, model, standard, settings, training, validation))
+                   _fit_key(found, model, as_is, settings, training, validation))
     return found.lines.fitted(stage, partial(
         _score_on_validation, found, model, choices, settings, training, validation, keep=keep))
 

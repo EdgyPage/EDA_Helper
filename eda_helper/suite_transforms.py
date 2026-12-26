@@ -175,8 +175,8 @@ def straightening_power_of(values: np.ndarray, seed: int) -> dict[str, object] |
 def fitted_power_of(values: np.ndarray, seed: int) -> dict[str, object]:
     """The power transform that fits a number column's Training `values` best, by maximum
     likelihood on at most MOST_ROWS of them drawn with `seed`: Box–Cox where every one is above
-    zero, else Yeo–Johnson. Box–Cox's `lowest` is the smallest of them, which a later value at
-    or below zero is read as."""
+    zero, else Yeo–Johnson. Box–Cox's `lowest` is the smallest of them, which any later value
+    below it is raised to, a positive one too. Yeo–Johnson reads any number as it is."""
     present = values[np.isfinite(values)]
     sampled = present[stated_sample(len(present), MOST_ROWS, seed).rows]
     if (present > 0).all():
@@ -188,8 +188,8 @@ def fitted_power_of(values: np.ndarray, seed: int) -> dict[str, object]:
 
 def straightened_values_of(values: np.ndarray, power: dict[str, object]) -> np.ndarray:
     """The numbers `values` through `power`: a Box-Cox or Yeo-Johnson transform at its
-    `lambda`. A missing value stays missing. Box-Cox takes only numbers above 0, so one below
-    `lowest`, the smallest it was fitted on, is read as that."""
+    `lambda`. A missing value stays missing. Box-Cox takes only numbers above 0, so any below
+    `lowest`, the smallest it was fitted on, is raised to that, a positive one too."""
     values = np.asarray(values, dtype=np.float64)
     lam = power["lambda"]
     if power["transform"] == "box_cox":
@@ -203,6 +203,35 @@ def straightened_values_of(values: np.ndarray, power: dict[str, object]) -> np.n
     return np.where(values >= 0, rises, falls)
 
 
+def power_text_of(power: dict[str, object]) -> str:
+    """A `power` in words, such as "by Box–Cox with λ 0.25"."""
+    method = "Box–Cox" if power["transform"] == "box_cox" else "Yeo–Johnson"
+    return f"by {method} with λ {number_text(float(power['lambda']), pastable=True)}"
+
+
+def power_by_hand_text_of(name: str, power: dict[str, object]) -> str:
+    """How to put a value of the column `name` through `power` by hand, as
+    `straightened_values_of` does, as a sentence: what a value below the smallest Training one
+    is read as, then the formula."""
+    lam = float(power["lambda"])
+    shown = number_text(lam, pastable=True)
+    if power["transform"] == "box_cox":
+        raised = f"any {name} below its smallest Training value to that value"
+        if "lowest" in power:
+            least = number_text(float(power["lowest"]), pastable=True)
+            raised = f"any {name} below {least}, its smallest Training value, to {least}"
+        formula = f"({name}^{shown} - 1) / {shown}"
+        if lam == 0:
+            formula = f"log({name}), the natural log"
+        return f"By hand, raise {raised}, then work out {formula}."
+    rises = (f"log({name} + 1), the natural log" if lam == 0 else
+             f"(({name} + 1)^{shown} - 1) / {shown}")
+    below = number_text(2 - lam, pastable=True)
+    falls = f"-log(1 - {name})" if lam == 2 else f"-((1 - {name})^{below} - 1) / {below}"
+    return (f"By hand, work out {rises} where {name} is 0 or more, and {falls} where it is "
+            "below 0. A value below every Training one is read as it is.")
+
+
 def straightened_columns_of(columns: Mapping[str, pd.Series],
                             powers: Mapping[str, dict[str, object]], training: np.ndarray
                             ) -> dict[str, pd.Series]:
@@ -211,8 +240,10 @@ def straightened_columns_of(columns: Mapping[str, pd.Series],
     straightened = dict(columns)
     for name, power in powers.items():
         values = numbers_of(columns[name])
-        above_zero = values[training & (values > 0)]
-        lowest = float(above_zero.min()) if len(above_zero) else np.nan
+        lowest = float(np.min(values, where=training & (values > 0), initial=np.inf))
+        if lowest == np.inf:
+            # No Training value is above zero, so Box–Cox has nothing to read the rest as.
+            lowest = np.nan
         straightened[name] = pd.Series(straightened_values_of(values, {**power,
                                                                        "lowest": lowest}),
                                        index=columns[name].index)
@@ -445,7 +476,10 @@ def _arithmetic_combination_of(operation: str, values: list[np.ndarray]) -> np.n
     if operation == "difference":
         return values[0] - values[1]
     if operation == "product":
-        return np.prod(np.vstack(values), axis=0)
+        made = values[0].copy()
+        for value in values[1:]:
+            made *= value
+        return made
     return np.sum(np.vstack(values), axis=0)
 
 
@@ -506,6 +540,8 @@ def training_combination_values_of(
         _, deviation = training_group_means_and_deviations(numbers, codes, training_rows)
         return {name: deviation}
     values = [_numbers_of(columns, source) for source in made_from]
+    # A straightened column is held by `values` alone, so each is let go once it is centred.
+    del columns
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         if (operation == "ratio" and change.get("positive_training") is True
                 and not _positive_training_of(values, training_rows)):
@@ -514,7 +550,8 @@ def training_combination_values_of(
             centers = change.get("centers")
             if centers is None:
                 centers = [_training_median(value, training_rows) for value in values]
-            values = [value - center for value, center in zip(values, centers, strict=True)]
+            for place, (value, center) in enumerate(zip(values, centers, strict=True)):
+                values[place] = value - center
             operation = "product"
         return {name: _arithmetic_combination_of(operation, values)}
 

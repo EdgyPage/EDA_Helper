@@ -444,38 +444,38 @@
      "smote_nc"
     ],
     "preparation": [
-     "standard"
+     "as_is"
     ]
    },
    "pin_by_model": {
     "ols": {
      "preparation": [
-      "normalized"
+      "straightened"
      ]
     },
     "logit": {
      "preparation": [
-      "normalized"
+      "straightened"
      ]
     },
     "quantile_median": {
      "preparation": [
-      "normalized"
+      "straightened"
      ]
     },
     "elastic_net": {
      "preparation": [
-      "normalized"
+      "straightened"
      ]
     },
     "linear_svm": {
      "preparation": [
-      "normalized"
+      "straightened"
      ]
     },
     "linear_svr": {
      "preparation": [
-      "normalized"
+      "straightened"
      ]
     },
     "knn": {
@@ -483,7 +483,7 @@
       "reduced"
      ],
      "preparation": [
-      "normalized"
+      "straightened"
      ]
     }
    },
@@ -859,6 +859,7 @@
    "one_clean_dataset": "This {workflow} run reads one Clean dataset, and its Run file names {count}. Name one in the Run file's inputs.clean_datasets, such as [\"clean-orders-3\"], and call run.go() again.",
    "whole_number_type": "{label}: needs a whole number. Found {value}.",
    "pin_choice": "{label}: choose one of {choices}. Found {value}.",
+   "pin_preparation": "{label}: {model} has no preparation to choose, so leave it out, or give \"as_is\". Found {value}. The models that have one are {models}. A tree has none: a single or boosted tree splits a column at the same rows whether or not it is straightened, and a forest at almost the same. The other models haven't been measured with it.",
    "kernel_column_warning": "The Run file keeps this request as written. For a Target of classes, the fit may use fewer kernel columns. Check the Model card for the count it used.",
    "named_years": "suite.add: {name} needs four-digit years separated by commas, as in \"without_years:2019,2020\".",
    "named_technique_no_argument": "suite.add: use {technique} on its own. Found {name}.",

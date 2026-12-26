@@ -34,8 +34,8 @@ _STAGE_WORDS = {"missing_values": "how to fill missing values",
                 "interactions": "how many interactions to read",
                 "class_balance": "how to balance the classes for the fit",
                 PREPARATION_STAGE: "whether to straighten each skewed number column first, by "
-                                   "a power such as a log (normalized), or read every one as "
-                                   "it is (standard)"}
+                                   "a power such as a log (straightened), or read every one "
+                                   "as it is (as_is)"}
 # What each list that adds a summary of the linked rows adds to every Predictor.
 _SUMMARY_WORDS = {name: f"the {name} of each linked number column over its rows"
                   for name in NUMBER_SUMMARIES} | {
@@ -50,7 +50,7 @@ _LIST_WORDS = {**LIST_WORDS, PINNED_LIST: "those in the Target's Markov blanket"
 _LIST_RULE = ("The search keeps the list of every Predictor unless another is shown "
               "better, by an interval for how much lower its loss is that lies wholly above 0. "
               "Where no such interval can be made, it takes the smallest loss.")
-_PREPARATION_RULE = ("The search keeps standard unless another is shown better, by an interval "
+_PREPARATION_RULE = ("The search keeps as_is unless another is shown better, by an interval "
                      "for how much lower its loss is that lies wholly above 0.")
 _KEEP_RULE = "A model stays only where that whole interval is above 0."
 # Why k-nearest neighbours' check reads more columns than its list has Predictors.

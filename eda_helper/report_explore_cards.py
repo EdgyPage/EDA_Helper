@@ -11,8 +11,7 @@ import pandas as pd
 from . import intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
 from .augmentation import OVERSAMPLING
-from .model_cards import (card_id_of, cox_terms_text_of, model_id_of, power_text_of,
-                          terms_text_of)
+from .model_cards import card_id_of, cox_terms_text_of, model_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .reduction import CONTRAST_ROWS
@@ -26,7 +25,7 @@ from .run_summary import NOT_KNOWN
 from .steps_explore import WITH_INTERACTIONS
 from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
                            NUMBER_TYPES, TUNING_FOLDS, model_row)
-from .suite_transforms import transform_row
+from .suite_transforms import power_by_hand_text_of, power_text_of, transform_row
 from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list, sample_size_text
 
@@ -220,15 +219,16 @@ def _search_choices_html(data: dict[str, object], links: report.ReportLinks,
     reasons = [data[name] for name in ("list_choice", "preparation_choice") if name in data]
     shown = "".join(f"<p>{page.escaped_text(reason)}</p>" for reason in reasons)
     if "straightened" in data:
-        shown += _straightened_html(data["straightened"], links, target_type)
+        shown += _straightened_html(data["straightened"], links, str(data["target"]),
+                                    target_type)
     return shown + _straightened_pairs_html(data.get("interactions", []), links)
 
 
 def _straightened_html(entries: list[dict[str, object]], links: report.ReportLinks,
-                       target_type: str | None) -> str:
-    """A sentence for each column the model straightens first: by which power, and what a
-    change of the column in its own units does to the prediction, in the unit a Target of
-    `target_type` is predicted in."""
+                       target: str, target_type: str | None) -> str:
+    """Sentences for each column the model straightens first: by which power, how to work it
+    by hand, and how the prediction differs along the column in its own units, in the unit
+    `target`, of `target_type`, is predicted in."""
     sentences = []
     for entry in entries:
         name = entry["predictor"]
@@ -244,14 +244,17 @@ def _straightened_html(entries: list[dict[str, object]], links: report.ReportLin
             unit = " in the Target's own units" if target_type in NUMBER_TYPES else ""
             changed = f"the prediction changes by {signed_number_text(effect)}{unit}"
         sentences.append(
-            f"The column {name} was straightened first, {power_text_of(entry['power'])}, and "
-            f"when it goes from {number_text(entry['low'])} to {number_text(entry['high'])} in "
-            f"its own units (its lower and upper Training quartiles), {changed} on average, "
-            f"the model's other Predictors, any interaction made from {name} among them, held "
-            "as they are.")
+            f"The column {name} was straightened first, {power_text_of(entry['power'])}. "
+            f"{power_by_hand_text_of(name, entry['power'])} "
+            f"When {name} goes from {number_text(entry['low'])} to "
+            f"{number_text(entry['high'])} in its own units (its lower and upper Training "
+            f"quartiles), {changed} on average, the model's other Predictors, any "
+            f"interaction made from {name} among them, held as they are.")
     # Every entry's effect is averaged over the same rows.
     sample = sample_size_text(_sample_of(entries[0]["sample"]))
-    sentences.append(f"Each of these changes is a mean over Training rows, {sample}.")
+    sentences.append(f"Each of these changes is a mean over Training rows, {sample}. It is "
+                     "how the model's predictions differ, not what changing the column would "
+                     f"do to {target}.")
     return (f"<p>{page.escaped_text(' '.join(sentences))} "
             f"{report.guide_links(('box-cox', 'yeo-johnson'), links)}</p>")
 
@@ -266,8 +269,10 @@ def _straightened_pairs_html(interactions: list[dict[str, object]], links: repor
         if powers:
             columns = joined_as_list([f"{name} ({power_text_of(power)})"
                                       for name, power in powers.items()])
+            by_hand = " ".join(power_by_hand_text_of(name, power)
+                               for name, power in powers.items())
             sentences.append(f"The interaction {item['name']} was made from its skewed columns "
-                             f"straightened first: {columns}.")
+                             f"straightened first: {columns}. {by_hand}")
     if not sentences:
         return ""
     return (f"<p>{page.escaped_text(' '.join(sentences))} "

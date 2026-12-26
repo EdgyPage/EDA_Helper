@@ -28,7 +28,8 @@ A number and a category give slopes by level and deviation from the level's Trai
 Where a number is skewed (a skew beyond 1 or -1), the product, the slopes and the deviation come
 twice: from the column as it is, and from the column straightened first by a power such as a log,
 fitted on Training rows (see "Box–Cox" and "Yeo–Johnson"). The checker tests both forms, and the
-Proposal says which one it is for. A ratio is made from the columns as they are.
+Proposal of the straightened one gives each power, how the raw one did, and whether to accept one
+or both. A ratio is made from the columns as they are.
 Two categories give a combined level, such as `north | weekend`. A tree rule such as
 `items ≤ 6 and site = north` gives 1 when a row follows both branches and 0 otherwise.
 For a missing value, the rule follows the branch learned by the tree for that value.

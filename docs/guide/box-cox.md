@@ -33,8 +33,10 @@ column in the dataset: for a model that tries its columns straightened (OLS, Log
 regression, elastic net, the linear SVM and SVR, and kNN; see "Guided search"), and for a pair of
 columns (see "Interaction Feature"). It uses Box–Cox where every Training value is above zero, at
 the λ that fits them best, never rounded to a standard value. It does so only where the skew is
-beyond ±1 and the transform brings it nearer 0. A later value at or below zero is read as the
-smallest Training value above zero. The Model card names each column straightened, with its λ.
+beyond ±1 and the transform brings it nearer 0. Any later value below the smallest Training value
+is raised to it first, a positive one too: where the smallest is 1, a later 0.5 is read as 1. The
+Model card names each column straightened, with its λ, that smallest value and the formula to work
+it by hand.
 
 ## What it assumes, and how the Toolbox checks
 

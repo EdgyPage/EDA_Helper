@@ -943,7 +943,8 @@ def straighten_columns(rows: dict[str, object], *, predictors: list[str], seed: 
                        ) -> dict[str, object]:
     """`rows` with each number column of `predictors` read through the power that makes its
     Training values least skewed: Box-Cox where all of those are above zero, else Yeo-Johnson,
-    each learned by maximum likelihood."""
+    each learned by maximum likelihood. Box-Cox raises any value below the smallest Training one
+    to it first, a positive one too; Yeo-Johnson reads every value as it is."""
     training = rows["part"] == 0
     straightened = {}
     for name in predictors:

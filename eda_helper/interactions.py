@@ -20,9 +20,10 @@ from .clean_dataset import PART_COLUMN, unit_numbers_in_text_order_of
 from .records import LedgerEntry, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
+from .search_comparisons import interval_end_text
 from .suite_models import EXPLANATORY_ROWS, NUMBER_TYPES, FittedModel, ModelRows, row_losses_of
 from .suite_transforms import (all_positive_finite_of, combination_name_and_operation_of,
-                               is_category_dtype, is_number_dtype, numbers_of,
+                               is_category_dtype, is_number_dtype, numbers_of, power_text_of,
                                ranked_training_levels_of, straightened_columns_of,
                                straightening_power_of, training_centers_of,
                                training_combination_values_of)
@@ -226,8 +227,10 @@ def interaction_features_of(
         if operation == "rule" and model_rows is not None:
             _save_rule_category_levels(change["conditions"], model_rows)
         if change.get("center_on_training"):
-            read = straightened_columns_of(columns, straightened, training_rows)
-            change["centers"] = training_centers_of(read, predictors, training_rows)
+            # The straightened columns are let go here: the values below make them again.
+            change["centers"] = training_centers_of(
+                straightened_columns_of(columns, straightened, training_rows), predictors,
+                training_rows)
         values = _feature_values_of(columns, predictors, change, training_rows,
                                     target, units, model_rows)
         _avoid_column_collisions(occupied, change, values)
@@ -1112,10 +1115,19 @@ def _interaction_tests(tests: list[_FeatureTest], target: str, score_type: str,
         score = ""
     elif weighted:
         score = f"weighted {score}"
+    # Each raw form by its candidate and operation, and whether it is proposed. A candidate's
+    # raw form is tested before its straightened one.
+    raw_forms = {}
     for test in tests:
         p_value = next(adjusted) if test.p_value is not None else None
         keep = (p_value is not None and p_value <= intervals.significance_level_of(level)
                 and test.gain > 0 and test.interval[0] > 0)
+        beside_raw = ""
+        if test.change.get("straightened"):
+            raw, raw_is_proposed = raw_forms[test.rank, test.operation]
+            beside_raw = _beside_raw_text(raw, score, level, is_proposed=raw_is_proposed)
+        else:
+            raw_forms[test.rank, test.operation] = (test, keep)
         table.append(_test_row_of(test, score, p_value, keep, levels))
         if test.operation:
             note = f"{test.change.get('name', test.operation)}. {test.note}".strip()
@@ -1127,7 +1139,7 @@ def _interaction_tests(tests: list[_FeatureTest], target: str, score_type: str,
                 interval=test.interval, p_value=test.p_value, adjusted_p_value=p_value,
                 artifact_id=artifact_id, note=note))
         if keep:
-            proposals.append(_proposal_of(test, target, artifact_id, score, level))
+            proposals.append(_proposal_of(test, target, artifact_id, score, level, beside_raw))
     return InteractionTests(table=pd.DataFrame(table, columns=_TEST_COLUMNS),
                             ledger_entries=tuple(ledger_entries), proposals=tuple(proposals),
                             slope_comparisons=slope_comparisons)
@@ -1149,21 +1161,44 @@ def _test_row_of(test: _FeatureTest, score: str, adjusted: float | None, keep: b
             low, high, test.p_value, adjusted, keep, test.note, *contrast)
 
 
+def _beside_raw_text(raw: _FeatureTest, score: str, level: float, *, is_proposed: bool) -> str:
+    """What the Proposal of a pair made from straightened columns says of the `raw` one, the
+    same pair made from the columns as they are, and whether to accept one or both."""
+    if raw.interval is None:
+        return (" The same pair made from the columns as they are could not be tested, so "
+                "nothing shows which form is better.")
+    moved = "lowered" if raw.gain >= 0 else "raised"
+    did = (f" The same pair made from the columns as they are {moved} it by "
+           f"{interval_end_text(abs(raw.gain))} on the same rows "
+           f"({intervals.level_text(level)} paired interval for the drop "
+           f"{interval_end_text(raw.interval[0])} to {interval_end_text(raw.interval[1])})")
+    if not is_proposed:
+        return f"{did}, and didn't pass, so there is only this form to accept."
+    return (f"{did}, and is proposed too, as {raw.change['name']}. Accept one of the two, not "
+            "both: they say nearly the same thing, so a straight-line model can't tell their "
+            f"effects apart. The one that lowered the {score} more is the one to start with, "
+            "though the two weren't compared with each other, so a small difference may be "
+            "chance.")
+
+
 def _proposal_of(test: _FeatureTest, target: str, artifact_id: str, score: str,
-                 level: float) -> Proposal:
+                 level: float, beside_raw: str) -> Proposal:
+    """The Proposal to add a pair that passed its test. `beside_raw` is `_beside_raw_text`'s
+    for one made from straightened columns, else empty."""
     low, high = test.interval
     predictors = ", ".join(test.predictors)
     operation = interaction_operation_of(test.operation)
     straightened = ""
     if test.change.get("straightened"):
-        straightened = (f" ({joined_as_list(list(test.change['straightened']))} straightened "
-                        "first, by a power such as a log)")
+        powers = [f"{name} {power_text_of(power)}"
+                  for name, power in test.change["straightened"].items()]
+        straightened = f" (straightened first: {joined_as_list(powers)})"
     evidence = (f"Candidate {test.rank} in the Training screen used {operation} with "
                 f"{predictors}{straightened} and lowered "
                 f"{score} by {number_text(test.gain)} on "
                 f"{number_text(test.n)} Validation rows across {number_text(test.units)} Units "
                 f"({intervals.level_text(level)} paired interval {number_text(low)} to "
-                f"{number_text(high)}).")
+                f"{number_text(high)}).{beside_raw}")
     proposal_id = f"interaction:{id_name_of(target)}-{test.change['name']}"
     return Proposal(id=proposal_id, step="models",
                     columns=list(test.predictors), change=test.change, evidence=evidence,

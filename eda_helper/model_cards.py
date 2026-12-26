@@ -74,6 +74,7 @@ from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM
                            log_ols_smearing_of, model_name_of, model_row, model_rows_of,
                            predictions_of, settings_of, straightened_rows_of,
                            target_numbers_of, tree_rules_of)
+from .suite_transforms import power_text_of
 from .text import number_text
 from .wording import count_of, joined_as_list
 from .understanding import Importances, permutation_importances_of
@@ -529,12 +530,6 @@ def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
     if fit.row == "log_ols":
         formula["smearing"] = log_ols_smearing_of(fit)
     return formula
-
-
-def power_text_of(power: dict[str, object]) -> str:
-    """A card's `power` in words, such as "by Box–Cox with λ 0.25"."""
-    method = "Box–Cox" if power["transform"] == "box_cox" else "Yeo–Johnson"
-    return f"by {method} with λ {number_text(float(power['lambda']), pastable=True)}"
 
 
 def _right_side_of(table: pd.DataFrame) -> str:

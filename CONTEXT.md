@@ -702,9 +702,9 @@ One pass of the whole guided search. A Target is searched again, in a next cycle
 rounds took out Predictors.
 
 **Preparation**:
-In the guided search, how a model reads its number columns: as they are ("standard"), or with each
-skewed one straightened first by a power, such as a log ("normalized"). Each model that this can
-change chooses its own.
+In the guided search, how a model reads its number columns: as they are ("as_is"), which a model
+that scales then scales by their mean and spread, or with each skewed one straightened first by a
+power, such as a log ("straightened"). Each of the seven models that have the choice makes its own.
 _Avoid_: normalization
 
 **Stand-in model**:

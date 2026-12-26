@@ -325,8 +325,9 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.straighten_columns, reads="rows", gives="rows",
           why="Straighten the skewed number columns, as the run's search chose for this model: "
               "each goes through a power, such as a log, which draws in its long tail. The "
-              "power is learned on Training rows alone. The scaling that some models do comes "
-              "after it, inside the fit."),
+              "power is learned on Training rows alone. Where it is a Box-Cox one, any value "
+              "below the smallest Training value is raised to that first. The scaling that "
+              "some models do comes after it, inside the fit."),
     _Step(function=functions.balance_classes, reads="rows", gives="rows",
           why="Balance the classes of the Training rows: rows of the rarer classes are added, "
               "until the fit reads as many of each class as of the largest. No added row is "

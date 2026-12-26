@@ -501,6 +501,9 @@ SUITE_MODEL_FIELDS = [
           + '; '.join(f"{stage} ({', '.join(map(json.dumps, choices))})"
                       for stage, choices in run_file.ALLOWED_VALUES["pin"].items())
           + f'. One model alone may also take: {_own_pin_choices_text()}. '
+          'The preparation "as_is" reads each number column as it is, which a model that '
+          'scales then scales by its mean and spread. "straightened" puts each skewed one '
+          'through a power first, such as a log. '
           'The Predictors "blanket" are the Markov blanket the Run plan found for the Target.'),
     field("budget", "Search budget", "budget",
           'Type 90 minutes and clear the field for the default. The search spends this '
@@ -2329,7 +2332,12 @@ function pinChoiceProblems(label, model, settings) {
   for (const [stage, value] of Object.entries(settings)) {
     const own = hasKey(ownChoices, stage) ? ownChoices[stage] : [];
     const allowed = [...ALLOWED_VALUES.pin[stage], ...own];
-    if (!allowed.includes(value)) {
+    if (allowed.includes(value)) continue;
+    if (stage === 'preparation' && !hasKey(ownChoices, stage)) {
+      const able = Object.keys(byModel).filter(name => hasKey(byModel[name], stage));
+      problems.push(checkSentence('pin_preparation', {label: `${label}.${stage}`, model,
+        models: listed(able, 'and'), value: jsonOf(value)}));
+    } else {
       const choices = joinedAsList(allowed.map(choice => jsonOf(choice)), 'or');
       problems.push(checkSentence('pin_choice', {label: `${label}.${stage}`, choices,
         value: jsonOf(value)}));

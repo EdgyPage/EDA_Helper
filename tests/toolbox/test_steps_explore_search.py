@@ -4477,11 +4477,11 @@ def test_the_smallest_lists_show_the_cutoff_and_what_to_pin(
 
 
 # The stage that chooses it, the last before the settings: its trials, choices and comparisons
-# name the model fitted. "standard" is today's scaling, and "normalized" straightens each skewed
+# name the model fitted. "as_is" is today's scaling, and "straightened" straightens each skewed
 # number column first. A `suite.pin` key of the same name fixes it, and a Model card's `choices`
 # hold it.
 PREPARATION_STAGE = "preparation"
-STRAIGHTENED = "normalized"
+STRAIGHTENED = "straightened"
 # The models that choose one, each with the skewed Study that only a straightened column fits.
 # kNN needs a second column that counts: on one alone, a power hardly changes which rows are
 # nearest.
@@ -4553,13 +4553,13 @@ def rows_of_card(result: StepResult, folder: Path, name: str) -> suite_models.Mo
 
 def assert_shown_better_or_kept(stage: SearchStageResult) -> None:
     """Each model takes the straightened columns just where their paired interval says so."""
-    assert stage.options == ["standard", STRAIGHTENED]
+    assert stage.options == ["as_is", STRAIGHTENED]
     better = {made.stand_in for made in stage.comparisons
               if made.interval is not None and made.interval[0] > 0}
     assert {model for model, option in stage.choices.items()
             if option == STRAIGHTENED} == better
     for made in stage.comparisons:
-        assert (made.current, made.alternative) == ("standard", STRAIGHTENED)
+        assert (made.current, made.alternative) == ("as_is", STRAIGHTENED)
 
 
 @pytest.mark.parametrize("model", list(PREPARED_MODELS))
@@ -4588,9 +4588,9 @@ def test_where_nothing_is_planted_for_scaling_today_s_preparation_stays(
     searched(skewed_study(tmp_path, kind, models))
     (stage,) = preparation_stages_of(recorded)
     assert_shown_better_or_kept(stage)
-    assert stage.choices == dict.fromkeys(models, "standard")
+    assert stage.choices == dict.fromkeys(models, "as_is")
     assert {candidate.stage_choices[PREPARATION_STAGE]
-            for candidate in recorded.halved} == {"standard"}
+            for candidate in recorded.halved} == {"as_is"}
 
 
 def test_only_a_model_that_scaling_can_change_spends_a_fit_on_it(
@@ -4601,7 +4601,7 @@ def test_only_a_model_that_scaling_can_change_spends_a_fit_on_it(
     (stage,) = preparation_stages_of(recorded)
     assert set(stage.choices) == {"ols"}
     tried = [(trial.stand_in, trial.option) for trial in stage.trials]
-    assert sorted(tried) == [("ols", STRAIGHTENED), ("ols", "standard")], "one more fit"
+    assert sorted(tried) == [("ols", "as_is"), ("ols", STRAIGHTENED)], "one more fit"
     recorded.stages.clear()
     searched(skewed_study(tmp_path / "none", "no skew", ["ols", "elastic_net", "knn"]))
     assert recorded.stages and not preparation_stages_of(recorded)
@@ -4644,7 +4644,7 @@ def test_no_confirmation_row_changes_the_preparation_or_its_scores(
 def test_a_pinned_preparation_is_used_and_leaves_no_stage(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
-    for option in ("standard", STRAIGHTENED):
+    for option in ("as_is", STRAIGHTENED):
         result = searched(pinned_preparation(tmp_path / option, "ols", option=option))
         card = card_json_of(result, "value", searched_fit_of(result, "ols").name)
         assert card["choices"][PREPARATION_STAGE] == option
@@ -4722,6 +4722,55 @@ def test_a_card_says_a_column_was_straightened_and_gives_its_effect_in_own_units
     assert f"n = {number_text(entry['sample']['size'])}" in words, "the rows averaged over"
     plain, words = shown_card(artifact_of(result, card_id_of("value", "ols (full)")), tmp_path)
     assert not plain.get("straightened") and "straightened" not in words, sentence
+
+
+@pytest.mark.parametrize("zeros", [False, True])
+def test_a_straightened_model_s_formula_can_be_worked_by_hand_from_its_card(
+        tmp_path: Path, zeros: bool) -> None:
+    """From the card alone: the power's formula, and what a value below every Training one is
+    read as, which Box–Cox raises to the smallest and Yeo–Johnson reads as it is."""
+    def with_zeros(table: pd.DataFrame) -> None:
+        if zeros:
+            table.loc[::9, "amount"] = 0
+
+    result = searched(pinned_preparation(tmp_path, "ols", change=with_zeros))
+    fit = searched_fit_of(result, "ols")
+    saved, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
+    (entry,) = saved["straightened"]
+    lam = entry["power"]["lambda"]
+    shown_lam = number_text(lam, pastable=True)
+    rows = rows_of_card(result, tmp_path, fit.name)
+    smallest = rows.predictors["amount"][rows.part == suite_models.TRAINING].min()
+    values = np.array([smallest / 2 - (1 if zeros else 0), 20.0])
+    if zeros:
+        assert f"((amount + 1)^{shown_lam} - 1) / {shown_lam}" in words
+        below = number_text(2 - lam, pastable=True)
+        assert f"-((1 - amount)^{below} - 1) / {below}" in words
+        by_hand = np.array([-((1 - values[0]) ** (2 - lam) - 1) / (2 - lam),
+                            ((values[1] + 1) ** lam - 1) / lam])
+    else:
+        assert f"(amount^{shown_lam} - 1) / {shown_lam}" in words
+        least = number_text(smallest, pastable=True)
+        assert f"raise any amount below {least}, its smallest Training value, to {least}" in (
+            words)
+        by_hand = (np.array([smallest, values[1]]) ** lam - 1) / lam
+    terms = {item["term"]: item["coefficient"] for item in saved["coefficients"]}
+    expected = np.full(2, terms.pop("constant"))
+    for term, coefficient in terms.items():
+        expected += coefficient * (by_hand if "amount" in term else 2.0)
+    moved = dataclasses.replace(rows, predictors={
+        name: np.where(np.arange(len(rows.part)) == 0, values[0], values[1])
+        if name == "amount" else np.full(len(rows.part), 2.0) for name in rows.predictors})
+    np.testing.assert_allclose(suite_models.predictions_of(fit, moved, np.arange(2)), expected,
+                               rtol=1e-9)
+
+
+def test_a_straightened_column_s_effect_is_not_told_as_what_changing_it_would_do(
+        tmp_path: Path) -> None:
+    result = searched(pinned_preparation(tmp_path, "ols"))
+    fit = searched_fit_of(result, "ols")
+    _, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
+    assert "not what changing the column would do to value" in words
 
 
 def test_the_report_says_which_preparation_was_taken_and_what_the_other_scored(

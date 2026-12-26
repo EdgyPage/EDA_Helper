@@ -329,3 +329,116 @@ Report's explore pages, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
 | The power that straightens a skewed column, or none | `suite_transforms.straightening_power_of` (0.6's 42) |
 | Numbers read through such a power, in a fit, a pair, the weights and a Replay script | `suite_transforms.straightened_values_of` (0.6's 42) |
 | Whether a model has a preparation to choose | `search.can_straighten` (0.6's 42) |
+
+- 2026-12-26, **the maintainer's answers, built.** The reader's stops 2, 3, 4, 7, 10, 13 and 15, and the four sentences that claimed too much, are
+  fixed. How a choice is made is unchanged, and so is every value a pair holds. Elastic net's folds share one power (accepted).
+  - **Names:** `standard` is now `as_is`, and `normalized` is `straightened`, in the Run file, the log, the cards, the weights files and the
+    Replay scripts. A card or log written at d04abdfa holds the old names, and no release has them.
+  - **Outside Files:** `eda_helper/search_comparisons.py` is new, with its row in `tools/toolbox_registry.py`. `search.py` had 1,113 lines, so the
+    words on why an option was taken moved there. It has 994 now. `copilot/17` takes two parts moved from `copilot/20`.
+  - **Tests changed:** the renamed options, and in `test_only_a_model_that_scaling_can_change_spends_a_fit_on_it` the sorted order that follows
+    from them. No check was loosened. The page's refusal of a pin was run in Node 22, and its words are held in `test_dashboard.py`.
+  - **Not run:** the beginner reader, on these new sentences.
+  - **Not done:** a card says how to work the power of a pair's column by hand, but not that column's smallest Training value. A pair
+    doesn't save it, and saving it would change what a pair holds.
+
+  **Sentences a reader sees**
+
+  | Where | Before | After |
+  |---|---|---|
+  | Report, stages | standard reads each number column as it is, scaled in a model that scales, and normalized first straightens each skewed one | as_is reads each number column as it is, which a model that scales then scales by its mean and spread. straightened first puts each skewed one through a power |
+  | Report, stages | a tree splits a column at the same rows either way | a single or boosted tree splits a column at the same rows either way, and a forest at almost the same |
+  | Card, column | by Box–Cox with λ -0.01725, and when it goes from ... | by Box–Cox with λ -0.01725. By hand, raise any amount below 1.234, its smallest Training value, to 1.234, then work out (amount^-0.01725 - 1) / -0.01725. When amount goes from ... |
+  | Card, effect | Each of these changes is a mean over Training rows, n = ... | the same, then: It is how the model's predictions differ, not what changing the column would do to the Target (named) |
+  | Card, pair | straightened first: load (by Box–Cox with λ 0.02). | the same, then how to work each power by hand |
+  | Proposal | (load and staff straightened first, by a power such as a log) | (straightened first: load by Box–Cox with λ 0.02 and staff by Box–Cox with λ -0.03) |
+  | Proposal | nothing on the raw pair | The same pair made from the columns as they are lowered it by 0.6285 on the same rows (95% paired interval for the drop 0.4633 to 0.8099), and is proposed too, as (name). Accept one of the two, not both: they say nearly the same thing ... Or: and didn't pass, so there is only this form to accept |
+  | Refusal of a pin | choose one of "standard". Found "normalized". | random_forest has no preparation to choose, so leave it out, or give "as_is". Found "straightened". The models that have one are (seven). A tree has none: (why). The other models haven't been measured with it |
+  | Replay script | (nothing on low values) | Where it is a Box-Cox one, any value below the smallest Training value is raised to that first |
+  | Guide, Box–Cox | A later value at or below zero is read as the smallest Training value above zero | Any later value below the smallest Training value is raised to it first, a positive one too: where the smallest is 1, a later 0.5 is read as 1 |
+  | Guide, Yeo–Johnson | (nothing on low values) | A later value below every Training one is read as it is, since Yeo–Johnson takes any number |
+  | Guide, search | In every stage but the Predictor list's, the smaller estimate wins | The Predictor list and the preparation need more: another option replaces today's only where a paired interval shows it better. In every other stage, the smaller estimate wins |
+  | Guide, search | (nothing on the folds) | Elastic net's folds, which choose its penalty, all share that one power, learned on the Training rows without the Target, as they share its scaling |
+  | Guide, search | taking the smaller loss without an interval made ordinary straight-line Targets worse | in 84 made-up Studies of ordinary straight lines, it made the search's predictions worse by 0.16 points on average, each point 1% of the baseline's own loss (95% interval 0.02 to 0.33) |
+  | Guide, search | A tree has no such stage, since it splits a column at the same rows either way | on 3 made-up Studies for each model, straightening changed none of a single tree's or boosted trees' predictions; a forest's moved by 0.01 to 0.08 of their spread |
+  | `CHANGES.md` | A straight line fits such a column badly | A straight line can fit such a column badly |
+
+  Yeo–Johnson's entry held no wrong sentence on low values, and the code raises none there. The card held none either, and `fitted_power_of`'s
+  docstring, which a Replay script copies, was wrong as Box–Cox's entry was.
+
+  **`copilot/20` against its base, line by line.** Lines not listed are the same but for line breaks: each paragraph is on one line now.
+
+  | Line | What changed | Verdict |
+  |---|---|---|
+  | Objective | "how much its rounds take out" is "its rounds", "the choices it may not change" is "its pins", files 08 and 26 by number | nothing lost: R5 and the Term Pin say both |
+  | P2 | R9 added | new |
+  | R1, "as in W1" | was cut | back |
+  | R2 | `preparation` and its options added | new |
+  | R3 | files 08 and 18 by number, not by whole name | nothing lost: 00 lists the names |
+  | R5, `"off"` | was reworded | back |
+  | R5, `"gate"` | "stops the search" is "only warns" | corrected |
+  | R6 | wording back; "each with its Artifact id" still out | nothing lost: Output and C3 ask for it |
+  | "What each list holds." | out | nothing lost: it repeats its heading |
+  | `"relief"`'s example | moved to 17, under Predictor screen, with a pointer | moved |
+  | The five summaries of a linked dataset | five bullets are one sentence | nothing lost |
+  | R9 | what each option does, who takes it, when to pin. Why a tree has none is in 17, under Preparation | new, part of it in 17 |
+  | W1 to W3 | the JSON blocks are indented less | nothing lost |
+  | W3 | "the search stopped for returned; search it anyway" is "the gate warned of returned; rank every model anyway" | corrected |
+  | C4 | "is the reply's last fenced block" is "is last" | nothing lost: Output asks for one block, last |
+
+  **The pair's memory.** The 42 bytes a row were not what the last entry says. They were the difference between two peaks of different kinds:
+  at 250,000 rows, learning a power (29.5 MB), and at 500,000, making the pair (40.1 MB, 80 bytes a row). Making it held 80: the
+  raw product 8, the straightened columns twice 32, them centred 16, stacked 16, and the product 8. The second straightened copy, the
+  stack, and each straightened column once centred weren't needed, and are let go now. It takes 40 a row: the raw product, one straightened
+  column, and three numbers while the other is worked out. The test holds that at 41, with the powers known. With the powers learned
+  too, 36.3 a row is measured at these sizes, all of it from learning a power. That bound went from 48 to 37, and the test says how it is made up.
+
+  **Scaling.** Each test run three times by itself, though other sessions kept the machine busy. Each limit is 2.5 times.
+
+  | Test | What doubles | Times as long | Peak memory |
+  |---|---|---|---|
+  | `test_a_fit_on_straightened_columns_scales_with_the_rows` | rows, 250,000 to 500,000 | 1.97, 1.99, 1.90 | |
+  | `test_straightening_more_columns_adds_one_copy_of_each_and_no_more` | skewed columns, 4 to 8 | 1.98, 1.92, 2.02 | 8 bytes a value for each column |
+  | `test_the_search_at_most_2_5_times_as_long_doubling_its_candidates` | fits, 8 to 16 | 0.87, 0.91, 0.93 | |
+  | `test_the_search_holds_memory_flat_as_its_candidates_double` | fits, 8 to 16 | | flat, as it asserts, three times |
+  | `test_making_a_pair_in_both_forms_scales_with_rows` | rows, 250,000 to 500,000 | 1.14, 1.13, 1.21 | 40.0 bytes a row with the powers known, 36.3 with them learned |
+  | `test_validation_interaction_work_scales_with_rows` | rows, 250,000 to 500,000 | 2.14, 2.19, 2.05 | |
+  | `test_validation_work_scales_with_candidates_and_keeps_scratch_memory_flat` | pairs, 10 to 20 | 1.98, 2.15, 2.12 | flat, as it asserts |
+  | `test_controlled_search_scales_with_training_and_full_validation_rows` | rows, 250,000 to 500,000 | 1.43, 1.31, 1.48 | |
+  | `test_controlled_search_scales_with_options_and_keeps_peak_nearly_flat` | options, 8 to 16 | 1.25, 1.39, 1.23 | nearly flat, as it asserts |
+  | `test_the_families_lists_scale_with_families_and_keep_the_peak_nearly_flat` | Families, 8 to 16 | 1.73, 2.16, 1.65 | nearly flat, as it asserts |
+
+  **One small searched run**, 1,800 rows, a third of them Training, with OLS, the median regression, elastic net, the linear SVR, kNN, boosting and a
+  shallow tree. The models step alone, the middle of three runs, on the same busy machine. "Off" is this code with that part switched off.
+
+  | Skewed column | Stage | Straightened pairs | Fits of the search | Pair tests | Seconds |
+  |---|---|---|---|---|---|
+  | yes | off | off | 15 | 10 | 4.66 |
+  | yes | on | off | 19 | 10 | 3.75 |
+  | yes | on | on | 19 | 11 | 3.79 |
+  | none | off | off | 6 | 10 | 2.95 |
+  | none | on | off | 6 | 10 | 3.17 |
+  | none | on | on | 6 | 10 | 2.76 |
+
+  So 4 more fits and 1 more pair test with a skewed column, and none without. The seconds show no cost that stands out from the spread of the three
+  runs (0.2 to 0.6 seconds). The fits differ by less than one a model, since what the stage chose also changed which models had a later check.
+
+### For ticket 30
+
+- `copilot/20` is at 8,996 of its 9,000 characters. Its next addition needs a split: writing the search (P1, P2, P4) from reading its choices (P3, P5, R6,
+  R7 and the lists).
+- The gate only warns in 0.6, and these still say that a search stopped: 16's P7 and R11, 17's Term Target gate, 26's Objective, P1, R1, R2, W1
+  and C2, the routing in 00 (P25) and 05 (P12), 08's line on a stopped search, and the tasks T2006 and T2008 with 26's.
+- 19: a card's `straightened` (its power, its effect between two quartiles, which isn't what changing the column would do), its
+  `preparation_choice`, and a formula's term such as `(amount by Box–Cox with λ 0.2)`, with how to work it by hand.
+- 18: the Report's table "Each model's preparation of its number columns", and what `as_is` and `straightened` are.
+- 04: a straightened pair's Proposal: read what the raw pair did, and accept one of the two, not both.
+- 14: a combination's `parameters.straightened`, such as `{"price": {"transform": "box_cox", "lambda": 0}}`.
+- 07: the refusal of a preparation pinned for a model that has none.
+- 28: the log's `straightened` and `preparation`.
+- Tasks for 20: one in dev and one held out that pin `preparation`, and one where the person asks it of a forest.
+
+| Task | The one function |
+|---|---|
+| A power in words, and how to work it by hand | `suite_transforms.power_text_of`, `suite_transforms.power_by_hand_text_of` (0.6's 42) |
+| An interval's end that must show which side of 0 it is on | `search_comparisons.interval_end_text` (0.6's 42) |

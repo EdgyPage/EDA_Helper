@@ -122,7 +122,10 @@ newline, so the Dashboard computes the same hash from the same content.
   fixes choices by model, such as `{"logit": {"predictors": "pruned"}}`. A pinned model
   skips the search and uses the plain fit's choices for anything omitted. The allowed stages
   and their choices are in `rules.json`, under `run_file.allowed_values.pin`, and those of
-  one model alone, such as kNN's `"reduced"` Predictors, under `pin_by_model`. A
+  one model alone, such as kNN's `"reduced"` Predictors, under `pin_by_model`. The stage
+  `preparation` is `"as_is"`, each number column as it is, which a model that scales then
+  scales by its mean and spread, or, for the models named there, `"straightened"`, each
+  skewed one put through a power first. A
   `budget` like "90 minutes" sets an allowance that the search spends on work. The amount
   sets no clock deadline. Use null for the default. `fit_weights` is null for
   a fit without the Split's weights, or "stratum" to give each group defined by the Split
@@ -1959,10 +1962,17 @@ def _pin_problems(pin: object) -> list[str]:
 def _pin_choice_problems(label: str, model: str, settings: dict[str, object]) -> list[str]:
     """Why `model`'s choice for a named stage is invalid."""
     problems = []
-    own_choices = ALLOWED_VALUES["pin_by_model"].get(model, {})
+    by_model = ALLOWED_VALUES["pin_by_model"]
+    own_choices = by_model.get(model, {})
     for stage, value in settings.items():
         allowed = [*ALLOWED_VALUES["pin"][stage], *own_choices.get(stage, [])]
-        if isinstance(value, bool) or value not in allowed:
+        if not isinstance(value, bool) and value in allowed:
+            continue
+        if stage == "preparation" and stage not in own_choices:
+            able = [name for name, stages in by_model.items() if stage in stages]
+            problems.append(_sentence("pin_preparation", label=f"{label}.{stage}", model=model,
+                                      models=_quoted_list(able, "and"), value=_json_of(value)))
+        else:
             options = joined_as_list([_json_of(choice) for choice in allowed], "or")
             problems.append(_sentence("pin_choice", label=f"{label}.{stage}", choices=options,
                                       value=_json_of(value)))

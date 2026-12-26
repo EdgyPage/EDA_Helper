@@ -230,10 +230,10 @@ def _preparation_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
     for stage in stages:
         if stage.stage != search.PREPARATION_STAGE:
             continue
-        reasons = {model: (f"For {model}, {search.NORMALIZED} (each skewed number column "
+        reasons = {model: (f"For {model}, {search.STRAIGHTENED} (each skewed number column "
                            "straightened first) had no smaller Validation loss than "
-                           f"{search.STANDARD} (every number column as it is), so the search "
-                           f"kept {search.STANDARD}. {_losses_text_of(stage, model)}".rstrip())
+                           f"{search.AS_IS} (every number column as it is), so the search "
+                           f"kept {search.AS_IS}. {_losses_text_of(stage, model)}".rstrip())
                    for model in stage.choices}
         reasons |= {made.stand_in: made.reason for made in stage.comparisons}
     return reasons
@@ -246,5 +246,5 @@ def _losses_text_of(stage: SearchStageResult, model: str) -> str:
               if trial.stand_in == model}
     if len(losses) < len(stage.options):
         return ""
-    return (f"The losses were {losses[search.STANDARD]} for {search.STANDARD} and "
-            f"{losses[search.NORMALIZED]} for {search.NORMALIZED}.")
+    return (f"The losses were {losses[search.AS_IS]} for {search.AS_IS} and "
+            f"{losses[search.STRAIGHTENED]} for {search.STRAIGHTENED}.")

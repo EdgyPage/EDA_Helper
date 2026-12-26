@@ -18,6 +18,8 @@ from eda_helper import (clean_dataset, interactions, intervals, steps_explore_mo
                         steps_explore_model_rows, suite_models, suite_transforms)
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import Proposal
+from eda_helper.search_comparisons import interval_end_text
+from eda_helper.text import number_text
 from scaling import (
     ROWS, allowed_growth, check_peak_flat, check_peak_grows_at_most, check_time_scales,
     peak_bytes_of,
@@ -1023,6 +1025,45 @@ def test_a_straightened_pair_learns_from_training_and_is_made_again_from_its_cha
     assert checked, "a straightened form was made"
 
 
+def _skewed_product_tests(raw_share: float) -> tuple[interactions.InteractionTests,
+                                                     dict[str, dict[str, object]]]:
+    """The tests of the pair `price` and `weight` on a Target that is the product of their logs
+    and `raw_share` times their own, with the straightened form's powers."""
+    columns, training = _skewed_columns(2_400)
+    logs = [np.log(columns[name]) for name in ("price", "weight")]
+    noise = np.random.default_rng(7).normal(size=len(training))
+    columns["target"] = (logs[0] * logs[1] + raw_share * columns["price"] * columns["weight"]
+                         + noise)
+    columns["part"] = pd.Series(pd.Categorical(np.where(training, "training", "validation")))
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [_candidate("price", "weight")], seed=7, level=_LEVEL,
+        artifact_id=_CANDIDATE_ARTIFACT)
+    (kept,) = [item for item in result.proposals if item.change.get("straightened")]
+    return result, kept.change["straightened"]
+
+
+@pytest.mark.parametrize("raw_share", [-0.07, 0.2])
+def test_a_straightened_pair_s_proposal_gives_its_powers_and_how_the_raw_pair_did(
+        raw_share: float) -> None:
+    result, powers = _skewed_product_tests(raw_share)
+    products = {bool(item.change.get("straightened")): item for item in result.proposals
+                if item.change["operation"] == "product"}
+    said = products[True].evidence
+    for name, power in powers.items():
+        assert f"{name} by Box–Cox with λ {number_text(power['lambda'], pastable=True)}" in said
+    table = result.table[result.table["operation"] == "product"]
+    raw = table[~table["name"].str.contains("straightened")].iloc[0]
+    for name in ("gain", "interval_low", "interval_high"):
+        assert interval_end_text(raw[name]) in said, "what the raw pair did"
+    assert (False in products) == (raw_share > 0), "both were tried, and one or both kept"
+    if raw_share > 0:
+        assert products[False].change["name"] in said
+        assert "Accept one of the two" in said
+    else:
+        assert "didn't pass" in said and "Accept one of the two" not in said
+    assert "straightened" not in raw["name"]
+
+
 @pytest.mark.slow
 @pytest.mark.scaling
 def test_making_a_pair_in_both_forms_scales_with_rows() -> None:
@@ -1032,6 +1073,20 @@ def test_making_a_pair_in_both_forms_scales_with_rows() -> None:
         return lambda: interactions.interaction_features_of(
             columns, _candidate("price", "weight"), training_rows=training)
 
+    def with_powers_at(rows: int) -> Callable[[], object]:
+        columns, training = _skewed_columns(rows)
+        powers = interactions.TrainingPowers(columns, training, seed=0)
+        assert len(powers.pair_powers_of("product", ("price", "weight"))) == 2
+        return lambda: interactions.interaction_features_of(
+            columns, _candidate("price", "weight"), training_rows=training, powers=powers)
+
     check_time_scales(job_at, ROWS)
-    # The three columns made hold 24 bytes a row, and the two straightened ones they read 16.
-    check_peak_grows_at_most(job_at, ROWS, 48)
+    # With the powers known, 40 bytes a row, five numbers of 8: the raw product, already made,
+    # one column straightened, and the other as it is worked out (its logs, those times lambda,
+    # and the result). The two straightened columns are made twice, for their centers and for
+    # the product, but never held twice. The features kept, both products and the ratio, are 24.
+    check_peak_grows_at_most(with_powers_at, ROWS, 41)
+    # At these sizes learning a power peaks higher than that. It holds about 152 bytes for each
+    # value of its sample, at most 200,000, so 33,333 more here: 20 bytes a row. Drawing the
+    # sample holds three numbers of 8 for each Training value, two rows in three: 16 a row.
+    check_peak_grows_at_most(job_at, ROWS, 37)

@@ -320,8 +320,9 @@ ACTIONS: dict[str, Action] = {
             "class_balance": "how the classes were balanced for the fit",
             "straightened": "the number Predictors read through a power first, such as a log; "
                             "each power is learned on Training rows",
-            "preparation": "how its number columns are prepared: standard reads them as they "
-                           "are, and normalized straightens each skewed one first",
+            "preparation": "how its number columns are prepared: as_is reads them as they "
+                           "are, which a model that scales then scales by mean and spread, "
+                           "and straightened puts each skewed one through a power first",
             "reads_interactions": "whether it reads interactions",
             "filled": "its Predictors that had missing values filled",
             "run_made_predictors": "whether explore made any Predictor for this Target, "

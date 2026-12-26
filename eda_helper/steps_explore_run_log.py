@@ -29,7 +29,7 @@ from .run_log.actions import PERSON
 from .run_log.log import names_behind
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
-from .search import (EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE, STANDARD,
+from .search import (AS_IS, EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE,
                      budget_minutes_of, budget_text)
 from .segments import ranked_rows_of
 from .split import unit_codes_for
@@ -542,7 +542,7 @@ def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object
             "predictors": predictors, "settings": settings_of(card),
             "rows_read": {part: count for part, count in rows_read.items() if count},
             **script_choices_of(card),
-            "preparation": card.get("choices", {}).get(PREPARATION_STAGE, STANDARD),
+            "preparation": card.get("choices", {}).get(PREPARATION_STAGE, AS_IS),
             "filled": [name for name in predictors if name in fills],
             "run_made_predictors": bool(setup.get("features")
                                         or setup.get("interaction_names")),

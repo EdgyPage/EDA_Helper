@@ -105,7 +105,7 @@ def _plain_choices_of(rows: ModelRows, setup: dict[str, object]) -> dict[str, st
     choices = {"missing_values": fills[0] if len(fills) == 1 else "per column",
                "rote_features": "on" if setup["features"] else "off",
                "interactions": "0", "predictors": "full", CLASS_BALANCE: "none",
-               search.PREPARATION_STAGE: search.STANDARD}
+               search.PREPARATION_STAGE: search.AS_IS}
     return {stage: choices[stage] for stage in search.stage_options_of(rows.target_type)}
 
 

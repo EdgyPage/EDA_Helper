@@ -202,9 +202,10 @@ def _search_stages_caption(found: _SearchRows, stages: list[SearchStageResult],
                    "comparison of Predictor lists, by its own scores.")
     if table["stage"].eq(search.PREPARATION_STAGE).any():
         caption = (f"{caption} The stage {search.PREPARATION_STAGE} is each model's own, by "
-                   f"its own scores. {search.STANDARD} reads each number column as it is, "
-                   f"scaled in a model that scales, and {search.NORMALIZED} first straightens "
-                   "each skewed one by a power, such as a log, which draws in its long tail. "
+                   f"its own scores. {search.AS_IS} reads each number column as it is, "
+                   "which a model that scales then scales by its mean and spread. "
+                   f"{search.STRAIGHTENED} first straightens each skewed one by a power, such "
+                   "as a log, which draws in its long tail. "
                    f"{search.PREPARATION_RULE}")
     return caption
 

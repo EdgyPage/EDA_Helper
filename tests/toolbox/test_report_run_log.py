@@ -136,7 +136,7 @@ def _fitted(rows: list[LogRow], target: str, model: str, reason: str,
         rows, "model_fitted", target=target, model=model, reason=reason, replaces=replaces,
         parameters={"row": "ols", "predictor_set": "full", "predictors": [HOSTILE],
                     "settings": {}, "rows_read": {"training": 300}, "class_balance": "none",
-                    "straightened": [], "preparation": "standard",
+                    "straightened": [], "preparation": "as_is",
                     "reads_interactions": False, "filled": [], "run_made_predictors": False})
 
 
@@ -527,7 +527,7 @@ def test_a_life_opens_on_its_settings_those_changed_first_and_the_score_that_ran
                               "predictors": ["depot"], "rows_read": {"training": 9},
                               "settings": {"iterations": 100, "leaves": 7},
                               "class_balance": "none", "straightened": [],
-                              "preparation": "standard", "reads_interactions": False,
+                              "preparation": "as_is", "reads_interactions": False,
                               "filled": [], "run_made_predictors": False})
     record_action(rows, "model_dropped", target="cost", model="cost-knn-full", evidence=JUDGED,
                   parameters={"gain": -0.0003, "gain_low": -0.05, "gain_high": 0.01},

@@ -1263,12 +1263,12 @@ def test_the_lineage_and_the_trace_moved_beside_the_log() -> None:
 
 
 def test_the_preparation_a_model_chose_has_a_row_with_its_rule_and_the_other_s_loss() -> None:
-    for chosen in ("standard", "normalized"):
+    for chosen in ("as_is", "straightened"):
         tried = [{"option": name, "validation_score": loss, "chosen": name == chosen}
-                 for name, loss in (("standard", 0.5), ("normalized", 0.4))]
+                 for name, loss in (("as_is", 0.5), ("straightened", 0.4))]
         (row,) = stage_rows(tried, "preparation")
         assert (row.action, row.answer) == ("search_option_chosen", chosen)
-        assert row.parameters["losses"] == {"standard": 0.5, "normalized": 0.4}
+        assert row.parameters["losses"] == {"as_is": 0.5, "straightened": 0.4}
         assert "0.5" in row.reason and "0.4" in row.reason
         assert "unless" in row.reason and "shown better" in row.reason
         assert "takes the smallest loss" not in row.reason
