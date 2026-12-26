@@ -152,6 +152,27 @@ comes first. The version is the one `eda_helper/version.txt` names.
   gives no interval and applies no decision rule. The two files' hashes are on the Model card,
   under `weight_files`. The files stay out of the Data packet since they can hold Training values,
   such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
+- **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
+  number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
+  Run plan's Search plan could promise more fits or fewer than that: it shared one budget between
+  all the Targets, and after a finished run it turned the minutes into work at that run's speed. Now
+  it counts the fits it expects by the search's own rules, and says why the search can make more or
+  fewer. After a finished run, it also gives a rough time for that work, read from that one run,
+  beside the minutes asked for over all the Targets. Where the two are far apart, it names the
+  setting to change. The search itself tries the same settings as before, and the budget still never
+  stops it.
+- **A Replay script checks a model without EDA Helper.** An explore run now writes one for a shallow
+  tree of a number Target, in the Data packet's `replay` folder. It is one Python file that needs
+  only Python, numpy, pandas and scikit-learn. From the Raw data it cleans the columns, makes the
+  features, fits the tree and scores it, then prints each published score beside the one it made
+  and says whether they match. A changed Raw data file or another version is a warning, and the
+  script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
+  isn't found either, the script says "Not reproduced", which folder it looked in and how to name
+  another. The packet's new `README.md` says how to run it. Other models have none yet, and neither does a
+  shallow tree that needs a step the script can't make, such as a Cleaning script or a group
+  average: the Report then says why. In the packet's `rows.csv`, each row now also has `left_out`,
+  whether the Split left it out, and `weight`, how much it counts in a score. For a Study from an
+  earlier version, run prepare again, then explore.
 - **Plainer facts in the Reports and the guide.** Explore's list of the Predictors each model read
   said that no transform was offered for a column such as `distance_km`, though prepare had made
   `distance_km_log` from it. Its line now names that column and says whether the model reads it

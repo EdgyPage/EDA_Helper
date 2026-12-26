@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -26,8 +26,10 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE
                     cached_column, code_dtype_of, file_names_of, holds_only_dates,
                     is_column_folder, read_column_entry, read_column_index, read_levels,
                     write_column_index, write_levels)
-from .paths import LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
-from .read import SOURCE_ROWS_FILE
+from .lineage import read_lineage
+from .paths import CLEANING_FOLDER, LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
+from .read import SOURCE_ROWS_FILE, raw_file_hashes
+from .records import CleaningScriptRecord, LineageEntry
 from .refusals import refuse
 from .wording import joined_as_list
 
@@ -301,6 +303,53 @@ def read_preparation_evidence(folder: Path) -> dict[str, object] | None:
     if not (folder / PROFILE_FILE).is_file():
         return None
     return read_profile(folder).get("preparation")
+
+
+@dataclass(frozen=True, kw_only=True)
+class CleanOrigin:
+    """What prepare saved with the Clean dataset in `folder` of where it came from: each Raw
+    data source it read, in order, with its path in the Study, its rows and its files' hashes,
+    each column's type as its Decision kept it, each Cleaning script as it ran, and the Lineage.
+    One an older version wrote lacks some of these."""
+
+    folder: Path
+    sources: list[dict[str, object]]
+    scripts: list[CleaningScriptRecord]
+    types: dict[str, dict[str, object]] = field(default_factory=dict)
+    lineage: list[LineageEntry] = field(default_factory=list)
+
+    def holds_rows(self) -> bool:
+        """Whether prepare saved each row's place in the Raw data, and its sources."""
+        return bool(self.sources) and (self.folder / SOURCE_ROWS_FILE).is_file()
+
+    def is_replayable(self) -> bool:
+        """Whether a Replay script could start from its Raw data: each row's place there and
+        each file's hash were saved."""
+        return self.holds_rows() and all(source.get("files") for source in self.sources)
+
+    def raw_files(self) -> dict[str, dict[str, object]]:
+        """Each Raw data file's size and hash, by its path in the Study."""
+        records = {}
+        for source in self.sources:
+            records.update(raw_file_hashes(str(source["path"]), source.get("files", [])))
+        return records
+
+    def made_from(self) -> list[str]:
+        """What prepare made it from: each Raw data file, or a source whose files have no saved
+        hash, and each Cleaning script."""
+        unhashed = [str(source["path"]) for source in self.sources if not source.get("files")]
+        return [*self.raw_files(), *unhashed,
+                *(f"{CLEANING_FOLDER}/{script.file_name}" for script in self.scripts)]
+
+
+def read_clean_origin(folder: Path) -> CleanOrigin:
+    """What prepare saved with the Clean dataset in `folder` of where it came from."""
+    lineage, scripts = [], []
+    if (folder / LINEAGE_FILE).is_file():
+        lineage, scripts = read_lineage(folder, allow_empty=True)
+    evidence = read_preparation_evidence(folder) or {}
+    return CleanOrigin(folder=folder, sources=evidence.get("sources", []), scripts=scripts,
+                       types=evidence.get("types", {}), lineage=lineage)
 
 
 def raw_files_changed_text(files: list[str]) -> str:

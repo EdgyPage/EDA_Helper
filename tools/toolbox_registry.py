@@ -172,6 +172,8 @@ FILES: tuple[str, ...] = (
     "links.py",                                         # 16 links between datasets
     "model_weights.py",                                 # 23 weights without the Toolbox
     "steps_explore_node_gains.py", "report_explore_node_gains.py",  # 19 what each Node adds
+    # 24 a model made again without the Toolbox: its recipe, its script, the code it copies
+    "replay_recipe.py", "replay_script.py", "replay_functions.py",
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -197,7 +199,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
-        "model_weights")),
+        "model_weights", "replay_script", "replay_functions")),
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",
@@ -225,7 +227,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_segments", "steps_experiment",
         "steps_forecast")),
     ("L5 Workflow Reports", (
-        "report_prepare", "report_explore", "report_periods", "report_effects",
+        "replay_recipe", "report_prepare", "report_explore", "report_periods", "report_effects",
         "report_describe", "report_describe_shared", "report_describe_distributions",
         "report_describe_relationships", "report_describe_process",
         "report_explore_cards", "report_explore_confirmation",

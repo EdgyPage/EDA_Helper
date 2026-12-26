@@ -68,6 +68,8 @@ MOST_ROWS = 200_000
 FEWEST_VALUES = 20
 # The step every Proposal here comes from.
 STEP = "transform_proposals"
+# How the id of a Proposal for a date's day of the week starts, before the date's name.
+DAY_OF_WEEK_ID = "day_of_week:"
 TABLE_COLUMNS = ("predictor", "rows", "rows_sampled", "seed", "skew", "qq_correlation",
                  "transform", "lambda_estimate", "interval_low", "interval_high",
                  "lambda_proposed", "proposed_as", "standard_inside", "skew_after",
@@ -654,7 +656,7 @@ def date_proposals(columns: dict[str, pd.Series], predictors: list[str],
                   "holiday effects come from Periods, or from columns you name. Only "
                   f"{name} was read, never a Target.")
         proposals.append(Proposal(
-            id=f"day_of_week:{name}", step=STEP, columns=[name],
+            id=f"{DAY_OF_WEEK_ID}{name}", step=STEP, columns=[name],
             change={"transform": "day_of_week"}, artifact_ids=[artifact_id],
             evidence=f"{name}'s day of the week, Monday to Sunday, as a category. {shared}"))
         proposals.append(Proposal(

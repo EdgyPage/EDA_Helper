@@ -26,8 +26,8 @@ import pytest
 import eda_helper as eh
 import scaling
 from eda_helper import cache, report_publish
-from eda_helper.clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset,
-                                      write_clean_dataset)
+from eda_helper.clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, CleanOrigin,
+                                      open_clean_dataset, write_clean_dataset)
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.report_history import published_generation
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
@@ -221,7 +221,8 @@ def test_explore_marks_the_rows_each_target_s_models_read(small_walk: Walked) ->
 def test_the_rows_file_and_the_trace_hold_no_cell_of_the_data(
         small_walk: Walked, workflow: str, marks: list[str]) -> None:
     rows = rows_of(small_walk, workflow)
-    assert list(rows.columns) == ["source", "row", "part", *marks]
+    split = ["left_out", "weight"]
+    assert list(rows.columns) == ["source", "row", "part", *split, *marks]
     assert pd.api.types.is_integer_dtype(rows["row"])
     assert set(rows["part"]) <= {"training", "validation", "confirmation"}
     assert all(rows[mark].dtype == bool for mark in marks)
@@ -360,7 +361,7 @@ def rows_job(folder: Path, rows: int, targets: int = 1,
         write_clean_dataset(clean, cache_folder=columns, cached_columns=["value"],
                             new_columns={}, part=part, lineage={}, profile={},
                             run_file=study / "run.json")
-        origins.append(report_publish._CleanOrigin(
+        origins.append(CleanOrigin(
             folder=clean, sources=[{"path": "raw/orders.csv", "rows": rows}], scripts=[]))
     artifacts = []
     for target in range(targets):

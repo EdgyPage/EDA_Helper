@@ -585,10 +585,9 @@ def test_runner_up_selection_scales_with_candidates() -> None:
 
 
 # --- The budget: minutes into an allowance, split by stated cost, never a stop --------------
-# D25 Q5 and Q6, as the user's G3 answer changed them: `suite.budget` is minutes only, turned
-# into an allowance of operations from this run's seconds per operation and split over the
-# stages by their stated costs; a run with no rate reads it as fits; going past it warns, and
-# the search goes on to the end.
+# D25 Q5 and Q6, as the user's G3 answer and 0.6's D23 changed them: `suite.budget` is minutes
+# only, read as a number of fits, the same on every computer and in every run; going past it
+# warns, and the search goes on to the end.
 
 
 def test_a_budget_is_read_in_minutes_and_shown_with_its_hours() -> None:
@@ -599,23 +598,18 @@ def test_a_budget_is_read_in_minutes_and_shown_with_its_hours() -> None:
     assert search.budget_text(90) == "90 minutes (1.5 hours)"
 
 
-def test_a_budget_becomes_operations_at_this_run_s_seconds_per_operation() -> None:
-    allowance = search.allowance_of("90 minutes", 1e-6)
-    assert allowance.minutes == 90.0
-    assert allowance.operations == pytest.approx(90 * 60 / 1e-6)
-    assert allowance.fits is None
+def test_the_default_budget_reads_as_60_fits() -> None:
+    allowance = search.allowance_of(None)
+    assert allowance.minutes == search.DEFAULT_BUDGET_MINUTES
+    assert allowance.fits == search.DEFAULT_BUDGET_FITS == 60
 
 
-def test_with_no_seconds_per_operation_the_default_budget_reads_as_60_fits() -> None:
-    allowance = search.allowance_of(None, None)
-    assert allowance.operations is None
-    assert allowance.fits == search.FIRST_RUN_FITS == 60
-
-
-def test_with_no_seconds_per_operation_a_larger_budget_reads_as_more_fits() -> None:
-    twice = search.allowance_of(f"{2 * search.DEFAULT_BUDGET_MINUTES} minutes", None)
-    assert twice.operations is None
-    assert twice.fits == 2 * search.FIRST_RUN_FITS
+@pytest.mark.parametrize(("budget", "fits"), [
+    ("40 minutes", 120), ("90 minutes", 270), ("2 minutes", 6)])
+def test_a_budget_reads_as_fits_in_proportion_to_its_minutes(budget: str, fits: int) -> None:
+    allowance = search.allowance_of(budget)
+    assert allowance.minutes == search.budget_minutes_of(budget)
+    assert allowance.fits == fits
 
 
 def test_a_planted_budget_splits_over_the_stages_by_their_stated_costs() -> None:
