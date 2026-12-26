@@ -103,3 +103,14 @@ the guide, `CHANGES.md`.
     numbers don't go together, every Unit has a row before its cutoff, and one size and one strength were tried.
   - Cut for time: always adding the order's columns as well, and 24 Studies with nothing at all planted, not 60 (the
     60 are those where only an own column matters). The two runs took 2 hours 33 minutes.
+
+- 2026-12-25, maintainer. **Build it: a list for each of the five summaries,** each the last values and that one summary, beside
+  the last values alone, and each Family chooses by today's paired rule. It is the one way that passed the rule written
+  before the run: +9.47 points (8.15 to 10.85) where a summary is planted, and -0.11 (-0.31 to 0.02) where none is. Build after 32
+  merges, since both change `links.py`.
+  - The lists are part of the search budget's plan (31), and the plan says how many fits they take.
+  - A dataset with at most one row a key before each cutoff offers none. A fixed dataset has no "time since the last".
+  - A Unit with no row before its cutoff has a count of 0 and the other four missing: test it, since no Study here had one.
+  - The rows read are the last value's own: none at or after the cutoff.
+  - The interaction screen and rote features don't read the summaries here either. The guide says so.
+  - Replay scripts of such a model are 25's second half: say in the Comments what a recipe needs.

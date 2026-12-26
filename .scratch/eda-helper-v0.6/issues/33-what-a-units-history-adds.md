@@ -1,7 +1,7 @@
 # 33: What the order of a Unit's events adds
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 18, 25, 26
 
 ## What to build
@@ -73,3 +73,7 @@ need a library the user hasn't approved.
   these gained 0.80 against 18's 0.82; the gain above is all from the last two. Half of the trend Studies plant the
   slope's percentile, not its raw value. The lists can't be taken together, and no Study plants two truths. The rest of
   18's doubts hold here too.
+
+- 2026-12-25, maintainer. **Nothing is built in 0.6.** The order columns gain 7.33 points beside 18's lists where order is
+  planted, but miss the harm rule written before the run, by one Study. The rule stands. They are in
+  [0.7's notes](../../eda-helper-v0.7/handoff-notes.md), as a strong candidate.
