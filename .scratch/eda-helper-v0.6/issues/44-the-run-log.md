@@ -54,3 +54,15 @@ from what was done: a script made from it has to match.
 - Its size and time on the example Study are here.
 
 ## Comments
+
+- 2026-12-25, maintainer. **What dev holds now, for the builder.** 19, 36 and 25's first part are merged.
+  - 25's Comments, under "For ticket 44", list what a recipe holds and where each value comes from. No step saves which rows
+    a model read, or the Toolbox constants a recipe uses: the log must.
+  - 19 orders the Nodes and compares a model with and without each, 36 records what is known of each Predictor's time and
+    which leakage checks ran, and 31 plans the search's budget. Each of those is a choice or a check with a row.
+  - 32 is being finished on its own branch and changes `links.py`, `units.py` and effects' modules. Touch those only where
+    a row can't be written otherwise, and move no code out of them.
+- 2026-12-25, maintainer. **Kept small.** Do the move into `eda_helper/run_log/` first, with no change in what a run writes, and
+  the log on top of it. The page and the Copilot file are 45's. A row says what was decided, never how long it took. Where a
+  search tries hundreds of settings, one row holds the choice and names the table that holds the tries.
+- The reasons a person reads are plain sentences that claim no more than their numbers show.
