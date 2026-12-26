@@ -96,9 +96,26 @@ NO_TIME = np.datetime64("NaT", "s")
 NO_LIMIT = np.datetime64("9999-12-31", "s")
 # A date with no hour is known at the last second of its day.
 LAST_SECOND_OF_DAY = np.timedelta64(24 * 3600 - 1, "s")
+
+
+@dataclass(frozen=True, kw_only=True)
+class LastRows:
+    """The row of a linked dataset last known before each Target row's cutoff.
+
+    - `rows`: its position there, -1 for none;
+    - `has_only_later_rows`: whether the Target row reads none though some row with its keys has
+      a time, since none was known before the cutoff;
+    - `has_only_untimed_rows`: whether it reads none since every row with its keys has no time.
+    """
+
+    rows: np.ndarray
+    has_only_later_rows: np.ndarray
+    has_only_untimed_rows: np.ndarray
+
+
 # Reads, for each row of a table of key values, given its cutoff, the row last known before it
-# of a dataset linked by those keys: its position, -1 for none.
-LastRowsBefore = Callable[[pd.DataFrame, np.ndarray], np.ndarray]
+# of a dataset linked by those keys.
+LastRowsBefore = Callable[[pd.DataFrame, np.ndarray], LastRows]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -791,15 +808,16 @@ def keyed_rows_of(codes: np.ndarray, count: int, known: np.ndarray | None) -> Ke
         # One place more than the times need, for a cutoff after them all.
         span = int((seconds.max() - earliest).astype(np.int64)) + 2
         places = keys * span + (seconds - earliest).astype(np.int64)
-    order = _stable_order_of(places)
-    return KeyedRows(rows=rows[order], places=None if known is None else places[order],
+    order, in_order = _stable_order_of(places)
+    return KeyedRows(rows=rows[order], places=None if known is None else in_order,
                       firsts=np.cumsum(sizes) - sizes, sizes=sizes, earliest=earliest,
                       span=span)
 
 
-def _stable_order_of(places: np.ndarray) -> np.ndarray:
-    """The order that sorts `places`, ties in the order given: NumPy's fast sort and then the
-    ties alone put right, which takes a third of the time of its stable sort."""
+def _stable_order_of(places: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The order that sorts `places`, ties in the order given, and them so sorted:
+    NumPy's fast sort and then the ties alone put right, which takes a third of the time of its
+    stable sort."""
     order = np.argsort(places)
     in_order = places[order]
     is_repeat = in_order[1:] == in_order[:-1]
@@ -809,7 +827,7 @@ def _stable_order_of(places: np.ndarray) -> np.ndarray:
         is_tied[:-1] |= is_repeat
         tied = order[is_tied]
         order[is_tied] = tied[np.lexsort((tied, places[tied]))]
-    return order
+    return order, in_order
 
 
 def offsets_of(keyed: KeyedRows, cutoffs: np.ndarray) -> np.ndarray:
@@ -1263,21 +1281,21 @@ def _add_columns_linked(parts: _UnitTableParts, node: NodeEvents, target: _Keyed
     cutoffs = outcomes.cutoffs[outcomes.target_codes]
     if outcomes.outcome_time_column is None:
         cutoffs = np.full(len(cutoffs), NO_LIMIT)
-    read = node.last_rows_before(keys, cutoffs)
+    last = node.last_rows_before(keys, cutoffs)
+    read = last.rows
     del keys
     codes = outcomes.target_codes[read >= 0]
     rows = read[read >= 0]
     linked_by = joined_as_list(node.link_keys)
     known, in_time, raw = "", "was found", list(node.link_keys)
     if node.known_times is not None:
-        known_by = node.known_at
+        known_by = _known_by_text(node, "its")
         raw.append(node.known_at)
         if node.known_no_earlier_than is not None:
-            known_by += f", or its {node.known_no_earlier_than} where that is later"
             raw.append(node.known_no_earlier_than)
-        known = f" last known (by its {known_by}){_before_outcome_text(outcomes)}"
+        known = f" last known (by {known_by}){_before_outcome_text(outcomes)}"
         whose = "the Unit's"
-        in_time = f"was known (by its {known_by}){_before_outcome_text(outcomes, whose)}"
+        in_time = f"was known (by {known_by}){_before_outcome_text(outcomes, whose)}"
     for column in node.columns:
         _add_graph_column(
             parts, column, _values_by_unit(node.events[column], rows, codes, units_count),
@@ -1285,13 +1303,15 @@ def _add_columns_linked(parts: _UnitTableParts, node: NodeEvents, target: _Keyed
                    f"row at {target_name}, as the Run file links it.",
             raw_columns=list(dict.fromkeys([*raw, column])))
     in_table = outcomes.in_table[outcomes.target_codes]
-    without = int((in_table & (read < 0)).sum())
+    reads_none = in_table & (read < 0)
+    without = int(reads_none.sum())
     if without:
         parts.warnings.append(
             f"{number_text(without)} of the {number_text(int(in_table.sum()))} Units at "
             f"{target_name} {_has_or_have(without)} no value from {name}: no {name} row with "
-            f"the same {linked_by} {in_time}. An estimate that uses {name} leaves out of its "
-            f"model each Unit with no value.{_only_dates_linked_text(node)}")
+            f"the same {linked_by} {in_time}.{_why_none_read_text(node, last, reads_none)} An "
+            f"estimate that uses {name} leaves out of its model each Unit with no value."
+            f"{_only_dates_linked_text(node, last, reads_none)}")
     if node.known_times is None:
         places = np.full(units_count, np.nan)
         places[codes] = rows
@@ -1455,10 +1475,11 @@ def _nodes_caption_of(node_table: pd.DataFrame) -> str:
     """What the Nodes' Artifact counts, naming only the columns that `node_table` holds."""
     caption = ("For each Node whose dataset names Units: its events, those naming no Unit, "
                "those left out for coming too late (blank where no outcome time is named), "
-               "and the Units with an event counted. An event comes too late if it came or "
-               "ended at or after its Unit's outcome time, or its cutoff where that is "
+               "and the Units with an event counted. An event comes too late if it "
+               "wasn't known before its Unit's outcome time, or its cutoff where that is "
                "earlier: a time that the Run file's links name, or the end of the follow-up "
-               "days. Then the Units whose key, as written, is also at the Target's Node, "
+               "days. A date with no hour is known at the end of its day. "
+               "Then the Units whose key, as written, is also at the Target's Node, "
                "including any with no event counted; the Target's Node's own row counts all "
                "of its Units.")
     if EVENTS_WITHOUT_TIME in node_table.columns:
@@ -1555,11 +1576,43 @@ def _has_or_have(count: int) -> str:
     return "have"
 
 
-def _only_dates_linked_text(node: NodeEvents) -> str:
+def _known_by_text(node: NodeEvents, whose: str) -> str:
+    """The columns that say when `node`'s events were known: "its picked_at, or its posted_at
+    where that is later", `whose` they are first."""
+    known_by = f"{whose} {node.known_column}"
+    if node.known_no_earlier_than is not None:
+        known_by += f", or {whose} {node.known_no_earlier_than} where that is later"
+    return known_by
+
+
+def _are_only_dates(known_times: np.ndarray | None) -> bool:
+    """Whether `known_times` were read from dates with no time of day, each then the end of its
+    day."""
+    return known_times is not None and holds_only_dates(known_times - LAST_SECOND_OF_DAY)
+
+
+def _why_none_read_text(node: NodeEvents, last: LastRows, reads_none: np.ndarray) -> str:
+    """The sentence, after a space, on why the Units that `reads_none` marks read no row of
+    `node`, a Node linked by its own keys, with how many Units each reason has; "" where its
+    values are fixed, when there is no row to find."""
+    if node.known_times is None:
+        return ""
+    later = int((reads_none & last.has_only_later_rows).sum())
+    untimed = int((reads_none & last.has_only_untimed_rows).sum())
+    unmatched = int(reads_none.sum()) - later - untimed
+    counts = [(unmatched, f"no row with that {joined_as_list(node.link_keys)} at all"),
+              (later, "only rows known too late"), (untimed, "only rows with no time")]
+    reasons = [f"{number_text(count)} {_has_or_have(count)} {reason}"
+               for count, reason in counts if count]
+    return f" Of these, {joined_as_list(reasons)}."
+
+
+def _only_dates_linked_text(node: NodeEvents, last: LastRows, reads_none: np.ndarray) -> str:
     """The sentences, after a space, on why a Unit can't read the row of its outcome's own
     day where the times of `node`, linked by its own keys, are only dates; "" where they
-    aren't."""
-    if node.known_times is None or not holds_only_dates(node.known_times - LAST_SECOND_OF_DAY):
+    aren't, or no Unit that `reads_none` marks has a row known too late."""
+    if not (reads_none & last.has_only_later_rows).any() or not _are_only_dates(
+            node.known_times):
         return ""
     return (f" {node.node}'s times are only dates, so a row is known only at the end of its "
             "day, too late for an outcome on that day. To read that day's row, name a column "
@@ -1580,7 +1633,8 @@ def _before_outcome_text(outcomes: _Outcomes, whose: str = "its") -> str:
 
 def _left_out_text(node: _KeyedNode, counted: _CountedEvents, outcomes: _Outcomes) -> str:
     """The Lineage's sentences on the events of `node` left out by time, as `counted` counts
-    them, or why they weren't checked. Events "ended" where the time read is their end."""
+    them, or why they weren't checked. Events "came", or "ended" where the time read is their
+    end, only where a time of day of their own shows it. Any others "count as known"."""
     events = node.node_events
     name = events.node
     not_checked = f"{name}'s events weren't checked against each Unit's outcome"
@@ -1593,19 +1647,31 @@ def _left_out_text(node: _KeyedNode, counted: _CountedEvents, outcomes: _Outcome
     came_or_ended, no_time = "came", "no time"
     if events.known_column == events.end_column:
         came_or_ended, no_time = "ended", "no end time"
+    came_too_late = (came_or_ended, came_or_ended)
+    dates_text = ""
+    has_only_dates = _are_only_dates(node.known_times)
+    is_its_own_time = (events.known_no_earlier_than is None
+                       and events.known_column in (events.time_column, events.end_column))
+    if has_only_dates or not is_its_own_time:
+        came_too_late = (f"counts as known, by {_known_by_text(events, 'its')}, only",
+                         f"count as known, by {_known_by_text(events, 'their')}, only")
+    if has_only_dates and counted.too_late:
+        dates_text = (f" There are only dates in {events.known_column}, so an event counts as "
+                      "known at the end of its day, though it may have come earlier that day.")
+    one_came, several_came = came_too_late
     limit = _first_limit_text(outcomes)
     without_time_text = ""
     if len(counted.untimed_codes):
         left_out = _events_without_time_text(name, len(counted.untimed_codes), no_time)
         without_time_text = f" {left_out}."
     if counted.too_late == 0:
-        return (f"No {name} event {came_or_ended} at its Unit's {limit} or after it."
+        return (f"No {name} event {one_came} at its Unit's {limit} or after it."
                 f"{without_time_text}")
     if counted.too_late == 1:
-        return (f"1 {name} event that {came_or_ended} at its Unit's {limit} or after it is "
-                f"left out.{without_time_text}")
-    return (f"{number_text(counted.too_late)} {name} events that {came_or_ended} at their "
-            f"Unit's {limit} or after it are left out.{without_time_text}")
+        return (f"1 {name} event that {one_came} at its Unit's {limit} or after it is "
+                f"left out.{dates_text}{without_time_text}")
+    return (f"{number_text(counted.too_late)} {name} events that {several_came} at their "
+            f"Unit's {limit} or after it are left out.{dates_text}{without_time_text}")
 
 
 def _events_without_time_text(name: str, count: int, no_time: str) -> str:
@@ -1683,7 +1749,7 @@ def _keyless_outcome_text(keyless: NodeEvents, taken: _RowsByDay, outcomes: _Out
         return ""
     why, left_out_text, dates_text = "", "", ""
     if outcomes.follow_up_days is None and outcomes.cutoff_column is None:
-        why = ", since the outcome was already settled by then"
+        why = ", since nothing shows that it came before the outcome"
     if units_without_row:
         left_out_text = (f" An estimate that uses {name} leaves out of its model each Unit "
                          "with no value.")

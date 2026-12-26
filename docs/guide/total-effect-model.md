@@ -64,7 +64,9 @@ the Run file names.
   should count are left out. An event at
   the very time of the outcome doesn't count, and a date with no hour is known at the end of its day,
   so an event dated the day of the outcome doesn't count either. The Run file's
-  `links.cutoff_column` can name an earlier time to read before.
+  `links.cutoff_column` can name an earlier time to read before. With no outcome time from either, the
+  run refuses a dataset that has times: name the outcome's time column or, if the dataset's values never
+  change, set `fixed` to true for it in `links`.
 - When an event was known is the first of these that there is: (1) the column that the Run file's
   `links` names as `known_at`; (2) the end time, where the Node names its duration; (3) the date that
   prepare split the dataset on; (4) the dataset's first date column. With (3) or (4), the first date
@@ -91,6 +93,8 @@ the Run file names.
 - The Run file's `links` can name key columns for a Node's dataset, such as site and day for staffing.
   Each Unit then reads the row last known before its outcome, of those with the same site and day as
   its row at the last Node. A Unit with no row at the last Node reads none.
+  The Report counts the Units left with no value: those whose site and day have no row at all, and those
+  whose rows were only known too late.
   If the dataset's times are only dates, the row of the outcome's own day isn't known in time, so a Unit
   linked by that day has no value from it. To read one, name a `known_at` column that holds times of day,
   or link by an earlier day, such as the day before, in a column that both datasets have.
@@ -110,8 +114,8 @@ the Run file names.
   staffing per day, Units passing on one day share its values, or most do, so the standard errors are
   clustered by day (or by the row they share, for a linked dataset with no times):
   each day's Units count together, and the interval reads the t distribution on the days less
-  one. An estimate clustered the second way counts "shared rows": rows of that dataset, each read by
-  one or more Units.
+  one. An estimate clustered the second way counts "shared rows of clean-sites-1": rows of that
+  dataset, each read by one or more Units.
 - Each graph's estimate sits beside the others', so you see how much the answer depends on the
   drawing. Each Target's estimates, under every graph and in every Segment, are one family,
   their p-values adjusted together by Benjamini-Hochberg. An estimate that isn't made isn't

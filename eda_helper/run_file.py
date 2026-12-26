@@ -51,7 +51,8 @@ newline, so the Dashboard computes the same hash from the same content.
     known at the end of its day;
   - `fixed`: for a dataset with no times, true to say its values never change, such as a
     product's weight, so it can be read. With false, the run goes on without its columns and
-    warns. It changes nothing for a dataset that has times.
+    warns. For a dataset that has times, it matters only where there is no outcome time to
+    read its rows before: with true they are read, and with false the run refuses.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call; and `fills`, how each column's missing values are

@@ -109,3 +109,86 @@ with its own time rules.
   Left: the Copilot file and the Dashboard (4), the dataset's name in a claim's "shared rows" (7), whether a linked Unit
   had no row or a late one (2), and the four sentences that claim more than their numbers.
 - **Wording phase, routine edit outside Files.** `eda_helper/guide.html` and `eda_helper/dashboard.html` regenerated.
+- **2026-12-25, finish phase: the maintainer's eight answers.**
+  1. The four sentences that claimed more than their numbers are mended (the table below).
+  2. A claim's "shared rows" names the dataset. The warning of a linked Node's missing values counts the Units whose keys
+     have no row at all, those with only rows known too late, and those with only rows that have no time. Its advice on
+     times of day is given only where some row was too late.
+  3. With no outcome time known, a dataset with times is still refused, and the message gives both ways on. The second
+     didn't work: `fixed` was refused too. **A result change, for explore as well:** such a dataset, said to be fixed, is
+     now read with no time checked. Tests in effects and in explore follow both ways.
+  4. A dates-only Node read by day at a lag of 0 stays as it was, with the warning that names `effects.keyless_lag_days`.
+  5. The Report's method text says that Units can share rows by a day or by a link of other keys, and what the standard
+     errors are clustered by.
+  6. The Dashboard's two help texts on a Node's events are mended, and two more that had become untrue: the outcome time
+     column's ("Leave it empty for none") and the `fixed` box's. `dashboard.html` and `guide.html` regenerated.
+  7. `peak_bytes_of` measures twice and takes the smaller. Filling the table first isn't sure to work: nothing says how
+     full it is, and later tests fill it again. Both peaks were logged for the 280 or so scaling tests that take one: a
+     second run of the same job agrees within 3% in all but eight. In six of those the first run is higher, since it also loads or keeps something.
+     One keeps what grows with its count (the Bayesian network's fit leaves 0.6 MB a Node on its input), which a second
+     run would hide. So `check_peak_flat` and `check_peak_grows_at_most` make their job anew for each run, and a job that
+     writes files writes them in a `scaling.new_folder_in`: six jobs in `test_run.py`, `test_kept_fits.py`,
+     `test_report_exposure.py` and `test_steps_describe.py` changed for it, none of their bounds.
+     Each traced run also collects earlier garbage first. `test_finding_keys_written_two_ways_scales_with_the_keys` failed
+     in two runs of the suite and passed alone: Python collected garbage halfway through one size and not the other (64 and
+     149 MB). Now it gives 74 and 149 MB each time, within its bound.
+  8. `test_reading_a_link_scales_with_the_rows`: the measuring, not the reading. Timed by part, twice the rows take 2.1
+     times as long to match the keys (two thirds of the time), 2.6 times to sort the rows and 2.2 times to look the
+     cutoffs up, 2.28 times in all and 2.23 from 500,000 to 1,000,000. One step was repeated, putting the sorted places in
+     order twice, and is mended (`units._stable_order_of` gives them back). The rest is memory that no cache holds, and a
+     sort's own growth. The best of 12 timings of one size and then of the other still gave 2.64 once, since the machine
+     slows between the two. So this test times the two sizes in turn, 12 times each (`turns`), within the same bound of
+     2.5. Ten runs alone:
+
+     | | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+     |---|---|---|---|---|---|---|---|---|---|---|
+     | Before | 2.12 | 2.42 | 2.11 | 2.44 | 2.28 | 3.06 | 2.63 | 2.51 | 2.18 | 2.21 |
+     | After | 2.22 | 2.30 | 2.36 | 2.31 | 2.21 | 2.28 | 2.25 | 2.35 | 2.31 | 2.21 |
+
+     Another gave 2.50 while a second copy ran beside it.
+
+- **2026-12-25, each sentence changed for a reader.**
+
+  | Where | Before | After |
+  |---|---|---|
+  | Lineage, an event known by another column | 60 picking events that came at their Unit's outcome or after it are left out. | 60 picking events that count as known, by their posted_at, only at their Unit's outcome or after it are left out. |
+  | Lineage, events with only dates | 60 inspection events that came at their Unit's outcome or after it are left out. | 60 inspection events that count as known, by their inspected_on, only at their Unit's outcome or after it are left out. There are only dates in inspected_on, so an event counts as known at the end of its day, though it may have come earlier that day. |
+  | Warning, a Node read by day | ... isn't read for that Unit, since the outcome was already settled by then. | ... isn't read for that Unit, since nothing shows that it came before the outcome. |
+  | `CHANGES.md` | Effects never reads what wasn't known before the outcome | Effects reads a row only where its date, in the column you name or the default, is before the outcome. It can't tell whether that column is the right one, and it takes your word that a dataset marked `fixed` never changes. |
+  | The Nodes' table's caption | An event comes too late if it came or ended at or after its Unit's outcome time | An event comes too late if it wasn't known before its Unit's outcome time ... A date with no hour is known at the end of its day. |
+  | A claim | on 12 shared rows, standard errors clustered by shared row | on 12 shared rows of clean-sites-1, standard errors clustered by shared row |
+  | Warning, few shared rows | Only 12 shared rows stand behind this estimate | Only 12 shared rows of clean-sites-1 stand behind this estimate |
+  | Warning, a linked Node's missing values | (no count of why) | Of these, 2 have no row with that site and day at all, 3 have only rows known too late and 1 has only rows with no time. |
+  | Refusal, no outcome time known | The rows of clean-picking-1 have times, and the Target's dataset has no outcome time to read them before. Name its column in effects.outcome_time_column. | The rows of clean-picking-1 have times, and nothing says when each outcome in clean-shipping-1 was recorded, so no row can be shown to come before it. Name the column of clean-shipping-1 that holds the outcome's time in the Run file's effects.outcome_time_column. Or, if the values of clean-picking-1 never change, set fixed to true for it in the Run file's links.datasets. |
+  | The Report's method text | Where a Node has no Unit key, every Unit on one day shares that day's values, so the standard errors are clustered by day | Units can share one row of a Node's dataset: where the Node has no Unit key, or the Run file's links join its dataset by other key columns, such as site and day. Where the exposure's Node or one held fixed is such a Node, the standard errors are clustered by day, the day whose row each Unit read, or, for a dataset with no times, by the row itself. |
+  | Dashboard, a Node's events | Where the Run file names an outcome time, only events before the Unit's outcome count. | Only events known before the Unit's outcome count: its time is the outcome time column that the Run file names, else the date that prepare split the Target's dataset on. A date with no hour is known at the end of its day. |
+  | Dashboard, a Node's duration | Where an outcome time is also named, every column of this Node leaves out an event that started before the outcome and ended after it. | Every column of this Node then leaves out an event that hadn't ended before the outcome, even one that started before it. |
+  | Dashboard, the outcome time column | Leave it empty for none. | Leave it empty to use the date that prepare split the Target's dataset on, and check that it is when the outcome was recorded. |
+  | Dashboard and Run file, `fixed` | For a dataset that has times, this changes nothing | For a dataset that has times, this matters only where there is no outcome time to read its rows before: ticked, they are read all the same. |
+
+- **For ticket 30**, what `copilot/27-an-effects-report-s-events-and-units.md` should say:
+  - Terms, Outcome time: `effects.outcome_time_column`, else the date that prepare split the Target's dataset on, which
+    the person checks. With neither, the run refuses a dataset that has times, unless `links` says it is fixed.
+  - R1: only visits known before the outcome count, always. One at the outcome's very time doesn't, nor one dated the
+    outcome's day with no hour. A visit "counts as known" by the column the Report names, which can be later than when it
+    came, so say "wasn't known before the outcome", never "came after it".
+  - R5: this holds wherever the outcome's time is known, named or prepare's.
+  - R7: the last row of the day known strictly before the outcome, or before the end of the follow-up days, not "up to"
+    it. With only dates, the row of the outcome's own day isn't read. The two ways out stay.
+  - A new rule: the Run file's `links` can name keys for such a dataset, such as site and day. Each Unit then reads the
+    row last known before its outcome with its own keys. Quote the Report's count of each reason for no value: keys with
+    no row at all (check how they are written) and rows known too late (name a `known_at` with times of day, or link by an
+    earlier day).
+  - A new rule: "n = 600 Units on 12 shared rows of clean-sites-1" means that many Units read each row, so the estimate
+    rests on the 12 rows, not on the 600 Units.
+- **Outside Files, finish phase:** `dashboard.py`, `report_effects.py`, `tests/toolbox/scaling.py` and `test_scaling.py`, by the
+  maintainer's answers, with the four test files that answer 7 names. One expectation of the wording phase's in `test_steps_effects_links.py` changed with answer 2: a Unit whose keys
+  have no row isn't told that dates are why.
+- **Left, outside Files:** `test_run_plan.py`'s scaling test `test_planning_feature_counts_peak_is_flat_as_predictors_double`
+  fails before this phase too: it calls `run_plan._planned_feature_count` without `linked_types`, which another ticket
+  added. `standards.md`'s table still lacks its rows, now with `links.last_rows_of` and `scaling.new_folder_in`.
+- **Checks, finish phase:** `run_tests.py near 58ab3ed6` ran once and failed three: line lengths (mended), the test of keys
+  written two ways (answer 7) and `test_retained_evidence_growth[proposals]`, a timing that passes alone. The scaling tests
+  that take a peak by size were then run with the last `scaling.py`: all their peaks pass. The mutual information screen
+  took 2.60 times as long in that run and 2.18 alone. `test_readme.py`'s two failing walks fail on dev the same way, and
+  are mended there.

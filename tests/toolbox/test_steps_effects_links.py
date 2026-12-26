@@ -31,6 +31,7 @@ from eda_helper import run_file, steps_effects, units
 from eda_helper.effects_models import EVERY_UNIT
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
+from eda_helper.refusals import Refused
 from eda_helper.run import step_fingerprints_of
 
 from test_steps_effects import (artifact_of, edit_run_file, one_row, printed_by, results_of,
@@ -257,13 +258,80 @@ def test_a_later_time_the_node_attaches_still_keeps_a_row_out(study: Path) -> No
 
 def test_with_no_outcome_time_named_the_date_prepare_split_on_is_it(study: Path) -> None:
     write_picks(study, picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, 5, TOO_LATE)))
-
-    def name_no_outcome_time(content: dict[str, object]) -> None:
-        content["effects"]["outcome_time_column"] = None
-
     built = built_from(study, [picking_node(["picked_at", "weight"]), shipping_node()],
                        name_no_outcome_time)
     np.testing.assert_allclose(built.read("weight"), WEIGHTS)
+
+
+def with_no_outcome_time(study: Path) -> None:
+    """Write the shipped orders again, prepared with no date to split on and none named."""
+    for path in sorted((study / SHIPPING).rglob("*"), reverse=True):
+        path.unlink() if path.is_file() else path.rmdir()
+    (study / SHIPPING).rmdir()
+    write_clean(study, SHIPPING, pd.DataFrame({"order_id": KEYS,
+                                               "number": NUMBERS.astype(float)}),
+                {"order_id": IDENTIFIER, "number": NUMBER}, unit_key="order_id",
+                date_column=None)
+
+
+def name_no_outcome_time(content: dict[str, object]) -> None:
+    content["effects"]["outcome_time_column"] = None
+
+
+def test_with_no_outcome_time_known_a_dataset_with_times_is_refused_with_both_ways_on(
+        study: Path) -> None:
+    with_no_outcome_time(study)
+    write_picks(study, picks_at((NUMBERS, -6, WEIGHTS)))
+    nodes = [picking_node(["picked_at", "weight"]),
+             node_of("shipping", SHIPPING, ["number"])]
+    with pytest.raises(Refused) as refused:
+        built_from(study, nodes, name_no_outcome_time)
+    said = str(refused.value)
+    assert PICKING in said and "effects.outcome_time_column" in said
+    assert "never change, set fixed to true for it in the Run file's links.datasets" in said
+
+    # The second way on works: every order reads its weight.
+    def say_they_never_change(content: dict[str, object]) -> None:
+        name_no_outcome_time(content)
+        linking(a_named_link(PICKING, fixed=True))(content)
+
+    np.testing.assert_allclose(built_from(study, nodes, say_they_never_change).read("weight"),
+                               WEIGHTS)
+
+
+# --- What a sentence may claim ----------------------------------------------------------------
+
+
+def reason_of(built: Built, column: str) -> str:
+    (entry,) = [entry for entry in built.result.lineage_entries if entry.column == column]
+    return entry.reason
+
+
+def test_an_event_kept_out_by_when_it_was_posted_isn_t_said_to_have_come_late(
+        study: Path) -> None:
+    picks = picks_at((NUMBERS, -6, WEIGHTS), (NUMBERS, -2, TOO_LATE))
+    picks["posted_at"] = picks["picked_at"].to_numpy() + np.repeat([1, 5], ORDER_COUNT) * HOUR
+    write_picks(study, picks)
+    nodes = [picking_node(["picked_at", "weight"]), shipping_node()]
+    built = built_from(study, nodes, linking(a_named_link(PICKING, known_at="posted_at")))
+    assert (f"{ORDER_COUNT} picking events that count as known, by their posted_at, only at "
+            "their Unit's outcome or after it are left out.") in reason_of(built, "weight")
+
+
+def test_an_event_with_only_a_date_isn_t_said_to_have_come_after_the_outcome(
+        study: Path) -> None:
+    inspections = pd.DataFrame({"order_id": KEYS, "inspected_on": day_text(SHIPPED),
+                                "score": WEIGHTS})
+    write_clean(study, "clean-inspections-1", inspections,
+                {"order_id": IDENTIFIER, "inspected_on": DATE, "score": NUMBER},
+                unit_key="order_id", date_column="inspected_on")
+    built = built_from(study, [
+        node_of("inspection", "clean-inspections-1", ["inspected_on", "score"]),
+        shipping_node()])
+    reason = reason_of(built, "score")
+    assert "that came at" not in reason
+    assert "count as known, by their inspected_on, only at their Unit's outcome" in reason
+    assert "though it may have come earlier that day" in reason
 
 
 # --- What the Run file's links name -----------------------------------------------------------
@@ -315,6 +383,34 @@ def test_a_node_linked_by_site_and_day_gives_each_unit_its_own_site_s_row(study:
     assert warning.startswith(f"1 of the {ORDER_COUNT} Units at shipping has no value")
     assert ("no staffing row with the same site and day was known (by its day) before "
             "the Unit's shipped_at") in warning
+    assert "Of these, 1 has no row with that site and day at all." in warning
+    # Times of day wouldn't give it a row.
+    assert "only dates" not in warning
+
+
+def test_units_a_linked_node_gives_no_value_are_counted_by_why(study: Path) -> None:
+    # Every row is of the day before its order's outcome, but for the late ones, which `links`
+    # matches by a column that holds the outcome's own day.
+    shipping_days = day_text(SHIPPED - 24 * HOUR)
+    staffing = pd.DataFrame({
+        "site": np.resize(SITE_NAMES, ORDER_COUNT), "day": shipping_days,
+        "posted_on": day_text(SHIPPED - 24 * HOUR), "crew": WEIGHTS})
+    late, absent, untimed = NUMBERS[:3], NUMBERS[3:5], NUMBERS[5:6]
+    staffing.loc[late, "posted_on"] = day_text(SHIPPED[late])
+    staffing.loc[untimed, "posted_on"] = None
+    staffing = staffing.drop(index=absent)
+    write_clean(study, STAFFING, staffing, {"site": CATEGORY, "day": DATE, "posted_on": DATE,
+                "crew": NUMBER}, unit_key=None, date_column="posted_on")
+    built = built_from(study, [node_of("staffing", STAFFING, ["posted_on", "crew"], None),
+                               shipping_node()],
+                       linking(a_named_link(STAFFING, ["site", "day"])))
+    read_none = np.isin(NUMBERS, [*late, *absent, *untimed])
+    np.testing.assert_allclose(built.read("crew"), np.where(read_none, np.nan, WEIGHTS))
+    [warning] = [text for text in built.warnings if "no value from staffing" in text]
+    assert warning.startswith(f"6 of the {ORDER_COUNT} Units at shipping have no value")
+    assert ("Of these, 2 have no row with that site and day at all, 3 have only rows known too "
+            "late and 1 has only rows with no time.") in warning
+    # The late ones can be read, once their times of day are named.
     assert "times are only dates" in warning and "links.datasets" in warning
 
 

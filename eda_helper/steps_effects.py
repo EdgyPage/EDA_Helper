@@ -130,7 +130,7 @@ from .graph import (
 from .graph import SEARCHED_GRAPH_NOTES as SEARCHED_GRAPH_NOTES
 from .graphical_models import blanket_comparison_of, markov_blanket_of
 from .links import (TARGET_DATASET, ColumnsWanted, Link, LinkableDataset, check_key_held,
-                    cutoffs_of, link_named_for, matches_of, reads_of_datasets)
+                    cutoffs_of, last_rows_of, link_named_for, reads_of_datasets)
 from .paths import RUN_FILE, next_version_name
 from .records import (
     ArtifactData,
@@ -147,8 +147,8 @@ from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text, texts_at_one_precision
 from .units import (
-    EDGES_ARTIFACT_ID, REACHED_THE_END, SHARE_AGAINST_WARNED, LastRowsBefore, NodeEvents,
-    UnitTable, seconds_known_of, start_and_end_of, unit_table_of, without_end_text,
+    EDGES_ARTIFACT_ID, REACHED_THE_END, SHARE_AGAINST_WARNED, LastRows, LastRowsBefore,
+    NodeEvents, UnitTable, seconds_known_of, start_and_end_of, unit_table_of, without_end_text,
 )
 from .wording import (
     count_of,
@@ -1488,7 +1488,7 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], links: _Lin
 def _last_rows_before_of(dataset: str, events: pd.DataFrame, keys: list[str],
                          known_times: np.ndarray | None) -> LastRowsBefore:
     """What reads the `events` of `dataset`, linked by `keys`, for other rows
-    (`links.matches_of`)."""
+    (`links.last_rows_of`)."""
     columns = {key: events[key] for key in keys}
     known_at = None
     if known_times is not None:
@@ -1498,8 +1498,8 @@ def _last_rows_before_of(dataset: str, events: pd.DataFrame, keys: list[str],
     # With no times it is read only where the Run file says that its values are fixed.
     link = Link(dataset=dataset, keys=keys, known_at=known_at, fixed=known_at is None)
 
-    def last_rows_before(targets: pd.DataFrame, cutoffs: np.ndarray) -> np.ndarray:
-        return matches_of(link, targets, linked, cutoffs).last_rows
+    def last_rows_before(targets: pd.DataFrame, cutoffs: np.ndarray) -> LastRows:
+        return last_rows_of(link, targets, linked, cutoffs)
 
     return last_rows_before
 

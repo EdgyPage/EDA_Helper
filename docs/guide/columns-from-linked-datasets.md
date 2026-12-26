@@ -28,6 +28,8 @@ of that name, holding the last value known before each row's cutoff.
 
 - **The cutoff isn't later than the outcome.** Where the Run file names no outcome time, explore
   reads the date that prepare split the data on, and the Report asks you to check it.
+  With neither, it refuses a dataset that has times: name the outcome's time column or, if the
+  dataset's values never change, set `fixed` to true for it in `links`.
 - **The key names the same thing in both datasets.** No check settles this. The Toolbox shows how
   many rows match. It also shows how often a match was known in time, beside the mean of the
   same share over 19 shuffles of the keys. It marks keys that do no better than shuffled ones, keys that look written

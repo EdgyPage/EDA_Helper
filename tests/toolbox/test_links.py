@@ -600,7 +600,9 @@ def test_reading_a_link_scales_with_the_rows() -> None:
         assert (read().counts == 2).all()
         return read
 
-    scaling.check_time_scales(job_at, scaling.ROWS)
+    # The rows' sort and the look-up of their keys, in memory that no cache holds, take 2.2 to
+    # 2.4 times as long for twice the rows on a quiet machine.
+    scaling.check_time_scales(job_at, scaling.ROWS, turns=12)
     # For each order and its two bakes: their codes, times and places, sorted, and the table
     # that matches the two datasets' different keys.
     scaling.check_peak_grows_at_most(job_at, scaling.ROWS, scaling.COLUMN_COPIES_BYTES)

@@ -13,7 +13,8 @@ exactly as written. The Run file names it, and the default is the Unit key.
   known strictly before its cutoff. A row is known at the column the link names, else the end
   time or the time given for its dataset. Where that column holds only dates, with no hour, a
   row is known at the end of its day. A dataset with no times is left out unless the Run file
-  says its values are fixed.
+  says its values are fixed. `last_rows_of` gives the last of them alone, and why a Target row
+  reads none.
 - `evidence_of` shows how many Target rows match, how many rows each key has, and whether the
   times run the right way, beside what shuffled keys give. It marks a key that does no better
   than shuffled keys, keys that look written two ways, keys that look reused and a dataset
@@ -40,10 +41,10 @@ from .refusals import refuse
 from .shuffle_test import ALPHA, p_value
 from .text import duration_text, number_text, percent_text
 from .units import (
-    SECONDS, SPELLING_SET_ASIDE, KeyedRows, KeysWrittenTwoWays, NodeEvents, SecondSpelling,
-    codes_present, ends_of, event_codes_and_keys_of, keyed_rows_of, keys_written_two_ways_of,
-    merged_keys_texts, offsets_of, second_spellings_of, seconds_known_of, spelling_codes_of,
-    start_and_end_of)
+    SECONDS, SPELLING_SET_ASIDE, KeyedRows, KeysWrittenTwoWays, LastRows, NodeEvents,
+    SecondSpelling, codes_present, ends_of, event_codes_and_keys_of, keyed_rows_of,
+    keys_written_two_ways_of, merged_keys_texts, offsets_of, second_spellings_of,
+    seconds_known_of, spelling_codes_of, start_and_end_of)
 from .wording import count_of, joined_as_list
 
 # The kinds of mark.
@@ -96,7 +97,8 @@ class Link:
     - `keys`: the key columns, by the name both datasets give them;
     - `known_at`: the column that says when each row was known, None where the Run file names
       none (`linked_reads_of` says which is read then);
-    - `fixed`: whether the person said its values never change, so it is read with no times.
+    - `fixed`: whether the person said its values never change, so it is read with no times, or
+      with no outcome time to read them before.
     """
 
     dataset: str
@@ -144,7 +146,7 @@ class LinkedRead:
 
     - `link`, `columns`: how it is linked, and the Predictors offered that are read from it;
     - `known_at`: the column that says when its rows were known, None where its values are fixed
-      and it has no times;
+      and it has no times, or there is no outcome time to read them before;
     - `known_at_text`: that column and why it is the one, in words, "" with none;
     - `later_dates`: a warning for each other date column of it that is later on some rows,
       where the Run file names no column.
@@ -372,12 +374,25 @@ def matches_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs:
         nothing = np.zeros(len(targets), dtype=np.int64)
         return Matches(rows=nothing[:0], starts=nothing, counts=nothing,
                        left_out=_left_out_text(link.dataset))
-    codes = None
-    for key_column in _key_columns_of(link, targets, linked):
-        codes = _joint_codes_of(codes, key_column.codes)
-    del key_column
+    codes = _codes_of(link, targets, linked)
     keyed = keyed_rows_of(codes.linked, codes.count, known)
     return _matches_among(keyed, codes.targets, cutoffs)
+
+
+def last_rows_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs: np.ndarray
+                 ) -> LastRows:
+    """The row of `linked` last known before each row of `targets`' cutoff, as `matches_of`
+    reads them, and which of the rows that read none have their keys there all the same."""
+    known = _known_times_of(link, linked, None, None)
+    codes = _codes_of(link, targets, linked)
+    keyed = keyed_rows_of(codes.linked, codes.count, known)
+    rows = _matches_among(keyed, codes.targets, cutoffs).last_rows
+    # The extra place at -1 takes the rows with no key.
+    has_timed_row = np.append(keyed.sizes > 0, False)[codes.targets]
+    has_row = np.append(codes_present(codes.linked, codes.count), False)[codes.targets]
+    reads_none = rows < 0
+    return LastRows(rows=rows, has_only_later_rows=reads_none & has_timed_row,
+                    has_only_untimed_rows=reads_none & has_row & ~has_timed_row)
 
 
 def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs: np.ndarray, *,
@@ -467,8 +482,9 @@ def linked_reads_of(run_file: dict[str, object], home: LinkableDataset,
                     graphs: list[CausalGraph]) -> LinkedReads:
     """How each of the Predictors `offered` that `home` lacks is read onto its rows from the one
     of `datasets` that holds it, as `run_file` says; refused where it can't be. A dataset with
-    no times that isn't said to be fixed is left out. `graphs` are the Causal graphs the run
-    reads, which may name a dataset's end time."""
+    no times that isn't said to be fixed is left out; one with times is refused where there is
+    no outcome time to read them before, unless it is said to be fixed. `graphs` are the Causal
+    graphs the run reads, which may name a dataset's end time."""
     return reads_of_datasets(run_file, home, _datasets_holding(offered, home, datasets), graphs)
 
 
@@ -492,9 +508,15 @@ def reads_of_datasets(run_file: dict[str, object], home: LinkableDataset,
             continue
         link = link_of(run_file, dataset.name)
         if known_at is not None and outcome is None:
-            refuse(f"The rows of {link.dataset} have times, and the Target's dataset has no "
-                   "outcome time to read them before. Name its column in "
-                   "effects.outcome_time_column.")
+            if not link.fixed:
+                refuse(f"The rows of {dataset.name} have times, and nothing says when each "
+                       f"outcome in {home.name} was recorded, so no row can be shown to come "
+                       f"before it. Name the column of {home.name} that holds the outcome's "
+                       "time in the Run file's effects.outcome_time_column. Or, if the values "
+                       f"of {dataset.name} never change, set fixed to true for it in the Run "
+                       "file's links.datasets.")
+            # Values that never change are the same whenever they were known.
+            link, known_at, known_at_text = replace(link, known_at=None), None, ""
         later_dates = []
         if named["known_at"] is None and known_at is not None:
             later_dates = _later_dates_texts(dataset, known_at, each.date_read)
@@ -680,6 +702,14 @@ def _key_columns_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame
         codes = _KeyCodes(targets=by_dataset[TARGET_DATASET], linked=by_dataset[link.dataset],
                           count=len(keys))
         yield _KeyColumn(column=column, codes=codes, keys=keys)
+
+
+def _codes_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame) -> _KeyCodes:
+    """Each row's keys in both datasets as one code, over all of `link`'s key columns."""
+    codes = None
+    for key_column in _key_columns_of(link, targets, linked):
+        codes = _joint_codes_of(codes, key_column.codes)
+    return codes
 
 
 def _joint_codes_of(joint: _KeyCodes | None, further: _KeyCodes) -> _KeyCodes:

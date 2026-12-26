@@ -969,8 +969,8 @@ def test_reading_a_node_linked_by_its_own_keys_scales_with_the_rows() -> None:
             units.NodeEvents(node="staffing", unit_key=None, time_column="day",
                              columns=["staff"], events=crew, link_keys=link.keys,
                              known_at="day", known_times=units.seconds_known_of(crew["day"]),
-                             last_rows_before=lambda targets, cutoffs: links.matches_of(
-                                 link, targets, crew, cutoffs).last_rows)]
+                             last_rows_before=lambda targets, cutoffs: links.last_rows_of(
+                                 link, targets, crew, cutoffs))]
 
         def build() -> units.UnitTable:
             return units.unit_table_of(nodes, [("staffing", "ship")], target_node="ship",

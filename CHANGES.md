@@ -81,8 +81,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
   day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
   reads its own site's row. `links` can also name the column that says when each row was known, and an
-  earlier cutoff than the outcome. Effects never reads what wasn't known before the outcome, so
-  estimates can differ from 0.5's in these cases:
+  earlier cutoff than the outcome. Effects reads a row only where its date, in the column you name or
+  the default, is before the outcome. It can't tell whether that column is the right one, and it takes
+  your word that a dataset marked `fixed` never changes. Estimates can differ from 0.5's in these cases:
   - An event at the very time of the outcome no longer counts, nor one at the end of the follow-up days.
   - A date with no hour is known at the end of its day, so an event dated the outcome's day no longer
     counts. Daily staffing isn't read on the outcome's own day. Where it is read by day, with no keys
@@ -90,7 +91,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
     keys, name a `known_at` column that holds times of day, or link it by an earlier day.
   - Where the Run file names no outcome time, the date that prepare split the Target's dataset on is
     used, so check that it is when the outcome was recorded. In 0.5 every event counted. With
-    no such date, effects refuses datasets that have times. `effects.follow_up_days` then applies too,
+    no such date, effects refuses a dataset that has times, as explore does, unless `links` marks it
+    `fixed`; both then read it whatever its times. `effects.follow_up_days` then applies too,
     where 0.5 ignored it: a Unit that started too late to be followed for all those days is left out.
   - Where `links` names an earlier cutoff, a Unit whose outcome has no cutoff time is left out.
   - A Node that attaches no date is read by a date of its dataset, the one prepare split it on where

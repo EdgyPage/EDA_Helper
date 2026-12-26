@@ -287,8 +287,9 @@ LINKS_FIELD = field("links", "Links between datasets", "object", fields=[
                         "Tick this only for a dataset with no times whose values stay the "
                         "same, such as a product's weight. Unticked, the run goes on without "
                         "the columns of a dataset with no times, and warns you. For a dataset "
-                        "that has times, this changes nothing: only rows known in time are "
-                        "read."),
+                        "that has times, this matters only where there is no outcome time to "
+                        "read its rows before: ticked, they are read all the same. Otherwise "
+                        "only rows known in time are read."),
                   notes_field()]),
     notes_field(),
 ])
@@ -565,7 +566,9 @@ COMBINATIONS_FIELD = field(
 
 EFFECTS_FIELD = field("effects", "The effects Workflow", "object", fields=[
     field("outcome_time_column", "Outcome time column", "name_or_null",
-          "The time each Unit's outcome is recorded at. Leave it empty for none."),
+          "The time each Unit's outcome is recorded at. Leave it empty to use the date that "
+          "prepare split the Target's dataset on, and check that it is when the outcome was "
+          "recorded."),
     field("follow_up_days", "Follow-up days", "whole_or_null",
           "How many days after a Unit starts its outcome is counted. Leave it empty for no "
           "limit."),
@@ -6546,12 +6549,14 @@ function eventColumnParts(offered, boxOf) {
   return [make('p', {className: 'help'}, ['An effects run can also read each Unit\'s events '
     + 'here: how many there were (count), whether there were any '
     + '(happened), or the hours from the first start to the last end, the time between events '
-    + 'included (duration). Where the Run file names an outcome time, only events before the '
-    + 'Unit\'s outcome count. Tick count or happened, not both. To estimate the influence of '
+    + 'included (duration). Only events known before the Unit\'s outcome count: its time is '
+    + 'the outcome time column that the Run file names, else the date that prepare split the '
+    + 'Target\'s dataset on. A date with no hour is known at the end of its day. '
+    + 'Tick count or happened, not both. To estimate the influence of '
     + 'the one you tick here, tick it below too, under Columns to estimate the influence of.']),
   make('p', {className: 'help'}, ['For the duration, also tick the start and the end above, '
-    + 'and no other date. Where an outcome time is also named, every column of this Node '
-    + 'leaves out an event that started before the outcome and ended after it.']),
+    + 'and no other date. Every column of this Node then leaves out an event that hadn\'t '
+    + 'ended before the outcome, even one that started before it.']),
   ...offered.map(boxOf)];
 }
 

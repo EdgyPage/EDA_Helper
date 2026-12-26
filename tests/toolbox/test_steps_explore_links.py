@@ -392,6 +392,37 @@ def test_a_cutoff_read_from_the_split_date_asks_the_reader_to_check_it(
     assert ("never later than the outcome" in shown) != names_outcome
 
 
+def test_with_no_outcome_time_known_a_linked_dataset_with_times_is_refused_with_both_ways_on(
+        tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+    orders, _, _ = planted_tables()
+    write_clean(study, "clean-orders-2", orders[["order_id", "amount", "value"]],
+                {"order_id": IDENTIFIER, "amount": NUMBER, "value": NUMBER},
+                unit_key="order_id", date_column=None, parts=ROWS_BY_PART)
+
+    def leave_out_the_outcome_time(content: dict[str, object]) -> None:
+        content["effects"]["outcome_time_column"] = None
+
+    datasets = ["clean-orders-2", BAKES]
+    with pytest.raises(Refused) as refused:
+        read_step_result(study, ["amount", "oven_temp"], datasets=datasets,
+                         change=leave_out_the_outcome_time)
+    said = str(refused.value)
+    assert BAKES in said and "effects.outcome_time_column" in said
+    assert "never change, set fixed to true for it in the Run file's links.datasets" in said
+
+    # The second way on works, a known_at named or not.
+    def say_they_never_change(content: dict[str, object]) -> None:
+        leave_out_the_outcome_time(content)
+        content["links"]["datasets"] = [{"dataset": BAKES, "keys": None,
+                                         "known_at": "baked_at", "fixed": True, "notes": ""}]
+
+    result = read_step_result(study, ["amount", "oven_temp"], datasets=datasets,
+                              change=say_they_never_change)
+    [item] = result.study_items
+    assert item.linked_columns
+
+
 # --- What the Run plan says of the links ------------------------------------------------------
 
 

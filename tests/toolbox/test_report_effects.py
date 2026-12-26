@@ -952,6 +952,9 @@ def test_the_terms_of_the_models_are_glossed(finished: Finished) -> None:
     section = shown_text(section_of(finished.text, report_effects.ESTIMATES[0]))
     for term in ["OLS", "Logit", "HC3", "HC0", "clustered by day"]:
         assert term in section
+    # A Node linked by its own keys is clustered too, and by its rows where it has no times.
+    assert "such as site and day" in section
+    assert "for a dataset with no times, by the row itself" in section
 
 
 def test_the_estimates_link_their_entries_in_the_text(finished: Finished) -> None:
