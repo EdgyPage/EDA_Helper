@@ -6,8 +6,9 @@ pages, measures them and records the generation.
 The packet also says where it came from, from what prepare saved with each Clean dataset, never
 from the Study's files as they are now: each Cleaning script (`_write_cleaning_scripts`), each
 row's place in the Raw data (`_write_rows`), the run log, from which the Replay scripts that
-make a model again are written (`replay_recipe.write_replay_scripts`), and the trace, which
-leads every packet file back to the Raw data's hashes (`_write_trace`)."""
+make a model again are written (`replay_recipe.write_replay_scripts`), and those that predict
+new rows with one (`predict_script.write_predict_scripts`), and the trace, which leads every
+packet file back to the Raw data's hashes (`_write_trace`)."""
 
 import json
 import re
@@ -35,11 +36,12 @@ from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
 from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
+from .predict_script import PREDICT_FOLDER, write_predict_scripts
 from .read import SOURCE_ROWS_FILE, sources_and_rows
 from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
-from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, modelled_targets,
-                            rows_mark_of, write_replay_scripts)
+from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, _artifact_data_of,
+                            modelled_targets, rows_mark_of, write_replay_scripts)
 from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT
 from .report_decided import NO_LOG, page_of_each_life, resolve_life_links
 from .report_decided import KEY as DECIDED
@@ -138,12 +140,12 @@ def _clean_origins_of(inputs: StepInputs, links: report.ReportLinks,
 def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPlan,
                         links: report.ReportLinks, content: dict[str, object],
                         versions: dict[str, str], log: list[LogRow] | None
-                        ) -> tuple[list[CleanOrigin], report.ReportPlan]:
+                        ) -> tuple[list[CleanOrigin], report.ReportPlan, report.ReportLinks]:
     """Make the folder `packet` and write to it the software `versions`, the Cleaning scripts
-    and rows of each Clean dataset the run made or read, the run's `log`, and the Replay scripts
-    of its models. Return what prepare saved with each Clean dataset, for the trace, and `plan`
-    with its opening ending in what the Report says of the Replay scripts, or that the run has
-    no log."""
+    and rows of each Clean dataset the run made or read, the run's `log`, and of its models the
+    Replay scripts and the scripts that predict new rows. Return what prepare saved with each
+    Clean dataset, for the trace, `plan` with its opening ending in what the Report says of
+    those scripts, or that the run has no log, and `links` with each model's scripts."""
     packet.mkdir()
     _write_versions(packet, versions)
     origins = _clean_origins_of(inputs, links, content)
@@ -156,7 +158,12 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
         write_log(packet, log)
         replay_html = write_replay_scripts(packet, log, links,
                                            workflow=content["workflow"])
-    return origins, replace(plan, opening=f"{plan.opening}{replay_html}")
+        # The packet is in the Report's new folder, inside the run's.
+        scripts, predict_html = write_predict_scripts(
+            packet, packet.parents[1], log, _artifact_data_of(inputs), origins)
+        links = replace(links, scripts=scripts)
+        replay_html += predict_html
+    return origins, replace(plan, opening=f"{plan.opening}{replay_html}"), links
 
 
 def _write_cleaning_scripts(packet: Path, origins: list[CleanOrigin]) -> None:
@@ -500,7 +507,8 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     links = _links_with_log(inputs, plan, content, log)
     dependencies = {item.key: item.depends_on for item in contributions}
     packet = folder / PACKET_FOLDER
-    origins, plan = _write_reproduction(packet, inputs, plan, links, content, versions, log)
+    origins, plan, links = _write_reproduction(packet, inputs, plan, links, content, versions,
+                                               log)
     notes = folder.parent / NOTES_FILE
     if notes.is_file():
         shutil.copyfile(notes, packet / NOTES_FILE)
@@ -542,6 +550,20 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
                       artifact_topics=plan.artifact_topics, evidence=entries, metrics=metrics)
 
 
+def _scripts_in(old: Path) -> list[str]:
+    """The README and each script of the packet of the Report's folder `old`, by its path there,
+    and the file each Replay script leaves its result in. One of an earlier Report would be read
+    as the new one's."""
+    packet = old / PACKET_FOLDER
+    files = [packet / README_FILE, *(packet / CLEANING_FOLDER).rglob("*.py"),
+             *(packet / PREDICT_FOLDER).glob("*.*")]
+    for path in (packet / REPLAY_FOLDER).glob("*.*"):
+        files.append(path)
+        if path.suffix == ".py":
+            files.append(path.with_name(f"{path.stem}-result.json"))
+    return [path.relative_to(old).as_posix() for path in files]
+
+
 def _refresh_packet(folder: Path) -> None:
     """Published pages never use the working packet. Keep unknown files intact."""
     working = folder.parent / PACKET_FOLDER
@@ -552,8 +574,9 @@ def _refresh_packet(folder: Path) -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             if hash_of_file(destination) != hash_of_file(source):
                 shutil.copyfile(source, destination)
-    # Python's own copy of each functions file a Replay script imported when it was run.
-    shutil.rmtree(working / REPLAY_FOLDER / "__pycache__", ignore_errors=True)
+    # Python's own copy of each functions file a script imported when it was run.
+    for scripts in (REPLAY_FOLDER, PREDICT_FOLDER):
+        shutil.rmtree(working / scripts / "__pycache__", ignore_errors=True)
     for old in folder.parent.iterdir():
         manifest = publication_of(old)
         if old == folder or not manifest:
@@ -561,16 +584,7 @@ def _refresh_packet(folder: Path) -> None:
         entries = saved_evidence(manifest)
         cited = EvidenceIndex(entries).files([entry.key for entry in entries])
         files = [name for name in cited if name.startswith(f"{PACKET_FOLDER}/")]
-        files += [script.relative_to(old).as_posix()
-                  for script in (old / PACKET_FOLDER / CLEANING_FOLDER).rglob("*.py")]
-        # A script of an earlier Report would be read as this one's, with its result.
-        files += [f"{PACKET_FOLDER}/{README_FILE}"]
-        for path in (old / PACKET_FOLDER / REPLAY_FOLDER).glob("*.*"):
-            files.append(path.relative_to(old).as_posix())
-            if path.suffix == ".py":
-                files.append(path.with_name(f"{path.stem}-result.json")
-                             .relative_to(old).as_posix())
-        for name in files:
+        for name in [*files, *_scripts_in(old)]:
             if not (folder / name).exists():
                 (folder.parent / name).unlink(missing_ok=True)
         shutil.rmtree(old)

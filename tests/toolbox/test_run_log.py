@@ -1236,6 +1236,17 @@ def test_a_shared_copy_without_the_page_links_no_model_s_life(walk: Logged, tmp_
             if f'href="{topic_key()}' in path.read_text(encoding="utf-8")] == []
 
 
+def test_a_shared_copy_of_every_topic_names_no_script_it_doesn_t_hold(walk: Logged,
+                                                                     tmp_path: Path) -> None:
+    said = "Its scripts in the Data packet"
+    published = report_checks.publication_folder(walk.run_folder)
+    assert any(said in path.read_text(encoding="utf-8") for path in published.glob("*.html"))
+    shared = export_topics(walk.run_folder, tmp_path / "shared", None)
+    pages = list(shared.parent.rglob("*.html"))
+    assert any(path.name.startswith(topic_key()) for path in pages)
+    assert [path.name for path in pages if said in path.read_text(encoding="utf-8")] == []
+
+
 def test_a_report_whose_topics_leave_the_page_out_links_no_model_s_life(
         walk: Logged, tmp_path: Path) -> None:
     topics = leaderboard_topics(walk.run_folder)

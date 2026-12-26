@@ -841,15 +841,16 @@ def _packages_of(imports: list[_Copied]) -> list[str]:
     return [_PACKAGE_NAMES.get(root, root) for root in sorted(roots)]
 
 
-def _definitions_text_of(copied: list[_Copied]) -> str:
-    """The text of everything `copied` but the imports: the constants, the functions the steps
-    call, and the Toolbox's own code that these call."""
+def _definitions_text_of(copied: list[_Copied], step_modules: tuple[str, ...] = (
+                             functions.__name__,)) -> str:
+    """The text of everything `copied` but the imports: the constants, the functions of
+    `step_modules`, which the steps call, and the Toolbox's own code that these call."""
     constants, own, borrowed = [], [], []
     for each in copied:
         if isinstance(each.node, (ast.Assign, ast.AnnAssign)):
             constants.append(_text_of(each))
         elif not isinstance(each.node, (ast.Import, ast.ImportFrom)):
-            (own if each.module == functions.__name__ else borrowed).append(_text_of(each))
+            (own if each.module in step_modules else borrowed).append(_text_of(each))
     parts = []
     if constants:
         parts.append(f"{_heading_of('What the functions below read')}\n\n\n"

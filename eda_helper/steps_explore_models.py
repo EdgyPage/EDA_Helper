@@ -16,6 +16,7 @@ from dataclasses import replace
 from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of
 from .clean_dataset import TRAINING
+from .conformal import QuantileEnds
 from .run_log.lineage import standing_ids_under
 from .missing_data import FILL_PROPOSAL_PREFIX
 from .records import ArtifactData, ModelToWrite, StepInputs, StepResult
@@ -242,8 +243,7 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
                     for board in _leaderboards_of(inputs, rows, plain, scores, setup)]
     setup["ranking_draws"] = _saved_ranking_draws(scores, _mapped_model_names_of(
         scores, [artifact.data for artifact in leaderboards]))
-    ends, unfit = _fitted_quantile_ends(rows, float(inputs.run_file["suite"]["coverage"]))
-    setup["quantile_ends"] = _quantile_ends_record(ends)
+    ends, unfit = _record_quantile_ends(inputs, rows, network, setup)
     result.artifacts.extend([
         _model_setup_artifact(rows, setup), _model_score_table_of(rows, scores),
         *_score_details_of(rows, scores), *leaderboards])
@@ -273,6 +273,20 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     result.study_items.extend(_models_to_write_of(
         _without_refusals(scored, ruled_out).fits, rows, searched))
     return result
+
+
+def _record_quantile_ends(inputs: StepInputs, rows: ModelRows, network: _ExploreNetwork,
+                          setup: dict[str, object]) -> tuple[QuantileEnds | None, str]:
+    """Keep a skewed Target's two quantile fits in `setup`. Return them, and why there are none
+    where they didn't converge. A Bayesian network has its own two in `setup` beside them, since
+    the Toolbox measures its interval on a new file from lines of the columns it reads."""
+    coverage = float(inputs.run_file["suite"]["coverage"])
+    ends, unfit = _fitted_quantile_ends(rows, coverage)
+    setup["quantile_ends"] = _quantile_ends_record(ends, rows)
+    if ends is not None and network.rows is not None:
+        own_ends, _ = _fitted_quantile_ends(network.rows, coverage)
+        setup["network_quantile_ends"] = _quantile_ends_record(own_ends, network.rows)
+    return ends, unfit
 
 
 def _models_to_write_of(fits: list[FittedModel], rows: ModelRows,

@@ -458,14 +458,21 @@ three: matches, doesn't match, or not reproduced, where it couldn't go on. It ca
 anything that differs. The Toolbox writes it and never runs it.
 _Avoid_: export script, verification script
 
+**Predicting script**:
+A Python file in the Data packet that predicts new rows with one saved model without the Toolbox.
+It opens the model's weights and never fits. It writes the new rows again with the prediction and
+what was unusual about each.
+_Avoid_: scoring script
+
 **Functions file**:
-The Python file beside a Replay script that holds the functions it calls, the published scores and
-the comparison with them. The script can't run without it, and a reader can skip it.
+The Python file beside a Replay script or a predicting script that holds the functions it calls.
+A Replay script's also holds the published scores and the comparison with them. The script can't run without it, and a reader can skip it.
 
 **Recipe**:
-The JSON file a Replay script and its Functions file are built from: the model's steps in
-order, the published scores and the versions the run used. It holds no row of the data, and the
-same recipe always gives the same two files.
+The JSON file a Replay script or a predicting script, with its Functions file, is built from: the
+model's steps in order and the versions the run used. A Replay script's also holds the published
+scores, and a predicting script's what each step learned on Training rows. It holds no row of the
+data, and the same recipe always gives the same two files.
 
 **Report**:
 The findings of one run, organized into Topics. Every claim cites an Artifact.

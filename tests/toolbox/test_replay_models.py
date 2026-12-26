@@ -61,6 +61,8 @@ from eda_helper.steps_explore_model_replay import _network_curve_rows_of
 from eda_helper.steps_explore_model_time_to_event import followed_rows_mark_of
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, prepared_study)
+from test_predict_script import (Predicted, assert_it_predicts, predicted_by_each,
+                                 published_predictions_of)
 from replayed_visits import (FILLS, VISIT_COST, VISITS_FILE, decided, explore_the_visits,
                              prepare_visits, visits, write_side_files)
 from test_replay_script import (RAW_FILE, TOLERANCE, Replayed, fresh_python,
@@ -603,6 +605,131 @@ def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(
     readme = " ".join((tmp_path / "README.md").read_text(encoding="utf-8").split())
     assert f"`order_value-ols-full` has no Replay script yet, because {reason}." in readme
     assert "python replay/" not in readme
+
+
+# --- The scripts that predict new rows (ticket 26) --------------------------------------------
+
+
+def predicting_scripts_of(walk: Explored) -> dict[str, Path]:
+    """Each script of the packet that predicts new rows, by its model."""
+    return {path.stem.removesuffix("-predict"): path
+            for path in sorted((walk.packet / "predict").glob("*-predict.py"))}
+
+
+@pytest.fixture(scope="module")
+def new_files(walk: Explored, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """The Raw data of each of the run's datasets as a new file, its Targets left out, by the
+    dataset's name."""
+    folder = tmp_path_factory.mktemp("new")
+    held = {"clean-orders-": orders().drop(columns=[*TARGETS, "closed_date"]),
+            "clean-visits-": visits().drop(columns=VISIT_COST)}
+    files = {}
+    for start, table in held.items():
+        (dataset,) = walk.study_folder.glob(f"{start}*")
+        files[dataset.name] = folder / f"{dataset.name}.csv"
+        table.to_csv(files[dataset.name], index=False)
+    return files
+
+
+@pytest.fixture(scope="module")
+def predicted(walk: Explored, new_files: dict[str, Path],
+              tmp_path_factory: pytest.TempPathFactory) -> dict[str, Predicted]:
+    """What every predicting script of the walk gave for its dataset's new file, by model."""
+    folder = tmp_path_factory.mktemp("predicted")
+    cards = walk.cards()
+    scripts = predicting_scripts_of(walk)
+    left = predicted_by_each([[script, new_files[dataset_of(walk, cards[model])],
+                               folder / f"{model}.csv"]
+                              for model, script in scripts.items() if model in cards], folder)
+    return dict(zip([model for model in scripts if model in cards], left, strict=True))
+
+
+def dataset_of(walk: Explored, card: dict[str, object]) -> str:
+    """The name of the Clean dataset that the model of `card` was fitted on."""
+    start = "clean-visits-" if card["target"] == VISIT_COST else "clean-orders-"
+    (dataset,) = walk.study_folder.glob(f"{start}*")
+    return dataset.name
+
+
+@pytest.mark.parametrize("row", [row.name for row in FITTED if row.name != "cox"])
+def test_every_kind_of_model_predicts_the_rows_held_back_as_the_run_did(
+        walk: Explored, predicted: dict[str, Predicted], row: str) -> None:
+    """A model added to the Model library fails here until a script can predict with it."""
+    places = table_at(walk.packet / "rows.csv")
+    published = {model: published_predictions_of(walk.run_folder, card)
+                 for model, card in walk.cards().items()
+                 if card["model"] == row and "weight_files" in card}
+    assert published
+    assert min(len(expected) for expected in published.values()) > 100
+    assert_each_predicts(list(published), predicted)
+    for model, expected in published.items():
+        own = places[places["clean_dataset"] == dataset_of(walk, walk.cards()[model])]
+        rows = own["row"].astype(int).to_numpy()[expected.index]
+        assert_it_predicts(predicted[model].table.iloc[rows], expected, model)
+
+
+def assert_each_predicts(models: list[str], predicted: dict[str, Predicted]) -> None:
+    """Each of `models` has a script that wrote its predictions."""
+    assert [model for model in models if model not in predicted] == [], (
+        "The packet has no script that predicts with them.")
+    assert {model: predicted[model].printed for model in models
+            if predicted[model].table is None} == {}
+
+
+def test_cox_predicts_the_shares_the_toolbox_does(
+        walk: Explored, new_files: dict[str, Path], predicted: dict[str, Predicted]) -> None:
+    model = model_of(UNTIL_CLOSED, "cox (full)")
+    written = opened_run(walk.study_folder, "models").model(
+        UNTIL_CLOSED, "cox", "full").predict(new_files[dataset_of(walk, walk.cards()[model])])
+    expected = table_at(written)
+    shares = [name for name in expected if name.startswith("share_without_event_")]
+    assert shares
+    assert_each_predicts([model], predicted)
+    assert_it_predicts(predicted[model].table,
+                       expected[shares].replace("", "nan").astype(float), model)
+
+
+@pytest.mark.parametrize("target", ["order_value", "items"])
+def test_each_interval_is_the_toolbox_s(
+        walk: Explored, new_files: dict[str, Path], predicted: dict[str, Predicted],
+        target: str) -> None:
+    """On every row, those with a missing value and no prediction among them."""
+    ends = ["prediction_interval_low", "prediction_interval_high"]
+    by_the_toolbox = {}
+    for model, card in walk.cards().items():
+        if (card["target"] == target and card["predictor_set"] == "full"
+                and "weight_files" in card and card.get("conformal")):
+            written = opened_run(walk.study_folder, "models").model(
+                target, card["model"], "full").predict(new_files[dataset_of(walk, card)])
+            by_the_toolbox[model] = table_at(written)[ends].replace("", "nan").astype(float)
+    assert by_the_toolbox
+    assert_each_predicts(list(by_the_toolbox), predicted)
+    for model, expected in by_the_toolbox.items():
+        assert_it_predicts(predicted[model].table, expected, model)
+
+
+def test_a_model_with_no_predicting_script_is_named_with_the_reason(walk: Explored) -> None:
+    """One the run saved no weights of: a fit the search ruled out, or the baseline of a time
+    until an event."""
+    without = set(walk.scripts) - set(predicting_scripts_of(walk))
+    assert without < set(walk.scripts), "The packet has no script that predicts."
+    assert not {model for model, card in walk.cards().items()
+                if "weight_files" in card} & without
+    lines = (walk.packet / "README.md").read_text(encoding="utf-8").splitlines()
+    unnamed = {model for model in without if not [
+        line for line in lines if f"`{model}`" in line and "predict" in line
+        and "because" in line]}
+    assert unnamed == set()
+
+
+def test_a_model_that_reads_a_joined_column_gets_no_predicting_script(orders_dataset: Path
+                                                                      ) -> None:
+    from eda_helper import predict_script
+
+    joined = waiting_model(orders_dataset, name="visits_last")
+    assert "visits_last" in predict_script.reason_without_script_of(joined)
+    plain = waiting_model(orders_dataset, types={"distance_km": "numeric"})
+    assert predict_script.reason_without_script_of(plain) is None
 
 
 # --- Cox, which has no Confirmation score -----------------------------------------------------

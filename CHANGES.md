@@ -268,6 +268,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
   `split_unit:` and the Target's name, which the Replay script reads. For a Study from an earlier
   version, run prepare again, then explore.
+- **A script predicts new rows without EDA Helper.** An explore run now writes one for every model
+  whose weights it saves, in the Data packet's `predict` folder, under the model's name with
+  `-predict.py` at the end. Give it a CSV file of new rows with the Raw data's column names. It
+  writes your rows again, in their order, with the prediction and its interval, or the chance of
+  each class, and a last column that says what was unusual about the row. It never fits the model:
+  it opens the saved weights, and what the run learned from the Training rows is written in the
+  script's own files.
+- **A predicting script carries on where it can.** A new level, a missing value or column, and
+  another version are counted, and it carries on. Where a Predictor comes from a Unit's earlier
+  rows, or compares a row with its group, the script reads those rows from the Study, and says so
+  where they can't be found. Each Model card, and each model's life in "How
+  this run decided", names the model's two scripts. A model that needs a column joined from another
+  dataset has none yet, and the packet's `README.md` says so.
 - **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
   number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
   Run plan's Search plan could promise more fits or fewer than that: it shared one budget between

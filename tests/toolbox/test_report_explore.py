@@ -56,6 +56,7 @@ from eda_helper.run_log.log import LOG_FILE
 from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.charts_distributions import Chart
 from eda_helper.paths import PACKET_FOLDER
+from eda_helper.predictions import MODELS_FOLDER
 from eda_helper.records import (ArtifactData, Claim, LedgerEntry, StepInputs,
                                 StepResult)
 from test_report import assert_claim_ledger_row, claim_blocks_of
@@ -1706,11 +1707,13 @@ def with_period_segment_columns(example: Written, columns: list[str]) -> StepInp
 
 def test_an_explore_report_without_period_segments_is_unchanged_byte_for_byte(
         example: Written) -> None:
-    # The rebuild reads the run log from its own folder's packet, as a run's Report does.
+    # The rebuild reads the run log from its own folder's packet, and the models' weights
+    # from its models folder, as a run's Report does.
     run_folder = example.report_file.parent
     packet = run_folder / "no-period" / PACKET_FOLDER
     packet.mkdir(parents=True)
     shutil.copy(run_folder / PACKET_FOLDER / LOG_FILE, packet)
+    shutil.copytree(run_folder / MODELS_FOLDER, run_folder / "no-period" / MODELS_FOLDER)
     rendered = written_again(example, with_period_segment_columns(example, []), "no-period")
     original = report_checks.publication_folder(example.report_file.parent)
     rebuilt = report_checks.publication_folder(rendered.report_file.parent)

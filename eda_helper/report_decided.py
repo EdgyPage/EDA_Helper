@@ -22,6 +22,7 @@ import pandas as pd
 
 from . import page, report
 from .artifacts import artifact_id_of
+from .predict_script import scripts_html
 from .records import LogRow, StepInputs
 from .report_pages import Section, page_pattern
 from .report_topics import Contribution
@@ -415,7 +416,7 @@ def _life_html(model: str, rows: list[LogRow], replaced_by: dict[int, int],
     named = page.escaped_text(model)
     # The anchor sits inside the closed section, so a link to it opens the section.
     life = (f'<div id="{_LIFE}{named}" data-life="{named}">{_in_short_html(rows, replaced_by)}'
-            f"<ol>{steps}</ol>{place}</div>")
+            f"{scripts_html(model, links)}<ol>{steps}</ol>{place}</div>")
     return page.collapsed(title, life)
 
 

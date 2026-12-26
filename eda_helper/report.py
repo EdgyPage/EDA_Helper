@@ -101,8 +101,9 @@ class ReportLinks:
     run's confidence level, `level`, is the one every interval the page names is at.
     `ledger` finds a Claim's test by ID, `ledger_anchors` links each ID to its page anchor,
     `ledger_row_ids` lists the anchors in row order, and `adjustment_counts` gives the
-    size of each test's adjustment family. The publisher adds the run's `workflow` and its run
-    log, `log`, None where the run holds none."""
+    size of each test's adjustment family. The publisher adds the run's `workflow`, its run
+    log, `log`, None where the run holds none, and `scripts`, the Data packet's files that make
+    a model again and that predict new rows with it, by the model's identifier."""
 
     artifacts: dict[str, ArtifactData]
     predictors: list[str]
@@ -121,6 +122,7 @@ class ReportLinks:
     drawn: dict[str, Chart] = field(default_factory=dict)
     workflow: str = ""
     log: list[LogRow] | None = None
+    scripts: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)

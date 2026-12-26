@@ -20,6 +20,13 @@ with the reason for it. The file beside it, whose name ends in `_functions.py`, 
 functions the script calls and the scores the run published. You can skip that one, but the
 script can't run without it.
 
+A second script, the predicting script, uses the same model on new rows. It is in the packet's
+`predict` folder, under the model's name with `-predict.py` at the end, and has a functions file
+too. A Replay script fits the model again to check it. A predicting script never fits: it opens
+the model's saved weights, the numbers it predicts from, and reads a new file as the run read its
+own. The file it writes has your rows as they were, then the prediction with its interval, or the
+chance of each class, and last `uncertain_because`, which says what was unusual about the row.
+
 ## When the Toolbox runs or proposes it
 
 The Toolbox writes it and never runs it. After an explore run, the Data packet's `replay` folder
@@ -29,6 +36,9 @@ packet's `README.md` says how to run the script. Where a model has no script, th
 such as when it needs a column that was joined from another dataset. The packet's `README.md`
 lists those models too. Data prepared before version 0.6 needs prepare run again, then explore,
 before it gets one.
+
+A model has a predicting script where the run saved its weights. The packet's `README.md` says how
+to run one, and why any other model has none. The Toolbox writes these too and never runs them.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -47,10 +57,26 @@ can't be read either, where a Raw data file it did find can't be read or lacks a
 needs, or where the packet has no `rows.csv`. It then shows the published scores and says what is
 missing. If its functions file isn't beside it, Python stops at once and names it.
 
+A predicting script warns and carries on too. It counts each of these on the screen, and says it
+in the last column, `uncertain_because`, of each row it is true of:
+
+- a missing value, or a column that isn't in the new file, which it reads as missing on every row.
+  Where the run filled that column's gaps, it fills them with the value the run used, such as
+  the Training median;
+- a level that no Training row held. Where the run pooled its rare levels into one, the script
+  reads a new level as that one;
+- a number outside the range of the Training rows.
+
+A row that still lacks something the model needs, or has a level it has no way to read, has no
+prediction. Where a Predictor comes from a Unit's earlier rows, or compares a row with its group,
+the script reads the Study's own rows: from the Raw data, or from the Clean dataset where that
+isn't found. With neither, it counts those values as missing. It stops only where it can't read
+the new file or the weights, or where the file has none of the columns the model needs.
+
 ## Its effect size, and how to read it
 
-Read the last line, the verdict. For example, a Report gives a median miss of 11.94 dollars,
-which the script's table calls `median_error`:
+Read the last line a Replay script prints, the verdict. For example, a Report gives a median miss
+of 11.94 dollars, which the script's table calls `median_error`:
 
 - "matches": the script made 11.94 again, and every other score, within 1 part in 1,000,000, from
   the same data and versions.
@@ -70,7 +96,7 @@ part, so its script checks the Validation score alone and says so.
 
 ## What it can't tell you
 
-Whether the model is a good one, or the data are right. The script takes as given what the run
+Whether the model is a good one, or the data are right. A Replay script takes as given what the run
 chose (the Split, how to read each column, the list of Predictors, a tree rule's thresholds and
 levels, and every setting), and works out again the cleaned values, the Predictors made from
 them, the fit, the predictions and the scores. So a match means that the Report's scores follow

@@ -13,6 +13,7 @@ from .artifacts import artifact_id_of, packet_path_of
 from .augmentation import OVERSAMPLING
 from .model_cards import card_id_of, cox_terms_text_of, model_id_of, terms_text_of
 from .paths import PACKET_FOLDER
+from .predict_script import scripts_html
 from .records import ArtifactData, Sample, StepInputs
 from .reduction import CONTRAST_ROWS
 from .replay_recipe import no_script_text_of
@@ -94,8 +95,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     its Predictors, how the search chose their list where it
     compared lists, what kNN reads of them, its settings, seed and sample, any fit that
     stopped without converging, the decision from your stated costs where it uses this model,
-    then its formula or rules and its permutation importances, and why it has no Replay script
-    where the card says."""
+    then its formula or rules and its permutation importances, why it has no Replay script
+    where the card says, and its scripts in the Data packet."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -144,6 +145,7 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
     parts.append(_no_script_html(data))
+    parts.append(scripts_html(identifier, links))
     return f'<div class="model-card">{"".join(parts)}</div>'
 
 

@@ -92,12 +92,17 @@ def _fitted_quantile_ends(rows: ModelRows, coverage: float
             return None, QUANTILE_ENDS_UNFIT
 
 
-def _quantile_ends_record(ends: QuantileEnds | None) -> dict[str, list[float]] | None:
-    """The quantile fits' coefficients, every digit, for the Confirmation step to rebuild
-    them from without fitting again."""
+def _quantile_ends_record(ends: QuantileEnds | None, rows: ModelRows
+                          ) -> dict[str, object] | None:
+    """The coefficients of the quantile fits `ends` on `rows`, every digit, for the Confirmation
+    step to rebuild them from without fitting again, with their Predictors and each category's
+    levels in the coefficients' order, for a script that predicts without the Toolbox."""
     if ends is None:
         return None
-    return {"lower": ends.lower.estimator.tolist(), "upper": ends.upper.estimator.tolist()}
+    predictors = list(ends.lower.predictors)
+    levels = {name: list(rows.levels[name]) for name in predictors if name in rows.levels}
+    return {"lower": ends.lower.estimator.tolist(), "upper": ends.upper.estimator.tolist(),
+            "predictors": predictors, "levels": levels}
 
 
 def _saved_quantile_ends_of(rows: ModelRows, setup: dict[str, object]
