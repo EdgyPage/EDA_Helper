@@ -292,3 +292,23 @@ The user, 2026-12-25, on reading the first one: "make it two separate files so t
   a reader can skip it.
 - The recipe still builds both, byte for byte. If the functions file is missing, Python's own message names it, and the
   packet's README says why. The scripts that predict new rows (26) and those of the other Workflows take the same shape.
+
+## D31 - One log of every decision, in a submodule of its own
+
+The user, 2026-12-25: "I think it would help the operation to produce the replay script to have a csv log of model
+decisions and workflow decisions to reference and interpret and parse in to a replay script builder. this also helps
+honesty down the line to have a log of decisions made during the run. You'll need to create a logging dictionary of action
+types, identifiers, etc. an html that parses the file could also add value to the report and the copilot helper can
+interpret the lifecycle of a run or a particullar model identifer." And: "I like the idea of bulking up the Decisions and
+trace files in to their own submodule".
+
+- 44 writes the log and its dictionary, moves the Lineage and the trace beside it, and has the script's builder read it.
+  45 is the page and the Copilot file.
+- **One record, not two.** The recipe (D26) is made from the log, so the two can't disagree. `Decision` keeps its meaning,
+  the person's answer to a Proposal; the log holds those and the Toolbox's own choices, and says who made each.
+- 25's first part finishes as it is. Its second part, and 26, 27, 34 and 35, are built on the log.
+
+## D32 - The ratio's guard moves to 0.7 too
+
+The user, 2026-12-25, asked whether its rule had to be settled now: "does this rule need to be settled now or can we shift
+it to .7?", and to moving it, "sure". 43 closes with its measurements and its generator. 42 leaves ratios as they are.

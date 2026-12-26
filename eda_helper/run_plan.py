@@ -527,6 +527,7 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
         result.proposals[0] = dataclasses.replace(
             plan, evidence=f"{plan.evidence} {_best_sentence(best)}")
     _add_interaction_models_sentence(result, suite, workflow)
+    _add_node_gains_sentences(result, roles, datasets, links)
     if leakage.times is not None:
         _add_known_times(result, inputs.run_file, leakage.times, leakage)
     add_result(result, leakage.proposed)
@@ -3596,6 +3597,31 @@ def _add_interaction_models_sentence(result: StepResult, suite: dict[str, object
                        "accepted interactions only for that many compared models, those "
                        "scoring best on Validation without them, or for every one where "
                        "fewer are compared.")
+
+
+def _add_node_gains_sentences(result: StepResult, roles: _Roles, datasets: list[_Dataset],
+                              links: _PlannedLinks | None) -> None:
+    """Count in an explore plan's Proposal the fits that show what each Node adds, for each
+    Target whose Predictors are in several datasets: one fewer than the datasets, since the
+    model on them all is fitted already. A time-to-event Target has none, and a plan given
+    no `links` is no explore plan."""
+    if links is None:
+        return
+    held = {dataset.name: dataset.columns for dataset in datasets}
+    sentences = []
+    for target, home in links.homes.items():
+        if target in roles.time_to_event:
+            continue
+        nodes = {home if name in held[home] else links.sources.get(name, home)
+                 for name in roles.predictors[target]}
+        if len(nodes) > 1:
+            sentences.append(
+                f"The run makes at most {count_of(len(nodes) - 1, 'more fit')} for {target} "
+                "after its model is chosen, to show what each Node adds in turn. Here a Node "
+                "is one dataset.")
+    plan = result.proposals[0]
+    result.proposals[0] = dataclasses.replace(plan, evidence=" ".join([plan.evidence,
+                                                                  *sentences]))
 
 
 # Plain sentences

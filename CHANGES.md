@@ -88,6 +88,21 @@ comes first. The version is the one `eda_helper/version.txt` names.
   effects refuses it as before. It also says which leakage checks ran for each Target and which
   couldn't: a column with no warning isn't shown to be safe. A run that names nothing gives the same
   numbers as before.
+- **Explore shows what each Node adds in turn.** Where a Target's Predictors are read from several
+  datasets, the Report now fits the chosen model again on the first dataset's columns, then on the
+  first two's, and so on. A figure and a table give each one's gain in the Validation score over the
+  step before, with its interval, and the Report names each that is not shown to add, or that
+  changes no prediction, as the model's settings can cause. The order is your graph's where the Run
+  file names one with a Node for every dataset the model reads, and otherwise the order in which the
+  values were known, with the times that set it. A gain depends on its place in that order, and it
+  is about prediction, not what a change would do. It chooses nothing. A Target takes at most one
+  more fit for each dataset after the first, which the Run plan counts. Three kinds of Target get no
+  such table and no added fit: a time to event, one whose chosen model is the baseline, which reads
+  no Predictor, and one with a single Unit in its Validation part.
+- **When explore proposes a log or Gamma model.** Explore reads from a model's misses which power of
+  the Target suits it (Box–Cox's λ). For a Target far from 0 for its spread, such as a mean of 250
+  with an SD of 16, rounding could give λ's interval a wrong end, or stop it from being worked out.
+  It is now right, so for such a Target the Proposals can differ from 0.5's.
 - **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
   between them, times can run against an arrow, or an effect can differ by a column with no path to
   the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your
