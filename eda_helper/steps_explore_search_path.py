@@ -129,7 +129,7 @@ def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) ->
                 choices = choices | {search.PREDICTORS_STAGE: trial.option}
                 listed = found.listed(choices)
                 count = len(listed)
-                left_out = bool(found.features) and choices.get("rote_features") == "off"
+                left_out = found.leaves_out_rote(choices)
                 if trial.option == search.REDUCED_LIST:
                     components = _component_count_of(found, choices)
             low, high = trial.validation_interval

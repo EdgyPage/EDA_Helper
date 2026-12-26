@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import run_file, run_plan, steps_explore_dataset
+from eda_helper import links, run_file, run_log, run_plan, steps_explore_dataset
 from eda_helper.artifacts import artifact_of
 from eda_helper.guide import entries_of
 from eda_helper.records import StepInputs, StepResult
@@ -375,6 +375,14 @@ def test_each_summary_is_a_list_beside_the_last_values_that_every_stand_in_tries
         added = [name for name in listed[kind] if name not in listed["full"]]
         assert set(listed["full"]) <= set(listed[kind]), "the last values stay"
         assert len(added) == 1, f"{kind} adds its own summary alone: {added}"
+
+
+def test_the_run_log_says_what_each_summary_list_it_names_holds(followed_run: Run) -> None:
+    rows = run_log.read_log(followed_run._folder / "packet")
+    reasons = [row.reason for row in rows if row.action == "predictor_list_chosen"
+               and row.answer in links.SUMMARY_LISTS]
+    assert any("This one is every Predictor and the mean of each linked number column over its "
+               "rows" in reason for reason in reasons)
 
 
 def test_a_family_takes_the_summary_its_target_follows(followed_run: Run) -> None:

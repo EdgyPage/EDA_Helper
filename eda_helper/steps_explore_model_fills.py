@@ -10,7 +10,7 @@ import pandas as pd
 
 from .artifacts import artifact_id_of
 from .clean_dataset import TRAINING
-from .lineage import decision_in, stands
+from .run_log.lineage import decision_in, stands
 from .missing_data import fill_costs_of, fill_proposal_of
 from .records import ArtifactData, Proposal, StepResult
 from .refusals import refuse

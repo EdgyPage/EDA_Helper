@@ -13,7 +13,7 @@ from .report_results import decision_of
 from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
-from .lineage import stands
+from .run_log.lineage import stands
 from .records import StepInputs
 from .report_prepare_shared import _summary_rows
 from .steps_prepare import DATE_COLUMNS_ID, HISTOGRAMS_ID, POWER_TRANSFORMS_ID, PROFILE_ID

@@ -207,7 +207,9 @@ def test_nothing_of_the_suite_runs_before_the_run_plan_s_decision(tmp_path: Path
     blanket_files = {
         "table/markov-blanket-value.csv", "record/markov-blanket-source-value.json"}
     assert blanket_files <= set(first_stop)
-    assert all(path.startswith("table/run-plan") or path in blanket_files
+    log_files = {"run-log.csv", "run-log-actions.csv"}
+    assert log_files <= set(first_stop)
+    assert all(path.startswith("table/run-plan") or path in blanket_files | log_files
                for path in first_stop), first_stop
 
 

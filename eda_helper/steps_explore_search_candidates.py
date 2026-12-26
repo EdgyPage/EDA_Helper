@@ -135,7 +135,8 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
                       plain: list[FittedModel], record: dict[str, object]
                       ) -> tuple[list[FittedModel], list[str]]:
     """Each model's best candidate fitted on every Training row, its list of Predictors
-    named "searched 1" and on, saved in the search's `record` for the later steps; an unpinned
+    named "searched 1" and on, saved in the search's `record` for the later steps, with the loss
+    it was taken by and the search's cycle; an unpinned
     candidate the plain fit already is (its list, read column by column, default settings and
     no class balance) adds nothing."""
     lists = record["lists"]
@@ -178,5 +179,7 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
                 "coefficient": [float(value) for value in fit.coefficients["coefficient"]]}
         record["candidates"].append(saved)
         record["choices"][fit.name] = {**choices, "plain_fit": False}
+        record["taken"][fit.name] = {"loss": float(candidate.validation_score),
+                                     "cycle": found.cycle}
         fitted.append(fit)
     return fitted, warnings

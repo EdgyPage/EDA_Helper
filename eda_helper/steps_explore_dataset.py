@@ -32,7 +32,7 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, T
                             VALIDATION, eligible_part_rows, open_clean_dataset, rows_in_parts)
 from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
-from .lineage import decision_in, read_lineage, stands
+from .run_log.lineage import decision_in, read_lineage, stands
 from .graph import CausalGraph, read_causal_graph
 from .links import (COUNT_SUMMARY, SUMMARIZED_TYPES, SUMMARY_LISTS, TIME_SUMMARY,
                     DatasetLeftOut, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
@@ -56,6 +56,7 @@ from .steps_explore import (
     _raw_columns_of,
     _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
+from .steps_explore_run_log import log_datasets
 from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _kept_change
 from .suite_transforms import numbers_of
 from .wording import count_of, joined_as_list, sample_size_text
@@ -168,6 +169,7 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
         result.study_items.append(DerivedSetToWrite(
             name=columns.derived_set, clean_dataset=dataset, columns=[],
             linked_columns=columns.columns))
+    log_datasets(inputs, result)
     return result
 
 

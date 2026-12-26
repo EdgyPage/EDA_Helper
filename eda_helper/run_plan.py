@@ -141,7 +141,7 @@ from .leakage import (POSSIBLE_CHILD, TOO_GOOD, YES_NO_TYPE, Finding, after_outc
 from .links import (SUMMARY_LISTS, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
                     Summary, cutoff_bounds_of, has_summaries, home_of, lacking_by_home,
                     linked_reads_of, matches_of, no_predictor_left_text, summary_lists_of)
-from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
+from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX, dataset_name_of
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
@@ -1312,6 +1312,9 @@ def add_result(result: StepResult, other: StepResult) -> None:
     for each in dataclasses.fields(StepResult):
         if each.name == "sizes":
             result.sizes.update(gathered_sizes([result.sizes, other.sizes]))
+        elif each.name == "log_rows" and other.log_rows is None:
+            # A piece saved before the run log, among pieces of a version that has it.
+            continue
         else:
             getattr(result, each.name).extend(getattr(other, each.name))
 

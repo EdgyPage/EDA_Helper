@@ -374,7 +374,7 @@ def test_explore_s_run_plan_reads_the_search_its_rounds_and_its_budget() -> None
 
 def test_no_text_a_person_reads_still_counts_five_workflows() -> None:
     texts = {path: path.read_text(encoding="utf-8")
-             for path in [*sorted((REPO / "eda_helper").glob("*.py")),
+             for path in [*sorted((REPO / "eda_helper").rglob("*.py")),
                           REPO / "docs" / "main-readme.md", OVERVIEW]}
     counted = [str(path.relative_to(REPO)) for path, text in texts.items()
                if re.search(r"five Workflows|There are five:", text)]

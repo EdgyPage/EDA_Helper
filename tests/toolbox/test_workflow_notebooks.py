@@ -552,7 +552,7 @@ def test_what_the_text_quotes_is_what_the_toolbox_printed(walked: Walked) -> Non
 
 def test_what_the_text_quotes_and_no_walk_prints_is_in_the_toolbox_s_text() -> None:
     toolbox = "\n".join(path.read_text(encoding="utf-8")
-                        for path in Path(eh.__file__).parent.glob("*.py"))
+                        for path in Path(eh.__file__).parent.rglob("*.py"))
     text = "\n".join(all_text(notebook_of(workflow)) for workflow in WORKFLOWS)
     for phrase in notebooks.OTHER_QUOTED:
         assert phrase in toolbox, phrase

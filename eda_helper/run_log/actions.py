@@ -1,0 +1,319 @@
+"""The dictionary of the actions a run log's row can hold (`ACTIONS`), and the log's columns.
+
+An action says what was decided. Its row gives who took it, one of the action's `by`, and fills
+the `columns` and `parameters` the action must have; `log.record_action` refuses a row that
+doesn't. The runner writes each row's `number` and `step`. The Data packet holds the dictionary
+as `run-log-actions.csv`, beside the log, and `about_the_log` in its README."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+# Who can take an action.
+PERSON, TOOLBOX = "person", "toolbox"
+# The log's columns, in order.
+COLUMNS = ("number", "step", "target", "model", "column", "dataset", "action", "by", "answer",
+           "parameters", "reason", "evidence", "replaces")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Action:
+    """One action: what it means, in a sentence; who can take it; which of the log's columns its
+    row must fill, besides its number, step and reason; which `parameters` it must fill, and
+    which it `may_fill` beside them, each by its name with what it holds."""
+
+    meaning: str
+    by: tuple[str, ...] = (TOOLBOX,)
+    columns: tuple[str, ...] = ()
+    parameters: dict[str, str] = field(default_factory=dict)
+    may_fill: dict[str, str] = field(default_factory=dict)
+
+
+# What parameters of the same name hold, in each action that has them.
+_PROPOSAL = {"proposal": "the Proposal's id in the Run file"}
+_COMPARED_WITH = "the other options it was compared with; empty where it was the only one"
+_LOSSES = ("the Validation loss of each option tried, by its name, where smaller is better, to "
+           "4 significant digits")
+_WEIGHT_FILES = {"weight_files": "the files that hold the model's weights, by their paths in "
+                                 "the run's folder; not there where none were written"}
+_GAIN = {
+    "gain": "how much better its best fit scored than the baseline on Validation, to 4 "
+            "significant digits; empty where the two couldn't be compared",
+    "gain_low": "the lower end of the gain's interval",
+    "gain_high": "the upper end of the gain's interval"}
+_LIST_GAIN = {
+    "gain": "how much lower the alternative list's Validation loss is, to 4 significant digits",
+    "gain_low": "the lower end of the gain's interval",
+    "gain_high": "the upper end of the gain's interval",
+    "cycle": "which of the search's passes over its lists compared them, from 1"}
+_CONSTANTS = (
+    "each number by its name: seed starts every random draw; sample_rows, quantile_sample_rows "
+    "and resamples are how many rows a sampled fit reads, how many quantile regression reads "
+    "and how many resamples an interval is made from; interval_ends are the two shares of them "
+    "it ends at; elastic_net_folds are elastic net's folds; tree_leaf_rows and tree_leaf_share "
+    "are the fewest rows, and share of rows, in a tree's leaf; svm_c and svr_c are the weight "
+    "of a miss in the kernel SVM for classes and for numbers, and svr_epsilon the miss it "
+    "doesn't count; smote_neighbours are the neighbours SMOTE draws between; balance_bytes and "
+    "nearest_bytes are the memory SMOTE and k-nearest neighbours work in")
+
+
+# What each Workflow's log leaves out: the choices its steps make and don't log.
+_NOT_LOGGED = {
+    "prepare": "the choices inside prepare's steps: how missing values were filled, which type "
+               "each column got, how the Split was drawn, which columns and rows were left "
+               "out, and what a Cleaning script changed",
+    "effects": "the choices inside effects' steps, such as which columns an estimate adjusts "
+               "for",
+    "experiment": "the choices inside experiment's steps, such as how it fitted each effect",
+    "describe": "the choices inside describe's steps, such as the family of distributions it "
+                "fitted to a column",
+    "periods": "the choices inside periods' steps, such as which Periods it kept",
+    "forecast": "the choices inside forecast's steps, such as which method it kept"}
+_ABOUT_THE_LOG = """
+## What was decided in this run
+
+`run-log.csv` has a row for each decision the run logs: who took it (`by`), what was decided
+(`action`, `answer`), why (`reason`), and the result behind it (`evidence`). Steps come in the
+order they ran, and the rows of one step are grouped by kind. A row is never changed. Where a
+later row overrules an earlier one, its `replaces` gives the earlier row's `number`.
+`run-log-actions.csv` says what each action means and what each of its parameters is.
+
+{held}
+
+The log holds no row of the data. It can hold levels of a category, such as the order of an
+ordinal's levels, and any value or reason you typed. Read it before you share it.
+"""
+_HELD_BY_EXPLORE = """\
+It holds the Proposals and your answers, the checks and the plan before the search, what the
+models read, the search's choices, and each model fitted, scored, kept, dropped or picked. It
+doesn't hold each group of settings the search tried and didn't take, or what the steps on
+tests, Segments and Leads chose."""
+_HELD_BY_OTHERS = """\
+**It isn't the whole list of what this run decided.** It holds the Proposals and your answers,
+the columns a Proposal changed, the Cleaning scripts run, and that Confirmation was opened,
+where the run had them. It doesn't hold {left_out}. The Report describes what came of those."""
+
+
+def about_the_log(workflow: str) -> str:
+    """The README's section on the log of a run of `workflow`: how to read it, what is in it
+    and what isn't."""
+    if workflow == "explore":
+        held = _HELD_BY_EXPLORE
+    else:
+        held = _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow])
+    return _ABOUT_THE_LOG.format(held=held)
+
+
+ACTIONS: dict[str, Action] = {
+    # A person's answers, and what they answer.
+    "proposal_made": Action(
+        meaning="A step proposed a change, which the Run file holds with its evidence.",
+        parameters=_PROPOSAL,
+        may_fill={"columns": "the columns it is about"}),
+    "proposal_accepted": Action(
+        meaning="A person accepted a Proposal as it was made.",
+        by=(PERSON,), parameters=_PROPOSAL),
+    "proposal_changed": Action(
+        meaning="A person accepted a Proposal with another value than the one proposed.",
+        by=(PERSON,), parameters=_PROPOSAL | {"new_value": "the value the person gave "
+                                                           "instead"}),
+    "proposal_rejected": Action(
+        meaning="A person rejected a Proposal.", by=(PERSON,), parameters=_PROPOSAL),
+    "choice_withdrawn": Action(
+        meaning="An earlier row no longer holds, and no other row takes its place.",
+        columns=("replaces",)),
+    # The data a run reads.
+    "dataset_used": Action(
+        meaning="The run read a Clean dataset the Run file names.",
+        columns=("dataset",),
+        parameters={
+            "sources": "each Raw data source it was made from, with each file's SHA-256 hash; "
+                       "empty where prepare saved too little to make a Replay script",
+            "has_left_out": "whether it marks rows the Split left out",
+            "has_weights": "whether it holds each row's stratum weight",
+            "cleaning_scripts": "the Cleaning scripts prepare ran on its Raw data",
+            "is_one_of_several": "whether the Run file names more than one Clean dataset"}),
+    "dataset_left_out": Action(
+        meaning="The run goes on without some Predictors, since their dataset can't be linked.",
+        parameters={"left_out": "what the run left out, and why"}),
+    "link_used": Action(
+        meaning="Predictors were read from another dataset onto the Target's rows.",
+        columns=("dataset", "evidence"), parameters={
+            "keys": "the columns its rows are matched by",
+            "columns": "the Predictors read from it"},
+        may_fill={"known_at": "the column that says when a value was known; empty where the "
+                              "Run file says that its values never change"}),
+    "target_read": Action(
+        meaning="Explore read a Target the Run file names, as this type and by this Unit key.",
+        columns=("target", "dataset", "evidence"),
+        parameters={
+            "target_type": "the type it is modelled as",
+            "unit_key": "the column that says which Unit a row is; empty where there is none",
+            "time_to_event": "the columns that give the time until the event, by what each "
+                             "says; empty for any other Target"}),
+    "levels_kept": Action(
+        meaning="A category is read with its most common levels, and the rest as one level.",
+        columns=("target", "column", "evidence"), parameters={
+            "levels": "how many levels are kept",
+            "other": "the name the rest are read as"}),
+    "column_read": Action(
+        meaning="A column of the Clean dataset is read for a Target's models: as a Predictor, "
+                "to make one, or as the Target or the Unit key.",
+        columns=("target", "column"),
+        parameters={
+            "type": "its type as prepare kept it, with the order of an ordinal's levels or a "
+                    "date's format",
+            "sources": "the date it was made from, where it is a day of the week",
+            "is_in_dataset": "whether the Clean dataset holds it",
+            "changes": "what else prepare did to it, a sentence each",
+            "read_as": "the type explore read it as; empty where no model was offered it"}),
+    "cleaning_script_run": Action(
+        meaning="A Cleaning script the Run file names changed the Raw data before it was read.",
+        parameters={
+            "script": "the script's file name", "sha256": "the script's SHA-256 hash",
+            "source": "the Raw data it changed"}),
+    "column_changed": Action(
+        meaning="A step added or changed a column, as an accepted Proposal said.",
+        columns=("column", "evidence"), parameters={
+            "sources": "the columns it was made from",
+            "proposal": "the id of the Proposal that was accepted"}),
+    # The checks and the plan before any model.
+    "leakage_checked": Action(
+        meaning="Whether a check for a Predictor that gives the Target away ran, not what it "
+                "found.",
+        columns=("target", "answer", "evidence"), parameters={"check": "which check it was"}),
+    "known_time_read": Action(
+        meaning="What is known of when a Predictor's values were recorded.",
+        columns=("target", "column", "answer", "evidence")),
+    "search_budgeted": Action(
+        meaning="The search was planned within its budget.",
+        columns=("evidence",), parameters={
+            "budget": "the time the Run file allows for each Target",
+            "planned_fits": "how many fits were planned at each stage of the search"}),
+    # What the models read.
+    "feature_made": Action(
+        meaning="A Predictor was made from other columns.",
+        columns=("target", "column", "evidence"),
+        parameters={
+            "kind": "how it was made", "sources": "the columns it was made from",
+            "settings": "what a script needs to make it again, such as how many bins",
+            "fills_its_source": "whether the missing values of its source were filled first"}),
+    "fill_chosen": Action(
+        meaning="How a Predictor's missing values are filled for the models.",
+        columns=("target", "column", "answer", "evidence"),
+        parameters={"filled_rows": "how many rows had a value filled"},
+        may_fill={"indicator": "the column that marks the rows filled; empty where none does"}),
+    "rows_left_out": Action(
+        meaning="Rows of one part of the Split that a Target's models don't read.",
+        columns=("target", "evidence"),
+        parameters={
+            "part": "the part of the Split", "left_out": "how many rows were left out in all",
+            "incomplete": "how many of them lack a value a model needs",
+            "marked_left_out": "how many of them the Split marked as left out"}),
+    "interactions_read": Action(
+        meaning="Interactions were tried, and each one kept was offered to the models.",
+        columns=("target", "answer", "evidence"), parameters={
+            "kept": "the interactions kept", "tried": "how many were tried"}),
+    "constants_used": Action(
+        meaning="The numbers and software versions that every fit of a Target used.",
+        columns=("target",), parameters={
+            "constants": _CONSTANTS,
+            "versions": "the version of each piece of software the run used"}),
+    # The search.
+    "target_gate_read": Action(
+        meaning="A Target was compared with shuffled copies of itself before its search.",
+        columns=("target", "evidence"), parameters={
+            "p": "the share of shuffled copies that did at least as well as the real values, "
+                 "with the real values counted as one of them; empty where the gate didn't run",
+            "copies": "how many shuffled copies it was compared with"},
+        may_fill={"p_within": "the same share where values were shuffled only within each "
+                              "Unit; empty where that wasn't tried"}),
+    "search_option_chosen": Action(
+        meaning="A stage of the search chose one of its options, on the scores of a stand-in "
+                "model, which tries them for the models that take its choice.",
+        columns=("target", "answer", "evidence"),
+        parameters={
+            "stage": "what was being chosen",
+            "stand_in": "the model that tried the options, for the models that take its choice",
+            "compared_with": _COMPARED_WITH},
+        may_fill={"losses": _LOSSES}),
+    "predictor_list_chosen": Action(
+        meaning="The search chose a list of Predictors for a model over the lists beside it.",
+        columns=("target", "answer", "evidence"), parameters={"compared_with": _COMPARED_WITH},
+        may_fill={
+            "stage": "the stage of the search that chose it",
+            "stand_in": "the model that tried the lists, for the models that take its choice",
+            "losses": _LOSSES,
+            "model": "the model fitted on both lists, where the row compares two by an interval"
+            } | _LIST_GAIN),
+    "predictor_removed": Action(
+        meaning="The search's rounds took a Predictor out of every list after a cycle.",
+        columns=("target", "column", "evidence"), parameters={
+            "cycle": "which of the search's passes over its lists it was removed after, from "
+                     "1"}),
+    "settings_chosen": Action(
+        meaning="The search chose a model's settings.",
+        columns=("target", "model", "evidence"),
+        parameters={"settings": "each setting's value, by its name"},
+        may_fill={
+            "tried": "how many groups of settings the search tried; 0 where the Run file set "
+                     "them",
+            "loss": "the Validation loss it was chosen by, to 4 significant digits, where "
+                    "smaller is better"}),
+    # The models.
+    "model_fitted": Action(
+        meaning="A model was fitted, on these Predictors, settings and rows.",
+        columns=("target", "model"),
+        parameters={
+            "row": "the kind of model, as the models table names it",
+            "predictor_set": "the name of its set of Predictors, which ends its identifier: "
+                             "full is every Predictor offered, and searched, with a number, "
+                             "one the search chose",
+            "predictors": "each Predictor it reads, in order",
+            "settings": "each setting's value, by its name",
+            "rows_read": "how many rows of each part of the Split it read",
+            "class_balance": "how the classes were balanced for the fit",
+            "reads_interactions": "whether it reads interactions",
+            "filled": "its Predictors that had missing values filled",
+            "run_made_predictors": "whether explore made any Predictor for this Target, "
+                                   "whether or not this model reads one"},
+        may_fill={
+            "search_list": "the search's name for the Predictor list it was fitted on",
+            "causal_graph": "the Causal graph it was fitted on; empty for any other model",
+            "kernel_columns": "how many columns the kernel SVM made, where the rows allowed "
+                              "fewer than its setting",
+            "reads_components": "whether k-nearest neighbours read principal components"
+            } | _WEIGHT_FILES),
+    "model_scored": Action(
+        meaning="A model was scored on one part of the Split. A Replay script is checked "
+                "against these scores, so they keep every digit, and a fit made again can add "
+                "a row whose scores differ from the earlier row's only by rounding.",
+        columns=("target", "model", "evidence"), parameters={
+            "part": "the part of the Split",
+            "scores": "each score with its interval's ends, by its measure, at every digit"}),
+    "model_refused": Action(
+        meaning="A fit was refused, so it has no score.",
+        columns=("target", "model", "evidence")),
+    "model_kept": Action(
+        meaning="The search's rounds kept a model, judged by its best fit.",
+        columns=("target", "model", "evidence"), parameters=_GAIN, may_fill=_WEIGHT_FILES),
+    "model_dropped": Action(
+        meaning="The search's rounds dropped a model, judged by its best fit.",
+        columns=("target", "model", "evidence"), parameters=_GAIN, may_fill=_WEIGHT_FILES),
+    "model_unranked": Action(
+        meaning="A fit was scored and left out of the ranking.",
+        columns=("target", "model", "evidence")),
+    "model_picked": Action(
+        meaning="A model came first on a Target's leaderboard.",
+        columns=("target", "model", "evidence")),
+    "warning_given": Action(
+        meaning="The run warned about a Target's models.", columns=("target", "evidence")),
+    "node_compared": Action(
+        meaning="A dataset got its place in the order that shows what each one adds.",
+        columns=("target", "dataset", "evidence"), parameters={
+            "place": "its place in the order, from 1",
+            "order_set_by": "what set the order"}),
+    "confirmation_opened": Action(
+        meaning="The Confirmation part was read, for the check it was held back for.",
+        columns=("target",)),
+}

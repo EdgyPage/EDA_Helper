@@ -65,7 +65,7 @@ from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import (CLEANING_FOLDER, PROFILE_FILE, RAW_FOLDER, next_version_name,
                     toolbox_version)
 from .read import raw_chunks, raw_file_hashes, raw_files_of, source_places
-from .lineage import GOING_AHEAD, decision_in
+from .run_log.lineage import GOING_AHEAD, decision_in
 from .records import (
     ArtifactData,
     ChangeRecord,
@@ -1473,8 +1473,9 @@ def _split_columns(split: Split, named: list[str]
     left_out = ChangeRecord(
         column=LEFT_OUT_COLUMN, raw_columns=named, artifact_id=SPLIT_COVERAGE_ID,
         proposal_id=SPLIT_PROPOSAL_ID,
-        reason="Whether no model is fitted or scored on the row, though it keeps its part: a "
-               "buffer row beside a held-out span, or a row whose Unit sits in another part.")
+        reason="So that models skip each row that could carry what is in one part of the Split "
+               "into another: a buffer row beside a held-out span, or a row whose Unit sits in "
+               "another part. True marks such a row, which keeps its part.")
     weight = ChangeRecord(
         column=WEIGHT_COLUMN, raw_columns=named, artifact_id=SPLIT_COVERAGE_ID,
         proposal_id=SPLIT_PROPOSAL_ID,

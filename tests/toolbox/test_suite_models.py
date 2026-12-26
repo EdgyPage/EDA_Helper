@@ -2915,7 +2915,7 @@ def test_permutation_importance_reads_a_stated_validation_sample_of_20_000_rows(
 def test_the_toolbox_defines_one_permutation_importance_calculation() -> None:
     folder = Path(understanding.__file__).parent
     name = "permutation_importances_of"
-    owners = [path.stem for path in sorted(folder.glob("*.py"))
+    owners = [path.stem for path in sorted(folder.rglob("*.py"))
               for node in ast.parse(path.read_text(encoding="utf-8")).body
               if isinstance(node, ast.FunctionDef) and node.name == name]
     assert owners == ["understanding"]

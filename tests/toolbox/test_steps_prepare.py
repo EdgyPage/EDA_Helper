@@ -47,7 +47,7 @@ from eda_helper.artifacts import artifact_id_of
 from eda_helper.cache import read_cache_statistics
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.column_types import column_profiles
-from eda_helper.lineage import lineage_of, raw_columns_of, read_lineage
+from eda_helper.run_log.lineage import lineage_of, raw_columns_of, read_lineage
 from eda_helper.records import (
     ChangeRecord,
     DerivedSetToWrite,

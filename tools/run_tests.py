@@ -856,18 +856,19 @@ def _toolbox_imports(tree: ast.Module, modules: set[str]) -> set[str]:
 
 
 def _toolbox_graph() -> dict[str, set[str]]:
-    """Each Toolbox module, with the Toolbox modules it imports."""
-    modules = {path.stem for path in TOOLBOX.glob("*.py")}
-    graph = {}
-    for path in TOOLBOX.glob("*.py"):
-        tree = _parsed(path)
-        found = _toolbox_imports(tree, modules)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 1:
-                found |= ({alias.name for alias in node.names} if node.module is None
-                          else {node.module.split(".")[0]})
-        graph[path.stem] = found & modules
+    """Each Toolbox module, with the Toolbox modules it imports. A folder inside the Toolbox is
+    one module, since importing any of its files runs its `__init__`."""
+    graph = toolbox_registry.sibling_imports(TOOLBOX)
+    for path in TOOLBOX.rglob("*.py"):
+        graph[_module_of(path.relative_to(TOOLBOX))] |= _toolbox_imports(_parsed(path),
+                                                                         set(graph))
     return graph
+
+
+def _module_of(path: Path) -> str:
+    """The Toolbox module the file at `path`, from the Toolbox's folder, is in: its own, or its
+    folder's."""
+    return path.with_suffix("").parts[0]
 
 
 def _side_graph(modules: set[str]) -> dict[str, tuple[set[str], set[str]]]:
@@ -889,7 +890,7 @@ def _side_graph(modules: set[str]) -> dict[str, tuple[set[str], set[str]]]:
 def _reached(changed: set[str]) -> set[str]:
     """The modules of tests/ and tools/ the import graph reaches from `changed`."""
     toolbox = _toolbox_graph()
-    touched = {Path(name).stem for name in changed
+    touched = {_module_of(Path(name).relative_to(toolbox_registry.FOLDER)) for name in changed
                if name.startswith(f"{toolbox_registry.FOLDER}/") and name.endswith(".py")}
     while True:
         more = {module for module, found in toolbox.items() if found & touched} - touched

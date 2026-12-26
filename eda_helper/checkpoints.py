@@ -62,6 +62,7 @@ from .records import (
     CleaningScriptRecord,
     LedgerEntry,
     LineageEntry,
+    LogRow,
     Proposal,
     RunSummaryRow,
     Sample,
@@ -560,12 +561,16 @@ def _result_json(result: StepResult, arrays: dict[str, np.ndarray]) -> dict[str,
         "cleaning_scripts": [dataclasses.asdict(record)
                              for record in result.cleaning_scripts],
         "samples": [_sample_json(sample, arrays) for sample in result.samples],
+        "log_rows": (None if result.log_rows is None
+                     else [dataclasses.asdict(row) for row in result.log_rows]),
     }
 
 
 def _result_from(saved: dict[str, list[dict[str, object]]],
                  arrays: Mapping[str, np.ndarray]) -> StepResult:
-    """A step's result, from the JSON values `_result_json` made of it and its `arrays`."""
+    """A step's result, from the JSON values `_result_json` made of it and its `arrays`. One
+    saved before the run log has no log rows."""
+    log_rows = saved.get("log_rows")
     return StepResult(
         proposals=[Proposal(**fields) for fields in saved["proposals"]],
         artifacts=[_artifact_from(fields, arrays) for fields in saved["artifacts"]],
@@ -577,6 +582,7 @@ def _result_from(saved: dict[str, list[dict[str, object]]],
         cleaning_scripts=[CleaningScriptRecord(**fields)
                           for fields in saved["cleaning_scripts"]],
         samples=[_sample_from(fields, arrays) for fields in saved["samples"]],
+        log_rows=None if log_rows is None else [LogRow(**fields) for fields in log_rows],
     )
 
 

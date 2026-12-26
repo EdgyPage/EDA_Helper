@@ -20,7 +20,7 @@ from .artifacts import artifact_id_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import CSS as FINDINGS_CSS
 from .charts_models import CSS as MODEL_CSS
-from .lineage import add_lineage_entry
+from .run_log.lineage import add_lineage_entry
 from .records import Claim, LineageEntry, StepInputs
 from .report_explore_cards import cards_html
 from .report_explore_confirmation import _chosen_score, _confirmation_html

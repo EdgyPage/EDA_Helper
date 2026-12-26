@@ -205,7 +205,8 @@ def test_rendering_twice_as_many_sections() -> None:
 
 def _toolbox_sources() -> dict[str, str]:
     folder = Path(report_pages.__file__).parent
-    return {path.name: path.read_text(encoding="utf-8") for path in folder.glob("*.py")}
+    return {path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8")
+            for path in folder.rglob("*.py")}
 
 
 def test_page_filename_numbers_every_page_after_the_first() -> None:

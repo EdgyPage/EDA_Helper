@@ -5,21 +5,15 @@ and on the small example a run stopped inside a step and a run taking a Dashboar
 
 from __future__ import annotations
 
-import contextlib
-import dataclasses
-import functools
-from collections.abc import Callable, Iterator
-
 import pytest
 
-from eda_helper import run_file, workflows
-from eda_helper.records import StepInputs, StepResult
+from eda_helper import run_file
 from eda_helper.study import Study
 from end_to_end import (assert_prior_exposure, comparable_text_of, packet_rows, Ran, ran,
                         small_example_study, walk_folder)
 from explore_walks import (apply_dashboard_edit, decide_the_dates, edit_run_file,
                            estimate_staffing, go_to_the_end, new_run, opened_study, ORDERS_RUNS,
-                           printed_by, Stopped, walked_study)
+                           printed_by, Stopped, stopped_at, walked_study)
 # The tests every end-to-end file runs on its RUNS (`end_to_end.pytest_generate_tests`), and
 # the fixture giving each its run (`end_to_end.named_run`).
 from end_to_end import (  # noqa: F401 (collected here)
@@ -90,28 +84,6 @@ def test_effects_gives_each_order_its_own_site_s_staff_with_no_keyless_warning(
 
 
 # --- A run stopped inside a step, and run again -----------------------------------------------
-
-
-@contextlib.contextmanager
-def stopped_at(workflow: str, step_name: str, target: str) -> Iterator[None]:
-    """`workflow` with its step `step_name` stopping when it reaches `target`'s piece, for as
-    long as the block runs."""
-    real = workflows.WORKFLOWS[workflow]
-
-    def stop_at_the_target(step_function: Callable[[StepInputs], StepResult]
-                           ) -> Callable[[StepInputs], StepResult]:
-        @functools.wraps(step_function)
-        def stopping(inputs: StepInputs) -> StepResult:
-            if inputs.run_file["objective"]["targets"][0]["target"] == target:
-                raise Stopped(f"stopped inside {step_name} at {target}")
-            return step_function(inputs)
-        return stopping
-
-    steps = tuple(dataclasses.replace(step, function=stop_at_the_target(step.function))
-                  if step.function.__name__ == step_name else step for step in real.steps)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setitem(workflows.WORKFLOWS, workflow, dataclasses.replace(real, steps=steps))
-        yield
 
 
 def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(

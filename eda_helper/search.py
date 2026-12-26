@@ -69,6 +69,18 @@ REDUCED_LIST = "reduced"
 PINNED_LIST = "blanket"
 # The Predictor list the plain fit reads, which the search keeps unless another is shown better.
 EVERY_PREDICTOR = "full"
+# What each Predictor list the stages try holds, in words.
+LIST_WORDS = {
+    EVERY_PREDICTOR: "every Predictor",
+    "pruned": "those your pruning Decisions keep",
+    "elastic_net": "those an elastic net keeps",
+    "grid": "those the one-Predictor tests keep",
+    "mutual_information": "those that tell something of the Target when read alone, by a curve "
+                          "as well as a straight line",
+    "relief": "those that differ more between two similar rows when their Target values differ "
+              "than when they are the same (ReliefF)",
+    "stability": "those a lasso keeps choosing on random halves of the rows (stability "
+                 "selection)"}
 # The rule for every choice of a Predictor list, as the Report and the Model cards say it.
 PREDICTOR_LIST_RULE = (
     "Choosing between Predictor lists, the search keeps every Predictor unless another list is "

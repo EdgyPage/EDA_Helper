@@ -31,10 +31,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from .paths import LINEAGE_FILE
-from .records import ChangeRecord, CleaningScriptRecord, Decision, LineageEntry, Proposal
-from .records import StepResult
-from .refusals import refuse
+from ..paths import LINEAGE_FILE
+from ..records import ChangeRecord, CleaningScriptRecord, Decision, LineageEntry, Proposal
+from ..records import StepResult
+from ..refusals import refuse
 
 # The answers that let a Proposal's change go ahead: accepted as proposed, or changed.
 GOING_AHEAD = ("accept", "change")

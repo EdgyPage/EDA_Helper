@@ -33,7 +33,7 @@ from typing import NoReturn
 
 import pandas as pd
 
-from .lineage import script_hash_of
+from .run_log.lineage import script_hash_of
 from .read import raw_chunks
 from .records import CleaningScriptRecord
 from .refusals import refuse

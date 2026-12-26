@@ -46,7 +46,7 @@ from .cache import read_column_index
 from .charts_distributions import left_out_sentence
 from .checkpoints import inner_part
 from .clean_dataset import PART_COLUMN, open_clean_dataset
-from .lineage import decision_in, stands
+from .run_log.lineage import decision_in, stands
 from .paths import RUN_FILE, derived_set_names
 from .records import (
     ArtifactData,

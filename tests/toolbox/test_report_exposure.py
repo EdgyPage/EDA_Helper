@@ -197,7 +197,7 @@ def test_has_historical_report_reads_an_older_runs_report_file(tmp_path: Path) -
 
 def test_one_check_reads_an_older_runs_report_file() -> None:
     folder = Path(report_exposure.__file__).parent
-    checks = [path.name for path in folder.glob("*.py")
+    checks = [path.name for path in folder.rglob("*.py")
               if "REPORT_FILE).is_file()" in path.read_text(encoding="utf-8")]
     assert checks == ["report_exposure.py"]
 
