@@ -449,15 +449,20 @@ _Avoid_: output, result file
 
 **Replay script**:
 A Python file in the Data packet that makes one model and its scores again without the Toolbox,
-from the Raw data and the run's choices, and compares them with what the run published. Its
-verdict is one of three: matches, doesn't match, or not reproduced, where it had nothing to work
-from. It carries on past anything that differs. The Toolbox writes it and never runs it.
+from the Raw data and the run's choices, and compares them with what the run published. It
+holds the steps in order, and calls the functions in its Functions file. Its verdict is one of
+three: matches, doesn't match, or not reproduced, where it had nothing to work from. It carries
+on past anything that differs. The Toolbox writes it and never runs it.
 _Avoid_: export script, verification script
 
+**Functions file**:
+The Python file beside a Replay script that holds the functions it calls, the published scores and
+the comparison with them. The script can't run without it, and a reader can skip it.
+
 **Recipe**:
-The JSON file a Replay script is built from: the model's steps in order, the published scores
-and the versions the run used. It holds no row of the data, and the same recipe always gives the
-same script.
+The JSON file a Replay script and its Functions file are built from: the model's steps in
+order, the published scores and the versions the run used. It holds no row of the data, and the
+same recipe always gives the same two files.
 
 **Report**:
 The findings of one run, organized into Topics. Every claim cites an Artifact.

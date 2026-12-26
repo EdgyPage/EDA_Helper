@@ -7,29 +7,36 @@ Source checked: yes
 
 ## What it is
 
-One Python file that makes one model and its scores again without the Toolbox. It starts from the
-Raw data, cleans it, makes the model's Predictors, fits the model, predicts, and scores the
-Validation and Confirmation parts. It then prints each score the Report gives beside the one it
-made. Read it to see every step behind a number, or run it to check the number.
+A Python script that makes one model and its scores again without the Toolbox. It starts from the
+Raw data, cleans it, makes the model's Predictors, fits the model, predicts, and scores the parts
+of the Split the run scored it on: Validation, and for some models Confirmation too. It then
+prints each score the Report gives beside the one it made. Read it to see every step behind a
+number, or run it to check the number.
+
+It is two files that belong together. The script is the one to read: it has each step in order,
+with the reason for it. The file beside it, whose name ends in `_functions.py`, holds the
+functions the script calls and the scores the run published. You can skip that one, but the
+script can't run without it.
 
 ## When the Toolbox runs or proposes it
 
 The Toolbox writes it and never runs it. After an explore run, the Data packet's `replay` folder
-holds the script and its recipe, the list of steps it was built from. The packet's `README.md`
-says how to run it. So far only a shallow tree can have one, for a Target that is a number. The
-Report says why where a shallow tree has none, such as when it reads a kind of Predictor the script
-can't make yet. Data prepared before version 0.6 needs prepare run again, then explore, before it
-gets one.
+holds the two files for each model that has a Model card, and for the baseline of a time until an
+event, which has no card. Beside them is the recipe, the list of steps they were built from. The
+packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
+such as when it reads interactions or a kind of Predictor the script can't make yet. Data prepared
+before version 0.6 needs prepare run again, then explore, before it gets one.
 
 ## What it assumes, and how the Toolbox checks
 
-The script compares each Raw data file's hash with the run's. A hash is a fingerprint that
-changes if one byte does. It also compares the versions of Python and of each package it
-imports: numpy, pandas and scikit-learn. A difference is a warning, and the script carries on. If
-a Raw data file isn't found, it starts from the Study's Clean dataset and says that the steps
-before it weren't checked. It ends early only where it has nothing to work from, such as when
-neither is in the folder it looked in, or the packet has no `rows.csv`. It then shows the
-published scores and names what is missing.
+The script compares each Raw data file's hash with the run's. A hash is a fingerprint that changes
+if one byte does. It also compares the versions of Python and of each package it imports: numpy,
+pandas and those its model needs of SciPy, scikit-learn and statsmodels. A difference is a
+warning, and the script carries on. If a Raw data file isn't found, it starts from the Study's
+Clean dataset and says that the steps before it weren't checked. It ends early only where it has
+nothing to work from, such as when neither is in the folder it looked in, or the packet has no
+`rows.csv`. It then shows the published scores and names what is missing. If its functions file
+isn't beside it, Python stops at once and names it.
 
 ## Its effect size, and how to read it
 
@@ -47,7 +54,10 @@ which the script's table calls `median_error`:
   again. This says nothing against the Report's scores. If you moved the script, run it again with
   the Study's folder after its name.
 
-In the script, the function `number_scores_of` says what each score is.
+In the functions file, the function that works a score out says what it is: `number_scores_of`,
+`follow_up_scores_of` for the time until an event, or for classes `class_scores_of` and
+`every_class_scores_of`. A model of the time until an event is never scored on the Confirmation
+part, so its script checks the Validation score alone and says so.
 
 ## What it can't tell you
 

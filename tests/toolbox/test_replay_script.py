@@ -1,14 +1,18 @@
 """The Replay script of one plain model, the shallow tree (0.6 build ticket 24).
 
-An explore run leaves two files in its Data packet, `replay/order_value-shallow_tree-full.json`
-and `.py`, and `README.md`, which says how to run the second.
+An explore run leaves three files in its Data packet's `replay` folder,
+`order_value-shallow_tree-full.json`, the `.py` of that name and its functions file, and
+`README.md`, which says how to run the second.
 
 - The **recipe** (`.json`) holds `version`; `steps`, each with its `function` and `parameters`;
   `published`, each score as its `part`, `measure` and `value`; and `versions`, the software by
   name, as `packet/versions.json` has it.
 - `replay_script.write_script(recipe)` writes the script beside the recipe at the path `recipe`,
-  under its name, from that file alone, and returns the script's path. An unknown step or
-  version is refused by name.
+  under its name, and the script's functions file, from that file alone, and returns the two
+  paths. An unknown step or version is refused by name.
+- The **functions file**, named by `replay_script.functions_module_of(model)`, holds what the
+  script calls and the published scores. The script holds `make_again` and the call that runs
+  it.
 - The **script** (`.py`) finds the Study its packet is in. It writes `<model>-result.json`
   beside itself: `verdict`, one text, which is just "matches" only where nothing differs, and
   starts "Not reproduced: " where the script had nothing to work from;
@@ -32,6 +36,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 from importlib import metadata
 from pathlib import Path
 
@@ -62,6 +67,7 @@ SCORE_TABLES = {"validation": "model-scores-order_value.csv",
 WITHOUT_THE_TOOLBOX = '''
 import runpy
 import sys
+from pathlib import Path
 
 
 class NoToolbox:
@@ -73,6 +79,8 @@ class NoToolbox:
 
 sys.meta_path.insert(0, NoToolbox())
 sys.argv = sys.argv[1:]
+# As `python <script>` does, so the script finds the file beside it.
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
@@ -147,6 +155,11 @@ class Replayed:
     printed: str
 
 
+def functions_file_of(script: Path) -> Path:
+    """The functions file of the Replay script, or the recipe, at `script`."""
+    return script.with_name(f"{replay_script.functions_module_of(script.stem)}.py")
+
+
 @dataclass(frozen=True)
 class Explored:
     """A Study's folder and the folder of its explore run."""
@@ -158,6 +171,11 @@ class Explored:
     def recipe(self) -> Path:
         """The shallow tree's recipe in the run's Data packet."""
         return self.run_folder / "packet" / "replay" / f"{MODEL}.json"
+
+    @property
+    def functions_file(self) -> Path:
+        """The functions file of the shallow tree's script."""
+        return functions_file_of(self.recipe)
 
     @property
     def raw_file(self) -> Path:
@@ -231,11 +249,13 @@ def read_recipe(path: Path) -> dict[str, object]:
 
 
 def rebuilt_with(recipe: Path, change: Callable[[dict[str, object]], None]) -> Path:
-    """Change the recipe at `recipe` and build its script again; return the script's path."""
+    """Change the recipe at `recipe` and build its two files again; return the script's
+    path."""
     content = read_recipe(recipe)
     change(content)
     recipe.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
-    return replay_script.write_script(recipe)
+    script, _ = replay_script.write_script(recipe)
+    return script
 
 
 def assert_every_score_is_made_again(result: dict[str, object]) -> None:
@@ -299,9 +319,9 @@ def test_the_recipe_holds_no_row_of_the_data(small_walk: Explored) -> None:
 
 
 def built_elsewhere(recipe: bytes, folder: Path, *, seconds: int, locales: list[str],
-                    variables: dict[str, str]) -> bytes:
-    """The script's bytes, built from `recipe` in a process of its own, where the builder may
-    open nothing but that recipe and what it writes beside it."""
+                    variables: dict[str, str]) -> tuple[bytes, bytes]:
+    """The bytes of the script and its functions file, built from `recipe` in a process of its
+    own, where the builder may open nothing but that recipe and what it writes beside it."""
     alone = folder / "alone"
     alone.mkdir(parents=True)
     path = alone / f"{MODEL}.json"
@@ -312,7 +332,12 @@ def built_elsewhere(recipe: bytes, folder: Path, *, seconds: int, locales: list[
     opened = [Path(name) for name in json.loads(built.stdout.splitlines()[-1])]
     assert path.resolve() in opened
     assert [name for name in opened if name.parent != alone.resolve()] == []
-    return path.with_suffix(".py").read_bytes()
+    return bytes_built_from(path)
+
+
+def bytes_built_from(recipe: Path) -> tuple[bytes, bytes]:
+    """The bytes of the script and the functions file beside the recipe at `recipe`."""
+    return recipe.with_suffix(".py").read_bytes(), functions_file_of(recipe).read_bytes()
 
 
 def test_one_recipe_gives_the_same_bytes_anywhere(small_walk: Explored, tmp_path: Path) -> None:
@@ -328,8 +353,8 @@ def test_one_recipe_gives_the_same_bytes_anywhere(small_walk: Explored, tmp_path
         locales=["tr_TR.UTF-8", "Turkish_Turkey.1254"],
         variables={"PYTHONHASHSEED": "2", "PYTHONUTF8": "1", "TZ": "Asia/Tokyo",
                    "LC_ALL": "C.UTF-8", "OMP_NUM_THREADS": "3"})
-    assert first == second == recipe.with_suffix(".py").read_bytes()
-    assert b"\r" not in first
+    assert first == second == bytes_built_from(recipe)
+    assert not any(b"\r" in file for file in first)
 
 
 @pytest.mark.parametrize(("change", "named"), [
@@ -341,9 +366,44 @@ def test_an_unknown_step_or_version_is_refused_by_name(
         explored: Explored, change: Callable[[dict[str, object]], None], named: str) -> None:
     read_recipe(explored.recipe)
     explored.recipe.with_suffix(".py").unlink()
+    explored.functions_file.unlink()
     with pytest.raises(Refused, match=named):
         rebuilt_with(explored.recipe, change)
     assert not explored.recipe.with_suffix(".py").exists()
+    assert not explored.functions_file.exists()
+
+
+def test_no_two_models_share_a_functions_file() -> None:
+    """Names that differ in little, that Python can't import, or that are long."""
+    long = "a" * 200
+    names = ["x-ordered_logit-full", "x_ordered-logit-full", "x-ordered-logit-full",
+             "x_ordered_logit_full", "x_-ordered-full", "x-_ordered-full", "x.y-ols-full",
+             "x_y-ols-full", "x-y-ols-full", "2025-ols-full", "_2025-ols-full", "x__y-ols-full",
+             "model_2025-ols-full", f"{long}-ols-full", f"{long}b-ols-full"]
+    modules = [replay_script.functions_module_of(name) for name in names]
+    assert len(set(modules)) == len(names)
+    for module in modules:
+        assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*_functions", module), module
+        assert len(f"from {module} import (") <= replay_script.LINE_WIDTH
+    assert replay_script.functions_module_of(MODEL) == (
+        "order_value__shallow_tree__full_functions")
+
+
+def test_a_long_name_in_a_recipe_stays_within_the_width_and_reads_the_same(
+        explored: Explored) -> None:
+    """A Raw data file deep in folders, its name holding a quote and a line break."""
+    name = "raw/" + "deep folder/" * 12 + 'the "last"\none.csv'
+
+    def rename(recipe: dict[str, object]) -> None:
+        step = next(step for step in recipe["steps"] if step["function"] == "read_columns")
+        step["parameters"]["sources"] = {name: {name: "0" * 64}}
+
+    text = rebuilt_with(explored.recipe, rename).read_text(encoding="utf-8")
+    assert max(map(len, text.splitlines())) <= replay_script.LINE_WIDTH
+    (call,) = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Call)
+               and isinstance(node.func, ast.Name) and node.func.id == "read_columns"]
+    (sources,) = [word.value for word in call.keywords if word.arg == "sources"]
+    assert ast.literal_eval(sources) == {name: {name: "0" * 64}}
 
 
 # --- The script, on the run's own data and versions -------------------------------------------
@@ -372,7 +432,9 @@ def test_the_script_compares_every_library_it_imports_and_names_them(
     script = explored.recipe.with_suffix(".py")
     imported = set()
     constants = {}
-    for line in ast.parse(script.read_text(encoding="utf-8")).body:
+    lines = [line for file in (script, explored.functions_file)
+             for line in ast.parse(file.read_text(encoding="utf-8")).body]
+    for line in lines:
         if isinstance(line, ast.Import):
             imported.update(alias.name.split(".")[0] for alias in line.names)
         elif isinstance(line, ast.ImportFrom):
@@ -380,12 +442,34 @@ def test_the_script_compares_every_library_it_imports_and_names_them(
         elif isinstance(line, ast.Assign) and line.targets[0].id in ("PACKAGES", "VERSIONS"):
             constants[line.targets[0].id] = ast.literal_eval(line.value)
     installed = metadata.packages_distributions()
-    packages = {installed[name][0] for name in imported - sys.stdlib_module_names}
+    assert explored.functions_file.stem in imported
+    imported -= {explored.functions_file.stem, *sys.stdlib_module_names}
+    packages = {installed[name][0] for name in imported}
     assert set(constants["PACKAGES"]) == packages
     assert packages <= set(constants["VERSIONS"])
     ran = finished(script, tmp_path / "away")
     assert ("The versions of Python, numpy, pandas and scikit-learn are the run's own."
             in ran.printed)
+
+
+def test_the_script_sets_one_thread_before_numpy_is_imported(explored: Explored,
+                                                             tmp_path: Path) -> None:
+    """The environment asks for three; numpy reads it once, when it is first imported."""
+    names = ["OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"]
+    watched = WITHOUT_THE_TOOLBOX.replace("        return None\n", f"""\
+        if name == "numpy":
+            import os
+            print("numpy finds", *(os.environ[each] for each in {names}))
+        return None
+""")
+    assert watched != WITHOUT_THE_TOOLBOX
+    folder = tmp_path / "away"
+    folder.mkdir()
+    ran = fresh_python(watched, [str(explored.recipe.with_suffix(".py"))], folder,
+                       dict.fromkeys(names, "3"))
+    said = [line for line in ran.stdout.splitlines() if line.startswith("numpy finds")]
+    assert said == ["numpy finds 1 1 1"], ran.stdout + ran.stderr
+    assert ran.stdout.strip().splitlines()[-1] == "matches"
 
 
 # --- The script, where something differs ------------------------------------------------------
@@ -468,6 +552,22 @@ def test_without_the_packet_s_rows_file_it_says_so_and_ends(explored: Explored,
     assert all(score["reproduced"] is None for score in ran.result["scores"])
 
 
+def test_without_its_functions_file_the_script_stops_and_names_it(explored: Explored,
+                                                                  tmp_path: Path) -> None:
+    script = explored.recipe.with_suffix(".py")
+    explored.functions_file.unlink()
+    folder = tmp_path / "away"
+    folder.mkdir()
+    ran = fresh_python(WITHOUT_THE_TOOLBOX, [str(script)], folder)
+    assert ran.returncode != 0
+    assert ran.stderr.strip().splitlines()[-1] == (
+        f"ModuleNotFoundError: No module named '{explored.functions_file.stem}'")
+    opening = " ".join(ast.get_docstring(ast.parse(script.read_text("utf-8"))).split())
+    assert f"Keep it beside {explored.functions_file.name}" in opening
+    readme = (explored.run_folder / "packet" / "README.md").read_text(encoding="utf-8")
+    assert '"No module named"' in readme
+
+
 # --- The script, where the data are gone ------------------------------------------------------
 
 
@@ -529,10 +629,22 @@ def test_the_packet_s_readme_says_how_to_run_the_script(small_walk: Explored) ->
     assert re.search(rf"python \S*{MODEL}\.py", path.read_text(encoding="utf-8"))
 
 
+def test_the_packet_s_trace_lists_the_script_s_two_files(small_walk: Explored) -> None:
+    trace = json.loads((small_walk.run_folder / "packet" / "trace.json").read_text("utf-8"))
+    for path in (small_walk.recipe.with_suffix(".py"), small_walk.functions_file):
+        assert trace["files"][f"replay/{path.name}"] == {
+            "sha256": sha256(path.read_bytes()).hexdigest(), "step": "report"}
+
+
 def test_a_study_made_before_0_6_gets_no_script_and_the_report_says_so(
-        explored: Explored) -> None:
+        explored: Explored, tmp_path: Path) -> None:
     """Its Clean dataset has no Raw data hash or row numbers, and its packet no versions.
-    The script the run left before goes too: it would be read as this Report's."""
+    The script the run left before goes too, with all it left when it was run: it would be
+    read as this Report's."""
+    for packet in (explored.run_folder, published_generation(explored.run_folder)):
+        script = packet / "packet" / "replay" / f"{MODEL}.py"
+        finished(script, tmp_path / f"away-{packet.name}")
+        assert (script.parent / "__pycache__").is_dir()
     profile_file = explored.clean_folder / "profile.json"
     profile = json.loads(profile_file.read_text(encoding="utf-8"))
     for source in profile["preparation"]["sources"]:
@@ -544,6 +656,7 @@ def test_a_study_made_before_0_6_gets_no_script_and_the_report_says_so(
         printed = printed_by(opened_run(explored.study_folder, "models").go)
     assert "no step ran" in printed
     assert not list((explored.run_folder / "packet").rglob(f"{MODEL}.py"))
+    assert list((explored.run_folder / "packet" / "replay").iterdir()) == []
     pages = published_generation(explored.run_folder).glob("*.html")
     text = " ".join(re.sub(r"<[^>]+>", " ", page.read_text(encoding="utf-8"))
                     for page in [explored.run_folder / "overview.html", *pages])

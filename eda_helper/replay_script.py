@@ -1,8 +1,10 @@
-"""Build a Replay script from its recipe: one Python file that makes a model and its scores
-again without EDA Helper, and compares them with what the run published.
+"""Build a Replay script from its recipe: two Python files that make a model and its scores
+again without EDA Helper, and compare them with what the run published. The script is the one to
+read, `make_again` with its numbered steps. The functions file beside it, which
+`functions_module_of` names, holds what those steps call and what the run published.
 
 `write_script` reads one recipe, a JSON file `replay_recipe` writes, and nothing else of the
-Study, so the same recipe gives the same bytes on any computer. A script can be built again
+Study, so the same recipe gives the same bytes on any computer. Both files can be built again
 later, with no run:
 
     from pathlib import Path
@@ -10,69 +12,106 @@ later, with no run:
     replay_script.write_script(Path("order_value-shallow_tree-full.json"))
 
 A recipe holds `version`; `model`, its name; `steps`, in order, each a `function` and its
-`parameters`; `published`, each score as its `part`, `measure` and `value`; and `versions`, the
-software the run used. `STEPS` says how each step is written: the names it reads and gives, why
-it is there, and which functions of `replay_functions` the script then needs. A new kind of
-step is one more function there and one more entry here.
+`parameters`; `published`, each score as its `part`, `class` (only where it is one class's),
+`measure` and `value`; and `versions`, the software the run used. `STEPS` says how each step is
+written: the names it reads and gives, and why it is there. A new kind of step is one more
+function in `replay_functions` and one more entry here.
+
+The functions file holds the text of each step's function and of all that function reads, in
+turn: the constants, functions and classes of any Toolbox module, letter for letter, and the
+imports.
 """
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import inspect
 import json
+import re
+import symtable
+import sys
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 from . import replay_functions as functions
-from .refusals import refuse
+from .refusals import Refused, refuse
+from .suite_models import MOST_LEVELS, RARE_LEVEL_ROWS
 from .wording import joined_as_list
 
 # The recipe's shape, raised by one when a script built from an older recipe would differ.
-RECIPE_VERSION = 1
+RECIPE_VERSION = 2
 # How far a score may be from the published one, as a share of it, and still match.
 TOLERANCE = 1e-6
 # The Data packet's file of each row's place in the Raw data and part of the Split, which a
 # script reads, and how the name of a Report's folder starts, which a script looks for.
 ROWS_FILE = "rows.csv"
+# How the names of that file's columns start that mark the rows a Target's models read, the
+# Target's name after it.
+MODELS_READ = "models_read:"
 REPORT_PREFIX = "report-"
 # The packages pip installs by another name than they are imported by.
 _PACKAGE_NAMES = {"sklearn": "scikit-learn"}
 # The widest line of a script.
 LINE_WIDTH = 96
+# The longest name of a functions file, so that the script's import of it fits on a line.
+_LONGEST_MODULE = LINE_WIDTH - len("from  import (")
+# A model's name of plain words, each parted from the next by one `_` or `-`.
+_PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)*")
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Step:
     """How a script writes one step: the call of the function `function`, given the names in
     `reads` before its parameters, its answer named `gives` ("" for a step that adds to
-    `columns`), under a comment that says `why`. `needs` lists the other functions it calls,
-    and `imports` the lines the script then imports with, each of a library."""
+    `columns`), under a comment that says `why`."""
 
     function: Callable[..., object]
     reads: str
     gives: str
     why: str
-    needs: tuple[Callable[..., object], ...] = ()
-    imports: tuple[str, ...] = ()
+
+
+# What the comment on a fit says of its rows and of the columns a line reads.
+_SAMPLED = "Past `sample_rows` Training rows, it is fitted on that many, drawn at random."
+_MOST_ROWS = "It is fitted on at most `most_rows` Training rows, drawn at random."
+_REPEATS_LEFT_OUT = ("If the run made Predictors (`made_predictors` lists them), a column of "
+                     "theirs that only repeats a mix of the others is left out.")
+_PREDICT = "Predict the Validation and Confirmation rows, which the fit never read."
+_SCORE = ("Score the predictions, and how far each score could move with other rows. The same "
+          "`seed` gives the same random draws as the run's.")
+_SCORE_PARTS = f"{_SCORE} `parts` are the parts of the Split the run scored this model on."
+_WORKING_BYTES = "`working_bytes` is about how much memory it works in at a time."
+
+
+def _fit(function: Callable[..., object], why: str) -> _Step:
+    """The step that fits a model on the Training rows."""
+    return _Step(function=function, reads="rows", gives="model",
+                 why=f"Fit the model on the Training rows: {why}")
+
+
+def _prediction(function: Callable[..., object], why: str = _PREDICT) -> _Step:
+    """The step that predicts from the fitted model."""
+    return _Step(function=function, reads="model, rows", gives="predictions", why=why)
 
 
 STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.read_split, reads="packet / ROWS_FILE", gives="split",
           why="Read which part of the Split each row is in. The model was fitted on the "
-              "Training rows, compared with others on the Validation rows, and checked on the "
-              "Confirmation rows. A row marked as left out is in none of them: its date is too "
-              "close to another part's, or its Unit (what a row is about, such as one "
-              "customer) has rows in another part too.",
-          needs=(functions.csv_blocks_of,)),
+              "Training rows, compared with others on the Validation rows, and, for some "
+              "models only, checked on the Confirmation rows. A row marked as left out is too "
+              "close to another part: by its date, or since its Unit (what a row is about, "
+              "such as one customer) has rows in another part too. The run compared its "
+              "models on the same rows, so the file also marks the rows this model read "
+              "(`read_by`), and those read by the baseline it is measured against "
+              "(`baseline_read_by`)."),
     _Step(function=functions.read_columns, reads="study, split, differences", gives="columns",
           why="Read the columns this model needs, and clean them as the run did: each value is "
               "read as a number, a date or a level, and one that can't be is missing. Where a "
-              "Raw data file isn't found, the run's Clean dataset is read instead.",
-          needs=(functions.csv_blocks_of, functions.name_order_of, functions.raw_blocks_of,
-                 functions.typed_values_of, functions.starting_codes_of,
-                 functions.finished_column_of, functions.cleaned_raw_columns,
-                 functions.clean_dataset_columns, functions.raw_differences_of)),
+              "Raw data file isn't found, the run's Clean dataset is read instead."),
     _Step(function=functions.add_day_of_week, reads="columns", gives="",
           why="Add the day of the week, so the model can tell a Monday from a Friday."),
     _Step(function=functions.add_date_part, reads="columns", gives="",
@@ -89,64 +128,134 @@ STEPS = {step.function.__name__: step for step in (
           why="Add which range each number falls in, so the model can treat a whole range "
               "alike. The ranges are cut on Training rows alone."),
     _Step(function=functions.prepare_rows, reads="columns, split", gives="rows",
-          why="Keep the rows that hold every value the run's models of this Target needed, so "
-              "all of them were compared on the same rows. A category's rare levels are pooled "
-              "into one, since a few rows say little about a level: one is kept with at least "
-              "`fewest_rows` Training rows, up to the `most_levels` largest. The columns in "
-              "`unpooled` are ranges the run cut itself, so they keep every level. `features` "
-              "is whether the run made any Predictor, which changes how the levels are "
-              "numbered.",
-          needs=(functions.with_missing_level, functions.pooled_codes_of)),
-    _Step(function=functions.fit_shallow_tree, reads="rows", gives="model",
-          why="Fit the model on the Training rows: a tree of a few questions, such as whether "
-              "a number is above 50. Each row ends in one leaf, whose average is its "
-              "prediction. `depth` is the most questions in a row. A leaf holds at least "
-              "`leaf_rows` rows, and at least `leaf_share` of the rows fitted. Past "
-              "`sample_rows` Training rows, the tree is fitted on that many, drawn at random.",
-          needs=(functions.tree_table_of,),
-          imports=("from sklearn.tree import DecisionTreeRegressor",)),
-    _Step(function=functions.predict_shallow_tree, reads="model, rows", gives="predictions",
-          why="Predict the Validation and Confirmation rows, which the fit never read.",
-          needs=(functions.tree_table_of,)),
+          why="Keep the rows the run's model read, and turn each category into numbers. Its "
+              "rare levels are pooled into one, since a few rows say little about a level: one "
+              f"is kept with at least {RARE_LEVEL_ROWS} Training rows, up to the "
+              f"{MOST_LEVELS} largest. The columns in `unpooled` are ranges the run cut "
+              "itself, so they keep every level. The run numbers the levels another way once "
+              "it has made any Predictor, so `features` says whether it had."),
+    _Step(function=functions.balance_classes, reads="rows", gives="rows",
+          why="Add Training rows of the rarer classes, so the fit doesn't look past them. By "
+              "`method` \"random_oversampling\" each is a copy of a row, and by the others it "
+              "is made up from rows near each other. No added row is ever scored or counted. "
+              f"{_WORKING_BYTES}"),
+    _Step(function=functions.follow_units, reads="columns, split", gives="rows",
+          why="Work out how many days each row was followed, and whether the event was seen by "
+              "then. A row with no event yet still counts: it is known to have waited that "
+              "long. Only Training and Validation rows are read, and one row for each Unit."),
+    _Step(function=functions.fit_constant, reads="rows", gives="model",
+          why="Work out the baseline's one answer from the Training rows. It reads no "
+              "Predictor: a model worth using does better."),
+    _Step(function=functions.predict_constant, reads="model, rows", gives="predictions",
+          why="Give every Validation and Confirmation row that answer."),
+    _fit(functions.fit_least_squares,
+         f"the straight line with the least sum of squared misses. {_REPEATS_LEFT_OUT}"),
+    _fit(functions.fit_least_squares_of_log,
+         "the straight line of the Target's log with the least sum of squared misses, for a "
+         f"Target whose misses grow with its size. {_REPEATS_LEFT_OUT}"),
+    _fit(functions.fit_generalized_line,
+         "a straight line. For a yes/no Target (`family` \"Logit\") it is of the log-odds, "
+         "the log of the chance of yes over the chance of no, so a chance stays between 0 "
+         "and 1. For a count or an amount it is of the log of the expected value, so that "
+         "stays above 0. "
+         f"{_REPEATS_LEFT_OUT}"),
+    _fit(functions.fit_huber_line,
+         "a straight line that a few rows with large misses pull less than they pull least "
+         f"squares. {_SAMPLED} {_REPEATS_LEFT_OUT}"),
+    _fit(functions.fit_quantile_line,
+         "the straight line that a share `quantile` of the rows lie at or below. "
+         f"{_SAMPLED} {_REPEATS_LEFT_OUT}"),
+    _prediction(functions.predict_on_line),
+    _fit(functions.fit_line_per_class,
+         "a straight line for each class but the first, which together give each class's "
+         f"chance. {_SAMPLED} {_REPEATS_LEFT_OUT}"),
+    _prediction(functions.predict_line_per_class),
+    _fit(functions.fit_ordered_line,
+         "one straight line, and the points on it where one level gives way to the next. "
+         f"{_SAMPLED} {_REPEATS_LEFT_OUT}"),
+    _prediction(functions.predict_ordered_line),
+    _fit(functions.fit_by_elastic_net,
+         "a straight line whose coefficients are held small, and the weakest set to 0. "
+         f"`l1_ratio` is how much of that is by setting to 0. {_MOST_ROWS}"),
+    _fit(functions.fit_by_linear_svr,
+         f"a straight line that ignores misses smaller than `epsilon`. {_SAMPLED}"),
+    _fit(functions.fit_by_linear_svm,
+         f"the line that parts one class from the rest with the widest gap. {_SAMPLED}"),
+    _fit(functions.fit_by_naive_bayes,
+         "a bell curve of each column in each class. A row's chance of a class is how well it "
+         "fits that class's curves, taken one column at a time."),
+    _fit(functions.fit_by_lda,
+         "a bell curve over all the columns for each class, each of the same spread. "
+         f"{_SAMPLED}"),
+    _fit(functions.fit_by_qda,
+         "a bell curve over all the columns for each class, each of its own spread. "
+         f"{_SAMPLED}"),
+    _prediction(functions.predict_from_design),
+    _fit(functions.fit_by_kernel_svm,
+         "a straight line of how near a row is to each of `columns` Training rows, so it can "
+         f"bend. {_MOST_ROWS}"),
+    _prediction(functions.predict_from_kernel),
+    _fit(functions.fit_by_nearest_rows,
+         "it keeps them, and answers for a new row with its `neighbours` nearest. It keeps at "
+         f"most `most_rows`, drawn at random. {_WORKING_BYTES}"),
+    _fit(functions.fit_by_nearest_rows_on_components,
+         "it keeps them, and answers for a new row with its `neighbours` nearest. With this "
+         "many columns every row is about as far as any other, so distances are measured on a "
+         "few mixes of them. It keeps at most `most_rows`, drawn at random. "
+         f"{_WORKING_BYTES}"),
+    _prediction(functions.predict_from_nearest_rows),
+    _prediction(functions.predict_from_components),
+    _fit(functions.fit_by_one_tree,
+         "a tree of a few questions, such as whether a number is above 50. Each row ends in "
+         "one leaf, whose average is its prediction. `depth` is the most questions in a row. A "
+         "leaf holds at least `leaf_rows` rows, and at least `leaf_share` of the rows fitted. "
+         f"{_SAMPLED}"),
+    _fit(functions.fit_by_boosting,
+         f"many small trees, each fitted to what the ones before it still miss. {_SAMPLED}"),
+    _fit(functions.fit_by_forest,
+         "many trees, each on its own rows drawn at random, whose answers are averaged. "
+         f"{_SAMPLED}"),
+    _prediction(functions.predict_from_trees),
+    _fit(functions.fit_hazards,
+         "Cox's model, which says how many times as fast the event comes for each 1 more of a "
+         "number, or for a category's level against its first."),
+    _prediction(functions.predict_risk,
+                "Work out each row's risk, higher where the event is expected sooner."),
+    _Step(function=functions.predict_same_risk, reads="rows", gives="predictions",
+          why="Give every row the same risk. This is the baseline: it reads no Predictor, so "
+              "it can't say whose event comes first."),
     _Step(function=functions.score_number_target, reads="rows, predictions", gives="scores",
-          why="Score the predictions on each part, and how far each score could move with "
-              "other rows. The same `seed` gives the same random draws as the run's.",
-          needs=(functions.quantiles_of, functions.number_scores_of,
-                 functions.score_intervals_of)),
+          why=_SCORE_PARTS),
+    _Step(function=functions.score_classes, reads="rows, predictions", gives="scores",
+          why=_SCORE_PARTS),
+    _Step(function=functions.score_follow_up, reads="rows, predictions", gives="scores",
+          why=_SCORE),
 )}
 # What every script needs, whatever its steps.
 _ALWAYS = (functions.tell, functions.version_differences_of, functions.compared_scores_of,
-           functions.score_differences_of, functions.verdict_of, functions.report_result)
+           functions.score_differences_of, functions.replay_verdict_of, functions.report_result)
 
-_OPENING = '''"""Make one model and its scores again, and compare them with the run's:
-{model}
+_SCRIPT = '''{opening}
 
-This file stands alone: it needs {software}, and no EDA Helper.
-Open a terminal in this file's folder and run:
+from pathlib import Path
 
-    python {model}.py
+{functions_import}
 
-It finds the Study from its own place in the run's Data packet. If you moved it, or copied the
-packet elsewhere, keep the packet's files together and name the Study's folder too:
 
-    python {model}.py "path/to/the study"
+def make_again(study: Path, packet: Path, differences: list[str]
+               ) -> dict[str, dict[str, dict[str, float]]]:
+    """Make the model again from the data and return its scores, by part of the Split."""
+{steps}
+    return scores
 
-It takes as given what the run chose (the Split, how to read each column, the list of
-Predictors and every setting), and works out again the cleaned values, the Predictors made from
-them, the fit, the predictions and the scores.
 
-It warns about whatever differs from the run (a Raw data file, a version, a score) and carries
-on. It ends early only where it has nothing to work from, such as data that isn't where it looks
-or a packet without {rows_name}, and then says what is missing. Either way it prints each
-published score, beside the one made again where there is one. The last line is the verdict:
-"matches", "doesn't match" or "Not reproduced", with what differs or is missing. It writes the
-same to a file beside itself:
+if __name__ == "__main__":
+    run_and_compare(make_again, __file__)
+'''
 
-    {model}-result.json
+_FUNCTIONS = '''{opening}
 
-Read `make_again` first: it is the whole analysis, one step after another. The functions it
-calls are below it.
-"""
+from __future__ import annotations
 
 import os
 
@@ -154,50 +263,33 @@ import os
 for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ[variable] = "1"
 
-import csv
-import hashlib
-import io
-import json
-import math
-import re
-import sys
-import zipfile
-from collections.abc import Iterator
-from importlib import metadata
-from itertools import islice
-from pathlib import Path
-from platform import python_version
-
-import numpy as np
-import pandas as pd
 {imports}
+
 MODEL = {name}
 ROWS_FILE = {rows_file}
 # How far a score may be from the published one, as a share of it, and still match.
 TOLERANCE = {tolerance}
-# The software the run used. Of these, the script compares Python and PACKAGES, the packages it
-# imports, with yours.
+# The software the run used. Of these, Python and PACKAGES, the packages this file imports, are
+# compared with yours.
 VERSIONS = {versions}
 PACKAGES = {packages}
-# What the run published. A score's _low and _high are the ends of its interval,
-# and `number_scores_of` below says what each score is.
+# What the run published, by part of the Split, then by class: "" is the whole Target. A score's
+# _low and _high are the ends of its interval. The function below that works a score out says
+# what it is: `number_scores_of`, `follow_up_scores_of`, or for classes `class_scores_of` and
+# `every_class_scores_of`.
 PUBLISHED = {published}
 
 
-def make_again(study: Path, packet: Path, differences: list[str]
-               ) -> dict[str, dict[str, float]]:
-    """Make the model again from the data and return its scores, for each part of the Split."""
-{steps}
-    return scores
-
-
-def main() -> None:
-    """Make the model again, and report how it compares with the run."""
+def run_and_compare(make_again: Callable[[Path, Path, list[str]],
+                                         dict[str, dict[str, dict[str, float]]]],
+                    script: str) -> None:
+    """Make the model again with the `make_again` of the file `script`, and report how it
+    compares with the run."""
     if hasattr(sys.stdout, "reconfigure"):
         # A name this screen has no letters for is printed as its code, never an error.
         sys.stdout.reconfigure(errors="backslashreplace")
     print(f"Making {{MODEL}} again.")
-    here = Path(__file__).resolve()
+    here = Path(script).resolve()
     packet = here.parents[1]
     # The packet is in the run's folder, or in a Report's folder inside it.
     run_folder = packet.parent
@@ -210,11 +302,12 @@ def main() -> None:
     for sentence in version_differences_of(VERSIONS, PACKAGES):
         tell(differences, sentence)
     if not differences:
-        print("The versions of {software} are the run's own.")
+        named = ", ".join(["Python", *PACKAGES[:-1]])
+        print(f"The versions of {{named}} and {{PACKAGES[-1]}} are the run's own.")
     scores, stopped = {{}}, ""
     try:
         scores = make_again(study, packet, differences)
-    except ValueError as error:
+    except {stops} as error:
         stopped = str(error)
     except OSError as error:
         stopped = f"The file {{error.filename}} couldn't be opened."
@@ -224,34 +317,47 @@ def main() -> None:
         apart = [stopped]
     else:
         apart = score_differences_of(compared, TOLERANCE)
-        verdict = verdict_of(differences, apart, len(compared))
+        verdict = replay_verdict_of(differences, apart, len(compared))
     report_result(here.with_name(f"{{MODEL}}-result.json"), MODEL, compared, verdict,
                   [*differences, *apart])
 
 
-# --- The functions the steps call -------------------------------------------------------------
-
-
-{functions}
-
-
-if __name__ == "__main__":
-    main()
+{definitions}
 '''
 
 
-def write_script(recipe: Path) -> Path:
+def functions_module_of(model: str) -> str:
+    """The name Python imports the functions file of `model` by, its file's name without `.py`:
+    `order_value__shallow_tree__full_functions` for "order_value-shallow_tree-full". Each `-` is
+    two underscores, since "x-ordered_logit" and "x_ordered-logit" are two models. A name this
+    would leave unclear, too long or not one Python can import ends in a hash of it instead,
+    after three underscores, which no other has. So no two models share a file."""
+    module = f"{model.replace('-', '__')}_functions"
+    if len(module) <= _LONGEST_MODULE and _PLAIN_NAME.fullmatch(model):
+        return module
+    end = f"___{hashlib.sha256(model.encode('utf-8')).hexdigest()[:16]}_functions"
+    words = re.sub(r"[^A-Za-z0-9]+", "_", f"model {model}")
+    return words[:_LONGEST_MODULE - len(end)].strip("_") + end
+
+
+def write_script(recipe: Path) -> tuple[Path, Path]:
     """Write the Replay script of the recipe at the path `recipe` beside it, under its name
-    with `.py`, and return the script's path. A recipe version or a step this Toolbox doesn't
-    know is refused by name, and nothing is written."""
+    with `.py`, and the script's functions file. Return the paths of the two, in that order. A
+    recipe version or a step this Toolbox doesn't know is refused by name, and nothing is
+    written."""
     content = json.loads(recipe.read_text(encoding="utf-8"))
-    script = recipe.with_suffix(".py")
-    script.write_text(_script_text_of(content), encoding="utf-8", newline="\n")
-    return script
+    _refuse_unknown(content)
+    module = functions_module_of(content["model"])
+    paths = recipe.with_suffix(".py"), recipe.with_name(f"{module}.py")
+    copied = _copied_for([*_functions_called_by(content), *_ALWAYS])
+    texts = _script_text_of(content, module, copied), _functions_text_of(content, copied)
+    for path, text in zip(paths, texts, strict=True):
+        path.write_text(text, encoding="utf-8", newline="\n")
+    return paths
 
 
-def _script_text_of(recipe: dict[str, object]) -> str:
-    """The text of the Replay script of `recipe`."""
+def _refuse_unknown(recipe: dict[str, object]) -> None:
+    """Refuse a `recipe` of another version, or with a step that isn't in `STEPS`."""
     version = recipe.get("version")
     if version != RECIPE_VERSION:
         refuse(f"This recipe is version {version}, and this Toolbox builds a Replay script "
@@ -262,40 +368,271 @@ def _script_text_of(recipe: dict[str, object]) -> str:
             refuse(f"This recipe has the step {step['function']!r}, which this Toolbox can't "
                    "write in a Replay script. Build it with the version of EDA Helper that "
                    "wrote the recipe, or run explore again.")
-    used = [STEPS[step["function"]] for step in recipe["steps"]]
+
+
+def _functions_called_by(recipe: dict[str, object]) -> list[Callable[..., object]]:
+    """The function each step of `recipe` calls."""
+    return [STEPS[step["function"]].function for step in recipe["steps"]]
+
+
+def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied]) -> str:
+    """The text of the Replay script of `recipe`, which imports from the functions file
+    `module`, with everything `copied` into that."""
+    model = recipe["model"]
+    packages = _packages_of(_imports_in(copied))
+    opening = _docstring_of(
+        "Make one model and its scores again, and compare them with the run's:\n" + model,
+        f"It needs {joined_as_list(['Python', *packages])}, and no EDA Helper. Keep it beside "
+        f"{module}.py, which holds the functions it calls: without that file, Python stops and "
+        "names it. Open a terminal in this file's folder and run:",
+        f"    python {model}.py",
+        "If you moved it, or copied the Data packet elsewhere, keep the packet's files "
+        "together and name the Study's folder too:",
+        f'    python {model}.py "path/to/the study"',
+        "It takes as given what the run chose: the Split, how to read each column, the list of "
+        "Predictors and every setting. It works out again the cleaned values, the Predictors "
+        "made from them, the fit, the predictions and the scores.",
+        "It prints each published score beside the one made again, and writes the same to "
+        f"{model}-result.json. Whatever differs from the run, such as a Raw data file or a "
+        "version, is a warning, and it carries on. The last line is the verdict, one of three:",
+        f'- "matches": every score is within 1 part in {1 / TOLERANCE:,.0f} of the published '
+        "one. What else differs from the run, if anything, is named after it.\n"
+        '- "doesn\'t match": at least one score differs by more.\n'
+        '- "Not reproduced": it had nothing to work from, and the line says what is missing.')
+    names = {function.__name__ for function in _functions_called_by(recipe)}
+    return _SCRIPT.format(
+        opening=opening, steps=_steps_text_of(recipe["steps"]),
+        functions_import=_import_text_of(module, ["ROWS_FILE",
+                                                  *sorted({*names, "run_and_compare"})]))
+
+
+def _functions_text_of(recipe: dict[str, object], copied: list[_Copied]) -> str:
+    """The text of the functions file of `recipe`, which holds everything `copied`."""
     published = {}
-    for score in recipe["published"]:
-        published.setdefault(score["part"], {})[score["measure"]] = score["value"]
-    imports = set()
-    for step in used:
-        imports.update(step.imports)
-    packages = ["numpy", "pandas", *_packages_of(sorted(imports))]
-    return _OPENING.format(
-        model=recipe["model"], name=_literal_of(recipe["model"], 0),
-        imports="".join(f"{line}\n" for line in sorted(imports)),
-        software=joined_as_list(["Python", *packages]), packages=_literal_of(packages, 0),
-        rows_name=ROWS_FILE, rows_file=_literal_of(ROWS_FILE, 0),
-        report_prefix=_literal_of(REPORT_PREFIX, 0),
-        tolerance=TOLERANCE,
-        versions=_literal_of(recipe["versions"], 0), published=_literal_of(published, 0),
-        steps=_steps_text_of(recipe["steps"]), functions=_functions_text_of(used))
+    # The whole Target's scores come before each class's.
+    for score in sorted(recipe["published"], key=lambda score: "class" in score):
+        by_class = published.setdefault(score["part"], {})
+        by_class.setdefault(score.get("class", ""), {})[score["measure"]] = score["value"]
+    imports = _imports_in(copied)
+    stops = "ValueError"
+    if any(each.name == Refused.__name__ for each in copied):
+        stops = f"(ValueError, {Refused.__name__})"
+    opening = _docstring_of(
+        f"Keep this file beside {recipe['model']}.py, which calls the functions in it.",
+        "You can skip it: the script has every step in order. This file holds how each step is "
+        "done, what the run published, and the comparison with it.")
+    return _FUNCTIONS.format(
+        opening=opening, name=_literal_of(recipe["model"], 0),
+        imports=_imports_text_of(imports), stops=stops,
+        packages=_literal_of(_packages_of(imports), 0),
+        rows_file=_literal_of(ROWS_FILE, 0), report_prefix=_literal_of(REPORT_PREFIX, 0),
+        tolerance=TOLERANCE, versions=_literal_of(recipe["versions"], 0),
+        published=_literal_of(published, 0), definitions=_definitions_text_of(copied))
 
 
-def _packages_of(imports: list[str]) -> list[str]:
-    """The packages the import lines `imports` read from, once each, by the name pip installs
-    them by, which the run's versions are listed under."""
-    modules = [line.split()[1].partition(".")[0] for line in imports]
-    return list(dict.fromkeys(_PACKAGE_NAMES.get(module, module) for module in modules))
+def _docstring_of(*paragraphs: str) -> str:
+    """The docstring that opens a file: `paragraphs` with a blank line between them, each line
+    of them wrapped to a script's width."""
+    wrapped = []
+    for position, paragraph in enumerate(paragraphs):
+        start = '"""' if position == 0 else ""
+        wrapped.append("\n".join(
+            textwrap.fill(line, LINE_WIDTH, break_long_words=False, break_on_hyphens=False,
+                          subsequent_indent="  " if line.startswith("- ") else "")
+            for line in f"{start}{paragraph}".split("\n")))
+    return "\n\n".join(wrapped) + '\n"""'
 
 
-def _functions_text_of(used: list[_Step]) -> str:
-    """The text of every function the steps `used` call, once each, in the order
-    `replay_functions` has them."""
-    wanted = set(_ALWAYS)
-    for step in used:
-        wanted |= {step.function, *step.needs}
-    in_order = sorted(wanted, key=lambda function: function.__code__.co_firstlineno)
-    return "\n\n".join(inspect.getsource(function) for function in in_order).rstrip("\n")
+# --- What a script copies ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Copied:
+    """Something a script holds under the name `name`: what the Toolbox's `module` defines by
+    `node`, its import, assignment, function or class."""
+
+    name: str
+    module: str
+    node: ast.stmt
+
+
+@cache
+def _lines_and_nodes_of(module: str) -> tuple[list[str], dict[str, ast.stmt]]:
+    """The lines of the loaded `module`'s file, and what defines each of its names."""
+    source = inspect.getsource(sys.modules[module])
+    nodes = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            nodes[node.name] = node
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            nodes |= {alias.asname or alias.name: node for alias in node.names}
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                nodes |= {part.id: node for part in ast.walk(target)
+                          if isinstance(part, ast.Name)}
+    return source.splitlines(), nodes
+
+
+@cache
+def _definition_of(name: str, module: str) -> _Copied | None:
+    """What the name `name` is in `module`, followed to the Toolbox module that defines it or
+    to the import of a library; None for a name of Python's own."""
+    _, nodes = _lines_and_nodes_of(module)
+    node = nodes.get(name)
+    if node is None:
+        return None
+    if isinstance(node, ast.ImportFrom) and node.level:
+        if node.module is None:
+            refuse(f"A Replay script can't copy code that reads the whole module {name}.")
+        (original,) = [alias.name for alias in node.names
+                       if (alias.asname or alias.name) == name]
+        return _definition_of(original, f"{__package__}.{node.module}")
+    return _Copied(name=name, module=module, node=node)
+
+
+@cache
+def _names_read_by(text: str) -> tuple[str, ...]:
+    """The names the function, class or assignment `text` reads from around it, its hints'
+    included, in name order."""
+    top = symtable.symtable(text, "copied", "exec")
+    names = set()
+    waiting = [top]
+    while waiting:
+        table = waiting.pop()
+        waiting += table.get_children()
+        names |= {symbol.get_name() for symbol in table.get_symbols()
+                  if symbol.is_referenced() and (table is top or symbol.is_global())}
+    return tuple(sorted(names))
+
+
+def _text_of(copied: _Copied) -> str:
+    """The text of `copied` as its module has it, with a decorator, and a constant's comment
+    above it. A constant worked out from the Toolbox's others is written as its value."""
+    lines, nodes = _lines_and_nodes_of(copied.module)
+    node = copied.node
+    first = min([node.lineno, *(each.lineno for each in getattr(node, "decorator_list", []))])
+    text = "\n".join(lines[first - 1:node.end_lineno])
+    if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+        return text
+    reads = [nodes[name] for name in _names_read_by(text) if name in nodes]
+    is_plain = isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+    if not is_plain or any(not isinstance(each, (ast.Import, ast.ImportFrom)) or
+                           getattr(each, "level", 0) for each in reads):
+        value = vars(sys.modules[copied.module])[copied.name]
+        text = f"{copied.name} = {_literal_of(value, 0)}"
+    comment = first - 1
+    while comment > 0 and lines[comment - 1].startswith("# ") and not lines[
+            comment - 1].startswith("# ---"):
+        comment -= 1
+    return "\n".join([*lines[comment:first - 1], text])
+
+
+def _copied_for(called: list[Callable[..., object]]) -> list[_Copied]:
+    """The functions `called` and everything they read, in turn, once each, in the order their
+    modules have them, those of `replay_functions` first. Two different things of one name are
+    refused, since a script can hold only one."""
+    found = {}
+    waiting = [_definition_of(function.__name__, function.__module__) for function in called]
+    while waiting:
+        copied = waiting.pop()
+        if copied is None or found.get(copied.name) == copied:
+            continue
+        held = found.setdefault(copied.name, copied)
+        if isinstance(copied.node, (ast.Import, ast.ImportFrom)):
+            if _import_line_of(held) != _import_line_of(copied):
+                refuse(f"A Replay script can't import two things as {copied.name}.")
+            continue
+        if held is not copied:
+            refuse(f"A Replay script can't hold {copied.name} from both {held.module} and "
+                   f"{copied.module}. Rename one of them.")
+        waiting += [_definition_of(name, copied.module)
+                    for name in _names_read_by(_text_of(copied))]
+    return sorted(found.values(), key=lambda each: (
+        each.module != functions.__name__, each.module, each.node.lineno, each.name))
+
+
+def _import_line_of(copied: _Copied) -> tuple[str, str]:
+    """The module an import reads and what it takes from it, such as ("scipy", "special"), or
+    "" for the module itself, with the name it goes by where that differs."""
+    (alias,) = [each for each in copied.node.names
+                if (each.asname or each.name) == copied.name]
+    renamed = f" as {alias.asname}" if alias.asname else ""
+    if isinstance(copied.node, ast.Import):
+        return f"{alias.name}{renamed}", ""
+    return copied.node.module, f"{alias.name}{renamed}"
+
+
+def _root_of(imported: _Copied) -> str:
+    """The package an import reads."""
+    return _import_line_of(imported)[0].split()[0].partition(".")[0]
+
+
+def _imports_text_of(imports: list[_Copied]) -> str:
+    """The import lines of a functions file: Python's own modules, then the libraries'. Its
+    `run_and_compare` reads the first three whatever the steps do."""
+    taken = {("sys", ""), ("pathlib", "Path"), ("collections.abc", "Callable"),
+             *(_import_line_of(each) for each in imports)}
+    groups = []
+    for is_library in (False, True):
+        lines, names = [], {}
+        for module, name in sorted(taken):
+            root = module.split()[0].partition(".")[0]
+            if (root not in sys.stdlib_module_names) != is_library:
+                continue
+            if name:
+                names.setdefault(module, []).append(name)
+            else:
+                lines.append(f"import {module}")
+        lines += [_import_text_of(module, listed) for module, listed in names.items()]
+        groups.append("\n".join(lines))
+    return "\n\n".join(groups)
+
+
+def _import_text_of(module: str, names: list[str]) -> str:
+    """The import of `names` from `module`, with a line for each where one can't hold them."""
+    line = f"from {module} import {', '.join(names)}"
+    if len(line) <= LINE_WIDTH:
+        return line
+    return "\n".join([f"from {module} import (", *(f"    {name}," for name in names), ")"])
+
+
+def _imports_in(copied: list[_Copied]) -> list[_Copied]:
+    """The imports among what is `copied`."""
+    return [each for each in copied if isinstance(each.node, (ast.Import, ast.ImportFrom))]
+
+
+def _packages_of(imports: list[_Copied]) -> list[str]:
+    """The packages `imports` read from, once each, by the name pip installs them by, which the
+    run's versions are listed under."""
+    roots = {_root_of(each) for each in imports} - sys.stdlib_module_names
+    return [_PACKAGE_NAMES.get(root, root) for root in sorted(roots)]
+
+
+def _definitions_text_of(copied: list[_Copied]) -> str:
+    """The text of everything `copied` but the imports: the constants, the functions the steps
+    call, and the Toolbox's own code that these call."""
+    constants, own, borrowed = [], [], []
+    for each in copied:
+        if isinstance(each.node, (ast.Assign, ast.AnnAssign)):
+            constants.append(_text_of(each))
+        elif not isinstance(each.node, (ast.Import, ast.ImportFrom)):
+            (own if each.module == functions.__name__ else borrowed).append(_text_of(each))
+    parts = []
+    if constants:
+        parts.append(f"{_heading_of('What the functions below read')}\n\n\n"
+                     + "\n".join(constants))
+    parts.append("\n\n\n".join([_heading_of("The functions the steps call"), *own]))
+    if borrowed:
+        parts.append("\n\n\n".join([
+            _heading_of("Copied letter for letter from EDA Helper, which isn't needed"),
+            *borrowed]))
+    return "\n\n\n".join(parts)
+
+
+def _heading_of(title: str) -> str:
+    """The line that opens a section of a script."""
+    return f"# --- {title} ".ljust(LINE_WIDTH, "-")
 
 
 def _steps_text_of(steps: list[dict[str, object]]) -> str:
@@ -356,20 +693,33 @@ def _flat_literal_of(value: object) -> str:
 
 def _literal_of(value: object, indent: int, taken: int = 0) -> str:
     """`_flat_literal_of` where it fits on a line that starts at `indent` and has `taken`
-    letters before it; else a dict with a line for each key, or a list filled line by line."""
+    letters before it; else a dict with a line for each key, a list filled line by line, or a
+    text in brackets, in pieces that Python joins."""
     flat = _flat_literal_of(value)
-    if indent + taken + len(flat) < LINE_WIDTH or not isinstance(value, (dict, list)):
+    if indent + taken + len(flat) < LINE_WIDTH or not isinstance(value, (dict, list, str)):
         return flat
     inside = " " * (indent + 4)
+    if isinstance(value, str):
+        pieces = []
+        for letter in value:
+            if pieces and len(inside + _flat_literal_of(pieces[-1] + letter)) <= LINE_WIDTH:
+                pieces[-1] += letter
+            else:
+                pieces.append(letter)
+        return "\n".join(["(", *(f"{inside}{_flat_literal_of(piece)}" for piece in pieces),
+                          " " * indent + ")"])
     if isinstance(value, dict):
         items = []
         for key, item in value.items():
-            name = _flat_literal_of(key)
-            items.append(f"{inside}{name}: {_literal_of(item, indent + 4, len(name) + 2)},")
+            name = _literal_of(key, indent + 4, 2)
+            before = len(name.rpartition("\n")[2]) + 2
+            if "\n" in name:
+                before -= indent + 4
+            items.append(f"{inside}{name}: {_literal_of(item, indent + 4, before)},")
         return "\n".join(["{", *items, " " * indent + "}"])
     lines = [inside]
     for item in value:
-        text = f"{_flat_literal_of(item)},"
+        text = f"{_literal_of(item, indent + 4)},"
         if lines[-1] != inside and len(lines[-1]) + 1 + len(text) > LINE_WIDTH:
             lines.append(inside)
         lines[-1] += text if lines[-1] == inside else f" {text}"

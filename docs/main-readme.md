@@ -790,9 +790,10 @@ a Lead up: a small gap is a weaker reason to look.
 
 An explore run's `packet/rows.csv` adds which rows each Target's models read. In its
 `models_read:order_value` column, True means the models were fitted on the row or scored on it.
-False means the Split left the row out, or the row lacks a value the models need. A Target that is
-a time to event has no such column, and a model fitted from a graph you drew may read other
-rows than the ones marked. If a run reads several Clean datasets, `rows.csv` holds the rows of
+False means the Split left the row out, or the row lacks a value the models need. A model
+fitted from a graph you drew can read other rows, so it has a column of its own:
+`models_read:order_value:bayesian_network`. The models of the time until an event also read
+rows the Split left out. If a run reads several Clean datasets, `rows.csv` holds the rows of
 all of them, with a `clean_dataset` column that names each row's, and `packet/cleaning/` has a
 folder for each.
 
