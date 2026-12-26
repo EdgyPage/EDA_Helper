@@ -174,10 +174,11 @@ FILES: tuple[str, ...] = (
     "steps_explore_node_gains.py", "report_explore_node_gains.py",  # 19 what each Node adds
     # 24 a model made again without the Toolbox: its recipe, its script, the code it copies
     "replay_recipe.py", "replay_script.py", "replay_functions.py",
+    "reader_notes.py", "reader_notes.html",             # 40 a reader's notes on a Report
     # 44 the run log, in a folder of its own: the log, the actions it can hold, each column's
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
-    "run_log/trace.py", "steps_explore_run_log.py",
+    "run_log/trace.py", "steps_explore_run_log.py", "steps_explore_run_log_search.py",
     "report_decided.py",                                # 45 the Topic "How this run decided"
 )
 
@@ -206,7 +207,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "shuffle_test", "target_gate", "screens", "predictor_record",
         "model_weights", "replay_script", "replay_functions")),
     ("L3 pages and graphs", (
-        "page", "notes", "charts_distributions", "charts_findings", "report",
+        "page", "notes", "reader_notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",
         "report_evidence", "report_pages", "report_build", "report_gallery",
         "report_overview", "report_claims", "report_shared_topics", "report_history",
@@ -223,7 +224,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_model_replay", "steps_explore_model_rows",
         "steps_explore_model_sizes", "steps_explore_model_time_to_event",
         "steps_explore_models", "steps_explore_node_gains", "steps_explore_pruning",
-        "steps_explore_run_log", "steps_explore_run_plan",
+        "steps_explore_run_log", "steps_explore_run_log_search", "steps_explore_run_plan",
         "steps_explore_search", "steps_explore_search_candidates",
         "steps_explore_search_families", "steps_explore_search_fits",
         "steps_explore_search_gate", "steps_explore_search_halving",

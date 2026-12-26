@@ -272,6 +272,29 @@ class Run:
         return report_share.export_topics(self._folder, Path(destination),
                                           content["report"]["export_topics"])
 
+    def copy_with_notes(self, destination: str | Path) -> Path:
+        """Copy the published Report to a new folder, each page with a Notes button.
+
+        A reader writes Reader notes with the button: notes on a page, kept in the reader's
+        browser and never in the Report. The copy starts with none. To see notes you wrote
+        on the original, save them to a file there and open that file in the copy.
+
+        `destination` is a folder that doesn't exist yet, such as "report-with-notes". A name
+        alone makes it in the folder Python works from: in the run's own notebook, the run's
+        folder.
+
+        The copy is the whole Report with its Data packet. The published files stay as they
+        are, and no step runs. Open the returned overview in a browser and choose Notes at
+        the bottom right of any page.
+
+        It copies a Report whose entry page is overview.html, such as one published with
+        report.reader_notes set to false. It refuses a run that has only report.html, which an
+        earlier version wrote: start a new run to publish a Report it can copy. It also
+        refuses a Report with a missing file or a changed page: restore the run's folder from a
+        complete copy, or call `go()`, which publishes the Report again.
+        """
+        return report_share.copy_with_notes(self._folder, Path(destination))
+
     def snapshot_report(self, name: str) -> Path:
         """Save the latest published Report, including its notes and evidence.
 

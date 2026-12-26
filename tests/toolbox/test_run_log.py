@@ -53,8 +53,9 @@ from eda_helper.report_share import export_topics
 from eda_helper.run import Run
 from eda_helper.run_log.actions import about_the_log
 from eda_helper.run_log.log import with_answers, with_step_rows
-from eda_helper.steps_explore_run_log import (
-    _lead_text_of, _log_judged_models, _log_picks, _log_stage, _settings_reason_of,
+from eda_helper.steps_explore_run_log import _lead_text_of, _log_picks
+from eda_helper.steps_explore_run_log_search import (
+    _log_stage, _settings_reason_of, log_judged_models,
 )
 from eda_helper.text import number_text
 from eda_helper.workflows import WORKFLOWS
@@ -491,7 +492,7 @@ def test_each_predictor_the_rounds_removed_has_a_row_with_its_cycle() -> None:
         id="profile:ruled-out-late", kind="test result", title="Ruled out", caption="", n=10,
         data={"models": [], "list_comparisons": [], "cycles": cycles})
     rows = []
-    _log_judged_models(rows, "late", {}, StepResult(artifacts=[ruled_out]))
+    log_judged_models(rows, "late", {}, StepResult(artifacts=[ruled_out]))
     assert [(row.action, row.target, row.column, row.parameters["cycle"], row.evidence)
             for row in rows] == [
         ("predictor_removed", "late", name, cycle, ruled_out.id)
@@ -632,7 +633,7 @@ def test_a_refused_check_and_a_fit_with_no_score_are_two_actions() -> None:
                           caption="", n=1, data={"model_id": "late-knn-full",
                                      "refused_by_neighbour_check": True})]
     rows = []
-    _log_judged_models(rows, "late", {"refusals": {
+    log_judged_models(rows, "late", {"refusals": {
         "knn (full)": "The search refused it.", "logit (full)": "A chance is missing."}},
         StepResult(artifacts=cards))
     assert [(row.action, row.model) for row in rows] == [
@@ -650,7 +651,7 @@ def dropped_rows() -> dict[str, run_log.LogRow]:
     scores = pd.DataFrame({"model": ["baseline (full)", "ols (full)", "ols (pruned)"],
                            "row": ["baseline", "ols", "ols"], "log_loss": [0.5, 0.5003, 0.61]})
     rows = []
-    _log_judged_models(rows, "late", {"ruled_out": {"ols (full)": "x", "ols (pruned)": "x"}},
+    log_judged_models(rows, "late", {"ruled_out": {"ols (full)": "x", "ols (pruned)": "x"}},
                        StepResult(artifacts=[
         ArtifactData(id="profile:ruled-out-late", kind="test result", title="", caption="", n=1,
                      data={"measure": "log loss", "models": [found], "list_comparisons": [],
@@ -738,7 +739,7 @@ def judged_rows(gain: float) -> list[run_log.LogRow]:
                 "rote_features_left_out": False, "gain": gain, "gain_low": gain - 1,
                 "gain_high": gain + 1, "cycle": 1}
     rows = []
-    _log_judged_models(rows, "late", {}, StepResult(artifacts=[ArtifactData(
+    log_judged_models(rows, "late", {}, StepResult(artifacts=[ArtifactData(
         id="profile:ruled-out-late", kind="test result", title="Ruled out", caption="", n=10,
         data={"measure": "log loss", "models": [found], "list_comparisons": [compared],
               "cycles": []})]))

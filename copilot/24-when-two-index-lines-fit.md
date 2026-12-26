@@ -91,9 +91,10 @@ choose the file to load.
   02 beside it only for a section 22 doesn't write.
 - **R22** Carrying a describe run's "Questions worth asking" into an explore run: 23, not 02 or
   11.
-- **R23** A Report view, a finding's words for how sure it is ("held up"), its pointer or a
-  `?view=` link: 05 with 25. Not 25 for prior exposure (05 alone), a week (R6), or whether a
-  model's score was checked on other rows (05 with 18).
+- **R23** A Report view, a finding's words for how sure it is ("held up"), its pointer, a `?view=`
+  link, or a page's Notes button (a Reader note) and leaving it out: 05 with 25. Not 25 for prior
+  exposure (05 alone), a week (R6), or whether a model's score was checked on other rows (05 with
+  18). A cell that copies a Report to give it the button: 01 with 25.
 - **R24** Reading what an explore Report says it left out: 26 alone, such as why a Target's
   search stopped, a model with a score and no rank, or a Predictor classed noise, redundant,
   interaction-only or uncertain; also whether fewer Predictors do about as well, a size group or

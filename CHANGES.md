@@ -240,6 +240,28 @@ comes first. The version is the one `eda_helper/version.txt` names.
   makes the features, fits the model and scores it, then prints each published score beside the one
   it made and says whether they match. A changed Raw data file or another version is a warning, and
   the script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
+- **A Replay script checks a model without EDA Helper.** An explore run now writes one for every
+  kind of model it fits, in the Data packet's `replay` folder. It is two files that belong together:
+  the script, which has each step in order and is the one to read, and a file of the functions it
+  calls, whose name ends in `_functions.py`. They need only Python, numpy, pandas and those of
+  SciPy, scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the
+  columns, makes the features, fits the model and scores it, then prints each published score beside
+  the one it made and says whether they match. A changed Raw data file or another version is a
+  warning, and the script carries on. If a Raw data file isn't found, it starts from the Clean
+  dataset. If that isn't found either, the script says "Not reproduced", which folder it looked in
+  and how to name another. The packet's new `README.md` says how to run it. It makes the features,
+  the filled values and the interactions that explore made for the model again too. What they
+  learned from the Training rows, such as the value a gap is filled with, it learns again there.
+  What the run was given or its search found, such as a tree rule's thresholds and levels, it takes
+  as given, and the step of a rule says which of the two it was. A model has none yet if it needs a
+  column that prepare changed or made, such as the log of a number, or its Raw data went through a
+  Cleaning script: the Report and the packet's `README.md` then say why. A model of the time until
+  an event has no Confirmation score, so its script checks the Validation score alone. In the
+  packet's `rows.csv`, each row now also has `left_out`, whether the Split left it out, and
+  `weight`, how much it counts in a score. Where prepare kept exact copies of a row and a feature is
+  learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
+  `split_unit:` and the Target's name, which the Replay script reads. For a Study from an earlier
+  version, run prepare again, then explore.
 - **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
   number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
   Run plan's Search plan could promise more fits or fewer than that: it shared one budget between
@@ -249,19 +271,6 @@ comes first. The version is the one `eda_helper/version.txt` names.
   beside the minutes asked for over all the Targets. Where the two are far apart, it names the
   setting to change. The search itself tries the same settings as before, and the budget still never
   stops it.
-- **A Replay script checks a model without EDA Helper.** An explore run now writes one for a shallow
-  tree of a number Target, in the Data packet's `replay` folder. It is one Python file that needs
-  only Python, numpy, pandas and scikit-learn. From the Raw data it cleans the columns, makes the
-  features, fits the tree and scores it, then prints each published score beside the one it made
-  and says whether they match. A changed Raw data file or another version is a warning, and the
-  script carries on. If a Raw data file isn't found, it starts from the Clean dataset. If that
-  isn't found either, the script says "Not reproduced", which folder it looked in and how to name
-  another. The packet's new `README.md` says how to run it. A model has none yet if it needs a step
-  the script can't make, such as an interaction, a Cleaning script, a group average or classes
-  weighted to count alike: the Report and the packet's `README.md` then say why. A model of the time until an event has no Confirmation score, so its script checks
-  the Validation score alone. In the packet's `rows.csv`, each row now also has `left_out`, whether
-  the Split left it out, and `weight`, how much it counts in a score. For a Study from an earlier
-  version, run prepare again, then explore.
 - **Plainer facts in the Reports and the guide.** Explore's list of the Predictors each model read
   said that no transform was offered for a column such as `distance_km`, though prepare had made
   `distance_km_log` from it. Its line now names that column and says whether the model reads it
@@ -271,6 +280,31 @@ comes first. The version is the one `eda_helper/version.txt` names.
   group by a column now says that the Split will try to balance its parts by that column. The
   README's Step 11 now says which steps run again after a Decision, and seven Statistics guide
   entries are corrected. No number changes.
+- **Write notes on a Report as you read it.** Each page of a Report now has a small Notes button.
+  Choose it, then select text or pick a heading, graph, table or Model card, and write a Reader
+  note. You can edit, delete and list a page's notes, save them to a file, one for each page, and
+  open that file on another computer. The notes are kept in your browser and in the file you
+  save. The Report's own files never change. Clearing the browser's data deletes any note you
+  haven't saved to a file. When the run publishes its Report again your notes still show, and
+  each says if the text or part it was on is gone. Where a file you open holds a later wording
+  of a note, the note keeps both. A Report you share with `run.export_topics` has the button if
+  the published Report does. For a Report already published,
+  `run.copy_with_notes("report-with-notes")` makes a copy that has it, in a new folder: in the
+  run's folder, when you call it from the run's notebook. It can't copy a run that has only
+  `report.html`, which an earlier version wrote. To
+  publish without it, set `report.reader_notes` to `false` in the Run file, or untick it in the
+  Dashboard. It adds about 30 KB to each page.
+- **The search can use more than the last value of a linked dataset.** Where another dataset has
+  several rows for one row of the Target's, explore also works out their mean, lowest and highest
+  (of each number column), their count, and the time since the last. Each is a new Predictor list,
+  beside the last values: `mean`, `lowest`, `highest`, `count` and `time_since_last`. A Family takes
+  one where it is shown better than every Predictor together on the Validation rows. Where the two
+  can't be compared, it takes the list with the smallest loss and warns, as for every other list.
+  The summaries read the rows that the last value is chosen from, those known before the cutoff.
+  A row dated the cutoff's own day, where one of the two has no hour, is read with a warning, and
+  the summaries read it too. The new lists use some of the search's budget, so a run with such a
+  dataset can choose different settings or another model than before. The Run plan says how many
+  fits they take, and `suite.pin` can name them.
 
 ## 0.5.0
 

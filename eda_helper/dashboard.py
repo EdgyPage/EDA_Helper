@@ -710,6 +710,10 @@ REPORT_FIELD = field("report", "Report", "object", fields=[
     field("memory_share", "Share of available working memory", "number",
           f"Enter a fraction above {run_file.REPORT_BOUNDS['memory_share_above']} and up to "
           f"{run_file.REPORT_BOUNDS['most_memory_share']}. Use 0.25 for a quarter."),
+    field("reader_notes", "Reader notes on each page", "flag",
+          "Each page of the Report gets a Notes button, where a reader writes notes. The notes "
+          "stay in the reader's browser and in the file they save, and never change the "
+          "Report. Untick to leave the button out."),
 ])
 
 DECISIONS_FIELD = field("decisions", "Decisions", "decisions")
@@ -2965,6 +2969,10 @@ function reportProblems(report) {
   const most = bounds.most_memory_share;
   if (!(isNumber(share) && share > above && share <= most)) {
     problems.push(checkSentence('memory_share', {above, most}));
+  }
+  if (typeof report.reader_notes !== 'boolean') {
+    problems.push(checkSentence('true_or_false',
+      {label: 'report.reader_notes', value: jsonOf(report.reader_notes)}));
   }
   return problems;
 }

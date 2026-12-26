@@ -40,7 +40,7 @@ from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
 from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, modelled_targets,
                             rows_mark_of, write_replay_scripts)
-from .replay_script import REPORT_PREFIX, ROWS_FILE
+from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT
 from .report_decided import NO_LOG, page_of_each_life, resolve_life_links
 from .report_decided import KEY as DECIDED
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
@@ -51,7 +51,7 @@ from .report_history import (METRICS_SLOT, TopicPages, comparable_baseline, gene
                              verify_pages, write_drawings, write_page, write_publication)
 from .report_library import library_pages
 from .report_overview import render_overview
-from .report_pages import TopicPage, page_pattern, page_warning, render_topic
+from .report_pages import PageAssets, TopicPage, page_pattern, page_warning, render_topic
 from .report_prepare import preparation_id
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 from .rules import sentence_of
@@ -65,7 +65,7 @@ from .steps_explore import SEED
 from .steps_explore_model_replay import _model_rows_again_of, _network_curve_rows_of
 from .steps_explore_model_rows import _shared_scoring_rows
 from .steps_explore_model_time_to_event import followed_rows_mark_of
-from .steps_explore_run_log import CONFIRMED_SCORES
+from .steps_explore_run_log import CONFIRMED_SCORES, units_with_copies_of
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text
@@ -176,8 +176,9 @@ def _write_rows(packet: Path, inputs: StepInputs, origins: list[CleanOrigin]) ->
     """Write `rows.csv` to `packet`: for each row of each Clean dataset, in its order, its Raw
     data source, its number there from 0, its part of the Split, whether the Split left it out
     (`left_out`) and its `weight`, where the Split has them, and, for each Target explore
-    modelled, whether its models read the row, and whether its Bayesian network did. It holds
-    no value of the data. A Clean dataset with no saved row numbers, as an older version wrote,
+    modelled, whether its models read the row, whether its Bayesian network did, and the row's
+    Unit by number, where a model needs it and the Unit key doesn't give it. It holds no value
+    of the data. A Clean dataset with no saved row numbers, as an older version wrote,
     has no rows here. The dataset's name is a column only where the run read several. Each
     dataset's rows are written before the next's are read."""
     numbered = [origin for origin in origins if origin.holds_rows()]
@@ -217,6 +218,10 @@ def _row_places_of(origin: CleanOrigin, inputs: StepInputs,
             marks |= _rows_models_read(inputs, profile, setup)
         for name, read in marks.items():
             places[name] = read
+        units = units_with_copies_of(inputs.study_folder, profile, setup)
+        if units is not None:
+            is_own = profile["dataset"] == origin.folder.name
+            places[f"{SPLIT_UNIT}{profile['target']}"] = units if is_own else ""
     return places
 
 
@@ -356,15 +361,26 @@ def finish_overview(folder: Path, html: str, warning_page_mib: int) -> str:
     # A link to a place on the overview itself, a section's #id or a Report view's ?view=,
     # stays as it is.
     html = re.sub(r'href="(?![#?])', f'href="{folder.name}/', html)
-    other = sum(path.stat().st_size for path in folder.glob("*.html"))
     # Reserve a fixed number of bytes so filling in the total cannot change it.
-    slot = "#" * 32
-    notice = (f'<p class="notice">HTML pages total {slot} MiB. '
+    notice = (f'<p class="notice">HTML pages total {"#" * 32} MiB. '
               'Check the file size limit before sharing the Report.</p>')
     html = html.replace("</h1>", f"</h1>{notice}", 1)
     html, _ = page_warning(html, warning_page_mib)
-    total = number_text((other + len(html.encode())) / 2**20)
-    return html.replace(notice, notice.replace(slot, total).ljust(len(notice)), 1)
+    return with_page_total(folder, html)
+
+
+_PAGE_TOTAL = re.compile(r'(<p class="notice">HTML pages total )\S+( MiB\. [^<]*</p>) *')
+
+
+def with_page_total(folder: Path, overview: str) -> str:
+    """The `overview` with the size of every page in `folder` and its own in its notice, in
+    the bytes the notice has."""
+    size = sum(path.stat().st_size for path in folder.glob("*.html")) + len(overview.encode())
+
+    def filled(notice: re.Match[str]) -> str:
+        return f"{notice[1]}{number_text(size / 2**20)}{notice[2]}".ljust(len(notice[0]))
+
+    return _PAGE_TOTAL.sub(filled, overview, count=1)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -461,6 +477,17 @@ def _links_with_log(inputs: StepInputs, plan: report.ReportPlan, content: dict[s
     return replace(links, workflow=content["workflow"], log=log)
 
 
+def _page_assets(inputs: StepInputs, plan: report.ReportPlan, links: report.ReportLinks, *,
+                 carries_notes: bool) -> PageAssets:
+    """What every page of the Report shares: its styles, its Artifacts, the names its text may
+    hold and, where it `carries_notes`, the run its Reader notes are kept by."""
+    lineage = plan.lineage if plan.lineage is not None else []
+    names = _names_json(inputs, links, lineage, plan.data_names)
+    block = f'<script type="application/json" id="{report.NAMES_ID}">{names}</script>'
+    return replace(report.page_assets(plan.css, links, block),
+                   reader_notes_of=report.run_name_of(inputs) if carries_notes else "")
+
+
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
              *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
@@ -478,12 +505,10 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     if notes.is_file():
         shutil.copyfile(notes, packet / NOTES_FILE)
     entries = _write_packet(folder, links, plan)
-    lineage = plan.lineage if plan.lineage is not None else []
-    names = _names_json(inputs, links, lineage, plan.data_names)
-    block = f'<script type="application/json" id="{report.NAMES_ID}">{names}</script>'
     topics = TopicPages(folder=folder, inputs=inputs, plan=plan, gallery=selection.gallery,
                         sizes=sizes, links=links,
-                        assets=report.page_assets(plan.css, links, block))
+                        assets=_page_assets(inputs, plan, links,
+                                            carries_notes=settings["reader_notes"]))
     topics.build(plans, dependencies, content, rebuilt=rebuilt)
     pages = []
     for item in plans:

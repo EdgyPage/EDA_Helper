@@ -551,6 +551,23 @@ def _report_text(workflow: str, report_step: int) -> str:
              "It is in this run's folder. Choose a Topic and follow a claim's Artifact link "
              "to see the table or graph behind it.", "",
              "Done when you have read each part; go to the self-check.", "",
+             "To note something as you read, choose **Notes** at the bottom right of a page. "
+             "A **Reader note** is what a reader writes on a page of the Report. It stays "
+             "in your browser and in the file you save with **Save to file**, and never "
+             "changes the Report.", "",
+             "- To put your words in the Report itself, write an **Analyst note**, which is "
+             "text under a section heading in this run's `notes.md`. Then run step 3's cell "
+             "again.",
+             "- To publish without the Notes button, untick **Reader notes on each page** in "
+             "the Dashboard and apply the edit as in steps 1 and 2, or set "
+             "`report.reader_notes`, the key `reader_notes` in the "
+             "section `report`, to `false` in the Run file. Then run step 3's cell again: it "
+             "publishes the Report again without the button, and this change alone runs no "
+             "step again.",
+             "- To add the button to a Report already published without it, use "
+             '`print(run.copy_with_notes("report-with-notes"))`. It makes a copy in a new '
+             "folder of that name in this run's folder, and leaves the published Report as it "
+             "is. If a folder of that name is there already, write another name.", "",
              f"After it: {AFTER_THE_REPORT[workflow]}"]
     return "\n".join(lines)
 

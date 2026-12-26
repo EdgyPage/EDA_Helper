@@ -304,16 +304,29 @@ def follow_column(rows: list[LogRow], column: str) -> list[LogRow]:
 
 
 def _columns_behind(rows: list[LogRow], columns: list[str]) -> set[str]:
-    """`columns` and every column `rows` say one of them was made from."""
+    """`columns` and every column `rows` say one of them was made from: a feature learned by
+    Unit is made from its Unit's column too, and a fill's indicator from the column filled."""
     sources: dict[str, list[str]] = {}
     for row in rows:
         if row.column:
-            sources.setdefault(row.column, []).extend(row.parameters.get("sources", []))
-    found = set()
-    to_follow = list(columns)
+            made_from = sources.setdefault(row.column, [])
+            made_from.extend(row.parameters.get("sources", []))
+            if row.action == "feature_made" and row.parameters["settings"].get("unit"):
+                made_from.append(row.parameters["settings"]["unit"])
+            if row.parameters.get("indicator"):
+                sources.setdefault(row.parameters["indicator"], []).append(row.column)
+    return set(names_behind(columns, sources))
+
+
+def names_behind(names: list[str], sources: dict[str, list[str]]) -> list[str]:
+    """`names`, then each column one of them was made from, in turn, once each. `sources` gives
+    the columns each made one was made from."""
+    found = dict.fromkeys(names)
+    to_follow = list(found)
     while to_follow:
-        name = to_follow.pop()
-        if name not in found:
-            found.add(name)
-            to_follow += sources.get(name, [])
-    return found
+        behind = []
+        for name in to_follow:
+            behind += sources.get(name, [])
+        to_follow = [name for name in dict.fromkeys(behind) if name not in found]
+        found |= dict.fromkeys(to_follow)
+    return list(found)

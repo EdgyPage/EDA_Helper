@@ -366,12 +366,13 @@ def _fitted_with_json(fit: FittedModel, rows: ModelRows,
 def _interactions_read(fit: FittedModel, design: dict[str, object]) -> list[dict[str, object]]:
     """Each interaction `fit` reads, as its recipe (a Run file combination), with `made`, the
     Predictors it makes that the fit reads: the interaction itself, or one column per level
-    for an interaction by a category's level ("<name>=<level>")."""
+    for an interaction by a category's level ("<name>=<level>", and "<name>_other" for the
+    levels past the most it names)."""
     read = []
     for item in [*design["interactions"], *design["search_interactions"]]:
         name = str(item["name"])
         made = [predictor for predictor in fit.predictors
-                if predictor == name or predictor.startswith(f"{name}=")]
+                if predictor in (name, f"{name}_other") or predictor.startswith(f"{name}=")]
         if made:
             read.append(item | {"made": made})
     return read

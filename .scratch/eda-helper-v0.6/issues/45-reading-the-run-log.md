@@ -162,3 +162,9 @@ guide, `CONTEXT.md`, `CHANGES.md`.
     both (R6 and R7). With line ends counted as the test does, 00 is 8,966 characters, and 8,975 once dev's "Notes" is merged in.
   - From file 28 to 17: Segment, Lead and Period. Search, Leaderboard, Model card and Cleaning script were there already. 28 points there. 28 has two more tasks,
     T2811 (dev) and T2812 (held out), on a column a choice left out.
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/af5a6c62-0320242b.md) finds 116 of 3,205 files different: the new page and
+  the pages that list or link to it, the log, its dictionary and README, each Family's list in the profile, and the reasons
+  of three models with no rank. No score, setting or rank moved.
+- 2026-12-26, maintainer, merging with 25's part 2a and 40. `steps_explore_run_log.py` passed 1,000 lines, so its rows on the search are
+  now `steps_explore_run_log_search.py`, with no row changed. R23 of `copilot/24` says the same in fewer words.

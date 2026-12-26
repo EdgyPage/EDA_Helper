@@ -373,4 +373,5 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
     folded = (f'<details id="about" class="collapsed" data-open="evidence" open><summary>'
               f"About this run</summary>{opening}</details>" if opening else "")
     body = f"<h1>Report overview</h1>{folded}{article(sections)}"
-    return replace(assets, css=[*assets.css, DECIDE_ORDER_CSS]).render("Report overview", body)
+    assets = replace(assets, css=[*assets.css, DECIDE_ORDER_CSS])
+    return assets.render("Report overview", body, OVERVIEW)

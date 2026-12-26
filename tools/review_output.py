@@ -1,13 +1,28 @@
-"""Review Reports on a separate copy, and gather every reviewer's comments in one file.
+"""Make a prototype to review, or mark up Reports, and gather every reviewer's comments.
+
+A prototype, the usual way to ask for a review (`docs/agents/prototypes.md`):
+
+    .venv/Scripts/python -m tools.review_output prototype NAME LOOK_AT FOLDER [FOLDER ...]
+    .venv/Scripts/python -m tools.review_output feedback PROTOTYPE EFFORT
+
+prototype copies FOLDER, as mark takes it, or two or more design variants, each under its
+folder's name, to Prototype/<date>-<NAME>/, with LOOK_AT on its start page and a feedback/
+folder to save notes in. feedback reads every file there into
+.scratch/<EFFORT>/feedback/<prototype>.md, and refuses a note that holds a local path, an email
+or this computer's user's name.
+
+Any other copy to mark up:
 
     .venv/Scripts/python -m tools.review_output mark [--comments GIVEN.json] FOLDER NEW_DIR
 
 FOLDER is a Study, whose runs' published Reports are copied, or any folder of Report pages.
-Open the new directory's index.html. On a page, choose Comment beside a section heading, graph,
-table or Model card; selected text becomes the comment's quote. Each comment says where its
-text came from in eda_helper's code. Save to file keeps a JSON file of the page's comments up
-to date, where the browser allows it; Download comments saves one. The latest save of each page
-includes edits and deletions. Combine the saved files, and any given comments, with
+Open the new directory's index.html. Each page carries the Toolbox's own Reader notes
+(eda_helper/reader_notes.py), with a comment's kind, its round and where its text came from in
+eda_helper's code. On a page, choose Notes, then Note beside a section heading, graph, table or
+Model card; selected text becomes the comment's quote. Save to file keeps a JSON file of the
+page's comments up to date where the browser allows it, and downloads one where it doesn't. The
+latest save of each page includes edits and deletions. Combine the saved files, and any given
+comments, with
 
     .venv/Scripts/python -m tools.review_output collect NEW_FEEDBACK.md FIRST.json SECOND.json
 
@@ -29,7 +44,8 @@ The comment schema, one for people and agents: each comment is a JSON object of
 - artifact: the Artifact id the comment is on, such as table:totals, or empty.
 
 A page saves {"report": page, "saved": time, "review": id, "sections": [...], "comments":
-[...]}. Comments a page did not make, such as a persona's, come in a file {"comments": [...]}:
+[...]}, each comment also with its time. Comments a page did not make, such as a persona's, come
+in a file {"comments": [...]}:
 mark --comments writes each into its page, where the panel shows it read-only beside the
 page's own, filtered by author, and collect reads the file beside the pages' saves.
 
@@ -109,7 +125,7 @@ import shutil
 import sys
 import tomllib
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime
 from functools import partial
 from html import unescape
 from html.parser import HTMLParser
@@ -119,12 +135,14 @@ from typing import NamedTuple
 from urllib.parse import quote, unquote
 from uuid import uuid4
 
+from eda_helper import reader_notes
 from eda_helper.artifacts import ARTIFACT_ID
-from eda_helper.page import (ELEMENT_SCRIPT, ArticleSection, article, collapsed, escaped_text,
-                             json_in_script, page as render_page)
+from eda_helper.page import (ArticleSection, article, collapsed, escaped_text,
+                             page as render_page)
 from eda_helper.run_file import RUN_FOLDER_PATTERN
 from eda_helper.report_history import published_folder
 from eda_helper.example import example_study
+from tools import local_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 # The folders `study` puts on Python's path to import the end-to-end walks, which import
@@ -134,7 +152,13 @@ WALK_FOLDERS = [ROOT / "tools", ROOT / "tests", ROOT / "tests" / "toolbox"]
 # of the Study's marked copy.
 MADE = "made.json"
 REVIEW_FOLDER = "review"
-OVERLAY = Path(__file__).with_name("review_overlay.html")
+# Where a prototype goes, git-ignored, its name, and the folder its reader saves notes in, which
+# is also the folder of an effort that holds what they said.
+PROTOTYPES = "Prototype"
+PROTOTYPE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+FEEDBACK_FOLDER = "feedback"
+# Every id of the Reader notes' overlay starts so, which tells its parts from the page's.
+OVERLAY_ID = "reader-note"
 IDENTIFIERS = re.compile(r'<(?:section|h[123]|div)[^>]* id="([^"]+)"'
                          r'|data-artifact="([^"]+)"|<b>([\w-]+:[\w.-]+)</b>')
 FIELDS = ("id", "page", "anchor", "quote", "kind", "text", "author", "view", "round", "source",
@@ -322,8 +346,9 @@ def _source(key: str, locations: dict[str, list[str]]) -> str:
 
 
 def _check(comment: dict[str, object]) -> dict[str, object]:
-    """`comment`, refused unless it holds the schema's fields, a kind and an author."""
-    if set(comment) != set(FIELDS):
+    """`comment`, refused unless it holds the schema's fields, a kind and an author. A page's
+    save also gives each comment's time, and any earlier wordings of it."""
+    if set(comment) - {"time", "earlier"} != set(FIELDS):
         raise ValueError(f"A comment holds {sorted(comment)}; the schema holds {list(FIELDS)}.")
     if comment["kind"] not in KINDS:
         raise ValueError(f"Comment {comment['id']}'s kind is {comment['kind']}; "
@@ -360,23 +385,21 @@ def _packet_files(packet: Path) -> dict[str, list[Path]]:
 
 
 def _annotate(target: Path, data: dict[str, object], locations: dict[str, list[str]],
-              packets: dict[str, list[Path]], template: str) -> str:
+              packets: dict[str, list[Path]]) -> str:
     """Write the overlay into the page `target`, with `data` and each of its ids' sources and
     packet files, and return the page's label for the start page."""
     html = target.read_text(encoding="utf-8")
-    relative = Path(data["report"])
-    keys = sorted({unescape(match[match.lastindex]) for match in IDENTIFIERS.finditer(html)})
+    page = data["page"]
+    found = {unescape(match[match.lastindex]) for match in IDENTIFIERS.finditer(html)}
+    keys = sorted(key for key in found if not key.startswith(OVERLAY_ID))
     files = {}
     for key in keys:
         if key in packets:
             files[key] = [path.relative_to(target.parent).as_posix() for path in packets[key]]
-    data = {**data, "sources": {key: _source(key, locations) for key in keys}, "packets": files}
-    overlay = f'<script type="application/json" id="mk-data">{json_in_script(data)}</script>\n'
-    overlay += template.replace("START_LINK", "../" * (len(relative.parts) - 1) + "index.html")
-    before, end, after = html.rpartition("</body>")
-    if not end:
-        raise ValueError(f"Missing closing body in {relative}")
-    target.write_text(before + overlay + end + after, encoding="utf-8", newline="\n")
+    review = {**data, "sources": {key: _source(key, locations) for key in keys},
+              "packets": files, "home": "../" * page.count("/") + "index.html"}
+    target.write_text(reader_notes.with_overlay(html, page=page, review=review),
+                      encoding="utf-8", newline="\n")
     title = re.search(r"<title>(.*?)</title>", html, re.DOTALL)
     label = unescape(title[1]) if title else target.stem.replace("-", " ").capitalize()
     part = re.search(r"-(\d+)$", target.stem)
@@ -417,11 +440,10 @@ _INSTRUCTIONS = """
 <header><h1>Review Reports</h1></header>
 <main>
 <ol>
-<li>Open a Report page. Select text and choose <b>Comment</b> beside its heading, table,
-graph or Model card. For a citation, choose <b>+</b> beside it.</li>
-<li>Choose <b>Save to file</b> to keep a JSON file of the page's comments up to date, or
-<b>Download comments</b> before leaving each reviewed page. Keep the JSON files together. Use
-<b>All runs and Data packets</b> to return here.</li>
+<li>Open a Report page and choose <b>Notes</b> at the bottom right. Select text and choose
+<b>Note</b> beside its heading, table, graph, Model card or citation.</li>
+<li>Choose <b>Save to file</b> before leaving each reviewed page. Keep the JSON files together.
+Use <b>All pages of this review</b> to return here.</li>
 <li>To combine feedback, run this command from the repository with your JSON file
 paths, any given comments' file, and a new Markdown filename. The latest save for each page
 replaces earlier ones, including edits and deletions.
@@ -429,6 +451,18 @@ replaces earlier ones, including edits and deletions.
 .venv/Scripts/python -m tools.review_output collect feedback.md first.json second.json\
 </code></pre>
 </li></ol>
+"""
+
+_PROTOTYPE_OPENING = """
+<header><h1>Prototype</h1></header>
+<main>
+<p><b>What to look at:</b> {look_at}</p>
+<ol>
+<li>Open a page and choose <b>Notes</b> at the bottom right. Select text and choose <b>Note</b>
+beside its heading, table, graph, Model card or citation.</li>
+<li>Before you leave the page, choose <b>Save to file</b> and save into this prototype's
+<code>{feedback}/</code> folder. If the browser downloads the file, move it there.</li>
+</ol>
 """
 
 
@@ -507,12 +541,54 @@ def _given(comments: Path | None, pages: set[str]) -> dict[str, list[dict[str, o
     return given
 
 
+def _in_folder(name: str, copies: list[tuple[Path, Path]], groups: list[Group]
+               ) -> tuple[list[tuple[Path, Path]], list[Group]]:
+    """What to copy and its pages, moved into the folder `name` of the review directory."""
+    moved = []
+    for group in groups:
+        pages = [f"{name}/{page}" for page in group.pages]
+        moved.append(Group(f"{name}/{group.name}", pages, f"{name}/{group.packet}"))
+    return [(source, Path(name, place)) for source, place in copies], moved
+
+
 def mark(folder: Path, destination: Path, comments: Path | None = None) -> Path:
     """Copy a Study's published Reports, or a folder of Report pages, to a new review
     directory, each page with the comment overlay and the comments `comments` gives it."""
-    if destination.resolve().is_relative_to(folder.resolve()):
-        raise ValueError("Choose a review folder outside the folder it reviews.")
     copies, groups = _review(folder)
+    return _write_review([folder], copies, groups, destination, "Review Reports", _INSTRUCTIONS,
+                         comments)
+
+
+def prototype(root: Path, name: str, look_at: str, *folders: Path) -> Path:
+    """Make a dated prototype named `name` in `root`'s Prototype/: the pages of a Study or
+    folder of Reports, or of two or more design variants, each apart, ready for notes; a start
+    page saying what to look at; and a folder to save the notes in. Return the start page."""
+    if not PROTOTYPE_NAME.fullmatch(name):
+        raise ValueError(f"{name!r} can't name a prototype: use a-z, 0-9 and hyphens, such as "
+                         "short-overview.")
+    copies: list[tuple[Path, Path]] = []
+    groups: list[Group] = []
+    for variant, folder in _variants_of(folders).items():
+        found = _review(folder)
+        if variant:
+            found = _in_folder(variant, *found)
+        copies.extend(found[0])
+        groups.extend(found[1])
+    destination = root / PROTOTYPES / f"{date.today().isoformat()}-{name}"
+    opening = _PROTOTYPE_OPENING.format(look_at=escaped_text(look_at), feedback=FEEDBACK_FOLDER)
+    start = _write_review(list(folders), copies, groups, destination, f"Prototype: {name}",
+                          opening)
+    (destination / FEEDBACK_FOLDER).mkdir()
+    return start
+
+
+def _write_review(folders: list[Path], copies: list[tuple[Path, Path]], groups: list[Group],
+                  destination: Path, title: str, opening: str,
+                  comments: Path | None = None) -> Path:
+    """Copy `copies` of `folders` to the new directory `destination`, mark up each page of
+    `groups`, and write the start page, titled `title`, its `opening` before the pages."""
+    if any(destination.resolve().is_relative_to(folder.resolve()) for folder in folders):
+        raise ValueError("Choose a review folder outside the folder it reviews.")
     given = _given(comments, set(chain.from_iterable(group.pages for group in groups)))
     rounds = [comment["round"] for comment in chain.from_iterable(given.values())]
     destination.mkdir(parents=True)
@@ -521,18 +597,16 @@ def mark(folder: Path, destination: Path, comments: Path | None = None) -> Path:
             shutil.copytree(source, destination / place, dirs_exist_ok=True)
         else:
             shutil.copyfile(source, destination / place)
-    template = OVERLAY.read_text(encoding="utf-8").replace("ELEMENT_SCRIPT", ELEMENT_SCRIPT)
     locations = _locations()
-    every_page = {"review": uuid4().hex, "round": max(rounds, default=0), "fields": FIELDS,
-              "kinds": KINDS}
+    every_page = {"review": uuid4().hex, "round": max(rounds, default=0), "kinds": KINDS}
     sections = []
     for group in groups:
         packet = destination / group.packet
         packets = _packet_files(packet)
         links = ["<ul>"]
         for page in group.pages:
-            data = {**every_page, "report": page, "given": given.get(page, [])}
-            label = _annotate(destination / page, data, locations, packets, template)
+            data = {**every_page, "page": page, "given": given.get(page, [])}
+            label = _annotate(destination / page, data, locations, packets)
             links.append(f"<li>{_link(Path(page), label)}</li>")
         links.append("</ul>")
         if packet.is_dir():
@@ -540,8 +614,8 @@ def mark(folder: Path, destination: Path, comments: Path | None = None) -> Path:
         sections.append(ArticleSection(anchor=group.name, label=_run_label(group.name),
                                        finding="\n".join(links)))
     start = destination / "index.html"
-    body = _INSTRUCTIONS + article(sections) + "</main>"
-    start.write_text(render_page("Review Reports", body, [_INDEX_CSS], [_FILTER]),
+    body = opening + article(sections) + "</main>"
+    start.write_text(render_page(title, body, [_INDEX_CSS], [_FILTER]),
                      encoding="utf-8")
     return start
 
@@ -573,14 +647,52 @@ def _feedback(comment: dict[str, object], locations: dict[str, list[str]]) -> li
         lines.extend("> " + line for line in comment["quote"].splitlines())
         lines.append("")
     source = comment["source"] or _source(comment["anchor"], locations)
-    lines.extend([comment["text"], "", f"Source: {source}", ""])
+    lines.extend([comment["text"], ""])
+    for wording in comment.get("earlier", []):
+        lines.extend([f'Earlier wording: {wording["text"]}', ""])
+    lines.extend([f"Source: {source}", ""])
     return lines
 
 
 def collect(files: list[Path], output: Path) -> Path:
     """One feedback file from each page's latest save and the given comments: by page, then
     by section in page order, each comment with where its text came from in eda_helper."""
+    text = _feedback_text(*_read(files))
+    with output.open("x", encoding="utf-8") as stream:
+        stream.write(text)
+    return output
+
+
+def read_feedback(prototype: Path, effort: Path) -> Path:
+    """Write every note saved in the prototype's feedback/ to one file in the effort's folder,
+    `effort`, as `collect` does. A note holding a local path, an email or this computer's user's
+    name is refused, naming the note, before anything is written, since git keeps the file."""
+    files = sorted((prototype / FEEDBACK_FOLDER).glob("*.json"))
+    if not files:
+        raise ValueError(f"No notes are saved in {prototype.name}/{FEEDBACK_FOLDER}/: save "
+                         "each page's notes there first.")
+    if not effort.is_dir():
+        raise ValueError(f"There is no effort {effort.name}: name a folder of .scratch/.")
     saves, given = _read(files)
+    comments = [*chain.from_iterable(data["comments"] for data in saves), *given]
+    found = []
+    for comment in comments:
+        words = "\n".join(str(value) for value in comment.values())
+        found.extend(local_paths.findings_in(words, f"{comment['page']} note {comment['id']}"))
+    if found:
+        raise ValueError("These notes hold a local path or a personal detail, which git must "
+                         "not keep. Edit each note's file, then read the feedback again:\n"
+                         + "\n".join(found))
+    text = _feedback_text(saves, given)
+    output = effort / FEEDBACK_FOLDER / f"{prototype.name}.md"
+    output.parent.mkdir(exist_ok=True)
+    with output.open("x", encoding="utf-8") as stream:
+        stream.write(text)
+    return output
+
+
+def _feedback_text(saves: list[dict[str, object]], given: list[dict[str, object]]) -> str:
+    """The feedback file's Markdown, from each page's latest save and the given comments."""
     sections: dict[str, list[str]] = {}
     comments = []
     for data in saves:
@@ -600,9 +712,7 @@ def collect(files: list[Path], output: Path) -> Path:
             lines.extend([f"### {anchor}", ""])
             for comment in pages[page][anchor]:
                 lines.extend(_feedback(comment, locations))
-    with output.open("x", encoding="utf-8") as stream:
-        stream.write("\n".join(lines))
-    return output
+    return "\n".join(lines)
 
 
 # --- The persona sweep: render, brief, collect_answers, score ---------------------------------
@@ -663,7 +773,7 @@ def _is_unseen(element: _Element, view: str, everything: bool) -> bool:
     """Whether the view `view` leaves out the element `element`, and what it holds: a part no
     view reads, a hidden part, or one whose `data-show` doesn't list the view. With
     `everything`, only a part no view reads."""
-    if element.tag in UNSEEN or str(element.attributes.get("id")).startswith("mk-"):
+    if element.tag in UNSEEN or str(element.attributes.get("id")).startswith(OVERLAY_ID):
         return True
     if everything:
         return False
@@ -2024,6 +2134,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
+    prototyping = commands.add_parser("prototype")
+    prototyping.add_argument("name", help="a short name, such as short-overview")
+    prototyping.add_argument("look_at", help="one line on what to look at")
+    prototyping.add_argument("folders", nargs="+", type=Path,
+                             help="a Study or folder of Reports, or two or more variants")
+    reading = commands.add_parser("feedback")
+    reading.add_argument("prototype", type=Path)
+    reading.add_argument("effort", help="the effort's folder in .scratch/")
     marking = commands.add_parser("mark")
     marking.add_argument("--comments", type=Path, help="a JSON file of comments for the pages")
     marking.add_argument("folder", type=Path)
@@ -2044,7 +2162,11 @@ def main() -> None:
                         help="also run periods, experiment and forecast")
     making.add_argument("folder", type=Path)
     args = parser.parse_args()
-    if args.command == "mark":
+    if args.command == "prototype":
+        print(prototype(ROOT, args.name, args.look_at, *args.folders))
+    elif args.command == "feedback":
+        print(read_feedback(args.prototype, ROOT / ".scratch" / args.effort))
+    elif args.command == "mark":
         print(mark(args.folder, args.destination, args.comments))
     elif args.command == "collect":
         print(collect(args.files, args.output))

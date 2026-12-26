@@ -34,14 +34,19 @@ import symtable
 import sys
 import textwrap
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
+from itertools import groupby
 from pathlib import Path
 
 from . import replay_functions as functions
+from .encodings import TARGET_ENCODING_LEVELS
+from .missing_data import MISSING_LEVEL_FILL
 from .reduction import NEIGHBOUR_COLUMNS_AS_IS
 from .refusals import Refused, refuse
 from .suite_models import MOST_LEVELS, RARE_LEVEL_ROWS
+from .suite_transforms import COMBINED_LEVELS
+from .text_features import PRIVACY_ROWS, PRIVACY_UNITS, TERM_FLOOR_ROWS, TERM_FLOOR_UNITS
 from .wording import joined_as_list
 
 # The recipe's shape, raised by one when a script built from an older recipe would differ.
@@ -54,6 +59,8 @@ ROWS_FILE = "rows.csv"
 # How the names of that file's columns start that mark the rows a Target's models read, the
 # Target's name after it.
 MODELS_READ = "models_read:"
+# How its column of a Target's Units starts, where prepare kept a row's copies as one Unit.
+SPLIT_UNIT = "split_unit:"
 REPORT_PREFIX = "report-"
 # The packages pip installs by another name than they are imported by.
 _PACKAGE_NAMES = {"sklearn": "scikit-learn"}
@@ -69,12 +76,28 @@ _PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)*")
 class _Step:
     """How a script writes one step: the call of the function `function`, given the names in
     `reads` before its parameters, its answer named `gives` ("" for a step that adds to
-    `columns`), under a comment that says `why`."""
+    `columns`), under a comment that says `why`. `cases` are the sentences that hold for some
+    scripts alone, by the parameter that decides, each for any value of it but None and an
+    empty list, or by the value where they differ."""
 
     function: Callable[..., object]
     reads: str
     gives: str
     why: str
+    cases: dict[str, str | dict[object, str]] = field(default_factory=dict)
+
+    def comment_on(self, calls: list[dict[str, object]]) -> str:
+        """Why the step is there, with each of its `cases` that one of the `calls`, each a
+        call's parameters, is."""
+        said = [self.why]
+        for name, case in self.cases.items():
+            for parameters in calls:
+                value = parameters.get(name)
+                if isinstance(case, dict):
+                    said.append(case.get(value, ""))
+                elif value not in (None, []):
+                    said.append(case)
+        return " ".join(sentence for sentence in dict.fromkeys(said) if sentence)
 
 
 # What the comment on a fit says of its rows and of the columns a line reads.
@@ -102,6 +125,27 @@ def _prediction(function: Callable[..., object], why: str = _PREDICT) -> _Step:
     return _Step(function=function, reads="model, rows", gives="predictions", why=why)
 
 
+def _columns_step(function: Callable[..., object], why: str, reads: str = "columns",
+                  cases: dict[str, str | dict[object, str]] | None = None) -> _Step:
+    """The step that adds to `columns` what explore made."""
+    return _Step(function=function, reads=reads, gives="", why=why, cases=cases or {})
+
+
+# What the comment on a number's feature says where its missing values are read filled, on a
+# rule, and on a column joined from categories that is a mean of the Target.
+_READ_FILLED = {"fill": (
+    "It is made before the step that fills the column, so that what it learns comes only from "
+    "numbers that were there. A missing number is read here as the column's Training mean, "
+    "median or mode, as `fill` says, and is still missing in the column itself.")}
+_RULE = ("Add whether the row meets a rule of one or two conditions. Each is one side of a "
+         "question on a column. The left side of one is a number at or below `threshold`, or a "
+         "level among `left_codes`. Where `missing_left` is True, a missing value is on it "
+         "too, and so is a level not among `known_codes`, those the rule was found on. "
+         "`left` says whether the row must be on that side.")
+# How a number's missing values are filled, as the comment on that step says.
+_NUMBER_FILLED = ("A missing number becomes the column's mean, median or mode, as `how` says, "
+                  "learned from its own values on the Training rows that hold a Target and a "
+                  "Unit. A new column that ends in `_was_missing` marks the numbers filled.")
 STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.read_split, reads="packet / ROWS_FILE", gives="split",
           why="Read which part of the Split each row is in. The model was fitted on the "
@@ -116,13 +160,147 @@ STEPS = {step.function.__name__: step for step in (
           why="Read the columns this model needs, and clean them as the run did: each value is "
               "read as a number, a date or a level, and one that can't be is missing. Where a "
               "Raw data file isn't found, the run's Clean dataset is read instead."),
+    _columns_step(
+        functions.note_targets_and_units,
+        "Note each row's Target and its Unit, which later steps read.", "columns, split", {
+            "unit": "`unit` is the Study's Unit key.",
+            "split_unit": "`split_unit` is the column whose rows the Split kept together in "
+                          "one part. It is often the Unit key too, and is what \"other "
+                          "Units\" means below."}),
     _Step(function=functions.add_day_of_week, reads="columns", gives="",
           why="Add the day of the week, so the model can tell a Monday from a Friday."),
     _Step(function=functions.add_date_part, reads="columns", gives="",
           why="Add parts of the date, so the model can follow the seasons and the week."),
     _Step(function=functions.add_level_counts, reads="columns, split", gives="",
-          why="Add how common each level is. It is counted on Training rows alone, so nothing "
-              "of the rows the model is scored on reaches it."),
+          why="Add how many Training rows hold the row's level, with missing as a level of its "
+              "own. It is counted on Training rows alone, so nothing of the rows the model is "
+              "scored on reaches it."),
+    _columns_step(
+        functions.add_days_between,
+        "Add the days between two dates, so the model can read a wait or a lead time."),
+    _columns_step(
+        functions.add_holiday_mark,
+        "Add whether the date is a holiday. `dates` are those of the Study's holiday file."),
+    _columns_step(
+        functions.add_missing_mark,
+        "Add whether the number is missing, since a value nobody wrote down can say "
+        "something itself."),
+    _columns_step(
+        functions.add_group_count,
+        "Add how many Training rows the row's group has. It is missing where the group is.",
+        "columns, split"),
+    _columns_step(
+        functions.add_clipped,
+        "Add the number without its extremes, so a few very low or high values pull the "
+        "model less. The limits are learned on Training rows alone.",
+        "columns, split", _READ_FILLED),
+    _columns_step(
+        functions.add_splines,
+        "Add columns that let a straight line bend: each is a smooth bump over part of the "
+        "number's range. Where they join is learned on Training rows alone.",
+        "columns, split", _READ_FILLED),
+    _columns_step(
+        functions.add_group_summaries,
+        "Add how the number compares with the row's group: the group's mean, how far the row "
+        "is from it, and where the row ranks in it. All three are learned on Training rows "
+        "alone.", "columns, split", _READ_FILLED),
+    _columns_step(
+        functions.add_target_means,
+        "Add the mean Target at each level, for a category with too many levels for a column "
+        "each. It is the mean over the Training rows of other Units, so no row's own Target is "
+        "in what it reads. For a Target of classes, `classes` gives the place of each class "
+        "whose share is added. None there means the mean of the Target itself.",
+        "columns, split"),
+    _columns_step(
+        functions.add_history,
+        "Add what the same Unit's earlier rows held: its last value, and the mean and count "
+        "over the 7 and 28 days before. No row reads its own value.", "columns, split", {
+            "cuts": "None reads a value from before a date in `cuts` that it is past, where a "
+                    "part of the Split begins."}),
+    _columns_step(
+        functions.add_text_length,
+        "Add how many characters the code has."),
+    _columns_step(
+        functions.add_prefix,
+        "Add the code's first `length` characters, as a category."),
+    _columns_step(
+        functions.add_text_part,
+        "Add what can be counted of the text without reading its words."),
+    _columns_step(
+        functions.add_bag_of_words,
+        "Add whether the text holds each of its commonest words. A word needs at least "
+        f"{TERM_FLOOR_ROWS} Training rows of {TERM_FLOOR_UNITS} Units, and at most "
+        "`most_terms` are taken, those in the most rows first. One that nearly repeats what "
+        "the words before it say is then dropped, so fewer can be left. A run of digits, an "
+        "email and a web address each count as one word, whatever they are.",
+        "columns, split"),
+    _columns_step(
+        functions.add_text_components,
+        "Add a few mixes of the text's words, which say what kinds of words come together "
+        "(TF-IDF, then its main components). They are learned on Training rows alone, from the "
+        f"words that at least {PRIVACY_ROWS} of those rows, of {PRIVACY_UNITS} Units, hold.",
+        "columns, split"),
+    _columns_step(
+        functions.add_distance_between, "Add how far apart the row's two places are."),
+    _columns_step(
+        functions.add_nearest_site,
+        "Add the nearest of the Study's sites and how far it is. `sites` gives each one's "
+        "name, latitude and longitude."),
+    _columns_step(
+        functions.add_sites_within,
+        "Add how many of the Study's sites are near, within `radius_km` kilometers."),
+    _columns_step(
+        functions.add_grid_cell,
+        "Add which square of a grid the place is in, each about 50 km wide, so the model can "
+        "treat an area alike."),
+    _columns_step(
+        functions.add_place_cluster,
+        "Add which group of near places the row's is in. The groups are found on Training "
+        "rows alone.", "columns, split"),
+    _columns_step(
+        functions.fill_missing,
+        "Fill missing values, as the run did for all its models, so that they read the same "
+        "rows. From here on, the column holds its filled values.",
+        "columns, split", {
+            "how": {**dict.fromkeys(("mean", "median", "mode"), _NUMBER_FILLED),
+                    MISSING_LEVEL_FILL: "A category's missing values become a level of their "
+                                        "own."},
+            "mark": {False: "Where `mark` is False, a step above made that column already."}}),
+    _columns_step(
+        functions.add_ratio,
+        "Add one number divided by another, which no straight line of the two gives."),
+    _columns_step(
+        functions.add_centered_product,
+        "Add the product of two numbers, so that what one does can depend on the other. "
+        "Each number first has a middle value taken from it. `centers` gives the values the "
+        "Run file set, or None where each is the number's median on Training rows.",
+        "columns, split"),
+    _columns_step(
+        functions.add_slopes_by_level,
+        "Add the number once for each level, so a line can give each level its own slope.",
+        "columns, split"),
+    _columns_step(
+        functions.add_deviation_from_group,
+        "Add how far the number is from the mean of its level, learned on Training rows.",
+        "columns, split"),
+    _columns_step(
+        functions.add_combined,
+        "Add the categories joined into one. Each of the levels that Training rows most often "
+        f"hold together, up to {COMBINED_LEVELS}, is a level of it, and any others are one "
+        "more. So those can each have an effect of their own.", "columns, split"),
+    _columns_step(
+        functions.add_combined_means,
+        "Add the mean Target of the rows that hold the same levels of the categories. The "
+        f"levels meet in more than {TARGET_ENCODING_LEVELS} ways on Training rows, too many "
+        "for a level each. It is the mean over the Training rows of other Units by `unit`, so "
+        "no row's own Target is in what it reads. Where no other Unit holds the same levels, "
+        "it is the mean over all of them.", "columns, split"),
+    _columns_step(
+        functions.add_rule, _RULE),
+    _columns_step(
+        functions.add_rule_on_pooled_levels,
+        f"{_RULE} The tree read its categories with their rare levels pooled into one.",
+        "columns, split"),
     _Step(function=functions.add_ordered_codes, reads="columns", gives="",
           why="Add each ordered level's place as a number, so the model can read its order."),
     _Step(function=functions.add_threshold, reads="columns", gives="",
@@ -130,20 +308,24 @@ STEPS = {step.function.__name__: step for step in (
               "level on Training rows."),
     _Step(function=functions.add_quantile_bins, reads="columns, split", gives="",
           why="Add which range each number falls in, so the model can treat a whole range "
-              "alike. The ranges are cut on Training rows alone."),
+              "alike. The ranges are cut on Training rows alone.", cases=_READ_FILLED),
     _Step(function=functions.prepare_rows, reads="columns, split", gives="rows",
           why="Keep the rows the run's model read, and turn each category into numbers. Its "
               "rare levels are pooled into one, since a few rows say little about a level: one "
               f"is kept with at least {RARE_LEVEL_ROWS} Training rows, up to the "
               f"{MOST_LEVELS} largest. The columns in `unpooled` are ranges the run cut "
               "itself, so they keep every level. The run numbers the levels another way once "
-              "it has made any Predictor, so `features` says whether it had."),
+              "it has made any Predictor, so `features` says whether the run had, even "
+              "where this model reads none of them."),
     _Step(function=functions.balance_classes, reads="rows", gives="rows",
-          why="Add Training rows of the rarer classes, until the fit reads as many of each "
-              "class as of the largest. By "
-              "`method` \"random_oversampling\" each is a copy of a row, and by the others it "
-              "is made up from rows near each other. No added row is ever scored or counted. "
-              f"{_WORKING_BYTES}"),
+          why="Balance the classes of the Training rows: rows of the rarer classes are added, "
+              "until the fit reads as many of each class as of the largest. No added row is "
+              f"ever scored or counted. {_WORKING_BYTES}",
+          cases={"method": {"random_oversampling": "Each added row is a copy of one drawn at "
+                                                   "random.",
+                            **dict.fromkeys(("smote", "smote_nc"),
+                                            "Each added row is made up from rows of its class "
+                                            "near each other (SMOTE).")}}),
     _Step(function=functions.follow_units, reads="columns, split", gives="rows",
           why="Work out how many days each row was followed, and whether the event was seen by "
               "then. A row with no event yet still counts: it is known to have waited that "
@@ -650,18 +832,16 @@ def _heading_of(title: str) -> str:
 
 def _steps_text_of(steps: list[dict[str, object]]) -> str:
     """The body of the script's `make_again`: each step as one call. Steps in a row that call
-    the same function share a number and its reason."""
+    the same function, with the same note, share a number and its reason."""
     lines = []
-    number = 0
-    before = ""
-    for step in steps:
-        written = STEPS[step["function"]]
-        if step["function"] != before:
-            number += 1
-            why = " ".join([*([step["note"]] if "note" in step else []), written.why])
-            lines += ["", *_comment_lines_of(f"{number}. {why}")]
-        before = step["function"]
-        lines += _call_lines_of(written, step["parameters"])
+    alike = groupby(steps, key=lambda step: (step["function"], step.get("note", "")))
+    for number, ((function, note), calls) in enumerate(alike, start=1):
+        written = STEPS[function]
+        parameters = [step["parameters"] for step in calls]
+        why = f"{note} {written.comment_on(parameters)}".strip()
+        lines += ["", *_comment_lines_of(f"{number}. {why}")]
+        for given in parameters:
+            lines += _call_lines_of(written, given)
     return "\n".join(lines[1:])
 
 

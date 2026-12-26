@@ -371,6 +371,8 @@ def apply_feature(feature: FittedFeature, columns: Mapping[str, np.ndarray], *,
         result = _bin_numbers(values, edges[1:-1])
     elif feature.name == _SPLINES:
         knots = np.asarray(feature.parameters["knots"], dtype=float)
+        if spline_batch_rows is None:
+            spline_batch_rows = _spline_batch_rows_of(len(knots))
         return _spline_basis(values, knots, spline_batch_rows)
     else:
         raise ValueError(f"Unknown fitted feature {feature.name!r}.")
@@ -394,18 +396,23 @@ def _date_part(part: str, column: str, values: np.ndarray) -> np.ndarray:
     return np.where(missing, np.nan, result)
 
 
-def _spline_basis(values: np.ndarray, knots: np.ndarray, batch_rows: int | None) -> np.ndarray:
-    """The cubic B-spline terms, held at their end values outside the Training range."""
+def _spline_batch_rows_of(knot_count: int) -> int:
+    """How many rows of spline terms fit in the memory free now."""
+    # Budget the mask, bounded value, sparse weights and indices, row pointer,
+    # dense terms, and destination index. Count even sparse indices as 8 bytes.
+    terms = knot_count + _SPLINE_DEGREE - 1
+    bytes_per_row = 1 + 8 * (3 + 2 * (_SPLINE_DEGREE + 1) + terms)
+    return rows_per_chunk(bytes_per_row, free_memory_bytes())
+
+
+def _spline_basis(values: np.ndarray, knots: np.ndarray, batch_rows: int) -> np.ndarray:
+    """The cubic B-spline terms, held at their end values outside the Training range, made
+    `batch_rows` rows at a time."""
     degree = _SPLINE_DEGREE
     # Repeat both boundary knots to define the basis on the whole Training range.
     basis_knots = np.pad(knots, degree, mode="edge")
     terms = len(basis_knots) - degree - 1
     result = np.full((len(values), terms), np.nan)
-    if batch_rows is None:
-        # Budget the mask, bounded value, sparse weights and indices, row pointer,
-        # dense terms, and destination index. Count even sparse indices as 8 bytes.
-        bytes_per_row = 1 + 8 * (3 + 2 * (degree + 1) + terms)
-        batch_rows = rows_per_chunk(bytes_per_row, free_memory_bytes())
     if batch_rows < 1:
         raise ValueError("A spline replay batch needs at least one row.")
     for start in range(0, len(values), batch_rows):

@@ -168,6 +168,8 @@ def sources_of(name: str) -> tuple[Path, ...]:
 # The tests of each file of the Toolbox that isn't Python: the ones that read it.
 NON_PYTHON_TESTS: dict[str, tuple[str, ...]] = {
     "version.txt": ("tests/toolbox/test_paths.py", "tests/repo/test_copilot_files.py"),
+    "reader_notes.html": ("tests/toolbox/test_reader_notes.py",
+                          "tests/repo/test_review_output.py"),
     "guide.html": ("tests/toolbox/test_guide.py", "tests/repo/test_build_guide.py"),
     "dashboard.html": ("tests/toolbox/test_dashboard.py",
                        "tests/toolbox/test_dashboard_graph_and_plan.py"),

@@ -15,6 +15,8 @@ from pathlib import Path
 TOOLBOX_FOLDER = Path(__file__).parent
 VERSION_FILE = "version.txt"
 GUIDE_PAGE = "guide.html"
+# The Reader notes' overlay, which a Report's pages carry.
+READER_NOTES_PAGE = "reader_notes.html"
 CLEANING_TEMPLATE = "cleaning_template.py"
 # The Dashboard, in the Toolbox's folder and copied into each Study's.
 DASHBOARD = "dashboard.html"

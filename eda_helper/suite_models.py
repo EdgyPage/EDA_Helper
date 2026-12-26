@@ -601,13 +601,31 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                      quantile_sample=_quantile_sample_of(sample, target_type),
                      seed=seed, level=level,
                      filled=after_fills.filled, fills=after_fills.fills,
-                     fill_rows={fill.column: int((_missing_rows_of(columns[fill.column])
-                                                  & (part >= 0)).sum())
-                                for fill in after_fills.fills},
+                     fill_rows=_fill_rows_of(columns, after_fills.fills, part),
                      unvarying_indicators=unvarying,
                      left_out_column=left_out, weights=row_weights, generated=generated,
                      settings={model: dict(values) for model, values in settings.items()
                                if model != SAMPLE_ROWS_SETTING.name})
+
+
+def with_numbers_beside(rows: ModelRows, columns: Mapping[str, pd.Series], names: list[str]
+                        ) -> tuple[ModelRows, dict[str, list[str]]]:
+    """`rows` holding the number columns `names` of `columns` too, which none of its lists
+    names, and the Predictors each gives a list: itself and any indicator of its fill. No row is
+    left out for one: a missing value is filled with the median of the Training rows the
+    models read. They count as generated, so a fit leaves out a term that repeats others, as
+    one fill's indicator repeats another's of the same rows."""
+    training = rows.part == TRAINING
+    after_fills = _after_fills_of(columns, names, dict.fromkeys(names, "median"), training)
+    after_fills, _ = _without_unvarying_indicators(after_fills, training)
+    fill_rows = _fill_rows_of(columns, after_fills.fills, rows.part)
+    values = {name: after_fills.columns[name].to_numpy(dtype=np.float64) for name in names}
+    beside = replace(
+        rows, predictors=rows.predictors | values | after_fills.indicators,
+        generated=rows.generated.union(values, after_fills.indicators),
+        fills=[*rows.fills, *after_fills.fills], fill_rows=rows.fill_rows | fill_rows,
+        filled=rows.filled | after_fills.filled)
+    return beside, _with_indicators({name: [name] for name in names}, after_fills.fills)
 
 
 def fitting_rows_of(rows: ModelRows, training: np.ndarray, *,
@@ -731,6 +749,14 @@ def _class_numbers_of(series: pd.Series) -> np.ndarray:
     """A coded column's codes as numbers, NaN where missing."""
     codes = np.asarray(series.array.codes)
     return np.where(codes >= 0, codes, np.nan)
+
+
+def _fill_rows_of(columns: Mapping[str, pd.Series], fills: list[Fill],
+                  part: np.ndarray) -> dict[str, int]:
+    """How many of the rows the models read, by their `part`, each of `fills` fills."""
+    read = part >= 0
+    return {fill.column: int((_missing_rows_of(columns[fill.column]) & read).sum())
+            for fill in fills}
 
 
 def _missing_rows_of(series: pd.Series) -> np.ndarray:

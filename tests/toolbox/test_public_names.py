@@ -1,11 +1,11 @@
-"""The Toolbox's public names: exactly the seventeen the tracker decided, each with its
+"""The Toolbox's public names: exactly the eighteen the tracker decided, each with its
 signature.
 
 v1-16 Q101 decided nine, v1-29 the tenth (`guide`) and v1-30 Q124 the eleventh
 (`example_study`); gap G3 made `to_csv` a top-level function and G4 gave `example_study` its
 folder. 0.2's D18 Q8 added three: a Run's `model`, and the `predict` and `card` of the fitted
 model it returns. Report 24 added snapshot_report and rebuild_report.
-Report 28 added export_topics.
+Report 28 added export_topics. 0.6's D24 added copy_with_notes.
 A new public name needs a ticket ("No new public name without a ticket"), so
 a name added, dropped or reshaped fails here until this table is changed with that ticket.
 
@@ -65,6 +65,7 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     steps_explore_model_leaderboards, steps_explore_model_replay, steps_explore_model_rows,
     steps_explore_model_sizes, steps_explore_model_time_to_event, steps_explore_models,
     steps_explore_node_gains, steps_explore_pruning, steps_explore_run_log,
+    steps_explore_run_log_search,
     steps_explore_run_plan, steps_explore_search, steps_explore_search_candidates,
     steps_explore_search_families, steps_explore_search_fits, steps_explore_search_gate,
     steps_explore_search_halving, steps_explore_search_lists, steps_explore_search_neighbours,
@@ -96,6 +97,7 @@ RUN_METHODS = {
     "go": "(self) -> 'None'",
     "snapshot_report": "(self, name: 'str') -> 'Path'",
     "export_topics": "(self, destination: 'str | Path') -> 'Path'",
+    "copy_with_notes": "(self, destination: 'str | Path') -> 'Path'",
     "rebuild_report": "(self) -> 'Path'",
     "decide": ("(self, proposal_id: 'str', answer: 'object', *, reason: 'str' = '') "
                "-> 'None'"),
@@ -122,7 +124,7 @@ def public_names_of(value: object) -> set[str]:
 
 def test_the_public_name_lists_hold_every_decided_name() -> None:
     assert len(TOP_LEVEL) + len(STUDY_METHODS) + len(RUN_METHODS) + len(
-        FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 17
+        FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 18
 
 
 def test_the_toolbox_s_module_level_public_names_are_exactly_its_top_level_names() -> None:

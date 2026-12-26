@@ -19,6 +19,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from . import reader_notes
 from .notes import EmptyNote, note_control, note_control_growth, note_html
 from .page import (CITATION_SCRIPT, LOG_FILTERS_CSS, LOG_FILTERS_SCRIPT, OPENING_VIEW,
                    VIEW_SHOWS, VIEWS, ArticleSection, article, artifact_previews,
@@ -64,12 +65,15 @@ class PageAssets:
     css: list[str] = field(default_factory=list)
     artifacts: dict[str, ArtifactData] = field(default_factory=dict)
     names: str = ""
+    # The run's folder name on a Report whose pages carry the Reader notes, else "".
+    reader_notes_of: str = ""
 
     def citations(self, body: str) -> dict[str, ArtifactData]:
         return {key: self.artifacts[key] for key in CITED.findall(body)
                 if key in self.artifacts}
 
-    def render(self, title: str, body: str) -> str:
+    def render(self, title: str, body: str, filename: str = "") -> str:
+        """The whole page. `filename` names it in its run's folder, for its Reader notes."""
         previews = artifact_previews(list(self.citations(body).values()))
         if previews:
             body = f"{body}\n{previews}"
@@ -80,7 +84,11 @@ class PageAssets:
             styles.append(LOG_FILTERS_CSS)
         if " data-filter=" in body:
             scripts.append(LOG_FILTERS_SCRIPT)
-        return page(title, body, [*self.css, *styles], scripts, views=True)
+        html = page(title, body, [*self.css, *styles], scripts, views=True)
+        if not self.reader_notes_of:
+            return html
+        name = reader_notes.page_name_in(self.reader_notes_of, filename)
+        return reader_notes.with_overlay(html, page=name)
 
 
 # Each part of a finding a view leaves out, by its opening tag less its ">", and the first
@@ -403,11 +411,12 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
     for number, (group, empty_notes, more) in enumerate(groups, start=1):
         body = (f"{opening}{_trail(topic, group)}{_navigation(topic, number, more)}"
                 f"{article(group)}{no_graph}{note_control(empty_notes)}")
-        html = assets.render(title, body)
+        filename = page_filename(topic.key, number)
+        html = assets.render(title, body, filename)
         size = len(html.encode())
         html, warning = page_warning(html, warning_page_mib, size=size)
         keys = tuple(item.anchor for item in group)
-        pages.append(TopicPage(filename=page_filename(topic.key, number), html=html,
+        pages.append(TopicPage(filename=filename, html=html,
                                section_keys=keys,
                                oversized_sections=keys if size > preferred else (),
                                warning=warning))
@@ -450,6 +459,12 @@ class _TrailAndNotice:
                                       printed=printed)
 
 
+def _empty_page_bytes(topic: Topic, title: str, opening: str, assets: PageAssets) -> int:
+    """The bytes of the Topic's first page before any section is on it."""
+    html = assets.render(title, f"{opening}{article([])}", page_filename(topic.key, 1))
+    return len(html.encode())
+
+
 def _page_groups(topic: Topic, title: str, opening: str, sections: list[Section],
                  assets: PageAssets, preferred: int
                  ) -> Iterator[tuple[list[ArticleSection], list[EmptyNote], bool]]:
@@ -457,7 +472,7 @@ def _page_groups(topic: Topic, title: str, opening: str, sections: list[Section]
     number = 1
     # Count each contribution once, including its contents link. The shared layout
     # separates adjacent sections with one newline and adds numeric table CSS once.
-    fixed = len(assets.render(title, f"{opening}{article([])}").encode())
+    fixed = _empty_page_bytes(topic, title, opening, assets)
     new_page_record = _TrailAndNotice(printed=needs_print_notice(f"{opening}{assets.names}"))
     page_record = new_page_record
     initial = set(assets.citations(opening))

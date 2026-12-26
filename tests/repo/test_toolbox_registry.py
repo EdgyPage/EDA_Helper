@@ -90,7 +90,7 @@ ANSWER_CONSTANTS = [
     ("best_level", "OTHER_LEVEL", "Other"),
     ("survival", "KAPLAN_MEIER_LEVELS", 8),
     ("survival", "HORIZON_DAYS", (30, 90, 365)),
-    ("text_features", "SAMPLE_ROWS", 200_000),
+    ("text_features", "TEXT_SAMPLE_ROWS", 200_000),
     ("text_features", "TERMS", 50),
     ("text_features", "TERMS_RANGE", (10, 200)),
     ("text_features", "TERM_FLOOR_ROWS", 50),

@@ -1097,7 +1097,7 @@ LATER_SECTIONS = {
     "quality_rules": [], "graphs": [], "compare_with": None,
     "analysis": {"explore": "full", "describe": "training", "compare_preparation": False},
     "report": {"topics": None, "export_topics": None, "preferred_page_mib": 5,
-               "warning_page_mib": 10, "memory_share": 0.25},
+               "warning_page_mib": 10, "memory_share": 0.25, "reader_notes": True},
 }
 LATER_SECTION_KEYS = {("objective", "confidence"): 0.95, ("columns", "fills"): {},
                       ("suite", "only"): None, ("suite", "settings"): {},
@@ -1166,7 +1166,8 @@ def test_report_selection_and_export_leave_what_the_run_reads_unchanged(
         tmp_path: Path) -> None:
     changed = a_run_file()
     changed["report"] = {"topics": ["eda", "model_selection"], "export_topics": ["eda"],
-                         "preferred_page_mib": 1, "warning_page_mib": 1, "memory_share": 1}
+                         "preferred_page_mib": 1, "warning_page_mib": 1, "memory_share": 1,
+                         "reader_notes": False}
     path = tmp_path / "run.json"
     run_file.write_run_file(changed, path)
     saved = run_file.read_run_file(path)
@@ -1188,6 +1189,8 @@ def test_report_selection_and_export_leave_what_the_run_reads_unchanged(
     ("explore", "report", "memory_share", 0),
     ("explore", "report", "memory_share", 1.01),
     ("explore", "report", "memory_share", True),
+    ("explore", "report", "reader_notes", None),
+    ("explore", "report", "reader_notes", "yes"),
 ])
 def test_invalid_analysis_or_report_choice_names_the_setting(
         workflow: str, section: str, key: str, value: object) -> None:

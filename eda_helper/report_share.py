@@ -3,11 +3,13 @@
 import re
 import shutil
 import tempfile
+from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from itertools import chain
 from pathlib import Path
 
-from . import page, report
+from . import page, reader_notes, report
 from .graph_menu import REQUEST_ID_PREFIX
 from .notes import HEADING, NOTES_FILE, NoteSection, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER
@@ -16,12 +18,12 @@ from .refusals import refuse
 from .report_decided import KEY as DECIDED
 from .report_decided import resolve_life_links
 from .report_evidence import Evidence, EvidenceIndex
-from .report_history import (EVIDENCE_HASHES, TopicRecord, check_pages, links_in,
-                             published_generation, publication_of, saved_evidence,
+from .report_history import (EVIDENCE_HASHES, TopicRecord, check_pages, copy_publication,
+                             links_in, published_generation, publication_of, saved_evidence,
                              saved_topics, verify_pages, write_publication)
 from .report_exposure import has_historical_report
 from .report_library import LEDGER_KEY_PREFIX, LINEAGE_KEY, METHODS_KEY, selected_body
-from .report_publish import finish_overview
+from .report_publish import finish_overview, with_page_total
 from .report_overview import Finding, WrittenFinding, finding_of, render_overview
 from .report_pages import (CITED, REPORT_DEFAULTS, PageAssets, TopicPage, page_pattern,
                            page_warning)
@@ -122,7 +124,8 @@ def _library_index(entries: list[Evidence], required: dict[str, Evidence], index
 
 def _write_library(source: Path, folder: Path, entries: list[Evidence],
                    required: dict[str, Evidence], index: EvidenceIndex,
-                   warning_page_mib: int, *, has_lives: bool) -> list[TopicPage]:
+                   warning_page_mib: int, reader_notes_of: str, *,
+                   has_lives: bool) -> list[TopicPage]:
     """Retain published anchors and previews, even when only part of a page travels, and links
     to a model's life only where the page that holds them travels too (`has_lives`)."""
     groups, links = _library_index(entries, required, index)
@@ -153,6 +156,9 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
         content += "".join(match.group() for match in templates if match[1] in cited)
         scripts = [page.CITATION_SCRIPT] if cited else []
         html = page.page("Evidence library", content, [], scripts, views=True)
+        if reader_notes_of:
+            name = reader_notes.page_name_in(reader_notes_of, filename)
+            html = reader_notes.with_overlay(html, page=name)
         html, warning = page_warning(html, warning_page_mib)
         (folder / filename).write_text(html, encoding="utf-8", newline="\n")
         keys = tuple(section.anchor for section in sections)
@@ -163,7 +169,7 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
 
 def _write_overview(folder: Path, overview: dict[str, object],
                     pages: dict[str, list[TopicPage]], index: EvidenceIndex,
-                    findings: list[Finding | WrittenFinding], names: str) -> str:
+                    findings: list[Finding | WrittenFinding], assets: PageAssets) -> str:
     plans = [replace(TOPICS[key], question=overview["questions"][key]) for key in pages]
     exposures = [Exposure(**item) for item in overview["exposures"]]
     opening = f"<p>{page.link_html('library.html', 'Evidence library')}</p>"
@@ -175,7 +181,7 @@ def _write_overview(folder: Path, overview: dict[str, object],
                            inapplicable=overview["inapplicable"], exposures=exposures,
                            # An overview an older Toolbox saved names no other Workflows.
                            elsewhere=overview.get("elsewhere", {}),
-                           opening=opening, assets=PageAssets(names=names),
+                           opening=opening, assets=assets,
                            # An overview an older Toolbox saved holds no count: its page then
                            # names no declared tests left out, as that Toolbox's page did.
                            declared_tests_left_out=overview.get("declared_tests_left_out", 0))
@@ -278,9 +284,12 @@ def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
     _copy_packet(source, folder, entries, required, files)
     if manifest["notes"]:
         _write_notes(source, folder, pages)
-    library = _write_library(source, folder, entries, required, index, warning,
+    published = (source.parent / OVERVIEW).read_text(encoding="utf-8")
+    reader_notes_of = source.parent.name if reader_notes.page_name_of(published) else ""
+    library = _write_library(source, folder, entries, required, index, warning, reader_notes_of,
                              has_lives=DECIDED in topics)
-    html = _write_overview(folder, overview, pages, index, findings, names)
+    html = _write_overview(folder, overview, pages, index, findings,
+                           PageAssets(names=names, reader_notes_of=reader_notes_of))
     write_publication(folder, topics=topics, overview=overview, artifact_topics=scopes,
                       evidence=list(required.values()), metrics={})
     EvidenceIndex(list(required.values())).verify(folder, list(required))
@@ -299,6 +308,46 @@ def export_topics(run_folder: Path, destination: Path, topics: list[str] | None)
     """
     if has_historical_report(run_folder) and not (run_folder / OVERVIEW).is_file():
         refuse(sentence_of("report_share", "only_report_html"))
+    return _save_copy(run_folder, destination, partial(_export, selected=topics))
+
+
+def copy_with_notes(run_folder: Path, destination: Path) -> Path:
+    """Copy the whole published Report to a new folder, each page with the Reader notes.
+
+    The published files stay as they are. The returned path opens the copy's overview.
+    """
+    return _save_copy(run_folder, destination, _copy_with_notes)
+
+
+def _copy_with_notes(source: Path, candidate: Path) -> None:
+    """The copy's record holds its own pages' hashes, so it can be checked as the Report is."""
+    run = source.parent.name
+    folder = copy_publication(source, candidate)
+    manifest = publication_of(folder, run)
+    warning_page_mib = manifest["overview"].get("warning_page_mib",
+                                                REPORT_DEFAULTS["warning_page_mib"])
+    warned = {}
+    for path in (candidate / OVERVIEW, *sorted(folder.glob("*.html"))):
+        html = reader_notes.with_overlay(path.read_text(encoding="utf-8"),
+                                         page=reader_notes.page_name_in(run, path.name))
+        html, warned[path.name] = page_warning(html, warning_page_mib, previously_warned=True)
+        path.write_text(html, encoding="utf-8", newline="\n")
+    overview = with_page_total(folder, (candidate / OVERVIEW).read_text(encoding="utf-8"))
+    (candidate / OVERVIEW).write_text(overview, encoding="utf-8", newline="\n")
+    topics = {}
+    for key, record in saved_topics(manifest).items():
+        pages = tuple(replace(saved, warning=warned[saved.filename]) for saved in record.pages)
+        hashes = {name: hash_of_file(folder / name) for name in record.hashes}
+        topics[key] = replace(record, pages=pages, hashes=hashes)
+    write_publication(folder, topics=topics, overview=manifest["overview"],
+                      artifact_topics=manifest.get("artifact_topics", {}),
+                      evidence=saved_evidence(manifest), metrics=manifest.get("metrics", {}))
+
+
+def _save_copy(run_folder: Path, destination: Path, write: Callable[[Path, Path], None]
+               ) -> Path:
+    """Save what `write` makes of the published generation as the new folder `destination`,
+    whole or not at all, and return its overview."""
     source = published_generation(run_folder)
     if destination.exists() or destination.is_symlink():
         refuse(sentence_of("report_share", "destination_exists", destination=destination))
@@ -307,21 +356,21 @@ def export_topics(run_folder: Path, destination: Path, topics: list[str] | None)
     try:
         with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
             candidate = Path(temporary) / destination.name
-            _verified_export(source, candidate, topics)
+            _write_copy(write, source, candidate)
             candidate.rename(destination)
     except OSError:
         refuse(sentence_of("report_share", "cannot_write", destination=destination))
     return destination / OVERVIEW
 
 
-def _verified_export(source: Path, candidate: Path, selected: list[str] | None) -> None:
-    """Export into `candidate`, naming a fault of the published Report in words.
+def _write_copy(write: Callable[[Path, Path], None], source: Path, candidate: Path) -> None:
+    """Write the copy into `candidate`, naming a fault of the published Report in words.
 
     A failure writing into `candidate`'s own temporary folder passes on as the destination's
     fault.
     """
     try:
-        _export(source, candidate, selected)
+        write(source, candidate)
         return
     except OSError as error:
         if _is_destination_fault(error, candidate):

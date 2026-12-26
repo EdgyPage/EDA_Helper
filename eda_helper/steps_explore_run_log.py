@@ -6,48 +6,46 @@ the values a Replay script needs to make a model again (`replay_recipe.recipe_fr
 from __future__ import annotations
 
 import math
-from itertools import chain
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from . import features, text_features
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import _WORKING_BYTES as BALANCE_BYTES
 from .cache import read_column_index
-from .clean_dataset import (
-    LEFT_OUT_COLUMN, PART_COLUMN, PARTS, CleanOrigin, read_clean_origin,
-)
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, CleanOrigin,
+                            open_clean_dataset, read_clean_origin, read_split_units)
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
-from .model_cards import CARD_PREFIX, SMOTE_NEIGHBOURS, model_id_of, script_choices_of
+from .model_cards import SMOTE_NEIGHBOURS, model_id_of, script_choices_of
 from .read import raw_file_hashes
 from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
-from .run_file import SAMPLE_ROWS_SETTING
+from .run_file import COMBINED, SAMPLE_ROWS_SETTING
 from .run_log import record_action
 from .run_log.actions import PERSON
-from .run_plan import BASELINE_ROW, KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
+from .run_log.log import names_behind
+from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
-from .search import (
-    EVERY_PREDICTOR, FAMILY_STAGE, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE, PINNED_LIST,
-    PREDICTORS_STAGE, REDUCED_LIST, budget_minutes_of, budget_text, loss_name_of,
-)
+from .search import EVERY_PREDICTOR, PREDICTORS_STAGE, budget_minutes_of, budget_text
 from .segments import ranked_rows_of
-from .steps_explore import (
-    MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES, SEED,
-)
+from .split import unit_codes_for
+from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED
 from .steps_explore_features import FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
+from .steps_explore_run_log_search import (
+    as_sentence, cards_of, list_name_of, log_judged_models, log_search, settings_of,
+)
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
-    TREE_LEAF_SHARE, ModelRows, model_row,
+    TREE_LEAF_SHARE, ModelRows,
 )
 from .suite_transforms import DAY_OF_WEEK_ID
-from .target_gate import TARGET_GATE
 from .text import number_text, signed_number_text
-from .wording import count_of, joined_as_list, level_words
+from .wording import count_of, joined_as_list
 
 LINKS_RECORD_PREFIX = "record:links-"
 # How the id of the models' scores on the Confirmation part starts, before a Target's name.
@@ -57,23 +55,12 @@ CONFIRMED_SCORES = "table:confirmation-scores"
 _LAST_LABELS = ("units", "events")
 # The scores a table gives on each class's row that are of the whole Target.
 _WHOLE_TARGET_SCORES = ("accuracy", "balanced_accuracy", "log_loss")
-_ROTE_FEATURES = "rote features (Predictors made from a column, such as the month of a date)"
-# What each stage of the search chooses, in words, but for those that choose a list.
-_STAGE_WORDS = {"missing_values": "how to fill missing values",
-                "rote_features": f"whether to read the {_ROTE_FEATURES}",
-                "interactions": "how many interactions to read",
-                "class_balance": "how to balance the classes for the fit"}
-# What each Predictor list holds, with the two no stand-in tries.
-_LIST_WORDS = {**LIST_WORDS, PINNED_LIST: "those in the Target's Markov blanket",
-               REDUCED_LIST: "every Predictor, read through its principal components"}
-# The rule that chooses a Predictor list, and the one that keeps a model.
-_LIST_RULE = ("The search keeps the list of every Predictor unless another is shown "
-              "better, by an interval for how much lower its loss is that lies wholly above 0. "
-              "Where no such interval can be made, it takes the smallest loss.")
-_KEEP_RULE = "A model stays only where that whole interval is above 0."
-# Why k-nearest neighbours' check reads more columns than its list has Predictors.
-_COLUMNS_RULE = ("A number Predictor is one of the columns the check read, and a category is "
-                 "one for each of its levels but the first.")
+# The kinds of feature learned from the rows of other Units.
+_LEARNED_BY_UNIT = ("target encoding", features.BAG_OF_WORDS, features.TFIDF)
+# The settings of a feature that the Study or the Toolbox gave it. The rest of its parameters
+# were learned on Training rows, which a script learns again.
+_GIVEN_SETTINGS = ("threshold", "length", "dates", "pairs", "stop_words", "radius_km", "sites",
+                   "cuts")
 # The columns prepare adds to a Clean dataset to say how the Split was drawn.
 _SPLIT_COLUMNS = (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
 # The scores a leaderboard ranks by, in words: the first, then the one that breaks its ties.
@@ -81,36 +68,6 @@ _SPLIT_COLUMNS = (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
 RANKED_BY = (("harrell_c", "Harrell's C", True), ("median_error", "median error", False),
               ("p90_error", "90th-percentile error", False), ("auc", "AUC", True),
               ("calibration", "calibration", None))
-# The scores table's column for each measure the rounds judge a model by.
-_JUDGED_COLUMNS = {"mean absolute miss": "mean_absolute_error", "log loss": "log_loss",
-                   "AUC": "auc"}
-
-
-def _as_sentence(text: str) -> str:
-    """`text` ending in a full stop."""
-    return text if text.endswith(".") else f"{text}."
-
-
-def _as_said(value: float | None) -> float | None:
-    """`value` at the digits a row's sentence gives it, so that a choice made again whose
-    numbers differ only by rounding says the same and adds no row."""
-    if value is None or not math.isfinite(value):
-        return None
-    return float(number_text(value, pastable=True))
-
-
-def _list_name_of(option: str, *, without_rote: bool, cycle: int) -> str:
-    """The run log's one name for a Predictor list of the search. The search calls each cycle's
-    lists the same, with and without the rote features, so the name says which it is."""
-    name = f"{option} without rote features" if without_rote else option
-    return f"{name} in cycle {number_text(cycle)}" if cycle > 1 else name
-
-
-def _with_identifiers(text: str, target: str, fits: list[str]) -> str:
-    """`text` with each of the `fits` it names, such as "ols (full)", by its identifier."""
-    for name in fits:
-        text = text.replace(name, model_id_of(target, name))
-    return text
 
 
 # --- The Run plan and the dataset -------------------------------------------------------------
@@ -126,12 +83,12 @@ def log_run_plan(inputs: StepInputs, result: StepResult) -> None:
         for row in checks.data.to_dict("records"):
             record_action(result.log_rows, "leakage_checked", target=row["Target"],
                           answer=row["Ran"], evidence=checks.id,
-                          parameters={"check": row["Check"]}, reason=_as_sentence(row["Why"]))
+                          parameters={"check": row["Check"]}, reason=as_sentence(row["Why"]))
     if times is not None:
         for row in times.data.to_dict("records"):
             record_action(result.log_rows, "known_time_read", target=row["Target"],
                           column=row["Predictor"], answer=row["Known"], evidence=times.id,
-                          reason=_as_sentence(row["Why"]))
+                          reason=as_sentence(row["Why"]))
     if planned is not None:
         budget = budget_text(budget_minutes_of(inputs.run_file["suite"].get("budget")))
         fits = dict(zip(planned.data["stage"], planned.data["fits"], strict=True))
@@ -188,14 +145,15 @@ def _log_links(rows: list[LogRow], record: ArtifactData) -> None:
         keys = joined_as_list(link["keys"])
         when = "The Run file says that its values never change."
         if link["known_at"] is not None:
-            when = f"Only values known by the row's cutoff are read, by {link['known_at']}."
+            when = (f"Only values known by the row's cutoff are read, by {link['known_at']}, "
+                    "or dated its own day where either has no hour.")
         record_action(rows, "link_used", dataset=link["dataset"], evidence=record.id,
                       parameters={"keys": link["keys"], "columns": link["columns"],
                                   "known_at": link["known_at"]},
                       reason=f"Its rows are matched to the Target's by {keys}. {when}")
     for warning in record.data["left_out"]:
         record_action(rows, "dataset_left_out", evidence=record.id,
-                      parameters={"left_out": warning}, reason=_as_sentence(warning))
+                      parameters={"left_out": warning}, reason=as_sentence(warning))
 
 
 def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:
@@ -243,20 +201,21 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     what they read (`rows`), the search and its rounds, each fit with its scores, the model
     picked, each warning and what each Node adds. `setup` is the models step's record."""
     log = result.log_rows
-    cards = _cards_of(result)
+    cards = cards_of(result)
     _log_columns(log, inputs, profile, setup, cards, indicators={
-        fill.indicator for fill in rows.fills})
-    _log_features(log, setup)
+        fill.indicator: fill.column for fill in rows.fills if fill.indicator is not None})
+    _log_features(log, inputs, profile, setup)
+    _log_interactions(log, rows, setup, cards)
     _log_what_is_read(log, rows.target, result)
     _log_constants(log, inputs, rows.target)
-    _log_search(log, rows, setup, result, cards)
+    log_search(log, rows, setup, result, cards)
     rows_read = _rows_by_part_of(rows)
     graph_rows_read = {}
     if any(card.get("causal_graph") for card in cards):
         graph_rows_read = _rows_by_part_of(rows.graph_rows)
     for card in cards:
         _log_fit(log, card, setup, graph_rows_read if card.get("causal_graph") else rows_read)
-    _log_judged_models(log, rows.target, setup, result)
+    log_judged_models(log, rows.target, setup, result)
     _log_scores(log, rows.target, cards, result, part="validation")
     _log_picks(log, rows.target, result)
     _log_warnings(log, rows.target, result)
@@ -275,7 +234,7 @@ def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
     baseline has no Model card, so its row of the scores stands in."""
     log = result.log_rows
     target = str(profile["target"])
-    cards = _cards_of(result)
+    cards = cards_of(result)
     carded = {card["model_id"] for card in cards}
     for scored in artifact_of(result, artifact_id_of(SCORES_PREFIX, target)).data.to_dict(
             "records"):
@@ -284,7 +243,7 @@ def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
             cards.append({"target": target, "model_id": name, "model": scored["row"],
                           "predictor_set": scored["predictor_set"], "predictors": [],
                           "settings": []})
-    _log_columns(log, inputs, profile, {}, cards, indicators=set())
+    _log_columns(log, inputs, profile, {}, cards, indicators={})
     _log_constants(log, inputs, target)
     for card in cards:
         _log_fit(log, card, {}, rows_read)
@@ -293,25 +252,18 @@ def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
     _log_warnings(log, target, result)
 
 
-def _cards_of(result: StepResult) -> list[dict[str, object]]:
-    """Each Model card in `result`, in order."""
-    return [artifact.data for artifact in result.artifacts
-            if artifact.id.startswith(f"{CARD_PREFIX}:")]
-
-
 def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, object],
                  setup: dict[str, object], cards: list[dict[str, object]],
-                 indicators: set[str | None]) -> None:
+                 indicators: dict[str, str]) -> None:
     """Add a row for each column of the Clean dataset the models of `cards` read, or one of
-    their features is made from: its type as prepare kept it, the date it is the day of the week
-    of, and what else prepare did to it. An interaction's column and a fill's indicator (one of
-    `indicators`) are made while fitting, so they have none."""
+    their features or interactions is made from: its type as prepare kept it, the date it is the
+    day of the week of, and what else prepare did to it. `indicators` gives the column each
+    fill's indicator marks, which is made while fitting, so it has none."""
     origin = read_clean_origin(inputs.study_folder / str(profile["dataset"]))
     saved = _saved_columns_of(origin)
-    made = indicators | _made_while_fitting(setup, cards)
-    reasons = _column_reasons_of(profile, setup, cards)
-    dates = {name: _date_of_day(origin, name)
-             for name in _columns_wanted(profile, setup, cards) if name not in made}
+    wanted = _columns_wanted(profile, setup, cards, indicators)
+    reasons = _column_reasons_of(profile, wanted, cards)
+    dates = {name: _date_of_day(origin, name) for name in wanted}
     for name, date in dates.items():
         _log_column(log, origin, profile, name, saved, reason=reasons[name], date=date)
     for date in dict.fromkeys(dates.values()):
@@ -321,14 +273,13 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
                                "it.")
 
 
-def _column_reasons_of(profile: dict[str, object], setup: dict[str, object],
+def _column_reasons_of(profile: dict[str, object], wanted: list[str],
                        cards: list[dict[str, object]]) -> dict[str, str]:
-    """Why a Target's models need each column of `_columns_wanted`, as a sentence."""
+    """Why a Target's models need each column of `wanted` (`_columns_wanted`), as a sentence."""
     target = profile["target"]
-    reasons = {}
-    for item in setup.get("features", []):
-        for name in item["sources"]:
-            reasons[name] = "No model reads it as it is. A Predictor is made from it."
+    unread = {target, profile["unit_key"]}
+    reasons = {name: "No model reads it as it is. A Predictor is made from it."
+               for name in wanted if name not in unread}
     for card in cards:
         for each in card["predictors"]:
             reasons[each["name"]] = f"At least one model of {target} reads it as a Predictor."
@@ -347,37 +298,52 @@ def _column_reasons_of(profile: dict[str, object], setup: dict[str, object],
     return reasons
 
 
-def _made_while_fitting(setup: dict[str, object], cards: list[dict[str, object]]) -> set[str]:
-    """The name of each feature of `setup` and of each interaction's column on a card."""
-    made = set()
+def _columns_wanted(profile: dict[str, object], setup: dict[str, object],
+                    cards: list[dict[str, object]], indicators: dict[str, str]) -> list[str]:
+    """The Clean dataset's columns a Target's models need: the Target's, its Unit key, each
+    Predictor of `cards` it holds, and each column that a feature of `setup`, an interaction on
+    a card or one of `indicators` is made from."""
+    sources = _sources_of_what_was_made(profile, setup, cards, indicators)
+    names = [profile["target"]]
+    if profile["time_to_event"]:
+        names = list(profile["time_to_event"].values())
+    if profile["unit_key"] is not None:
+        names.append(profile["unit_key"])
+    for card in cards:
+        names += [each["name"] for each in card["predictors"]]
     for item in setup.get("features", []):
-        made.update(item["names"])
+        names += item["names"]
+    return [name for name in names_behind(names, sources) if name not in sources]
+
+
+def _sources_of_what_was_made(profile: dict[str, object], setup: dict[str, object],
+                              cards: list[dict[str, object]], indicators: dict[str, str]
+                              ) -> dict[str, list[str]]:
+    """The columns each Predictor explore made is made from, by its name."""
+    sources = {indicator: [column] for indicator, column in indicators.items()}
+    for item in setup.get("features", []):
+        sources |= dict.fromkeys(item["names"], _feature_sources_of(item, profile))
     for card in cards:
         for item in card.get("interactions", []):
-            made.update(item["made"])
-    return made
+            sources |= dict.fromkeys(item["made"], item["columns"])
+    return sources
 
 
-def _columns_wanted(profile: dict[str, object], setup: dict[str, object],
-                    cards: list[dict[str, object]]) -> list[str]:
-    """The Target's columns, its Unit key, each Predictor of `cards` and each column a feature
-    of `setup` is made from."""
-    names = {profile["target"]: None}
-    if profile["time_to_event"]:
-        names = dict.fromkeys(profile["time_to_event"].values())
-    if profile["unit_key"] is not None:
-        names[profile["unit_key"]] = None
-    for card in cards:
-        names |= dict.fromkeys(each["name"] for each in card["predictors"])
-    for item in setup.get("features", []):
-        names |= dict.fromkeys(item["sources"])
-    return list(names)
+def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> list[str]:
+    """The columns the feature `item` is made from, with the Split's Unit key where it is
+    learned from other Units' rows."""
+    names = list(item["sources"])
+    if item["kind"] in _LEARNED_BY_UNIT and profile["split_unit"] is not None:
+        names.append(profile["split_unit"])
+    return names
 
 
 def _date_of_day(origin: CleanOrigin, column: str) -> str | None:
     """The date `column` is the day of the week of, or None where prepare didn't make it so."""
     for entry in origin.lineage:
-        if entry.column == column and str(entry.decision_id).startswith(DAY_OF_WEEK_ID):
+        # A day of the week that was declined leaves its row on the date itself.
+        if (entry.column == column and not entry.left_as_it_was
+                and str(entry.decision_id).startswith(DAY_OF_WEEK_ID)):
             return str(entry.decision_id).removeprefix(DAY_OF_WEEK_ID)
     return None
 
@@ -399,25 +365,107 @@ def _log_column(log: list[LogRow], origin: CleanOrigin, profile: dict[str, objec
                               "read_as": profile["types"].get(name)})
 
 
-def _log_features(log: list[LogRow], setup: dict[str, object]) -> None:
-    """Add a row for each Predictor explore made, with the settings a script needs. The edges
-    of bins and the counts of levels are worked out again from the Training rows."""
+def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, object],
+                  setup: dict[str, object]) -> None:
+    """Add a row for each Predictor explore made, with the settings a script needs. What it
+    learned, such as the edges of bins, is worked out again from the Training rows."""
     target = setup["target"]
+    groups_copies = units_with_copies_of(inputs.study_folder, profile, setup) is not None
     for item in setup["features"]:
         fitted = item["parameters"]
-        settings = {}
-        if "threshold" in fitted:
-            settings["threshold"] = fitted["threshold"]
-        if item["kind"] == "quantile bins":
-            settings["bins"] = len(fitted["edges"]) - 1
+        settings = _feature_settings_of(item, inputs.run_file)
+        if item["kind"] in _LEARNED_BY_UNIT:
+            settings |= {"unit": profile["split_unit"], "groups_copies": groups_copies}
         for name in item["names"]:
             record_action(log, "feature_made", target=target, column=name,
                           evidence=artifact_id_of(FEATURE_TABLE, target),
                           parameters={"kind": item["kind"], "sources": item["sources"],
-                                      "settings": settings,
+                                      "names": item["names"], "settings": settings,
                                       "fills_its_source": "source_fill" in fitted},
                           reason=f"Made from {joined_as_list(list(item['sources']))} "
                                  f"({item['kind']}) for the models to read.")
+
+
+def _feature_settings_of(item: dict[str, object], run_file: dict[str, object]
+                         ) -> dict[str, object]:
+    """The settings of the feature `item` that no Training row gives: those it was given, and
+    how many bins, clusters or words were asked for."""
+    kind, fitted = item["kind"], item["parameters"]
+    settings = {name: fitted[name] for name in _GIVEN_SETTINGS if name in fitted}
+    if kind == "quantile bins":
+        settings["bins"] = len(fitted["edges"]) - 1
+    if kind == features.LOCATION_CLUSTERS:
+        settings |= {"clusters": len(fitted["centres"]), "seed": SEED}
+    if kind == features.BAG_OF_WORDS:
+        settings["most_terms"] = run_file["columns"].get("features", {}).get(
+            "terms", text_features.TERMS)
+    if kind == "target encoding":
+        settings["classes"] = [mapping["class_code"] for mapping in fitted["mapping"]]
+    return settings
+
+
+def units_with_copies_of(study_folder: Path, profile: dict[str, object],
+                         setup: dict[str, object]) -> np.ndarray | None:
+    """Each row's Unit as the Split saved it, where a feature of `setup` is learned by Unit and
+    the Unit key doesn't give the same Units, as where prepare kept a row's copies as one Unit;
+    None elsewhere."""
+    if not any(item["kind"] in _LEARNED_BY_UNIT for item in setup.get("features", [])):
+        return None
+    folder = study_folder / str(profile["dataset"])
+    count = int(read_column_index(folder)["rows"])
+    saved = read_split_units(folder, count)
+    if saved is None:
+        return None
+    unit = profile["split_unit"]
+    columns = {} if unit is None else open_clean_dataset(folder, [unit])
+    units = unit_codes_for(columns, unit, count)
+    # The two number the Units alike or not: they are the same Units where each number of one
+    # goes with one number of the other.
+    pairs = len(np.unique(saved.astype(np.int64) * (int(units.max()) + 1) + units))
+    if len(np.unique(saved)) == pairs and len(np.unique(units)) == pairs:
+        return None
+    return saved
+
+
+def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
+                      cards: list[dict[str, object]]) -> None:
+    """Add a row for each Predictor that an interaction a model of `cards` reads was made as,
+    those of one interaction in a row, from the `rows` the models read."""
+    target = setup["target"]
+    searched = {item["name"] for item in setup["search"]["interactions"]}
+    items = {}
+    for card in cards:
+        for item in card.get("interactions", []):
+            _, made = items.setdefault(item["name"], (item, {}))
+            made |= dict.fromkeys(item["made"])
+    # In the order they were made, since one can be made from another.
+    order = [item["name"] for item in [*setup.get("interactions", []),
+                                       *setup["search"]["interactions"]]]
+    for name in sorted(items, key=order.index):
+        item, made = items[name]
+        is_searched = name in searched
+        had_features = len(setup["features"]) > 0
+        if is_searched and setup.get("interaction_names"):
+            had_features = True
+        settings = {key: value for key, value in item.get("parameters", {}).items()
+                    if key in ("centers", "conditions", "use_prepared_inputs")}
+        if is_searched and "centers" in settings:
+            # The search learned them on Training rows, so a script does too.
+            settings["centers"] = None
+        if item["operation"] == COMBINED:
+            # A category's levels are in `rows`, and a mean of the Target has none.
+            settings["is_target_mean"] = name not in rows.levels
+        for column in made:
+            record_action(
+                log, "interaction_made", target=target, column=column,
+                evidence=artifact_id_of(MODELS_PROFILE, target),
+                parameters={
+                    "operation": item["operation"], "sources": item["columns"], "name": name,
+                    "settings": settings, "tried_by_the_search": is_searched,
+                    "run_made_features": had_features},
+                reason=f"Made from {joined_as_list(item['columns'])} ({item['operation']}), as "
+                       f"{'the search' if is_searched else 'the Run file'} says, for the "
+                       "models to read.")
 
 
 def _log_what_is_read(log: list[LogRow], target: str, result: StepResult) -> None:
@@ -471,303 +519,7 @@ def _log_constants(log: list[LogRow], inputs: StepInputs, target: str) -> None:
             "interval_ends": list(interval_ends_of(level))}})
 
 
-# --- The search -------------------------------------------------------------------------------
-
-
-def _log_search(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
-                result: StepResult, cards: list[dict[str, object]]) -> None:
-    """Add a row for the Target gate, one for what each stage chose for each stand-in model, and
-    one for each searched model's settings."""
-    target = rows.target
-    gate = artifact_of(result, artifact_id_of(TARGET_GATE, target), missing_ok=True)
-    if gate is not None:
-        found = gate.data
-        reason = found["why_not"]
-        if not reason:
-            reason = found["why_not_within"]
-        if found["p"] is not None:
-            reason = (f"{number_text(found['at_least_as_good'])} of "
-                      f"{count_of(found['copies'], 'shuffle')} of {target} did at least as "
-                      f"well as its real values (p = {number_text(found['p'])}).")
-        record_action(log, "target_gate_read", target=target, evidence=gate.id,
-                      parameters={"p": found["p"], "copies": found["copies"],
-                                  "p_within": found["p_within"]}, reason=_as_sentence(reason))
-    measure = loss_name_of(rows.target_type)
-    stages = artifact_of(result, artifact_id_of(SEARCH_STAGES, target), missing_ok=True)
-    if stages is not None:
-        family_lists = setup["search"].get("family_lists", {})
-        neighbours = family_lists.get(model_row(NEIGHBOUR_MODEL).family, {})
-        cycle = _cycles_of(target, result)
-        for (stage, stand_in), tried in stages.data.groupby(["stage", "stand_in"], sort=False):
-            _log_stage(log, target, stages.id, stage, stand_in, tried, measure=measure,
-                       cycle=cycle, made=_features_made_in(setup),
-                       neighbours_left_out=neighbours.get("columns_left_out", []))
-        _log_family_lists(log, target, family_lists,
-                          has_neighbour_stage=(stages.data["stage"] == NEIGHBOUR_STAGE).any())
-    rungs = artifact_of(result, artifact_id_of(SEARCH_RUNGS, target), missing_ok=True)
-    searched = {model_id_of(target, item["name"]): item["name"]
-                for item in setup["search"]["candidates"]}
-    for card in cards:
-        if card["model_id"] in searched and rungs is not None:
-            entered = rungs.data[(rungs.data["model"] == card["model"])
-                                 & (rungs.data["rung"] == rungs.data["rung"].min())]
-            tried = int(entered["entered"].sum())
-            loss = setup["search"]["taken"][searched[card["model_id"]]]["loss"]
-            record_action(log, "settings_chosen", target=target, model=card["model_id"],
-                          evidence=rungs.id,
-                          parameters={"settings": _settings_of(card), "tried": tried,
-                                      "loss": _as_said(loss)},
-                          reason=_settings_reason_of(card["model"], tried, loss, measure))
-
-
-def _features_made_in(setup: dict[str, object]) -> list[str]:
-    """The name of each Predictor explore made, in order."""
-    return list(chain.from_iterable(item["names"] for item in setup.get("features", [])))
-
-
-def _log_family_lists(log: list[LogRow], target: str,
-                      family_lists: dict[str, dict[str, object]], *,
-                      has_neighbour_stage: bool) -> None:
-    """Add a row for the list each Family's models read, but k-nearest neighbours' own where
-    its stage has a row."""
-    own = model_row(NEIGHBOUR_MODEL).family if has_neighbour_stage else None
-    for family, found in family_lists.items():
-        if family == own:
-            continue
-        chosen, cycle = found["family_list"], found["cycle"]
-        meaning = ""
-        if chosen != EVERY_PREDICTOR:
-            meaning = f" The {chosen} list is {_LIST_WORDS[chosen]}."
-        record_action(
-            log, "predictor_list_chosen", target=target,
-            answer=_list_name_of(chosen, without_rote=False, cycle=cycle),
-            evidence=artifact_id_of(MODELS_PROFILE, target),
-            parameters={"stage": FAMILY_STAGE, "family": family,
-                        "compared_with": [_list_name_of(other, without_rote=False, cycle=cycle)
-                                          for other in found["compared_with"]],
-                        "columns_left_out": found["columns_left_out"]},
-            reason=f"{found['reason']}{meaning} The {family} models that the search fits read "
-                   "this list, less the rote features where the search turned those off for "
-                   "them.")
-
-
-def _cycles_of(target: str, result: StepResult) -> int:
-    """How many times the search went over its lists. Its stages' table is the last one's."""
-    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
-    return 1 if judged is None else max(len(judged.data["cycles"]), 1)
-
-
-def _settings_reason_of(model: str, tried: int, loss: float | None, measure: str) -> str:
-    """Why a searched model has the settings it has: how many groups of settings were `tried`,
-    and the Validation `loss`, in `measure`, of the one taken."""
-    if tried == 0:
-        return f"The Run file pins {model}, so the search tried no other settings of it."
-    if tried == 1:
-        return (f"The search tried 1 group of settings for {model}, so nothing was compared.")
-    return (f"The search tried {number_text(tried)} groups of settings for {model} in rounds, "
-            "and takes the one with the smallest Validation loss in the last round any of them "
-            f"reached. This one's loss (the {measure}) was {number_text(loss)}.")
-
-
-def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_in: str,
-               tried: pd.DataFrame, *, measure: str, cycle: int, made: list[str],
-               neighbours_left_out: list[str]) -> None:
-    """Add a row for the option the `stage` chose for `stand_in`, of those `tried`, each with
-    its Validation loss in `measure`. A Predictor list is named for its `cycle`. `made` names
-    the Predictors explore made, which a model can go without, and `neighbours_left_out` those
-    k-nearest neighbours' own list leaves out."""
-    names = tried["option"].astype(str).tolist()
-    is_list = stage in (PREDICTORS_STAGE, NEIGHBOUR_STAGE)
-    if is_list:
-        names = [_list_name_of(row["option"], cycle=cycle,
-                               without_rote=bool(row["rote_features_left_out"]))
-                 for row in tried.to_dict("records")]
-    losses = dict(zip(names, tried["validation_score"], strict=True))
-    for place in np.flatnonzero(tried["chosen"].astype(bool)):
-        chosen = names[place]
-        others = {name: loss for name, loss in losses.items() if name != chosen}
-        parameters = {"stage": stage, "stand_in": stand_in, "compared_with": list(others),
-                      "losses": {name: _as_said(loss) for name, loss in losses.items()}}
-        scored = _scores_text_of(losses[chosen], others, measure,
-                                 meant=dict(zip(names, tried["option"], strict=True)))
-        if is_list:
-            held = _list_text_of(tried.iloc[place])
-            reason = f"{stand_in} chose a list of Predictors. This one is {held}. {scored}"
-            if others:
-                reason = f"{reason} {_LIST_RULE}"
-            if stage == NEIGHBOUR_STAGE:
-                parameters["columns_left_out"] = neighbours_left_out
-            else:
-                reason = (f"{reason} The models the search fits read their Family's list, "
-                          "which has a row of its own.")
-            record_action(log, "predictor_list_chosen", target=target, answer=chosen,
-                          evidence=evidence, parameters=parameters, reason=reason)
-            continue
-        reason = (f"{stand_in} chose {_STAGE_WORDS[stage]}, for the models that take its "
-                  f"choice. {scored}")
-        if others:
-            reason = f"{reason} The search takes the smallest loss here."
-        if stage == "rote_features" and chosen == "off":
-            reason = f"{reason} It chose to go without them."
-            parameters["columns_left_out"] = made
-        record_action(log, "search_option_chosen", target=target, answer=chosen,
-                      evidence=evidence, parameters=parameters, reason=reason)
-
-
-def _scores_text_of(loss: float, others: dict[str, float], measure: str,
-                    meant: dict[str, str]) -> str:
-    """The Validation `loss`, in `measure`, of the option chosen, and the smallest of the
-    `others`', as sentences. `meant` gives the search's own name for each, which says what a
-    Predictor list holds."""
-    if not others:
-        return "It was the only one tried, so nothing was compared."
-    best = min(others, key=others.get)
-    smallest = "The other's" if len(others) == 1 else "The smallest of the others'"
-    return (f"Its Validation loss (the {measure}) was {number_text(loss)}. {smallest} was "
-            f'{number_text(others[best])}, with "{best}"{_meaning_of(meant[best])}.')
-
-
-def _meaning_of(option: str) -> str:
-    """What the search's Predictor list `option` holds, in brackets; none for another
-    option."""
-    return f" ({_LIST_WORDS[option]})" if option in _LIST_WORDS else ""
-
-
-def _list_text_of(row: pd.Series) -> str:
-    """What the Predictor list in a `row` of the stages' table holds, with its count."""
-    held = _LIST_WORDS[row["option"]]
-    if row["rote_features_left_out"]:
-        held = f"{held}, without the {_ROTE_FEATURES}"
-    return f"{held}: {count_of(int(row['predictor_count']), 'Predictor')}"
-
-
-def _log_judged_models(log: list[LogRow], target: str, setup: dict[str, object],
-                       result: StepResult) -> None:
-    """Add a row for each fit refused, each comparison of two Predictor lists, each Predictor
-    the rounds removed, each model they kept or dropped, and each fit left out of the
-    ranking."""
-    evidence = artifact_id_of(MODELS_PROFILE, target)
-    refusals, ruled_out = setup.get("refusals", {}), setup.get("ruled_out", {})
-    named = list(dict.fromkeys([*refusals, *ruled_out]))
-    refused_by_check = {card["model_id"] for card in _cards_of(result)
-                        if card.get("refused_by_neighbour_check")}
-    for name, why in refusals.items():
-        model = model_id_of(target, name)
-        reason = _as_sentence(_with_identifiers(why, target, named))
-        if model in refused_by_check and "principal component" not in why:
-            reason = f"{reason} {_COLUMNS_RULE}"
-        record_action(log, "model_refused" if model in refused_by_check else "model_not_scored",
-                      target=target, model=model, evidence=evidence, reason=reason)
-    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
-    if judged is not None:
-        named = list(dict.fromkeys(
-            [*named, *(found["fit"] for found in judged.data["models"])]))
-        for made in judged.data["list_comparisons"]:
-            _log_list_comparison(log, target, judged.id, made)
-        for number, cycle in enumerate(judged.data["cycles"], start=1):
-            for name in cycle["removed"]:
-                record_action(log, "predictor_removed", target=target, column=name,
-                              evidence=judged.id, parameters={"cycle": number},
-                              reason=f"After cycle {number} of the search, no Predictor screen "
-                                     "kept it and no model the search kept was shown to need "
-                                     "it.")
-        for found in judged.data["models"]:
-            is_dropped = found["dropped"]
-            model = model_id_of(target, found["fit"])
-            record_action(
-                log, "model_dropped" if is_dropped else "model_kept", target=target,
-                model=model, evidence=judged.id,
-                parameters={name: _as_said(found[name])
-                            for name in ("gain", "gain_low", "gain_high")},
-                reason=_judged_reason_of(found, model, judged.data["measure"]))
-    for name, why in ruled_out.items():
-        reason = _dropped_with_its_model(name, target, result)
-        if not reason:
-            reason = _as_sentence(_with_identifiers(why, target, named))
-        record_action(log, "model_unranked", target=target, model=model_id_of(target, name),
-                      evidence=evidence, reason=reason)
-
-
-def _dropped_with_its_model(name: str, target: str, result: StepResult) -> str:
-    """Why the fit `name` has no rank where the rounds dropped its model, with the fit's own
-    score where another fit of the model was the one judged; empty where they didn't drop it."""
-    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
-    if judged is None:
-        return ""
-    for found in judged.data["models"]:
-        if not found["dropped"] or not name.startswith(f"{found['model']} ("):
-            continue
-        without = "It has no importance intervals and no Segment tables."
-        model = model_id_of(target, name)
-        if name == found["fit"]:
-            return f"{model} has no rank, since the search dropped its model. {without}"
-        own = _own_score_text_of(name, target, judged.data["measure"], result)
-        return (f"{model} has no rank, since the search dropped its model, {found['model']}, "
-                f"judged by its best fit, {model_id_of(target, found['fit'])}. "
-                f"{own}{without}")
-    return ""
-
-
-def _own_score_text_of(name: str, target: str, measure: str, result: StepResult) -> str:
-    """The score of the fit `name` on Validation by the `measure` the rounds judge by, beside
-    the baseline's, as a sentence; empty where the scores hold none."""
-    scores = artifact_of(result, artifact_id_of(SCORES_PREFIX, target), missing_ok=True)
-    column = _JUDGED_COLUMNS.get(measure)
-    if scores is None or column not in scores.data:
-        return ""
-    own = scores.data.loc[scores.data["model"] == name, column]
-    baseline = scores.data.loc[scores.data["row"] == BASELINE_ROW, column]
-    if own.empty or baseline.empty:
-        return ""
-    return (f"This fit's own {measure} on Validation was {number_text(own.iloc[0])}, against "
-            f"the baseline's {number_text(baseline.iloc[0])}. ")
-
-
-def _log_list_comparison(log: list[LogRow], target: str, evidence: str,
-                         made: dict[str, object]) -> None:
-    """Add a row for the list taken of two compared: the one the search had, unless the other's
-    gain has an interval wholly above 0."""
-    current, alternative = (
-        _list_name_of(made[name], without_rote=made["rote_features_left_out"],
-                      cycle=made["cycle"]) for name in ("current_list", "alternative_list"))
-    taken, other, shown = current, alternative, "isn't shown better"
-    if made["gain_low"] > 0:
-        taken, other, shown = alternative, current, "is shown better"
-    held = _meaning_of(made["alternative_list"])
-    record_action(log, "predictor_list_chosen", target=target, answer=taken, evidence=evidence,
-                  parameters={"model": made["model"], "compared_with": [other],
-                              "gain": _as_said(made["gain"]),
-                              "gain_low": _as_said(made["gain_low"]),
-                              "gain_high": _as_said(made["gain_high"]), "cycle": made["cycle"]},
-                  reason=f'On Validation, "{alternative}"{held} {shown} than "{current}" for '
-                         f"{made['model']}: its loss is {signed_number_text(made['gain'])} "
-                         f"lower, with an interval from {signed_number_text(made['gain_low'])} "
-                         f"to {signed_number_text(made['gain_high'])}. The search changes its "
-                         "list only for an interval wholly above 0.")
-
-
-def _judged_reason_of(found: dict[str, object], fit: str, measure: str) -> str:
-    """Why the rounds kept or dropped a model, judged by its best `fit`, an identifier, with
-    that fit's gain over the baseline in the `measure` they judge by."""
-    done = "dropped" if found["dropped"] else "kept"
-    judged = f"The search {done} the model {found['model']}, judged by its best fit, {fit}."
-    if found["gain"] is None or found["gain_low"] is None:
-        return (f"{judged} The fit couldn't be compared with the baseline on Validation, and a "
-                "model stays only where it is shown better.")
-    than_baseline = "It did worse than the baseline there. " if found["gain"] < 0 else ""
-    return (f"{judged} On Validation, that fit's gain over the baseline in {measure} is "
-            f"{signed_number_text(found['gain'])} "
-            f"({level_words(found['gain_level'], 'interval')} "
-            f"{signed_number_text(found['gain_low'])} to "
-            f"{signed_number_text(found['gain_high'])}). {than_baseline}{_KEEP_RULE}")
-
-
 # --- The fits ---------------------------------------------------------------------------------
-
-
-def _settings_of(card: dict[str, object]) -> dict[str, object]:
-    """Each setting of the model of `card`, by name."""
-    return {entry["setting"]: entry["value"] for entry in card["settings"]}
 
 
 def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object],
@@ -783,7 +535,7 @@ def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object
         reason=f"Fitted {card['model_id']}, {_reads_text_of(card, search_list)}.",
         parameters={
             "row": card["model"], "predictor_set": card["predictor_set"],
-            "predictors": predictors, "settings": _settings_of(card),
+            "predictors": predictors, "settings": settings_of(card),
             "rows_read": {part: count for part, count in rows_read.items() if count},
             **script_choices_of(card),
             "filled": [name for name in predictors if name in fills],
@@ -806,7 +558,7 @@ def _search_list_of(card: dict[str, object], setup: dict[str, object]) -> str | 
     name = names[card["model_id"]]
     choices = search["choices"][name]
     without_rote = bool(setup.get("features")) and choices.get("rote_features") == "off"
-    return _list_name_of(choices[PREDICTORS_STAGE], without_rote=without_rote,
+    return list_name_of(choices[PREDICTORS_STAGE], without_rote=without_rote,
                          cycle=search["taken"][name]["cycle"])
 
 
@@ -837,7 +589,7 @@ def name_weight_files(log: list[LogRow], model: str, paths: list[str]) -> None:
 def log_confirmation(target: str, inputs: StepInputs, result: StepResult) -> None:
     """Add to the Confirmation step's `result` a row for the scores of each model of `target`
     checked there."""
-    _log_scores(result.log_rows, target, _cards_of(inputs.earlier["models"]), result,
+    _log_scores(result.log_rows, target, cards_of(inputs.earlier["models"]), result,
                 part="confirmation")
 
 
@@ -980,7 +732,7 @@ def _log_warnings(log: list[LogRow], target: str, result: StepResult) -> None:
     if warned is not None:
         for warning in warned.data["warning"]:
             record_action(log, "warning_given", target=target, evidence=warned.id,
-                          reason=_as_sentence(warning))
+                          reason=as_sentence(warning))
 
 
 def _log_node_gains(log: list[LogRow], target: str, result: StepResult) -> None:

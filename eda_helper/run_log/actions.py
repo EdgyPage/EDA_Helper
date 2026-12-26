@@ -217,8 +217,24 @@ ACTIONS: dict[str, Action] = {
         columns=("target", "column", "evidence"),
         parameters={
             "kind": "how it was made", "sources": "the columns it was made from",
-            "settings": "what a script needs to make it again, such as how many bins",
+            "names": "every Predictor made with it, in order",
+            "settings": "what a script needs to make it again and can't learn from the "
+                        "Training rows, such as how many bins",
             "fills_its_source": "whether the missing values of its source were filled first"}),
+    "interaction_made": Action(
+        meaning="A Predictor was made from several others, as the Run file or the search says.",
+        columns=("target", "column", "evidence"),
+        parameters={
+            "operation": "how it was made", "sources": "the columns it was made from, in order",
+            "name": "the interaction's name. Where it is made as several Predictors, the "
+                    "name of each starts with it, such as amount by channel=web",
+            "settings": "the numbers and levels it was given, such as a rule's thresholds; "
+                        "centers with no value are learned on Training rows, and for joined "
+                        "categories, is_target_mean says whether they met in too many ways for "
+                        "a level each, so it is a mean of the Target",
+            "tried_by_the_search": "whether the search added it, which keeps every level of it",
+            "run_made_features": "whether the run had made any Predictor before it, which "
+                                 "changes how levels are numbered"}),
     "fill_chosen": Action(
         meaning="How a Predictor's missing values are filled for the models.",
         columns=("target", "column", "answer", "evidence"),
