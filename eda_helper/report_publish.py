@@ -40,7 +40,7 @@ from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
 from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, modelled_targets,
                             rows_mark_of, write_replay_scripts)
-from .replay_script import REPORT_PREFIX, ROWS_FILE
+from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
 from .report_exposure import has_report, prior_exposure_of, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
@@ -63,7 +63,7 @@ from .steps_explore import SEED
 from .steps_explore_model_replay import _model_rows_again_of, _network_curve_rows_of
 from .steps_explore_model_rows import _shared_scoring_rows
 from .steps_explore_model_time_to_event import followed_rows_mark_of
-from .steps_explore_run_log import CONFIRMED_SCORES
+from .steps_explore_run_log import CONFIRMED_SCORES, units_with_copies_of
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text
@@ -175,8 +175,9 @@ def _write_rows(packet: Path, inputs: StepInputs, origins: list[CleanOrigin]) ->
     """Write `rows.csv` to `packet`: for each row of each Clean dataset, in its order, its Raw
     data source, its number there from 0, its part of the Split, whether the Split left it out
     (`left_out`) and its `weight`, where the Split has them, and, for each Target explore
-    modelled, whether its models read the row, and whether its Bayesian network did. It holds
-    no value of the data. A Clean dataset with no saved row numbers, as an older version wrote,
+    modelled, whether its models read the row, whether its Bayesian network did, and the row's
+    Unit by number, where a model needs it and the Unit key doesn't give it. It holds no value
+    of the data. A Clean dataset with no saved row numbers, as an older version wrote,
     has no rows here. The dataset's name is a column only where the run read several. Each
     dataset's rows are written before the next's are read."""
     numbered = [origin for origin in origins if origin.holds_rows()]
@@ -216,6 +217,10 @@ def _row_places_of(origin: CleanOrigin, inputs: StepInputs,
             marks |= _rows_models_read(inputs, profile, setup)
         for name, read in marks.items():
             places[name] = read
+        units = units_with_copies_of(inputs.study_folder, profile, setup)
+        if units is not None:
+            is_own = profile["dataset"] == origin.folder.name
+            places[f"{SPLIT_UNIT}{profile['target']}"] = units if is_own else ""
     return places
 
 

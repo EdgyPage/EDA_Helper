@@ -277,6 +277,7 @@ COMBINATION_KEYS = tuple(KEYS["combination"])
 INTERACTION_PARAMETER_KEYS = tuple(KEYS["interaction_parameters"])
 INTERACTION_CONDITION_KEYS = tuple(KEYS["interaction_condition"])
 CENTERED_PRODUCT = "centered product"
+COMBINED = "combined"
 FITTED_TREE_RULE = "fitted tree rule"
 FLOORS_KEYS = tuple(KEYS["floors"])
 REBALANCE_KEYS = tuple(KEYS["rebalance"])

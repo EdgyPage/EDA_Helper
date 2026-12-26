@@ -814,7 +814,7 @@ CODE_SIZES = {
     "percentile_method_values": capability.PERCENTILE_METHOD_VALUES,
     "kaplan_meier_levels": survival.KAPLAN_MEIER_LEVELS,
     "survival_horizons": len(survival.HORIZON_DAYS),
-    "text_sample_rows": text_features.SAMPLE_ROWS,
+    "text_sample_rows": text_features.TEXT_SAMPLE_ROWS,
     "text_terms": text_features.TERMS,
     "terms_per_level": text_features.TERMS_PER_LEVEL,
     "tfidf_components": text_features.TFIDF_COMPONENTS,

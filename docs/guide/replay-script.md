@@ -25,8 +25,8 @@ The Toolbox writes it and never runs it. After an explore run, the Data packet's
 holds the two files for each model that has a Model card, and for the baseline of a time until an
 event, which has no card. Beside them is the recipe, the list of steps they were built from. The
 packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
-such as when it reads interactions, or a kind of Predictor or a weighting of the classes that a
-script can't make yet. The packet's `README.md` lists those models too. Data prepared
+such as when it needs a column that prepare changed or made (the log of a number, for example), or
+its Raw data went through a Cleaning script. The packet's `README.md` lists those models too. Data prepared
 before version 0.6 needs prepare run again, then explore, before it gets one.
 
 ## What it assumes, and how the Toolbox checks
@@ -64,11 +64,11 @@ part, so its script checks the Validation score alone and says so.
 ## What it can't tell you
 
 Whether the model is a good one, or the data are right. The script takes as given what the run
-chose (the Split, how to read each column, the list of Predictors and every setting), and works
-out again the cleaned values, the Predictors made from them, the fit, the predictions and the
-scores. So a match means that the Report's scores follow from the data and those choices, not that
-the choices were good ones. It leaves out the prediction interval and the search that chose among
-models.
+chose (the Split, how to read each column, the list of Predictors, a tree rule's thresholds and
+levels, and every setting), and works out again the cleaned values, the Predictors made from
+them, the fit, the predictions and the scores. So a match means that the Report's scores follow
+from the data and those choices, not that the choices were good ones. It leaves out the
+prediction interval and the search that chose among models.
 
 ## Sources
 

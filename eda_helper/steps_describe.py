@@ -76,7 +76,7 @@ from .suite_distributions import (
 from .suite_models import MOST_LEVELS
 from .suite_transforms import numbers_of
 from .text import number_text
-from .text_features import SAMPLE_ROWS as TEXT_SAMPLE_ROWS
+from .text_features import TEXT_SAMPLE_ROWS
 from .text_features import PRIVACY_ROWS, PRIVACY_UNITS, stop_words_of, top_terms_of
 from .wording import sample_size_text
 

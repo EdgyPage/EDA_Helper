@@ -796,8 +796,11 @@ An explore run's `packet/rows.csv` adds which rows each Target's models read. In
 `models_read:order_value` column, True means the models were fitted on the row or scored on it.
 False means the Split left the row out, or the row lacks a value the models need. A model
 fitted from a graph you drew can read other rows, so it has a column of its own:
-`models_read:order_value:bayesian_network`. If a run reads several Clean datasets, `rows.csv`
-holds the rows of all of them, with a `clean_dataset` column that names each row's, and
+`models_read:order_value:bayesian_network`. If prepare kept exact copies of a row and a feature
+is learned from other Units' rows, such as a category's mean Target, `split_unit:order_value`
+numbers each row's Unit, the same for a row and its copies. A **Replay script**, the
+Python script that makes one model's scores again without the Toolbox, reads it. If a run
+reads several Clean datasets, `rows.csv` holds the rows of all of them, with a `clean_dataset` column that names each row's, and
 `packet/cleaning/` has a folder for each.
 
 Done when you have read each part; go to step 21.

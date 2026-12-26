@@ -13,8 +13,10 @@ from the other classes without replacement.
 
 ## When the Toolbox runs or proposes it
 
-The search can try the rare-class sample when Training is larger than the 200,000-row cap
-and a class is rare. The search compares the candidate with the plain fit on Validation.
+No run fits a model on this sample yet. The Run file can name it for a model
+(`"weights": "rare_class_sample"` in `suite.pin`), but the search has no fit that reads its
+weights. The run then warns you and keeps the plain fit's choice. The sample is for Training
+rows past the 200,000-row cap, where a class is rare.
 
 ## What it assumes, and how the Toolbox checks
 

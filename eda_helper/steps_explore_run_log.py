@@ -11,10 +11,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import features, text_features
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import _WORKING_BYTES as BALANCE_BYTES
 from .cache import read_column_index
-from .clean_dataset import LEFT_OUT_COLUMN, PARTS, CleanOrigin, read_clean_origin
+from .clean_dataset import (LEFT_OUT_COLUMN, PARTS, CleanOrigin, open_clean_dataset,
+                            read_clean_origin, read_split_units)
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
 from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
@@ -22,8 +24,9 @@ from .model_cards import CARD_PREFIX, SMOTE_NEIGHBOURS, model_id_of, script_choi
 from .read import raw_file_hashes
 from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
-from .run_file import SAMPLE_ROWS_SETTING
+from .run_file import COMBINED, SAMPLE_ROWS_SETTING
 from .run_log import record_action
+from .run_log.log import names_behind
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
 from .search import (
@@ -34,6 +37,7 @@ from .steps_explore import (
     MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES, SEED,
 )
 from .steps_explore_features import FEATURE_TABLE
+from .split import unit_codes_for
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
@@ -59,6 +63,12 @@ _STAGE_WORDS = {"missing_values": "how to fill missing values",
                 "rote_features": f"whether to read the {_ROTE_FEATURES}",
                 "interactions": "how many interactions to read",
                 "class_balance": "how to balance the classes for the fit"}
+# The kinds of feature learned from the rows of other Units.
+_LEARNED_BY_UNIT = ("target encoding", features.BAG_OF_WORDS, features.TFIDF)
+# The settings of a feature that the Study or the Toolbox gave it. The rest of its parameters
+# were learned on Training rows, which a script learns again.
+_GIVEN_SETTINGS = ("threshold", "length", "dates", "pairs", "stop_words", "radius_km", "sites",
+                   "cuts")
 # What each list that adds a summary of the linked rows adds to every Predictor.
 _SUMMARY_WORDS = {name: f"the {name} of each linked number column over its rows"
                   for name in NUMBER_SUMMARIES} | {
@@ -217,8 +227,9 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     log = result.log_rows
     cards = _cards_of(result)
     _log_columns(log, inputs, profile, setup, cards, indicators={
-        fill.indicator for fill in rows.fills})
-    _log_features(log, setup)
+        fill.indicator: fill.column for fill in rows.fills if fill.indicator is not None})
+    _log_features(log, inputs, profile, setup)
+    _log_interactions(log, rows, setup, cards)
     _log_what_is_read(log, rows.target, result)
     _log_constants(log, inputs, rows.target)
     _log_search(log, rows, setup, result, cards)
@@ -256,7 +267,7 @@ def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
             cards.append({"target": target, "model_id": name, "model": scored["row"],
                           "predictor_set": scored["predictor_set"], "predictors": [],
                           "settings": []})
-    _log_columns(log, inputs, profile, {}, cards, indicators=set())
+    _log_columns(log, inputs, profile, {}, cards, indicators={})
     _log_constants(log, inputs, target)
     for card in cards:
         _log_fit(log, card, {}, rows_read)
@@ -273,17 +284,16 @@ def _cards_of(result: StepResult) -> list[dict[str, object]]:
 
 def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, object],
                  setup: dict[str, object], cards: list[dict[str, object]],
-                 indicators: set[str | None]) -> None:
+                 indicators: dict[str, str]) -> None:
     """Add a row for each column of the Clean dataset the models of `cards` read, or one of
-    their features is made from: its type as prepare kept it, the date it is the day of the week
-    of, and what else prepare did to it. An interaction's column and a fill's indicator (one of
-    `indicators`) are made while fitting, so they have none."""
+    their features or interactions is made from: its type as prepare kept it, the date it is the
+    day of the week of, and what else prepare did to it. `indicators` gives the column each
+    fill's indicator marks, which is made while fitting, so it has none."""
     origin = read_clean_origin(inputs.study_folder / str(profile["dataset"]))
     saved = _saved_columns_of(origin)
-    made = indicators | _made_while_fitting(setup, cards)
-    reasons = _column_reasons_of(profile, setup, cards)
-    dates = {name: _date_of_day(origin, name)
-             for name in _columns_wanted(profile, setup, cards) if name not in made}
+    wanted = _columns_wanted(profile, setup, cards, indicators)
+    reasons = _column_reasons_of(profile, wanted, cards)
+    dates = {name: _date_of_day(origin, name) for name in wanted}
     for name, date in dates.items():
         _log_column(log, origin, profile, name, saved, reason=reasons[name], date=date)
     for date in dict.fromkeys(dates.values()):
@@ -293,14 +303,13 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
                                "it.")
 
 
-def _column_reasons_of(profile: dict[str, object], setup: dict[str, object],
+def _column_reasons_of(profile: dict[str, object], wanted: list[str],
                        cards: list[dict[str, object]]) -> dict[str, str]:
-    """Why a Target's models need each column of `_columns_wanted`, as a sentence."""
+    """Why a Target's models need each column of `wanted` (`_columns_wanted`), as a sentence."""
     target = profile["target"]
-    reasons = {}
-    for item in setup.get("features", []):
-        for name in item["sources"]:
-            reasons[name] = "No model reads it as it is. A Predictor is made from it."
+    unread = {target, profile["unit_key"]}
+    reasons = {name: "No model reads it as it is. A Predictor is made from it."
+               for name in wanted if name not in unread}
     for card in cards:
         for each in card["predictors"]:
             reasons[each["name"]] = f"At least one model of {target} reads it as a Predictor."
@@ -319,37 +328,52 @@ def _column_reasons_of(profile: dict[str, object], setup: dict[str, object],
     return reasons
 
 
-def _made_while_fitting(setup: dict[str, object], cards: list[dict[str, object]]) -> set[str]:
-    """The name of each feature of `setup` and of each interaction's column on a card."""
-    made = set()
+def _columns_wanted(profile: dict[str, object], setup: dict[str, object],
+                    cards: list[dict[str, object]], indicators: dict[str, str]) -> list[str]:
+    """The Clean dataset's columns a Target's models need: the Target's, its Unit key, each
+    Predictor of `cards` it holds, and each column that a feature of `setup`, an interaction on
+    a card or one of `indicators` is made from."""
+    sources = _sources_of_what_was_made(profile, setup, cards, indicators)
+    names = [profile["target"]]
+    if profile["time_to_event"]:
+        names = list(profile["time_to_event"].values())
+    if profile["unit_key"] is not None:
+        names.append(profile["unit_key"])
+    for card in cards:
+        names += [each["name"] for each in card["predictors"]]
     for item in setup.get("features", []):
-        made.update(item["names"])
+        names += item["names"]
+    return [name for name in names_behind(names, sources) if name not in sources]
+
+
+def _sources_of_what_was_made(profile: dict[str, object], setup: dict[str, object],
+                              cards: list[dict[str, object]], indicators: dict[str, str]
+                              ) -> dict[str, list[str]]:
+    """The columns each Predictor explore made is made from, by its name."""
+    sources = {indicator: [column] for indicator, column in indicators.items()}
+    for item in setup.get("features", []):
+        sources |= dict.fromkeys(item["names"], _feature_sources_of(item, profile))
     for card in cards:
         for item in card.get("interactions", []):
-            made.update(item["made"])
-    return made
+            sources |= dict.fromkeys(item["made"], item["columns"])
+    return sources
 
 
-def _columns_wanted(profile: dict[str, object], setup: dict[str, object],
-                    cards: list[dict[str, object]]) -> list[str]:
-    """The Target's columns, its Unit key, each Predictor of `cards` and each column a feature
-    of `setup` is made from."""
-    names = {profile["target"]: None}
-    if profile["time_to_event"]:
-        names = dict.fromkeys(profile["time_to_event"].values())
-    if profile["unit_key"] is not None:
-        names[profile["unit_key"]] = None
-    for card in cards:
-        names |= dict.fromkeys(each["name"] for each in card["predictors"])
-    for item in setup.get("features", []):
-        names |= dict.fromkeys(item["sources"])
-    return list(names)
+def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> list[str]:
+    """The columns the feature `item` is made from, with the Split's Unit key where it is
+    learned from other Units' rows."""
+    names = list(item["sources"])
+    if item["kind"] in _LEARNED_BY_UNIT and profile["split_unit"] is not None:
+        names.append(profile["split_unit"])
+    return names
 
 
 def _date_of_day(origin: CleanOrigin, column: str) -> str | None:
     """The date `column` is the day of the week of, or None where prepare didn't make it so."""
     for entry in origin.lineage:
-        if entry.column == column and str(entry.decision_id).startswith(DAY_OF_WEEK_ID):
+        # A day of the week that was declined leaves its row on the date itself.
+        if (entry.column == column and not entry.left_as_it_was
+                and str(entry.decision_id).startswith(DAY_OF_WEEK_ID)):
             return str(entry.decision_id).removeprefix(DAY_OF_WEEK_ID)
     return None
 
@@ -371,25 +395,107 @@ def _log_column(log: list[LogRow], origin: CleanOrigin, profile: dict[str, objec
                               "read_as": profile["types"].get(name)})
 
 
-def _log_features(log: list[LogRow], setup: dict[str, object]) -> None:
-    """Add a row for each Predictor explore made, with the settings a script needs. The edges
-    of bins and the counts of levels are worked out again from the Training rows."""
+def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, object],
+                  setup: dict[str, object]) -> None:
+    """Add a row for each Predictor explore made, with the settings a script needs. What it
+    learned, such as the edges of bins, is worked out again from the Training rows."""
     target = setup["target"]
+    groups_copies = units_with_copies_of(inputs.study_folder, profile, setup) is not None
     for item in setup["features"]:
         fitted = item["parameters"]
-        settings = {}
-        if "threshold" in fitted:
-            settings["threshold"] = fitted["threshold"]
-        if item["kind"] == "quantile bins":
-            settings["bins"] = len(fitted["edges"]) - 1
+        settings = _feature_settings_of(item, inputs.run_file)
+        if item["kind"] in _LEARNED_BY_UNIT:
+            settings |= {"unit": profile["split_unit"], "groups_copies": groups_copies}
         for name in item["names"]:
             record_action(log, "feature_made", target=target, column=name,
                           evidence=artifact_id_of(FEATURE_TABLE, target),
                           parameters={"kind": item["kind"], "sources": item["sources"],
-                                      "settings": settings,
+                                      "names": item["names"], "settings": settings,
                                       "fills_its_source": "source_fill" in fitted},
                           reason=f"Made from {joined_as_list(list(item['sources']))} "
                                  f"({item['kind']}) for the models to read.")
+
+
+def _feature_settings_of(item: dict[str, object], run_file: dict[str, object]
+                         ) -> dict[str, object]:
+    """The settings of the feature `item` that no Training row gives: those it was given, and
+    how many bins, clusters or words were asked for."""
+    kind, fitted = item["kind"], item["parameters"]
+    settings = {name: fitted[name] for name in _GIVEN_SETTINGS if name in fitted}
+    if kind == "quantile bins":
+        settings["bins"] = len(fitted["edges"]) - 1
+    if kind == features.LOCATION_CLUSTERS:
+        settings |= {"clusters": len(fitted["centres"]), "seed": SEED}
+    if kind == features.BAG_OF_WORDS:
+        settings["most_terms"] = run_file["columns"].get("features", {}).get(
+            "terms", text_features.TERMS)
+    if kind == "target encoding":
+        settings["classes"] = [mapping["class_code"] for mapping in fitted["mapping"]]
+    return settings
+
+
+def units_with_copies_of(study_folder: Path, profile: dict[str, object],
+                         setup: dict[str, object]) -> np.ndarray | None:
+    """Each row's Unit as the Split saved it, where a feature of `setup` is learned by Unit and
+    the Unit key doesn't give the same Units, as where prepare kept a row's copies as one Unit;
+    None elsewhere."""
+    if not any(item["kind"] in _LEARNED_BY_UNIT for item in setup.get("features", [])):
+        return None
+    folder = study_folder / str(profile["dataset"])
+    count = int(read_column_index(folder)["rows"])
+    saved = read_split_units(folder, count)
+    if saved is None:
+        return None
+    unit = profile["split_unit"]
+    columns = {} if unit is None else open_clean_dataset(folder, [unit])
+    units = unit_codes_for(columns, unit, count)
+    # The two number the Units alike or not: they are the same Units where each number of one
+    # goes with one number of the other.
+    pairs = len(np.unique(saved.astype(np.int64) * (int(units.max()) + 1) + units))
+    if len(np.unique(saved)) == pairs and len(np.unique(units)) == pairs:
+        return None
+    return saved
+
+
+def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
+                      cards: list[dict[str, object]]) -> None:
+    """Add a row for each Predictor that an interaction a model of `cards` reads was made as,
+    those of one interaction in a row, from the `rows` the models read."""
+    target = setup["target"]
+    searched = {item["name"] for item in setup["search"]["interactions"]}
+    items = {}
+    for card in cards:
+        for item in card.get("interactions", []):
+            _, made = items.setdefault(item["name"], (item, {}))
+            made |= dict.fromkeys(item["made"])
+    # In the order they were made, since one can be made from another.
+    order = [item["name"] for item in [*setup.get("interactions", []),
+                                       *setup["search"]["interactions"]]]
+    for name in sorted(items, key=order.index):
+        item, made = items[name]
+        is_searched = name in searched
+        had_features = len(setup["features"]) > 0
+        if is_searched and setup.get("interaction_names"):
+            had_features = True
+        settings = {key: value for key, value in item.get("parameters", {}).items()
+                    if key in ("centers", "conditions", "use_prepared_inputs")}
+        if is_searched and "centers" in settings:
+            # The search learned them on Training rows, so a script does too.
+            settings["centers"] = None
+        if item["operation"] == COMBINED:
+            # A category's levels are in `rows`, and a mean of the Target has none.
+            settings["is_target_mean"] = name not in rows.levels
+        for column in made:
+            record_action(
+                log, "interaction_made", target=target, column=column,
+                evidence=artifact_id_of(MODELS_PROFILE, target),
+                parameters={
+                    "operation": item["operation"], "sources": item["columns"], "name": name,
+                    "settings": settings, "tried_by_the_search": is_searched,
+                    "run_made_features": had_features},
+                reason=f"Made from {joined_as_list(item['columns'])} ({item['operation']}), as "
+                       f"{'the search' if is_searched else 'the Run file'} says, for the "
+                       "models to read.")
 
 
 def _log_what_is_read(log: list[LogRow], target: str, result: StepResult) -> None:

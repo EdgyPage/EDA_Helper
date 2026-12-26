@@ -270,3 +270,218 @@ examples, on its research branch.
   Record each with `run_log.record_action(result.log_rows, "<action>", ...)` in the step that makes it, with a new action in
   `run_log/actions.py` where none fits. A script's recipe is then made from those rows. Take what is logged out of `_NOT_LOGGED`
   there, which the packet's README prints, and out of **Run log** in `CONTEXT.md` and "A log of decisions" in `CHANGES.md`.
+
+- 2026-12-26, maintainer. **Part 2 is built in two halves, each through every phase,** since 44 is merged and 18 isn't yet.
+  - **2a, what explore makes, is the build now under way:** every feature kind explore makes, every fill, interactions,
+    reduced and blanket lists, and the class balances `balanced` and `rare_class_sample`. Each is made again from the log
+    alone, by `recipe_from_log`; where the log lacks something, the step that chose it logs it, by `run_log.record_action`.
+    With it: after 2a no model of the tests' run lacks a script but for a column that 2b makes.
+  - **2b, what comes before explore:** columns prepare changed or made, its own choices in the log (fills, types, the Split, the
+    columns and rows left out), Cleaning scripts, timestamps with mixed zones, columns joined from another dataset and 18's
+    summaries, and the 40 made Studies meant to break it.
+  - **2a finishes with the ticket's Status still `open`.** Say in the Report why a model waits for 2b, as now.
+- For 2a: a script stays short to read. A feature is one line of the script that names what it makes, with its working function in
+  the functions file, copied from the Toolbox's own code by the builder and held to it by a test. A script holds only
+  what its own model reads.
+- For 2a: what a feature learned on Training (bins, means of groups, splines' knots, fills) is learned again by the script from
+  the Training rows, as the Toolbox does, and not read from the log, so that the script shows how it was made.
+- For 2a: the Replay tests' one explore run must hold every feature kind, fill and balance, on the shapes of
+  `tests/toolbox/shaped_studies.py` where that is simple. Keep its time near today's 13 minutes; say what it is.
+- **Tests phase, part 2a.** `tests/toolbox/test_replay_models.py`, at part 1's seam (what one explore run leaves in its Data
+  packet), and `test_replay_functions.py`, at `replay_functions.balance_classes` and `cleaned_raw_columns`. The run now has a
+  second dataset, customers' visits (`tests/toolbox/replayed_visits.py`, new), whose Target `cost` reads a Predictor of every
+  kind in `features.FEATURE_CATALOG`, each fill a Run file can name, and an interaction of each operation explore fits on
+  Training rows. One of its models is pinned to the Markov blanket's list and one to the reduced list. A kind added to the
+  catalog fails until a script makes it.
+  - The run and its scripts took 431 seconds, on a machine that other work was using, when only a few scripts could be made.
+    Measure it again once they all are, for `tests/file_seconds.json`.
+  - All but the tests of what already works fail, since the scripts are missing or `balance_classes` adds rows for the two
+    weighted balances. No test has seen a visits' script but the baseline's, so what follows that point hasn't run.
+- **For the implement phase, 2a.**
+  - **No run can fit `balanced` or `rare_class_sample`:** the search offers neither, a pin to one warns and keeps the plain fit,
+    and `model_cards._class_balanced_rows` would drop their weights. So the one run can't hold them. The tests hold the step
+    to `augmentation.training_fit_of`: the rows read, and their weights as `fit_weight`, a name these tests chose, kept apart
+    from the scores' `weight`. A Logit on the weighted rows must be the one on repeated rows, up to its constant. How the
+    chances are then put back on the real shares (`PriorShift`, or a sigmoid from folds) is not pinned: no run does it.
+    An `iterative` fill can't be reached either, and has no test.
+  - The visits' Raw data has free text, latitudes and longitudes, which a script must now read. Its holidays and sites are the
+    Study's own files.
+  - Tests ask that a recipe's steps hold no number a feature or fill learned on Training, that a feature with one column is
+    one call in `make_again` that names it, and that a script names only the visits' columns its own model needs.
+  - Every orders model that reads explore's features now reads the holidays too, so all of those wait until a script makes
+    that feature.
+  - Left as 2b's: a category cut to its top levels, since prepare's Proposal decides it, and a `ratio`, `difference`, `product`
+    or `sum` that prepare makes as a column.
+  - Two tests of part 1 that held "reads interactions" and the class balances as reasons are replaced, since 2a ends both.
+- **Implement phase, part 2a.** Every feature kind, fill and interaction explore makes is one step of a script
+  (`replay_recipe._FEATURE_STEPS`, `_INTERACTION_STEPS`), and what it learned is learned again on Training. All 139 models of the
+  tests' run have a script, and all match. The run and its scripts took 454 seconds.
+  - **Lengths:** a script is 112 to 541 lines and a functions file 826 to 2,864. The longest lists some 70 Predictors three times.
+  - **In the log:** `feature_made` gains `names` and more `settings` (the holidays, sites, stop words, cuts, clusters, words asked
+    for, and the Unit), and `interaction_made` is a new action. Holidays and sites are written into the script, so it doesn't read
+    those files again. A declined day of the week no longer counts as the date's own source.
+  - **`balanced` and `rare_class_sample`:** the weights reach the fit of OLS, Logit, naive Bayes, the shallow tree, boosting and
+    the forest. The other models say that a script can't do it for them yet. The chances of a `balanced` fit aren't put back on the
+    real shares of the classes, and the step's function says so: no run makes such a fit to compare with.
+  - A feature learned by Unit has no script where prepare kept a row's copies as one Unit, which only the Split's saved file tells
+    (it has one since the review fixes below).
+  - **Changed in the tests phase's work, setup only:** 37 holidays for 3, since with 3 the run itself couldn't fit Logit or QDA for
+    `late` and `carrier`; the searched Logit reads no features, since the run can't fit SMOTE's rows with an ordered code beside
+    its category; and the class weights' test gives `distance_km` its type, without which its reason is that it isn't in the data.
+  - New tests hold what no run reaches: interactions the search adds, a rule on pooled levels, and the mean Target of each class.
+  - Outside Files: `steps_explore_run_log.py`, `run_log/actions.py` and `run_log/log.py` log and follow what a script needs;
+    `features._spline_basis` takes its batch size, so a script needn't copy how free memory is read; the guide entry and
+    `guide.html`; and `CHANGES.md`, where a merge had left the Replay entry twice, one of them cut short.
+- **Review fixes, part 2a.**
+  - Fixed: a product the search added learns its middle values, the Training medians before any fill, in the script
+    (`add_centered_product`), and the log no longer holds them. A product of the Run file keeps its `centers`, which that run was
+    given, those of an accepted Proposal among them.
+  - Fixed: a feature learned by Unit where prepare kept a row's copies as one Unit now has a script. `rows.csv` gains
+    `split_unit:<target>`, a number for each Unit, only in that case. Outside Files: `report_publish.py` writes it, since only the
+    Split's saved file tells these Units, and `docs/main-readme.md` and `CHANGES.md` say so.
+  - Fixed: `cache.exact_quantiles` and `features._bin_numbers` in the features' steps, `fit_weighted_line` for the weighted fit
+    both lines had, `log.names_behind` for the three walks back through a Predictor's columns, `MISSING_LEVEL_FILL`, `OVERSAMPLING`,
+    the boolean and the comparison in the log's step, the condition of `fills_read`, and the names.
+  - Fixed, found on the way: a model of a Target of classes that both balances them and reads a bag of words would have stopped
+    its Report, since `streamed_fits` and `text_features` each had a `SAMPLE_ROWS`. The second is now `TEXT_SAMPLE_ROWS`. Outside
+    Files: `text_features.py`, its caller `steps_describe.py`, and the three tests that name it. A new test puts every step's code
+    in one functions file.
+  - **For the maintainer, an exception to "learned again":** a tree rule's thresholds and levels are given to the script, and its
+    comment says so. The screen fits trees to every pair and picks among their rules, so finding them again is the search, which no
+    script repeats.
+  - Declined: scripts that call `fit_features` and `apply_feature`. The functions file would hold the whole catalog's code for one
+    feature. The steps call the same quantiles, bins and splines, and a new test holds the missing mark, clipping, bins and splines
+    to those two functions.
+  - Declined: a spline batch sized from free memory. A script would have to copy how each system's memory is read. 100,000 rows of
+    six terms work in under 20 MB, and the fits and predictions of a script read as many at a time.
+  - Declined: class weights for the other models, and a `balanced` fit's chances put back on the real shares. No run makes such a
+    fit, and no code of the Toolbox does either in a model's fit, so there is nothing to copy or to match. **Owed by the ticket that
+    first lets a run make one,** with its script. The Report gives the reason until then.
+  - Answered, the tests' changed setups: the run itself can't fit the searched Logit on SMOTE's rows with those features, so no
+    script could be compared. The plain Logit still reads the features.
+- **Wording phase, part 2a.** The beginner reader's report is the second in
+  [reports/25-beginner-reader.md](../reports/25-beginner-reader.md), after part 1's, which is kept.
+  - **Fixed, wording only.** Stops 2 (what `fill` gives, and that it changes only what the step reads), 3 (what `unit` and
+    `split_unit` are), 4 (what `left`, `missing_left` and `known_codes` say), 5 (a run of digits, and `most_terms`), 6 (an empty
+    `cuts`), 7, 8 (`smote_nc` is named), 9, 10 (an example), 11 (an example, and what reads the column), 12, 13, 15, 18 and 19.
+    Outside Files: `run_log/actions.py`, `CHANGES.md`, `docs/main-readme.md`, the guide entry, and `guide.html` built again.
+  - **Not changed.** Stops 14, 16 and 17 are about names and the script's shape, not a sentence.
+  - **For the user,** as each would change what a sentence claims: stop 1, the rest of stops 2 to 5, and the six sentences the report
+    says claim too much.
+- **Finish phase, part 2a.** Status stays `open` for 2b, as the maintainer's note above says. `tests/file_seconds.json` still has
+  part 1's 660 seconds for `test_replay_models.py`: 2a's run with its scripts took 454, and the whole file wasn't timed again.
+- 2026-12-26, builder. **The maintainer's answers on part 2a, done.** Status stays `open` for 2b.
+  - **A tree rule's thresholds are given, and its step says from where:** the run's search, on Training rows, or the Run file. A
+    rule accepted from an earlier run's Proposal is the Run file's.
+  - **Joined categories are two steps,** `add_combined` and `add_combined_means`, so a script holds and explains only its own
+    case. The log's `interaction_made` says which (`is_target_mean`). `suite_transforms._combined_of` is split so both call it.
+    The levels case was wrong too: only the 15 commonest pairs are a level each.
+  - **`was_missing` was really made twice,** the same column by the feature and by the fill. The feature makes it, and the fill is
+    called with `mark=False`.
+  - **A step's comment now holds only the cases of its own calls** (`_Step.cases`), and steps in a row share a number only where
+    their notes are alike.
+  - **`balanced` and `rare_class_sample` are taken out of the scripts.** The one setting that names them is `suite.pin`'s
+    `weights`. `_search_rows_of` offers the search `none` and the oversampling methods in `suite.add`, so `_pinned_choices_of`
+    warns and keeps the plain fit's choice, whatever the data. No other setting reaches them, so no run could make such a fit,
+    and the steps, their weighted fits and their three tests were dead. The one run now pins a model to each and holds the
+    warning and the plain fit. A balance the search is given later has no script, and the reason names it.
+  - **Found on the way, mended:** a slope by level past 9 levels makes `<name>_other`, which the Model card didn't list as made by
+    the interaction, so its model would have waited for 2b with a wrong reason (`model_cards._interactions_read`).
+  - **Two guide entries said that the search can try the two weighted balances.** They now say that no run fits one yet.
+  - **For the user, not mended:** `suite.fit_weights: "stratum"` passes every check and nothing in explore reads it, so it does
+    nothing and says nothing. The Dashboard, `run_file`'s text and `copilot/08-choosing-models.md` promise its effect. The
+    Dashboard's example of a pin names `"balanced"`, and `copilot/20-the-guided-search.md` lists both weighted balances, with no word
+    that the run keeps the plain fit. Fitting them needs every fit to read row weights, so it is a ticket of its own, or the
+    options come out.
+  - Outside Files: `model_cards.py`, `suite_transforms.py`, `interactions.py` and `run_file.py` (the name `COMBINED`),
+    `steps_explore_run_log.py`, `run_log/actions.py`, `CHANGES.md`, three guide entries and `guide.html`.
+
+  - **`tests/file_seconds.json`:** `test_replay_models.py` with `--full` took 486 seconds in one process, its scaling tests left
+    out, on a machine that other work was using. All its tests pass, and all 142 scripts match.
+
+  **Scaling, on this machine while other work ran.** The bound is 2.5 times for twice the size.
+
+  | Step of the run | Twice what | Growth |
+  |---|---|---|
+  | Reading the log for the recipes, new test | models, 500 to 1,000 | 1.98 |
+  | The same before this change, which read every model's rows for each | models, 216 to 432 | 3.4 (now 2.0) |
+  | Recipes from the visits' own log | models, 27 to 54 and on to 216 | 2.3, then 2.7 and 1.9 |
+  | The log rows of columns, features and interactions | models, 27 to 216 | 0.007 to 0.011 s in all, 91 rows each time |
+  | `units_with_copies_of` (`split_unit`), new test | rows, 250,000 to 500,000 | 2.34, and 74 bytes a row at its peak |
+  | A time to event's mark in `rows.csv` | rows, 250,000 to 500,000 | 1.37 |
+  | A Bayesian network's mark in `rows.csv` | rows, 250,000 to 500,000 | 1.95 |
+  | The log's rows added and followed | rows of the log, 1,000 to 2,000 | 2.26 |
+
+  Writing all 142 models' scripts takes about 3 seconds, most of it writing files.
+
+  **Sentences changed for a reader**
+
+  | Where | Before | After |
+  |---|---|---|
+  | A rule | "a rule of one or two conditions, which a tree found. ... The run chose the rule, as it chose the list of Predictors, so its questions are given here." | "The run's search found this rule on Training rows [or: The Run file gave this rule], so its columns, thresholds and levels are given here. This script doesn't look for them again. Add whether the row meets a rule of one or two conditions." |
+  | Joined categories, few pairs | "Add the categories joined into one, so that each pair of levels can have its own effect." | "Add the categories joined into one. Each of the levels that Training rows most often hold together, up to 15, is a level of it, and any others are one more. So those can each have an effect of their own." |
+  | Joined categories, over 50 pairs | the same | "Add the mean Target of the rows that hold the same levels of the categories. The levels meet in more than 50 ways on Training rows, too many for a level each. It is the mean over the Training rows of other Units by `unit`, so no row's own Target is in what it reads. Where no other Unit holds the same levels, it is the mean over all of them." |
+  | A feature that reads its number filled | "Where `fill` is given, a missing number is read in this step as the column's mean, median or mode on Training rows, as `fill` says. The column itself isn't changed." | "It is made before the step that fills the column, so that what it learns comes only from numbers that were there. A missing number is read here as the column's Training mean, median or mode, as `fill` says, and is still missing in the column itself." |
+  | The fill | "Fill missing values, since a model can't read a row without them. The value comes from Training rows alone." | "The steps above come first, so that they read each column as it was, with its missing values missing. Fill missing values, as the run did for all its models, so that they read the same rows. From here on, the column holds its filled values. A missing number becomes the column's mean, median or mode, as `how` says, learned from its own values on the Training rows that hold a Target and a Unit." |
+  | The fill's mark | "A column that ends in `_was_missing` marks the numbers filled" | "A new column that ends in `_was_missing` marks the numbers filled." and, where it applies, "Where `mark` is False, a step above made that column already." |
+  | Targets and Units | "Some of what follows is learned from them, on Training rows alone: a fill, or a mean over other Units' rows. ... `split_unit`, where given, is the one whose rows the Split kept together." | "Note each row's Target and its Unit, which later steps read. ... `split_unit` is the column whose rows the Split kept together in one part. It is often the Unit key too, and is what "other Units" means below." |
+  | Words of a text | "each of the words that many Training rows hold, at most `most_terms` of them" | "each of its commonest words. A word needs at least 50 Training rows of 20 Units, and at most `most_terms` are taken, those in the most rows first. One that nearly repeats what the words before it say is then dropped, so fewer can be left." |
+  | Mixes of words | "They are learned on Training rows alone." | "They are learned on Training rows alone, from the words that at least 20 of those rows, of 5 Units, hold." |
+  | Mean Target of a level | "A row never reads its own Unit's Target, ... so the answer doesn't leak into it." | "It is the mean over the Training rows of other Units, so no row's own Target is in what it reads." |
+  | Earlier rows | "`cuts` is empty where the Split isn't cut by date." | Said only where there are cuts: "None reads a value from before a date in `cuts` that it is past, where a part of the Split begins." |
+  | Length of a code | "Add how long the code is, since codes of different kinds often differ in length." | "Add how many characters the code has." |
+  | Start of a code | "Add how the code starts, since its first characters often say what kind it is." | "Add the code's first `length` characters, as a category." |
+  | Class balance | "Balance the classes of the Training rows, so the fit doesn't pass over a rare one." and all five methods | "Balance the classes of the Training rows: rows of the rarer classes are added, until the fit reads as many of each class as of the largest." and the script's own method |
+  | `CHANGES.md` | "each learned from the Training rows as in the run" | "What they learned from the Training rows, such as the value a gap is filled with, it learns again there. What the run was given or its search found, such as a tree rule's thresholds and levels, it takes as given, and the step of a rule says which of the two it was." |
+  | Guide, the Replay script | "the list of Predictors and every setting" | "the list of Predictors, a tree rule's thresholds and levels, and every setting" |
+  | Guide, class weights | "The search can try balanced weights ... The weighted fit is a candidate alongside the plain fit." | "No run fits a model with balanced weights yet. ... The run then warns you and keeps the plain fit's choice." |
+  | Guide, the rare-class sample | "The search can try the rare-class sample ..." | "No run fits a model on this sample yet. ... The run then warns you and keeps the plain fit's choice." |
+
+- **For 2b, what is left and where each piece belongs.**
+  - **A column prepare changed or made** (a log or Box-Cox, `was_missing`, days since the first date, a `ratio`, `difference`, `product` or
+    `sum`): a table in `replay_recipe` beside `_FEATURE_STEPS`, by the kind of Decision, its steps run after `read_columns` and before
+    the features. Today the log has these only as sentences (`column_read`'s `changes`). The step of prepare that decides logs the
+    kind, its sources and its settings, with the action `column_changed`, which exists and holds only the sources and the Proposal.
+    Each kind made then leaves `_change_no_script_makes`.
+  - **`<name>_was_missing` made by prepare** is the same column a fill marks: `_fill_step_of` must give `mark=False` for it too.
+  - **A category cut to its top levels:** `levels_kept` logs how many and not which. The script needs the levels, or the rule to
+    count them on the rows prepare counted.
+  - **Prepare's own choices in the log** (fills, types, the Split, columns and rows left out): `steps_prepare`'s modules, by
+    `record_action`. They tell how the choice was made. A script reads the Split from `rows.csv` already.
+  - **A Cleaning script:** `_reason_in_the_fit_of` refuses it. It is a step before `read_columns`, whose reader takes files, not a
+    table a script changed.
+  - **Timestamps with mixed zones:** `replay_functions.typed_values_of` reads all as UTC. Hold it to prepare on a column that mixes
+    them.
+  - **Columns joined from another dataset, and 18's summaries:** `link_used` logs the keys, the columns and `known_at`. The step
+    comes before the features, reads its own dataset's Raw data, and `_change_no_script_makes` tells it now by `is_in_dataset`.
+  - **The 40 made Studies** hold what the one run doesn't: a category of over 9 levels in a slope by level, a rule and a product the
+    search added, copies kept as one Unit, a Split cut by date, and a Target of several classes with a target encoding.
+- **For 42, how a new scaling or a feature of a scaled column gets its step.**
+  - **A new way to scale:** the scaling is inside the fit today, in six functions of `replay_functions`: `fit_by_elastic_net`,
+    `fit_by_linear_svr`, `fit_by_linear_svm`, `fit_by_kernel_svm` and the two of nearest rows (`nearness_scales_of`). Give each the
+    way chosen as a parameter, calling the Toolbox's own function that learns it on Training. Log the choice among the model's
+    `settings` in `model_fitted`, pass it in that model's `_..._steps_of`, and add its sentence to the step's `cases` in
+    `replay_script.STEPS`, by the parameter's value. What it learned, such as a Yeo-Johnson setting, stays out of the log.
+  - **A feature of a scaled column:** log the scaled column as a `feature_made` row of its own kind, and the feature with that column
+    in `sources`. `names_behind` then finds it. Add the kind to `_FEATURE_STEPS`, its function to `replay_functions` and its step to
+    `STEPS`. `_feature_steps_of` orders steps by kind, since no feature is made from another today, so put the scaling kinds
+    first.
+  - A feature kind must be in `features.FEATURE_CATALOG`. The Replay tests then fail until the visits (`replayed_visits.py`) read
+    one and its script matches.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| Each column behind a Predictor, in turn | `run_log.log.names_behind` (0.6's 25) |
+| The Split's Units where the Unit key doesn't give them | `steps_explore_run_log.units_with_copies_of` (0.6's 25) |
+| In a Replay script, which rows are unmarked Training rows | `replay_functions.training_rows_of` (0.6's 25) |
+| In a Replay script, each row's Target and Unit | `replay_functions.targets_and_units_of` (0.6's 25) |
+| Categories joined into one, their commonest pairs a level each | `suite_transforms._commonest_joined_of` (0.6's 25) |
+| Each model of the run log, from its own rows | `replay_recipe._replayed_models_in` (0.6's 25) |
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/7c67ab88-6fb796c4.md) of 2a finds 291 of 3,394 files different: Replay
+  scripts and recipes, the run log, its dictionary and README, and the pages and lists that name them. No fit or score moved.
+- 2026-12-26, maintainer. **2b is the build that follows,** cut from dev with 18, 40, 44 and 45 in. Added to it: the Run plan warns
+  where `suite.fit_weights` is set, since no fit reads it (0.7's notes hold the making of it), and the Dashboard's example pin
+  names a balance that a run can fit. **For ticket 30:** `copilot/08` and `copilot/20` say so of all three row weights.
