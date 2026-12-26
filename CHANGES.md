@@ -175,13 +175,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   gives no interval and applies no decision rule. The two files' hashes are on the Model card,
   under `weight_files`. The files stay out of the Data packet since they can hold Training values,
   such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
-- **A log of what a run decided.** Each run now writes `packet/run-log.csv`: one row for each thing
-  decided, in order, by you or by the Toolbox, with why. It holds your Decisions, and in explore the
-  search's choices, each model fitted, kept or dropped, and each warning. `run-log-actions.csv`
-  beside it says what each kind of row means. When you change an answer and go on, the log keeps the
-  old row and adds a new one that names it. A run begun in an earlier version has no log, and its
-  Report says so. Model cards and the leaderboard's table now give each model's `model_id`, the name
-  the log uses.
+- **A log of decisions.** Each run now writes `packet/run-log.csv`: one row for each decision it
+  logs, by you or by the Toolbox, with why. It holds each Proposal and your Decisions, and in
+  explore the search's choices, each model fitted, kept or dropped, and each warning. A model's row
+  names the files that hold its weights. The other Workflows don't log the choices inside their
+  steps yet: for prepare, how it filled missing values, chose types, drew the Split, left out
+  columns and rows, and what a Cleaning script changed; and what effects, experiment, describe,
+  periods and forecast chose in their own steps. The log holds no row of your data, but it can hold
+  levels of a category, such as the order of an ordinal's levels, so read it before you share it.
+  `run-log-actions.csv` beside it says what each kind of row means and what its parameters hold, and
+  the packet's `README.md`, which every run now writes, says how to read the log. When you change an
+  answer and go on, the log keeps the old row and adds a new one that names it. Runs before this
+  version wrote no log, and the Report of a run that holds none says so. Model cards and the
+  leaderboard's table now give each model's `model_id`, the name the log uses.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every kind
   of model it fits, in the Data packet's `replay` folder. It is two files that belong together: the
   script, which has each step in order and is the one to read, and a file of the functions it calls,

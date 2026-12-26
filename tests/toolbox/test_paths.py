@@ -40,7 +40,7 @@ def test_the_toolbox_s_version_is_read_from_its_version_file() -> None:
 
 def test_no_other_toolbox_file_finds_the_folder_or_writes_a_fixed_name() -> None:
     found = []
-    for path in sorted(TOOLBOX.glob("*.py")):
+    for path in sorted(TOOLBOX.rglob("*.py")):
         if path.name == "paths.py":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -76,7 +76,7 @@ def test_fixed_report_names_live_only_in_paths() -> None:
     assert paths.REPORT_FILE == "report.html"
     names = {"REPORT_FILE", "SNAPSHOTS_FOLDER", "REBUILD_STEM"}
     defined = set()
-    for path in Path(paths.__file__).parent.glob("*.py"):
+    for path in Path(paths.__file__).parent.rglob("*.py"):
         for node in ast.parse(path.read_text(encoding="utf-8")).body:
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]

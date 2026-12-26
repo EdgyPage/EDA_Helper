@@ -456,7 +456,8 @@ def waiting_model(folder: Path, card: dict[str, object] | None = None, *,
         id="profile:explore-order_value", kind="test result", title="", caption="", n=2,
         data=profile))
     for column in ("order_value", name):
-        steps_explore_run_log._log_column(rows, origin, profile, column, saved, date=None)
+        steps_explore_run_log._log_column(rows, origin, profile, column, saved, date=None,
+                                          reason="It was so.")
     steps_explore_run_log._log_constants(
         rows, StepInputs(run_file=starting_run_file("explore")), "order_value")
     steps_explore_run_log._log_fit(rows, fitted | (card or {}), {}, {"training": 2})
@@ -737,7 +738,7 @@ def test_a_script_s_copy_of_the_toolbox_s_code_is_the_original_s_text(walk: Expl
     letter for letter. The ordered Logit's fit is the Toolbox's own, so its file holds one."""
     own = Path(replay_functions.__file__).resolve()
     originals = {}
-    for path in TOOLBOX.glob("*.py"):
+    for path in TOOLBOX.rglob("*.py"):
         if path != own:
             for name, source in functions_in(path.read_text(encoding="utf-8")).items():
                 originals.setdefault(name, set()).add(source)

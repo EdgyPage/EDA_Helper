@@ -72,10 +72,10 @@ from .text import number_text
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
-# What the Report of a run begun before the run log says of it.
-_NO_LOG = ("This run has no run log, the list of what was decided in it, because it began "
-           "before EDA Helper 0.6. A Replay script is made from the log, so none of its models "
-           "has one. A new run writes a log. To get a Replay script, start a new run of "
+# What the Report of a run that holds no run log says of it.
+_NO_LOG = ("This run holds no run log, the list of decisions a run writes down. Runs before "
+           "EDA Helper 0.6 wrote none. A Replay script is made from the log, so none of its "
+           "models has one. A new run writes a log. To get a Replay script, start a new run of "
            "prepare, and then explore again in a new run.")
 
 
@@ -153,7 +153,8 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
         replay_html = f"<p>{html_page.escaped_text(_NO_LOG)} {guide}</p>"
     else:
         write_log(packet, log)
-        replay_html = write_replay_scripts(packet, log, links)
+        replay_html = write_replay_scripts(packet, log, links,
+                                           workflow=content["workflow"])
     return origins, replace(plan, opening=f"{plan.opening}{replay_html}")
 
 

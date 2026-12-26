@@ -876,16 +876,16 @@ REPLAYED_MERGES = {
 
 def toolbox_imports() -> dict[str, set[str]]:
     """Each Toolbox module, with the Toolbox modules it imports relatively."""
-    modules = {path.stem for path in TOOLBOX.glob("*.py")}
-    imports = {}
-    for path in TOOLBOX.glob("*.py"):
-        found: set[str] = set()
+    imports: dict[str, set[str]] = {}
+    for path in TOOLBOX.rglob("*.py"):
+        # A folder inside the Toolbox is one module, whose files reach out of it by more dots.
+        parts = path.relative_to(TOOLBOX).with_suffix("").parts
+        found = imports.setdefault(parts[0], set())
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom) and node.level == 1:
+            if isinstance(node, ast.ImportFrom) and node.level == len(parts):
                 found |= ({alias.name for alias in node.names} if node.module is None
                           else {node.module.split(".")[0]})
-        imports[path.stem] = found & modules
-    return imports
+    return {module: found & imports.keys() for module, found in imports.items()}
 
 
 def imports_of_a_test_module(path: Path, modules: set[str]) -> tuple[set[str], set[Path]]:
@@ -918,7 +918,7 @@ def import_graph_picks(changed: Iterable[str]) -> set[str]:
     leaving out the files that read a walk and those `standard` leaves out."""
     changed = set(changed)
     imports = toolbox_imports()
-    touched = {Path(name).stem for name in changed
+    touched = {Path(name).with_suffix("").parts[1] for name in changed
                if name.startswith("eda_helper/") and name.endswith(".py")}
     while more := {module for module, found in imports.items() if found & touched} - touched:
         touched |= more
@@ -945,6 +945,18 @@ def test_near_picks_at_least_what_research_03_s_import_graph_picked(merge: str) 
     expected = import_graph_picks(changed)
     assert expected, merge
     assert sorted(expected - set(run_tests.near_files(changed))) == []
+
+
+@pytest.mark.parametrize("name", ["__init__", "log", "lineage"])
+def test_near_takes_the_tests_that_reach_a_changed_file_in_a_folder_of_the_toolbox(
+        name: str) -> None:
+    """A folder inside the Toolbox is one module: importing any file in it runs its
+    `__init__`."""
+    picked = set(run_tests.near_files([f"eda_helper/run_log/{name}.py"]))
+    assert "tests/toolbox/test_lineage.py" in picked
+    # Through a module that imports the folder, and not only by its name.
+    assert "tests/toolbox/test_model_cards.py" in picked
+    assert picked > set(run_tests.near_files([]))
 
 
 # --- the test map and the old shard script are gone -----------------------------------------

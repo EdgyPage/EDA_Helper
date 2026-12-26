@@ -66,7 +66,7 @@ def test_the_file_is_written_as_the_one_way_writes_json() -> None:
 
 def test_no_other_toolbox_file_names_the_rule_data_s_file() -> None:
     found = []
-    for path in sorted(TOOLBOX.glob("*.py")):
+    for path in sorted(TOOLBOX.rglob("*.py")):
         if path.name == "rules.py":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))

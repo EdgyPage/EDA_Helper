@@ -264,3 +264,9 @@ examples, on its research branch.
   21.05, late's from 0.0398 to 0.0400. Part 1 is merged; part 2 waits for 44.
 - 2026-12-25, maintainer. **For ticket 30:** the periods Workflow's week-by-week grid counts marked Validation rows, and
   its caption says that Leads are measured on them. Mend the count or the caption.
+- 2026-12-26, from 44, by the maintainer's answer. **The run log waits for this ticket's choices.** Today prepare's log holds
+  Proposals, answers, changed columns, Cleaning scripts and the opening of Confirmation, and not the choices inside prepare's
+  steps, which are part 2's: the fills, the types, the Split, the columns and rows left out, and what a Cleaning script did.
+  Record each with `run_log.record_action(result.log_rows, "<action>", ...)` in the step that makes it, with a new action in
+  `run_log/actions.py` where none fits. A script's recipe is then made from those rows. Take what is logged out of `_NOT_LOGGED`
+  there, which the packet's README prints, and out of **Run log** in `CONTEXT.md` and "A log of decisions" in `CHANGES.md`.

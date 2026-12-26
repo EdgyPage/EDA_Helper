@@ -141,7 +141,7 @@ from .run_log.lineage import (
 )
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
-from .model_cards import card_id_of
+from .model_cards import card_id_of, model_id_of
 from .model_weights import WEIGHT_ENDINGS, has_weights, write_weights
 from .interactions import saved_interaction_of
 from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_model_file,
@@ -180,6 +180,7 @@ from .steps_explore_confirmation import confirmation as explore_confirmation
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX
 from .steps_explore_model_rows import FitCheckpoints
 from .steps_explore_models import _model_results_of, models as explore_models
+from .steps_explore_run_log import name_weight_files
 from .steps_explore_segments import segments_and_leads
 from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
@@ -745,8 +746,8 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
                       hashes: dict[str, str],
                       on_disk: dict[str, _FileOfFit]) -> None:
     """Write one model file, unless `on_disk` holds this fit's file already, and its weights
-    beside it. Record the file's hash on the Model card and in the index, and the weights'
-    hashes on the card."""
+    beside it. Record the file's hash on the Model card and in the index, the weights' hashes
+    on the card, and their paths in the model's log rows."""
     fit = item.fit
     if not isinstance(fit, ModelFit):
         raise ValueError("The models step handed the runner a value other than a fitted model.")
@@ -761,6 +762,9 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
     weight_files = {}
     if has_weights(fit.row):
         weight_files = write_weights(path, fit, item.rows)
+        name_weight_files(result.log_rows, model_id_of(item.target, fit.name),
+                          [(Path(MODELS_FOLDER) / relative.with_name(name)).as_posix()
+                           for name in weight_files])
     card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
     if card is not None:
         card.data["sha256"] = sha256

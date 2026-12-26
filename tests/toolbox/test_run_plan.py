@@ -2163,7 +2163,7 @@ def test_the_run_plan_s_detectable_difference_reads_no_row_the_split_left_out(
 @pytest.mark.parametrize("name", ["FLOOR_ROWS", "FLOOR_UNITS"])
 def test_the_segment_floors_are_one_constant_each(name: str) -> None:
     folder = Path(run_plan.__file__).parent
-    written = [path.name for path in sorted(folder.glob("*.py"))
+    written = [path.name for path in sorted(folder.rglob("*.py"))
                if re.search(rf"^{name}\s*=", path.read_text(encoding="utf-8"), re.MULTILINE)]
     assert len(written) == 1, written
 

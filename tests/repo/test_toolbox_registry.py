@@ -192,7 +192,7 @@ def test_threadpoolctl_is_optional_and_only_the_run_summary_imports_it() -> None
     # The user approved it for one use: to record the matrix library a run computed with.
     assert toolbox_registry.OPTIONAL_LIBRARIES.get("threadpoolctl") == "threadpoolctl"
     folder = ROOT / toolbox_registry.FOLDER
-    importers = [path.name for path in sorted(folder.glob("*.py"))
+    importers = [path.name for path in sorted(folder.rglob("*.py"))
                  if any(name.split(".")[0] == "threadpoolctl" for name, _ in
                         toolbox_registry.imported(ast.parse(path.read_text(encoding="utf-8"))))]
     assert importers == ["run_summary.py"]

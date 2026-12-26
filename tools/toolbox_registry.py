@@ -345,7 +345,7 @@ def upward_imports(folder: Path) -> list[str]:
         layer_names |= dict.fromkeys(modules, name)
         layer_numbers |= dict.fromkeys(modules, number)
     found = []
-    for module, imported in sorted(_sibling_imports(folder).items()):
+    for module, imported in sorted(sibling_imports(folder).items()):
         for other in sorted(imported):
             if module not in layer_numbers or other not in layer_numbers:
                 continue
@@ -359,7 +359,7 @@ def import_cycles(folder: Path) -> list[str]:
     """Each cycle of imports in the Toolbox's `folder`, one for each group of modules that
     import one another round, as "a -> b -> c -> a": from the group's first module by name,
     by the shortest way back to it."""
-    imports = _sibling_imports(folder)
+    imports = sibling_imports(folder)
     reachable = {module: _reachable_from(imports, module) for module in imports}
     found = []
     in_a_cycle_found: set[str] = set()
@@ -401,7 +401,7 @@ def _shortest_way(imports: dict[str, set[str]], start: str, end: str) -> list[st
     return []
 
 
-def _sibling_imports(folder: Path) -> dict[str, set[str]]:
+def sibling_imports(folder: Path) -> dict[str, set[str]]:
     """Each module of the Toolbox's `folder`, by name, with the modules beside it that it
     imports relatively (`from . import x`, `from .x import y`), at the top of the file or inside
     a function. A folder inside the Toolbox is one module: what its files import from outside it

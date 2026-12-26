@@ -1473,8 +1473,9 @@ def _split_columns(split: Split, named: list[str]
     left_out = ChangeRecord(
         column=LEFT_OUT_COLUMN, raw_columns=named, artifact_id=SPLIT_COVERAGE_ID,
         proposal_id=SPLIT_PROPOSAL_ID,
-        reason="Whether no model is fitted or scored on the row, though it keeps its part: a "
-               "buffer row beside a held-out span, or a row whose Unit sits in another part.")
+        reason="So that models skip each row that could carry what is in one part of the Split "
+               "into another: a buffer row beside a held-out span, or a row whose Unit sits in "
+               "another part. True marks such a row, which keeps its part.")
     weight = ChangeRecord(
         column=WEIGHT_COLUMN, raw_columns=named, artifact_id=SPLIT_COVERAGE_ID,
         proposal_id=SPLIT_PROPOSAL_ID,

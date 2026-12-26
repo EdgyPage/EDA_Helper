@@ -31,6 +31,7 @@ from .refusals import refuse
 from .replay_script import MODELS_READ, RECIPE_VERSION, write_script
 from .report import ReportLinks, guide_link
 from .run_log import follow_model
+from .run_log.actions import about_the_log
 from .run_log.log import standing_rows
 from .steps_explore import MODELS_PROFILE, PROFILE
 from .suite_models import BAYESIAN_NETWORK_ROW, EXPLANATORY_ROWS, KERNEL_SVM, NUMBER_TYPES
@@ -579,10 +580,12 @@ def _row_steps_of(model: ReplayedModel, unpooled: list[str]) -> list[dict[str, o
     return steps
 
 
-def _write_replay_files(packet: Path, models: dict[str, ReplayedModel]) -> dict[str, str]:
+def _write_replay_files(packet: Path, models: dict[str, ReplayedModel], about_log: str = ""
+                        ) -> dict[str, str]:
     """Write to `packet` the recipe and the two files of the Replay script of each of
-    `models`, by name, that can have one, and a README that says how to run them and why each
-    of the others has none. Return those reasons."""
+    `models`, by name, that can have one, and a README that says what the run log is
+    (`about_log`), how to run the scripts and why each of the other models has none. Return
+    those reasons."""
     folder = packet / REPLAY_FOLDER
     reasons = {}
     scripts = []
@@ -597,10 +600,9 @@ def _write_replay_files(packet: Path, models: dict[str, ReplayedModel]) -> dict[
                           encoding="utf-8", newline="\n")
         script, _ = write_script(recipe)
         scripts.append(script)
-    if models:
-        (packet / README_FILE).write_text(
-            _readme_of([script.name for script in scripts], reasons),
-            encoding="utf-8", newline="\n")
+    (packet / README_FILE).write_text(
+        _readme_of([script.name for script in scripts], reasons, about_log),
+        encoding="utf-8", newline="\n")
     return reasons
 
 
@@ -661,10 +663,10 @@ A Replay script makes a model and its scores again without EDA Helper. These mod
 """
 
 
-def _readme_of(scripts: list[str], reasons: dict[str, str]) -> str:
-    """The packet's README: what each of `scripts` does and how to run it, and why each model
-    in `reasons` has none."""
-    text = _README_OPENING
+def _readme_of(scripts: list[str], reasons: dict[str, str], about_log: str) -> str:
+    """The packet's README: what the run log is (`about_log`), what each of `scripts` does and
+    how to run it, and why each model in `reasons` has none."""
+    text = _README_OPENING + about_log
     if scripts:
         text += _readme_scripts_of(scripts)
     if reasons:
@@ -757,10 +759,11 @@ def rows_mark_of(target: str, row: str = "") -> str:
     return f"{MODELS_READ}{target}"
 
 
-def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks) -> str:
-    """Write to `packet` the Replay script of each model the run log's `rows` hold that can have
-    one, with its recipe, and return the Report's paragraph on them, or no text where the run
-    fitted no model."""
+def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks, *,
+                         workflow: str) -> str:
+    """Write to `packet` its README, for a run of `workflow`, and the Replay script of each
+    model the run log's `rows` hold that can have one, with its recipe. Return the Report's
+    paragraph on the scripts, or no text where the run fitted no model."""
     standing = standing_rows(rows)
     models = {}
     older = []
@@ -771,5 +774,5 @@ def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks) -
             models[name] = model
         else:
             older.append(model.dataset)
-    reasons = _write_replay_files(packet, models)
+    reasons = _write_replay_files(packet, models, about_the_log(workflow))
     return _replay_html(models, reasons, list(dict.fromkeys(older)), links)

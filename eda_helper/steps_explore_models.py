@@ -317,6 +317,7 @@ def _drop_refused_candidates(searched: dict[str, object], refusals: dict[str, st
             kept.append(candidate)
             continue
         del searched["choices"][name]
+        searched["taken"].pop(name, None)
         skipped.append(f"{name} was skipped. {refusals[name]}")
     searched["candidates"] = kept
     return skipped

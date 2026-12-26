@@ -40,13 +40,9 @@ from .wording import count_of, joined_as_list, level_words
 
 # What each Predictor list's name means, as the captions of the tables of lists say it, and
 # the guide's entries on them.
+_LISTS = [f"{name}: {words}" for name, words in search.LIST_WORDS.items()]
 LIST_MEANINGS = (
-    "The lists are full: every Predictor; pruned: those your pruning Decisions keep; "
-    "elastic_net: those an elastic net keeps; grid: those the one-Predictor tests keep; "
-    "mutual_information: those that tell something of the Target when read alone, by a curve "
-    "as well as a straight line; relief: those that differ more between two similar rows when "
-    "their Target values differ than when they are the same (ReliefF); and stability: those a "
-    "lasso keeps choosing on random halves of the rows (stability selection). The last four "
+    f"The lists are {'; '.join(_LISTS[:-1])}; and {_LISTS[-1]}. The last four "
     f"leave out Predictors that repeat others (VIF pruning, cutoff {PRUNE_VIF}).")
 LIST_ENTRIES = ("vif-pruning", "elastic-net", "benjamini-hochberg", "mutual-information",
                 "relieff", "stability-selection")

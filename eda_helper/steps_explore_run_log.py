@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .artifacts import artifact_id_of, artifact_of
@@ -24,7 +25,10 @@ from .run_file import SAMPLE_ROWS_SETTING
 from .run_log import record_action
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
-from .search import PREDICTORS_STAGE, budget_minutes_of, budget_text
+from .search import (
+    EVERY_PREDICTOR, LIST_WORDS, NEIGHBOUR_STAGE, PINNED_LIST, PREDICTORS_STAGE,
+    REDUCED_LIST, budget_minutes_of, budget_text, loss_name_of,
+)
 from .steps_explore import (
     MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES, SEED,
 )
@@ -48,11 +52,47 @@ CONFIRMED_SCORES = "table:confirmation-scores"
 _LAST_LABELS = ("units", "events")
 # The scores a table gives on each class's row that are of the whole Target.
 _WHOLE_TARGET_SCORES = ("accuracy", "balanced_accuracy", "log_loss")
+_ROTE_FEATURES = "rote features (Predictors made from a column, such as the month of a date)"
+# What each stage of the search chooses, in words, but for those that choose a list.
+_STAGE_WORDS = {"missing_values": "how to fill missing values",
+                "rote_features": f"whether to read the {_ROTE_FEATURES}",
+                "interactions": "how many interactions to read",
+                "class_balance": "how to balance the classes for the fit"}
+# What each Predictor list holds, with the two no stand-in tries.
+_LIST_WORDS = {**LIST_WORDS, PINNED_LIST: "those in the Target's Markov blanket",
+               REDUCED_LIST: "every Predictor, read through its principal components"}
+# The rule that chooses a Predictor list, and the one that keeps a model.
+_LIST_RULE = ("The search keeps the list of every Predictor unless another is shown "
+              "better, by an interval for how much lower its loss is that lies wholly above 0. "
+              "Where no such interval can be made, it takes the smallest loss.")
+_KEEP_RULE = "A model stays only where that whole interval is above 0."
 
 
 def _as_sentence(text: str) -> str:
     """`text` ending in a full stop."""
     return text if text.endswith(".") else f"{text}."
+
+
+def _as_said(value: float | None) -> float | None:
+    """`value` at the digits a row's sentence gives it, so that a choice made again whose
+    numbers differ only by rounding says the same and adds no row."""
+    if value is None or not math.isfinite(value):
+        return None
+    return float(number_text(value, pastable=True))
+
+
+def _list_name_of(option: str, *, without_rote: bool, cycle: int) -> str:
+    """The run log's one name for a Predictor list of the search. The search calls each cycle's
+    lists the same, with and without the rote features, so the name says which it is."""
+    name = f"{option} without rote features" if without_rote else option
+    return f"{name} in cycle {number_text(cycle)}" if cycle > 1 else name
+
+
+def _with_identifiers(text: str, target: str, fits: list[str]) -> str:
+    """`text` with each of the `fits` it names, such as "ols (full)", by its identifier."""
+    for name in fits:
+        text = text.replace(name, model_id_of(target, name))
+    return text
 
 
 # --- The Run plan and the dataset -------------------------------------------------------------
@@ -172,7 +212,7 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     _log_features(log, setup)
     _log_what_is_read(log, rows.target, result)
     _log_constants(log, inputs, rows.target)
-    _log_search(log, rows.target, setup, result, cards)
+    _log_search(log, rows, setup, result, cards)
     rows_read = _rows_by_part_of(rows)
     graph_rows_read = {}
     if any(card.get("causal_graph") for card in cards):
@@ -232,13 +272,42 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
     origin = read_clean_origin(inputs.study_folder / str(profile["dataset"]))
     saved = _saved_columns_of(origin)
     made = indicators | _made_while_fitting(setup, cards)
+    reasons = _column_reasons_of(profile, setup, cards)
     dates = {name: _date_of_day(origin, name)
              for name in _columns_wanted(profile, setup, cards) if name not in made}
     for name, date in dates.items():
-        _log_column(log, origin, profile, name, saved, date=date)
+        _log_column(log, origin, profile, name, saved, reason=reasons[name], date=date)
     for date in dict.fromkeys(dates.values()):
         if date is not None and date not in dates:
-            _log_column(log, origin, profile, date, saved, date=None)
+            _log_column(log, origin, profile, date, saved, date=None,
+                        reason="No model reads it as it is. The day of the week is made from "
+                               "it.")
+
+
+def _column_reasons_of(profile: dict[str, object], setup: dict[str, object],
+                       cards: list[dict[str, object]]) -> dict[str, str]:
+    """Why a Target's models need each column of `_columns_wanted`, as a sentence."""
+    target = profile["target"]
+    reasons = {}
+    for item in setup.get("features", []):
+        for name in item["sources"]:
+            reasons[name] = "No model reads it as it is. A Predictor is made from it."
+    for card in cards:
+        for each in card["predictors"]:
+            reasons[each["name"]] = f"At least one model of {target} reads it as a Predictor."
+    if profile["unit_key"] is not None:
+        reasons.setdefault(profile["unit_key"], "")
+        reasons[profile["unit_key"]] = (
+            "It is the Unit key, which says which rows are of one Unit. "
+            f"{reasons[profile['unit_key']] or 'No model reads it as a Predictor.'}")
+    if profile["time_to_event"]:
+        for name in profile["time_to_event"].values():
+            reasons[name] = (f"It is one of the columns that give {target}, the time until the "
+                             "event. A model reads it only to fit, never to predict from.")
+    else:
+        reasons[target] = ("It is the Target. A model reads it only to fit, never to predict "
+                           "from.")
+    return reasons
 
 
 def _made_while_fitting(setup: dict[str, object], cards: list[dict[str, object]]) -> set[str]:
@@ -277,14 +346,14 @@ def _date_of_day(origin: CleanOrigin, column: str) -> str | None:
 
 
 def _log_column(log: list[LogRow], origin: CleanOrigin, profile: dict[str, object], name: str,
-                saved: set[str], *, date: str | None) -> None:
-    """Add the row of the column `name`, made from `date` where that is one."""
+                saved: set[str], *, reason: str, date: str | None) -> None:
+    """Add the row of the column `name`, for the `reason` the models need it, made from `date`
+    where that is one."""
     changes = [entry.reason for entry in origin.lineage
                if entry.column == name and not entry.left_as_it_was and date is None
                and not str(entry.decision_id).startswith(("type:", "missing:"))]
-    reason = f"A model of {profile['target']} reads it, or a Predictor is made from it."
     if date is not None:
-        reason = f"It is the day of the week of {date}, which prepare made."
+        reason = f"{reason} It is the day of the week of {date}, which prepare made."
     record_action(log, "column_read", target=str(profile["target"]), column=name,
                   dataset=origin.folder.name, reason=reason,
                   parameters={"type": origin.types.get(name, {}),
@@ -368,10 +437,11 @@ def _log_constants(log: list[LogRow], inputs: StepInputs, target: str) -> None:
 # --- The search -------------------------------------------------------------------------------
 
 
-def _log_search(log: list[LogRow], target: str, setup: dict[str, object], result: StepResult,
-                cards: list[dict[str, object]]) -> None:
+def _log_search(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
+                result: StepResult, cards: list[dict[str, object]]) -> None:
     """Add a row for the Target gate, one for what each stage chose for each stand-in model, and
     one for each searched model's settings."""
+    target = rows.target
     gate = artifact_of(result, artifact_id_of(TARGET_GATE, target), missing_ok=True)
     if gate is not None:
         found = gate.data
@@ -385,46 +455,108 @@ def _log_search(log: list[LogRow], target: str, setup: dict[str, object], result
         record_action(log, "target_gate_read", target=target, evidence=gate.id,
                       parameters={"p": found["p"], "copies": found["copies"],
                                   "p_within": found["p_within"]}, reason=_as_sentence(reason))
+    measure = loss_name_of(rows.target_type)
     stages = artifact_of(result, artifact_id_of(SEARCH_STAGES, target), missing_ok=True)
     if stages is not None:
+        cycle = _cycles_of(target, result)
         for (stage, stand_in), tried in stages.data.groupby(["stage", "stand_in"], sort=False):
-            _log_stage(log, target, stages.id, stage, stand_in, tried)
+            _log_stage(log, target, stages.id, stage, stand_in, tried, measure=measure,
+                       cycle=cycle)
     rungs = artifact_of(result, artifact_id_of(SEARCH_RUNGS, target), missing_ok=True)
-    searched = {model_id_of(target, item["name"])
+    searched = {model_id_of(target, item["name"]): item["name"]
                 for item in setup["search"]["candidates"]}
     for card in cards:
         if card["model_id"] in searched and rungs is not None:
             entered = rungs.data[(rungs.data["model"] == card["model"])
                                  & (rungs.data["rung"] == rungs.data["rung"].min())]
             tried = int(entered["entered"].sum())
+            loss = setup["search"]["taken"][searched[card["model_id"]]]["loss"]
             record_action(log, "settings_chosen", target=target, model=card["model_id"],
                           evidence=rungs.id,
-                          parameters={"settings": _settings_of(card), "tried": tried},
-                          reason=_settings_reason_of(card["model"], tried))
+                          parameters={"settings": _settings_of(card), "tried": tried,
+                                      "loss": _as_said(loss)},
+                          reason=_settings_reason_of(card["model"], tried, loss, measure))
 
 
-def _settings_reason_of(model: str, tried: int) -> str:
-    """Why a searched model has the settings it has."""
+def _cycles_of(target: str, result: StepResult) -> int:
+    """How many times the search went over its lists. Its stages' table is the last one's."""
+    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
+    return 1 if judged is None else max(len(judged.data["cycles"]), 1)
+
+
+def _settings_reason_of(model: str, tried: int, loss: float | None, measure: str) -> str:
+    """Why a searched model has the settings it has: how many groups of settings were `tried`,
+    and the Validation `loss`, in `measure`, of the one taken."""
     if tried == 0:
         return f"The Run file pins {model}, so the search tried no other settings of it."
-    return (f"The best of {count_of(tried, 'candidate')} of {model} the search tried on "
-            "Validation.")
+    if tried == 1:
+        return (f"The search tried 1 group of settings for {model}, so nothing was compared.")
+    return (f"The search tried {number_text(tried)} groups of settings for {model} in rounds, "
+            "and takes the one with the smallest Validation loss in the last round any of them "
+            f"reached. This one's loss (the {measure}) was {number_text(loss)}.")
 
 
 def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_in: str,
-               tried: pd.DataFrame) -> None:
-    """Add a row for the option the `stage` chose for `stand_in`, of those `tried`."""
-    options = list(dict.fromkeys(tried["option"]))
-    action = "search_option_chosen"
-    if stage == PREDICTORS_STAGE:
-        action = "predictor_list_chosen"
-    for chosen in tried.loc[tried["chosen"].astype(bool), "option"].drop_duplicates():
-        record_action(
-            log, action, target=target, answer=chosen, evidence=evidence,
-            parameters={"stage": stage, "stand_in": stand_in,
-                        "compared_with": [name for name in options if name != chosen]},
-            reason=f"{stand_in} was fitted with each option and scored on Validation, and the "
-                   "search's rule for this stage took this one.")
+               tried: pd.DataFrame, *, measure: str, cycle: int) -> None:
+    """Add a row for the option the `stage` chose for `stand_in`, of those `tried`, each with
+    its Validation loss in `measure`. A Predictor list is named for its `cycle`."""
+    names = tried["option"].astype(str).tolist()
+    is_list = stage in (PREDICTORS_STAGE, NEIGHBOUR_STAGE)
+    if is_list:
+        names = [_list_name_of(option, without_rote=bool(left_out), cycle=cycle)
+                 for option, left_out in zip(tried["option"], tried["rote_features_left_out"],
+                                             strict=True)]
+    losses = dict(zip(names, tried["validation_score"], strict=True))
+    for place in np.flatnonzero(tried["chosen"].astype(bool)):
+        chosen = names[place]
+        others = {name: loss for name, loss in losses.items() if name != chosen}
+        parameters = {"stage": stage, "stand_in": stand_in, "compared_with": list(others),
+                      "losses": {name: _as_said(loss) for name, loss in losses.items()}}
+        scored = _scores_text_of(losses[chosen], others, measure,
+                                 meant=dict(zip(names, tried["option"], strict=True)))
+        if is_list:
+            held = _list_text_of(tried.iloc[place])
+            whose = "" if stage == NEIGHBOUR_STAGE else ", for the models that take its choice"
+            reason = (f"{stand_in} chose a list of Predictors{whose}. This one is {held}. "
+                      f"{scored}")
+            if others:
+                reason = f"{reason} {_LIST_RULE}"
+            record_action(log, "predictor_list_chosen", target=target, answer=chosen,
+                          evidence=evidence, parameters=parameters, reason=reason)
+            continue
+        reason = (f"{stand_in} chose {_STAGE_WORDS[stage]}, for the models that take its "
+                  f"choice. {scored}")
+        if others:
+            reason = f"{reason} The search takes the smallest loss here."
+        record_action(log, "search_option_chosen", target=target, answer=chosen,
+                      evidence=evidence, parameters=parameters, reason=reason)
+
+
+def _scores_text_of(loss: float, others: dict[str, float], measure: str,
+                    meant: dict[str, str]) -> str:
+    """The Validation `loss`, in `measure`, of the option chosen, and the smallest of the
+    `others`', as sentences. `meant` gives the search's own name for each, which says what a
+    Predictor list holds."""
+    if not others:
+        return "It was the only one tried, so nothing was compared."
+    best = min(others, key=others.get)
+    smallest = "The other's" if len(others) == 1 else "The smallest of the others'"
+    return (f"Its Validation loss (the {measure}) was {number_text(loss)}. {smallest} was "
+            f'{number_text(others[best])}, with "{best}"{_meaning_of(meant[best])}.')
+
+
+def _meaning_of(option: str) -> str:
+    """What the search's Predictor list `option` holds, in brackets; none for another
+    option."""
+    return f" ({_LIST_WORDS[option]})" if option in _LIST_WORDS else ""
+
+
+def _list_text_of(row: pd.Series) -> str:
+    """What the Predictor list in a `row` of the stages' table holds, with its count."""
+    held = _LIST_WORDS[row["option"]]
+    if row["rote_features_left_out"]:
+        held = f"{held}, without the {_ROTE_FEATURES}"
+    return f"{held}: {count_of(int(row['predictor_count']), 'Predictor')}"
 
 
 def _log_judged_models(log: list[LogRow], target: str, setup: dict[str, object],
@@ -433,11 +565,16 @@ def _log_judged_models(log: list[LogRow], target: str, setup: dict[str, object],
     the rounds removed, each model they kept or dropped, and each fit left out of the
     ranking."""
     evidence = artifact_id_of(MODELS_PROFILE, target)
-    for name, why in setup.get("refusals", {}).items():
+    refusals, ruled_out = setup.get("refusals", {}), setup.get("ruled_out", {})
+    named = list(dict.fromkeys([*refusals, *ruled_out]))
+    for name, why in refusals.items():
         record_action(log, "model_refused", target=target, model=model_id_of(target, name),
-                      evidence=evidence, reason=_as_sentence(why))
+                      evidence=evidence,
+                      reason=_as_sentence(_with_identifiers(why, target, named)))
     judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
     if judged is not None:
+        named = list(dict.fromkeys(
+            [*named, *(found["fit"] for found in judged.data["models"])]))
         for made in judged.data["list_comparisons"]:
             _log_list_comparison(log, target, judged.id, made)
         for number, cycle in enumerate(judged.data["cycles"], start=1):
@@ -449,46 +586,54 @@ def _log_judged_models(log: list[LogRow], target: str, setup: dict[str, object],
                                      "it.")
         for found in judged.data["models"]:
             is_dropped = found["dropped"]
+            model = model_id_of(target, found["fit"])
             record_action(
                 log, "model_dropped" if is_dropped else "model_kept", target=target,
-                model=model_id_of(target, found["fit"]), evidence=judged.id,
-                parameters={name: found[name] for name in ("gain", "gain_low", "gain_high")},
-                reason=_judged_reason_of(found, judged.data["measure"]))
-    for name, why in setup.get("ruled_out", {}).items():
+                model=model, evidence=judged.id,
+                parameters={name: _as_said(found[name])
+                            for name in ("gain", "gain_low", "gain_high")},
+                reason=_judged_reason_of(found, model, judged.data["measure"]))
+    for name, why in ruled_out.items():
         record_action(log, "model_unranked", target=target, model=model_id_of(target, name),
-                      evidence=evidence, reason=_as_sentence(why))
+                      evidence=evidence,
+                      reason=_as_sentence(_with_identifiers(why, target, named)))
 
 
 def _log_list_comparison(log: list[LogRow], target: str, evidence: str,
                          made: dict[str, object]) -> None:
     """Add a row for the list taken of two compared: the one the search had, unless the other's
     gain has an interval wholly above 0."""
-    taken, other = made["current_list"], made["alternative_list"]
-    shown = "isn't"
+    current, alternative = (
+        _list_name_of(made[name], without_rote=made["rote_features_left_out"],
+                      cycle=made["cycle"]) for name in ("current_list", "alternative_list"))
+    taken, other, shown = current, alternative, "isn't shown better"
     if made["gain_low"] > 0:
-        taken, other = other, taken
-        shown = "is"
+        taken, other, shown = alternative, current, "is shown better"
+    held = _meaning_of(made["alternative_list"])
     record_action(log, "predictor_list_chosen", target=target, answer=taken, evidence=evidence,
                   parameters={"model": made["model"], "compared_with": [other],
-                              "gain": made["gain"], "gain_low": made["gain_low"],
-                              "gain_high": made["gain_high"], "cycle": made["cycle"]},
-                  reason=f"On Validation, {made['alternative_list']} {shown} shown better than "
-                         f"{made['current_list']} for {made['model']}: the interval of its "
-                         f"gain runs from {number_text(made['gain_low'])} to "
-                         f"{number_text(made['gain_high'])}.")
+                              "gain": _as_said(made["gain"]),
+                              "gain_low": _as_said(made["gain_low"]),
+                              "gain_high": _as_said(made["gain_high"]), "cycle": made["cycle"]},
+                  reason=f'On Validation, "{alternative}"{held} {shown} than "{current}" for '
+                         f"{made['model']}: its loss is {number_text(made['gain'])} lower, "
+                         f"with an interval from {number_text(made['gain_low'])} to "
+                         f"{number_text(made['gain_high'])}. The search changes its list only "
+                         "for an interval wholly above 0.")
 
 
-def _judged_reason_of(found: dict[str, object], measure: str) -> str:
-    """Why the rounds kept or dropped a model, with its best fit's gain over the baseline in
-    the `measure` they judge by."""
+def _judged_reason_of(found: dict[str, object], fit: str, measure: str) -> str:
+    """Why the rounds kept or dropped a model, judged by its best `fit`, an identifier, with
+    that fit's gain over the baseline in the `measure` they judge by."""
     done = "dropped" if found["dropped"] else "kept"
+    judged = f"The search {done} the model {found['model']}, judged by its best fit, {fit}."
     if found["gain"] is None or found["gain_low"] is None:
-        return (f"The search {done} {found['model']}. Its gain over the baseline has no "
-                "interval.")
-    return (f"The search {done} {found['model']}: on Validation, its best fit's gain over the "
-            f"baseline in {measure} is {number_text(found['gain'])} "
+        return (f"{judged} The fit couldn't be compared with the baseline on Validation, and a "
+                "model stays only where it is shown better.")
+    return (f"{judged} On Validation, that fit's gain over the baseline in {measure} is "
+            f"{number_text(found['gain'])} "
             f"({level_words(found['gain_level'], 'interval')} {number_text(found['gain_low'])} "
-            f"to {number_text(found['gain_high'])}).")
+            f"to {number_text(found['gain_high'])}). {_KEEP_RULE}")
 
 
 # --- The fits ---------------------------------------------------------------------------------
@@ -506,10 +651,10 @@ def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object
     predictors = [each["name"] for each in card["predictors"]]
     fills = setup.get("fills", {})
     space = card.get("neighbour_space", {})
+    search_list = _search_list_of(card, setup)
     record_action(
         log, "model_fitted", target=card["target"], model=card["model_id"],
-        reason=f"Fitted {card['model']} on its {card['predictor_set']} set of "
-               f"{count_of(len(predictors), 'Predictor')}.",
+        reason=f"Fitted {card['model_id']}, {_reads_text_of(card, search_list)}.",
         parameters={
             "row": card["model"], "predictor_set": card["predictor_set"],
             "predictors": predictors, "settings": _settings_of(card),
@@ -518,9 +663,49 @@ def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object
             "filled": [name for name in predictors if name in fills],
             "run_made_predictors": bool(setup.get("features")
                                         or setup.get("interaction_names")),
+            "search_list": search_list,
             "causal_graph": card.get("causal_graph"),
             "kernel_columns": card.get("kernel_columns"),
             "reads_components": space.get("kept_components") is not None})
+
+
+def _search_list_of(card: dict[str, object], setup: dict[str, object]) -> str | None:
+    """The run log's name for the search's list the model of `card` was fitted on, or None for
+    a fit the search didn't make."""
+    search = setup.get("search", {})
+    names = {model_id_of(card["target"], item["name"]): item["name"]
+             for item in search.get("candidates", [])}
+    if card["model_id"] not in names:
+        return None
+    name = names[card["model_id"]]
+    choices = search["choices"][name]
+    without_rote = bool(setup.get("features")) and choices.get("rote_features") == "off"
+    return _list_name_of(choices[PREDICTORS_STAGE], without_rote=without_rote,
+                         cycle=search["taken"][name]["cycle"])
+
+
+def _reads_text_of(card: dict[str, object], search_list: str | None) -> str:
+    """How many Predictors the model of `card` reads, and which list they are: the search's
+    `search_list`, or the set its name ends in."""
+    count = len(card["predictors"])
+    if not count:
+        return "which reads no Predictor"
+    held = f"on {count_of(count, 'Predictor')}"
+    if search_list is not None:
+        interactions = ", with interactions" if card.get("interactions") else ""
+        return f'{held}, the search\'s list "{search_list}"{interactions}'
+    if card["predictor_set"] == EVERY_PREDICTOR:
+        return f"{held}, every one offered"
+    return f'{held}, the set named "{card["predictor_set"]}"'
+
+
+def name_weight_files(log: list[LogRow], model: str, paths: list[str]) -> None:
+    """Put the `paths` of a model's weights, in the run's folder, in each row of `log` that
+    says the `model`, by its identifier, was fitted, kept or dropped. The runner writes them
+    once the step has logged those rows."""
+    for row in log:
+        if row.model == model and row.action in ("model_fitted", "model_kept", "model_dropped"):
+            row.parameters["weight_files"] = paths
 
 
 def log_confirmation(target: str, inputs: StepInputs, result: StepResult) -> None:
@@ -579,15 +764,32 @@ def published_scores_of(scores: dict[str, pd.DataFrame], card: dict[str, object]
 
 def _log_picks(log: list[LogRow], target: str, result: StepResult) -> None:
     """Add a row for the first model of each of the Target's leaderboards, one for each class
-    of a Target of several."""
+    of a Target of several, which says so where no model was shown to beat the baseline."""
     start = artifact_id_of("table:leaderboard", target)
     for board in result.artifacts:
         if (board.id == start or board.id.startswith(f"{start}-")) and len(board.data):
-            first = board.data.iloc[0]
-            record_action(log, "model_picked", target=target, model=first["model_id"],
-                          evidence=board.id,
-                          reason=f"{first['model']} ranks first on Validation, the part that "
-                                 "chooses the model.")
+            first = board.data["model_id"].iloc[0]
+            note = _against_baseline_text_of(target, board.data, result)
+            record_action(log, "model_picked", target=target, model=first, evidence=board.id,
+                          reason=f"{first} ranks first on Validation, the part that chooses "
+                                 f"the model. {note}".strip())
+
+
+def _against_baseline_text_of(target: str, board: pd.DataFrame, result: StepResult) -> str:
+    """What the run showed of the Target's models against the baseline, as a sentence: nothing
+    to say where one was shown to beat it."""
+    if "harrell_c_low" in board:
+        # The baseline gives every Unit the same risk, so its Harrell's C is 0.5.
+        if (board["harrell_c_low"] > 0.5).any():
+            return ""
+        return ("No model was shown to beat the baseline: none has an interval for Harrell's C "
+                "wholly above the baseline's 0.5.")
+    judged = artifact_of(result, artifact_id_of(RULED_OUT, target), missing_ok=True)
+    if judged is None or not judged.data["models"]:
+        return "The search's rounds tested no model of this Target against the baseline."
+    if all(found["dropped"] for found in judged.data["models"]):
+        return "No model was shown to beat the baseline."
+    return ""
 
 
 def _log_warnings(log: list[LogRow], target: str, result: StepResult) -> None:

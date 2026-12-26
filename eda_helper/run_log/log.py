@@ -1,5 +1,6 @@
-"""The run log: `run-log.csv` in the Data packet, one row for each thing decided, in the order
-it happened, by the person or by the Toolbox.
+"""The run log: `run-log.csv` in the Data packet, one row for each decision a step or the runner
+logs, by the person or by the Toolbox, step after step. Which choices each Workflow logs, and
+which it doesn't yet, is in `actions.about_the_log`.
 
 - A step records each choice it makes with `record_action`, in its result's `log_rows`. A row's
   action and what it must fill are in the dictionary, `actions.ACTIONS`.
@@ -234,15 +235,22 @@ def write_log(packet: Path, rows: list[LogRow]) -> None:
             writer.writerow(cells.values())
     with (packet / ACTIONS_FILE).open("w", encoding="utf-8", newline="") as opened:
         writer = csv.writer(opened, lineterminator="\n")
-        writer.writerow(["action", "meaning", "by", "columns", "parameters"])
+        writer.writerow(["action", "meaning", "taken_by", "columns_always_filled",
+                         "parameters_always_filled", "parameters_sometimes_filled"])
         for name, action in ACTIONS.items():
-            writer.writerow([name, action.meaning, ", ".join(action.by),
-                             ", ".join(action.columns), ", ".join(action.parameters)])
+            writer.writerow([name, action.meaning, " or ".join(action.by),
+                             ", ".join(action.columns), _explained(action.parameters),
+                             _explained(action.may_fill)])
+
+
+def _explained(parameters: dict[str, str]) -> str:
+    """Each of `parameters` with what it holds, as one text."""
+    return "; ".join(f"{name}: {held}" for name, held in parameters.items())
 
 
 def read_log(packet: Path) -> list[LogRow] | None:
-    """The rows of the log in `packet`, or None where it has none, as a run begun before EDA
-    Helper 0.6."""
+    """The rows of the log in `packet`, or None where it holds none. Runs before EDA Helper
+    0.6 wrote none."""
     log_file = packet / LOG_FILE
     if not log_file.is_file():
         return None

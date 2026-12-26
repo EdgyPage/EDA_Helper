@@ -5,7 +5,8 @@ hold.
 These tests set the submodule's interface, `eda_helper.run_log`:
 
 - `ACTIONS`: each action's name with its `meaning`, `by` (who can take it: "person",
-  "toolbox"), and the `columns` and `parameters` its row must fill.
+  "toolbox"), the `columns` and `parameters` its row must fill, and those it `may_fill`, each
+  parameter with what it holds.
 - `record_action(rows, action, *, by, reason, parameters=None, replaces=None, **columns)`
   adds the next row to the list `rows` and returns it. A row has an attribute for each of
   `COLUMNS`, its `parameters` a dict and `replaces` a number or None. A Toolbox file writes
@@ -48,8 +49,13 @@ from eda_helper.model_cards import card_id_of
 from eda_helper.records import ArtifactData, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
+from eda_helper.run_log.actions import about_the_log
 from eda_helper.run_log.log import with_step_rows
-from eda_helper.steps_explore_run_log import _log_judged_models
+from eda_helper.steps_explore_run_log import (
+    _log_judged_models, _log_stage, _settings_reason_of,
+)
+from eda_helper.text import number_text
+from eda_helper.workflows import WORKFLOWS
 from explore_walks import (Stopped, decide_warned, edit_run_file, fewer_resamples,
                            go_to_the_end, narrowed_run_file, new_explore_run, opened_run,
                            prepared_study, printed_by, read_content,
@@ -223,13 +229,52 @@ def test_the_packet_s_trace_lists_the_log_and_its_dictionary(walk: Logged) -> No
 
 def test_the_packet_s_dictionary_is_the_module_s(walk: Logged) -> None:
     table = table_at(walk.packet / "run-log-actions.csv")
-    assert list(table[0]) == ["action", "meaning", "by", "columns", "parameters"]
+    assert list(table[0]) == ["action", "meaning", "taken_by", "columns_always_filled",
+                              "parameters_always_filled", "parameters_sometimes_filled"]
     assert [(row["action"], row["meaning"]) for row in table] == [
         (name, action.meaning) for name, action in run_log.ACTIONS.items()]
     for name, action in run_log.ACTIONS.items():
         assert action.meaning.endswith("."), name
         assert action.by and set(action.by) <= {"person", "toolbox"}, name
         assert set(action.columns) <= set(COLUMNS), name
+
+
+def test_the_dictionary_says_what_each_parameter_holds(walk: Logged) -> None:
+    """Every parameter a run writes is explained in the packet's own file, whole."""
+    table = {row["action"]: row for row in table_at(walk.packet / "run-log-actions.csv")}
+    written = {(row.action, name) for row in walk.rows for name in row.parameters}
+    assert written
+    for action, name in written:
+        entry = run_log.ACTIONS[action]
+        held = (entry.parameters | entry.may_fill)[name]
+        cells = table[action]
+        said = f"{cells['parameters_always_filled']}; {cells['parameters_sometimes_filled']}"
+        assert f"{name}: {held}" in said, (action, name)
+    constants = run_log.ACTIONS["constants_used"].parameters["constants"]
+    for row in walk.of("constants_used"):
+        for name in row.parameters["constants"]:
+            assert re.search(rf"\b{name}\b", constants), name
+
+
+@pytest.mark.parametrize("workflow", ["prepare", "explore"])
+def test_the_packet_s_readme_points_to_the_log_and_says_what_it_leaves_out(
+        walk: Logged, prepared: Path, workflow: str) -> None:
+    packet = walk.packet
+    if workflow == "prepare":
+        (packet,) = prepared.glob("run-prepare-*/packet")
+    readme = " ".join((packet / "README.md").read_text(encoding="utf-8").split())
+    assert "`run-log.csv`" in readme and "`run-log-actions.csv`" in readme
+    assert "levels of a category" in readme
+    assert ("isn't the whole list" in readme) == (workflow == "prepare")
+    assert ("how the Split was drawn" in readme) == (workflow == "prepare")
+
+
+@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS if name != "explore"])
+def test_each_workflow_that_logs_only_part_says_so(workflow: str) -> None:
+    said = about_the_log(workflow)
+    assert "isn't the whole list" in said
+    whose = f"{workflow}'" if workflow.endswith("s") else f"{workflow}'s"
+    assert f"the choices inside {whose} steps" in " ".join(said.split())
 
 
 def test_every_action_in_the_code_is_in_the_dictionary_and_each_is_used() -> None:
@@ -369,6 +414,14 @@ def test_the_gate_has_one_row_with_its_p_value(walk: Logged, target: str) -> Non
     assert row.parameters["copies"] == gate["copies"]
 
 
+def listed_names(tried: pd.DataFrame) -> dict[str, str]:
+    """The log's name for each Predictor list of the stages' rows `tried`, by the table's: the
+    table says in a column of its own that a list is without the rote features."""
+    return {row["option"]: (f"{row['option']} without rote features"
+                            if row["rote_features_left_out"] == "True" else row["option"])
+            for row in tried.to_dict("records")}
+
+
 @pytest.mark.parametrize("target", TARGETS)
 def test_each_stage_of_the_search_has_a_row_for_what_it_chose_and_against_what(
         walk: Logged, target: str) -> None:
@@ -377,7 +430,9 @@ def test_each_stage_of_the_search_has_a_row_for_what_it_chose_and_against_what(
     expected = {}
     for (stage, stand_in), tried in stages.groupby(["stage", "stand_in"]):
         for chosen in tried.loc[tried["chosen"] == "True", "option"]:
-            expected[stage, stand_in] = (chosen, set(tried["option"]) - {chosen})
+            names = listed_names(tried) if stage == "predictors" else dict(
+                zip(tried["option"], tried["option"], strict=True))
+            expected[stage, stand_in] = (names.pop(chosen), set(names.values()))
     rows = walk.having(evidence=evidence)
     assert len(rows) == len(expected)
     assert {(row.parameters["stage"], row.parameters["stand_in"]):
@@ -416,6 +471,8 @@ def test_the_rounds_keep_or_drop_each_model_in_a_row(walk: Logged, target: str) 
     chosen = []
     for each in ruled_out["list_comparisons"]:
         lists = [each["current_list"], each["alternative_list"]]
+        assert each["rote_features_left_out"], "this walk's search turns them off"
+        lists = [f"{name} without rote features" for name in lists]
         if each["gain_low"] > 0:
             lists.reverse()
         chosen.append((each["model"], lists[0], lists[1:]))
@@ -443,6 +500,162 @@ def test_the_rounds_removals_match_the_table_s(walk: Logged, target: str) -> Non
                for name in cycle["removed"]]
     assert [(row.column, row.parameters["cycle"]) for row in walk.of(
         "predictor_removed", evidence=f"profile:ruled-out-{target}")] == removed
+
+
+def test_no_two_predictor_lists_share_a_name(walk: Logged) -> None:
+    """The model fitted on the list the search chose names that list, and "full" is only the
+    list of every Predictor offered."""
+    (chosen,) = [row for row in walk.of("predictor_list_chosen", target=EXPLAINED)
+                 if row.parameters.get("stand_in") == "ols"]
+    searched, plain = (walk.of("model_fitted", model=model_named(EXPLAINED, name))[0]
+                       for name in ("ols (searched 1)", "ols (full)"))
+    assert searched.parameters["search_list"] == chosen.answer != "full"
+    assert f'"{chosen.answer}"' in searched.reason
+    count = len(searched.parameters["predictors"])
+    assert f"{count} Predictors" in chosen.reason and f"{count} Predictors" in searched.reason
+    assert count < len(plain.parameters["predictors"])
+    assert plain.parameters["search_list"] is None and "every one offered" in plain.reason
+
+
+def test_a_search_choice_gives_its_loss_the_best_other_one_and_the_rule(walk: Logged) -> None:
+    stages = pd.DataFrame(walk.table(f"search-stages-{EXPLAINED}"))
+    rows = walk.having(evidence=f"table:search-stages-{EXPLAINED}")
+    assert rows
+    for row in rows:
+        tried = stages[(stages["stage"] == row.parameters["stage"])
+                       & (stages["stand_in"] == row.parameters["stand_in"])]
+        loss = tried["validation_score"].astype(float)
+        chosen = tried["chosen"] == "True"
+        assert f"was {number_text(loss[chosen].item())}. " in row.reason
+        assert f"was {number_text(loss[~chosen].min())}, with" in row.reason
+        assert "the median miss" in row.reason
+        rule = "unless another is shown better"
+        if row.action == "search_option_chosen":
+            rule = "takes the smallest loss"
+        assert rule in row.reason
+
+
+def stage_rows(tried: list[dict[str, object]], stage: str) -> list[run_log.LogRow]:
+    """The rows `_log_stage` adds for the options `tried` at `stage`."""
+    rows = []
+    _log_stage(rows, "late", "table:stages", stage, "ols", pd.DataFrame(tried),
+               measure="log loss", cycle=2)
+    return rows
+
+
+def test_one_candidate_or_one_option_says_that_nothing_was_compared(walk: Logged) -> None:
+    alone = [row for row in walk.of("settings_chosen") if row.parameters["tried"] == 1]
+    assert alone
+    for row in alone:
+        assert "nothing was compared" in row.reason and "best" not in row.reason
+    (row,) = stage_rows([{"option": "on", "validation_score": 0.5, "chosen": True}],
+                        "rote_features")
+    assert "nothing was compared" in row.reason and "smallest" not in row.reason
+    assert row.parameters["compared_with"] == []
+
+
+def test_the_settings_taken_from_many_give_their_loss_and_the_rule() -> None:
+    said = _settings_reason_of("ols", 12, 0.51234, "log loss")
+    assert "12 groups of settings" in said
+    assert "smallest Validation loss" in said and "(the log loss) was 0.5123" in said
+
+
+def test_a_later_cycle_s_lists_have_names_of_their_own() -> None:
+    tried = [{"option": name, "validation_score": loss, "chosen": name == "full",
+              "rote_features_left_out": False, "predictor_count": 3.0}
+             for name, loss in (("full", 0.5), ("grid", 0.4))]
+    (row,) = stage_rows(tried, "predictors")
+    assert row.answer == "full in cycle 2"
+    assert row.parameters["compared_with"] == ["grid in cycle 2"]
+
+
+def test_a_row_that_replaces_another_says_something_else(walk: Logged) -> None:
+    """At the digits its sentence gives. A model's scores keep every digit, since its Replay
+    script is checked against them, so there any digit counts."""
+    by_number = {row.number: row for row in walk.rows}
+    replacing = [row for row in walk.rows if row.replaces and row.action != "choice_withdrawn"]
+    assert replacing
+    for row in replacing:
+        old = by_number[row.replaces]
+        assert row.model != old.model or row.reason != old.reason or (
+            to_4_digits(row.parameters) != to_4_digits(old.parameters)
+            or row.action == "model_scored"), (old, row)
+
+
+def to_4_digits(value: object) -> object:
+    """`value`, of JSON's kinds, with each number to 4 significant digits."""
+    if isinstance(value, dict):
+        return {name: to_4_digits(held) for name, held in value.items()}
+    if isinstance(value, list):
+        return [to_4_digits(held) for held in value]
+    return float(f"{value:.4g}") if isinstance(value, float) else value
+
+
+def judged_rows(gain: float) -> list[run_log.LogRow]:
+    """The rows of one model kept with `gain`, its interval 1 either side."""
+    found = {"model": "ols", "fit": "ols (full)", "gain": gain, "gain_low": gain - 1,
+             "gain_high": gain + 1, "gain_level": 0.95, "dropped": False}
+    compared = {"model": "ols", "current_list": "full", "alternative_list": "grid",
+                "rote_features_left_out": False, "gain": gain, "gain_low": gain - 1,
+                "gain_high": gain + 1, "cycle": 1}
+    rows = []
+    _log_judged_models(rows, "late", {}, StepResult(artifacts=[ArtifactData(
+        id="profile:ruled-out-late", kind="test result", title="Ruled out", caption="", n=10,
+        data={"measure": "log loss", "models": [found], "list_comparisons": [compared],
+              "cycles": []})]))
+    return rows
+
+
+def test_a_choice_made_again_that_differs_only_by_rounding_adds_no_row() -> None:
+    rows = with_step_rows([], "models", judged_rows(3.787835108046086), [], ["late"])
+    assert len(rows) == 2
+    assert with_step_rows(rows, "models", judged_rows(3.7878351080460844), [],
+                          ["late"]) == rows
+    changed = with_step_rows(rows, "models", judged_rows(3.79), [], ["late"])
+    assert [row.replaces for row in changed[2:]] == [1, 2]
+
+
+def test_a_judged_row_names_its_fit_and_gives_the_rule(walk: Logged) -> None:
+    rows = [*walk.of("model_kept"), *walk.of("model_dropped")]
+    assert {row.action for row in rows} == {"model_kept", "model_dropped"}
+    for row in rows:
+        assert row.model in row.reason
+        assert "stays only where that whole interval is above 0" in row.reason
+
+
+def test_a_fitted_or_kept_model_s_row_names_its_weights_files(walk: Logged) -> None:
+    cards = walk.cards()
+    named = 0
+    for row in walk.rows:
+        if row.action not in {"model_fitted", "model_kept", "model_dropped"}:
+            continue
+        files = [walk.run_folder / path for path in row.parameters.get("weight_files", [])]
+        assert all(file.is_file() for file in files), row
+        assert [file.name for file in files] == list(cards[row.model].get("weight_files", {}))
+        named += bool(files) and row.action == "model_kept"
+    assert named
+
+
+def test_the_reasons_name_a_fit_by_its_identifier_alone(walk: Logged) -> None:
+    labels = {f"{card['model']} ({card['predictor_set']})" for card in walk.cards().values()}
+    toolbox = [row for row in walk.having(by="toolbox") if row.action != "warning_given"]
+    assert [row for row in toolbox if any(label in row.reason for label in labels)] == []
+
+
+def test_a_model_reads_the_target_only_to_fit_and_the_unit_key_not_at_all(walk: Logged
+                                                                         ) -> None:
+    (target,) = walk.of("column_read", target=EXPLAINED, column=EXPLAINED)
+    assert "only to fit" in target.reason and "Predictor" not in target.reason
+    (key,) = walk.of("column_read", target=EXPLAINED, column="order_id")
+    assert "Unit key" in key.reason and "No model reads it" in key.reason
+    (site,) = walk.of("column_read", target=EXPLAINED, column="site")
+    assert "reads it as a Predictor" in site.reason
+
+
+def test_the_model_picked_says_when_none_was_shown_to_beat_the_baseline(walk: Logged) -> None:
+    said = {target: walk.of("model_picked", target=target)[0].reason for target in TARGETS}
+    assert "No model was shown to beat the baseline." in said[NOISE]
+    assert "baseline" not in said[EXPLAINED]
 
 
 @pytest.mark.parametrize("target", TARGETS)
@@ -776,8 +989,9 @@ def test_a_study_from_before_0_6_opens_and_its_report_says_it_has_no_log(
     with fewer_resamples():
         assert "no step ran" in printed_by(run.go)
     assert run_log.read_log(run._folder / "packet") is None
-    assert "has no run log" in report_words(run)
-    assert "has no run log" not in report_words(opened_run(walk.study_folder, "models"))
+    assert "holds no run log" in report_words(run)
+    assert "Runs before EDA Helper 0.6 wrote none" in report_words(run)
+    assert "holds no run log" not in report_words(opened_run(walk.study_folder, "models"))
 
 
 # --- The submodule ----------------------------------------------------------------------------

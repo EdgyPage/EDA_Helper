@@ -296,13 +296,13 @@ def _locations() -> dict[str, list[str]]:
     """eda_helper's literal strings that could be an id, and where each is written: the one
     index of where a Report's ids come from."""
     locations: dict[str, list[str]] = {}
-    for path in sorted((ROOT / "eda_helper").glob("*.py")):
+    for path in sorted((ROOT / "eda_helper").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
                 continue
             if re.fullmatch(r"[\w.-]+(?::[\w.-]*)?", node.value):
-                location = f"eda_helper/{path.name}:{node.lineno}"
+                location = f"{path.relative_to(ROOT).as_posix()}:{node.lineno}"
                 found = locations.setdefault(node.value, [])
                 if location not in found:
                     found.append(location)
