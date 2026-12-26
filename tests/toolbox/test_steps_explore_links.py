@@ -35,7 +35,8 @@ import report_checks
 import scaling
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            new_run, opened_run, printed_by, read_content, stub_report_in_place)
-from test_run_plan import prepare_run_file
+from test_run_plan import (known_times_of, leakage_check_of, left_out_proposals,
+                           prepare_run_file)
 
 ORDERS, BAKES, SITES = "clean-orders-1", "clean-bakes-1", "clean-sites-1"
 ROWS_BY_PART = [500, 250, 150]
@@ -410,7 +411,7 @@ def run_plan_of(study: Path, predictors: list[str], *, datasets: list[str], scop
 
 
 @pytest.mark.parametrize("scope", ["eda", "full"])
-def test_the_run_plan_says_which_predictors_are_read_from_where_and_what_it_didn_t_check(
+def test_the_run_plan_says_which_predictors_are_read_from_where_and_what_it_checked(
         tmp_path: Path, scope: str) -> None:
     study = write_planted_study(tmp_path / "study")
     [plan, *_] = run_plan_of(study, ["amount", "oven_temp", "crew"],
@@ -419,9 +420,98 @@ def test_the_run_plan_says_which_predictors_are_read_from_where_and_what_it_didn
     assert re.search(r"oven_temp is read from clean-bakes-1, linked by order_id[^.]*last value"
                      r"[^.]* before [^.]*shipped", plan.evidence)
     assert re.search(r"crew is read from clean-sites-1, linked by site", plan.evidence)
-    assert re.search(r"leakage check[^.]*didn't measure[^.]*oven_temp and crew", plan.evidence)
-    assert "Every check passed" not in plan.evidence
+    # An EDA run scores no column, so only a full run's plan has measured these.
+    is_measured = scope == "full"
+    assert ("didn't measure" in plan.evidence) != is_measured
+    assert ("didn't look for Predictors" in plan.evidence) != is_measured
+    assert ("one-column score" in plan.evidence) == is_measured
+    assert ("No leakage check ran" in plan.evidence) != is_measured
     assert plan.change["linked_predictors"] == {"oven_temp": BAKES, "crew": SITES}
+
+
+@pytest.mark.parametrize("scope", ["eda", "full"])
+def test_the_run_plan_lists_a_linked_predictor_s_time_by_its_link(
+        tmp_path: Path, scope: str) -> None:
+    study = write_planted_study(tmp_path / "study")
+    listed = known_times_of(run_plan_of(study, ["amount", "oven_temp", "crew"],
+                                        datasets=[ORDERS, BAKES, SITES], scope=scope))
+    assert list(listed) == ["amount", "oven_temp", "crew"]
+    assert listed["amount"]["Known"] == "not known"
+    assert "before the cutoff" in listed["oven_temp"]["Known"]
+    assert BAKES in listed["oven_temp"]["Why"] and "baked_at" in listed["oven_temp"]["Why"]
+    assert "fixed" in listed["crew"]["Known"] and SITES in listed["crew"]["Why"]
+
+
+def write_checked_orders(study: Path) -> None:
+    """Orders that all have a key, and the two checks of each one, an hour before it was
+    shipped and five hours after. `early_echo` nearly holds the order's value at the first,
+    and `late_echo` only at the second; `heat` moves the value a little."""
+    eh.new_study(study)
+    rng = np.random.default_rng(36)
+    keys, shipped = order_ids(ORDER_COUNT), shipped_hourly(ORDER_COUNT)
+    amount, heat = rng.normal(50, 10, ORDER_COUNT), rng.normal(0, 10, ORDER_COUNT)
+    value = amount + heat + rng.normal(0, 5, ORDER_COUNT)
+    echo, unrelated = value + rng.normal(0, 0.5, ORDER_COUNT), rng.normal(50, 15, ORDER_COUNT)
+    write_clean(study, ORDERS, pd.DataFrame(
+        {"order_id": keys, "shipped": shipped, "amount": amount, "value": value}),
+        {"order_id": IDENTIFIER, "shipped": TIMESTAMP, "amount": NUMBER, "value": NUMBER},
+        unit_key="order_id", date_column="shipped", parts=ROWS_BY_PART)
+    write_clean(study, "clean-checks-1", pd.DataFrame({
+        "order_id": np.tile(keys, 2),
+        "checked_at": np.concatenate([shipped - HOUR, shipped + 5 * HOUR]),
+        "heat": np.tile(heat, 2), "early_echo": np.tile(echo, 2),
+        "late_echo": np.concatenate([unrelated, echo])}),
+        {"order_id": IDENTIFIER, "checked_at": TIMESTAMP,
+         **dict.fromkeys(["heat", "early_echo", "late_echo"], NUMBER)},
+        unit_key="order_id", date_column="checked_at")
+
+
+def test_the_leakage_check_measures_a_linked_column_as_the_run_reads_it(tmp_path: Path
+                                                                         ) -> None:
+    study = tmp_path / "study"
+    write_checked_orders(study)
+    predictors, datasets = ["amount", "early_echo", "late_echo"], [ORDERS, "clean-checks-1"]
+    result = run_plan_of(study, predictors, datasets=datasets, scope="full")
+    [proposal] = left_out_proposals(result, "early_echo")
+    assert proposal.id == "leave_out:value:early_echo" and proposal.warn
+    # Its copy of the answer comes after the outcome, so no order reads it.
+    assert left_out_proposals(result, "late_echo") == []
+
+    def leave_it_out(content: dict[str, object]) -> None:
+        content["decisions"] = {proposal.id: {
+            "answer": "accept", "reason": "It holds the value.", "date": "2026-12-25",
+            "new_value": None, "made_in_bulk": False, "stale": False}}
+
+    read = read_step_result(study, predictors, datasets=datasets, change=leave_it_out)
+    [profile] = [item.data for item in read.artifacts if item.id == "profile:explore-value"]
+    assert profile["predictors"] == ["amount", "checks_late_echo_last_by_order_id"]
+
+
+def test_a_long_dataset_s_linked_columns_are_measured_on_a_sample_of_its_rows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    study = tmp_path / "study"
+    write_checked_orders(study)
+    monkeypatch.setattr(run_plan, "LINKED_CHECK_ROWS", 600)
+    result = run_plan_of(study, ["amount", "early_echo", "late_echo"],
+                         datasets=[ORDERS, "clean-checks-1"], scope="full")
+    assert len(left_out_proposals(result, "early_echo")) == 1
+    assert left_out_proposals(result, "late_echo") == []
+    for words in ("one-column score", "possible child"):
+        assert "600 of the 900 rows" in leakage_check_of(result, words)["Why"]
+
+
+def test_the_plan_looks_for_predictors_the_target_may_change_among_linked_ones(
+        tmp_path: Path) -> None:
+    study = tmp_path / "study"
+    write_checked_orders(study)
+    result = run_plan_of(study, ["amount", "heat"], datasets=[ORDERS, "clean-checks-1"],
+                         scope="full")
+    for words in ("one-column score", "possible child"):
+        assert leakage_check_of(result, words)["Ran"] == "yes"
+    [blanket] = [item for item in result.artifacts
+                 if item.id.startswith(run_plan.BLANKET_TABLE)]
+    strengths = blanket.data.set_index("Column")["Strength"]
+    assert strengths[strengths.index.str.contains("heat")].gt(0.5).tolist() == [True]
 
 
 @pytest.mark.parametrize("scope", ["eda", "full"])
@@ -429,7 +519,7 @@ def test_a_plan_that_links_nothing_says_nothing_of_links(tmp_path: Path, scope: 
     study = write_planted_study(tmp_path / "study")
     [plan, *_] = run_plan_of(study, ["amount", "site"], datasets=[ORDERS, BAKES],
                              scope=scope).proposals
-    assert "Every check passed." in plan.evidence
+    assert "The checks of each column's role found no problem." in plan.evidence
     assert "linked_predictors" not in plan.change and "is read from" not in plan.evidence
 
 
@@ -693,10 +783,12 @@ def test_the_report_claims_no_more_of_a_link_than_was_checked(joined_run: Joined
         assert too_much not in words
 
 
-def test_the_report_says_the_target_s_own_columns_have_no_time_to_check(
+def test_the_report_says_as_the_plan_does_what_is_known_of_the_target_s_own_columns(
         joined_run: JoinedRun) -> None:
     _, run, _ = joined_run
-    assert re.search(r"no time of (its|their) own", report_words(run))
+    words = report_words(run)
+    assert re.search(r"lists each one as not known, unless [^.]*columns\.known_times", words)
+    assert "no time of their own" not in words
 
 
 def test_the_report_shows_each_link_s_evidence_and_that_a_match_proves_no_key(
@@ -854,7 +946,8 @@ def test_nothing_still_says_that_no_step_reads_the_links() -> None:
 
 
 @pytest.mark.scaling
-def test_reading_linked_columns_scales_with_the_rows(tmp_path: Path) -> None:
+@pytest.mark.parametrize("step", ["read", "plan"])
+def test_reading_linked_columns_scales_with_the_rows(tmp_path: Path, step: str) -> None:
     def job_at(count: int) -> Callable[[], object]:
         study = tmp_path / f"study-{count}"
         if not study.exists():
@@ -877,24 +970,39 @@ def test_reading_linked_columns_scales_with_the_rows(tmp_path: Path) -> None:
                 unit_key="order_id", date_column="baked_at")
             linked_explore_run(study, ["amount", "oven_temp"], datasets=[ORDERS, BAKES])
         [run_folder] = study.glob("run-explore-*")
-        inputs = StepInputs(run_file=read_content(run_folder), study_folder=study)
+        content = read_content(run_folder)
+        inputs = StepInputs(run_file=content, study_folder=study)
+        if step == "plan":
+            # Only a full run's plan measures the linked columns.
+            content["analysis"]["explore"] = "full"
+            return lambda: run_plan.run_plan_result(inputs, "explore")
         return lambda: steps_explore_dataset.clean_dataset_and_objective(inputs)
 
     scaling.check_time_scales(job_at, scaling.ROWS)
+    if step == "plan":
+        return
     # The evidence's own bound, which test_links.py holds, is the most this step may add.
     scaling.check_peak_grows_at_most(job_at, scaling.ROWS, 2 * scaling.COLUMN_COPIES_BYTES)
 
 
-def write_wide_study(study: Path, *, datasets: int, columns: int) -> StepInputs:
+WIDE_ROWS = 50_000
+
+
+def write_wide_study(study: Path, *, datasets: int, columns: int, targets: int = 1
+                     ) -> StepInputs:
     """What the read step takes over 50,000 orders and that many linked datasets, each with a
-    row for each order and that many number columns, all offered as Predictors."""
-    count = 50_000
+    row for each order and that many number columns, all offered as Predictors of each of that
+    many Targets."""
+    count = WIDE_ROWS
     eh.new_study(study)
     rng = np.random.default_rng(31)
     keys, shipped = order_ids(count), shipped_hourly(count)
+    more_targets = {f"value_{number}": rng.normal(size=count) for number in range(1, targets)}
     write_clean(study, ORDERS, pd.DataFrame({
-        "order_id": keys, "shipped": shipped, "value": rng.normal(size=count)}),
-        {"order_id": IDENTIFIER, "shipped": TIMESTAMP, "value": NUMBER},
+        "order_id": keys, "shipped": shipped, "value": rng.normal(size=count),
+        **more_targets}),
+        {"order_id": IDENTIFIER, "shipped": TIMESTAMP, "value": NUMBER,
+         **dict.fromkeys(more_targets, NUMBER)},
         unit_key="order_id", date_column="shipped")
     names, offered = [ORDERS], []
     for dataset in range(datasets):
@@ -908,7 +1016,10 @@ def write_wide_study(study: Path, *, datasets: int, columns: int) -> StepInputs:
                      **dict.fromkeys(read, NUMBER)},
                     unit_key="order_id", date_column="known_at")
     run = linked_explore_run(study, offered, datasets=names)
-    return StepInputs(run_file=read_content(run._folder), study_folder=study)
+    content = read_content(run._folder)
+    content["objective"]["targets"] += [
+        {"target": target, "predictors": offered, "notes": ""} for target in more_targets]
+    return StepInputs(run_file=content, study_folder=study)
 
 
 @pytest.mark.scaling
@@ -924,3 +1035,24 @@ def test_reading_linked_columns_scales_with_the_datasets_and_columns(
 
     scaling.check_time_scales(job_at, counts)
     scaling.check_peak_flat(job_at, counts)
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize(("count_of", "counts", "bytes_a_row"), [
+    ("datasets", (2, 4), 256), ("columns", (8, 16), 32), ("targets", (2, 4), 8)])
+def test_measuring_linked_columns_scales_with_the_datasets_columns_and_targets(
+        tmp_path: Path, count_of: str, counts: tuple[int, int], bytes_a_row: int) -> None:
+    inputs = {}
+    for count in counts:
+        inputs[count] = write_wide_study(tmp_path / f"study-{count}",
+                                         **{"datasets": 1, "columns": 4, count_of: count})
+        # Only a full run's plan measures the linked columns.
+        inputs[count].run_file["analysis"]["explore"] = "full"
+
+    def job_at(count: int) -> Callable[[], object]:
+        return lambda: run_plan.run_plan_result(inputs[count], "explore")
+
+    scaling.check_time_scales(job_at, counts)
+    # The search for possible children reads a Target's Predictors together, so each linked
+    # column's few numbers a row are held at once. Nothing is held for each Target.
+    scaling.check_peak_grows_at_most(job_at, counts, bytes_a_row * WIDE_ROWS)

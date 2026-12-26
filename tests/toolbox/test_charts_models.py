@@ -70,11 +70,25 @@ def method_scores() -> Chart:
                                              drawn_for=DRAWN_FOR)
 
 
+# Three Nodes in order: the first has no gain, the second's interval holds 0.
+NODE_GAINS = pd.DataFrame({"dataset": ["clean-bakes-1", "clean-mixes-1", "clean-orders-1"],
+                           "score": [7.1, 7.05, 5.15], "gain": [float("nan"), 0.05, 1.9],
+                           "gain_low": [float("nan"), -0.1, 1.2],
+                           "gain_high": [float("nan"), 0.2, 2.6]})
+
+
+def node_gains() -> Chart:
+    return charts_models.node_gains_chart(NODE_GAINS, "delivery", "graph:node-gains",
+                                          score_title="Median miss", score_units="days",
+                                          drawn_for=DRAWN_FOR)
+
+
 MODEL_GRAPHS: dict[str, Callable[[], Chart]] = {
     "explore: the model curve": model_curve,
     "explore: the learning curve": learning_curve,
     "explore: the cost curve": cost_curve,
     "explore: the search's path": search_path,
+    "explore: what each Node adds": node_gains,
     "forecast: the methods' Validation scores": method_scores,
 }
 
@@ -100,6 +114,20 @@ def test_the_methods_scores_draw_each_bar_with_the_one_bar_row_helper(
     assert len(bars) == 3 and all(bar in by_bar_row for bar in bars)
     assert '<rect class="bar kept"' in by_bar_row
     assert "stl" in by_bar_row
+
+
+def test_each_nodes_gain_is_drawn_on_its_interval_and_the_first_is_only_listed() -> None:
+    chart = node_gains()
+    points = marks(drawn(chart), "circle", "point")
+    lines = marks(drawn(chart), "line", "interval")
+    (zero,) = marks(drawn(chart), "line", "baseline")
+    assert len(points) == len(lines) == 2
+    for point, line in zip(points, lines, strict=True):
+        assert float(line.get("x1")) < float(point.get("cx")) < float(line.get("x2"))
+    at_zero = float(zero.get("x1"))
+    assert float(lines[0].get("x1")) < at_zero < float(lines[0].get("x2"))
+    assert at_zero < float(lines[1].get("x1"))
+    assert "1. clean-bakes-1" in chart.artifact.svg and chart.x_title.endswith("in days")
 
 
 def coordinates(line: ElementTree.Element) -> tuple[list[float], list[float]]:

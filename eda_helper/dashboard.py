@@ -332,6 +332,25 @@ COLUMNS_FIELD = field("columns", "Columns", "object", fields=[
           'The levels of a column the comparison with the best level keeps, such as '
           f'{{"site": ["north", "south"]}}. Up to {run_file.MOST_KEPT_LEVELS}; the rest fold '
           'into "Other".'),
+    field("known_times", "When columns were known", "rows",
+          "When a Predictor's values became known. The Run plan refuses a column named here "
+          "whose date is later than the outcome's. One you don't name is listed as not known, "
+          "but for two: a date later than the outcome's, which explore warns of and effects "
+          "refuses, and a column read from another dataset, whose time comes from links.",
+          workflows=run_file.READ_IN["columns.known_times"],
+          add_label="Say when a column was known", remove_label="Remove this column",
+          new={"column": "", "known_at": None, "before_outcome": True, "notes": ""},
+          fields=[field("column", "Column", "text", "The Predictor's name."),
+                  field("known_at", "Known at", "name_or_null",
+                        "The date column of the same dataset that says when each row's value "
+                        "was known, such as quoted_on. It is compared with the outcome's time, "
+                        "which effects.outcome_time_column names. With none named there, "
+                        "nothing is compared. Leave it empty if you tick the next box."),
+                  field("before_outcome", "Known before the outcome", "flag",
+                        "Tick this if you know that every value was recorded before the "
+                        "outcome and no date column shows it. Nothing checks this: it rests "
+                        "on your word. Untick it if you name a date above."),
+                  notes_field()]),
     notes_field(),
 ])
 
@@ -1923,7 +1942,42 @@ function columnsProblems(columns) {
   problems.push(...repeated(valuesUnder('column', columns.kinds)).map(
     name => checkSentence('tagged_twice', {name})));
   return [...problems, ...fillsProblems(columns.fills), ...featuresProblems(columns.features),
-    ...locationsProblems(columns.locations), ...keepLevelsProblems(columns.keep_levels)];
+    ...locationsProblems(columns.locations), ...keepLevelsProblems(columns.keep_levels),
+    ...knownTimesProblems(columns.known_times)];
+}
+
+function knownTimesProblems(knownTimes) {
+  const label = 'columns.known_times';
+  const problems = itemsProblems(label, knownTimes, EXAMPLES[label]);
+  if (problems.length > 0) {
+    return problems;
+  }
+  knownTimes.forEach((known, index) => {
+    problems.push(...knownTimeProblems(`${label} item ${index + 1}`, known));
+  });
+  return [...problems, ...repeated(valuesUnder('column', knownTimes)).map(
+    name => checkSentence('listed_twice', {label, name}))];
+}
+
+// Why `known`, the item `label` of columns.known_times, doesn't say in one way when one
+// column's values were known.
+function knownTimeProblems(label, known) {
+  const problems = objectProblems(label, known, ORDERS.known_time);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (!isText(known.column)) {
+    problems.push(checkSentence('kind_column', {label, value: jsonOf(known.column)}));
+  }
+  problems.push(...nameOrNullProblems(`${label}.known_at`, known.known_at));
+  if (typeof known.before_outcome !== 'boolean') {
+    problems.push(checkSentence('true_or_false',
+      {label: `${label}.before_outcome`, value: jsonOf(known.before_outcome)}));
+  }
+  if (problems.length === 0 && (known.known_at !== null) === known.before_outcome) {
+    problems.push(checkSentence('known_time_once', {label, column: known.column}));
+  }
+  return problems;
 }
 
 function locationsProblems(locations) {
@@ -3040,6 +3094,8 @@ function inFixedOrder(runFile) {
   ordered.columns.features = keysInOrder(ordered.columns.features, ORDERS.features);
   ordered.columns.locations = ordered.columns.locations.map(
     location => keysInOrder(location, ORDERS.location));
+  ordered.columns.known_times = ordered.columns.known_times.map(
+    known => keysInOrder(known, ORDERS.known_time));
   ordered.forecast.measures = ordered.forecast.measures.map(
     measure => keysInOrder(measure, ORDERS.forecast_measure));
   ordered.effects.what_if = ordered.effects.what_if.map(

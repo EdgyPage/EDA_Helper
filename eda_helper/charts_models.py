@@ -13,7 +13,7 @@ from . import page
 from .charts_distributions import (
     BAR_ROW_HEIGHT, BARS_CSS, FRAME_CSS, WIDTH, Chart, DrawnFor, Frame, axis_title_of, bar_row,
     in_units_of, label_width, legend_marks, line_mark, nice_range, no_values_chart, px,
-    side_title, source_line_of, svg_start, x_axis, x_of, y_axis, y_of,
+    row_label, side_title, source_line_of, svg_start, x_axis, x_of, y_axis, y_of,
 )
 from .records import ArtifactData, CostCurve, LearningCurve, ModelCurve, SearchPath
 from .text import number_text
@@ -249,6 +249,71 @@ def search_path_chart(path: SearchPath, artifact_id: str, *, drawn_for: DrawnFor
                   x_title, y_title, source, caption,
                   "Best score at each recorded count of scores", len(data), data, [0, *fits],
                   scores, marks, series=[y_title])
+
+
+def node_gains_chart(gains: pd.DataFrame, target: str, artifact_id: str, *, score_title: str,
+                     score_units: str, drawn_for: DrawnFor) -> Chart:
+    """What each Node adds in turn to the prediction of `target`, a row for each in order: the
+    gain in the score over the Nodes before it as a point, with its paired interval, against a
+    line at 0. `gains` holds each Node's `dataset`, `score`, `gain`, `gain_low` and
+    `gain_high`; the first has no gain, so it is listed and not drawn, as is one with no
+    score."""
+    data = gains[["dataset", "score", "gain", "gain_low", "gain_high"]].reset_index(drop=True)
+    names = [f"{place}. {name}" for place, name in enumerate(data["dataset"], start=1)]
+    words = score_title if score_title.isupper() else score_title.lower()
+    x_title = _title_with_units(f"Gain in {words}", score_units)
+    interval_label = level_words(drawn_for.level, "interval")
+    ends = [value for value in chain(data["gain"], data["gain_low"], data["gain_high"])
+            if isfinite(value)]
+    low, high, ticks = nice_range(min([0.0, *ends]), max([0.0, *ends]))
+    left = 40 + label_width(names)
+    frame = Frame(left=left, top=16, width=WIDTH - left - 24, height=BAR_ROW_HEIGHT * len(data),
+                  x_low=low, x_high=high, y_low=0.0, y_high=1.0)
+    bottom = frame.top + frame.height
+    parts = [line_mark("grid", x_of(frame, tick), frame.top, x_of(frame, tick), bottom)
+             for tick in ticks]
+    parts.append(line_mark("baseline", x_of(frame, 0.0), frame.top, x_of(frame, 0.0), bottom))
+    for place, (name, row) in enumerate(zip(names, data.to_dict("records"), strict=True)):
+        middle = frame.top + BAR_ROW_HEIGHT * (place + 0.5)
+        parts.append(row_label(name, frame.left - 8, middle + 4))
+        parts += _gain_marks(frame, name, row, middle, interval_label)
+    parts.append(side_title(16, frame.top + frame.height / 2, "Node",
+                            max(frame.height, 40.0)))
+    parts += x_axis(frame, ticks, x_title)
+    title = f"Gain in Validation score by Node, in turn, for {target}"
+    source = _summary_source(drawn_for, data, artifact_id)
+    caption = ("Each point is the gain in the Validation score when a Node's columns join "
+               "those of the Nodes above it: right of the line at 0 is better. The horizontal "
+               f"lines show the {interval_label} for each gain. The first Node has none "
+               "before it, so it has no gain. The figure's n counts the Nodes, not the rows "
+               "they are scored on.")
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=len(data), data=data,
+                            svg="".join([svg_start("model-chart", WIDTH, bottom + 48,
+                                                   artifact_id, title, source),
+                                         *parts, "</svg>"]))
+    return Chart(artifact=artifact, method="Refitted as each Node's columns are added",
+                 data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS, *CSS],
+                 x_title=x_title, y_title="Node", series=["Gain"], legend=[],
+                 source_line=source)
+
+
+def _gain_marks(frame: Frame, name: str, row: dict[str, object], middle: float,
+                interval_label: str) -> list[str]:
+    """One Node's gain as a point at the height `middle`, on its interval's line; nothing
+    where it has no gain."""
+    if not isfinite(row["gain"]):
+        return []
+    marks = []
+    tip = [f"{name}; Gain: {number_text(row['gain'])}"]
+    if isfinite(row["gain_low"]):
+        marks.append(line_mark("interval", x_of(frame, row["gain_low"]), middle,
+                               x_of(frame, row["gain_high"]), middle))
+        tip.append(f"{interval_label} {number_text(row['gain_low'])} to "
+                   f"{number_text(row['gain_high'])}")
+    marks.append(f'<circle class="point" cx="{px(x_of(frame, row["gain"]))}" '
+                 f'cy="{px(middle)}" r="4"/>')
+    return [f"<g><title>{page.escaped_text(', '.join(tip))}</title>{''.join(marks)}</g>"]
 
 
 def _title_with_units(title: str, units: str) -> str:

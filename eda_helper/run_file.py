@@ -57,6 +57,16 @@ newline, so the Dashboard computes the same hash from the same content.
   "holidays": "holidays.csv", "lags": ["order_value"]}` asks for days from order to shipment,
   holiday flags from a CSV of dates in the Study's `holidays/` folder, and previous order
   values and rolling summaries per Unit. Lags need a Unit key and date.
+  `known_times` says when a Predictor's values were known, for explore and effects. Each item
+  has the `column` and either `known_at`, a date column of the Target's dataset, or
+  `before_outcome`, true to say that it was known before the outcome, which nothing checks.
+  `known_at` is compared with the outcome's date, the column that
+  `effects.outcome_time_column` names, in an explore run too. A column whose date is later
+  is refused. Where that key is null or names no date column of the dataset, nothing is
+  compared, and the column is listed as not shown to be before the outcome. A column that
+  isn't named here is listed as not known, but for two: a date Predictor whose own dates are
+  later than the outcome's (explore warns of it and effects refuses it), and a column read
+  from another dataset, whose time comes from `links`.
 - `split`, how the Split's three parts are made (Training, Validation, Confirmation):
   - `method`: "auto" picks one of the next three from the data: "forward_cycles" (whole
     years in time order, with 3 years or more), "blocked_season" (whole weeks held out
@@ -253,6 +263,7 @@ LOCATION_KEYS = tuple(KEYS["location"])
 FORECAST_MEASURE_KEYS = tuple(KEYS["forecast_measure"])
 QUALITY_RULE_KEYS = tuple(KEYS["quality_rule"])
 KIND_KEYS = tuple(KEYS["kind"])
+KNOWN_TIME_KEYS = tuple(KEYS["known_time"])
 COMBINATION_KEYS = tuple(KEYS["combination"])
 INTERACTION_PARAMETER_KEYS = tuple(KEYS["interaction_parameters"])
 INTERACTION_CONDITION_KEYS = tuple(KEYS["interaction_condition"])
@@ -980,6 +991,8 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
     columns["features"] = _keys_in_order(columns["features"], FEATURE_KEYS)
     columns["locations"] = [_keys_in_order(location, LOCATION_KEYS)
                             for location in columns["locations"]]
+    columns["known_times"] = [_keys_in_order(known, KNOWN_TIME_KEYS)
+                              for known in columns["known_times"]]
     forecast = ordered["forecast"]
     forecast["measures"] = [_keys_in_order(measure, FORECAST_MEASURE_KEYS)
                             for measure in forecast["measures"]]
@@ -1593,7 +1606,38 @@ def _columns_problems(columns: object) -> list[str]:
     problems += _fills_problems(columns["fills"])
     problems += _features_problems(columns["features"])
     problems += _locations_problems(columns["locations"])
-    return problems + _keep_levels_problems(columns["keep_levels"])
+    problems += _keep_levels_problems(columns["keep_levels"])
+    return problems + _known_times_problems(columns["known_times"])
+
+
+def _known_times_problems(known_times: object) -> list[str]:
+    """Why `known_times` doesn't say, once for each column it names, when its values were
+    known: by a date column, or before the outcome."""
+    label = "columns.known_times"
+    problems = _items_problems(label, known_times, EXAMPLES[label])
+    if problems:
+        return problems
+    for number, known in enumerate(known_times, start=1):
+        problems += _known_time_problems(f"{label} item {number}", known)
+    return problems + [_sentence("listed_twice", label=label, name=name)
+                       for name in _repeated(_values_under("column", known_times))]
+
+
+def _known_time_problems(label: str, known: object) -> list[str]:
+    """Why `known`, the item `label` of `columns.known_times`, doesn't say in one way when one
+    column's values were known."""
+    problems = _object_problems(label, known, KNOWN_TIME_KEYS)
+    if problems:
+        return problems
+    if not _is_text(known["column"]):
+        problems.append(_sentence("kind_column", label=label, value=_json_of(known["column"])))
+    problems += _name_or_null_problems(f"{label}.known_at", known["known_at"])
+    if not isinstance(known["before_outcome"], bool):
+        problems.append(_sentence("true_or_false", label=f"{label}.before_outcome",
+                                  value=_json_of(known["before_outcome"])))
+    if not problems and (known["known_at"] is not None) == known["before_outcome"]:
+        problems.append(_sentence("known_time_once", label=label, column=known["column"]))
+    return problems
 
 
 def _locations_problems(locations: object) -> list[str]:

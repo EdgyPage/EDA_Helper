@@ -14,14 +14,20 @@ from warnings import warn
 import numpy as np
 
 from .cache import nested_sample_positions
+from .costs import StatedCost
 from .intervals import unit_codes_of
 from .records import SearchCandidate
 from .run_file import SETTINGS, ModelSetting
-from .suite_models import ScoreRefusal, SkippedFitWarning, scoring_note
+from .suite_models import (
+    KERNEL_SVM, ScoreRefusal, SkippedFitWarning, kernel_column_cap, model_row, scoring_note,
+)
 from .text import number_text
 
 # The Training row limits for the successive halving rungs.
 RUNG_TRAINING_ROWS = (25_000, 75_000, 200_000)
+# The seed of the search's draw of settings, which the Search plan repeats to count them, and
+# of the rows its rounds offer.
+HALVING_SEED = 41
 # The share of candidates kept for the next rung.
 RUNG_ADVANCE_SHARE = 1 / 3
 # The most memory a drawn fit may be stated to need, in bytes: 1 GiB, half of the 2 GB a whole
@@ -94,6 +100,54 @@ def candidates_of(
     if narrowed:
         return _narrowed_candidates(candidates, narrowed, fit_cost, reserved + remaining, seed)
     return candidates
+
+
+def search_candidates_of(
+    models: list[str], stage_choices: Mapping[str, dict[str, str]], *,
+    stated_cost: Callable[[str, dict[str, int | float | str], int], StatedCost],
+    bought: float, first_rows: int, kernel_rows: int, kernel_first_rows: int | None,
+    memory_limited: set[str] | None = None,
+) -> list[HalvingCandidate]:
+    """The candidates one Target's search tries for `models`, which the Search plan counts too
+    (`candidates_of`): as many as `bought` pays for (`search.candidates_bought`), counted in
+    fits of each model at its defaults, so a setting that costs more buys fewer.
+
+    `stated_cost` gives one fit's stated cost on a number of Training rows. The first round
+    offers `first_rows`. The kernel SVM's settings stay within the memory limit at
+    `kernel_rows`, the most rows it is offered, and, for a Target of classes, within the
+    columns `kernel_first_rows` allow, the rows its first round offers (None for a number
+    Target). `memory_limited` is `candidates_of`'s.
+    """
+    ranges = {}
+    defaults = {}
+    if KERNEL_SVM in models and kernel_first_rows is not None:
+        columns, rows = (SETTINGS[KERNEL_SVM][name] for name in ("components", "rows"))
+        cap = kernel_column_cap(kernel_first_rows)
+        if cap < columns.high:
+            # The cap binds only below 6,000 Training rows. Even the smallest rows setting
+            # reads them all, so only the columns are drawn.
+            ranges[KERNEL_SVM] = {"components": (columns.low, cap),
+                                  "rows": (rows.default, rows.default)}
+            # A mixed search reserves the other models' turns at the original prices.
+            if len(models) == 1:
+                first_rows = kernel_first_rows
+                defaults[KERNEL_SVM] = {"components": min(columns.default, cap)}
+    default_costs = {model: stated_cost(model, defaults.get(model, {}), first_rows).operations
+                     for model in models}
+
+    def default_fits(model: str, settings: dict[str, int | float | str]) -> float:
+        return stated_cost(model, settings, first_rows).operations / default_costs[model]
+
+    def kernel_memory(model: str, settings: dict[str, int | float | str]) -> float:
+        # Only the kernel SVM's draw is limited.
+        if model != KERNEL_SVM:
+            return 0
+        return stated_cost(model, settings, kernel_rows).memory_bytes
+    return candidates_of({model: model_row(model).family for model in models}, stage_choices,
+                         fit_cost=default_fits, allowance=bought, seed=HALVING_SEED,
+                         setting_ranges=ranges,
+                         fit_memory=kernel_memory if KERNEL_SVM in models else None,
+                         memory_limited=memory_limited)
 
 
 def _defaults_and_draws(
@@ -489,6 +543,18 @@ def round_charges(training_rows: float, validation_rows: float) -> tuple[float, 
         if validation_rows <= RUNG_VALIDATION_ROWS:
             charges[-1] = 0
     return tuple(charges)
+
+
+def round_fits_of(candidates: int, training_rows: float,
+                  validation_rows: float) -> tuple[int, ...]:
+    """The fits each round makes of one Target's `candidates` where every fit can be scored:
+    the best third go on, rounded up, and a round whose rows are an earlier one's makes none
+    (`round_charges`)."""
+    fits = []
+    for charge in round_charges(training_rows, validation_rows):
+        fits.append(candidates if charge else 0)
+        candidates = ceil(candidates * RUNG_ADVANCE_SHARE)
+    return tuple(fits)
 
 
 def _distinct_candidates(candidates: list[HalvingCandidate]) -> dict[int, HalvingCandidate]:

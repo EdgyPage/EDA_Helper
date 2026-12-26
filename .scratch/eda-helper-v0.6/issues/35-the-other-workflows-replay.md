@@ -28,3 +28,6 @@ guide, `CHANGES.md`.
 - The same on synthetic Studies that vary what 25's do.
 
 ## Comments
+
+- 2026-12-25, maintainer. A script is two files, a short one to read and its functions beside it:
+  [D30](../decisions.md#d30---a-replay-script-is-two-files).

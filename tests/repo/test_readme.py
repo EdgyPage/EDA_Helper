@@ -69,7 +69,7 @@ QUOTED_PRINTS = [
     "Step 1 of 9: Propose the Run plan",
     "Step 6 of 9: Measure how much the Predictors overlap",
     "Step 7 of 9: Fit the models",
-    "Every check passed.",
+    "The checks of each column's role found no problem.",
     "No Proposal waits for a Decision now",
 ]
 # What the README quotes the explore run printing that counts Proposals a screen's borderline

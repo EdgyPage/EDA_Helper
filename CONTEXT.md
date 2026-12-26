@@ -285,7 +285,8 @@ Clean datasets attached to the Nodes they measure.
 _Avoid_: DAG, causal diagram, model graph
 
 **Node**:
-One business quantity in a Causal graph.
+One business quantity in a Causal graph. In the Report's section on what each Node adds in turn, a
+Node stands for one dataset.
 _Avoid_: vertex, variable
 
 **Exposure**:
@@ -681,8 +682,8 @@ The part of the Run plan that shows each search stage's options, planned fits an
 of the planned operations.
 
 **Budget**:
-The number of minutes used to plan the guided search. The run compares its earlier work's
-measured time with its stated cost to convert the minutes to an allowance of operations.
+The number of minutes used to plan the guided search. Each Target's search has all of it, read
+as a number of fits: 60 for the default 20 minutes, in proportion for others, on every computer.
 The search warns if it exceeds the budget and continues.
 
 **Model card**:
