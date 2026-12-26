@@ -224,24 +224,27 @@ comes first. The version is the one `eda_helper/version.txt` names.
   version wrote no log, and the Report of a run that holds none says so. Model cards and the
   leaderboard's table now give each model's `model_id`, the name the log uses.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every
-  kind of model it fits, in the Data packet's `replay` folder. It is two files that belong
-  together: the script, which has each step in order and is the one to read, and a file of the
-  functions it calls, whose name ends in `_functions.py`. They need only Python, numpy, pandas and
-  those of SciPy, scikit-learn and statsmodels that the model uses. From the Raw data the script
-  cleans the columns, makes the features, fits the model and scores it, then prints each published
-  score beside the one it made and says whether they match. A changed Raw data file or another
-  version is a warning, and the script carries on. If a Raw data file isn't found, it starts from
-  the Clean dataset. If that isn't found either, the script says "Not reproduced", which folder it
-  looked in and how to name another. The packet's new `README.md` says how to run it. It makes the
-  features, the filled values and the interactions that explore made for the model again too, each
-  learned from the Training rows as in the run. A model has none yet if it needs a column that
-  prepare changed or made, such as the log of a number, or its Raw data went through a
-  Cleaning script: the Report and the packet's `README.md` then say why. A model of the time until an event has no Confirmation score,
-  so its script checks the Validation score alone. In the packet's `rows.csv`, each row now also
-  has `left_out`, whether the Split left it out, and `weight`, how much it counts in a score. Where
-  prepare kept exact copies of a row and a feature is learned from other Units' rows, such as
-  a category's mean Target, it also has the row's Unit as `split_unit:` and the Target's name, which
-  the Replay script reads. For a Study from an earlier version, run prepare again, then explore.
+  kind of model it fits, in the Data packet's `replay` folder. It is two files that belong together:
+  the script, which has each step in order and is the one to read, and a file of the functions it
+  calls, whose name ends in `_functions.py`. They need only Python, numpy, pandas and those of
+  SciPy, scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the
+  columns, makes the features, fits the model and scores it, then prints each published score beside
+  the one it made and says whether they match. A changed Raw data file or another version is a
+  warning, and the script carries on. If a Raw data file isn't found, it starts from the Clean
+  dataset. If that isn't found either, the script says "Not reproduced", which folder it looked in
+  and how to name another. The packet's new `README.md` says how to run it. It makes the features,
+  the filled values and the interactions that explore made for the model again too. What they
+  learned from the Training rows, such as the value a gap is filled with, it learns again there.
+  What the run was given or its search found, such as a tree rule's thresholds and levels, it takes
+  as given, and the step of a rule says which of the two it was. A model has none yet if it needs a
+  column that prepare changed or made, such as the log of a number, or its Raw data went through a
+  Cleaning script: the Report and the packet's `README.md` then say why. A model of the time until
+  an event has no Confirmation score, so its script checks the Validation score alone. In the
+  packet's `rows.csv`, each row now also has `left_out`, whether the Split left it out, and
+  `weight`, how much it counts in a score. Where prepare kept exact copies of a row and a feature is
+  learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
+  `split_unit:` and the Target's name, which the Replay script reads. For a Study from an earlier
+  version, run prepare again, then explore.
 - **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
   number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
   Run plan's Search plan could promise more fits or fewer than that: it shared one budget between

@@ -16,9 +16,10 @@ class's share of the Training rows.
 
 ## When the Toolbox runs or proposes it
 
-The search can try balanced weights for a yes/no or category Target when its smallest class
-is under 20% of Training rows. The weighted fit is a candidate alongside the plain fit.
-Validation scores determine whether the weighted fit is worth keeping.
+No run fits a model with balanced weights yet. The Run file can name them for a model
+(`"weights": "balanced"` in `suite.pin`), but the search has no fit that reads them. The run
+then warns you and keeps the plain fit's choice. To give a rare class more rows today, name
+random oversampling or SMOTE in `suite.add`: see SMOTE.
 
 ## What it assumes, and how the Toolbox checks
 

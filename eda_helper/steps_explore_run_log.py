@@ -23,7 +23,7 @@ from .model_cards import CARD_PREFIX, SMOTE_NEIGHBOURS, model_id_of, script_choi
 from .read import raw_file_hashes
 from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
-from .run_file import SAMPLE_ROWS_SETTING
+from .run_file import COMBINED, SAMPLE_ROWS_SETTING
 from .run_log import record_action
 from .run_log.log import names_behind
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
@@ -220,7 +220,7 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     _log_columns(log, inputs, profile, setup, cards, indicators={
         fill.indicator: fill.column for fill in rows.fills if fill.indicator is not None})
     _log_features(log, inputs, profile, setup)
-    _log_interactions(log, setup, cards)
+    _log_interactions(log, rows, setup, cards)
     _log_what_is_read(log, rows.target, result)
     _log_constants(log, inputs, rows.target)
     _log_search(log, rows, setup, result, cards)
@@ -448,10 +448,10 @@ def units_with_copies_of(study_folder: Path, profile: dict[str, object],
     return saved
 
 
-def _log_interactions(log: list[LogRow], setup: dict[str, object],
+def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
                       cards: list[dict[str, object]]) -> None:
     """Add a row for each Predictor that an interaction a model of `cards` reads was made as,
-    those of one interaction in a row."""
+    those of one interaction in a row, from the `rows` the models read."""
     target = setup["target"]
     searched = {item["name"] for item in setup["search"]["interactions"]}
     items = {}
@@ -473,6 +473,9 @@ def _log_interactions(log: list[LogRow], setup: dict[str, object],
         if is_searched and "centers" in settings:
             # The search learned them on Training rows, so a script does too.
             settings["centers"] = None
+        if item["operation"] == COMBINED:
+            # A category's levels are in `rows`, and a mean of the Target has none.
+            settings["is_target_mean"] = name not in rows.levels
         for column in made:
             record_action(
                 log, "interaction_made", target=target, column=column,

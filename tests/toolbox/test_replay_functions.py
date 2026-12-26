@@ -4,17 +4,20 @@ file that isn't as the run read it, and says in one sentence why it can't go on.
 
 from __future__ import annotations
 
+import ast
+import json
+import re
 import zipfile
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import special
 
-from eda_helper import (augmentation, cache, clean_dataset, encodings, features, model_cards,
-                        read, replay_functions, replay_recipe, replay_script, report_publish,
+from eda_helper import (cache, clean_dataset, encodings, features, model_cards, read,
+                        replay_functions, replay_recipe, replay_script, report_publish,
                         steps_explore_run_log, suite_models, suite_transforms)
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from report_checks import links
@@ -178,83 +181,6 @@ def test_the_report_never_says_there_is_no_script_beside_one_there_is() -> None:
     assert "No model fitted on clean-old-1 has a Replay script" in html
 
 
-# --- The class balances that weight rows ------------------------------------------------------
-
-
-def class_rows(counts: list[int], seed: int = 25) -> dict[str, object]:
-    """The rows of a Target with `counts` Training rows of each class, and 50 Validation rows
-    of the first, as `prepare_rows` gives them: a number and a category to predict it from."""
-    rng = np.random.default_rng(seed)
-    target = np.repeat(np.arange(len(counts)), counts)
-    rng.shuffle(target)
-    target = np.append(target, np.zeros(50, dtype=int)).astype(np.float64)
-    part = np.append(np.zeros(sum(counts), dtype=int), np.ones(50, dtype=int))
-    return {"target": target, "target_type": "boolean", "classes": ["no", "yes"], "part": part,
-            "is_read_by_baseline": part == 0, "units": np.arange(len(target)), "weight": None,
-            "predictors": {"km": rng.normal(target, 1.5),
-                           "site": rng.integers(0, 2, len(part))},
-            "levels": {"site": ["north", "south"]}}
-
-
-def balanced(rows: dict[str, object], method: str) -> dict[str, object]:
-    """`rows` after a script's step for the class balance `method`."""
-    return replay_functions.balance_classes(
-        rows, predictors=["km", "site"], method=method, neighbours=5, seed=7,
-        working_bytes=2 ** 24)
-
-
-@pytest.mark.parametrize(("method", "counts"), [
-    ("balanced", [300, 60]), ("rare_class_sample", [300, 60]),
-    # The sample is drawn past 200,000 rows alone.
-    ("rare_class_sample", [204_000, 6_000])])
-def test_a_class_balance_reads_the_rows_and_weights_the_toolbox_gives(
-        method: str, counts: list[int]) -> None:
-    """The fit's weights are the rows' `fit_weight`, apart from `weight`, which the scores
-    read. A row the sample left out is in no part."""
-    rows = class_rows(counts)
-    found = balanced(rows, method)
-    training = np.flatnonzero(rows["part"] == 0)
-    table = np.column_stack([rows["predictors"][name][training] for name in ("km", "site")])
-    expected = augmentation.training_fit_of(table, rows["target"][training], method=method,
-                                            seed=7)
-    read = np.flatnonzero(found["part"] == 0)
-    np.testing.assert_array_equal(read, training[expected.real_positions])
-    if expected.weights is None:
-        assert found.get("fit_weight") is None
-    else:
-        np.testing.assert_allclose(found["fit_weight"][read], expected.weights, rtol=1e-12)
-    assert found["weight"] is None
-    assert (found["part"] == 1).sum() == 50
-
-
-def test_a_fit_on_balanced_classes_is_the_fit_with_the_rare_class_repeated() -> None:
-    """With 1 yes to 4 no, a weight that makes the classes count alike does what four copies of
-    each yes do. Whatever the script then does to put the chances back on the real shares of
-    the classes moves every row's log-odds alike."""
-    rows = class_rows([400, 100])
-
-    def log_odds_of(read: dict[str, object]) -> np.ndarray:
-        model = replay_functions.fit_generalized_line(
-            read, family="Logit", predictors=["km", "site"], made_predictors=[])
-        chances = replay_functions.predict_on_line(model, read)
-        return special.logit(chances[np.flatnonzero(rows["part"] == 1)])
-
-    yes = np.flatnonzero((rows["part"] == 0) & (rows["target"] == 1))
-    copies = np.tile(yes, 3)
-    repeated = rows | {name: np.append(rows[name], rows[name][copies]) for name in (
-        "target", "part", "is_read_by_baseline", "units")}
-    repeated["predictors"] = {name: np.append(values, values[copies])
-                              for name, values in rows["predictors"].items()}
-
-    def chances_apart(read: dict[str, object]) -> float:
-        apart = log_odds_of(read) - log_odds_of(repeated)
-        return float(np.ptp(apart))
-
-    assert chances_apart(balanced(rows, "balanced")) < 1e-6
-    # The test's own check: the plain fit's line has another slope.
-    assert chances_apart(rows) > 1e-3
-
-
 # --- What explore makes that no run of the tests holds ----------------------------------------
 
 
@@ -378,7 +304,8 @@ def test_a_product_the_search_added_is_logged_without_its_middle_values() -> Non
     setup = {"target": "late", "features": [], "interactions": [product("asked")],
              "interaction_names": ["asked"], "search": {"interactions": [product("found")]}}
     steps_explore_run_log._log_interactions(
-        rows, setup, [{"interactions": [product("asked"), product("found")]}])
+        rows, SimpleNamespace(levels={}), setup,
+        [{"interactions": [product("asked"), product("found")]}])
     logged = {row.column: row.parameters for row in rows}
     assert logged["asked"]["settings"] == {"centers": [50.5, 10.5]}
     assert logged["found"]["settings"] == {"centers": None}
@@ -454,29 +381,159 @@ def test_a_feature_learned_by_unit_reads_the_units_of_copies_from_the_packet(
         units=np.arange(4))[0]
 
 
-def test_a_script_of_units_of_copies_names_their_column() -> None:
-    feature = {"kind": "target encoding", "sources": ["site"], "names": ["site_mean"],
-               "fills_its_source": False,
-               "settings": {"classes": [None], "unit": "order", "groups_copies": True}}
-    column = {"type": {"type": "categorical"}, "changes": [], "sources": [],
-              "is_in_dataset": True, "read_as": "categorical"}
-    number = column | {"type": {"type": "numeric"}, "read_as": "numeric"}
-    model = replay_recipe.ReplayedModel(
+NUMBER = {"type": {"type": "numeric"}, "read_as": "numeric", "changes": [], "sources": [],
+          "is_in_dataset": True}
+CATEGORY = NUMBER | {"type": {"type": "categorical"}, "read_as": "categorical"}
+
+
+def an_ols(predictors: list[str], **parts: object) -> replay_recipe.ReplayedModel:
+    """An OLS of the number `late` on `predictors`, with these `parts` of what the log says."""
+    return replay_recipe.ReplayedModel(
         name="late-ols-full", target="late", dataset="clean-orders-1",
-        fitted={"row": "ols", "predictors": ["site_mean"], "settings": {},
+        fitted={"row": "ols", "predictors": predictors, "settings": {},
                 "class_balance": "none", "run_made_predictors": True},
         target_read={"target_type": "numeric", "unit_key": None, "time_to_event": None},
         dataset_used={"sources": {}, "cleaning_scripts": [], "is_one_of_several": False,
                       "has_left_out": False, "has_weights": False},
         constants={"seed": 0, "resamples": 10, "interval_ends": [2.5, 97.5]},
-        columns={"late": number, "site": column}, features={"site_mean": feature},
-        scores=[{"part": "validation", "measure": "median_error", "value": 1.0}])
+        columns={"late": NUMBER, "km": NUMBER, "kg": NUMBER, "site": CATEGORY,
+                 "grade": CATEGORY},
+        scores=[{"part": "validation", "measure": "median_error", "value": 1.0}], **parts)
+
+
+def feature_of(kind: str, source: str, name: str, **settings: object) -> dict[str, object]:
+    """What the log says of the feature `name`, whose source is read filled."""
+    return {"kind": kind, "sources": [source], "names": [name], "fills_its_source": True,
+            "settings": settings}
+
+
+def interaction_of(operation: str, name: str, sources: list[str], *, searched: bool = False,
+                   **settings: object) -> dict[str, object]:
+    """What the log says of the interaction `name`."""
+    return {"operation": operation, "sources": sources, "name": name, "settings": settings,
+            "tried_by_the_search": searched, "run_made_features": True}
+
+
+def script_of(model: replay_recipe.ReplayedModel, folder: Path) -> str:
+    """The text of the script of `model`, each comment on one line."""
+    assert replay_recipe.reason_without_script_of(model) is None
+    recipe = folder / f"{model.name}.json"
+    recipe.write_text(json.dumps(replay_recipe.recipe_of(model)), encoding="utf-8")
+    script, _ = replay_script.write_script(recipe)
+    text = script.read_text(encoding="utf-8")
+    ast.parse(text)
+    return re.sub(r"\n +# (?!\d+\. )", " ", text)
+
+
+def test_a_script_of_units_of_copies_names_their_column() -> None:
+    model = an_ols(["site_mean"], features={"site_mean": feature_of(
+        "target encoding", "site", "site_mean", classes=[None], unit="order",
+        groups_copies=True)})
     assert replay_recipe.reason_without_script_of(model) is None
     steps = {step["function"]: step for step in replay_recipe.recipe_of(model)["steps"]}
     assert steps["read_split"]["parameters"]["split_unit"] == "split_unit:late"
     assert "exact copies" in steps["read_split"]["note"]
     assert steps["note_targets_and_units"]["parameters"] == {"target": "late", "unit": None}
     assert list(steps["read_columns"]["parameters"]["columns"]) == ["late", "site"]
+
+
+# --- What a script says of its own steps ------------------------------------------------------
+
+
+@pytest.mark.parametrize("prepared", [True, False])
+def test_a_rule_s_step_says_who_gave_its_thresholds(tmp_path: Path, prepared: bool) -> None:
+    """Two rules, of the search and of the Run file, each under what is true of it."""
+    settings = {"use_prepared_inputs": prepared, "conditions": [
+        {"column": "km", "left": False, "missing_left": False, "threshold": 48.5,
+         "left_codes": [], "known_codes": []}]}
+    rules = {name: interaction_of("fitted tree rule", name, ["km"], searched=searched,
+                                  **settings)
+             for name, searched in (("given", False), ("found", True))}
+    text = script_of(an_ols(["km", *rules], interactions=rules), tmp_path)
+    before_given, after_given = text.split('name="given"')
+    before_found = after_given.split('name="found"')[0]
+    assert "The Run file gave this rule" in before_given
+    assert "search found" not in before_given
+    assert "The run's search found this rule on Training rows" in before_found
+    assert "The Run file gave" not in before_found
+    assert text.count("This script doesn't look for them again.") == 2
+
+
+@pytest.mark.parametrize("is_target_mean", [True, False])
+def test_joined_categories_say_only_what_this_script_makes(tmp_path: Path,
+                                                           is_target_mean: bool) -> None:
+    text = script_of(an_ols(["both"], interactions={"both": interaction_of(
+        "combined", "both", ["site", "grade"], is_target_mean=is_target_mean)}), tmp_path)
+    says_mean = "Add the mean Target of the rows that hold the same levels" in text
+    says_levels = "Add the categories joined into one" in text
+    assert (says_mean, says_levels) == (is_target_mean, not is_target_mean)
+    assert ("no row's own Target is in what it reads" in text) is is_target_mean
+
+
+def test_joined_categories_past_the_most_levels_are_the_toolbox_s_means() -> None:
+    split, columns = split_and_columns()
+    rng = np.random.default_rng(3)
+    columns["route"] = pd.Series(pd.Categorical(rng.integers(0, 40, ROWS_MADE).astype(str)))
+    replay_functions.note_targets_and_units(columns, split, target="late", unit="customer")
+    training = split["part"] == 0
+    made = suite_transforms.training_combination_values_of(
+        columns, ["route", "grade"], {"name": "both", "operation": "combined"}, training,
+        target=np.where(training, split["target"], np.nan), units=split["units"])["both"]
+    # The test's own check: there are too many for a level each.
+    assert not isinstance(made, pd.Categorical)
+    replay_functions.add_combined_means(columns, split, name="both",
+                                        categories=["route", "grade"])
+    np.testing.assert_allclose(columns["both"], made, rtol=1e-12)
+
+
+def test_a_script_marks_a_missing_number_once_and_says_why_features_come_first(
+        tmp_path: Path) -> None:
+    fills = {"km": {"how": "median", "indicator": "km_was_missing"},
+             "kg": {"how": "mean", "indicator": "kg_was_missing"},
+             "site": {"how": "missing_level", "indicator": None}}
+    model = an_ols(["km", "km_was_missing", "km_clipped", "kg", "kg_was_missing"], fills=fills,
+                   features={"km_was_missing": feature_of("missing indicator", "km",
+                                                          "km_was_missing"),
+                             "km_clipped": feature_of("clipping", "km", "km_clipped")})
+    made = {step["parameters"]["name"]: step["parameters"]
+            for step in replay_recipe.recipe_of(model)["steps"]
+            if step["function"] == "fill_missing"}
+    assert made == {"km": {"name": "km", "how": "median", "mark": False},
+                    "kg": {"name": "kg", "how": "mean"}}
+    text = script_of(model, tmp_path)
+    assert "The steps above come first" in text
+    assert "a step above made that column already" in text
+    assert "It is made before the step that fills the column" in text
+    # No category is filled, so nothing is said of one.
+    assert "a level of their own" not in text
+    plain = script_of(an_ols(["kg", "kg_was_missing"], fills=fills), tmp_path)
+    assert "The steps above come first" not in plain and "`mark`" not in plain
+
+    split, columns = split_and_columns()
+    marked = columns["km"].isna().astype(float)
+    replay_functions.note_targets_and_units(columns, split, target="late", unit="customer")
+    replay_functions.fill_missing(columns, split, name="km", how="median", mark=False)
+    assert "km_was_missing" not in columns
+    assert marked.any() and columns["km"].notna().all()
+
+
+def test_the_log_says_whether_joined_categories_are_a_mean_and_names_every_slope() -> None:
+    def item(name: str, operation: str) -> dict[str, object]:
+        return {"name": name, "operation": operation, "columns": ["site", "grade"]}
+
+    items = [item("few", "combined"), item("many", "combined"), item("km by site",
+                                                                     "slope by level")]
+    fit = SimpleNamespace(predictors=["few", "many", "km by site=north", "km by site_other"])
+    read = model_cards._interactions_read(fit, {"interactions": items,
+                                                "search_interactions": []})
+    log = []
+    steps_explore_run_log._log_interactions(
+        log, SimpleNamespace(levels={"few": ["a", "b"]}),
+        {"target": "late", "features": [], "interactions": items,
+         "search": {"interactions": []}}, [{"interactions": read}])
+    settings = {row.column: row.parameters["settings"] for row in log}
+    assert settings == {"few": {"is_target_mean": False}, "many": {"is_target_mean": True},
+                        "km by site=north": {}, "km by site_other": {}}
 
 
 def test_any_steps_can_share_one_functions_file() -> None:

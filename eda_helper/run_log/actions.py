@@ -208,7 +208,9 @@ ACTIONS: dict[str, Action] = {
             "name": "the interaction's name. Where it is made as several Predictors, the "
                     "name of each starts with it, such as amount by channel=web",
             "settings": "the numbers and levels it was given, such as a rule's thresholds; "
-                        "centers with no value are learned on Training rows",
+                        "centers with no value are learned on Training rows, and for joined "
+                        "categories, is_target_mean says whether they met in too many ways for "
+                        "a level each, so it is a mean of the Target",
             "tried_by_the_search": "whether the search added it, which keeps every level of it",
             "run_made_features": "whether the run had made any Predictor before it, which "
                                  "changes how levels are numbered"}),

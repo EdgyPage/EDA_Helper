@@ -36,7 +36,7 @@ from .records import LogRow, StepInputs
 from .refusals import refuse
 from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, write_script
 from .report import ReportLinks, guide_link
-from .run_file import CENTERED_PRODUCT, FITTED_TREE_RULE
+from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .run_log import follow_model
 from .run_log.actions import about_the_log
 from .run_log.log import names_behind, standing_rows
@@ -54,14 +54,6 @@ GUIDE_ENTRY = "replay-script"
 _READ_TYPES = ("numeric", "integer", "date", "timestamp", "boolean", "categorical", "ordinal",
                "identifier")
 _SOURCE_TYPES = (*_READ_TYPES, TEXT_TYPE, *COORDINATE_LIMITS)
-# What each class balance that weights rows did to the fit, and the models of the models table
-# whose fit in a script reads weights.
-_WEIGHTED_CLASSES = {
-    "balanced": "its Training rows were weighted so that each class counts alike",
-    "rare_class_sample": ("it was fitted on every row of the rare classes and a weighted "
-                          "sample of the others")}
-_FITTED_WITH_WEIGHTS = ("ols", "logit", "naive_bayes", "shallow_tree", "gradient_boosting",
-                        "random_forest")
 # What the Report, its Model cards and the README say of a model with no script, before why.
 _NONE_YET = "has no Replay script yet, because"
 # The most Replay scripts the Report and the packet's README name one by one.
@@ -145,13 +137,21 @@ _INTERACTION_STEPS: dict[str, _MadeStep] = {
                                 sources=("number", "category")),
     "deviation from group": _MadeStep(function="add_deviation_from_group",
                                       sources=("number", "category")),
-    "combined": _MadeStep(function="add_combined", sources="categories"),
+    COMBINED: _MadeStep(function="add_combined", sources="categories"),
     FITTED_TREE_RULE: _MadeStep(function="add_rule", sources=(),
                                 settings={"conditions": "conditions"}),
 }
+# Joined categories that hold too many levels for each to be one.
+_COMBINED_MEANS = _MadeStep(function="add_combined_means", sources="categories")
 # The rule of a tree that read its categories with their rare levels pooled.
 _POOLED_RULE = _MadeStep(function="add_rule_on_pooled_levels", sources=(),
                          settings={"conditions": "conditions"})
+# Where a rule came from, as its step says: whether the search added it.
+_RULE_FROM = {
+    True: ("The run's search found this rule on Training rows, so its columns, thresholds and "
+           "levels are given here. This script doesn't look for them again."),
+    False: ("The Run file gave this rule, so its columns, thresholds and levels are given "
+            "here. This script doesn't look for them again.")}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -342,6 +342,20 @@ def replayed_model_of(rows: list[LogRow], model: str) -> ReplayedModel:
         levels_kept=by_column["levels_kept"], scores=scores)
 
 
+def _replayed_models_in(rows: list[LogRow]) -> dict[str, ReplayedModel]:
+    """`replayed_model_of` each model the run log's `rows` hold, by name. Each reads its own
+    rows and those of its Target and the run, never those of every other model."""
+    held: dict[tuple[str, str], list[LogRow]] = {}
+    for row in standing_rows(rows):
+        held.setdefault((row.target, row.model), []).append(row)
+    models = {}
+    for (target, name), own in held.items():
+        if any(row.action == "model_fitted" for row in own):
+            shared = [*held.get(("", ""), []), *held.get((target, ""), [])]
+            models[name] = replayed_model_of([*shared, *own], name)
+    return models
+
+
 def _one_row(rows: list[LogRow], action: str, model: str) -> LogRow:
     """The row of `action` in `rows`, which made `model`, refused where there is none."""
     found = [row for row in rows if row.action == action]
@@ -371,20 +385,15 @@ def reason_without_script_of(model: ReplayedModel) -> str | None:
 
 def reason_in_the_card_of(card: dict[str, object]) -> str | None:
     """`reason_without_script_of`, as far as the Model `card` alone gives one."""
-    return _reason_in_the_balance_of(card.get("model"),
-                                     script_choices_of(card)["class_balance"])
+    return _reason_in_the_balance_of(script_choices_of(card)["class_balance"])
 
 
-def _reason_in_the_balance_of(row: str | None, class_balance: str) -> str | None:
-    """`reason_without_script_of`, from the class balance of a fit by the models table's
-    `row`."""
+def _reason_in_the_balance_of(class_balance: str) -> str | None:
+    """`reason_without_script_of`, from the class balance of a fit. The search offers none that
+    a script can't do, so this holds for one added to it later."""
     if class_balance in ("none", *OVERSAMPLING):
         return None
-    if class_balance in _WEIGHTED_CLASSES and (row is None or row in _FITTED_WITH_WEIGHTS):
-        return None
-    how = _WEIGHTED_CLASSES.get(class_balance, "the search balanced its classes")
-    return (f"{how} (the class balance {class_balance!r}), which a script can't do for this "
-            "model yet")
+    return f"its classes were balanced by {class_balance!r}, which a script can't do yet"
 
 
 def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
@@ -393,7 +402,7 @@ def _reason_in_the_fit_of(model: ReplayedModel) -> str | None:
     if scripts:
         return ("its Raw data went through a Cleaning script "
                 f"({CLEANING_FOLDER}/{joined_as_list(scripts)})")
-    reason = _reason_in_the_balance_of(model.row, model.fitted["class_balance"])
+    reason = _reason_in_the_balance_of(model.fitted["class_balance"])
     if reason is not None:
         return reason
     if model.row not in _FITS:
@@ -691,11 +700,15 @@ def _made_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     interactions = model.interactions_read()
     interaction_columns = {name for name, each in model.interactions.items()
                            if each["name"] in interactions}
-    steps = [*features,
-             *(_step("fill_missing", name=name, how=how) for name, how in fills.items()
-               if name not in interaction_columns),
+    first_fills = [_fill_step_of(model, name, how) for name, how in fills.items()
+                   if name not in interaction_columns]
+    if features:
+        for step in first_fills:
+            step["note"] = ("The steps above come first, so that they read each column as it "
+                            "was, with its missing values missing.")
+    steps = [*features, *first_fills,
              *(_interaction_step_of(model, each) for each in interactions.values()),
-             *(_step("fill_missing", name=name, how=how) for name, how in fills.items()
+             *(_fill_step_of(model, name, how) for name, how in fills.items()
                if name in interaction_columns)]
     units = {feature["settings"]["unit"] for feature in model.features_read().values()
              if "unit" in feature["settings"]}
@@ -705,6 +718,14 @@ def _made_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
             (unit_columns["split_unit"],) = units
         steps.insert(0, _step("note_targets_and_units", target=model.target, **unit_columns))
     return steps
+
+
+def _fill_step_of(model: ReplayedModel, name: str, how: str) -> dict[str, object]:
+    """The step that fills `name`. It marks the rows filled unless a feature of `model` is that
+    mark already, so a script makes the column once."""
+    if model.fills[name].get("indicator") in model.features_read():
+        return _step("fill_missing", name=name, how=how, mark=False)
+    return _step("fill_missing", name=name, how=how)
 
 
 def _feature_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
@@ -728,15 +749,19 @@ def _feature_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
 def _interaction_step_of(model: ReplayedModel, made: dict[str, object]) -> dict[str, object]:
     """The step that makes the interaction the log's `made` describes."""
     made_step = _INTERACTION_STEPS[made["operation"]]
+    if made["operation"] == COMBINED and made["settings"]["is_target_mean"]:
+        made_step = _COMBINED_MEANS
     if made["operation"] != FITTED_TREE_RULE:
         return made_step.step_of(made, [made["name"]])
     # A rule's conditions name its sources.
     made = made | {"sources": []}
-    if not made["settings"].get("use_prepared_inputs", True):
-        return made_step.step_of(made, [made["name"]])
-    return _POOLED_RULE.step_of(made, [made["name"]],
-                                unpooled=_bins_among(model, model.names_behind()),
-                                features=made["run_made_features"])
+    if made["settings"].get("use_prepared_inputs", True):
+        step = _POOLED_RULE.step_of(made, [made["name"]],
+                                    unpooled=_bins_among(model, model.names_behind()),
+                                    features=made["run_made_features"])
+    else:
+        step = made_step.step_of(made, [made["name"]])
+    return step | {"note": _RULE_FROM[made["tried_by_the_search"]]}
 
 
 def _bins_among(model: ReplayedModel, names: list[str]) -> list[str]:
@@ -959,12 +984,10 @@ def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks, *
     """Write to `packet` its README, for a run of `workflow`, and the Replay script of each
     model the run log's `rows` hold that can have one, with its recipe. Return the Report's
     paragraph on the scripts, or no text where the run fitted no model."""
-    standing = standing_rows(rows)
     models = {}
     older = []
     # By name, since a models step that ran again logs only the fits that changed.
-    for name in sorted(row.model for row in standing if row.action == "model_fitted"):
-        model = replayed_model_of(standing, name)
+    for name, model in sorted(_replayed_models_in(rows).items()):
         if model.dataset_used["sources"]:
             models[name] = model
         else:

@@ -535,6 +535,14 @@ def _combined_of(sources: list[pd.Series], training: np.ndarray, target: np.ndar
             refuse("This combined category has more than 50 Training levels. Give the "
                    "Target values and Unit codes to make its target encoding.")
         return target_encoding_of(pd.Series(codes, copy=False), target, training, units=units)
+    return _commonest_joined_of(sources, codes, count, ranked)
+
+
+def _commonest_joined_of(sources: list[pd.Series], codes: np.ndarray, count: int,
+                         ranked: np.ndarray) -> pd.Categorical:
+    """The `sources` joined into one category: a level for each of the commonest of their
+    `count` joint `codes`, which `ranked` lists by their Training rows, and one for the
+    rest."""
     named = ranked[:COMBINED_LEVELS]
     labels = _joint_labels_of(sources, codes, named)
     other = "Other"

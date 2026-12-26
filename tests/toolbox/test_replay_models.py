@@ -47,11 +47,12 @@ import pandas as pd
 import pytest
 import scaling
 
-from eda_helper import (features, replay_functions, replay_recipe, replay_script,
+from eda_helper import (cache, features, replay_functions, replay_recipe, replay_script,
                         report_publish, run_file, run_log, search,
                         steps_explore_run_log, suite_models)
 from eda_helper.artifacts import id_name_of
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_dataset
+from eda_helper.clean_dataset import write_clean_dataset as write_dataset_folder
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import ArtifactData, LineageEntry, LogRow, StepInputs
 from eda_helper.report_history import published_generation
@@ -92,6 +93,9 @@ NOT_SEARCHED = {"baseline", "quantile_p90", "cox", NETWORK}
 # The class balance the Run file pins for some models: each way a run can reach.
 BALANCED = {"logit": "smote_nc", "linear_svm": "smote_nc", "multinomial_logit": "smote",
             "gradient_boosting": "random_oversampling"}
+# Pins to the two balances that weight the rows. The search has no fit that reads such weights,
+# so each of these keeps the plain fit's.
+NOT_BALANCED = {"naive_bayes": "balanced", "shallow_tree": "rare_class_sample"}
 # The model whose settings the search draws, and settings of others that the Run file names,
 # away from their defaults.
 DRAWN = "linear_svr"
@@ -208,7 +212,7 @@ def every_model(content: dict[str, object]) -> None:
     # A pinned model keeps the Run file's settings; the search draws the other's own.
     pins = {row.name: {"interactions": 0} for row in FITTED
             if row.name not in {*NOT_SEARCHED, DRAWN}}
-    for name, method in BALANCED.items():
+    for name, method in (BALANCED | NOT_BALANCED).items():
         pins[name]["weights"] = method
     # QDA can't fit a list whose features repeat its categories.
     pins["qda"]["features"] = "off"
@@ -381,6 +385,11 @@ def test_the_run_drew_settings_and_made_up_rows_no_plain_fit_has(walk: Explored)
     cards = walk.cards().values()
     assert set(BALANCED.values()) <= {card["weights"]["class_balance"] for card in cards
                                       if card.get("weights")}
+    for name, method in NOT_BALANCED.items():
+        assert {card["weights"]["class_balance"] for card in cards
+                if card["model"] == name} == {"none"}
+        assert [row for row in run_log.read_log(walk.packet)
+                if f"is pinned to {method} at class balance" in row.reason], name
     drawn = {setting["value"] for card in cards if card["model"] == DRAWN
              for setting in card["settings"] if setting["setting"] == "C"}
     assert drawn - {1.0}
@@ -506,13 +515,13 @@ def orders_dataset(tmp_path_factory: pytest.TempPathFactory) -> Path:
                                name="clean-orders-1", unit_key=None)
 
 
-def waiting_model(folder: Path, card: dict[str, object] | None = None, *,
-                  name: str = "distance_km",
-                  lineage: list[LineageEntry] | None = None, top_levels: object = None,
-                  types: dict[str, str] | None = None) -> replay_recipe.ReplayedModel:
-    """An OLS of `order_value` on the column `name` of the Clean dataset in `folder`,
-    with these parts of its Model card, of prepare's Lineage and types, and of the levels
-    explore read, as the run log's rows give them."""
+def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
+               name: str = "distance_km",
+               lineage: list[LineageEntry] | None = None, top_levels: object = None,
+               types: dict[str, str] | None = None) -> list[LogRow]:
+    """The run log's rows of an OLS of `order_value` on the column `name` of the Clean dataset
+    in `folder`, with these parts of its Model card, of prepare's Lineage and types, and of the
+    levels explore read."""
     kinds = {"order_value": "numeric"} | (types or {})
     origin = CleanOrigin(folder=folder, sources=[], scripts=[],
                          types={column: {"type": kind} for column, kind in kinds.items()},
@@ -534,7 +543,14 @@ def waiting_model(folder: Path, card: dict[str, object] | None = None, *,
     steps_explore_run_log._log_constants(
         rows, StepInputs(run_file=starting_run_file("explore")), "order_value")
     steps_explore_run_log._log_fit(rows, fitted | (card or {}), {}, {"training": 2})
-    model = replay_recipe.replayed_model_of(rows, "order_value-ols-full")
+    return rows
+
+
+def waiting_model(folder: Path, card: dict[str, object] | None = None, **parts: object
+                  ) -> replay_recipe.ReplayedModel:
+    """The OLS of `logged_ols`, as its recipe is made from."""
+    model = replay_recipe.replayed_model_of(logged_ols(folder, card, **parts),
+                                            "order_value-ols-full")
     return dataclasses.replace(model, scores=[
         {"part": "validation", "measure": "median_error", "value": 1.0}])
 
@@ -566,19 +582,13 @@ def test_the_reason_says_what_a_column_a_script_cannot_read_is(orders_dataset: P
     assert "visits_last" in added and "after prepare" in added
 
 
-@pytest.mark.parametrize("method", ["balanced", "rare_class_sample"])
-def test_a_model_with_class_weights_has_a_script(orders_dataset: Path, tmp_path: Path,
-                                                 method: str) -> None:
-    card = {"weights": {"class_balance": method}}
+def test_a_class_balance_no_script_does_is_named(orders_dataset: Path) -> None:
+    """No run fits one yet, so this is for a balance the search is given later."""
+    card = {"weights": {"class_balance": "balanced"}}
     model = waiting_model(orders_dataset, card, types={"distance_km": "numeric"})
-    assert replay_recipe.reason_without_script_of(model) is None
-    assert replay_recipe.reason_in_the_card_of(card) is None
-    (balanced,) = [step["parameters"] for step in replay_recipe.recipe_of(model)["steps"]
-                   if step["function"] == "balance_classes"]
-    assert balanced["method"] == method
-    replay_recipe._write_replay_files(tmp_path, {"order_value-ols-full": model})
-    assert (tmp_path / "replay" / "order_value-ols-full.py").is_file()
-    assert "no Replay script yet" not in (tmp_path / "README.md").read_text(encoding="utf-8")
+    for reason in (replay_recipe.reason_without_script_of(model),
+                   replay_recipe.reason_in_the_card_of(card)):
+        assert "'balanced'" in reason and "can't do yet" in reason
 
 
 def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(
@@ -717,6 +727,49 @@ def test_the_rows_a_mark_reads_again_scale_with_the_rows(tmp_path: Path, read: s
 
     scaling.check_time_scales(job_at, scaling.ROWS)
     scaling.check_peak_grows_at_most(job_at, scaling.ROWS, scaling.COLUMN_COPIES_BYTES)
+
+
+@pytest.mark.scaling
+def test_reading_the_log_for_recipes_scales_with_the_models(orders_dataset: Path) -> None:
+    """Each model reads its own rows of the log and those they share, so twice the models take
+    twice the time."""
+    *shared, fitted = logged_ols(orders_dataset)
+
+    def job_at(count: int) -> Callable[[], object]:
+        rows = [*shared, *(dataclasses.replace(fitted, number=len(shared) + place + 1,
+                                               model=f"order_value-ols-{place}")
+                           for place in range(count))]
+        assert len(replay_recipe._replayed_models_in(rows)) == count
+        return partial(replay_recipe._replayed_models_in, rows)
+
+    scaling.check_time_scales(job_at, (500, 1_000), turns=5)
+
+
+@pytest.mark.scaling
+def test_the_units_of_copies_scale_with_the_rows(tmp_path: Path) -> None:
+    """What the log's step and publishing each read for a feature learned by Unit: the Split's
+    Units and the Unit key's, to tell whether they are the same."""
+    jobs = {}
+    for rows in scaling.ROWS:
+        typed, folder = tmp_path / f"typed-{rows}", tmp_path / f"clean-units-{rows}"
+        units = np.random.default_rng(5).integers(0, rows // 4, rows)
+        names = pd.Series(units).map("c{:07d}".format)
+        cache.write_column_cache([pd.DataFrame({"customer": names})],
+                                 {"customer": {"type": "identifier"}}, typed)
+        (tmp_path / "run.json").write_text("{}", encoding="utf-8")
+        write_dataset_folder(
+            folder, cache_folder=typed, cached_columns=["customer"], new_columns={},
+            part=pd.Series(["training"] * rows), lineage={}, profile={},
+            run_file=tmp_path / "run.json", split_units=units)
+        jobs[rows] = partial(
+            steps_explore_run_log.units_with_copies_of, tmp_path,
+            {"dataset": folder.name, "split_unit": "customer"},
+            {"features": [{"kind": "target encoding"}]})
+        # The two give the same Units, so each pair of their numbers is looked at.
+        assert jobs[rows]() is None
+    scaling.check_time_scales(jobs.__getitem__, scaling.ROWS, turns=5)
+    scaling.check_peak_grows_at_most(jobs.__getitem__, scaling.ROWS,
+                                     scaling.COLUMN_COPIES_BYTES)
 
 
 # --- What a script holds ----------------------------------------------------------------------

@@ -64,11 +64,11 @@ part, so its script checks the Validation score alone and says so.
 ## What it can't tell you
 
 Whether the model is a good one, or the data are right. The script takes as given what the run
-chose (the Split, how to read each column, the list of Predictors and every setting), and works
-out again the cleaned values, the Predictors made from them, the fit, the predictions and the
-scores. So a match means that the Report's scores follow from the data and those choices, not that
-the choices were good ones. It leaves out the prediction interval and the search that chose among
-models.
+chose (the Split, how to read each column, the list of Predictors, a tree rule's thresholds and
+levels, and every setting), and works out again the cleaned values, the Predictors made from
+them, the fit, the predictions and the scores. So a match means that the Report's scores follow
+from the data and those choices, not that the choices were good ones. It leaves out the
+prediction interval and the search that chose among models.
 
 ## Sources
 

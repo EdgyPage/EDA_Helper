@@ -19,7 +19,7 @@ from .cache import exact_quantiles, stated_sample
 from .clean_dataset import PART_COLUMN, unit_numbers_in_text_order_of
 from .records import LedgerEntry, Proposal, Sample
 from .refusals import Refused, refuse
-from .run_file import CENTERED_PRODUCT, FITTED_TREE_RULE
+from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .suite_models import EXPLANATORY_ROWS, NUMBER_TYPES, FittedModel, ModelRows, row_losses_of
 from .suite_transforms import (all_positive_finite_of, combination_name_and_operation_of,
                                is_category_dtype, is_number_dtype, numbers_of,
@@ -209,7 +209,7 @@ def _operations_of(columns: Mapping[str, pd.Series], candidate: InteractionCandi
         if second:
             names = names[::-1]
         return [("slope by level", names), ("deviation from group", names)]
-    return [("combined", names)]
+    return [(COMBINED, names)]
 
 
 def _is_interaction_source(columns: Mapping[str, pd.Series], name: str) -> bool:

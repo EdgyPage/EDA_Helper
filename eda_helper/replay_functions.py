@@ -62,8 +62,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from statsmodels.duration.hazard_regression import PHReg
 
-from .augmentation import (OVERSAMPLING, Oversampling, _balanced_fit_of, _extra_by_class,
-                           _increased_fit_of, _rare_class_fit_of)
+from .augmentation import Oversampling, _extra_by_class, _increased_fit_of
 from .cache import COORDINATE_LIMITS, exact_quantiles, stated_sample
 from .encodings import (identifier_length_of, identifier_prefix_of, target_encoding_of)
 from .features import (CLIPPING_QUANTILES, _SPLINE_KNOT_COUNT, _bin_numbers, _spline_basis,
@@ -90,8 +89,9 @@ from .suite_models import (COX_ITERATIONS, ELASTIC_NET_ITERATIONS, KNN_WORKING_M
                            _cox_terms_of, _huber_fit, _kernel_columns_fitted_on,
                            _level_ranks_of, _linear_svr, _log_losses_of, _OrderedLogit,
                            _pooled_predictors_of, complete_follow_up_of, least_loss_line_of)
-from .suite_transforms import (_arithmetic_combination_of, _combined_of, _slopes_by_level,
-                               numbers_of, smeared_means, training_centers_of)
+from .suite_transforms import (_arithmetic_combination_of, _commonest_joined_of,
+                               _joint_codes_of, _slopes_by_level, numbers_of,
+                               ranked_training_levels_of, smeared_means, training_centers_of)
 from .survival import _harrell_c, durations_of
 from .text_features import basic_features_of, fit_bag_of_words, fit_tfidf
 
@@ -724,14 +724,15 @@ def with_missing_level(column: pd.Series, training: np.ndarray) -> pd.Series:
 
 
 def fill_missing(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
-                 how: str) -> None:
-    """Give the missing values of `name` its Training "mean", "median" or "mode", and add a
-    column that is 1 where one was missing, named after it with `_was_missing` at the end. By
-    "missing_level", a category's missing values are a level of their own."""
+                 how: str, mark: bool = True) -> None:
+    """Give the missing values of `name` its Training "mean", "median" or "mode" and, where
+    `mark`, add a column that is 1 where one was missing, named after it with `_was_missing` at
+    the end. By "missing_level", a category's missing values are a level of their own."""
     if how == MISSING_LEVEL_FILL:
         columns[name] = with_missing_level(columns[name], split["is_filled_from"])
         return
-    columns[indicator_name(name)] = columns[name].isna().astype(np.float64)
+    if mark:
+        columns[indicator_name(name)] = columns[name].isna().astype(np.float64)
     columns[name] = pd.Series(filled_numbers_of(columns, split, name, how))
 
 
@@ -793,13 +794,24 @@ def add_deviation_from_group(columns: dict[str, pd.Series], split: dict[str, np.
 
 def add_combined(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *, name: str,
                  categories: list[str]) -> None:
-    """Add the levels of `categories` a row holds, joined into one: each of the commonest on
-    Training rows, and "Other" for the rest. Where more than 50 are found there, add instead
-    the mean Target of the Training rows of other Units that hold the same ones."""
+    """Add the levels of `categories` a row holds, joined into one: each of the
+    `COMBINED_LEVELS` commonest on Training rows, and "Other" for the rest."""
+    sources = [columns[category] for category in categories]
+    codes, count = _joint_codes_of(sources)
+    ranked = ranked_training_levels_of(codes, count, interaction_rows_of(split))
+    columns[name] = pd.Series(_commonest_joined_of(sources, codes, count, ranked))
+
+
+def add_combined_means(columns: dict[str, pd.Series], split: dict[str, np.ndarray], *,
+                       name: str, categories: list[str]) -> None:
+    """Add the mean Target of the Training rows that hold the same levels of `categories` as the
+    row, those of its own Unit left out. Levels that no other Unit holds together take the mean
+    over every such row."""
     training = interaction_rows_of(split)
-    columns[name] = pd.Series(_combined_of(
-        [columns[category] for category in categories], training,
-        np.where(training, split["target"], np.nan), split["units"]))
+    codes, _ = _joint_codes_of([columns[category] for category in categories])
+    columns[name] = pd.Series(target_encoding_of(
+        pd.Series(codes), np.where(training, split["target"], np.nan), training,
+        units=split["units"]))
 
 
 def add_rule(columns: dict[str, pd.Series], *, name: str,
@@ -911,13 +923,10 @@ def fitted_rows_of(rows: dict[str, object], sample_rows: int, seed: int) -> np.n
 
 def balance_classes(rows: dict[str, object], *, predictors: list[str], method: str,
                     neighbours: int, seed: int, working_bytes: int) -> dict[str, object]:
-    """`rows` with the classes of the Training rows balanced by `method`. "balanced" and
-    "rare_class_sample" weight the rows (`weighted_rows_of`). The others add Training rows until
-    each class has as many as the largest. By "random_oversampling" each added row is a copy of
-    one of its class, drawn at random. By SMOTE it lies between one and one of its `neighbours`
-    nearest of the class, and takes the category most of those neighbours hold."""
-    if method not in OVERSAMPLING:
-        return weighted_rows_of(rows, method, seed)
+    """`rows` with Training rows added until each class has as many as the largest. By the
+    `method` "random_oversampling" each added row is a copy of one of its class, drawn at
+    random. By SMOTE it lies between one and one of its `neighbours` nearest of the class, and
+    takes the category most of those neighbours hold."""
     at = np.flatnonzero(rows["part"] == 0)
     target = rows["target"][at]
     classes, codes, counts = np.unique(target, return_inverse=True, return_counts=True)
@@ -951,31 +960,6 @@ def balance_classes(rows: dict[str, object], *, predictors: list[str], method: s
     if rows["weight"] is not None:
         fitted["weight"] = np.append(rows["weight"], np.ones(added))
     return fitted
-
-
-def weighted_rows_of(rows: dict[str, object], method: str, seed: int) -> dict[str, object]:
-    """`rows` with each Training row's weight in the fit as `fit_weight`. By "balanced" each
-    class weighs the same in all. By "rare_class_sample" the fit reads every row of the rare
-    classes and, past 200,000 rows, a sample of the others drawn with `seed`, each weighing as
-    much as the rows it stands for. A row that isn't drawn is in no part. The chances of a fit
-    on "balanced" classes are for classes of equal size, not of the sizes in the data."""
-    at = np.flatnonzero(rows["part"] == 0)
-    target, no_columns = rows["target"][at], np.empty((len(at), 0))
-    if method == "balanced":
-        classes, codes, counts = np.unique(target, return_inverse=True, return_counts=True)
-        read = _balanced_fit_of(no_columns, target, None, classes, codes, counts)
-    else:
-        read = _rare_class_fit_of(no_columns, target, None, seed)
-    if read.warning:
-        raise ValueError(read.warning)
-    drawn = at[read.real_positions]
-    part = np.where(rows["part"] == 0, -1, rows["part"])
-    part[drawn] = 0
-    weighted = rows | {"part": part}
-    if read.weights is not None:
-        weighted["fit_weight"] = np.full(len(part), np.nan)
-        weighted["fit_weight"][drawn] = read.weights
-    return weighted
 
 
 # --- What a fit reads, and its predictions ----------------------------------------------------
@@ -1019,25 +1003,6 @@ def independent_design_of(rows: dict[str, object], predictors: list[str],
     if kept is None:
         return design, list(range(design.shape[1]))
     return design[:, kept], kept
-
-
-def fit_weights_of(rows: dict[str, object], at: np.ndarray) -> np.ndarray | None:
-    """How much each of the rows `at` weighs in the fit, or None where they weigh the same."""
-    return rows["fit_weight"][at] if "fit_weight" in rows else None
-
-
-def fit_weighted_line(rows: dict[str, object], predictors: list[str],
-                      made_predictors: list[str], link: str, family: sm.families.Family
-                      ) -> dict[str, object]:
-    """A straight line, of the Target as its `link` turns it, fitted on Training rows that each
-    count as many times as their weight says."""
-    at = np.flatnonzero(rows["part"] == 0)
-    design, kept = independent_design_of(rows, predictors, made_predictors, at)
-    count = design_table_of(rows, predictors, at[:1]).shape[1]
-    fitted = sm.GLM(rows["target"][at], design, family=family,
-                    freq_weights=fit_weights_of(rows, at)).fit(tol=1e-10)
-    return {"predictors": predictors, "link": link,
-            "coefficients": every_coefficient_of(np.asarray(fitted.params), kept, count)}
 
 
 def every_coefficient_of(coefficients: np.ndarray, kept: list[int], count: int) -> np.ndarray:
@@ -1108,10 +1073,7 @@ def predict_constant(model: np.ndarray, rows: dict[str, object]) -> np.ndarray:
 def fit_least_squares(rows: dict[str, object], *, predictors: list[str],
                       made_predictors: list[str]) -> dict[str, object]:
     """The straight line with the least sum of squared misses on the Training rows (OLS), read
-    a block of rows at a time where they all weigh the same."""
-    if "fit_weight" in rows:
-        return fit_weighted_line(rows, predictors, made_predictors, "none",
-                                 sm.families.Gaussian())
+    a block of rows at a time."""
     target = np.where(rows["part"] == 0, rows["target"], np.nan)
     columns = {name: rows["predictors"][name] for name in predictors}
     levels = {name: rows["levels"][name] for name in predictors if name in rows["levels"]}
@@ -1147,9 +1109,6 @@ def fit_generalized_line(rows: dict[str, object], *, family: str, predictors: li
     """A straight line of the log-odds (`family` "Logit") or of the log of the expected value
     (the other families), by weighted least squares repeated until the coefficients settle. The
     `family` says how far rows spread around their expected value."""
-    if "fit_weight" in rows:
-        return fit_weighted_line(rows, predictors, made_predictors, "log-odds",
-                                 sm.families.Binomial())
     target = np.where(rows["part"] == 0, rows["target"], np.nan)
     columns = {name: rows["predictors"][name] for name in predictors}
     levels = {name: rows["levels"][name] for name in predictors if name in rows["levels"]}
@@ -1303,8 +1262,7 @@ def fit_by_naive_bayes(rows: dict[str, object], *, predictors: list[str]) -> dic
         block = at[first:first + 100_000]
         curves.partial_fit(design_table_of(rows, predictors, block)[:, 1:],
                            rows["target"][block].astype(int),
-                           classes=np.arange(len(rows["classes"])),
-                           sample_weight=fit_weights_of(rows, block))
+                           classes=np.arange(len(rows["classes"])))
     return {"predictors": predictors, "fitted": curves}
 
 
@@ -1479,8 +1437,7 @@ def fit_by_one_tree(rows: dict[str, object], *, predictors: list[str], depth: in
     kind = DecisionTreeClassifier if rows["classes"] else DecisionTreeRegressor
     tree = kind(max_depth=depth, random_state=seed,
                 min_samples_leaf=max(leaf_rows, math.ceil(leaf_share * len(at))))
-    tree.fit(tree_table_of(rows, predictors, ranks, at), target,
-             sample_weight=fit_weights_of(rows, at))
+    tree.fit(tree_table_of(rows, predictors, ranks, at), target)
     return {"predictors": predictors, "ranks": ranks, "fitted": tree}
 
 
@@ -1499,8 +1456,7 @@ def fit_by_boosting(rows: dict[str, object], *, predictors: list[str], trees: in
         boosted = HistGradientBoostingRegressor(loss="poisson", **settings)
     else:
         boosted = HistGradientBoostingRegressor(loss="absolute_error", **settings)
-    boosted.fit(tree_table_of(rows, predictors, {}, at), rows["target"][at],
-                sample_weight=fit_weights_of(rows, at))
+    boosted.fit(tree_table_of(rows, predictors, {}, at), rows["target"][at])
     return {"predictors": predictors, "ranks": {}, "fitted": boosted}
 
 
@@ -1511,8 +1467,7 @@ def fit_by_forest(rows: dict[str, object], *, predictors: list[str], trees: int,
     kind = RandomForestClassifier if rows["classes"] else RandomForestRegressor
     forest = kind(n_estimators=trees, max_leaf_nodes=leaves, random_state=seed,
                   max_samples=min(rows_per_tree, len(at)))
-    forest.fit(tree_table_of(rows, predictors, {}, at), rows["target"][at],
-               sample_weight=fit_weights_of(rows, at))
+    forest.fit(tree_table_of(rows, predictors, {}, at), rows["target"][at])
     return {"predictors": predictors, "ranks": {}, "fitted": forest}
 
 
