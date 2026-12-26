@@ -270,3 +270,20 @@ examples, on its research branch.
   Record each with `run_log.record_action(result.log_rows, "<action>", ...)` in the step that makes it, with a new action in
   `run_log/actions.py` where none fits. A script's recipe is then made from those rows. Take what is logged out of `_NOT_LOGGED`
   there, which the packet's README prints, and out of **Run log** in `CONTEXT.md` and "A log of decisions" in `CHANGES.md`.
+
+- 2026-12-26, maintainer. **Part 2 is built in two halves, each through every phase,** since 44 is merged and 18 isn't yet.
+  - **2a, what explore makes, is the build now under way:** every feature kind explore makes, every fill, interactions,
+    reduced and blanket lists, and the class balances `balanced` and `rare_class_sample`. Each is made again from the log
+    alone, by `recipe_from_log`; where the log lacks something, the step that chose it logs it, by `run_log.record_action`.
+    With it: after 2a no model of the tests' run lacks a script but for a column that 2b makes.
+  - **2b, what comes before explore:** columns prepare changed or made, its own choices in the log (fills, types, the Split, the
+    columns and rows left out), Cleaning scripts, timestamps with mixed zones, columns joined from another dataset and 18's
+    summaries, and the 40 made Studies meant to break it.
+  - **2a finishes with the ticket's Status still `open`.** Say in the Report why a model waits for 2b, as now.
+- For 2a: a script stays short to read. A feature is one line of the script that names what it makes, with its working function in
+  the functions file, copied from the Toolbox's own code by the builder and held to it by a test. A script holds only
+  what its own model reads.
+- For 2a: what a feature learned on Training (bins, means of groups, splines' knots, fills) is learned again by the script from
+  the Training rows, as the Toolbox does, and not read from the log, so that the script shows how it was made.
+- For 2a: the Replay tests' one explore run must hold every feature kind, fill and balance, on the shapes of
+  `tests/toolbox/shaped_studies.py` where that is simple. Keep its time near today's 13 minutes; say what it is.
