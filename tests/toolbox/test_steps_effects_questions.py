@@ -154,7 +154,7 @@ def steps_run_over(folder: Path, content: dict[str, object]) -> dict[str, StepRe
     """The steps up to node_effects over the Study in `folder`, by the Run file `content`."""
     earlier = {"run_plan_proposal": steps_effects.run_plan_proposal(
         StepInputs(run_file=content, earlier={}, study_folder=folder))}
-    for step, sections in (("graphs_and_units", ("objective", "inputs", "effects")),
+    for step, sections in (("graphs_and_units", ("objective", "inputs", "links", "effects")),
                            ("graph_checks", ("objective", "effects")),
                            ("node_effects", ("objective", "effects"))):
         earlier[step] = getattr(steps_effects, step)(
@@ -449,13 +449,15 @@ def questions_job(folder: Path) -> Callable[[int], Callable[[], object]]:
              datasets=[AttachedDataset(dataset=DATASET, columns=[time_column, column],
                                        unit_key="order_id")])
         for name, (time_column, _, column) in NODES.items()])
-    built = steps_effects._units_of(folder, [graph], content["effects"])
+    inputs = StepInputs(run_file=content, earlier={}, study_folder=folder)
+    links, _ = steps_effects._links_of(inputs, [graph])
+    built = steps_effects._units_of(folder, [graph], steps_effects._Read(
+        versions=[NO_ARROW], effects=content["effects"], links=links))
     (effect,) = node_effects_of(built.table, [graph], targets=[TARGET], day_columns={},
                                 dropped_out_share=0.0, segments={}, level=0.95)
     disagreement = steps_effects._Disagreement(
         graph=graph, effect=effect, node="line", columns=["speed"], observed="",
         question=ARROW_MISSING, why_not_held="")
-    inputs = StepInputs(run_file=content, earlier={}, study_folder=folder)
     rows = np.ones(len(built.table), dtype=bool)
     return lambda count: lambda: steps_effects._estimates_with_columns(
         [disagreement] * count, inputs, [TARGET], built, rows)

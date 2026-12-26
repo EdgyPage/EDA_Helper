@@ -143,3 +143,30 @@ def test_a_job_that_holds_one_item_at_a_time_keeps_its_peak_flat() -> None:
 def test_a_job_that_holds_every_item_at_once_fails_the_flat_peak() -> None:
     with pytest.raises(AssertionError, match="peak"):
         scaling.check_peak_flat(all_at_once, (4, 8))
+
+
+def test_a_table_the_process_keeps_growing_once_isn_t_the_job_s_peak() -> None:
+    kept = []
+
+    def job() -> None:
+        # As Python's table of interned strings grows: once, in whichever run fills it.
+        if not kept:
+            kept.append(np.ones(8 * MIB_OF_FLOATS))
+        np.ones(MIB_OF_FLOATS).sum()
+
+    assert scaling.peak_bytes_of(job) < 2 * 2**20
+
+
+def test_what_a_job_leaves_on_its_own_data_stays_in_its_peak() -> None:
+    def job_at(count: int) -> Callable[[], None]:
+        left = []
+
+        def job() -> None:
+            # As pandas keeps a column's hash table: made once, for as long as the data live.
+            if not left:
+                left.extend(np.ones(MIB_OF_FLOATS) for _ in range(count))
+
+        return job
+
+    with pytest.raises(AssertionError, match="peak"):
+        scaling.check_peak_flat(job_at, (4, 8))

@@ -160,6 +160,7 @@
   "tests/toolbox/test_steps_describe.py": 11.1,
   "tests/toolbox/test_steps_effects.py": 21.3,
   "tests/toolbox/test_steps_effects_dependence.py": 1.2,
+  "tests/toolbox/test_steps_effects_links.py": 12.1,
   "tests/toolbox/test_steps_effects_questions.py": 9.2,
   "tests/toolbox/test_steps_effects_segments.py": 4.9,
   "tests/toolbox/test_steps_experiment.py": 4.7,

@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 from explore_walks import fewer_resamples
-from scaling import check_peak_flat, check_time_scales
+from scaling import check_peak_flat, check_time_scales, new_folder_in
 from test_bayesian_network import drawn_graph
 from test_run import edit_run_file, read_content, started_run, summary_lines
 from test_steps_explore_features import STAFF_BY_SITE
@@ -398,7 +398,8 @@ def test_later_steps_read_twice_the_fits_in_at_most_two_and_a_half_times_the_tim
 @pytest.mark.scaling
 def test_later_steps_keep_peak_memory_flat_as_sampled_fits_double(tmp_path: Path) -> None:
     def job_at(count: int) -> Callable[[], None]:
-        return read_fits_job(tmp_path / f"{count}-models", "shallow_tree", count, 20_000)
+        return read_fits_job(new_folder_in(tmp_path) / f"{count}-models", "shallow_tree", count,
+                             20_000)
 
     check_peak_flat(job_at, (8, 16))
 

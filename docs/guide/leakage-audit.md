@@ -39,9 +39,9 @@ show that. A sensor reading taken before a part failed can predict the failure a
 reading taken after it. So the Run plan also lists every Predictor of each Target by what is known
 of its time:
 
-- **read before the cutoff by a link:** it comes from another dataset, and only values known before
-  the outcome are read (see the entry on columns read from linked datasets for what a link and a
-  cutoff are);
+- **read before the cutoff by a link:** it comes from another dataset. A value known before the
+  outcome is read, and so is one dated the outcome's own day where either has no hour, with a
+  warning (see the entry on columns read from linked datasets for what a link and a cutoff are);
 - **marked as fixed:** it comes from another dataset whose values you said never change;
 - **known before the outcome:** the date you named for it is earlier than the outcome's on every
   Training row;
