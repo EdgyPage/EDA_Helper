@@ -219,7 +219,8 @@ def feature_count_job(rows: int, width: int) -> Callable[[], None]:
     prepare = prepare_run_file(None)
 
     def count() -> None:
-        assert run_plan._planned_feature_count(dataset, prepare, roles, {}, "target") == width
+        assert run_plan._planned_feature_count(dataset, prepare, roles, {}, "target",
+                                               linked_types={}) == width
 
     return count
 

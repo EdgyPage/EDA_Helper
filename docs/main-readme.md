@@ -715,18 +715,18 @@ answered by the notebook's step 4 cell:
   whether another tree model also improves on OLS. For `late`, gradient boosting's interval
   lies above Logit's in the same way, so it proposes `model:late:random_forest`. For both
   Targets, it also proposes new Predictors made from those offered, such as bins of `items`
-  and the mean of `items` at each site, and for `order_value` **Interaction features**:
-  Predictors made from two Predictors together, such as `items` with `priority`. In all, 28
+  and the mean of `items` at each site, and **Interaction features**:
+  Predictors made from two Predictors together, such as `items` with `priority`. In all, 31
   Proposals: for `order_value` 8 new Predictors, 8 Interaction features and 5 models, and for
-  `late` 6 new Predictors and 1 model.
+  `late` 6 new Predictors, 3 Interaction features and 1 model.
   Each Proposal carries its check's evidence. The step 4 cell accepts them all, printing
-  `Proposals accepted in bulk: 28`, and when you run the step 3 cell again, step 7 runs again
-  and fits them too. That 28 is what the run makes with each library at the version
+  `Proposals accepted in bulk: 31`, and when you run the step 3 cell again, step 7 runs again
+  and fits them too. That 31 is what the run makes with each library at the version
   `requirements.txt` gives. The check that proposes Interaction features tests each candidate
   pair on Validation against a cutoff for its adjusted p-value, and with newer library
   versions a candidate near that cutoff can come out the other way: you may see a Proposal
   more or fewer, such as a ninth Interaction feature for `order_value` and
-  `Proposals accepted in bulk: 29`. That is expected, not an error, and the later numbers
+  `Proposals accepted in bulk: 32`. That is expected, not an error, and the later numbers
   shift with it: the Report's "Candidate comparison" and the other parts step 20 reads, and the
   comparisons in step 21. To count the Proposals of each kind, read the list the step 3 cell
   prints at this stop: each Proposal's name starts with its kind, `feature:`, `interaction:`
