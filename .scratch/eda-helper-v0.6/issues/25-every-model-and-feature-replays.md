@@ -255,3 +255,10 @@ examples, on its research branch.
   `run_tests.py near 099a268a` passed but for the standard's line widths and one function's branches, since mended; the
   standard's test then passed. New tests change the values of rows the Split left out and find the fit, the score, the
   Segments, the leakage audit and the detectable difference unmoved. A second reader has not read the changed sentences.
+
+- 2026-12-25, maintainer. The [byte check](../../byte-check/7d8d8ead-18d72164.md) of part 1 finds 124 of 3,152 files different.
+  90 are Replay scripts and their files. No fit or score moved in these runs, which hold no time to event. The Run plan's
+  smallest shift it would find moves for every Target, since it counted rows the Split left out: order_value's from 21.38 to
+  21.05, late's from 0.0398 to 0.0400. Part 1 is merged; part 2 waits for 44.
+- 2026-12-25, maintainer. **For ticket 30:** the periods Workflow's week-by-week grid counts marked Validation rows, and
+  its caption says that Leads are measured on them. Mend the count or the caption.
