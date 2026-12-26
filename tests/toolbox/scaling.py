@@ -23,11 +23,14 @@ See performance.md alongside this helper for choosing and reviewing growth evide
 
 from __future__ import annotations
 
+import gc
 import os
+import tempfile
 import time
 import tracemalloc
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 # The rows a scaling test doubles, from and to.
 ROWS = (250_000, 500_000)
@@ -59,17 +62,25 @@ def allowed_growth() -> float:
 
 
 def check_time_scales(job_at: Callable[[int], Callable[[], object]],
-                      sizes: tuple[int, int]) -> None:
+                      sizes: tuple[int, int], *, turns: int = 0) -> None:
     """Fail unless the job `job_at` gives at the second of `sizes` takes at most
     `allowed_growth()` times as long as the one at the first. The second size must be twice
     the first: `ROWS` for rows, or a count and its double. Each job is timed `TIMINGS` times
-    and the fastest kept, a quick job over a batch of runs."""
+    and the fastest kept, a quick job over a batch of runs. A job whose quiet growth is near the
+    limit, as one that sorts or looks keys up is, asks for `turns`: both sizes' data are then
+    held, and the two are timed in turn that many times each, so a slow spell of the machine
+    falls on both."""
     smaller, larger = sizes
     if larger != 2 * smaller:
         raise ValueError(f"A scaling test doubles its size, so {larger} must be twice "
                          f"{smaller}.")
-    smaller_seconds = _fastest_seconds_of(job_at(smaller))
-    larger_seconds = _fastest_seconds_of(job_at(larger))
+    if turns:
+        jobs = [job_at(smaller), job_at(larger)]
+        timed = [[_fastest_seconds_of(job, timings=1) for job in jobs] for _ in range(turns)]
+        smaller_seconds, larger_seconds = map(min, zip(*timed, strict=True))
+    else:
+        smaller_seconds = _fastest_seconds_of(job_at(smaller))
+        larger_seconds = _fastest_seconds_of(job_at(larger))
     limit = allowed_growth()
     growth = larger_seconds / smaller_seconds
     print(f"Runtime growth: {smaller:,} to {larger:,}: {growth:.2f}x (test bound {limit:g}x)")
@@ -85,8 +96,8 @@ def check_peak_flat(job_at: Callable[[int], Callable[[], object]],
     second of `counts` is at most `FLAT_PEAK_GROWTH` times that at the first: a step that loops
     over a count builds, uses and lets go of each item before the next ("Memory at size")."""
     smaller, larger = counts
-    smaller_peak = peak_bytes_of(job_at(smaller))
-    larger_peak = peak_bytes_of(job_at(larger))
+    smaller_peak = _peak_bytes_at(job_at, smaller)
+    larger_peak = _peak_bytes_at(job_at, larger)
     assert larger_peak <= FLAT_PEAK_GROWTH * smaller_peak, (
         f"The memory peak at {larger} was {larger_peak / 2**20:.1f} MiB, more than "
         f"{FLAT_PEAK_GROWTH} times the {smaller_peak / 2**20:.1f} MiB at {smaller}: the job "
@@ -110,12 +121,12 @@ def bytes_a_row_more(small_mib: float, large_mib: float, rows_more: int) -> floa
     return (large_mib - small_mib) * 2**20 / rows_more
 
 
-def _fastest_seconds_of(job: Callable[[], object]) -> float:
-    """The fewest seconds one run of `job` took, in `TIMINGS` timings: each a batch of runs,
+def _fastest_seconds_of(job: Callable[[], object], timings: int = TIMINGS) -> float:
+    """The fewest seconds one run of `job` took, in that many `timings`: each a batch of runs,
     doubled until the batch takes at least `SHORTEST_TIMING`, divided by its runs."""
     fastest = float("inf")
     runs = 1
-    for _ in range(TIMINGS):
+    for _ in range(timings):
         while True:
             started = time.perf_counter()
             for _ in range(runs):
@@ -133,13 +144,38 @@ def check_peak_grows_at_most(job_at: Callable[[int], Callable[[], object]],
     """Hold the peak memory of `job_at(larger)` to that of `job_at(smaller)` and `bytes_each`
     more for each item the larger of `counts` adds."""
     smaller, larger = counts
-    small, large = (peak_bytes_of(job_at(count)) for count in counts)
+    small, large = (_peak_bytes_at(job_at, count) for count in counts)
     print(f"Traced peak at {smaller:,} and {larger:,}: {small:,} and {large:,} bytes")
     assert large <= small + bytes_each * (larger - smaller)
 
 
 def peak_bytes_of(job: Callable[[], object]) -> int:
-    """The most memory, in bytes, Python allocated while `job` ran."""
+    """The most memory, in bytes, Python allocated while `job` ran: the smaller of two runs. A
+    table Python keeps for the whole process, its interned strings' among them, grows now and
+    then by megabytes at once, in whichever run fills it; what the job itself holds is in both,
+    unless it keeps some of it for its next run: a check that makes its job by size makes it
+    anew for each run (`_peak_bytes_at`)."""
+    return min(_traced_peak_of(job), _traced_peak_of(job))
+
+
+def _peak_bytes_at(job_at: Callable[[int], Callable[[], object]], size: int) -> int:
+    """`peak_bytes_of` for the job `job_at` gives at `size`, made anew for each of the two runs,
+    so that what a job's first run leaves on its data, such as a column's hash table, is in
+    both. A job that writes files writes them in a `new_folder_in` its test's folder."""
+    return min(_traced_peak_of(job_at(size)), _traced_peak_of(job_at(size)))
+
+
+def new_folder_in(folder: Path) -> Path:
+    """An empty folder in `folder`, another at each call, for a job made more than once."""
+    return Path(tempfile.mkdtemp(dir=folder))
+
+
+def _traced_peak_of(job: Callable[[], object]) -> int:
+    """The most memory, in bytes, Python allocated while `job` ran once. The garbage earlier
+    work left is collected first: when Python next collects it by itself depends on how much
+    there was, and a collection halfway through `job` would lower one size's peak and not the
+    other's."""
+    gc.collect()
     tracemalloc.start()
     try:
         job()

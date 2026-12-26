@@ -312,3 +312,13 @@ trace files in to their own submodule".
 
 The user, 2026-12-25, asked whether its rule had to be settled now: "does this rule need to be settled now or can we shift
 it to .7?", and to moving it, "sure". 43 closes with its measurements and its generator. 42 leaves ratios as they are.
+
+## D33 - A same-day row is read, with a warning
+
+Where a linked row and the outcome hold the same date and one has no hour, the order isn't known. The user, 2026-12-25: "go
+with the warn. Creating datasets is so combinatorialy and business logic dependent that the toolbox can assume the dataset I
+gave it has what I'm looking for".
+
+- Effects and explore read the row and warn, with how many rows rest on it. 32 builds it, in place of 17's strict rule.
+- A row that a date or an hour shows to be later than the outcome is still never read.
+- The wider rule: where the data can't settle a doubt, the Toolbox takes the dataset as meant, and says so.

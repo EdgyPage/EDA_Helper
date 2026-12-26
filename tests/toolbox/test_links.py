@@ -123,13 +123,33 @@ def test_a_target_row_with_no_cutoff_reads_nothing() -> None:
     assert read_for_one_order(times_of("2026-01-01 08:00"), None) == []
 
 
-@pytest.mark.parametrize("cutoff", [
-    pytest.param("2026-01-02 23:59", id="an outcome with an hour"),
-    pytest.param("2026-01-02", id="an outcome on a date"),
+@pytest.mark.parametrize(("baked", "shipped", "read", "rests"), [
+    pytest.param(["2026-01-02", "2026-01-01", "2026-01-03"], NOON, 0, True,
+                 id="only the bakes have no hour"),
+    pytest.param(["2026-01-02", "2026-01-01", "2026-01-03"], "2026-01-02", 0, True,
+                 id="neither has an hour"),
+    pytest.param(["2026-01-02 09:00", "2026-01-01 09:00", "2026-01-03 00:00"], "2026-01-02",
+                 0, True, id="only the outcome has no hour"),
+    pytest.param(["2026-01-01", "2026-01-03"], NOON, 0, False, id="no bake that day"),
+    pytest.param(["2026-01-02 12:00", "2026-01-02 11:00"], NOON, 1, False, id="both have"),
 ])
-def test_a_date_with_no_hour_is_known_at_the_end_of_its_day(cutoff: str) -> None:
-    baked = times_of("2026-01-02", "2026-01-01", "2026-01-03")
-    assert read_for_one_order(baked, cutoff) == [1]
+def test_a_row_of_the_cutoff_s_own_day_is_read_where_one_of_them_has_no_hour(
+        baked: list[str], shipped: str, read: int, rests: bool) -> None:
+    orders = pd.DataFrame({"order_id": ["A-01"], "shipped": times_of(shipped)})
+    bakes = pd.DataFrame({"order_id": ["A-01"] * len(baked), "baked": times_of(*baked)})
+    earliest, latest = links.cutoff_bounds_of(orders, "shipped", None)
+    np.testing.assert_array_equal(latest, links.cutoffs_of(orders, "shipped", None))
+    last = links.matches_of(a_link(), orders, bakes, latest, time_column="baked").last_rows
+    assert last.tolist() == [read]
+    assert links.rests_on_a_date(last, bakes["baked"], earliest).tolist() == [rests]
+
+
+def test_an_outcome_with_only_a_date_gives_way_to_a_cutoff_with_an_hour() -> None:
+    orders = pd.DataFrame({"shipped": times_of("2026-01-02", "2026-01-02"),
+                           "promised": times_of("2026-01-02 09:00", "2026-01-03 09:00")})
+    earliest, latest = links.cutoff_bounds_of(orders, "shipped", "promised")
+    np.testing.assert_array_equal(earliest, cutoffs_at("2026-01-02", "2026-01-02"))
+    np.testing.assert_array_equal(latest, cutoffs_at("2026-01-02 09:00", "2026-01-02 23:59:59"))
 
 
 def test_a_date_with_no_hour_is_read_the_day_after() -> None:
@@ -362,6 +382,16 @@ def test_a_key_whose_rows_run_all_year_can_t_be_told_by_its_times() -> None:
     orders = orders_over_a_year(rng).assign(order_id=rng.choice(["Leeds", "York"], ORDERS))
     evidence = evidence_of(orders, staffing_of_every_site(orders, rng))
     assert evidence.order_sign in (links.CANNOT_TELL, links.ABOVE_SHUFFLED)
+    assert marked(evidence) == []
+
+
+def test_a_right_key_of_rows_with_only_a_date_isn_t_marked() -> None:
+    orders = orders_over_a_year(np.random.default_rng(32))
+    bakes = pd.DataFrame({"order_id": orders["order_id"],
+                          "baked": orders["shipped"].dt.normalize()})
+    evidence = evidence_of(orders, bakes)
+    assert evidence.rows_known_before == ORDERS
+    assert evidence.order_sign == links.ABOVE_SHUFFLED
     assert marked(evidence) == []
 
 
@@ -600,7 +630,9 @@ def test_reading_a_link_scales_with_the_rows() -> None:
         assert (read().counts == 2).all()
         return read
 
-    scaling.check_time_scales(job_at, scaling.ROWS)
+    # The rows' sort and the look-up of their keys, in memory that no cache holds, take 2.2 to
+    # 2.4 times as long for twice the rows on a quiet machine.
+    scaling.check_time_scales(job_at, scaling.ROWS, turns=12)
     # For each order and its two bakes: their codes, times and places, sorted, and the table
     # that matches the two datasets' different keys.
     scaling.check_peak_grows_at_most(job_at, scaling.ROWS, scaling.COLUMN_COPIES_BYTES)

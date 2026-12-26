@@ -492,6 +492,9 @@ The packet also shows which step made each of its files, and what that step coul
 - To follow a file back, look it up in `files`, then look up its step in `steps`, and so on. For
   example, `table/types-form.csv` was made by `type_proposals`; that step was given
   `raw/orders.zip`; and `raw_data` holds the hash of `raw/orders.zip`.
+- `packet/run-log.csv` lists, in order, the decisions the run logged, yours and the Toolbox's, and
+  `packet/run-log-actions.csv` says what each kind of row means. `packet/README.md` says what a
+  log leaves out.
 - `packet/rows.csv` gives each row's Raw data source, its number there and its Split part. The
   number counts from 0 at the first row under the header, and in a folder or zip of CSV files it
   runs on from file to file, in name order.
@@ -715,18 +718,18 @@ answered by the notebook's step 4 cell:
   whether another tree model also improves on OLS. For `late`, gradient boosting's interval
   lies above Logit's in the same way, so it proposes `model:late:random_forest`. For both
   Targets, it also proposes new Predictors made from those offered, such as bins of `items`
-  and the mean of `items` at each site, and for `order_value` **Interaction features**:
-  Predictors made from two Predictors together, such as `items` with `priority`. In all, 28
+  and the mean of `items` at each site, and **Interaction features**:
+  Predictors made from two Predictors together, such as `items` with `priority`. In all, 31
   Proposals: for `order_value` 8 new Predictors, 8 Interaction features and 5 models, and for
-  `late` 6 new Predictors and 1 model.
+  `late` 6 new Predictors, 3 Interaction features and 1 model.
   Each Proposal carries its check's evidence. The step 4 cell accepts them all, printing
-  `Proposals accepted in bulk: 28`, and when you run the step 3 cell again, step 7 runs again
-  and fits them too. That 28 is what the run makes with each library at the version
+  `Proposals accepted in bulk: 31`, and when you run the step 3 cell again, step 7 runs again
+  and fits them too. That 31 is what the run makes with each library at the version
   `requirements.txt` gives. The check that proposes Interaction features tests each candidate
   pair on Validation against a cutoff for its adjusted p-value, and with newer library
   versions a candidate near that cutoff can come out the other way: you may see a Proposal
   more or fewer, such as a ninth Interaction feature for `order_value` and
-  `Proposals accepted in bulk: 29`. That is expected, not an error, and the later numbers
+  `Proposals accepted in bulk: 32`. That is expected, not an error, and the later numbers
   shift with it: the Report's "Candidate comparison" and the other parts step 20 reads, and the
   comparisons in step 21. To count the Proposals of each kind, read the list the step 3 cell
   prints at this stop: each Proposal's name starts with its kind, `feature:`, `interaction:`

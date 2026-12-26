@@ -16,7 +16,8 @@ about this row before its outcome?
 ## When the Toolbox runs or proposes it
 
 explore runs it when no one Clean dataset holds a Target and every Predictor offered for it. It
-needs no Decision. When one dataset holds them all, explore links nothing. The key is
+needs no Decision. When one dataset holds them all, explore links nothing. effects reads
+its Nodes' datasets by the same rules (see the entry on total-effect models). The key is
 the Unit key unless the Run file's `links` names other columns. The cutoff is the outcome time,
 or an earlier time that `links` names. The new column's name says where it came from:
 `bakes_oven_temp_last_by_order_id` is `oven_temp` from the bakes, the last value known, linked by
@@ -27,6 +28,8 @@ of that name, holding the last value known before each row's cutoff.
 
 - **The cutoff isn't later than the outcome.** Where the Run file names no outcome time, explore
   reads the date that prepare split the data on, and the Report asks you to check it.
+  With neither, it refuses a dataset that has times: name the outcome's time column or, if the
+  dataset's values never change, set `fixed` to true for it in `links`.
 - **The key names the same thing in both datasets.** No check settles this. The Toolbox shows how
   many rows match. It also shows how often a match was known in time, beside the mean of the
   same share over 19 shuffles of the keys. It marks keys that do no better than shuffled ones, keys that look written
@@ -36,6 +39,12 @@ of that name, holding the last value known before each row's cutoff.
   `known_at`, explore reads the dataset's end time where a Causal graph names one, else the date
   that prepare split it on, else its first date column. Where another of its dates is later on
   some rows, the Run plan and the Report warn you and count those rows: name the right column.
+- **A row dated the outcome's own day was known before it.** Where a row and the cutoff share a day and
+  one of them has only a date, with no hour, their order isn't known. The Toolbox takes your dataset as
+  meant, reads the row, and warns you once for each dataset, with how many Training rows read such a row.
+  If the row was in fact written after the outcome, the scores can look better than they would on new
+  rows. To be surer, name a `known_at` column that holds times of day, and, where the outcome has only a
+  date, an outcome time column that does. A row dated a later day than the outcome is never read.
 - **A dataset with no times never changes.** The run goes on without such a dataset's columns, and
   warns you, until the Run file's `links` sets `fixed` to true for it.
 - **No linked column gives the Target away.** Where explore fits models, the Run plan's leakage

@@ -96,7 +96,7 @@ Refused Bequest.`
 const testsByName = (t) =>
   `{ git diff --name-only ${tip}; git ls-files --others --exclude-standard; } | sort -u > "${scratch}/t${t.n}/changed.txt"; ` +
   `{ grep -E '^tests/.*/test_[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt"; ` +
-  `grep -E '^eda_helper/[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt" | sed -E 's#^eda_helper/(.*)\\.py$#tests/toolbox/test_\\1.py#'; } ` +
+  `grep -E '^eda_helper/.*\\.py$' "${scratch}/t${t.n}/changed.txt" | sed -E 's#^eda_helper/(.*/)?([^/]*)\\.py$#tests/toolbox/test_\\2.py#'; } ` +
   `| sort -u | while read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done > "${scratch}/t${t.n}/nearby.txt"`
 
 // The 'slow' scope's files: tools/run_tests.py's `near` selection from the ticket's base, with

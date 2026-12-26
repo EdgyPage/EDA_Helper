@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from scaling import ROWS, check_peak_flat, check_time_scales
+from scaling import ROWS, check_peak_flat, check_time_scales, new_folder_in
 
 from eda_helper import paths, report_exposure
 from eda_helper.records import LineageEntry
@@ -163,7 +163,7 @@ def test_exposure_scales(tmp_path: Path, dimension: str) -> None:
         rows = size if dimension == "rows" else ROWS[0]
         scopes = size if dimension == "scopes" else 1
         history = size if dimension == "history" else 1
-        study = tmp_path / str(size)
+        study = new_folder_in(tmp_path) / str(size)
         run = published_run(study)
         parts = pd.Series(["training", "validation", "training", "confirmation"] * (rows // 4))
         ids = pd.Series(range(rows), dtype="string")

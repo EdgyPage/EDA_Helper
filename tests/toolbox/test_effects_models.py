@@ -380,6 +380,20 @@ def _staffing_effect(days: int) -> effects_models.NodeEffect:
                             day_columns={"staffing": "staffing: day read for delivery"}))
 
 
+def test_an_effect_clustered_by_shared_rows_names_their_dataset() -> None:
+    table = _staffing_table(20)
+    read = "staffing: day read for delivery"
+    # A dataset with no times: the place of the row each Unit read, in numbers.
+    table[read] = pd.factorize(table[read])[0].astype(float)
+    effect = _one(_effects_of(table, [_staffing_graph()], ["delivery days"],
+                              day_columns={"staffing": read}))
+    [dataset] = _staffing_graph().nodes[0].datasets
+    assert (f"on 20 shared rows of {dataset.dataset}, standard errors clustered by shared row"
+            in effect.claim)
+    assert any(sentence.startswith(f"Only 20 shared rows of {dataset.dataset} stand behind")
+               for sentence in effect.sentences)
+
+
 def test_a_keyless_node_s_effect_is_clustered_by_day_with_t_on_days_less_one() -> None:
     table = _staffing_table(60)
     effect = _staffing_effect(60)

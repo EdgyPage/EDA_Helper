@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import report_checks
-from scaling import check_peak_flat
+from scaling import check_peak_flat, new_folder_in
 from test_dashboard import take_away_of
 from test_report import CLEAN, graph_request, write_orders_clean_dataset
 from test_report_gallery import distribution
@@ -991,7 +991,7 @@ def test_what_the_runner_keeps_grows_by_one_small_line_a_piece(
     def job_at(count: int) -> Callable[[], object]:
         targets = [{"target": f"target_{number}", "predictors": ["staff"], "notes": ""}
                    for number in range(count)]
-        run, _ = started_run(tmp_path / f"{count}-targets", targets)
+        run, _ = started_run(new_folder_in(tmp_path) / f"{count}-targets", targets)
         return run.go
 
     check_peak_flat(job_at, (8, 16))
@@ -1500,7 +1500,7 @@ def test_saving_the_models_holds_memory_flat_as_the_models_double(
 
     def job_at(count: int) -> Callable[[], object]:
         put_models_step(monkeypatch, count)
-        run, _ = started_run(tmp_path / f"{count}-models", [TARGETS[0]])
+        run, _ = started_run(new_folder_in(tmp_path) / f"{count}-models", [TARGETS[0]])
         return run.go
 
     check_peak_flat(job_at, (4, 8))

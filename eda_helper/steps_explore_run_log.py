@@ -503,9 +503,9 @@ def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_
     names = tried["option"].astype(str).tolist()
     is_list = stage in (PREDICTORS_STAGE, NEIGHBOUR_STAGE)
     if is_list:
-        names = [_list_name_of(option, without_rote=bool(left_out), cycle=cycle)
-                 for option, left_out in zip(tried["option"], tried["rote_features_left_out"],
-                                             strict=True)]
+        names = [_list_name_of(row["option"], cycle=cycle,
+                               without_rote=bool(row["rote_features_left_out"]))
+                 for row in tried.to_dict("records")]
     losses = dict(zip(names, tried["validation_score"], strict=True))
     for place in np.flatnonzero(tried["chosen"].astype(bool)):
         chosen = names[place]

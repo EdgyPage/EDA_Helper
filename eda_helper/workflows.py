@@ -329,7 +329,7 @@ EFFECTS = Workflow(
              decision=True),
         Step(function=steps_effects.graphs_and_units,
              title="Read the Causal graphs and their datasets, built into one row per Unit",
-             reads=("objective", "inputs", "columns.fills", *EFFECTS_READS)),
+             reads=("objective", "inputs", "links", "columns.fills", *EFFECTS_READS)),
         Step(function=steps_effects.graph_checks,
              title="Compare each graph with the data: time order, Unit keys, coverage, and "
                    "whether the pairs it leaves unjoined are unrelated once others are held "

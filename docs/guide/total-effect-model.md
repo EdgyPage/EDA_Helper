@@ -47,22 +47,38 @@ the Run file names.
   the Node's columns.
 - "Inspection: count" is how many visits the Unit made to Inspection, a visit being one of its
   events there. It moves by one visit. A Unit never there has a count of 0, and so
-  does one whose visits all came after its outcome. A Unit with a visit left out for having no time
+  does one with no visit before its outcome. A Unit with a visit left out for having no time
   has no count, since the number isn't known.
 - "Rework: happened" is whether the Unit had any event at Rework. It moves from no to yes. A
-  Unit never there has the value "no", and so does one whose visits all came after its outcome. A Unit with a visit left out for having no time, and
-  no visit that counts, has no value, since it may have been there. This and the count tell one thing two ways, so a Node
+  Unit never there has the value "no", and so does one with no visit before its outcome. A Unit with a
+  visit left out for having no time, and no visit that counts, has no value, since it may have been there. This and the count tell one thing two ways, so a Node
   names one of them, never both.
 - "Picking: duration in hours" is the hours from the first start to the last end, the time
   between events included. It moves by one hour. It needs the Node's start and end times
   attached, and no other date. A Unit never there has no duration, so it is left out of that
   column's estimate and of every estimate that holds the duration fixed, other Nodes' too. The
   Report's Effect estimation section says how many.
-- Where the Run file names an outcome time (`effects.outcome_time_column`), only events before the
-  Unit's outcome count. Where it names none, every event counts. With an outcome time, an event is
-  judged by its start alone unless the Node names its duration. Naming it leaves out, for every
-  column of that Node, an event that started before the outcome and ended after it, so adding a
-  duration can change the Node's other estimates.
+- Only events known before the Unit's outcome count. Its time is the Run file's
+  `effects.outcome_time_column`, else the date that prepare split the Target's dataset on. Check that
+  this date is when the outcome was recorded: with an earlier one, such as the order date, events that
+  should count are left out. An event at
+  the very time of the outcome doesn't count. The Run file's
+  `links.cutoff_column` can name an earlier time to read before. With no outcome time from either, the
+  run refuses a dataset that has times: name the outcome's time column or, if the dataset's values never
+  change, set `fixed` to true for it in `links`.
+- Where an event and the outcome share a day and one of them has only a date, with no hour, their order
+  isn't known. The event counts, and the Report warns of it once for each Node, with how many Units have a
+  value that rests on such an event. If the event in fact came later, that Node may have followed the
+  outcome rather than led to it, and the estimate may be wrong in size or direction. An event dated a
+  later day than the outcome never counts. To be surer, attach times of day: name a column that holds them
+  as the dataset's `known_at` in `links`, and, where the outcome has only a date, one as
+  `effects.outcome_time_column`.
+- When an event was known is the first of these that there is: (1) the column that the Run file's
+  `links` names as `known_at`; (2) the end time, where the Node names its duration; (3) the date that
+  prepare split the dataset on; (4) the dataset's first date column. With (3) or (4), the first date
+  the Node attaches is used instead for each event where it is later. So adding a duration can
+  change the Node's other estimates. The Report warns where another date of the dataset is later. A
+  Node attached to the Target's own dataset is read by the date it attaches alone.
 - With an outcome time, an event with no time is left out, since nothing shows that it came before the
   outcome. Where its Node names its duration, so is an event with no end. The Report says how many
   events that is, and how many of all the run's Units it leaves with no value. An estimate that uses a
@@ -76,29 +92,37 @@ the Run file names.
 - A Unit that never reached the last Node (it has no row there) has no outcome for an event to come
   after, so its events count with or without a time. Where the Run file names follow-up days, its
   events count only up to the end of those days, so an event with no time is left out.
-- Where a Node's dataset has no time column at all, its events can't be checked: they all count, and
-  the Report warns of it. Leaving them out would leave nothing of that Node to estimate, while leaving
-  out the few events that lack a time keeps the rest. Some may have come after the outcome, so attach a
-  time column where you have one.
-- A Node with no Unit key, such as staffing, gives each Unit a row from one day: the day the Unit was
-  first at the Node that staffing points into, or as many days before it as the Run file's
+- A dataset with no times is left out, and the Report warns of it, since its values could have changed
+  after the outcome. If they never change, set `fixed` to true for it in the Run file's `links`. A Node
+  left with no dataset is then read as one that can't be measured: it has no estimate of its own, and no
+  other estimate can hold it fixed.
+- The Run file's `links` can name key columns for a Node's dataset, such as site and day for staffing.
+  Each Unit then reads the row last known before its outcome, of those with the same site and day as
+  its row at the last Node. A Unit with no row at the last Node reads none.
+  The Report counts the Units left with no value: those whose site and day have no row at all, and those
+  whose rows were only known too late.
+  If the dataset's times are only dates, a Unit linked by the outcome's own day reads that day's row, with
+  the warning above. Where an earlier day's value is what mattered, link by that day, in a column that
+  both datasets have.
+- A Node with no Unit key and no keys in `links`, such as staffing, gives each Unit a row from one day: the
+  day the Unit was first at the Node that staffing points into, or as many days before it as the Run file's
   `effects.keyless_lag_days` says. Only visits that count give that day, so a Unit whose visits there were
   all left out has no value from staffing either.
-- For a Node with no Unit key, where the Run file names an outcome time, the Unit takes the last row of
-  that day stamped at or before its outcome. Where the Run file also names follow-up days, the row must
-  also come before they end. If every row that day came later, the Unit has no value from that Node, so
-  every estimate that uses it leaves the Unit out. The Report counts the Units that took an earlier row
-  than the day's last, and those left with no value.
-- If the outcome times, or the times of a Node with no Unit key, are only dates, the order within the
-  day isn't known. Each Unit then takes its day's last row, and the Report warns of it. To avoid that,
-  set `effects.keyless_lag_days` to 1, which changes the question: each estimate is then about staffing
-  the day before, not the same day.
+- From such a Node, the Unit takes the last row of that day known before its outcome and before its
+  follow-up days end. If there is none, the Unit
+  has no value from that Node, so every estimate that uses it leaves the Unit out. The Report counts the Units that took an earlier row than the day's last,
+  and those left with no value.
+- If the times of such a Node, or the outcome times, are only dates, each Unit takes its day's last row,
+  even on the day of its outcome, with the warning above. Where the day before's value is what mattered,
+  set `effects.keyless_lag_days` to 1: each estimate is then about staffing the day before, not the same
+  day.
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
   HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
   staffing per day, Units passing on one day share its values, or most do, so the standard errors are
-  clustered by day:
+  clustered by day (or by the row they share, for a linked dataset with no times):
   each day's Units count together, and the interval reads the t distribution on the days less
-  one.
+  one. An estimate clustered the second way counts "shared rows of clean-sites-1": rows of that
+  dataset, each read by one or more Units.
 - Each graph's estimate sits beside the others', so you see how much the answer depends on the
   drawing. Each Target's estimates, under every graph and in every Segment, are one family,
   their p-values adjusted together by Benjamini-Hochberg. An estimate that isn't made isn't

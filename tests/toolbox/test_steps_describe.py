@@ -895,7 +895,8 @@ def pairs_job_at(folder: Path, rows_of: Callable[[int], int],
     `measures_of(size)` number columns, written before the job is timed."""
 
     def job_at(size: int) -> Callable[[], object]:
-        inputs = write_numbers(folder / f"at-{size}", rows_of(size), measures_of(size))
+        inputs = write_numbers(scaling.new_folder_in(folder) / f"at-{size}", rows_of(size),
+                               measures_of(size))
         return lambda: steps_describe.associations(inputs)
 
     return job_at
@@ -952,13 +953,13 @@ def test_the_mixed_pairs_step_scales_and_keeps_peak_flat_when_pairs_double(
     def jobs_in(folder: Path) -> Callable[[int], Callable[[], StepResult]]:
         def job_at(pairs: int) -> Callable[[], StepResult]:
             categories = MEASURES_FOR_PAIRS[pairs] - 1
-            inputs = write_numbers(folder / f"mixed-{pairs}", scaling.ROWS[0], 1,
-                                   categories=categories)
+            inputs = write_numbers(scaling.new_folder_in(folder) / f"mixed-{pairs}",
+                                   scaling.ROWS[0], 1, categories=categories)
             return lambda: steps_describe.associations(inputs)
         return job_at
 
-    scaling.check_time_scales(jobs_in(tmp_path / "time"), (3, 6))
-    scaling.check_peak_flat(jobs_in(tmp_path / "peak"), (3, 6))
+    scaling.check_time_scales(jobs_in(tmp_path), (3, 6))
+    scaling.check_peak_flat(jobs_in(tmp_path), (3, 6))
 
 
 @pytest.mark.scaling

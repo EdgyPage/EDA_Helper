@@ -342,15 +342,17 @@ _Avoid_: ID, join key, primary key
 
 **Link**:
 One or more key columns two datasets share, matched exactly as written, that say which rows of
-one belong to a row of the other. The Run file names it; the default is the **Unit key**.
+one belong to a row of the other. The Run file names it; the default is the **Unit key**. explore
+reads Predictors by it, and effects its Nodes.
 _Avoid_: join, relationship, foreign key
 
 **Known-at**:
 The time a row's values became known, read from the column the Run file names, else the
 dataset's end time where a **Causal graph** names one, else the date prepare split it on, else
-its first date column. A date with no hour is known at the end of its day. Only rows known
-strictly before a Target row's cutoff, its outcome time or an earlier time the Run file names,
-are read for it.
+its first date column. In effects, the date a **Node** attaches counts too where it is later and
+the Run file names none. Only rows known strictly before a Target row's cutoff, its outcome
+time or an earlier time the Run file names, are read for it. Where the two share a day and one has
+only a date, with no hour, the order isn't known: the row is read, with a warning.
 _Avoid_: as-of time, valid time, load time
 
 ### A run and what it writes

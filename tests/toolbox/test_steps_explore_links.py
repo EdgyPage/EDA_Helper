@@ -393,6 +393,132 @@ def test_a_cutoff_read_from_the_split_date_asks_the_reader_to_check_it(
     assert ("never later than the outcome" in shown) != names_outcome
 
 
+def test_with_no_outcome_time_known_a_linked_dataset_with_times_is_refused_with_both_ways_on(
+        tmp_path: Path) -> None:
+    study = write_planted_study(tmp_path / "study")
+    orders, _, _ = planted_tables()
+    write_clean(study, "clean-orders-2", orders[["order_id", "amount", "value"]],
+                {"order_id": IDENTIFIER, "amount": NUMBER, "value": NUMBER},
+                unit_key="order_id", date_column=None, parts=ROWS_BY_PART)
+
+    def leave_out_the_outcome_time(content: dict[str, object]) -> None:
+        content["effects"]["outcome_time_column"] = None
+
+    datasets = ["clean-orders-2", BAKES]
+    with pytest.raises(Refused) as refused:
+        read_step_result(study, ["amount", "oven_temp"], datasets=datasets,
+                         change=leave_out_the_outcome_time)
+    said = str(refused.value)
+    assert BAKES in said and "effects.outcome_time_column" in said
+    assert "never change, set fixed to true for it in the Run file's links.datasets" in said
+
+    # The second way on works, a known_at named or not.
+    def say_they_never_change(content: dict[str, object]) -> None:
+        leave_out_the_outcome_time(content)
+        content["links"]["datasets"] = [{"dataset": BAKES, "keys": None,
+                                         "known_at": "baked_at", "fixed": True, "notes": ""}]
+
+    result = read_step_result(study, ["amount", "oven_temp"], datasets=datasets,
+                              change=say_they_never_change)
+    [item] = result.study_items
+    assert item.linked_columns
+
+
+STAFFING = "clean-staffing-1"
+DATE = {"type": "date", "format": "%Y-%m-%d"}
+STAFF_SLOPE = 3.0
+
+
+def staffed_study(folder: Path, keys: list[str], *, late: int = 0) -> tuple[Path, np.ndarray]:
+    """600 orders, 5 a day at each of two sites, whose `value` follows the staff on the day of
+    each by `STAFF_SLOPE`, in a dataset with only dates, linked by `keys`. The last `late`
+    orders' rows are dated a day after them. Return the Study and each order's staff."""
+    eh.new_study(folder)
+    rng = np.random.default_rng(33)
+    days = np.datetime64("2024-01-01") + np.arange(60)
+    day, site = np.repeat(np.arange(60), 10), np.tile([0, 1], 300)
+    # The staff by site and day; one number for the day where the site isn't a key.
+    crews = rng.integers(3, 20, (60, 2)).astype(float)
+    if keys == ["day"]:
+        crews[:, 1] = crews[:, 0]
+    staff = crews[day, site]
+    if keys == ["order_id"]:
+        staff = rng.integers(3, 20, 600).astype(float)
+    orders = pd.DataFrame({
+        "order_id": order_ids(600), "site": np.array(["Hull", "York"])[site],
+        "day": np.datetime_as_string(days[day]),
+        "shipped": days[day].astype("datetime64[s]") + 15 * HOUR,
+        "amount": rng.normal(50, 5, 600),
+        "value": 100 + STAFF_SLOPE * staff + rng.normal(0, 1, 600)})
+    write_clean(folder, ORDERS, orders, {
+        "order_id": IDENTIFIER, "site": CATEGORY, "day": DATE, "shipped": TIMESTAMP,
+        "amount": NUMBER, "value": NUMBER}, unit_key="order_id", date_column="shipped",
+        parts=[400, 100, 100])
+    staffing = orders.assign(staff=staff).drop_duplicates(keys)
+    dated = days[day[staffing.index]] + (staffing.index >= 600 - late)
+    staffing = staffing[keys].assign(worked_on=np.datetime_as_string(dated),
+                                     staff=staffing["staff"])
+    types = {"order_id": IDENTIFIER, "site": CATEGORY, "day": DATE}
+    write_clean(folder, STAFFING, staffing, {
+        **{key: types[key] for key in keys}, "worked_on": DATE, "staff": NUMBER},
+        unit_key="order_id" if keys == ["order_id"] else None, date_column="worked_on")
+    return folder, staff
+
+
+def link_staffing_by(keys: list[str]) -> Callable[[dict[str, object]], None]:
+    def change(content: dict[str, object]) -> None:
+        content["links"]["datasets"] = [{"dataset": STAFFING, "keys": keys, "known_at": None,
+                                         "fixed": False, "notes": ""}]
+    return change
+
+
+@pytest.mark.parametrize("keys", [["order_id"], ["day"], ["site", "day"]], ids=" and ".join)
+def test_staffing_dated_only_the_outcome_s_day_is_read_with_a_warning(
+        tmp_path: Path, keys: list[str]) -> None:
+    study, staff = staffed_study(tmp_path / "study", keys)
+    result = read_step_result(study, ["amount", "staff"], datasets=[ORDERS, STAFFING],
+                              change=link_staffing_by(keys))
+    [item] = result.study_items
+    [column] = item.linked_columns.values()
+    np.testing.assert_allclose(column.astype(float), staff)
+    shown = shown_links_of(result)
+    assert shown.count("There are only dates in") == 1
+    assert "only dates in clean-staffing-1&#x27;s worked_on, with no time of day" in shown
+    assert "400 of the 400 Training rows read a row of clean-staffing-1" in shown
+    assert "the scores can look better here than they would on new rows" in shown
+    assert "as known_at for clean-staffing-1" in shown
+    # An earlier day is a way out only for a link by day.
+    assert ("link it by that day" in shown) == ("day" in keys)
+    assert "Check this link" not in shown
+
+
+def test_a_row_dated_later_than_the_outcome_is_never_read_and_isn_t_counted(
+        tmp_path: Path) -> None:
+    study, staff = staffed_study(tmp_path / "study", ["order_id"], late=250)
+    result = read_step_result(study, ["amount", "staff"], datasets=[ORDERS, STAFFING],
+                              change=link_staffing_by(["order_id"]))
+    [item] = result.study_items
+    [column] = item.linked_columns.values()
+    expected = np.where(np.arange(600) < 350, staff, np.nan)
+    np.testing.assert_allclose(column.astype(float), expected)
+    # 350 of the 400 Training rows, which come first, have a row of their own day.
+    assert "350 of the 400 Training rows read a row" in shown_links_of(result)
+
+
+def test_a_signal_dated_the_outcome_s_own_day_is_found(tmp_path: Path) -> None:
+    study, _ = staffed_study(tmp_path / "study", ["site", "day"])
+    run = linked_explore_run(study, ["amount", "staff"], datasets=[ORDERS, STAFFING])
+    edit_run_file(run._folder, link_staffing_by(["site", "day"]))
+    run = opened_run(study, "linked")
+    finish(run)
+    name = joined(study, "staff").name
+    ranked = run._folder / "packet" / "table" / "tests-ranked-value.csv"
+    with ranked.open(encoding="utf-8-sig", newline="") as file:
+        first = next(csv.DictReader(file))
+    assert name in first.values()
+    assert "There are only dates in clean-staffing-1" in report_words(run)
+
+
 # --- What the Run plan says of the links ------------------------------------------------------
 
 
@@ -926,13 +1052,13 @@ def test_a_model_that_reads_a_linked_column_predicts_new_rows(tmp_path: Path) ->
     assert compared.models
 
 
-# --- What says that explore reads the links ---------------------------------------------------
+# --- What says that explore and effects read the links ----------------------------------------
 
 
-def test_the_dashboard_shows_the_links_panel_for_explore_alone() -> None:
+def test_the_dashboard_shows_the_links_panel_for_explore_and_effects() -> None:
     shown = {name for name, sections in dashboard.sections_of_workflows().items()
              if "links" in sections}
-    assert shown == {"explore"}, "effects reads its links from 0.6's ticket 32 on"
+    assert shown == {"explore", "effects"}
 
 
 def test_nothing_still_says_that_no_step_reads_the_links() -> None:

@@ -138,8 +138,9 @@ from .intervals import resamples_of
 from .leakage import (POSSIBLE_CHILD, TOO_GOOD, YES_NO_TYPE, Finding, after_outcome_findings,
                       child_of_target_findings, one_column_findings, possible_child_findings,
                       rows_known_before)
-from .links import (Home, Link, LinkableDataset, LinkedRead, LinkedReads, cutoffs_of, home_of,
-                    lacking_by_home, linked_reads_of, matches_of, no_predictor_left_text)
+from .links import (Home, Link, LinkableDataset, LinkedRead, LinkedReads, cutoff_bounds_of,
+                    home_of, lacking_by_home, linked_reads_of, matches_of,
+                    no_predictor_left_text)
 from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX, dataset_name_of
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
@@ -702,9 +703,10 @@ def linked_column_name_of(link: Link, column: str, *, is_timed: bool) -> str:
 
 def link_rows_and_cutoffs_of(home: LinkableDataset, reads: LinkedReads,
                              sampled: np.ndarray | None = None
-                             ) -> tuple[pd.DataFrame, np.ndarray]:
-    """The columns of `home` that `reads` matches its rows by, and each row's cutoff, for every
-    row, or for those at the positions `sampled`."""
+                             ) -> tuple[pd.DataFrame, tuple[np.ndarray, np.ndarray]]:
+    """The columns of `home` that `reads` matches its rows by, and the earliest and the latest
+    that each row's cutoff may be (`links.cutoff_bounds_of`), for every row, or for those at
+    the positions `sampled`."""
     keys = chain.from_iterable(read.link.keys for read in reads.reads)
     targets = pd.DataFrame({name: rows_at(home.columns[name], sampled)
                             for name in (*keys, reads.outcome, reads.cutoff_column)
@@ -712,8 +714,9 @@ def link_rows_and_cutoffs_of(home: LinkableDataset, reads: LinkedReads,
     if reads.outcome is None:
         # Only datasets with no times are read, so every row can read them.
         count = len(home.columns[PART_COLUMN]) if sampled is None else len(sampled)
-        return targets, np.zeros(count, dtype=SECONDS)
-    return targets, cutoffs_of(targets, reads.outcome, reads.cutoff_column)
+        always = np.zeros(count, dtype=SECONDS)
+        return targets, (always, always)
+    return targets, cutoff_bounds_of(targets, reads.outcome, reads.cutoff_column)
 
 
 def rows_at(column: pd.Series, rows: np.ndarray | None) -> pd.Series:
@@ -738,7 +741,7 @@ def _with_linked_columns(home: _Dataset, datasets: list[_Dataset], links: _Plann
         rng = np.random.default_rng(LINKED_CHECK_SEED)
         sampled = np.sort(rng.choice(home.rows, LINKED_CHECK_ROWS, replace=False))
     by_name = {dataset.name: dataset for dataset in datasets}
-    targets, cutoffs = link_rows_and_cutoffs_of(home, reads, sampled)
+    targets, (_, cutoffs) = link_rows_and_cutoffs_of(home, reads, sampled)
     needed = set()
     for target, predictors in links.roles.predictors.items():
         if links.homes.get(target) == home.name:
@@ -2925,7 +2928,8 @@ def _times_by_link(links: _PlannedLinks, target: str) -> dict[str, _KnownTime]:
         if read.known_at is not None:
             entry = _KnownTime(known=READ_BEFORE, why=_without_backticks(
                 f"It is read from {read.link.dataset}, only where its {read.known_at_text}, is "
-                f"before {reads.cutoff_text}."))
+                f"before {reads.cutoff_text}, or on its day where either has no hour. The run "
+                "counts the Training rows that rest on such a row."))
         times |= dict.fromkeys(read.columns, entry)
     for left_out in reads.left_out:
         times |= dict.fromkeys(left_out.columns, _KnownTime(

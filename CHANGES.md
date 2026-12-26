@@ -84,6 +84,41 @@ comes first. The version is the one `eda_helper/version.txt` names.
   from the dataset that holds it: the last value known before the row's outcome. The datasets are
   linked by the Unit key unless the Run file's `links` names other key columns, and `links` can also
   set an earlier cutoff. A dataset with no dates is read only once `links` says that its values never
+  change; until then the run goes on without its columns and warns you. Where a row shares its day with
+  the outcome and one of them has only a date, with no hour, explore reads the row and the Report warns
+  how many Training rows rest on such a row: if it was written after the outcome, the scores can look
+  better than they would on new rows. The Run plan says which Predictors come from which dataset, and
+  that the leakage check didn't measure them. It warns where a value could be read before it was known,
+  because another date in its dataset is later. The columns are saved as a Derived set, such as
+  `links-orders-1`. The Report counts the rows that read nothing and why, and shows what each link's evidence says. To predict new rows with a
+  model that reads such a column, give the new data a column of the name the Report gives it,
+  holding the last value known before each new row's cutoff. Where one dataset holds everything,
+  nothing changes.
+- **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
+  day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
+  reads its own site's row. `links` can also name the column that says when each row was known, and an
+  earlier cutoff than the outcome. Effects reads a row only where its time, in the column you name or
+  the default, is before the outcome, or may be, on a day it shares with it. It can't
+  tell whether that column is the right one, and it takes your word that a dataset marked `fixed` never changes. Estimates can differ from 0.5's in these cases:
+  - An event at the very time of the outcome no longer counts, nor one at the end of the follow-up days.
+  - Where the outcome has only a date, with no hour, an event with an hour on that day now counts. In
+    0.5 it was left out, unless its dataset was read by day.
+  - Where the Run file names no outcome time, the date that prepare split the Target's dataset on is
+    used, so check that it is when the outcome was recorded. In 0.5 every event counted. With
+    no such date, effects refuses a dataset that has times, as explore does, unless `links` marks it
+    `fixed`; both then read it whatever its times. `effects.follow_up_days` then applies too,
+    where 0.5 ignored it: a Unit that started too late to be followed for all those days is left out.
+  - Where `links` names an earlier cutoff, a Unit whose outcome has no cutoff time is left out.
+  - A Node that attaches no date is read by a date of its dataset, the one prepare split it on where
+    there is one. In 0.5 every event counted. Where a Node attaches `picked_at` and prepare split its
+    dataset on `posted_at`, each event is read by the later of the two.
+  - A dataset with no times is left out with a warning, unless `links` says that its values never
+    change.
+
+  Where an event and the outcome share a day and one of them has only a date, their order isn't known.
+  The event counts, and the Report now warns of it for every Node: how many Units rest on such an event,
+  what could be wrong with the estimate, and how to be surer. In 0.5 it warned only for a dataset read by
+  day.
   change; until then the run goes on without its columns and warns you. The Run plan says which
   Predictors come from which dataset, and its leakage check measures them as the run reads them. It warns
   where a value could be read before it was known, because another date in its dataset is later. The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows

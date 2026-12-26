@@ -29,25 +29,31 @@ newline, so the Dashboard computes the same hash from the same content.
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
   batch), `derived_sets` and `causal_graphs`.
-- `links`, how other Clean datasets are read for each Target row. Only explore reads it, where
-  no one Clean dataset holds a Target and every Predictor offered for it. Offer such a
-  Predictor by its own name, such as "oven_temp". The run reads it onto the Target's rows as a
-  column named for its dataset and link, such as "bakes_oven_temp_last_by_order_id", or
-  "sites_crew_by_site" from a dataset with no times. In `objective`, use its own name, and in
-  every other section that long name. `links` holds the `cutoff_column`, a time earlier
-  than the outcome, null for the outcome time: only rows known strictly before it are read. A
-  Target row missing either time reads nothing, and a time later than the outcome gives way to
-  the outcome's. And `datasets`, one item for each dataset not read by the defaults:
+- `links`, how other Clean datasets are read for each Target row. effects reads the datasets
+  attached to its Causal graphs' Nodes by it: one not listed is linked by its Node's Unit key
+  or, with none, read by day. explore reads it where no one Clean dataset holds a Target and
+  every Predictor offered for it. Offer such a Predictor by its own name, such as "oven_temp".
+  The run reads it onto the Target's rows as a column named for its dataset and link, such as
+  "bakes_oven_temp_last_by_order_id", or "sites_crew_by_site" from a dataset with no times. In
+  `objective`, use its own name, and in every other section that long name. `links` holds the
+  `cutoff_column`, a time earlier than the outcome, null for the outcome time: only rows known
+  strictly before it are read. A Target row missing either time reads nothing (effects leaves
+  its Unit out). Where the cutoff is later than the outcome, the outcome's time is used
+  instead. And `datasets`, one item for each dataset not read by the defaults:
   - `dataset`: the Clean dataset, by its exact version;
   - `keys`: the key columns it shares with the Target's dataset, null for the Unit key;
   - `known_at`: the column that says when each row was known. With null, it is the dataset's
     end time where a Causal graph in `inputs.causal_graphs` names one (the later of the two
     dates of a Node that has the hours between them), else the date that prepare split the
-    dataset on, else its first date column. The run warns where another of its dates is later
-    on some rows. In a column of dates with no hour, a row is known at the end of its day;
+    dataset on, else its first date column. In place of either of these two, effects takes
+    the first date a Node attaches on the rows where that is later. The run warns where
+    another of its dates is later on some rows. Where a row and the outcome
+    share a day and one of them has only a date, with no hour, the row is read and the run
+    warns;
   - `fixed`: for a dataset with no times, true to say its values never change, such as a
     product's weight, so it can be read. With false, the run goes on without its columns and
-    warns. It changes nothing for a dataset that has times.
+    warns. For a dataset that has times, it matters only where there is no outcome time to
+    read its rows before: with true they are read, and with false the run refuses.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call; and `fills`, how each column's missing values are
@@ -136,7 +142,8 @@ newline, so the Dashboard computes the same hash from the same content.
   (subtract the level's Training mean). "combined" joins categories in the listed order.
   An accepted "centered product" keeps its Training centers in `parameters`; a "fitted
   tree rule" keeps the branches and any fitted category labels there.
-- `effects`: the `outcome_time_column`, the time each Unit's outcome is recorded at;
+- `effects`: the `outcome_time_column`, the time each Unit's outcome is recorded at, null for
+  the date that prepare split the Target's dataset on (check that it is the outcome's);
   `follow_up_days`, how many days after a Unit starts its outcome is counted, null for no
   limit; `keyless_lag_days`, the days between a Unit passing a Node with no Unit key and
   the day whose value it takes, 0; `search_time_limit_minutes` for the graph search, 10;

@@ -232,3 +232,10 @@ from what was done: a script made from it has to match.
   `test_report_prepare.py`, `test_code_audit.py` and `test_build_workflow.py`. 10 tests failed. 9 were this phase's (a test's helper
   that calls `_log_column`, a stand-in without a new method, and a file the new `near` test named wrongly), mended and passed when
   run again. `test_links.py`'s timing (`test_reading_a_link_scales_with_the_rows`) passed alone.
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/b0cc4985-b5377268.md) finds 215 of 3,196 files different: the new log,
+  dictionary and `README.md` in each packet, `model_id` in the Leaderboards and Model cards, two fields in the profiles, and
+  the files that list them. No score, setting or estimate moved. The example's plain explore run writes 282 rows (262 KB), its
+  searched run 377 (327 KB).
+- 2026-12-26, maintainer, merging with 32. The README names the log, `phased-build.js` reads folders inside `eda_helper/`, and a
+  loop over two columns in `steps_explore_run_log.py` now reads the table's records, as `test_row_loops.py` asks.
