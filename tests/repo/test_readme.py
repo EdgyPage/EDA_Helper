@@ -69,14 +69,14 @@ QUOTED_PRINTS = [
     "Step 1 of 9: Propose the Run plan",
     "Step 6 of 9: Measure how much the Predictors overlap",
     "Step 7 of 9: Fit the models",
-    "Every check passed.",
+    "The checks of each column's role found no problem.",
     "No Proposal waits for a Decision now",
 ]
 # What the README quotes the explore run printing that counts Proposals a screen's borderline
 # result can tip: quoted as the floor pins (requirements.txt) print them, and checked printed
 # only there, since newer libraries may make one or two more or fewer (user decision
 # 2026-12-14; at the newest, the interaction screen passes one more Interaction feature).
-FLOOR_COUNTS = ["Proposals accepted in bulk: 28"]
+FLOOR_COUNTS = ["Proposals accepted in bulk: 31"]
 # The headings of each Report the README names, by run.
 REPORT_HEADINGS = {
     "run-prepare-orders-1": ["Topic index", "The Raw data", "Each column", "The Types form",
@@ -102,7 +102,8 @@ NO_LONGER_FOUND = "The step that made this Proposal ran again"
 SMALL_LATE_GAPS = ("There the miss is only a little larger than overall, while at `harbour` it "
                    "reaches several times the overall miss.")
 # File names the brief sections give as examples, which the walk doesn't make.
-EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1"]
+EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1",
+                       "packet/cleaning/"]
 # Why every Lead of the example is partial, as the README's step 20 says it: two years of data,
 # and a Lead's persistence is tested only from three (`leads.YEARS_TO_TEST_PERSISTENCE`).
 EVERY_LEAD_PARTIAL = ("With two years of data, as here, every Lead is marked Partial: whether "

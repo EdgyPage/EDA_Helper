@@ -47,10 +47,15 @@ of that name, holding the last value known before each row's cutoff.
   date, an outcome time column that does. A row dated a later day than the outcome is never read.
 - **A dataset with no times never changes.** The run goes on without such a dataset's columns, and
   warns you, until the Run file's `links` sets `fixed` to true for it.
-- **No linked column gives the Target away.** The leakage check doesn't measure these columns, and
-  the Run plan names them. Check yourself that nothing recorded after the outcome is in them.
-- **The Target's own columns were known before the outcome.** They have no time of their own, so
-  nothing checks this.
+- **No linked column gives the Target away.** Where explore fits models, the Run plan's leakage
+  checks measure these columns as the run reads them, on at most 100,000 of the Target's rows. The
+  plan says which checks ran for each Target. A run that stops before any model measures none of
+  them. A column with no warning isn't shown to be safe, so check yourself that nothing recorded
+  after the outcome is in them.
+- **The Target's own columns were known before the outcome.** No link checks this. The Run plan lists
+  each one as not known, unless you name it in the Run file's `columns.known_times` or its own dates
+  are later than the outcome's. Name the date it was known, and the plan compares that date with the
+  outcome's (see the leakage audit entry).
 
 ## Its effect size, and how to read it
 

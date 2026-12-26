@@ -110,7 +110,7 @@ def test_every_section_an_answer_names_has_its_keys_in_order() -> None:
 
 ADDED_DEFAULTS = {
     "objective": {"costs": {}},
-    "columns": {"features": {}, "locations": [], "keep_levels": {}},
+    "columns": {"features": {}, "locations": [], "keep_levels": {}, "known_times": []},
     "suite": {"search": "default", "rounds": "one", "pin": {}, "budget": None,
               "fit_weights": None, "interactions": 10, "interaction_models": 3,
               "coverage": 0.9},
@@ -578,8 +578,8 @@ def test_a_run_file_holds_column_names_and_roles_never_rows_of_data() -> None:
     problems = run_file.problems_in_run_file(written)
     assert problems == [
         'columns: "rows" isn\'t part of it; it holds only "grouping_columns", '
-        '"period_columns", "kinds", "fills", "features", "locations", "keep_levels" and '
-        '"notes".']
+        '"period_columns", "kinds", "fills", "features", "locations", "keep_levels", '
+        '"known_times" and "notes".']
     del written["columns"]["rows"]
     assert run_file.problems_in_run_file(written) == [
         'columns.kinds item 1: "examples" isn\'t part of it; it holds only "column" and '
@@ -1552,6 +1552,56 @@ def test_a_prepare_run_reads_no_links() -> None:
     written["links"]["datasets"] = [a_named_link()]
     [problem] = run_file.problems_in_run_file(written)
     assert problem.startswith("links: only ")
+
+
+# --- When a column's values were known ----------------------------------------------------
+
+
+def a_known_time(**changes: object) -> dict[str, object]:
+    return {"column": "discount", "known_at": "quoted_on", "before_outcome": False,
+            "notes": "", **changes}
+
+
+def a_run_file_with_known_times(*named: object) -> dict[str, object]:
+    written = a_run_file()
+    written["columns"]["known_times"] = list(named)
+    return written
+
+
+def test_a_run_file_names_when_columns_were_known_and_writes_them_in_order(
+        tmp_path: Path) -> None:
+    # Either the date column that says when, or that it was known before the outcome.
+    named = [a_known_time(),
+             a_known_time(column="staff", known_at=None, before_outcome=True)]
+    written = a_run_file_with_known_times(*(dict(reversed(item.items())) for item in named))
+    assert run_file.problems_in_run_file(written) == []
+    path = tmp_path / "run.json"
+    run_file.write_run_file(written, path)
+    read = run_file.read_run_file(path)["columns"]["known_times"]
+    assert read == named
+    assert [list(item) for item in read] == [list(a_known_time())] * 2
+
+
+@pytest.mark.parametrize(("change", "label"), [
+    ({"column": 7}, "columns.known_times item 1"),
+    ({"known_at": 7}, "columns.known_times item 1.known_at"),
+    ({"before_outcome": "yes"}, "columns.known_times item 1.before_outcome"),
+    ({"when": "early"}, "columns.known_times item 1"),
+    # It says neither when, nor that it was before; then both, which can disagree.
+    ({"known_at": None}, "columns.known_times item 1"),
+    ({"before_outcome": True}, "columns.known_times item 1"),
+])
+def test_a_known_time_of_the_wrong_shape_is_refused(change: dict[str, object],
+                                                    label: str) -> None:
+    written = a_run_file_with_known_times(a_known_time(**change))
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith(label)
+
+
+def test_a_column_whose_known_time_is_named_twice_is_refused() -> None:
+    written = a_run_file_with_known_times(a_known_time(), a_known_time(known_at="sold_on"))
+    [problem] = run_file.problems_in_run_file(written)
+    assert "columns.known_times" in problem and "discount" in problem
 
 
 @pytest.mark.parametrize(("workflow", "section", "key", "value", "problem"), [

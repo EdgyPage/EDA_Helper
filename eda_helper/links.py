@@ -39,7 +39,7 @@ import pandas as pd
 from pandas.api.types import is_bool_dtype, is_datetime64_any_dtype, is_numeric_dtype
 
 from .cache import DATE_TYPES, holds_only_dates
-from .graph import DURATION, CausalGraph, event_columns_of
+from .graph import DURATION, CausalGraph, comes_before, event_columns_of
 from .refusals import refuse
 from .shuffle_test import ALPHA, p_value
 from .text import duration_text, number_text, percent_text
@@ -65,6 +65,8 @@ CANNOT_TELL = "can't tell"
 
 # How the marks name the dataset that holds the Target.
 TARGET_DATASET = "the Target's dataset"
+
+SECONDS_AN_HOUR = 3600
 
 # The gaps between one key's rows show what is usual only when there are this many.
 LEAST_GAPS = 30
@@ -660,6 +662,86 @@ def _known_at_of(named: str | None, dataset: LinkableDataset, graphs: list[Causa
     return column, f"`{column}`, its first date column"
 
 
+def typical_lead_of(known_at: pd.Series, rows: np.ndarray, cutoffs: np.ndarray
+                    ) -> float | None:
+    """How long before its cutoff a Target row's value was typically known: the median hours
+    from the time in `known_at` of the linked row each one reads (`rows`, -1 for none) to its
+    cutoff in `cutoffs`. None where no row reads one."""
+    reads = rows >= 0
+    if not reads.any():
+        return None
+    leads = (cutoffs[reads] - seconds_known_of(known_at)[rows[reads]]).astype(np.int64)
+    # A row dated its cutoff's own day, with no hour, is read too: it counts as no lead.
+    return float(np.median(np.maximum(leads, 0))) / SECONDS_AN_HOUR
+
+
+def node_orders_of(home: str, links: list[dict[str, object]], graphs: list[CausalGraph]
+                   ) -> list[dict[str, object]]:
+    """The orders in which the datasets linked to `home`, the Target's own, can be added with it
+    as Nodes, for what each adds. Each holds its `datasets` and the `graph` that sets it: one
+    for each of `graphs`, of the datasets it has a Node for, then time's, of them all, whose
+    `graph` is None. `links` are the records of the links, each with its `known_at` and
+    `typical_lead_hours`.
+
+    In a graph's order a dataset stands where the last of its Nodes does, and two that the
+    graph doesn't order keep time's order. Time's order puts those whose values never change
+    first, then those known the longest before the cutoff, and `home` last."""
+    leads = {}
+    for link in links:
+        lead = link["typical_lead_hours"]
+        if link["known_at"] is None:
+            lead = np.inf
+        elif lead is None:
+            # No row reads a value, so nothing says when: just before the Target's own.
+            lead = -np.inf
+        leads[link["dataset"]] = lead
+    in_time = [*sorted(leads, key=lambda name: -leads[name]), home]
+    orders = []
+    for graph in graphs:
+        places = {name: _last_node_in(graph, name) for name in in_time}
+        placed = [name for name in in_time if places[name] is not None]
+        orders.append({"datasets": _in_graph_order(graph, placed, places),
+                       "graph": graph.version})
+    return [*orders, {"datasets": in_time, "graph": None}]
+
+
+def node_order_of(orders: list[dict[str, object]], read: set[str]
+                  ) -> tuple[list[str], str | None]:
+    """The order in which the datasets a model reads, `read`, are added as Nodes, and the
+    Causal graph that sets it, None where time does: the first of `orders` (`node_orders_of`)
+    that holds every one of them. Time's comes last and holds them all."""
+    order = next(order for order in orders if read.issubset(order["datasets"]))
+    return [name for name in order["datasets"] if name in read], order["graph"]
+
+
+def _last_node_in(graph: CausalGraph, dataset: str) -> str | None:
+    """The last of the Nodes of `graph` that `dataset` measures; None where it measures none."""
+    last = None
+    for node in graph.nodes:
+        measured = [attached.dataset for attached in node.datasets]
+        if dataset in measured and (last is None or comes_before(graph, last, node.name)):
+            last = node.name
+    return last
+
+
+def _in_graph_order(graph: CausalGraph, datasets: list[str], places: dict[str, str | None]
+                    ) -> list[str]:
+    """`datasets` in the order of `graph`, where `places` gives each one's Node; those it
+    doesn't order keep the order they are given in."""
+    left = list(datasets)
+    ordered = []
+    while left:
+        first = left[0]
+        # One pass ends at a dataset that nothing left comes before, since each move goes back
+        # along the graph's arrows.
+        for name in left:
+            if comes_before(graph, places[name], places[first]):
+                first = name
+        ordered.append(first)
+        left.remove(first)
+    return ordered
+
+
 def _end_column_in(graph: CausalGraph, dataset: LinkableDataset) -> str | None:
     """The end time `graph` names for `dataset`: the later of the two dates of a Node that has
     the hours between them; None where it names none."""
@@ -936,8 +1018,8 @@ def _reused_marks(link: Link, linked: pd.DataFrame, keyed: KeyedRows) -> list[Li
     example = linked[link.keys].iloc[keyed.rows[reused[0]]]
     example_text = joined_as_list([f'`{column}` "{key}"' for column, key in example.items()])
     text = (f"{count_of(count, 'key')} of {link.dataset} may be used again for something else, "
-            f"such as {example_text}: at least {_time_text(least_far)} pass between two of its "
-            f"rows, where the usual gap is {_time_text(usual)}. If they name different things, "
+            f"such as {example_text}: at least {time_text(least_far)} pass between two of its "
+            f"rows, where the usual gap is {time_text(usual)}. If they name different things, "
             f"give each its own key in a Cleaning script.")
     return [LinkMark(kind=REUSED, text=text)]
 
@@ -1077,10 +1159,10 @@ def _second_spelling_text(link: Link, column: str, second: SecondSpelling) -> st
             f"script.")
 
 
-def _time_text(seconds: float) -> str:
-    """A stretch of time in days, or in hours under two days."""
-    hours = seconds / 3600
-    if hours < 48:
+def time_text(seconds: float) -> str:
+    """A stretch of time in days, or in hours up to two days."""
+    hours = seconds / SECONDS_AN_HOUR
+    if hours <= 48:
         return duration_text(hours, "hour")
     return duration_text(hours / 24, "day")
 

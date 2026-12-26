@@ -367,7 +367,7 @@ def test_the_run_plan_of_a_later_run_reads_what_prepare_exported(finished: Finis
     content["inputs"]["clean_datasets"] = ["clean-orders-1"]
     content["columns"]["grouping_columns"] = ["order_id"]
     inputs = StepInputs(run_file={section: content[section]
-                                  for section in ("objective", "inputs", "columns")},
+                                  for section in ("objective", "inputs", "columns", "effects")},
                         study_folder=finished.study_folder)
     (proposal,) = run_plan.run_plan_result(inputs, "explore").proposals
     assert any("Unit key" in sentence for sentence in proposal.refuse)

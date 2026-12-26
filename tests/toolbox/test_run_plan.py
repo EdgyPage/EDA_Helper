@@ -13,6 +13,7 @@ import json
 import math
 import re
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -33,6 +34,9 @@ from eda_helper.refusals import Refused
 from test_segments import number_candidates
 
 CLEAN = "clean-orders-1"
+# What the plan lists of each Predictor's time, and which leakage checks ran.
+KNOWN_TIMES_ID = "table:run-plan-known-times"
+LEAKAGE_CHECKS_ID = "table:run-plan-leakage-checks"
 TYPES = {
     "order_date": {"type": "date"},
     "site": {"type": "categorical"},
@@ -79,8 +83,11 @@ def prepare_run_file(unit_key: str | None) -> dict[str, object]:
 
 def write_clean_dataset(study: Path, table: pd.DataFrame, types: dict[str, dict[str, object]],
                         *, name: str = CLEAN, unit_key: str | None = "unit_id",
-                        lineage: list[LineageEntry] | None = None) -> Path:
-    """A Clean dataset of `table` in `study`, as prepare exports one."""
+                        lineage: list[LineageEntry] | None = None,
+                        part: np.ndarray | None = None,
+                        left_out: np.ndarray | None = None) -> Path:
+    """A Clean dataset of `table` in `study`, as prepare exports one: each row's `part`, by
+    default Training and Validation in turn, and the rows the Split left out, where given."""
     cache_folder = study / f"cache-{name}"
     cache.write_column_cache([table], types, cache_folder)
     prepare_path = study / f"prepare-{name}.json"
@@ -88,10 +95,14 @@ def write_clean_dataset(study: Path, table: pd.DataFrame, types: dict[str, dict[
     entries = []
     if lineage is not None:
         entries = [dataclasses.asdict(entry) for entry in lineage]
+    if part is None:
+        part = np.where(np.arange(len(table)) % 2 == 0, "training", "validation")
+    new_columns = {}
+    if left_out is not None:
+        new_columns[clean_dataset.LEFT_OUT_COLUMN] = pd.Series(left_out)
     clean_dataset.write_clean_dataset(
         study / name, cache_folder=cache_folder, cached_columns=list(table),
-        new_columns={}, part=pd.Series(np.where(np.arange(len(table)) % 2 == 0, "training",
-                                                "validation")),
+        new_columns=new_columns, part=pd.Series(part),
         lineage={"entries": entries, "cleaning_scripts": []}, profile={},
         run_file=prepare_path)
     return study / name
@@ -208,7 +219,8 @@ def feature_count_job(rows: int, width: int) -> Callable[[], None]:
     prepare = prepare_run_file(None)
 
     def count() -> None:
-        assert run_plan._planned_feature_count(dataset, prepare, roles, {}, "target") == width
+        assert run_plan._planned_feature_count(dataset, prepare, roles, {}, "target",
+                                               linked_types={}) == width
 
     return count
 
@@ -366,7 +378,8 @@ def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) ->
                                                 run_plan.GROUPS_ARTIFACT_ID,
                                                 run_plan.ESTIMATE_ARTIFACT_ID,
                                                 run_plan.FEATURE_COUNTS_ID,
-                                                run_plan.SEARCH_PLAN_ID]
+                                                run_plan.SEARCH_PLAN_ID,
+                                                KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID]
     artifact = next(artifact for artifact in result.artifacts
                     if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
     groups = artifact.data.set_index("group")
@@ -423,7 +436,7 @@ def test_a_plan_whose_columns_all_pass_has_no_checks(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table({"north": 600, "south": 400}), TYPES)
     proposal = counted_proposal(tmp_path, ["site"])
     assert proposal.refuse == [] and proposal.warn == []
-    assert "Every check passed" in proposal.evidence
+    assert "The checks of each column's role found no problem." in proposal.evidence
     assert proposal.change == {"clean_datasets": [CLEAN], "derived_sets": [],
                                "targets": ["revenue"], "grouping_columns": ["site"],
                                "period_columns": []}
@@ -939,8 +952,9 @@ def test_a_step_with_no_earlier_rate_prevents_a_total(
 
 # --- The Search plan (D25 Q5, D23 Q21, as the user's G3 answer changed them) ---------------
 # Before anything runs, the Run plan shows each search stage's options, its fits and its
-# relative cost (its share of the stated operations), never a clock estimate, with the budget
-# in minutes and hours. With no seconds per operation yet, the budget reads as fits.
+# relative cost (its share of the stated operations), with the budget in minutes and hours. The
+# budget always reads as fits, as the search reads it (0.6's D23). A finished run's speed says
+# only how long those fits should take here, in the caption.
 
 
 def search_plan_of(study: Path, *, search_setting: str = "default",
@@ -1006,29 +1020,35 @@ def test_a_first_run_s_search_plan_reads_the_budget_as_fits_and_says_so(
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     plan = search_plan_of(tmp_path)
     assert plan is not None
-    assert f"{search.FIRST_RUN_FITS} fits" in plan.caption
+    assert f"{search.DEFAULT_BUDGET_FITS} fits" in plan.caption
     assert search.budget_text(search.DEFAULT_BUDGET_MINUTES) in plan.caption
 
 
-def test_with_a_finished_run_the_search_plan_spends_a_planted_budget_as_operations(
-        tmp_path: Path) -> None:
+@pytest.mark.parametrize("seconds", [0.01, 1e7])
+def test_a_finished_run_s_speed_changes_no_count_in_the_search_plan(
+        tmp_path: Path, seconds: float) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
-    plant_runs(tmp_path, [600.0])
-    plan = search_plan_of(tmp_path, budget="90 minutes")
-    assert plan is not None
-    assert search.budget_text(90) in plan.caption
-    assert f"{search.FIRST_RUN_FITS} fits" not in plan.caption
+    first = search_plan_of(tmp_path, budget="90 minutes")
+    plant_runs(tmp_path, [seconds])
+    later = search_plan_of(tmp_path, budget="90 minutes")
+    assert first is not None and later is not None
+    pd.testing.assert_frame_equal(later.data, first.data)
+    for plan in (first, later):
+        assert search.budget_text(90) in plan.caption
+        assert "270 fits" in plan.caption
 
 
 def search_plan_at(training_rows: int, validation_rows: int, *, target_type: str = "numeric",
-                   model: str = "ols", pin: dict[str, object] | None = None
-                   ) -> ArtifactData:
-    """The Search plan of `model` alone, fixed at `pin` where given, over nine Targets of
-    `target_type`, the sizes given as counts. Its
-    rate is so slow that the budget buys only the halving's one default per Target."""
+                   model: str = "ols", pin: dict[str, object] | None = None,
+                   seconds_per_operation: float | None = None,
+                   targets: int = 9) -> ArtifactData:
+    """The Search plan of `model` alone, fixed at `pin` where given, over `targets` Targets of
+    `target_type`, the sizes given as counts, at the Study's measured `seconds_per_operation`
+    where given. Neither ols nor logit has a setting to draw, so the halving has one
+    candidate per Target whatever the budget."""
     values = pd.Series(np.arange(10, dtype=float))
     predictors = [f"measure_{index}" for index in range(4)]
-    names = [f"target_{index}" for index in range(9)]
+    names = [f"target_{index}" for index in range(targets)]
     columns = dict.fromkeys([*predictors, *names], values)
     types = dict.fromkeys(predictors, "numeric") | dict.fromkeys(names, target_type)
     dataset = SimpleNamespace(columns=columns, types=types)
@@ -1040,15 +1060,15 @@ def search_plan_at(training_rows: int, validation_rows: int, *, target_type: str
     sizes = {"n": float(training_rows + validation_rows), "n_tr": float(training_rows),
              "n_v": float(validation_rows)}
     return run_plan.search_plan_artifact(content["suite"], sizes, run_plan._roles_of(content),
-                                         [dataset], 1e9)
+                                         [dataset], seconds_per_operation)
 
 
 @pytest.mark.parametrize(("training_rows", "validation_rows", "expected"), [
-    (25_000, 50_000, 9), (25_000, 50_001, 10), (25_001, 50_000, 13),
+    (25_000, 50_000, 9), (25_000, 50_001, 18), (25_001, 50_000, 27),
 ])
 def test_the_search_plan_counts_no_fit_for_a_halving_round_that_repeats_its_rows(
         training_rows: int, validation_rows: int, expected: int) -> None:
-    # Nine defaults: a third reach round two and a ninth round three.
+    # Each Target has its own halving, whose one candidate reaches every round.
     table = search_plan_at(training_rows, validation_rows).data.set_index("stage")
     assert table.at["models", "fits"] == expected
 
@@ -1100,6 +1120,156 @@ def test_the_search_plan_s_relative_cost_prices_only_the_first_round_where_rows_
     assert table.at["models", "relative_cost"] / table.at["interactions", "relative_cost"] == (
         pytest.approx(9 * ols / stage))
     assert "fits a candidate again at each round it reaches" not in plan.caption
+
+
+def test_the_search_plan_gives_each_target_s_search_the_whole_budget() -> None:
+    one, nine = (search_plan_at(25_000, 50_000, model="gradient_boosting", targets=targets)
+                 .data.set_index("stage").at["models", "fits"] for targets in (1, 9))
+    assert one > 1, "settings drawn beside the default"
+    assert nine == 9 * one
+
+
+def minutes_in(text: str) -> list[float]:
+    """Every duration `text` gives in seconds, minutes or hours, in minutes."""
+    in_minutes = {"second": 1 / 60, "minute": 1.0, "hour": 60.0}
+    return [float(number.replace(",", "")) * in_minutes[unit] for number, unit in
+            re.findall(r"(\d[\d,]*(?:\.\d+)?) (second|minute|hour)", text)]
+
+
+def search_plan_taking(minutes: float, *, targets: int = 1, model: str = "ols",
+                       training_rows: int = 25_000) -> ArtifactData:
+    """`search_plan_at`'s plan of `model` over `targets` Targets, its budget the default 20
+    minutes, in a Study whose measured speed makes its planned work take `minutes`."""
+    plan_at = partial(search_plan_at, training_rows, 50_000, model=model, targets=targets)
+    row = plan_at().data.set_index("stage").loc["interactions"]
+    sizes = {"n": training_rows + 50_000.0,
+             "n_tr": float(min(training_rows, search.STAGE_TRAINING_ROWS)), "n_v": 50_000.0,
+             "p": 4, "q": 5, "K": 1}
+    pair = (model_cost_of("ols", sizes, {}).operations
+            + model_cost_of(search.TREE_STAND_IN, sizes,
+                            search.TREE_STAND_IN_SETTINGS).operations)
+    planned = row["fits"] / 2 * pair / row["relative_cost"]
+    return plan_at(seconds_per_operation=minutes * 60 / planned)
+
+
+@pytest.mark.parametrize("minutes", [2.0, 200.0])
+def test_the_search_plan_says_where_its_fits_should_take_far_from_the_minutes_asked_for(
+        minutes: float) -> None:
+    caption = search_plan_taking(minutes).caption
+    assert search.budget_text(search.DEFAULT_BUDGET_MINUTES) in caption
+    # The tolerance leaves room for rounding, and for the screens, which are no fits.
+    assert any(stated == pytest.approx(minutes, rel=0.1) for stated in minutes_in(caption)
+               ), caption
+    assert "suite.budget" in caption, "the setting to change"
+
+
+FAR_WORDS = re.compile(r"far (?:more|less) than the")
+
+
+@pytest.mark.parametrize(("targets", "minutes", "far"), [
+    (1, 45.0, "far more than the"), (3, 45.0, None), (3, 25.0, "far less than the"),
+    (3, 150.0, "far more than the"),
+])
+def test_the_search_plan_compares_every_target_s_time_with_every_target_s_minutes(
+        targets: int, minutes: float, far: str | None) -> None:
+    # Each Target's search has the whole budget, so 45 minutes over 3 Targets is no overrun.
+    caption = search_plan_taking(minutes, targets=targets).caption
+    found = FAR_WORDS.search(caption)
+    assert (found and found[0]) == far, caption
+    assert minutes_in(caption).count(20) >= 1, "the budget of one Target"
+    if targets == 3:
+        assert "3 Targets" in caption
+        assert 60 in minutes_in(caption), "the minutes of the 3 Targets together"
+    else:
+        assert "Targets" not in caption[:caption.index("One row for each stage")], caption
+
+
+@pytest.mark.parametrize(("minutes", "stated"), [
+    (0.4, "less than a minute"), (1.2, "about 1 minute,"), (45.4, "about 45 minutes,"),
+    (59.8, "about 1 hour,"), (105.0, "about 2 hours,"), (46_697.0, "about 778 hours,"),
+])
+def test_the_search_plan_gives_its_time_to_the_nearest_minute_or_hour_from_one_earlier_run(
+        minutes: float, stated: str) -> None:
+    caption = search_plan_taking(minutes).caption
+    assert stated in caption, caption
+    assert "one earlier run" in caption
+
+
+def test_a_search_plan_whose_stages_cost_most_names_the_settings_that_skip_them() -> None:
+    plan = search_plan_taking(200.0, model="gradient_boosting", training_rows=1_000_000)
+    share = plan.data.set_index("stage").at["models", "relative_cost"]
+    assert share < 0.5, "the stages hold most of the cost"
+    assert 'suite.search to "off"' in plan.caption
+    assert "suite.pin" in plan.caption[:plan.caption.index("One row for each stage")]
+    assert "Give a smaller suite.budget" not in plan.caption
+
+
+def test_a_search_plan_whose_halving_costs_most_offers_a_smaller_budget_and_no_promise(
+        ) -> None:
+    plan = search_plan_taking(200.0, model="gradient_boosting")
+    share = plan.data.set_index("stage").at["models", "relative_cost"]
+    assert share > 0.5, "halving holds most of the cost"
+    assert "Give a smaller suite.budget" in plan.caption
+    assert "doesn't promise" in plan.caption
+    assert 'suite.search to "off"' not in plan.caption
+
+
+def test_the_search_plan_says_why_a_budget_of_60_fits_can_plan_fewer() -> None:
+    plan = search_plan_at(25_000, 50_000, model="gradient_boosting", targets=1)
+    assert plan.data["fits"].sum() < search.DEFAULT_BUDGET_FITS
+    why = r"fewer fits than the budget's 60[^.]*counts as more than one"
+    assert re.search(why, plan.caption), plan.caption
+
+
+def test_the_search_plan_says_once_that_the_search_can_make_other_fits_than_it_expects(
+        ) -> None:
+    caption = search_plan_at(25_000, 50_000).caption
+    assert caption.count("fits the plan expects") == 1
+    for reason in ("come out the same", "class balancing", "k-nearest neighbours",
+                   "can't be fitted"):
+        assert reason in caption, reason
+
+
+def test_a_search_plan_with_every_model_pinned_says_that_nothing_is_searched() -> None:
+    for seconds in (None, 1e-15, 1e3):
+        caption = search_plan_at(25_000, 50_000, pin={"predictors": "relief"},
+                                 seconds_per_operation=seconds).caption
+        assert "nothing is searched" in caption
+        assert not re.search(r"\bhalving\b|\bfits\b", caption, re.IGNORECASE), caption
+
+
+def test_the_search_plan_offers_a_larger_budget_only_where_a_model_has_settings_to_vary(
+        ) -> None:
+    captions = {model: search_plan_at(25_000, 50_000, model=model,
+                                      seconds_per_operation=1e-15).caption
+                for model in ("ols", "gradient_boosting")}
+    assert "Give a larger suite.budget" in captions["gradient_boosting"]
+    assert "Give a larger suite.budget" not in captions["ols"]
+    assert "suite.add" in captions["ols"], "the setting to change"
+
+
+@pytest.mark.parametrize("seconds_per_operation", [1e-15, 1e3])
+def test_the_search_plan_offers_no_budget_where_every_model_is_pinned(
+        seconds_per_operation: float) -> None:
+    caption = search_plan_at(25_000, 50_000, pin={"predictors": "relief"},
+                             seconds_per_operation=seconds_per_operation).caption
+    assert "A different suite.budget wouldn't change it" in caption
+    assert "suite.pin" in caption, "the setting to change"
+
+
+def test_the_search_plan_names_no_setting_where_its_fits_should_take_the_minutes_asked_for(
+        ) -> None:
+    caption = search_plan_taking(search.DEFAULT_BUDGET_MINUTES).caption
+    stated = [minutes for minutes in minutes_in(caption)
+              if minutes == pytest.approx(search.DEFAULT_BUDGET_MINUTES, rel=0.1)]
+    assert len(stated) >= 2, f"the minutes asked for and the time expected: {caption}"
+    assert "suite.budget" not in caption
+
+
+def test_a_first_run_s_search_plan_gives_no_time_but_the_minutes_asked_for() -> None:
+    caption = search_plan_at(25_000, 50_000).caption
+    assert set(minutes_in(caption)) == {search.DEFAULT_BUDGET_MINUTES}, caption
+    assert "suite.budget" not in caption
 
 
 @pytest.mark.parametrize("count", [1, 4])
@@ -1253,6 +1423,27 @@ def test_each_leave_out_proposal_cites_the_plan_s_table_of_its_findings(tmp_path
         assert row["Target"] == "revenue" and row["Finding"] in proposal.evidence
 
 
+def test_the_leakage_audit_reads_no_row_the_split_left_out(tmp_path: Path) -> None:
+    """`revenue_echo` gives revenue away on the rows the Split kept, and is noise on those it
+    left out, in Training and Validation alike."""
+    table = leaky_table()
+    left_out = np.arange(len(table)) % 10 < 6
+    noise = np.random.default_rng(8).normal(50, 13, len(table))
+    noisy = table.assign(revenue_echo=np.where(
+        left_out, [f"{value:.2f}" for value in noise], table["revenue_echo"]))
+    content = explore_run_file(targets={"revenue": ["staff", "revenue_echo"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    found = []
+    for name, rows in (("same", table), ("noisy", noisy)):
+        study = tmp_path / name
+        study.mkdir()
+        write_clean_dataset(study, rows, LEAKY_TYPES, left_out=left_out)
+        found.append([proposal.evidence for proposal in
+                      left_out_proposals(plan_of(study, content), "revenue_echo")])
+    assert len(found[0]) == 1
+    assert found[1] == found[0]
+
+
 def leave_out_decided(answer: str) -> dict[str, object]:
     """A Decision with `answer` on a `leave_out:` Proposal, as the Run file keeps it."""
     return {"answer": answer, "reason": "", "date": "2026-12-03", "new_value": None,
@@ -1338,6 +1529,275 @@ def test_a_child_of_the_target_in_the_drawn_causal_graph_is_refused_as_a_predict
         assert words in refusal
     # Staffing causes Revenue: a parent, not a child.
     assert not any(re.search(r"\bstaff\b", sentence) for sentence in refusals)
+
+
+# When each Predictor became known (0.6's ticket 36)
+
+
+def a_known_time(column: str, known_at: str | None = None) -> dict[str, object]:
+    """The Run file's word on when `column` was known: by the date `known_at`, or, with none,
+    before the outcome."""
+    return {"column": column, "known_at": known_at, "before_outcome": known_at is None,
+            "notes": ""}
+
+
+def timed_run_file(predictors: list[str], *named: dict[str, object], workflow: str = "explore",
+                   scope: str = "full", target: str = "revenue",
+                   outcome_time: str | None = "outcome_date") -> dict[str, object]:
+    """A run of `target` over the leaky orders whose Run file names when columns were known."""
+    content = explore_run_file(targets={target: predictors}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    content["workflow"] = workflow
+    content["analysis"]["explore"] = scope
+    content["effects"]["outcome_time_column"] = outcome_time
+    if named:
+        content["columns"]["known_times"] = list(named)
+    return content
+
+
+def timed_plan(study: Path, content: dict[str, object]) -> StepResult:
+    """The Run plan of `content` over the leaky orders, given only what the runner gives it."""
+    write_clean_dataset(study, leaky_table(), LEAKY_TYPES)
+    workflow = workflows.workflow_of(content)
+    sections = workflows.run_file_sections(workflow.steps[0].reads, content)
+    return plan_of(study, sections, content["workflow"])
+
+
+def table_of(result: StepResult, artifact_id: str) -> ArtifactData:
+    found = [artifact for artifact in result.artifacts if artifact.id == artifact_id]
+    assert len(found) == 1, f"the plan makes no {artifact_id}"
+    assert artifact_id in result.proposals[0].artifact_ids
+    return found[0]
+
+
+def known_times_of(result: StepResult) -> dict[str, dict[str, str]]:
+    """What the plan lists of each Predictor's time, by its name."""
+    table = table_of(result, KNOWN_TIMES_ID).data
+    assert list(table.columns) == ["Target", "Predictor", "Known", "Why"]
+    return {row["Predictor"]: row for row in table.to_dict("records")}
+
+
+def leakage_check_of(result: StepResult, words: str) -> dict[str, str]:
+    """The one row on the check named with `words`: whether it ran for its Target, and why."""
+    table = table_of(result, LEAKAGE_CHECKS_ID).data
+    assert list(table.columns) == ["Target", "Check", "Ran", "Why"]
+    [row] = table[table["Check"].str.contains(words)].to_dict("records")
+    return row
+
+
+# order_date is before every outcome, and billing_date after it on three Training rows.
+@pytest.mark.parametrize("workflow", ["explore", "effects"])
+@pytest.mark.parametrize("column", ["revenue_echo", "review_score"])
+def test_a_column_known_by_a_date_after_the_outcome_is_refused_whatever_its_score(
+        tmp_path: Path, workflow: str, column: str) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff", column], a_known_time(column, "billing_date"), workflow=workflow))
+    [refusal] = result.proposals[0].refuse
+    for words in (column, "billing_date", "outcome_date", "revenue", "3 Training rows"):
+        assert words in refusal
+    assert "later" in known_times_of(result)[column]["Known"]
+
+
+@pytest.mark.parametrize("workflow", ["explore", "effects"])
+@pytest.mark.parametrize("known_at", ["order_date", None])
+def test_the_same_values_named_as_known_early_are_kept(
+        tmp_path: Path, workflow: str, known_at: str | None) -> None:
+    content = timed_run_file(["staff", "revenue_echo"], a_known_time("revenue_echo", known_at),
+                             workflow=workflow)
+    result = timed_plan(tmp_path, content)
+    assert result.proposals[0].refuse == []
+    listed = known_times_of(result)
+    assert "before the outcome" in listed["revenue_echo"]["Known"]
+    if known_at is not None:
+        assert known_at in listed["revenue_echo"]["Why"]
+    # The user's word alone isn't listed as a date that was checked is.
+    is_word = known_at is None
+    assert ("said to be" in listed["revenue_echo"]["Known"]) == is_word
+    assert ("rests on your word" in listed["revenue_echo"]["Why"]) == is_word
+    assert listed["staff"]["Known"] == "not known"
+    if workflow == "explore":
+        read = steps_explore_dataset.clean_dataset_and_objective(
+            StepInputs(run_file=content, study_folder=tmp_path))
+        [profile] = [artifact.data for artifact in read.artifacts
+                     if artifact.id == "profile:explore-revenue"]
+        assert profile["predictors"] == ["staff", "revenue_echo"]
+
+
+@pytest.mark.parametrize(("workflow", "scope"), [("explore", "full"), ("explore", "eda"),
+                                                 ("effects", "full")])
+def test_a_column_with_no_time_is_listed_as_not_known_whatever_its_score(
+        tmp_path: Path, workflow: str, scope: str) -> None:
+    predictors = ["staff", "revenue_echo", "review_score"]
+    result = timed_plan(tmp_path, timed_run_file(predictors, workflow=workflow, scope=scope))
+    listed = known_times_of(result)
+    assert list(listed) == predictors
+    assert {row["Known"] for row in listed.values()} == {"not known"}
+    assert "3 of the 3 listed are not known" in result.proposals[0].evidence
+    assert {row["Target"] for row in listed.values()} == {"revenue"}
+
+
+def test_a_named_date_with_no_outcome_time_to_compare_isn_t_shown_to_be_before_it(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff"], a_known_time("staff", "order_date"), outcome_time=None))
+    row = known_times_of(result)["staff"]
+    assert row["Known"] == "not shown to be before the outcome"
+    assert "order_date" in row["Why"] and "outcome_time_column" in row["Why"]
+    assert "0 of the 1 listed are not known" in result.proposals[0].evidence
+    assert "1 is not shown to be before the outcome" in result.proposals[0].evidence
+
+
+@pytest.mark.parametrize("known_at", ["site", "no_such_date"])
+def test_a_known_time_that_names_no_date_column_is_refused(tmp_path: Path, known_at: str
+                                                           ) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff"], a_known_time("staff", known_at)))
+    [refusal] = result.proposals[0].refuse
+    assert "staff" in refusal and known_at in refusal and "known_times" in refusal
+
+
+def test_a_named_date_on_the_outcome_s_own_day_isn_t_shown_to_be_before_it(tmp_path: Path
+                                                                            ) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff"], a_known_time("staff", "outcome_date")))
+    assert result.proposals[0].refuse == []
+    row = known_times_of(result)["staff"]
+    assert row["Known"] == "not shown to be before the outcome" and "same day" in row["Why"]
+
+
+def test_a_known_time_for_no_predictor_is_warned_of(tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff"], a_known_time("staf")))
+    [warning] = result.proposals[0].warn
+    assert "staf," in warning and "known_times" in warning
+
+
+@pytest.mark.parametrize("workflow", ["explore", "effects"])
+@pytest.mark.parametrize("known_at", ["order_date", None])
+def test_a_late_date_predictor_said_to_be_known_early_is_still_refused(
+        tmp_path: Path, workflow: str, known_at: str | None) -> None:
+    unnamed = timed_plan(tmp_path / "unnamed", timed_run_file(
+        ["staff", "billing_date"], workflow=workflow))
+    assert len(unnamed.proposals[0].refuse) == (workflow == "effects")
+    assert known_times_of(unnamed)["billing_date"]["Known"] == "later than the outcome"
+    named = timed_plan(tmp_path / "named", timed_run_file(
+        ["staff", "billing_date"], a_known_time("billing_date", known_at), workflow=workflow))
+    [refusal] = named.proposals[0].refuse
+    assert "billing_date is later than outcome_date" in refusal and "known_times" in refusal
+    assert known_times_of(named)["billing_date"]["Known"] == "later than the outcome"
+    assert leakage_check_of(named, "named date")["Ran"] == "yes"
+
+
+@pytest.mark.parametrize("scope", ["full", "eda"])
+def test_a_late_date_predictor_nobody_named_is_warned_of_and_the_run_goes_on(
+        tmp_path: Path, scope: str) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", "billing_date"], scope=scope))
+    plan = result.proposals[0]
+    assert plan.refuse == []
+    [warning] = plan.warn
+    for words in ("billing_date", "revenue", "on 3 Training rows", "Only Training rows",
+                  "Remove billing_date", "columns.known_times"):
+        assert words in warning
+    assert "1 is later than the outcome" in plan.evidence
+    assert "found no problem" not in plan.evidence and "found nothing" not in plan.evidence
+
+
+def test_a_date_later_only_on_held_out_rows_isn_t_read(tmp_path: Path) -> None:
+    table = leaky_table()
+    held_out = [row for row in range(len(table)) if row % 2 == 1]
+    table["billing_date"] = table["order_date"]
+    table.loc[held_out, "billing_date"] = "2099-01-01"
+    write_clean_dataset(tmp_path, table, LEAKY_TYPES)
+    result = plan_of(tmp_path, timed_run_file(["staff", "billing_date"]), "explore")
+    assert result.proposals[0].warn == [] and result.proposals[0].refuse == []
+    assert known_times_of(result)["billing_date"]["Known"] == "not known"
+
+
+def test_a_plan_that_names_no_time_asks_the_same_and_a_named_one_is_asked_again(
+        tmp_path: Path) -> None:
+    predictors = ["staff", "review_score"]
+    unnamed = timed_plan(tmp_path / "unnamed", timed_run_file(predictors))
+    assert [proposal.id for proposal in unnamed.proposals] == [run_file.RUN_PLAN_ID]
+    plan = unnamed.proposals[0]
+    assert plan.refuse == [] and plan.warn == [] and "known_times" not in plan.change
+    named = timed_plan(tmp_path / "named", timed_run_file(
+        predictors, a_known_time("staff"))).proposals[0]
+    assert named.change != plan.change
+
+
+@pytest.mark.parametrize("column", ["revenue_echo", "unit_id"])
+def test_a_flagged_column_s_question_asks_when_its_value_was_first_available(
+        tmp_path: Path, column: str) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", column]))
+    [proposal] = left_out_proposals(result, column)
+    asked = " ".join([proposal.evidence, *proposal.warn])
+    assert re.search(r"[Ww]hen [^.?]*first available", asked)
+    assert re.search(r"score (can't|doesn't|can not|cannot)", asked)
+
+
+@pytest.mark.parametrize("known_at", ["order_date", None])
+def test_a_flagged_column_s_question_says_that_naming_a_time_doesn_t_withdraw_it(
+        tmp_path: Path, known_at: str | None) -> None:
+    named = timed_plan(tmp_path / "named", timed_run_file(
+        ["staff", "revenue_echo"], a_known_time("revenue_echo", known_at)))
+    [proposal] = left_out_proposals(named, "revenue_echo")
+    assert re.search(r"doesn't withdraw this Proposal, since", proposal.evidence)
+    unnamed = timed_plan(tmp_path / "unnamed", timed_run_file(["staff", "revenue_echo"]))
+    [proposal] = left_out_proposals(unnamed, "revenue_echo")
+    assert "withdraw" not in proposal.evidence
+
+
+def test_the_plan_s_evidence_names_the_leakage_checks_that_ran_and_what_they_found(
+        tmp_path: Path) -> None:
+    quiet = timed_plan(tmp_path / "quiet", timed_run_file(["staff"])).proposals[0].evidence
+    assert re.search(r"one-column score and the search for a possible child of the Target ran, "
+                     r"and found nothing", quiet)
+    flagged = timed_plan(tmp_path / "flagged", timed_run_file(["staff", "revenue_echo"]))
+    assert "found nothing" not in flagged.proposals[0].evidence
+    assert "found at least one Predictor to look at" in flagged.proposals[0].evidence
+    unscored = timed_plan(tmp_path / "eda", timed_run_file(["staff"], scope="eda"))
+    assert "No leakage check ran" in unscored.proposals[0].evidence
+
+
+def test_the_guide_names_the_leakage_checks_as_the_plan_s_table_does() -> None:
+    entry = Path(__file__).parents[2] / "docs" / "guide" / "leakage-audit.md"
+    words = " ".join(entry.read_text(encoding="utf-8").split()).lower()
+    for check in (run_plan.SCORE_CHECK, run_plan.CHILD_CHECK, run_plan.DATE_CHECK,
+                  run_plan.DRAWN_CHECK):
+        assert f"**{check.lower()}:**" in words
+
+
+def test_the_plan_says_which_leakage_checks_ran_and_that_no_warning_isn_t_safety(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", "review_score"]))
+    for words in ("one-column score", "possible child"):
+        assert leakage_check_of(result, words) | {"Ran": "yes", "Target": "revenue"} == (
+            leakage_check_of(result, words))
+    # No column is named with a date, so none was compared with the outcome's.
+    assert leakage_check_of(result, "named date")["Ran"] == "no"
+    caption = table_of(result, LEAKAGE_CHECKS_ID).caption
+    assert re.search(r"no warning[^.]*(n't|\bnot\b)", caption)
+
+
+def test_a_named_date_that_was_compared_is_said_to_have_been_checked(tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(
+        ["staff"], a_known_time("staff", "order_date")))
+    assert leakage_check_of(result, "named date")["Ran"] == "yes"
+
+
+# A score for several classes was measured first: it warns on true early readings, as the
+# yes/no score does, so the plan says that none was made (the ticket's Comments).
+def test_the_plan_says_the_one_column_score_didn_t_run_for_a_target_of_several_classes(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff", "revenue"], target="site"))
+    row = leakage_check_of(result, "one-column score")
+    assert row["Ran"] == "no" and "classes" in row["Why"]
+    assert leakage_check_of(result, "possible child")["Ran"] == "yes"
+
+
+def test_a_plan_that_stops_before_any_model_says_that_it_scored_no_column(
+        tmp_path: Path) -> None:
+    result = timed_plan(tmp_path, timed_run_file(["staff"], scope="eda"))
+    for words in ("one-column score", "possible child"):
+        assert leakage_check_of(result, words)["Ran"] == "no"
 
 
 # suite.only "best": the best of each family in the latest finished run's top slots
@@ -1462,7 +1922,7 @@ def test_the_plan_a_run_makes_counts_the_models_suite_only_and_suite_add_name(
     options = plan.data.set_index("stage")["options"]
     assert set(options["models"].split(", ")) == {"ols", "knn"}
     assert "knn_predictors" in options.index
-    assert "the plan makes at most" in plan.caption
+    assert "the stages make fewer fits" in plan.caption, "where two lists come out the same"
     assert "counts a pinned model as searched" in plan.caption, "the run gives it no pin"
 
 
@@ -1640,11 +2100,13 @@ def test_the_plan_reads_a_time_to_event_target_by_its_columns(
 DETECTABLE_SITE_ROWS = {"north": 1200, "south": 800, "small": 400}
 
 
-def detectable_of(study: Path, table: pd.DataFrame) -> tuple[float, float, str]:
+def detectable_of(study: Path, table: pd.DataFrame, *, left_out: np.ndarray | None = None
+                  ) -> tuple[float, float, str]:
     """The Run plan's detectable difference for revenue over every row and for its smallest
-    Segment, read from its own section's row, and the Proposal's evidence."""
+    Segment, read from its own section's row, and the Proposal's evidence. The Split left out
+    the rows `left_out` marks."""
     study.mkdir(parents=True, exist_ok=True)
-    write_clean_dataset(study, table, TYPES)
+    write_clean_dataset(study, table, TYPES, left_out=left_out)
     explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
                                periods=[], clean_datasets=[CLEAN])
     result = plan_of(study, explore)
@@ -1684,6 +2146,19 @@ def test_the_run_plan_s_detectable_difference_reads_training_s_spread(tmp_path: 
                                    _revenue_scaled(table, training, 3.0))[:2]
     assert wider_elsewhere == pytest.approx(first, rel=1e-9)
     assert wider_training == pytest.approx([3.0 * value for value in first], rel=1e-3)
+
+
+def test_the_run_plan_s_detectable_difference_reads_no_row_the_split_left_out(
+        tmp_path: Path) -> None:
+    table = orders_table(DETECTABLE_SITE_ROWS)
+    left_out = np.arange(len(table)) % 4 < 2
+    every_row = detectable_of(tmp_path / "every", table)[0]
+    kept = detectable_of(tmp_path / "kept", table, left_out=left_out)[:2]
+    changed = detectable_of(tmp_path / "changed", _revenue_scaled(table, left_out, 5.0),
+                            left_out=left_out)[:2]
+    assert changed == pytest.approx(kept, rel=1e-9)
+    # Half the Validation rows are left, so only a wider difference can be found.
+    assert kept[0] > 1.2 * every_row
 
 
 @pytest.mark.parametrize("name", ["FLOOR_ROWS", "FLOOR_UNITS"])

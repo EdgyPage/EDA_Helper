@@ -649,8 +649,9 @@ by Target, Grouping column and **Period** (a span of time whose Predictors are d
 differently from the spans beside it, which the periods Workflow finds), with the checks on
 each column's role. When earlier finished runs give consistent rates and the Run plan counts
 work, it estimates how long that counted work should take. It comes after
-`Step 1 of 9: Propose the Run plan`, and here it ends
-`Every check passed.`
+`Step 1 of 9: Propose the Run plan`, and here it says
+`The checks of each column's role found no problem.` It then lists what is known of when each
+Predictor became known, and which leakage checks ran.
 
 Done when it prints `the run waits here for your Decision`; go to step 18.
 
@@ -714,18 +715,18 @@ answered by the notebook's step 4 cell:
   whether another tree model also improves on OLS. For `late`, gradient boosting's interval
   lies above Logit's in the same way, so it proposes `model:late:random_forest`. For both
   Targets, it also proposes new Predictors made from those offered, such as bins of `items`
-  and the mean of `items` at each site, and for `order_value` **Interaction features**:
-  Predictors made from two Predictors together, such as `items` with `priority`. In all, 28
+  and the mean of `items` at each site, and **Interaction features**:
+  Predictors made from two Predictors together, such as `items` with `priority`. In all, 31
   Proposals: for `order_value` 8 new Predictors, 8 Interaction features and 5 models, and for
-  `late` 6 new Predictors and 1 model.
+  `late` 6 new Predictors, 3 Interaction features and 1 model.
   Each Proposal carries its check's evidence. The step 4 cell accepts them all, printing
-  `Proposals accepted in bulk: 28`, and when you run the step 3 cell again, step 7 runs again
-  and fits them too. That 28 is what the run makes with each library at the version
+  `Proposals accepted in bulk: 31`, and when you run the step 3 cell again, step 7 runs again
+  and fits them too. That 31 is what the run makes with each library at the version
   `requirements.txt` gives. The check that proposes Interaction features tests each candidate
   pair on Validation against a cutoff for its adjusted p-value, and with newer library
   versions a candidate near that cutoff can come out the other way: you may see a Proposal
   more or fewer, such as a ninth Interaction feature for `order_value` and
-  `Proposals accepted in bulk: 29`. That is expected, not an error, and the later numbers
+  `Proposals accepted in bulk: 32`. That is expected, not an error, and the later numbers
   shift with it: the Report's "Candidate comparison" and the other parts step 20 reads, and the
   comparisons in step 21. To count the Proposals of each kind, read the list the step 3 cell
   prints at this stop: each Proposal's name starts with its kind, `feature:`, `interaction:`
@@ -790,11 +791,11 @@ a Lead up: a small gap is a weaker reason to look.
 
 An explore run's `packet/rows.csv` adds which rows each Target's models read. In its
 `models_read:order_value` column, True means the models were fitted on the row or scored on it.
-False means the Split left the row out, or the row lacks a value the models need. A Target that is
-a time to event has no such column, and a model fitted from a graph you drew may read other
-rows than the ones marked. If a run reads several Clean datasets, `rows.csv` holds the rows of
-all of them, with a `clean_dataset` column that names each row's, and `packet/cleaning/` has a
-folder for each.
+False means the Split left the row out, or the row lacks a value the models need. A model
+fitted from a graph you drew can read other rows, so it has a column of its own:
+`models_read:order_value:bayesian_network`. If a run reads several Clean datasets, `rows.csv`
+holds the rows of all of them, with a `clean_dataset` column that names each row's, and
+`packet/cleaning/` has a folder for each.
 
 Done when you have read each part; go to step 21.
 

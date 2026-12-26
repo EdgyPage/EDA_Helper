@@ -237,7 +237,7 @@ EXPLORE = Workflow(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
              reads=(*RUN_PLAN_READS, "links", "split.unit_key", "effects.outcome_time_column",
-                    "columns.features", *FIT_COUNT_READS),
+                    "columns.features", "columns.known_times", *FIT_COUNT_READS),
              decision=True, own_reads=FIT_COUNT_READS),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
@@ -325,7 +325,8 @@ EFFECTS = Workflow(
     steps=(
         Step(function=steps_effects.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=(*RUN_PLAN_READS, "effects.outcome_time_column"), decision=True),
+             reads=(*RUN_PLAN_READS, "columns.known_times", "effects.outcome_time_column"),
+             decision=True),
         Step(function=steps_effects.graphs_and_units,
              title="Read the Causal graphs and their datasets, built into one row per Unit",
              reads=("objective", "inputs", "links", "columns.fills", *EFFECTS_READS)),

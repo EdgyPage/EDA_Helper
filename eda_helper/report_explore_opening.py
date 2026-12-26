@@ -17,7 +17,7 @@ from .report_explore_shared import (
     _openings_count_of,
 )
 from .run_file import out_model_warnings
-from .run_plan import models_offered_for
+from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, models_offered_for
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_dataset import LINKS_RECORD
 from .text import number_text
@@ -25,7 +25,7 @@ from .wording import count_of, joined_as_list
 
 
 # The Run plan's tables.
-RUN_PLAN_TABLES = ("table:run-plan", "table:run-plan-groups")
+RUN_PLAN_TABLES = ("table:run-plan", "table:run-plan-groups", KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID)
 # The Statistics guide's entry on columns read from linked datasets.
 LINKED_ENTRY = "columns-from-linked-datasets"
 
@@ -181,14 +181,16 @@ def _linked_columns_html(links: report.ReportLinks, dataset: str) -> str:
     for link in record.data["links"]:
         shown.append(_link_html(link, dataset))
     shown.append(_code_paragraph(
-        f"The columns of {dataset} itself have no time of their own to check: even where it "
-        "holds dates, the run can't tell when each of its other values was recorded. The run "
-        "takes each one as known before the outcome, so take out of the Predictors any that is "
-        "recorded only after it."))
+        f"No link checks the time of the columns of {dataset} itself. The Run plan's table "
+        f"{KNOWN_TIMES_ID} lists each one as not known, unless the Run file's "
+        "`columns.known_times` names it or its own dates are later than the outcome's. The run "
+        "uses a column whose time isn't known all the same, so take out of the Predictors any "
+        "that is recorded only after the outcome."))
     shown.append(_code_paragraph(
-        "The Run plan's check for a Predictor that gives the Target away didn't measure the "
-        "columns read from other datasets, so check yourself that nothing recorded after the "
-        "outcome is in them."))
+        f"The Run plan's table {LEAKAGE_CHECKS_ID} says for which Targets it checked whether "
+        "the columns read from other datasets give the Target away. A column with no warning "
+        "isn't shown to be safe, so check yourself that nothing recorded after the outcome is "
+        "in them."))
     shown.append(cited)
     return "\n".join(shown)
 

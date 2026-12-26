@@ -29,7 +29,8 @@ explore runs it two ways for a Target of kind time to event.
 - In the models step, the `cox` model runs unless the Run file's `suite.only` leaves it out:
   one Cox model of every Predictor of a list, fitted on the Training part, on each list (every
   Predictor, and the pruned list where a pruning Decision drops one). A fit that fails is left
-  out, and the Report says why. A category counts one term for each level
+  out, and the Report says why. Neither the fit nor the score reads a row the Split left out, and
+  a Unit with several rows is followed from the first the Split kept. A category counts one term for each level
   after its first. The model ranks the Validation Units by the risk it gives each, and
   Harrell's C (see Concordance) scores that ranking, set against the baseline, one
   Kaplan-Meier curve of every Training Unit, which scores 0.5. Its calibration is read at 30,

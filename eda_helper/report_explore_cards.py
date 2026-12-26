@@ -15,6 +15,7 @@ from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .reduction import CONTRAST_ROWS
+from .replay_recipe import no_script_text_of
 from .report_explore_leaderboards import _poor_chances_text
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
@@ -91,7 +92,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     its Predictors, how the search chose their list where it
     compared lists, what kNN reads of them, its settings, seed and sample, any fit that
     stopped without converging, the decision from your stated costs where it uses this model,
-    then its formula or rules and its permutation importances."""
+    then its formula or rules and its permutation importances, and why it has no Replay script
+    where the card says."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -136,7 +138,14 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     if data.get("decision") is not None:
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
+    parts.append(_no_script_html(data))
     return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _no_script_html(data: dict[str, object]) -> str:
+    """Why the card's model has no Replay script, where the card says; else empty."""
+    text = no_script_text_of(data)
+    return f"<p>{page.escaped_text(text)}</p>" if text else ""
 
 
 def _poor_chances_html(card: ArtifactData, links: report.ReportLinks) -> str:

@@ -17,8 +17,23 @@ stops there. For 0.7, one funnel from a raw column to the forms worth trying, ea
   - A column with one zero or negative value never gets a log. It gets Yeo-Johnson at its exact power (-0.14 on counts with
     zeros), and never `log(1 + x)`, on purpose, since the added 1 depends on the column's units. A small number on the
     column's own scale in the zero's place (0.6's D28) would allow a real log.
-- **Ratios:** the forms that [43](../eda-helper-v0.6/issues/43-the-search-on-data-shaped-like-real-data.md) measures and 0.6
-  doesn't build.
+- **Ratios.** The user, 2026-12-25, agreed to move all of it here from 0.6's
+  [43](../eda-helper-v0.6/issues/43-the-search-on-data-shaped-like-real-data.md), which holds every table. 0.6 makes the first
+  column over the second alone, and none where either holds a zero or a negative value in Training.
+  - **Ready to build: a guard, and both ways round.** On 192 planted Studies it kept 20% of the planted pairs in place of
+    2%, and added 0.14 points of the baseline's loss to the best model.
+  - **The guard's floor is the user's idea, by standard deviations.** Of the column below the line, take the logs of its
+    sizes other than 0 in Training. The floor is `exp(median - 2 x s)`, `s` being 1.4826 times the median distance of the
+    logs from their median, or their plain standard deviation where that is 0. A size nearer 0 is raised to it, keeping its
+    sign. On 351 Studies of nine kinds of column it gained 2.23 points, against 1.57 for the lowest 1%, and its worst
+    Study was 0.00. It is weaker on a column of few values, half of them the smallest. The 2 was picked on the same runs:
+    check it on fresh ones.
+  - **The share, `a / (a + b)`, is the best single form:** +0.45 points over 0.5's ratio (0.23 to 0.72). The ratio
+    straightened after it is made: +0.32 (0.16 to 0.48). The log ratio: +0.18 (-0.01 to 0.42). The percentile ratio:
+    +0.09 (-0.12 to 0.35), so leave it out.
+  - **The larger loss is before the form:** the planted form given untested is worth 1.89 points more than all the forms
+    together. 50 of 192 planted pairs never reach the ten places, and the proof on Validation drops most of the rest.
+  - Products of columns straightened first, and interactions for Targets of several classes, which get no test at all.
 - **Order:** a transform before a product or a ratio is another feature than one after it. Nothing compares the two.
 
 ## Left out of 0.6 on purpose
@@ -35,3 +50,19 @@ On the example at a tenth of its orders, 3 of `order_value`'s 4 Leads are orders
 more and are missed by more, which may be all those Leads show, yet each says "No column checked explains the gap". The
 idea: compare a Segment's misses with those of other rows predicted about as large. Where that closes at least half the
 gap, the Lead says so and is listed last. It changes the Leads table. The half is a guess, to be measured.
+
+## The order of a Unit's rows
+
+From 0.6's [33](../eda-helper-v0.6/issues/33-what-a-units-history-adds.md), measured on 300 made Studies with
+[18](../eda-helper-v0.6/issues/18-summaries-compete-with-the-last-value.md), which hold the tables. A strong candidate.
+
+- **What it gains:** first-to-last change or slope, largest step, the last two categories as one, and how many rows in a row
+  hold the last value, each as a list of its own beside 0.6's five summaries: +7.33 points (5.77 to 9.10) where the order
+  matters. The longest gain is the run of one value (+14.94), the least the largest step (+3.51).
+- **Why it waits:** where no order was planted the mean was -0.10, but its interval reaches -0.61, past the limit of -0.5
+  set beforehand. One yes/no Study did it: 42 points of log loss, with its AUC from 0.755 to 0.712.
+- **Try first:** fresh Studies, more of them yes/no, and the harm judged by AUC there too, as D25 has models judged. Then
+  whether the extra lists take fits that the settings need, which was read from the code and not tested.
+- **Not found by it:** an order from earlier in a history, such as "store, then web" at any time.
+- **Also open from 18:** a Family takes one summary at most, so two that matter together were never tried; and summaries
+  always added gained 1.47 points more, but did harm where none mattered.

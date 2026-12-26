@@ -32,6 +32,7 @@ from .report_explore_features import _features_html
 from .report_explore_leaderboards import (
     _add_winner_graphs, _leaderboards_html, _winner_warnings_html, _winner_warnings_of,
 )
+from .report_explore_node_gains import _no_node_gains_html, _node_gains_html
 from .report_explore_settings import (
     _changed_settings_of, _interactions_html, _setting_marks_of, _settings_lines,
     _with_setting_links,
@@ -78,7 +79,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     """Compare candidate scores and fit settings on Validation."""
     target = str(profile["target"])
     if profile["time_to_event"] is not None:
-        return _time_to_event_models_html(inputs, links, target)
+        return _time_to_event_models_html(inputs, links, profile)
     scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
     fitted = [] if scores is None else [str(row) for row in scores.data["row"].unique()]
     changed = _changed_settings_of(inputs.run_file, fitted)
@@ -100,6 +101,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown += _leaderboards_html(inputs, links, target, views, marks)
         shown += [_size_groups_html(links, target, view) for view in views]
         shown.append(_smallest_lists_html(links, target))
+        shown.append(_node_gains_html(inputs, links, profile))
     _add_winner_graphs(profile, links)
     warnings = _winner_warnings_of(target, links, inputs.run_file.get("suite", {}))
     shown += _winner_warnings_html(warnings, links)
@@ -230,9 +232,11 @@ TIME_TO_EVENT_OPENING = (
 
 
 def _time_to_event_models_html(inputs: StepInputs, links: report.ReportLinks,
-                               target: str) -> str:
+                               profile: dict[str, object]) -> str:
     """A time-to-event Target's models: what they are and how Harrell's C scores them, the
-    scores, the leaderboard with the winner read against the baseline and any warnings."""
+    scores, the leaderboard with the winner read against the baseline, any warnings and why
+    it doesn't show what each Node adds."""
+    target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
     scores, board = (
         links.artifacts[artifact_id_of(prefix, target)]
@@ -246,6 +250,7 @@ def _time_to_event_models_html(inputs: StepInputs, links: report.ReportLinks,
     warned = links.artifacts.get(artifact_id_of("table:model-warnings", target))
     if warned is not None:
         shown.append(table_or_collapsed_html(warned))
+    shown.append(_no_node_gains_html(profile, links))
     return "\n".join(shown)
 
 

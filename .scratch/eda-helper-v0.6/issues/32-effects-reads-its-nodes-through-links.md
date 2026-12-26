@@ -274,3 +274,10 @@ with its own time rules.
     `test_steps_explore_links.py`, by the maintainer's answers; `dashboard.html` and `guide.html` regenerated.
   - Checks: `run_tests.py near 051642d4` ran to its end and failed one, the offline policy's reading of a new test, which
     read a table with pandas and now reads it with `csv`. Every scaling test passed in that run.
+
+- 2026-12-26, maintainer. The first byte check, at `c331a2f7`, showed the example's staffing estimate gone, which led to the entries
+  above. The [last one](../../byte-check/69347339-9759d2c7.md) finds 17 of 3,058 files different: words, the renamed column,
+  the saved `links` and the new warning. Every estimate is 0.5's.
+- 2026-12-26, maintainer, merging with 19 and 36. `run_plan.link_rows_and_cutoffs_of` now gives the earliest and the latest
+  cutoff, which explore's step counts same-day rows by. A same-day row counts as a lead of 0 hours in time's order of the
+  Nodes. 36's texts say that a same-day row is read. Run with both, the tickets' tests pass.

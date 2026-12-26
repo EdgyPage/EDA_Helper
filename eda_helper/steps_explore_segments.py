@@ -16,7 +16,8 @@ from . import intervals, segments_survival, survival
 from .artifacts import artifact_id_of, artifact_of
 from .cache import read_column_index
 from .checkpoints import inner_parts
-from .clean_dataset import PART_COLUMN, VALIDATION, open_clean_dataset
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, VALIDATION, eligible_part_rows,
+                            open_clean_dataset)
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .records import ArtifactData, Sample, StepInputs, StepResult
 from .run_file import smallest_difference_of
@@ -165,13 +166,15 @@ def _grouping_of(run_file: dict[str, object]) -> list[str]:
 def _time_to_event_segments_of(inputs: StepInputs, profile: dict[str, object], part: str,
                                grouping: list[str]) -> ArtifactData:
     """A time-to-event Target's Segments, read by their follow-up rather than a model's
-    misses: one for each level of each of `grouping`, on the `part` part's rows (VALIDATION,
-    or CONFIRMATION when the last step reads them again), each with how long until its event
-    happens (`segments_survival.segment_table_of`), one row per Unit followed."""
+    misses: one for each level of each of `grouping`, on the rows of the `part` part the
+    Split didn't leave out (VALIDATION, or CONFIRMATION when the last step reads them again),
+    each with how long until its event happens (`segments_survival.segment_table_of`), one row
+    per Unit followed, its first of those."""
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
-    split = open_clean_dataset(inputs.study_folder / profile["dataset"], [PART_COLUMN])
-    positions = np.flatnonzero(np.asarray(split[PART_COLUMN].astype(str)) == part)
+    split = open_clean_dataset(inputs.study_folder / profile["dataset"],
+                               [PART_COLUMN, LEFT_OUT_COLUMN])
+    positions = np.flatnonzero(eligible_part_rows(split, part))
     unit = profile["unit_key"]
     names = [*profile["time_to_event"].values(), *grouping, *([unit] if unit else [])]
     table = pd.DataFrame(_opened_columns(inputs.study_folder, profile, names, positions))

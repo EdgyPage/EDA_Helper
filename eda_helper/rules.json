@@ -64,6 +64,7 @@
     "features",
     "locations",
     "keep_levels",
+    "known_times",
     "notes"
    ],
    "split": [
@@ -136,6 +137,12 @@
    ]
   },
   "keys": {
+   "known_time": [
+    "column",
+    "known_at",
+    "before_outcome",
+    "notes"
+   ],
    "link": [
     "dataset",
     "keys",
@@ -667,7 +674,8 @@
      "fills": {},
      "features": {},
      "locations": [],
-     "keep_levels": {}
+     "keep_levels": {},
+     "known_times": []
     },
     "suite": {
      "only": null,
@@ -712,6 +720,10 @@
    ],
    "columns.features": [
     "explore"
+   ],
+   "columns.known_times": [
+    "explore",
+    "effects"
    ],
    "effects.what_if": [
     "effects"
@@ -771,6 +783,7 @@
    "links.datasets.keys": "[\"site\", \"day\"]",
    "columns.grouping_columns": "[\"site\"]",
    "columns.period_columns": "[\"order_date\"]",
+   "columns.known_times": "[{\"column\": \"discount\", \"known_at\": \"quoted_on\", \"before_outcome\": false, \"notes\": \"\"}]",
    "columns.kinds": "[{\"column\": \"site\", \"kind\": \"category\"}]",
    "split.strata": "[\"site\"]",
    "split.cluster_strata.predictors": "[\"staff\", \"orders\"]",
@@ -837,6 +850,7 @@
    "link_dataset": "{label}: needs a Clean dataset by its exact version, such as \"{example}\", never \"latest\". Found {value}.",
    "link_no_keys": "{label}: names no key column; name at least one, or use null for the Unit key.",
    "kind_column": "{label}: column needs a column name, not {value}.",
+   "known_time_once": "{label}: say when {column} was known, in one way only. Name its date column in known_at, or use null there and set before_outcome to true.",
    "tagged_twice": "columns.kinds: \"{name}\" is tagged more than once; give each column one kind.",
    "true_or_false": "{label}: needs true or false, not {value}.",
    "page_order": "Set report.warning_page_mib to at least report.preferred_page_mib.",

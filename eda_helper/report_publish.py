@@ -27,18 +27,19 @@ from . import report, run_file
 from .guide import ANCHOR_PREFIX
 from .report_figures import register_drawing
 from .report_results import RUN_RECORD, claims_of, ledger_entries_of, proposals_of
-from .artifacts import packet_files_of, write_artifact
+from .artifacts import artifact_id_of, artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index
-from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, CleanOrigin, open_clean_dataset,
-                            read_clean_origin)
+from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION,
+                            CleanOrigin, open_clean_dataset, read_clean_origin)
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
 from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
 from .read import SOURCE_ROWS_FILE, sources_and_rows
-from .records import LineageEntry, StepInputs
+from .records import LineageEntry, StepInputs, StepResult
 from .refusals import refuse
-from .replay_recipe import README_FILE, REPLAY_FOLDER, modelled_targets, write_replay_scripts
+from .replay_recipe import (CONFIRMED_SCORES, README_FILE, REPLAY_FOLDER, modelled_targets,
+                            rows_mark_of, write_replay_scripts)
 from .replay_script import REPORT_PREFIX, ROWS_FILE
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
 from .report_exposure import has_report, prior_exposure_of, record_exposure
@@ -56,18 +57,19 @@ from .run_file import hash_of_file
 from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
                           software_versions)
 from .steps_explore import SEED
-from .steps_explore_model_replay import _model_rows_again_of
+from .steps_explore_model_replay import _model_rows_again_of, _network_curve_rows_of
+from .steps_explore_model_rows import _shared_scoring_rows
+from .steps_explore_model_time_to_event import followed_rows_mark_of
 from .steps_prepare import WEIGHT_COLUMN
+from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text
 
 
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
-# In the Data packet: the trace, and the start of a column's name in `rows.csv`, before a
-# Target's, that marks the rows its models read.
+# In the Data packet: the trace.
 TRACE_FILE = "trace.json"
-MODELS_READ = "models_read:"
 # The trace's step for what no Workflow step made: the Report's own work.
 REPORT_STEP = "report"
 
@@ -161,10 +163,10 @@ def _write_rows(packet: Path, inputs: StepInputs, origins: list[CleanOrigin]) ->
     """Write `rows.csv` to `packet`: for each row of each Clean dataset, in its order, its Raw
     data source, its number there from 0, its part of the Split, whether the Split left it out
     (`left_out`) and its `weight`, where the Split has them, and, for each Target explore
-    modelled, whether its models read the row. It holds no value of the data. A Clean dataset
-    with no saved row numbers, as an older version wrote, has no rows here. The dataset's name
-    is a column only where the run read several. Each dataset's rows are written before the
-    next's are read."""
+    modelled, whether its models read the row, and whether its Bayesian network did. It holds
+    no value of the data. A Clean dataset with no saved row numbers, as an older version wrote,
+    has no rows here. The dataset's name is a column only where the run read several. Each
+    dataset's rows are written before the next's are read."""
     numbered = [origin for origin in origins if origin.holds_rows()]
     modelled = modelled_targets(inputs, [origin.folder.name for origin in numbered])
     for position, origin in enumerate(numbered):
@@ -195,20 +197,48 @@ def _row_places_of(origin: CleanOrigin, inputs: StepInputs,
         if name in split:
             places[written_as] = split[name]
     for profile, setup in modelled:
-        places[f"{MODELS_READ}{profile['target']}"] = (
-            _rows_models_read(inputs, profile, setup)
-            if profile["dataset"] == origin.folder.name else False)
+        marks = {rows_mark_of(profile["target"]): False}
+        if setup.get("causal_graph") is not None:
+            marks[rows_mark_of(profile["target"], BAYESIAN_NETWORK_ROW)] = False
+        if profile["dataset"] == origin.folder.name:
+            marks |= _rows_models_read(inputs, profile, setup)
+        for name, read in marks.items():
+            places[name] = read
     return places
 
 
 def _rows_models_read(inputs: StepInputs, profile: dict[str, object],
-                      setup: dict[str, object]) -> np.ndarray:
-    """Whether one Target's models read each row of its Clean dataset: the rows made again from
-    the models step's record, as the steps after it make them, and let go of but for these
-    marks. A Bayesian network, which may read other rows, isn't told apart."""
-    rows = _model_rows_again_of(inputs.study_folder, profile, setup, seed=SEED,
-                                level=confidence_of(inputs.run_file))
-    return rows.part >= 0
+                      setup: dict[str, object]) -> dict[str, np.ndarray]:
+    """Whether one Target's models were fitted on each row of its Clean dataset or scored on
+    it, by the mark's name in `rows.csv`: the rows made again from the models step's record, as
+    the steps after it make them, and let go of but for these marks. A Bayesian network, fitted
+    on the rows that hold the graph's columns, has a mark of its own. Where it was scored, every
+    model was scored only on the rows they can all predict."""
+    target = profile["target"]
+    if profile.get("time_to_event"):
+        return {rows_mark_of(target): followed_rows_mark_of(inputs.study_folder, profile)}
+    level = confidence_of(inputs.run_file)
+    rows = _model_rows_again_of(inputs.study_folder, profile, setup, seed=SEED, level=level)
+    version = setup.get("causal_graph")
+    if version is None:
+        return {rows_mark_of(target): rows.part >= 0}
+    graph_rows = _network_curve_rows_of(inputs.study_folder, profile, setup, version, seed=SEED,
+                                        level=level)
+    limited = [VALIDATION]
+    confirmed = artifact_of(inputs.earlier.get("confirmation", StepResult()),
+                            artifact_id_of(CONFIRMED_SCORES, target), missing_ok=True)
+    # The Confirmation part is narrowed only where the network was in question there too.
+    in_confirmation = np.count_nonzero(rows.part == PARTS.index(CONFIRMATION))
+    if confirmed is not None and confirmed.data["rows"].iloc[0] != in_confirmation:
+        limited.append(CONFIRMATION)
+    for split in limited:
+        shared = _shared_scoring_rows(rows, graph_rows, split)
+        # With no row they can all predict, the network was skipped and the others kept theirs.
+        if shared is not None:
+            graph_rows = _shared_scoring_rows(graph_rows, rows, split)
+            rows = shared
+    return {rows_mark_of(target): rows.part >= 0,
+            rows_mark_of(target, BAYESIAN_NETWORK_ROW): graph_rows.part >= 0}
 
 
 def _write_trace(packet: Path, inputs: StepInputs, origins: list[CleanOrigin],
@@ -481,6 +511,8 @@ def _refresh_packet(folder: Path) -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             if hash_of_file(destination) != hash_of_file(source):
                 shutil.copyfile(source, destination)
+    # Python's own copy of each functions file a Replay script imported when it was run.
+    shutil.rmtree(working / REPLAY_FOLDER / "__pycache__", ignore_errors=True)
     for old in folder.parent.iterdir():
         manifest = publication_of(old)
         if old == folder or not manifest:
@@ -492,7 +524,7 @@ def _refresh_packet(folder: Path) -> None:
                   for script in (old / PACKET_FOLDER / CLEANING_FOLDER).rglob("*.py")]
         # A script of an earlier Report would be read as this one's, with its result.
         files += [f"{PACKET_FOLDER}/{README_FILE}"]
-        for path in (old / PACKET_FOLDER / REPLAY_FOLDER).glob("*"):
+        for path in (old / PACKET_FOLDER / REPLAY_FOLDER).glob("*.*"):
             files.append(path.relative_to(old).as_posix())
             if path.suffix == ".py":
                 files.append(path.with_name(f"{path.stem}-result.json")

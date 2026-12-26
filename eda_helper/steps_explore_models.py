@@ -53,6 +53,7 @@ from .steps_explore_model_sizes import (
     _leading_measure_of, _predictor_counts_of, _size_group_tables_of, _with_sizes,
 )
 from .steps_explore_model_time_to_event import _time_to_event_models_of
+from .steps_explore_node_gains import _node_gains_of
 from .steps_explore_search import _with_search
 from .steps_explore_search_rounds import _Rounds, _ruled_out_artifacts
 from .suite_models import (
@@ -242,15 +243,16 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     ends, unfit = _fitted_quantile_ends(rows, float(inputs.run_file["suite"]["coverage"]))
     setup["quantile_ends"] = _quantile_ends_record(ends)
     result.artifacts.extend([
-        _model_setup_artifact(rows, setup),
-        _model_score_table_of(rows, scores),
+        _model_setup_artifact(rows, setup), _model_score_table_of(rows, scores),
         *_score_details_of(rows, scores), *leaderboards])
     add_result(result, _model_details_of(inputs.run_file, rows, scored, scores, scored_plain))
     decided = _cost_decision_result(inputs, profile, rows, scores, leaderboards)
     add_result(result, decided)
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
     calibrated = _prediction_intervals_of(inputs, profile, rows, scored, scores, ends, unfit)
-    result.artifacts.extend([calibrated, *_size_group_tables_of(rows, scores, leaderboards)])
+    result.artifacts.extend([calibrated, *_size_group_tables_of(rows, scores, leaderboards),
+                             *_node_gains_of(inputs, profile, rows, scored.fits, scores,
+                                             leaderboards, setup, result.lineage_entries)])
     importances = {} if rounds is None else rounds.importances
     if rounds is not None:
         pick = str(leaderboards[0].data["model"].iloc[0])
@@ -262,8 +264,7 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
         entries=result.lineage_entries, leaderboard=leaderboards[0], clusters=clusters,
         shown=_models_shown_of(inputs, leaderboards), importances=importances,
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
-        searched=searched,
-        network=network,
+        searched=searched, network=network,
         measured_then_dropped=set() if rounds is None else rounds.measured_then_dropped,
         refused_by_neighbour_check=refused_by_neighbour_check))
     result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, scored_plain, network))
