@@ -355,7 +355,7 @@ def test_a_feature_learned_by_unit_reads_the_units_of_copies_from_the_packet(
             ArtifactData(id=f"profile:{kind}-late", kind="test result", title="", caption="",
                          n=4, data=data)
             for kind, data in (("explore", profile), ("models", setup))])})
-    steps_explore_run_log._log_features(log, inputs, profile, setup)
+    steps_explore_run_log._log_features(log, inputs, profile, setup, {})
     assert log[0].parameters["settings"]["groups_copies"] is True
 
     monkeypatch.setattr(report_publish, "_rows_models_read",

@@ -67,8 +67,9 @@ from .paths import (CLEANING_FOLDER, PROFILE_FILE, RAW_FOLDER, next_version_name
                     toolbox_version)
 from .read import raw_chunks, raw_file_hashes, raw_files_of, source_places
 from .run_log import record_action
-from .run_log.actions import PERSON
+from .run_log.actions import PERSON, TOOLBOX
 from .run_log.lineage import GOING_AHEAD, decision_in
+from .run_log.log import settled_text
 from .records import (
     ArtifactData,
     ChangeRecord,
@@ -218,7 +219,8 @@ def cleaning_scripts(inputs: StepInputs) -> StepResult:
     for record in records:
         entries += _cleaning_entries(record, columns_read[record.raw_source], artifact_id)
         for column in record.columns_removed:
-            record_action(log_rows, "column_left_out", column=column, evidence=artifact_id,
+            record_action(log_rows, "column_left_out", by=PERSON, column=column,
+                          evidence=artifact_id,
                           reason=f"The Cleaning script {record.file_name} removed it from "
                                  f"{record.raw_source}, before any type was read.")
     table = pd.DataFrame([_cleaning_row(record) for record in records])
@@ -777,10 +779,11 @@ def _removal_log_rows_of(rules: list[quality.QualityRule], counts: list[int],
         repeated[f"{REPEATED_KEY_PREFIX}{column}"] = f"in {column}", count
     for cause, (where, count) in repeated.items():
         if count > 0 and _is_going_ahead(cause, decisions):
-            record_action(rows, "rows_removed", evidence=DATA_QUALITY_ID,
+            settled = settled_text(decision_in(decisions, cause),
+                                   "the Proposal to leave them out")
+            record_action(rows, "rows_removed", by=PERSON, evidence=DATA_QUALITY_ID,
                           parameters={"cause": cause, "rows": count},
-                          reason=f"Each repeats an earlier row {where}, and the Proposal to "
-                                 "leave them out was accepted.")
+                          reason=f"Each repeats an earlier row {where}. {settled}")
     return rows
 
 
@@ -1176,15 +1179,16 @@ def _cast_entries(profiles: list[ColumnProfile], decided: dict[str, dict[str, ob
 def _type_log_rows_of(profiles: list[ColumnProfile], decided: dict[str, dict[str, object]],
                decisions: dict[str, dict[str, object]]) -> list[LogRow]:
     """A run log row for the type each column is read as, `decided`, and how that was chosen."""
-    how = {"accept": "The type proposed from its values was accepted.",
-           "change": "A person gave another type than the one proposed from its values.",
-           "reject": "The type proposed was rejected, so it is read as text, as written."}
     rows: list[LogRow] = []
     for profile in profiles:
         proposal_id = f"type:{profile.column}"
-        record_action(rows, "type_chosen", column=profile.column, evidence=TYPES_FORM_ID,
-                      parameters={"type": decided[profile.column], "proposal": proposal_id},
-                      reason=how[decision_in(decisions, proposal_id).answer])
+        decision = decision_in(decisions, proposal_id)
+        settled = settled_text(decision, "the type proposed from its values")
+        if decision.answer == "reject":
+            settled = f"{settled} So it is read as text, as written."
+        record_action(rows, "type_chosen", by=PERSON, column=profile.column,
+                      evidence=TYPES_FORM_ID, reason=settled,
+                      parameters={"type": decided[profile.column], "proposal": proposal_id})
     return rows
 
 
@@ -1536,11 +1540,12 @@ def _log_split(log_rows: list[LogRow], inputs: StepInputs, split: Split) -> None
     (proposal,) = inputs.earlier["split_proposal"].proposals
     drawn = {name: value for name, value in proposal.change.items()
              if name != CONFIRMATION_SENTENCE_KEY}
-    record_action(log_rows, "split_drawn", evidence=SPLIT_COVERAGE_ID,
+    settled = settled_text(decision_in(inputs.run_file["decisions"], proposal.id))
+    record_action(log_rows, "split_drawn", by=PERSON, evidence=SPLIT_COVERAGE_ID,
                   parameters=drawn | {"rows": split.part.value_counts().to_dict(),
                                       "left_out": int(split.left_out.sum())},
                   reason="The Split was drawn as the Run file's split section says, with its "
-                         "seed, and its Proposal was accepted.")
+                         f"seed. {settled}")
 
 
 def _part_entry(named: list[str]) -> LineageEntry:
@@ -1605,11 +1610,13 @@ def _kept_change(proposal: Proposal, decision: Decision) -> dict[str, object]:
 
 @dataclass(frozen=True, kw_only=True)
 class PreparedChange:
-    """How prepare made a column: the Proposal behind it, and the change its Decision kept, such
-    as {"transform": "box_cox", "lambda": 0.0}."""
+    """How prepare made a column: the Proposal behind it, the change its Decision kept, such as
+    {"transform": "box_cox", "lambda": 0.0}, and whose that change is (`settings_from`): the
+    Toolbox's, as proposed, or the person's."""
 
     proposal: Proposal
     change: dict[str, object]
+    settings_from: str
 
 
 def _kind_and_settings_of(change: dict[str, object]) -> tuple[str, dict[str, object]]:
@@ -1633,10 +1640,11 @@ def _changes_made_of(prepare: dict[str, object], lineage: list[LineageEntry]
         proposal = Proposal(**proposals[entry.decision_id])
         if "transform" in proposal.change:
             changes[entry.column] = PreparedChange(
-                proposal=proposal, change=_kept_change(proposal, decision))
+                proposal=proposal, change=_kept_change(proposal, decision),
+                settings_from=PERSON if decision.answer == "change" else TOOLBOX)
         elif proposal.id.startswith(WAS_MISSING_PREFIX):
             changes[entry.column] = PreparedChange(
-                proposal=proposal, change={"transform": WAS_MISSING})
+                proposal=proposal, change={"transform": WAS_MISSING}, settings_from=TOOLBOX)
     return changes
 
 
@@ -1646,10 +1654,11 @@ def _dropped_column_log_rows_of(decided: dict[str, dict[str, object]],
     rows: list[LogRow] = []
     for name in decided:
         if _is_going_ahead(f"drop:{name}", decisions):
-            record_action(rows, "column_left_out", column=name, evidence=COLUMN_SUMMARY_ID,
-                          parameters={"proposal": f"drop:{name}"},
-                          reason="It holds one value or none, and the Proposal to leave it "
-                                 "out was accepted.")
+            settled = settled_text(decision_in(decisions, f"drop:{name}"),
+                                   "the Proposal to leave it out")
+            record_action(rows, "column_left_out", by=PERSON, column=name,
+                          evidence=COLUMN_SUMMARY_ID, parameters={"proposal": f"drop:{name}"},
+                          reason=f"It holds one value or none. {settled}")
     return rows
 
 

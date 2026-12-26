@@ -454,8 +454,8 @@ _Avoid_: output, result file
 A Python file in the Data packet that makes one model and its scores again without the Toolbox,
 from the Raw data and the run's choices, and compares them with what the run published. It
 holds the steps in order, and calls the functions in its Functions file. Its verdict is one of
-three: matches, doesn't match, or not reproduced, where it had nothing to work from. It carries
-on past anything that differs. The Toolbox writes it and never runs it.
+three: matches, doesn't match, or not reproduced, where it couldn't go on. It carries on past
+anything that differs. The Toolbox writes it and never runs it.
 _Avoid_: export script, verification script
 
 **Functions file**:
@@ -619,7 +619,8 @@ _Avoid_: provenance, audit trail, manifest
 
 **Run log**:
 The Data packet's `run-log.csv`: one row for each decision a run logs, step after step, with who
-decided it, why, and for a model what a script needs to make it again. In every Workflow it holds
+decided it (the person, wherever their answer or the Run file settled it; the Toolbox, where it
+chose without asking), why, and for a model what a script needs to make it again. In every Workflow it holds
 the Proposals and the person's Decisions. In explore it also holds what the models read, the
 search's choices and what became of each model. In prepare it also holds each column's type, what
 each Cleaning script changed, each column made or left out, how many rows were left out for each

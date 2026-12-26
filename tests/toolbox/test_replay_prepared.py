@@ -27,7 +27,8 @@ import csv
 import dataclasses
 import json
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,12 +36,15 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+import scaling
 
 import eda_helper as eh
-from eda_helper import cache, read, replay_functions, replay_recipe, run_log, steps_prepare
+from eda_helper import (cache, cleaning, read, replay_functions, replay_recipe, run_log,
+                        run_plan, steps_prepare)
 from eda_helper.clean_dataset import open_clean_dataset, read_clean_origin
 from eda_helper.model_cards import with_top_levels
 from eda_helper.run_log.actions import about_the_log
+from eda_helper.run_file import RUN_PLAN_ID
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, new_run, opened_run,
                            read_content)
@@ -98,7 +102,7 @@ MADE = {
     "weight_kg_was_missing": (["weight_kg"], "was_missing", {})}
 # The λ each skewed column's Proposal is decided with.
 POWERS = {"distance": 0.0, "volume_l": 0.5, "crates": -1.0, "fuel": 0.3, "balance": 0.5}
-# Explore refuses a column and its own missing mark together, so weight_kg isn't offered.
+# weight_kg isn't offered beside its own mark: one test below offers both.
 PREDICTORS = [*MADE, "supplier", "site", "weight_band"]
 
 
@@ -430,6 +434,99 @@ def test_without_the_cleaning_script_it_is_named_and_no_match_is_claimed(
     assert ran.result["verdict"] != "matches"
 
 
+BROKEN_COPIES = {
+    "stops": (CLEANING_SCRIPT.replace("    chunk = chunk[", '    chunk["no_such_column"]\n'
+                                      "    chunk = chunk["), "KeyError: 'no_such_column'"),
+    "gives no such column": (CLEANING_SCRIPT.replace('columns=["unit"]',
+                                                     'columns=["unit", "weight_band"]'),
+                             '"weight_band"'),
+    "is not Python": (f"{CLEANING_SCRIPT}\ndef broken(:\n", "SyntaxError"),
+    "has no clean": (CLEANING_SCRIPT.replace("def clean(", "def tidy("), "no function `clean`")}
+
+
+@pytest.mark.parametrize("broken", BROKEN_COPIES)
+def test_a_cleaning_script_that_can_t_run_is_named_and_the_clean_dataset_is_read(
+        explored: Explored, tmp_path: Path, broken: str) -> None:
+    """It says what the error was, makes the model again from the Clean dataset, and says that
+    the cleaning wasn't made again."""
+    script = script_at(explored, "order_value-ols-full")
+    text, error = BROKEN_COPIES[broken]
+    packet_copy_of(explored).write_text(text, encoding="utf-8", newline="\n")
+    ran = finished(script, tmp_path / "away")
+    assert_every_score_is_made_again(ran.result)
+    assert ran.result["verdict"].startswith("matches, but not everything")
+    (stopped,) = [said for said in ran.result["differences"] if "Clean dataset" in said]
+    for said in (SCRIPT_FILE, error, clean_folder_of(explored).name, "makes the model again",
+                 "the cleaning wasn't checked"):
+        assert said in stopped and said in ran.result["verdict"], said
+    assert str(explored.study_folder) not in stopped
+
+
+def test_it_ends_early_only_where_the_clean_dataset_can_t_be_read_either(
+        explored: Explored, tmp_path: Path) -> None:
+    script = script_at(explored, MODELS[1])
+    packet_copy_of(explored).write_text(BROKEN_COPIES["stops"][0], encoding="utf-8")
+    clean_folder = clean_folder_of(explored)
+    shutil.rmtree(clean_folder)
+    verdict = finished(script, tmp_path / "away").result["verdict"]
+    assert verdict.startswith("Not reproduced: ")
+    for said in (SCRIPT_FILE, "no_such_column", clean_folder.name, "not found there"):
+        assert said in verdict
+
+
+def test_what_is_missing_is_named_whether_it_is_the_data_the_script_or_both(
+        explored: Explored, tmp_path: Path) -> None:
+    script = script_at(explored, MODELS[1])
+    packet_copy_of(explored).unlink()
+    (explored.study_folder / "raw" / RAW_FILE).unlink()
+    ran = finished(script, tmp_path / "away")
+    (sentence,) = ran.result["differences"]
+    assert f"{RAW_FILE} was not found" in sentence
+    assert f"{SCRIPT_FILE} was not found" in sentence
+    assert_every_score_is_made_again(ran.result)
+
+
+MEAN_SCRIPT = """import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    amounts = chunk["amount"].astype(float)
+    chunk["amount"] = (amounts - amounts.mean()).round(6).astype(str)
+    return chunk
+"""
+
+
+def test_a_cleaning_script_that_reads_its_chunk_s_mean_gets_prepare_s_chunks(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mean is of a chunk, so another cut of the source gives other values. A script cuts it
+    as prepare did, whatever memory prepare had free."""
+    rows = 60_000
+    rng = np.random.default_rng(8)
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "cleaning").mkdir()
+    source = tmp_path / "raw" / RAW_FILE
+    amounts = np.sort(rng.normal(50, 20, rows)).round(3)
+    pd.DataFrame({"amount": amounts, "note": "x" * 150}).to_csv(source, index=False)
+    file = tmp_path / "cleaning" / SCRIPT_FILE
+    file.write_text(MEAN_SCRIPT, encoding="utf-8")
+    monkeypatch.setattr(read, "free_memory_bytes", lambda: 2**22)
+    chunks = [chunk for _, chunk in cleaning.cleaned_raw_chunks(
+        [source], file.parent, [SCRIPT_FILE])]
+    # The test's own check: the source is cut, and one mean for all of it gives other values.
+    assert len(chunks) > 1
+    assert abs(float(chunks[0]["amount"].iloc[0]) - (amounts[0] - amounts.mean())) > 5
+    split = {"source": np.zeros(rows, dtype=int), "row": np.arange(rows)}
+    differences: list[str] = []
+    replay_functions.load_cleaning_scripts(tmp_path, split, differences, scripts={
+        RAW_FILE: {"file": f"cleaning/{SCRIPT_FILE}",
+                   "sha256": sha256(file.read_bytes()).hexdigest()}})
+    found = replay_functions.cleaned_raw_columns(
+        source.parent, split, {RAW_FILE: {RAW_FILE: ""}}, {"amount": {"type": "numeric"}})
+    np.testing.assert_array_equal(found["amount"].to_numpy(),
+                                  pd.concat(chunks)["amount"].to_numpy(dtype=np.float64))
+    assert differences == []
+
+
 def test_without_the_raw_data_the_prepared_columns_are_made_from_the_clean_dataset(
         explored: Explored, tmp_path: Path) -> None:
     (explored.study_folder / "raw" / RAW_FILE).unlink()
@@ -570,6 +667,80 @@ def test_prepare_cuts_iso_times_alike_whatever_memory_is_free(
                                   cache.cached_column(tmp_path / "cache", "seen"))
 
 
+# --- A column with gaps, offered with the mark prepare made of it ----------------------------
+
+
+def with_weight_and_its_mark(content: dict[str, object]) -> None:
+    """Offer weight_kg, filled, beside weight_kg_was_missing, which is among PREDICTORS."""
+    keep_every_predictor(content, ["ols", "shallow_tree", "knn"])
+    content["decisions"][f"leave_out:{TARGET}:weight_kg"] = decided("reject")
+    content["columns"]["fills"] = {"weight_kg": "median"}
+
+
+def test_a_column_and_the_mark_prepare_made_of_it_are_read_once_and_replay(
+        explored: Explored, tmp_path: Path) -> None:
+    """Prepare proposes the mark, so a run that offers both goes on: it says so in the Run plan,
+    and the models read the one mark that explore makes as it fills the column."""
+    folder = explored.study_folder
+    run = new_explore_run(folder, {TARGET: [*PREDICTORS, "weight_kg"]}, slug="marks")
+    edit_run_file(run._folder, with_weight_and_its_mark)
+    with fewer_resamples():
+        go_to_the_end(opened_run(folder, "marks"), decide_warned)
+    both = Explored(study_folder=folder, run_folder=run._folder)
+    (plan,) = [each for each in read_content(run._folder)["proposals"]
+               if each["id"] == RUN_PLAN_ID]
+    (warning,) = [each for each in plan["warn"] if "weight_kg_was_missing" in each]
+    assert TARGET in warning and "where it fills weight_kg" in warning
+    (left_out,) = [row for row in run_log.read_log(both.packet)
+                   if row.action == "repeated_mark_left_out"]
+    assert (left_out.column, left_out.parameters) == ("weight_kg_was_missing",
+                                                      {"marks": "weight_kg"})
+    fitted = [card for card in both.cards().values() if card["predictors"]]
+    assert fitted
+    for card in fitted:
+        names = [each["name"] for each in card["predictors"]]
+        assert names.count("weight_kg_was_missing") == names.count("weight_kg") == 1
+    assert set(both.cards()) == set(both.scripts)
+    for name, ran in ran_without_the_toolbox(both.scripts.values(), tmp_path / "away").items():
+        assert ran.result is not None, ran.printed
+        assert ran.result["verdict"] == "matches", (name, ran.result["differences"])
+
+
+@pytest.mark.parametrize(("change", "is_left_out"), [
+    ({}, True), ({"kind": "categorical"}, True), ({"kind": "date"}, False),
+    ({"offered": ["weight_kg_was_missing", "site"]}, False),
+    ({"left_out": "weight_kg"}, False), ({"hypothesis": "weight_kg_was_missing"}, False),
+    ({"follow_up": True}, False)], ids=str)
+def test_only_a_mark_that_repeats_a_column_offered_is_left_out(
+        walk: Explored, monkeypatch: pytest.MonkeyPatch, change: dict[str, object],
+        is_left_out: bool) -> None:
+    offered = change.get("offered", ["weight_kg_was_missing", "weight_kg", "site"])
+    target: object = TARGET
+    if "follow_up" in change:
+        target = {"start": TARGET, "event": "site"}
+        monkeypatch.setattr(run_plan, "target_name", lambda _: TARGET)
+    if "kind" in change:
+        types_of = run_plan.column_types_of
+        monkeypatch.setattr(run_plan, "column_types_of",
+                            lambda index: types_of(index) | {"weight_kg": change["kind"]})
+    hypotheses = [{"predictors": [change["hypothesis"]]}] if "hypothesis" in change else []
+    decisions = {}
+    if "left_out" in change:
+        decisions[f"leave_out:{TARGET}:weight_kg"] = decided("accept")
+    content = {"inputs": {"clean_datasets": [clean_folder_of(walk).name]},
+               "objective": {"targets": [{"target": target, "predictors": offered}],
+                             "hypotheses": hypotheses}, "decisions": decisions}
+    read_as, marks = run_plan.without_repeated_marks(content, walk.study_folder)
+    kept = read_as["objective"]["targets"][0]["predictors"]
+    if is_left_out:
+        assert marks == {TARGET: {"weight_kg_was_missing": "weight_kg"}}
+        assert kept == ["weight_kg", "site"]
+    else:
+        assert (marks, kept) == ({}, offered)
+    # The Run file itself is left as it was written.
+    assert content["objective"]["targets"][0]["predictors"] == offered
+
+
 # --- Prepare's own run log --------------------------------------------------------------------
 
 
@@ -593,6 +764,68 @@ def of(rows: list[run_log.LogRow], action: str) -> list[run_log.LogRow]:
     found = [row for row in rows if row.action == action]
     assert found, f"Prepare's log has no row of {action}."
     return found
+
+
+def test_who_decided_is_the_person_wherever_their_answer_or_run_file_settled_it(
+        prepare_log: list[run_log.LogRow]) -> None:
+    """The Toolbox proposes, and a person settles all the rest. The reason says how."""
+    by_toolbox = {row.action for row in prepare_log if row.by == "toolbox"}
+    assert by_toolbox == {"proposal_made"}
+    answers = {row.parameters["proposal"]: row for row in prepare_log
+               if row.action in ("proposal_accepted", "proposal_changed", "proposal_rejected")}
+    settled = [row for row in prepare_log if row.parameters.get("proposal") in answers
+               and row.action in ("type_chosen", "column_left_out", "column_changed")]
+    ways = {"proposal_changed": "with another value", "proposal_rejected": "A person rejected"}
+    met = set()
+    for row in settled:
+        answer = answers[row.parameters["proposal"]]
+        way = ways.get(answer.action, "as it was made")
+        assert way in row.reason, (row, answer)
+        in_bulk = answer.reason.startswith("Accepted in bulk")
+        assert ("in bulk" in row.reason) == in_bulk, (row, answer)
+        met.add((way, in_bulk))
+    assert {("with another value", False), ("as it was made", True)} <= met
+    (drawn,) = of(prepare_log, "split_drawn")
+    assert "A person accepted its Proposal" in drawn.reason
+
+
+def test_explore_says_who_settled_each_thing_too(walk: Explored) -> None:
+    rows = run_log.read_log(walk.packet)
+    by = {(row.action, row.column): (row.by, row.reason) for row in rows}
+    assert by["levels_kept", "supplier"][0] == "person"
+    assert {row.by for row in rows if row.action in ("dataset_used", "target_read")} == {
+        "person"}
+    # This run's file names the fill of one column. It accepted the clipping it was offered.
+    fill, reason = by["fill_chosen", "distance_log"]
+    assert fill == "person" and "The Run file asks for it" in reason
+    made = {row.parameters["kind"]: row for row in rows if row.action == "feature_made"}
+    assert made["frequency encoding"].by == "toolbox"
+    clipped = made["clipping"]
+    asked = "feature:order_value:clipping:price per box" in {
+        row.parameters.get("proposal") for row in rows if row.action == "proposal_accepted"}
+    assert clipped.by == ("person" if asked else "toolbox")
+
+
+@pytest.mark.parametrize(("name", "said"), [
+    ("distance_log", "A person gave this power"),
+    ("order_date_day_of_week", "Add the day of the week")])
+def test_the_script_says_who_chose_a_power(walk: Explored, name: str, said: str) -> None:
+    text = script_at(walk, "order_value-ols-full").read_text(encoding="utf-8")
+    before = " ".join(text[:text.index(f'name="{name}"')].replace("#", " ").split())
+    assert said in before
+    assert "no look at the Target" not in text
+
+
+def test_a_power_accepted_as_proposed_is_said_to_be_the_proposal_s(walk: Explored) -> None:
+    """The run's own log, with one power as a run that accepted it would have it."""
+    rows = [dataclasses.replace(row, parameters=row.parameters | {"settings_from": "toolbox"})
+            if (row.action, row.column) == ("column_read", "volume_l_sqrt") else row
+            for row in run_log.read_log(walk.packet)]
+    steps = replay_recipe.recipe_from_log(rows, "order_value-ols-full")["steps"]
+    notes = {step["parameters"]["name"]: step["note"] for step in steps
+             if step["function"] == "add_box_cox"}
+    assert "Prepare's Proposal worked out this power" in notes.pop("volume_l_sqrt")
+    assert all("A person gave this power" in note for note in notes.values())
 
 
 def test_prepare_logs_the_type_of_each_column(walk: Explored,
@@ -681,3 +914,53 @@ def test_prepare_s_log_holds_no_row_of_the_data(prepare_folder: Path) -> None:
         assert list(csv.DictReader(file))
     keys = orders()["order_id"]
     assert not [key for key in keys if key in text]
+
+
+# --- How reading and logging grow -------------------------------------------------------------
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("script", [False, True], ids=["as it is", "by a Cleaning script"])
+def test_reading_the_raw_data_as_prepare_cut_it_scales_with_the_rows(tmp_path: Path,
+                                                                     script: bool) -> None:
+    """Every time of a column is read, a chunk at a time, with a Cleaning script or without. So
+    twice the rows take twice the time, and memory holds one chunk beside the columns read."""
+    file = tmp_path / SCRIPT_FILE
+    file.write_text(MEAN_SCRIPT, encoding="utf-8")
+    columns = MIXED | {"amount": {"type": "numeric"}}
+    splits = {}
+    for rows in scaling.ROWS:
+        table = mixed_times(rows, 4, repeated=False)
+        table["amount"] = np.random.default_rng(5).normal(50, 20, rows).round(3)
+        table.to_csv(tmp_path / f"{rows}.csv", index=False)
+        splits[rows] = {"source": np.zeros(rows, dtype=int), "row": np.arange(rows)}
+        if script:
+            splits[rows]["clean_functions"] = {
+                "orders": (SCRIPT_FILE, cleaning.clean_function_of(file))}
+
+    def job_at(rows: int) -> Callable[[], object]:
+        return partial(replay_functions.cleaned_raw_columns, tmp_path, splits[rows],
+                       {"orders": {f"{rows}.csv": ""}}, columns)
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    scaling.check_peak_grows_at_most(job_at, scaling.ROWS, scaling.COLUMN_COPIES_BYTES)
+
+
+@pytest.mark.scaling
+def test_prepare_s_log_of_types_and_dropped_columns_scales_with_the_columns() -> None:
+    """A row for each column's type and each column left out, each from its own Decision."""
+    def job_at(count: int) -> Callable[[], object]:
+        names = [f"x{number}" for number in range(count)]
+        profiles = [SimpleNamespace(column=name) for name in names]
+        types = {name: {"type": "numeric"} for name in names}
+        decisions = {f"{kind}:{name}": decided("accept")
+                     for name in names for kind in ("type", "drop")}
+
+        def job() -> None:
+            rows = [*steps_prepare._type_log_rows_of(profiles, types, decisions),
+                    *steps_prepare._dropped_column_log_rows_of(types, decisions)]
+            assert len(rows) == 2 * count
+
+        return job
+
+    scaling.check_time_scales(job_at, (1_000, 2_000), turns=5)

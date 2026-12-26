@@ -40,7 +40,7 @@ from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, write_script
 from .report import ReportLinks, guide_link
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .run_log import follow_model
-from .run_log.actions import about_the_log
+from .run_log.actions import PERSON, TOOLBOX, about_the_log
 from .run_log.log import names_behind, standing_rows
 from .steps_explore import MODELS_PROFILE, PROFILE
 from .steps_prepare import WAS_MISSING
@@ -102,6 +102,12 @@ _PREPARED_STEPS: dict[str, _MadeStep] = {
     "combination": _MadeStep(function="add_combination", sources="numbers",
                              settings={"operation": "operation"}),
 }
+# Those of them that a power makes, and who chose it, as the step's comment says.
+_POWER_KINDS = ("box_cox", "yeo_johnson")
+_POWER_FROM = {
+    TOOLBOX: ("Prepare's Proposal worked out this power without reading the Target, and a "
+              "person accepted it."),
+    PERSON: "A person gave this power in prepare, in place of the one its Proposal gave."}
 _PLACE = ("lat", "lon")
 # Each kind of feature a script can make, in the order a script makes them.
 _FEATURE_STEPS: dict[str, _MadeStep] = {
@@ -447,7 +453,8 @@ def _change_no_script_makes(model: ReplayedModel, name: str) -> str | None:
     read = model.column(name)
     if read["sources"] and read.get("kind") not in _PREPARED_STEPS:
         return (f"prepare made it from {joined_as_list(read['sources'])}, and the log doesn't "
-                "say how")
+                "say how. Run prepare again, then explore on the new Clean dataset, and the "
+                "log will")
     is_read = not read["sources"] and name in model.predictors()
     for raw_name in model.raw_columns_of(name):
         raw = model.column(raw_name)
@@ -734,13 +741,19 @@ def _cleaning_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
 
 
 def _prepared_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
-    """The step of each column prepare made that `model` reads, those of one kind together."""
+    """The step of each column prepare made that `model` reads, those of one kind together, and
+    of those, each power a person gave after those they accepted."""
     kinds = list(_PREPARED_STEPS)
     made = {name: model.column(name) for name in model.columns_read()
             if model.column(name)["sources"]}
-    return [_PREPARED_STEPS[each["kind"]].step_of(each, [name])
-            for name, each in sorted(made.items(),
-                                     key=lambda item: kinds.index(item[1]["kind"]))]
+    steps = []
+    for name, each in sorted(made.items(), key=lambda item: (
+            kinds.index(item[1]["kind"]), item[1]["settings_from"] == PERSON)):
+        step = _PREPARED_STEPS[each["kind"]].step_of(each, [name])
+        if each["kind"] in _POWER_KINDS:
+            step["note"] = _POWER_FROM[each["settings_from"]]
+        steps.append(step)
+    return steps
 
 
 def _made_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
@@ -914,15 +927,16 @@ searched lists apart.
    such as `python {folder}/{first} "C:/work/my study"`.
 3. Read the last line. "matches" alone means that every score is within 1 part in 1,000,000 of
    the published one, on the same Raw data and the same versions of Python and the packages it
-   needs. "Not reproduced" means that the script had nothing to work from, and the line says
-   what is missing. Otherwise the line says what differs. The table above it gives each score
+   needs. "Not reproduced" means that the script couldn't go on, and the line says what is
+   missing. Otherwise the line says what differs. The table above it gives each score
    both ways. In the functions file, the function that works a score out says what it is:
    `number_scores_of`, `follow_up_scores_of` for the time until an event, or for classes
    `class_scores_of` and `every_class_scores_of`. A model of the time until an
    event has no Confirmation score, and its script says so.
 
 The script writes the same result to a `-result.json` file beside itself. It never changes your
-data. If a Raw data file isn't found, it starts from the Study's Clean dataset and says so.
+data. If a Raw data file or a Cleaning script isn't found, or a Cleaning script stops with an
+error, it starts from the Study's Clean dataset and says so.
 Python also makes a `__pycache__` folder there. Delete it before you share this folder, since it
 can hold the name of the folder you ran the script in.
 

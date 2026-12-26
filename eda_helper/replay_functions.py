@@ -14,9 +14,10 @@ A script hands these on from step to step:
 - `split`, each row's place in the Raw data (`source`, `row`), its `part` of the Split (0
   Training, 1 Validation, 2 Confirmation, -1 none), whether it was `left_out`, whether the model
   read it (`is_read`), whether the baseline did (`is_read_by_baseline`), and its `weight`, or
-  None where the Split has no weights; once `load_cleaning_scripts` has run, the function that
-  cleans each Raw data source (`clean_functions`); and, once `note_targets_and_units` has run,
-  each row's Target and Unit;
+  None where the Split has no weights; once `load_cleaning_scripts` has run, the file and the
+  function of each Raw data source's Cleaning script (`clean_functions`), and why any can't be
+  run (`cleaning_stopped`); and, once `note_targets_and_units` has run, each row's Target and
+  Unit;
 - `columns`, each cleaned column by name, one row for each row of `split`;
 - `differences`, a sentence for each thing that differs from the run;
 - `rows`, `model` and `scores`, each under the function that returns it.
@@ -169,16 +170,17 @@ def opened_csv_files_of(path: Path) -> Iterator[tuple[str, io.BufferedIOBase]]:
 
 
 def raw_blocks_of(path: Path, names: list[str], first: int,
-                  clean: Callable[[pd.DataFrame], pd.DataFrame] | None
-                  ) -> Iterator[pd.DataFrame]:
+                  script: tuple[str, Callable[[pd.DataFrame], pd.DataFrame]] | None,
+                  stopped: list[str]) -> Iterator[pd.DataFrame]:
     """The columns `names` of a Raw data file as text, NULL and empty as missing, a block of
-    rows at a time. The blocks are prepare's, since what is read can depend on them. `clean` is
-    the source's Cleaning script, or None. It gets each block whole, with its rows numbered on
-    from `first`, and a row it drops is missing throughout."""
+    rows at a time. The blocks are prepare's, since what is read can depend on them. `script` is
+    the file and the function of the source's Cleaning script, or None. The function gets each
+    block whole, with its rows numbered on from `first`, and a row it drops is missing
+    throughout. Where it can't clean a block, why is added to `stopped`."""
     try:
         for file_name, handle in opened_csv_files_of(path):
             rows = rows_per_chunk(_average_line_bytes(handle), ASSUMED_FREE_BYTES)
-            if clean is None:
+            if script is None:
                 for block in csv_blocks_of(handle, file_name, names, rows):
                     table = pd.DataFrame(block, dtype=object)
                     _mark_missing_values(table)
@@ -189,22 +191,37 @@ def raw_blocks_of(path: Path, names: list[str], first: int,
                 first += len(table)
                 table.index = places
                 _mark_missing_values(table)
-                yield cleaned_block_of(table, names, clean, file_name).reindex(places)
+                yield cleaned_block_of(table, names, script, file_name, stopped)
     except (UnicodeDecodeError, csv.Error, zipfile.BadZipFile):
         raise ValueError(f"{path.name} can't be read as the CSV data it was in the run.")
 
 
 def cleaned_block_of(table: pd.DataFrame, names: list[str],
-                     clean: Callable[[pd.DataFrame], pd.DataFrame], file_name: str
-                     ) -> pd.DataFrame:
-    """The columns `names` of `table`, a block of the file `file_name`, once `clean` has run on
-    it."""
+                     script: tuple[str, Callable[[pd.DataFrame], pd.DataFrame]],
+                     file_name: str, stopped: list[str]) -> pd.DataFrame:
+    """The columns `names` of `table`, a block of the file `file_name`, once the function of
+    `script` has run on it, a row for each it had. Where it can't, why is added to `stopped`, as
+    a sentence with no full stop, and raised."""
+    script_file, clean = script
+    named = f"The Data packet's copy of the Cleaning script {script_file}"
+    places = table.index
     try:
-        return clean(table)[names]
+        cleaned = clean(table).reindex(places)
+        absent = [name for name in names if name not in cleaned.columns]
     except Exception as error:
-        raise ValueError(f"The Data packet's copy of the Cleaning script of {file_name} "
-                         "stopped with an error, or left out a column this script needs: "
-                         f"{type(error).__name__}: {error}.")
+        stopped.append(f"{named} stopped with an error on {file_name} "
+                       f"({error_text_of(error)})")
+        raise ValueError(stopped[-1])
+    if absent:
+        stopped.append(f'{named} gave no column named "{absent[0]}" for {file_name}, which '
+                       "this script needs")
+        raise ValueError(stopped[-1])
+    return cleaned[names]
+
+
+def error_text_of(error: BaseException) -> str:
+    """What Python calls `error`, and what it says, on one line."""
+    return " ".join(f"{type(error).__name__}: {error}".split()).removesuffix(".")
 
 
 def typed_split_block_of(block: dict[str, np.ndarray], sources: list[str],
@@ -334,21 +351,22 @@ def cleaned_raw_columns(study: Path, split: dict[str, object],
                         columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
     """Each of `columns` read from the Raw data and cleaned, for the rows of `split`, by the
     source's Cleaning script first where `split` has one. A row the Raw data no longer holds is
-    missing throughout."""
+    missing throughout. Where a Cleaning script stops, `split` says why (`cleaning_stopped`)."""
+    stopped = split.setdefault("cleaning_stopped", [])
     starts = dict.fromkeys(("numeric", "integer", *COORDINATE_LIMITS), np.nan)
     starts |= dict.fromkeys(("date", "timestamp"), np.datetime64("NaT", "s"))
     values = {name: np.full(len(split["row"]), starts.get(column["type"], -1))
               for name, column in columns.items()}
     codes = {name: starting_codes_of(column) for name, column in columns.items()}
     for source, (source_name, files) in enumerate(sources.items()):
-        clean = split.get("clean_functions", {}).get(source_name)
+        script = split.get("clean_functions", {}).get(source_name)
         rows = np.flatnonzero(split["source"] == source)
         # A Cleaning script can put the rows of a block in another order, which prepare kept.
         rows = rows[np.argsort(split["row"][rows], kind="stable")]
         numbers = split["row"][rows]
         first = 0
         for file in files:
-            for block in raw_blocks_of(study / file, list(columns), first, clean):
+            for block in raw_blocks_of(study / file, list(columns), first, script, stopped):
                 low, high = np.searchsorted(numbers, [first, first + len(block)])
                 own = np.sort(rows[low:high])
                 for name, column in columns.items():
@@ -404,57 +422,68 @@ def raw_differences_of(study: Path, sources: dict[str, dict[str, str]]) -> list[
 
 def load_cleaning_scripts(packet: Path, split: dict[str, object], differences: list[str],
                           *, scripts: dict[str, dict[str, str]]) -> None:
-    """Add to `split` the function of the Cleaning script of each Raw data source in `scripts`
-    (`clean_functions`), from its `file` in the Data packet, None where it isn't there. Name
-    each that isn't as prepare ran it, by its hash."""
-    split["clean_functions"] = {}
+    """Add to `split` the file and the function of the Cleaning script of each Raw data source
+    in `scripts` (`clean_functions`), from the Data packet, and why each one that can't be run
+    can't (`cleaning_stopped`). Name each that isn't as prepare ran it, by its hash."""
+    split["clean_functions"], split["cleaning_stopped"] = {}, []
     for source, script in scripts.items():
         file = packet / script["file"]
-        split["clean_functions"][source] = None
         if not file.is_file():
-            tell(differences, f"The Cleaning script {script['file']} was not found in the Data "
-                              f"packet, so {source} can't be cleaned again.")
+            split["cleaning_stopped"].append(
+                f"The Cleaning script {script['file']} was not found in the Data packet")
             continue
         if script_hash_of(file) != script["sha256"]:
             tell(differences, f"The Cleaning script {script['file']} has changed since prepare "
                               "ran it. This runs it as it is now.")
         try:
-            split["clean_functions"][source] = clean_function_of(file)
-        except Refused:
-            raise ValueError(f"The Cleaning script {script['file']} in the Data packet can't "
-                             "be run as Python, or has no function `clean`. Copy it there "
-                             "again from the run's own packet.")
+            split["clean_functions"][source] = (script["file"], clean_function_of(file))
+        except Refused as refusal:
+            why = "it has no function `clean`"
+            if refusal.__context__ is not None:
+                why = error_text_of(refusal.__context__)
+            split["cleaning_stopped"].append(
+                f"The Data packet's copy of the Cleaning script {script['file']} can't be run "
+                f"({why})")
 
 
 def read_columns(study: Path, split: dict[str, object], differences: list[str], *,
                  sources: dict[str, dict[str, str]], clean_dataset: str,
                  columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
     """Read and clean `columns` from the Raw data, and name each file that isn't as the run
-    read it, by its hash in `sources`. Where a file or its Cleaning script isn't found, start
-    from the Clean dataset instead."""
+    read it, by its hash in `sources`. Where a file isn't found, or a Cleaning script isn't or
+    stops with an error, start from the Clean dataset instead."""
     changed = raw_differences_of(study, sources)
     for sentence in changed:
         tell(differences, sentence)
     listed = []
     for files in sources.values():
         listed += files
+    stopped = []
     absent = ", ".join(file for file in listed if not (study / file).is_file())
     if absent:
-        if not (study / clean_dataset).is_dir():
-            raise ValueError(f"This script looked in the folder {study.resolve()} for "
-                             f"{absent}, or else the Clean dataset {clean_dataset}, and they "
-                             "were not found there. If the Study is somewhere else, run the "
-                             "script again with the Study's folder after its name, in quotes.")
-        tell(differences, f"{absent} was not found in the Study's folder, so this starts from "
-                          f"the Clean dataset {clean_dataset} and the cleaning wasn't checked.")
-        return clean_dataset_columns(study / clean_dataset, columns, len(split["row"]))
-    if None in split.get("clean_functions", {}).values():
-        tell(differences, f"This starts from the Clean dataset {clean_dataset}, so the "
-                          "cleaning wasn't checked.")
-        return clean_dataset_columns(study / clean_dataset, columns, len(split["row"]))
-    if not changed:
-        print("Each Raw data file is the one the run read.")
-    return cleaned_raw_columns(study, split, sources, columns)
+        stopped.append(f"{absent} was not found in the Study's folder")
+    stopped += split.get("cleaning_stopped", [])
+    if not stopped:
+        try:
+            cleaned = cleaned_raw_columns(study, split, sources, columns)
+        except ValueError:
+            if not split["cleaning_stopped"]:
+                raise
+            stopped += split["cleaning_stopped"]
+        else:
+            if not changed:
+                print("Each Raw data file is the one the run read.")
+            return cleaned
+    why = ". ".join(stopped)
+    if not (study / clean_dataset).is_dir():
+        raise ValueError(f"{why}. This script looked in the folder {study.resolve()} for the "
+                         f"Clean dataset {clean_dataset} instead, and it was not found there. "
+                         "If the Study is somewhere else, run the script again with the "
+                         "Study's folder after its name, in quotes.")
+    tell(differences, f"{why}. So this makes the model again from the Clean dataset "
+                      f"{clean_dataset}, and the cleaning wasn't checked, since it wasn't made "
+                      "again.")
+    return clean_dataset_columns(study / clean_dataset, columns, len(split["row"]))
 
 
 # --- Making the features ----------------------------------------------------------------------

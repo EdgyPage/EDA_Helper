@@ -126,6 +126,7 @@ from .clean_dataset import (
     VALIDATION,
     eligible_part_rows,
     open_clean_dataset,
+    read_clean_origin,
     read_split_units,
 )
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
@@ -141,7 +142,7 @@ from .leakage import (POSSIBLE_CHILD, TOO_GOOD, YES_NO_TYPE, Finding, after_outc
 from .links import (SUMMARY_LISTS, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
                     Summary, cutoff_bounds_of, has_summaries, home_of, lacking_by_home,
                     linked_reads_of, matches_of, no_predictor_left_text, summary_lists_of)
-from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage
+from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage, standing_ids_under
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX, dataset_name_of
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
@@ -165,7 +166,8 @@ from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RAT
                           shipped_rates, sizes_of, step_operations_of)
 from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
-from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
+from .steps_prepare import (DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING, WAS_MISSING_SHARE,
+                            _changes_made_of, _is_going_ahead)
 from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, NUMBER_TYPES,
                            TARGET_TYPES, model_row)
 from .suite_transforms import numbers_of
@@ -477,13 +479,83 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         refuse("The Run plan counts from the Clean datasets the Run file names, which are in "
                "the Study's folder, and no folder was given. Run the Workflow from its Run, "
                "which knows its Study.")
-    if workflow == "explore" and not fits_models(inputs.run_file):
-        return _eda_plan(roles, inputs.run_file, inputs.study_folder)
-    return _plan_with_estimates(inputs, workflow, roles)
+    if workflow != "explore":
+        return _plan_with_estimates(inputs, workflow, roles, [])
+    run_file, marks = without_repeated_marks(inputs.run_file, inputs.study_folder)
+    warnings = _repeated_mark_warnings(marks)
+    if not fits_models(run_file):
+        return _eda_plan(_roles_of(run_file), run_file, inputs.study_folder, warnings)
+    return _plan_with_estimates(dataclasses.replace(inputs, run_file=run_file), workflow,
+                                _roles_of(run_file), warnings)
 
 
-def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> StepResult:
-    """Count the selected datasets and estimate the work for a full run."""
+def without_repeated_marks(run_file: dict[str, object], study_folder: Path
+                           ) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
+    """An explore run's `run_file` with each Target offered no "was missing" column that prepare
+    made of a Predictor offered too, and for each Target, those columns, each with the Predictor
+    it marks.
+
+    The two say the same of which rows lack a value, and in the rows that hold every Predictor
+    such a mark is always no. Explore marks those rows itself: a number's where it fills it, and
+    a category's as a level of its own. It does neither for a date or for a time until an
+    event, so a mark offered for one of those stays, and so does one a hypothesis names."""
+    datasets = {}
+    for name in run_file["inputs"]["clean_datasets"]:
+        datasets[name] = column_types_of(read_column_index(study_folder / name))
+    hypothesized: set[str] = set()
+    for hypothesis in run_file["objective"]["hypotheses"]:
+        hypothesized.update(hypothesis["predictors"])
+    marks: dict[str, dict[str, str]] = {}
+    targets = []
+    for entry in run_file["objective"]["targets"]:
+        target = target_name(entry["target"])
+        homes = [name for name, types in datasets.items() if target in types]
+        found = {}
+        if homes and not is_time_to_event(entry["target"]):
+            left_out = standing_ids_under(run_file.get("decisions", {}),
+                                          f"{LEAVE_OUT_PREFIX}{target}:")
+            read = [name for name in entry["predictors"] if name not in left_out]
+            found = _marks_among(read, study_folder / homes[0], datasets[homes[0]])
+            found = {mark: column for mark, column in found.items() if mark not in hypothesized}
+        if found:
+            marks[target] = found
+        kept = [name for name in entry["predictors"] if name not in found]
+        targets.append(entry | {"predictors": kept})
+    return run_file | {"objective": run_file["objective"] | {"targets": targets}}, marks
+
+
+def _marks_among(offered: list[str], folder: Path, types: dict[str, str]) -> dict[str, str]:
+    """Each "was missing" column of `offered` that prepare made, in the Clean dataset in
+    `folder`, of another column of `offered`, with that column: a number or a category by its
+    type in `types`."""
+    marks = {}
+    made = _changes_made_of(read_run_file(folder / RUN_FILE), read_clean_origin(folder).lineage)
+    for name in offered:
+        if name not in made or made[name].change["transform"] != WAS_MISSING:
+            continue
+        (column,) = made[name].proposal.columns
+        if column in offered and types.get(column) in (*MEASURE_TYPES, *FREQUENCY_TYPES):
+            marks[name] = column
+    return marks
+
+
+def _repeated_mark_warnings(marks: dict[str, dict[str, str]]) -> list[str]:
+    """A warning for each column of `marks` (`without_repeated_marks`)."""
+    warnings = []
+    for target, found in marks.items():
+        for mark, column in found.items():
+            warnings.append(
+                f"{mark} isn't read as a Predictor of {target}. Prepare made it to mark the "
+                f"rows where {column} is missing, and {column} is offered too, which says the "
+                f"same. Explore marks those rows itself where it fills {column}. Take {mark} "
+                "out of the Objective's Predictors to go on without this warning.")
+    return warnings
+
+
+def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles,
+                         mark_warnings: list[str]) -> StepResult:
+    """Count the selected datasets and estimate the work for a full run, which gives the
+    `mark_warnings` too."""
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
     offered = roles
@@ -507,7 +579,7 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     # which say the models it counts, never suite.settings or suite.pin (a change to either
     # reruns from the models step, not from here). It reads suite.interaction_models, so its
     # estimate and Proposal say how many models are fitted with interactions.
-    fit_warnings = _fit_weights_warnings(inputs.run_file)
+    fit_warnings = [*mark_warnings, *_fit_weights_warnings(inputs.run_file)]
     if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
         fit_warnings += memory_warnings_of(
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
@@ -536,8 +608,10 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     return result
 
 
-def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path) -> StepResult:
-    """Check the observed columns without predictive budgets or leakage fits."""
+def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path,
+              mark_warnings: list[str]) -> StepResult:
+    """Check the observed columns without predictive budgets or leakage fits, and give the
+    `mark_warnings` too."""
     refusals, warnings = _checks_from_the_run_file(roles)
     datasets = []
     in_training = {}
@@ -551,7 +625,7 @@ def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path) -> StepRe
     refusals += [f"No named Clean dataset holds {target}. Check the column names and selected "
                  "Derived sets." for target in roles.predictors if target not in links.homes]
     refusals += [*links.refusals, *times.refusals]
-    warnings += [*links.warnings, *times.warnings]
+    warnings += [*mark_warnings, *links.warnings, *times.warnings]
     rows = []
     for dataset in datasets:
         rows += [_section_row(_Section(target=target), "explore", home) | {
@@ -854,9 +928,8 @@ def _fit_weights_warnings(run_file: dict[str, object]) -> list[str]:
     weights = run_file.get("suite", {}).get("fit_weights")
     if weights is None:
         return []
-    return [f'The Run file\'s suite.fit_weights is "{weights}", but no fit reads it yet: every '
-            "model is fitted with each row counting the same. Set it to null to go on without "
-            "this warning."]
+    return [f'The Run file\'s suite.fit_weights is "{weights}", but no fit reads it yet. '
+            "Set it to null to go on without this warning."]
 
 
 def _memory_warning(name: str, memory: float, limit: str, to_lower: list[str]) -> str:

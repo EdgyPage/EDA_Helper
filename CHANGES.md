@@ -211,7 +211,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   under `weight_files`. The files stay out of the Data packet since they can hold Training values,
   such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
 - **A log of decisions.** Each run now writes `packet/run-log.csv`: one row for each decision it
-  logs, by you or by the Toolbox, with why. It holds each Proposal and your Decisions, and in
+  logs, with why. A row is yours wherever your answer to a Proposal or your Run file settled it, in
+  bulk or not, and the Toolbox's where it chose without asking. It holds each Proposal and your Decisions, and in
   explore the search's choices, each model fitted, kept or dropped, and each warning. A model's row
   names the files that hold its weights. In prepare it holds each column's type, what each Cleaning
   script changed, each column made or left out, how many rows were left out for each cause, and how
@@ -228,13 +229,20 @@ comes first. The version is the one `eda_helper/version.txt` names.
   for each Target and what was left out, with who decided and why, then the whole log, which you can
   filter by action, Target, model, column and who decided. A column left out is listed whether a
   person dropped it, the Run file never offered it, or a choice of the search left it out for some
-  models. Under it is each model's life: its settings and its score, then every decision on that
+  models. A dropped column has the Toolbox's reason beside yours, and the rows that each Cleaning
+  script dropped are counted. Under it is each model's life: its settings and its score, then every decision on that
   model, in order, from its first fit to what became of it, each with its reason and a link to its
   evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
   open its life. The page also says what the log doesn't hold. A new Copilot file,
   `28-the-run-log.md`, explains rows of the log you paste.
-- **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights yet, so every
-  model is fitted with each row counting the same. The Dashboard's help says so too.
+- **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights
+  yet. The Dashboard's help says so too.
+- **Explore goes on where you offer a column with gaps and its `_was_missing` column.** Prepare
+  proposes `weight_kg_was_missing`, and explore refused a run that offered it beside `weight_kg`,
+  since it is always no in the rows that hold a weight. Explore now reads `weight_kg` alone, marks
+  the gaps itself where it fills them, and warns of it in the Run plan. This holds for numbers and
+  categories, but not for dates, for a time until an event, or for a `_was_missing` column that a
+  hypothesis names.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every
   kind of model it fits, in the Data packet's `replay` folder. It is two files that belong together:
   the script, which has each step in order and is the one to read, and a file of the functions it
@@ -242,8 +250,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   SciPy, scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the
   columns, makes the features, fits the model and scores it, then prints each published score beside
   the one it made and says whether they match. A changed Raw data file or another version is a
-  warning, and the script carries on. If a Raw data file isn't found, it starts from the Clean
-  dataset. If that isn't found either, the script says "Not reproduced", which folder it looked in
+  warning, and the script carries on. If a Raw data file or a Cleaning script isn't found, or a
+  Cleaning script stops with an error, it says so and starts from the Clean dataset. If that isn't
+  found either, the script says "Not reproduced", which folder it looked in
   and how to name another. The packet's new `README.md` says how to run it. It makes the features,
   the filled values and the interactions that explore made for the model again too. What they
   learned from the Training rows, such as the value a gap is filled with, it learns again there.

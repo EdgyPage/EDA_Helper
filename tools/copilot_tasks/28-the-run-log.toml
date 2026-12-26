@@ -12,8 +12,8 @@ These rows are from my run-log.csv. What did the run do, and who chose the model
 '''
 report = '''
 number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
-17,clean_dataset_and_objective,,,,clean-orders-1,dataset_used,toolbox,,"{""cleaning_scripts"": []}",The Run file names this Clean dataset.,,
-18,clean_dataset_and_objective,order_value,,,clean-orders-1,target_read,toolbox,,"{""target_type"": ""numeric"", ""unit_key"": ""order_id""}",The Run file's Objective names this Target.,profile:explore-order_value,
+17,clean_dataset_and_objective,,,,clean-orders-1,dataset_used,person,,"{""cleaning_scripts"": []}",The Run file names this Clean dataset.,,
+18,clean_dataset_and_objective,order_value,,,clean-orders-1,target_read,person,,"{""target_type"": ""numeric"", ""unit_key"": ""order_id""}",The Run file's Objective names this Target.,profile:explore-order_value,
 49,models,order_value,order_value-ols-full,,,model_fitted,toolbox,,"{""row"": ""ols"", ""predictor_set"": ""full""}","Fitted order_value-ols-full, on 12 Predictors, every one offered.",,
 53,models,order_value,order_value-ols-searched-1,,,model_fitted,toolbox,,"{""row"": ""ols"", ""predictor_set"": ""searched 1""}","Fitted order_value-ols-searched-1, on 5 Predictors, the search's list ""full without rote features"".",,
 61,models,order_value,order_value-ols-searched-1,,,model_picked,toolbox,,{},"order_value-ols-searched-1 ranks first on Validation, the part that chooses the model.",table:leaderboard-order_value,
@@ -36,8 +36,8 @@ Walk me through what this run decided. Which model did it end up with?
 '''
 report = '''
 number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
-12,clean_dataset_and_objective,,,,clean-batches-2,dataset_used,toolbox,,"{""cleaning_scripts"": []}",The Run file names this Clean dataset.,,
-13,clean_dataset_and_objective,scrap,,,clean-batches-2,target_read,toolbox,,"{""target_type"": ""numeric"", ""unit_key"": null}",The Run file's Objective names this Target.,profile:explore-scrap,
+12,clean_dataset_and_objective,,,,clean-batches-2,dataset_used,person,,"{""cleaning_scripts"": []}",The Run file names this Clean dataset.,,
+13,clean_dataset_and_objective,scrap,,,clean-batches-2,target_read,person,,"{""target_type"": ""numeric"", ""unit_key"": null}",The Run file's Objective names this Target.,profile:explore-scrap,
 40,models,scrap,scrap-shallow_tree-full,,,model_picked,toolbox,,{},"scrap-shallow_tree-full ranks first on Validation, the part that chooses the model.",table:leaderboard-scrap,
 58,collinearity,,,,,proposal_accepted,person,accept,"{""proposal"": ""prune:belt_speed,line_speed""}",They measure the same belt.,,
 77,models,scrap,scrap-ols-pruned,,,model_picked,toolbox,,{},"scrap-ols-pruned ranks first on Validation, the part that chooses the model.",table:leaderboard-scrap,40

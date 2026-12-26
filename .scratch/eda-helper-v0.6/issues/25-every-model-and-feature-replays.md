@@ -570,3 +570,77 @@ examples, on its research branch.
 - **Test fixes, part 2b.** A Report may not say "cause", so its page of the log says "reason" of rows left out. The log's parameter
   is still `cause`. Outside Files: `report_decided.py` and `run_log/actions.py`, wording only.
 - **Finish phase, part 2b.** Status stays `open` for 2c, as the maintainer's note above says.
+- 2026-12-26. **The maintainer's answers, part 2b.** Stops 2 to 5, 7, 11 and 13, the claims, and the trap in explore.
+  - **Who decided, one rule** (`run_log/actions.py`'s docstring): the person wherever their answer to a Proposal or the Run file
+    settled it, accepted, accepted in bulk or changed, as the reason says (`log.settled_text`). The Toolbox where it chose unasked.
+
+    | Actions | Was | Is |
+    |---|---|---|
+    | `type_chosen`, `column_left_out`, `split_drawn`, `column_changed`, `cleaning_script_run`; `rows_removed` by a Proposal | Toolbox | person |
+    | `dataset_used`, `target_read`, `levels_kept` | Toolbox | person |
+    | `feature_made`, `fill_chosen`, `link_used` | Toolbox | person where the Run file names it or, for the first two, an answer accepted it |
+    | `interaction_made`, `settings_chosen` | Toolbox | person where the Run file gives it, Toolbox where the search does |
+
+    Every other action was checked and stays. `choice_withdrawn` stays the Toolbox's: no answer settles it any more. So do
+    `model_fitted` and `search_budgeted`, whose rows hold what the Toolbox made of the models and the budget named.
+  - **A Cleaning script's copy that can't run** (an error, no such column, not Python, no `clean`) is now a warning with its error,
+    and the script goes on from the Clean dataset. It names every missing file and script in one sentence.
+  - **Left as it was, for the maintainer:** with no Cleaning script, a Raw data file that is there but lacks a column the model needs,
+    or can't be read as CSV, still ends the script early with the Clean dataset at hand.
+    `test_a_missing_column_ends_the_script_with_one_plain_sentence` (24's) asks for that. The guide says so.
+  - **What refused `weight_kg` with `weight_kg_was_missing`:** `collinearity._columns_of`, from the step `collinearity_and_pruning`.
+    It reads the Training rows that hold every Predictor, before any fill, and there the mark is always no, whatever
+    `columns.fills` says. Now `run_plan.without_repeated_marks` leaves the mark out before the plan and the dataset step read the
+    Predictors, the Run plan warns, and the log has the new action `repeated_mark_left_out`. The check itself is unchanged.
+  - **Where that holds:** prepare made the mark, of a number or a category offered to the same Target in the same Clean dataset. It
+    also holds for a number that nobody fills, since the models then read no row that lacks it, and for an EDA run. It doesn't for a
+    date or a time until an event, which explore never fills, for a mark a hypothesis names, or for one read from another dataset:
+    those are refused or read as before.
+  - **A Cleaning script that reads its chunk's mean** matches on a source of several chunks, with little memory free in prepare: both
+    cut the source alike. So the script has no warning for it. The guide advises working row by row all the same.
+  - **How it grows** (`test_replay_prepared.py`, marked `scaling`; 250,000 to 500,000 rows of a mixed-zone time and a number, on one
+    machine that other work shared): reading as it is 2.08 times the time, traced peak 66 and 77 MB; by a Cleaning script 1.99 times,
+    45 and 56 MB. Prepare's log of types and dropped columns, 1,000 to 2,000 columns: 1.94 times. The bound is 2.5. The 13 scaling tests of
+    `test_steps_prepare.py`, `test_run_log.py`, `test_read.py`, `test_run_plan.py` and `test_data_quality.py` pass, their growth 1.77
+    to 2.37 times. No whole prepare or explore run was timed.
+  - **Outside Files:** `run_plan.py`, `run.py`, `run_log/log.py`, `run_log/actions.py`, `steps_prepare.py`,
+    `steps_explore_dataset.py`, the two `steps_explore_run_log` modules, `report_decided.py`, `CHANGES.md`, `CONTEXT.md`,
+    `copilot/28`, `docs/guide/replay-script.md`, `docs/guide/vif.md`, and `guide.html` built again.
+  - **Expectations changed in other tests, for the rule on who decided:** `test_run_log.py` (`answers_to` takes answers alone) and
+    `test_report_run_log.py`'s made log, `test_replay_models.py` and `test_replay_functions.py` (what two private calls take), and
+    `dataset_used` and `target_read` in `tools/copilot_tasks/28-the-run-log.toml`.
+  - **Sentences changed for a reader:**
+
+    | Where | Before | After |
+    |---|---|---|
+    | Log, a type accepted | "The type proposed from its values was accepted." | "A person accepted the type proposed from its values as it was made.", or, in bulk, "... in bulk, as it was made." |
+    | Log, a column dropped | "It holds one value or none, and the Proposal to leave it out was accepted." | "It holds one value or none. A person accepted the Proposal to leave it out as it was made." |
+    | Script, a Cleaning script's error | "Not reproduced: The Data packet's copy of the Cleaning script of orders.csv stopped with an error, or left out a column this script needs: ..." | "The Data packet's copy of the Cleaning script cleaning/orders-1.py stopped with an error on orders.csv (KeyError: ...). So this makes the model again from the Clean dataset clean-orders-1, and the cleaning wasn't checked, since it wasn't made again." |
+    | Script, a file gone | "... was not found in the Study's folder, so this starts from the Clean dataset ... and the cleaning wasn't checked." | "... was not found in the Study's folder. So this makes the model again from the Clean dataset ..., and the cleaning wasn't checked, since it wasn't made again." |
+    | Script and guide, "Not reproduced" | "it had nothing to work from" | "it couldn't go on" |
+    | Script, a power | "The power was chosen in prepare, with no look at the Target." | "Prepare's Proposal worked out this power without reading the Target, and a person accepted it.", or "A person gave this power in prepare, in place of the one its Proposal gave." |
+    | Report, a model that waits | "... and the log doesn't say how" | "... and the log doesn't say how. Run prepare again, then explore on the new Clean dataset, and the log will" |
+    | Run plan, `suite.fit_weights` | "no fit reads it yet: every model is fitted with each row counting the same." | "no fit reads it yet." |
+    | README, who decided | "who took it (`by`)" | the same, and "`by` is the person wherever their answer to a Proposal or the Run file settled it, in bulk or not, and the toolbox where it chose without asking." |
+    | Actions, `kind` | "how prepare made it, ...; not there where it didn't" | "how a script can make it again, ...; not there where a script needs no such step: for a column read as it is, or one that says how the Split was drawn" |
+    | Page, a dropped column | the person's answer alone | the Toolbox's reason, then the person's answer |
+    | Page, a Cleaning script's rows | "The log's own row for a Cleaning script says how many rows it dropped." | "orders-1.py, cleaning script run, 7 rows dropped from orders.csv" |
+
+- 2026-12-26. **For 2c, by file.**
+  - `steps_explore_run_log.py`: `_log_links` logs a link's keys, columns and `known_at`. A script also needs the cutoff's columns, whether
+    the cutoff and the known time are dates with no hour, whether the values never change, the name each column was given, and each
+    summary's kind, column and unit. `_log_column` reads the Target's own Clean dataset alone: a joined column needs its own
+    dataset's type, sources and prepare changes, and `levels_kept` the levels that `_values_at` cuts it to.
+  - `replay_functions.py`: a function that reads the other dataset's rows, matches them and takes the last known value or a summary, by
+    `links._matches_among`, `links.summaries_of` and `links.cutoff_bounds_of`, copied. `split` is one dataset's today:
+    `read_split` keeps one `clean_dataset`, and `rows.csv` already has every dataset's rows, so call it once for each.
+  - `load_cleaning_scripts` and `read_columns` keep `clean_functions` and `cleaning_stopped` in that `split`, so each dataset has its
+    own, and each goes back to its own Clean dataset. The sentence then says which dataset's cleaning wasn't checked.
+  - `replay_recipe.py`: `ReplayedModel.dataset_used` is one dataset. `_change_no_script_makes` refuses a joined column by
+    `is_in_dataset`. The joins go before `_made_steps_of`, after the other dataset's own prepared steps.
+  - `replay_script.py`: a step for a join and one for each summary, in `STEPS`, and the recipe's version.
+  - `run_plan.without_repeated_marks`: a mark read from another dataset isn't left out, since a row that finds no match lacks the value
+    too and the mark doesn't say so. A run that offers both is still refused.
+  - `report_decided.py` and `copilot/28`: a join in what was decided. `link_used` is on the page's whole log only.
+  - **Tests:** the 40 made Studies, with what the note for 2b above lists, and two things found here: a Cleaning script that puts rows in
+    another order, and a column with gaps beside its mark for a category.

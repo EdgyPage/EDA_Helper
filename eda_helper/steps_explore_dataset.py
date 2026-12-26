@@ -18,7 +18,7 @@ Derived set, `links-<dataset>-<n>`, and `record:links-<dataset>` says what each 
 from __future__ import annotations
 
 from collections.abc import Container
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from itertools import chain
 from pathlib import Path
 
@@ -48,7 +48,7 @@ from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
 from .run_plan import (LEAVE_OUT_PREFIX, link_rows_and_cutoffs_of, linked_column_name_of,
                        may_have_kept_copies, prepared_split_unit, rows_at,
-                       summary_column_name_of, unit_key_of)
+                       summary_column_name_of, unit_key_of, without_repeated_marks)
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, _analysis_columns, _check_types, _column_types_of,
@@ -130,6 +130,9 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
                'one in the Run file\'s inputs.clean_datasets, such as "clean-orders-1", and '
                "call run.go() again.")
     result = StepResult()
+    named = inputs
+    run_file, marks = without_repeated_marks(inputs.run_file, inputs.study_folder)
+    inputs = replace(inputs, run_file=run_file)
     datasets = _clean_datasets_of(inputs)
     homes = {target: _home_of(inputs, target, datasets) for target in _targets_of(inputs)}
     linked = _linked_by_dataset(inputs, list(homes.values()), datasets)
@@ -169,7 +172,7 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
         result.study_items.append(DerivedSetToWrite(
             name=columns.derived_set, clean_dataset=dataset, columns=[],
             linked_columns=columns.columns))
-    log_datasets(inputs, result)
+    log_datasets(named, result, marks)
     return result
 
 

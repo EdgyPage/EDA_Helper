@@ -127,7 +127,8 @@ from .graph import (GRAPH_VERSION_STEM, CausalGraph, causal_graph_files, causal_
 from .graph_menu import (ModelCurveDrawing, datasets_requests_read, model_curve_alternatives,
                          request_problems, run_tables_in)
 from .run_log import read_log, record_action
-from .run_log.log import with_answers, with_step_rows, write_log
+from .run_log.actions import PERSON
+from .run_log.log import settled_text, with_answers, with_step_rows, write_log
 from .run_log.lineage import (
     GOING_AHEAD,
     check_change_records,
@@ -594,16 +595,18 @@ def _log_step(run_folder: Path, step_name: str, results: dict[str, StepResult],
     proposals = [Proposal(**entry) for entry in content["proposals"]
                  if entry["step"] == step_name]
     earlier_rows = read_log(packet)
-    rows = with_step_rows([] if earlier_rows is None else earlier_rows, step_name,
-                          [*result.log_rows, *_rows_of_changes(result)], proposals, targets)
+    made = [*result.log_rows, *_rows_of_changes(result, content)]
+    rows = with_step_rows([] if earlier_rows is None else earlier_rows, step_name, made,
+                          proposals, targets)
     write_log(packet, with_answers(rows, proposals, content["decisions"], targets))
 
 
-def _rows_of_changes(result: StepResult) -> list[LogRow]:
-    """A run log row for each Cleaning script a step ran and each column it added or changed."""
+def _rows_of_changes(result: StepResult, content: dict[str, object]) -> list[LogRow]:
+    """A run log row for each Cleaning script a step ran and each column it added or changed,
+    as the Run file `content` names the script or answers the Proposal."""
     rows: list[LogRow] = []
     for script in result.cleaning_scripts:
-        record_action(rows, "cleaning_script_run",
+        record_action(rows, "cleaning_script_run", by=PERSON,
                       parameters={"script": script.file_name, "sha256": script.script_hash,
                                   "source": script.raw_source, "rows_in": script.rows_in,
                                   "rows_out": script.rows_out,
@@ -615,8 +618,10 @@ def _rows_of_changes(result: StepResult) -> list[LogRow]:
         parameters = {"sources": record.raw_columns, "proposal": record.proposal_id}
         if record.kind:
             parameters |= {"kind": record.kind, "settings": record.settings}
-        record_action(rows, "column_changed", column=record.column, evidence=record.artifact_id,
-                      parameters=parameters, reason=record.reason)
+        settled = settled_text(decision_in(content["decisions"], record.proposal_id))
+        record_action(rows, "column_changed", by=PERSON, column=record.column,
+                      evidence=record.artifact_id, parameters=parameters,
+                      reason=f"{record.reason} {settled}")
     return rows
 
 

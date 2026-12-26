@@ -36,11 +36,16 @@ The script compares each Raw data file's hash with the run's. A hash is a finger
 if one byte does. It also compares the versions of Python and of each package it imports: numpy,
 pandas and those its model needs of SciPy, scikit-learn and statsmodels. A difference is a
 warning, and the script carries on. It runs the Data packet's copy of each Cleaning script, and
-warns where that isn't the one prepare ran. If a Raw data file or a Cleaning script isn't found, it
-starts from the Study's Clean dataset and says that the steps before it weren't checked. It ends
-early only where it has nothing to work from, such as when neither the Raw data nor the Clean
-dataset is in the folder it looked in, or the packet has no `rows.csv`. It then shows the published scores and names what is missing. If its functions file
-isn't beside it, Python stops at once and names it.
+warns where that isn't the one prepare ran. It hands the script the same chunks of rows as prepare
+did. Write a Cleaning script to work on each row by itself all the same: one that reads its whole
+chunk, such as for a mean, gives values that change with how the file is cut.
+
+If a Raw data file or a Cleaning script isn't found, or a Cleaning script stops with an error, it
+warns, names what is missing or what the error was, and makes the model again from the Study's
+Clean dataset. It then says that the steps before it weren't checked. It ends early where the Clean dataset
+can't be read either, where a Raw data file it did find can't be read or lacks a column the model
+needs, or where the packet has no `rows.csv`. It then shows the published scores and says what is
+missing. If its functions file isn't beside it, Python stops at once and names it.
 
 ## Its effect size, and how to read it
 
@@ -54,8 +59,8 @@ which the script's table calls `median_error`:
 - "doesn't match": at least one score differs by more. The line names one, and the table above it
   shows how far off each is. If a Raw data file has changed too, the line says so, but the script
   can't say which difference moved the score.
-- "Not reproduced", then what is missing: the script had nothing to work from, so it made no score
-  again. This says nothing against the Report's scores. If you moved the script, run it again with
+- "Not reproduced", then what is missing: the script couldn't go on, so it made no score again. This
+  says nothing against the Report's scores. If you moved the script, run it again with
   the Study's folder after its name.
 
 In the functions file, the function that works a score out says what it is: `number_scores_of`,

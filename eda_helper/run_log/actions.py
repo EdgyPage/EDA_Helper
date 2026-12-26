@@ -2,7 +2,10 @@
 
 An action says what was decided. Its row gives who took it, one of the action's `by`, and fills
 the `columns` and `parameters` the action must have; `log.record_action` refuses a row that
-doesn't. The runner writes each row's `number` and `step`. The Data packet holds the dictionary
+doesn't. One rule says who took a row's action: the person, wherever the Run file or their
+answer to a Proposal settled it, accepted as it was made, accepted in bulk or changed, which the
+reason says; the Toolbox, where it chose without asking. The runner writes each row's `number`
+and `step`. The Data packet holds the dictionary
 as `run-log-actions.csv`, beside the log, and `about_the_log` in its README."""
 
 from __future__ import annotations
@@ -31,9 +34,13 @@ class Action:
 
 # What parameters of the same name hold, in each action that has them.
 _PROPOSAL = {"proposal": "the Proposal's id in the Run file"}
-_HOW_MADE = {"kind": "how prepare made it, such as box_cox, day_of_week or combination; not "
-                     "there where it didn't",
+_HOW_MADE = {"kind": "how a script can make it again, such as box_cox, day_of_week or "
+                     "combination; not there where a script needs no such step: for a column "
+                     "read as it is, or one that says how the Split was drawn",
              "settings": "what that was given, such as box_cox's lambda"}
+_SETTINGS_FROM = {
+    "settings_from": "whose those settings are: toolbox where a person accepted prepare's "
+                     "Proposal as it was made, and person where they gave other values"}
 _COMPARED_WITH = "the other options it was compared with; empty where it was the only one"
 _LOSSES = ("the Validation loss of each option tried, by its name, where smaller is better, to "
            "4 significant digits")
@@ -76,9 +83,11 @@ _ABOUT_THE_LOG = """
 ## What was decided in this run
 
 `run-log.csv` has a row for each decision the run logs: who took it (`by`), what was decided
-(`action`, `answer`), why (`reason`), and the result behind it (`evidence`). Steps come in the
-order they ran, and the rows of one step are grouped by kind. A row is never changed. Where a
-later row overrules an earlier one, its `replaces` gives the earlier row's `number`.
+(`action`, `answer`), why (`reason`), and the result behind it (`evidence`). `by` is the person
+wherever their answer to a Proposal or the Run file settled it, in bulk or not, and the toolbox
+where it chose without asking. Steps come in the order they ran, and the rows of one step are
+grouped by kind. A row is never changed. Where a later row overrules an earlier one, its
+`replaces` gives the earlier row's `number`.
 `run-log-actions.csv` says what each action means and what each of its parameters is.
 
 {held}
@@ -145,7 +154,7 @@ ACTIONS: dict[str, Action] = {
     # The data a run reads.
     "dataset_used": Action(
         meaning="The run read a Clean dataset the Run file names.",
-        columns=("dataset",),
+        by=(PERSON,), columns=("dataset",),
         parameters={
             "sources": "each Raw data source it was made from, with each file's SHA-256 hash; "
                        "empty where prepare saved too little to make a Replay script",
@@ -159,14 +168,14 @@ ACTIONS: dict[str, Action] = {
         parameters={"left_out": "what the run left out, and why"}),
     "link_used": Action(
         meaning="Predictors were read from another dataset onto the Target's rows.",
-        columns=("dataset", "evidence"), parameters={
+        by=(TOOLBOX, PERSON), columns=("dataset", "evidence"), parameters={
             "keys": "the columns its rows are matched by",
             "columns": "the Predictors read from it"},
         may_fill={"known_at": "the column that says when a value was known; empty where the "
                               "Run file says that its values never change"}),
     "target_read": Action(
         meaning="Explore read a Target the Run file names, as this type and by this Unit key.",
-        columns=("target", "dataset", "evidence"),
+        by=(PERSON,), columns=("target", "dataset", "evidence"),
         parameters={
             "target_type": "the type it is modelled as",
             "unit_key": "the column that says which Unit a row is; empty where there is none",
@@ -178,9 +187,14 @@ ACTIONS: dict[str, Action] = {
         by=(PERSON,), columns=("target", "dataset"),
         parameters={"columns": "the columns of the Target's Clean dataset that the Run file "
                                "doesn't offer it as Predictors"}),
+    "repeated_mark_left_out": Action(
+        meaning="No model reads this Predictor. Prepare made it to mark where another one "
+                "offered is missing, and explore marks that itself.",
+        columns=("target", "column"),
+        parameters={"marks": "the Predictor whose missing rows it marks"}),
     "levels_kept": Action(
         meaning="A category is read with its most common levels, and the rest as one level.",
-        columns=("target", "column", "evidence"), parameters={
+        by=(PERSON,), columns=("target", "column", "evidence"), parameters={
             "levels": "the levels kept",
             "other": "the name the rest are read as"}),
     "column_read": Action(
@@ -195,10 +209,10 @@ ACTIONS: dict[str, Action] = {
             "is_in_dataset": "whether the Clean dataset holds it",
             "changes": "what else was done to it, a sentence each",
             "read_as": "the type explore read it as; empty where no model was offered it"},
-        may_fill=_HOW_MADE),
+        may_fill=_HOW_MADE | _SETTINGS_FROM),
     "cleaning_script_run": Action(
         meaning="A Cleaning script the Run file names changed the Raw data before it was read.",
-        parameters={
+        by=(PERSON,), parameters={
             "script": "the script's file name", "sha256": "the script's SHA-256 hash",
             "source": "the Raw data it changed", "rows_in": "how many rows it was given",
             "rows_out": "how many of them it kept", "columns_added": "the columns it added",
@@ -206,26 +220,26 @@ ACTIONS: dict[str, Action] = {
             "columns_changed": "the columns it changed a value of"}),
     "type_chosen": Action(
         meaning="Prepare read a column's text as this type.",
-        columns=("column", "evidence"), parameters=_PROPOSAL | {
+        by=(PERSON,), columns=("column", "evidence"), parameters=_PROPOSAL | {
             "type": "the type, with what it was read by: a date's format, the characters "
                     "removed, the values that mean missing, or the order of an ordinal's "
                     "levels"}),
     "column_left_out": Action(
         meaning="A column of the Raw data isn't in the Clean dataset.",
-        columns=("column", "evidence"),
+        by=(PERSON,), columns=("column", "evidence"),
         may_fill={"proposal": "the id of the Proposal that was accepted; not there where a "
                               "Cleaning script removed the column"}),
     "rows_removed": Action(
         meaning="Rows of the Raw data aren't in the Clean dataset, for this reason. A row with "
                 "several reasons is counted under each. Rows that a Cleaning script dropped "
                 "are in its own row, as rows_in less rows_out.",
-        by=(PERSON, TOOLBOX), columns=("evidence",), parameters={
+        by=(PERSON,), columns=("evidence",), parameters={
             "cause": "the data quality rule they fail; duplicate_rows for exact copies of an "
                      "earlier row; or repeated_unit_key and the Unit key they repeat",
             "rows": "how many rows it was"}),
     "split_drawn": Action(
         meaning="Prepare divided the rows into Training, Validation and Confirmation parts.",
-        columns=("evidence",), parameters={
+        by=(PERSON,), columns=("evidence",), parameters={
             "method": "how the parts were drawn, such as blocked_season, whole weeks (or "
                       "another block) held out throughout the year; the Run file's split "
                       "section names each",
@@ -243,7 +257,7 @@ ACTIONS: dict[str, Action] = {
                         "fitting and scoring"}),
     "column_changed": Action(
         meaning="A step added or changed a column, as an accepted Proposal said.",
-        columns=("column", "evidence"), parameters={
+        by=(PERSON,), columns=("column", "evidence"), parameters={
             "sources": "the columns it was made from",
             "proposal": "the id of the Proposal that was accepted"},
         may_fill=_HOW_MADE),
@@ -263,7 +277,7 @@ ACTIONS: dict[str, Action] = {
     # What the models read.
     "feature_made": Action(
         meaning="A Predictor was made from other columns.",
-        columns=("target", "column", "evidence"),
+        by=(TOOLBOX, PERSON), columns=("target", "column", "evidence"),
         parameters={
             "kind": "how it was made", "sources": "the columns it was made from",
             "names": "every Predictor made with it, in order",
@@ -272,7 +286,7 @@ ACTIONS: dict[str, Action] = {
             "fills_its_source": "whether the missing values of its source were filled first"}),
     "interaction_made": Action(
         meaning="A Predictor was made from several others, as the Run file or the search says.",
-        columns=("target", "column", "evidence"),
+        by=(TOOLBOX, PERSON), columns=("target", "column", "evidence"),
         parameters={
             "operation": "how it was made", "sources": "the columns it was made from, in order",
             "name": "the interaction's name. Where it is made as several Predictors, the "
@@ -286,7 +300,7 @@ ACTIONS: dict[str, Action] = {
                                  "changes how levels are numbered"}),
     "fill_chosen": Action(
         meaning="How a Predictor's missing values are filled for the models.",
-        columns=("target", "column", "answer", "evidence"),
+        by=(TOOLBOX, PERSON), columns=("target", "column", "answer", "evidence"),
         parameters={"filled_rows": "how many rows had a value filled"},
         may_fill={"indicator": "the column that marks the rows filled; empty where none does"}),
     "rows_left_out": Action(
@@ -341,8 +355,8 @@ ACTIONS: dict[str, Action] = {
             "cycle": "which of the search's passes over its lists it was removed after, from "
                      "1"}),
     "settings_chosen": Action(
-        meaning="The search chose a model's settings.",
-        columns=("target", "model", "evidence"),
+        meaning="A searched model's settings: the search's choice, or the Run file's.",
+        by=(TOOLBOX, PERSON), columns=("target", "model", "evidence"),
         parameters={"settings": "each setting's value, by its name"},
         may_fill={
             "tried": "how many groups of settings the search tried; 0 where the Run file set "

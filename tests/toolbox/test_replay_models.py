@@ -569,7 +569,8 @@ def test_the_reason_names_the_change_prepare_made_to_a_column(orders_dataset: Pa
 def test_a_category_cut_to_its_top_levels_waits_for_nothing(orders_dataset: Path) -> None:
     """Its script cuts it to the levels the log names (part 2b)."""
     model = waiting_model(orders_dataset, name="site", types={"site": "categorical"},
-                          top_levels={"levels": ["north", "south"], "other": "elsewhere"})
+                          top_levels={"levels": ["north", "south"], "other": "elsewhere",
+                                      "in_bulk": False})
     assert replay_recipe.reason_without_script_of(model) is None
     recipe = json.dumps(replay_recipe.recipe_of(model))
     for level in ("north", "south", "elsewhere"):

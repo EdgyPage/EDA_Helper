@@ -568,6 +568,8 @@ def test_weights_for_the_fit_warn_that_no_fit_reads_them(tmp_path: Path,
     for warning in about:
         assert "stratum" in warning
         assert re.search(r"\bno (fit|model)\b", warning), warning
+        # Class weights or oversampling can still weigh a fit's rows.
+        assert "the same" not in warning
 
 
 # The Decision on a plan

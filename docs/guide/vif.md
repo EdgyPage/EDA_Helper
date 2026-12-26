@@ -23,8 +23,10 @@ Proposal (see that entry). A category's VIF is its GVIF on a VIF's scale (see th
 
 Nothing about how the values are spread: it is worked out from the Predictors' correlations. It
 reads only the rows where every Predictor has a value, and states how many. A Predictor that
-holds one value in those rows is refused, since it can't overlap or explain anything. A Predictor
-that is an exact copy or exact sum of others has an endless VIF, which the table shows as inf.
+holds one value in those rows is refused, since it can't overlap or explain anything. A
+`<name>_was_missing` column that prepare made is always no there, so where you offer it beside its
+number or category, explore leaves it out, marks the gaps itself where it fills them, and warns of
+it in the Run plan. A Predictor that is an exact copy or exact sum of others has an endless VIF, which the table shows as inf.
 
 ## Its effect size, and how to read it
 

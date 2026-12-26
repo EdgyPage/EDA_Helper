@@ -30,7 +30,8 @@ Any other word is defined in `17-what-a-word-means.md`.
 - `number`: the row's place in the log. `step`: the step that decided.
 - `target`, `model`, `column`, `dataset`: what the row is about; empty where it doesn't apply.
 - `action`: what was done, such as `model_fitted`.
-- `by`: who decided: "person", you or a colleague, or "toolbox", EDA Helper.
+- `by`: who decided: "person", you or a colleague, by an answer or the Run file, or "toolbox", EDA
+  Helper unasked.
 - `answer`: what was chosen, where the action has an answer.
 - `parameters`: the details, each by its name.
 - `reason`: why, in words. `evidence`: the id of the Artifact behind it.
@@ -75,7 +76,7 @@ Any other word is defined in `17-what-a-word-means.md`.
   - a row whose `columns_left_out` names it: the search's choice, only for the models of the
     `family` (models of one kind), or that follow the `stand_in`, the row names;
   - `columns_not_offered`: the person's Run file never offered it;
-  - `column_left_out`: prepare did. Its `reason` says whether for a Cleaning script or a Proposal;
+  - `column_left_out`: a person did, by a Proposal or a Cleaning script: read `reason`;
   - `proposal_accepted`, the Proposal's id starting with `drop:` or `leave_out:`: a person did. Give
     their `reason`. An id starting with `prune:` names a whole group of overlapping columns: a
     person dropped only those in `columns_dropped`, and only from the "pruned" models. Without it,

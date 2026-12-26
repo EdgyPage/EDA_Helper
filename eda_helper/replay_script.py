@@ -165,7 +165,8 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.read_columns, reads="study, split, differences", gives="columns",
           why="Read the columns this model needs, and clean them as the run did: each value is "
               "read as a number, a date or a level, and one that can't be is missing. Where a "
-              "Raw data file isn't found, the run's Clean dataset is read instead."),
+              "Raw data file or a Cleaning script isn't found, or a Cleaning script stops with "
+              "an error, the run's Clean dataset is read instead."),
     _columns_step(
         functions.add_was_missing,
         "Add prepare's yes/no column of whether the value is missing, since a value nobody "
@@ -175,12 +176,11 @@ STEPS = {step.function.__name__: step for step in (
         "Add the number by a Box–Cox transform, which draws in its long tail so that it pulls "
         "less on a straight line. A `power`, which the log calls `lambda`, of 0 is its log, "
         "0.5 its square root and -1 is 1 over it, which turns its order round. Any other is "
-        "(x^power - 1) / power. The power was chosen in prepare, with no look at the Target."),
+        "(x^power - 1) / power."),
     _columns_step(
         functions.add_yeo_johnson,
         "Add the number by a Yeo–Johnson transform, which does what Box–Cox does for a number "
-        "with zeros or negatives. The `power`, which the log calls `lambda`, was chosen in "
-        "prepare, with no look at the Target."),
+        "with zeros or negatives. The log calls the `power` `lambda`."),
     _columns_step(
         functions.add_days_since,
         "Add the days since the first date, so the model can follow a slow drift."),
@@ -621,7 +621,7 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
         f'- "matches": every score is within 1 part in {1 / TOLERANCE:,.0f} of the published '
         "one. What else differs from the run, if anything, is named after it.\n"
         '- "doesn\'t match": at least one score differs by more.\n'
-        '- "Not reproduced": it had nothing to work from, and the line says what is missing.')
+        '- "Not reproduced": it couldn\'t go on, and the line says what is missing.')
     names = {function.__name__ for function in _functions_called_by(recipe)}
     return _SCRIPT.format(
         opening=opening, steps=_steps_text_of(recipe["steps"]),
