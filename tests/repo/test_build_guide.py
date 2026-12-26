@@ -645,7 +645,7 @@ def test_a_planted_entry_naming_no_row_or_function_is_found(
 # test grid show omega squared, the measure that corrects it.
 IDEAS = ("the-split", "periods", "adjustment-sets", "why-no-significant",
          "why-no-stepwise", "why-no-mean-for-skewed-data", "if-the-drawn-graph-is-right",
-         "eta-squared", "replay-script")
+         "eta-squared", "replay-script", "reader-note")
 
 
 def test_the_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
@@ -769,6 +769,8 @@ def avoided_words_in(text: str) -> list[str]:
     text = re.sub(r"`columns\.features\.(?:date_pairs|holidays)`", "", text)
     text = re.sub(r"\bdocs\.python\.org/3/library/datetime\.html#datetime\.date"
                   r"(?:\.isocalendar)?\b", "", text)
+    # The plural of the glossary's own term, Rote feature.
+    text = re.sub(r"\b[Rr]ote\s+features\b", "", text)
     # Statistics' own name for how many directions rows spread in, not a Grouping column.
     text = re.sub(r"\b[Ii]ntrinsic\s+dimension\b", "", text)
     return [word for word in avoided_words() if re.search(rf"\b{re.escape(word)}\b", text)]

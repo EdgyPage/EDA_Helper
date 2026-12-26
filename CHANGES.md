@@ -263,6 +263,31 @@ comes first. The version is the one `eda_helper/version.txt` names.
   group by a column now says that the Split will try to balance its parts by that column. The
   README's Step 11 now says which steps run again after a Decision, and seven Statistics guide
   entries are corrected. No number changes.
+- **Write notes on a Report as you read it.** Each page of a Report now has a small Notes button.
+  Choose it, then select text or pick a heading, graph, table or Model card, and write a Reader
+  note. You can edit, delete and list a page's notes, save them to a file, one for each page, and
+  open that file on another computer. The notes are kept in your browser and in the file you
+  save. The Report's own files never change. Clearing the browser's data deletes any note you
+  haven't saved to a file. When the run publishes its Report again your notes still show, and
+  each says if the text or part it was on is gone. Where a file you open holds a later wording
+  of a note, the note keeps both. A Report you share with `run.export_topics` has the button if
+  the published Report does. For a Report already published,
+  `run.copy_with_notes("report-with-notes")` makes a copy that has it, in a new folder: in the
+  run's folder, when you call it from the run's notebook. It can't copy a run that has only
+  `report.html`, which an earlier version wrote. To
+  publish without it, set `report.reader_notes` to `false` in the Run file, or untick it in the
+  Dashboard. It adds about 30 KB to each page.
+- **The search can use more than the last value of a linked dataset.** Where another dataset has
+  several rows for one row of the Target's, explore also works out their mean, lowest and highest
+  (of each number column), their count, and the time since the last. Each is a new Predictor list,
+  beside the last values: `mean`, `lowest`, `highest`, `count` and `time_since_last`. A Family takes
+  one where it is shown better than every Predictor together on the Validation rows. Where the two
+  can't be compared, it takes the list with the smallest loss and warns, as for every other list.
+  The summaries read the rows that the last value is chosen from, those known before the cutoff.
+  A row dated the cutoff's own day, where one of the two has no hour, is read with a warning, and
+  the summaries read it too. The new lists use some of the search's budget, so a run with such a
+  dataset can choose different settings or another model than before. The Run plan says how many
+  fits they take, and `suite.pin` can name them.
 
 ## 0.5.0
 

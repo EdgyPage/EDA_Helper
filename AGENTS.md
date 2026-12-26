@@ -111,6 +111,11 @@ The Toolbox is one folder, `eda_helper/`, pasted onto the work computer, never i
 may import. Its version is written in one place, `eda_helper/version.txt`. `CHANGES.md`, the
 change notes, is at the repo's top. The words it uses are in `CONTEXT.md`.
 
+## Prototypes
+
+To show the user a design, or two to compare, make a prototype with the one command in
+`docs/agents/prototypes.md`, which also says how its feedback becomes tickets.
+
 ## Drift
 
 When a session's planned work is done, before it pushes dev, one drift review runs over every

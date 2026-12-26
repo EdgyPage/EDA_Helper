@@ -479,3 +479,9 @@ examples, on its research branch.
 | In a Replay script, each row's Target and Unit | `replay_functions.targets_and_units_of` (0.6's 25) |
 | Categories joined into one, their commonest pairs a level each | `suite_transforms._commonest_joined_of` (0.6's 25) |
 | Each model of the run log, from its own rows | `replay_recipe._replayed_models_in` (0.6's 25) |
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/7c67ab88-6fb796c4.md) of 2a finds 291 of 3,394 files different: Replay
+  scripts and recipes, the run log, its dictionary and README, and the pages and lists that name them. No fit or score moved.
+- 2026-12-26, maintainer. **2b is the build that follows,** cut from dev with 18, 40, 44 and 45 in. Added to it: the Run plan warns
+  where `suite.fit_weights` is set, since no fit reads it (0.7's notes hold the making of it), and the Dashboard's example pin
+  names a balance that a run can fit. **For ticket 30:** `copilot/08` and `copilot/20` say so of all three row weights.

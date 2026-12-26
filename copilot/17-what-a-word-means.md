@@ -34,6 +34,8 @@ alone, in a new chat.
   and a rough count of its operations.
 - **Analyst note**: text you write beside a part of a Report, shown as yours and never cited
   as evidence.
+- **Reader note**: what a reader writes on a page of a Report with its Notes button, kept in
+  their browser and the file they save, never in the Report.
 - **Detectable difference**: the difference a Report's rows would have detected 80% of the
   time; a smaller one may be there unseen.
 - **Causal graph**: a drawing of which business quantities you believe affect which, each a

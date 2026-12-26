@@ -49,7 +49,7 @@ from .report_history import (METRICS_SLOT, TopicPages, comparable_baseline, gene
                              verify_pages, write_drawings, write_page, write_publication)
 from .report_library import library_pages
 from .report_overview import render_overview
-from .report_pages import TopicPage, page_pattern, page_warning, render_topic
+from .report_pages import PageAssets, TopicPage, page_pattern, page_warning, render_topic
 from .report_prepare import preparation_id
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 from .rules import sentence_of
@@ -356,15 +356,26 @@ def finish_overview(folder: Path, html: str, warning_page_mib: int) -> str:
     # A link to a place on the overview itself, a section's #id or a Report view's ?view=,
     # stays as it is.
     html = re.sub(r'href="(?![#?])', f'href="{folder.name}/', html)
-    other = sum(path.stat().st_size for path in folder.glob("*.html"))
     # Reserve a fixed number of bytes so filling in the total cannot change it.
-    slot = "#" * 32
-    notice = (f'<p class="notice">HTML pages total {slot} MiB. '
+    notice = (f'<p class="notice">HTML pages total {"#" * 32} MiB. '
               'Check the file size limit before sharing the Report.</p>')
     html = html.replace("</h1>", f"</h1>{notice}", 1)
     html, _ = page_warning(html, warning_page_mib)
-    total = number_text((other + len(html.encode())) / 2**20)
-    return html.replace(notice, notice.replace(slot, total).ljust(len(notice)), 1)
+    return with_page_total(folder, html)
+
+
+_PAGE_TOTAL = re.compile(r'(<p class="notice">HTML pages total )\S+( MiB\. [^<]*</p>) *')
+
+
+def with_page_total(folder: Path, overview: str) -> str:
+    """The `overview` with the size of every page in `folder` and its own in its notice, in
+    the bytes the notice has."""
+    size = sum(path.stat().st_size for path in folder.glob("*.html")) + len(overview.encode())
+
+    def filled(notice: re.Match[str]) -> str:
+        return f"{notice[1]}{number_text(size / 2**20)}{notice[2]}".ljust(len(notice[0]))
+
+    return _PAGE_TOTAL.sub(filled, overview, count=1)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -454,6 +465,17 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
                       applicable=len(applicable_keys - reasons.keys()))
 
 
+def _page_assets(inputs: StepInputs, plan: report.ReportPlan, links: report.ReportLinks, *,
+                 carries_notes: bool) -> PageAssets:
+    """What every page of the Report shares: its styles, its Artifacts, the names its text may
+    hold and, where it `carries_notes`, the run its Reader notes are kept by."""
+    lineage = plan.lineage if plan.lineage is not None else []
+    names = _names_json(inputs, links, lineage, plan.data_names)
+    block = f'<script type="application/json" id="{report.NAMES_ID}">{names}</script>'
+    return replace(report.page_assets(plan.css, links, block),
+                   reader_notes_of=report.run_name_of(inputs) if carries_notes else "")
+
+
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
              *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
@@ -471,12 +493,10 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     if notes.is_file():
         shutil.copyfile(notes, packet / NOTES_FILE)
     entries = _write_packet(folder, links, plan)
-    lineage = plan.lineage if plan.lineage is not None else []
-    names = _names_json(inputs, links, lineage, plan.data_names)
-    block = f'<script type="application/json" id="{report.NAMES_ID}">{names}</script>'
     topics = TopicPages(folder=folder, inputs=inputs, plan=plan, gallery=selection.gallery,
                         sizes=sizes, links=links,
-                        assets=report.page_assets(plan.css, links, block))
+                        assets=_page_assets(inputs, plan, links,
+                                            carries_notes=settings["reader_notes"]))
     topics.build(plans, dependencies, content, rebuilt=rebuilt)
     pages = []
     for item in plans:

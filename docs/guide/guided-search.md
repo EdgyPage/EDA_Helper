@@ -117,6 +117,9 @@ tries these lists, each under the name the Report uses:
   differ than when they are the same (see "ReliefF").
 - `stability`: those a lasso keeps choosing on random halves of the rows (see "Stability
   selection").
+- `mean`, `lowest`, `highest`, `count` and `time_since_last`: `full`, and one kind of summary of
+  the rows of each linked dataset that has several to read for one of the Target's Training rows
+  (see "Columns read from linked datasets"). A run with no such dataset has none of these.
 
 `suite.pin` can also name `blanket`, the Markov blanket the Run plan found for the Target
 (see "Markov blanket"). No stage tries it: only a pinned model reads it.

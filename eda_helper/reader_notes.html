@@ -1,0 +1,656 @@
+<style>
+#reader-note-toggle{position:fixed;right:8px;bottom:8px;z-index:31;box-shadow:0 1px 6px var(--shadow)}
+#reader-note-toggle,.reader-note-add{padding:2px 10px;font:12px system-ui,sans-serif;
+border:1px solid var(--rule);border-radius:12px;background:var(--surface);color:var(--text);cursor:pointer}
+#reader-note-panel{position:fixed;top:0;right:0;bottom:0;z-index:30;width:min(370px,92vw);
+box-sizing:border-box;padding:12px 14px 48px;overflow:auto;overflow-wrap:anywhere;
+background:var(--surface);color:var(--text);border-left:1px solid var(--rule);
+font:13px/1.45 system-ui,sans-serif;box-shadow:-2px 0 8px var(--shadow)}
+#reader-note-panel[hidden],#reader-note-panel [hidden]{display:none}
+#reader-note-panel button{margin:2px 4px 2px 0;font:inherit;cursor:pointer}
+#reader-note-panel :focus-visible,#reader-note-toggle:focus-visible,.reader-note-add:focus-visible
+{outline:2px solid var(--focus);outline-offset:2px}
+#reader-note-form{margin:8px 0;padding:8px;border:1px solid var(--rule);border-radius:6px}
+#reader-note-form label{display:block;margin:6px 0 2px;font-weight:600}
+#reader-note-form textarea{width:100%;box-sizing:border-box;font:inherit}
+.reader-note-item{margin:8px 0;padding:6px 8px;border:1px solid var(--rule);border-radius:6px}
+.reader-note-item blockquote{margin:4px 0;padding-left:6px;border-left:3px solid var(--rule);
+color:var(--text-muted)}
+.reader-note-item p{margin:4px 0;white-space:pre-wrap}
+#reader-note-panel summary{cursor:pointer}
+.reader-note-small{margin:4px 0;font-size:12px;color:var(--text-muted)}
+.reader-note-add{margin-left:8px;font-weight:400;vertical-align:middle}
+.reader-note-add[data-count]::after{content:" (" attr(data-count) ")"}
+.reader-note-block{float:right;margin:0 0 4px 8px;position:relative;z-index:2}
+body:not(.reader-notes-open) .reader-note-add{display:none}
+.reader-notes-open .reader-note-has{outline:2px dashed var(--focus);outline-offset:3px}
+@media (min-width:800px){body.reader-notes-open{margin-right:380px}}
+@media print{#reader-note-toggle,#reader-note-panel,.reader-note-add{display:none!important}
+.reader-notes-open .reader-note-has{outline:none}
+body.reader-notes-open{margin-right:0}}
+</style>
+<button type="button" id="reader-note-toggle" aria-expanded="false" aria-controls="reader-note-panel">Notes</button>
+<aside id="reader-note-panel" aria-labelledby="reader-note-title" hidden>
+<p id="reader-note-title"><b>Reader notes on this page (<span id="reader-note-count">0</span>)</b></p>
+<p id="reader-note-kept" class="reader-note-small">Your notes are kept in this browser, on this
+computer. They go nowhere else, and the Report's own files don't change. Clearing the browser's
+data deletes every note you haven't saved to a file. Another browser, a copy of the
+Report, or this Report opened from another place doesn't show them: open your saved file there.</p>
+<p class="reader-note-small">Select text and choose Add a note, or choose Note beside a heading,
+graph, table or Model card. Each page has its own notes and its own file, so save a
+file on each page you write on.</p>
+<div id="reader-note-actions">
+<button type="button" id="reader-note-new">Add a note</button>
+<button type="button" id="reader-note-save-file">Save to file</button>
+<button type="button" id="reader-note-open-file">Open a file</button>
+<input type="file" id="reader-note-file" accept=".json" aria-label="Notes file to open" hidden>
+</div>
+<p id="reader-note-status" class="reader-note-small" role="status"></p>
+<div id="reader-note-form" role="group" aria-label="Note" hidden>
+<div id="reader-note-place" class="reader-note-small"></div>
+<label for="reader-note-quote">Text it is on (optional)</label>
+<textarea id="reader-note-quote" rows="2"></textarea>
+<div id="reader-note-development"></div>
+<label for="reader-note-text">Your note</label>
+<textarea id="reader-note-text" rows="5"></textarea>
+<button type="button" id="reader-note-keep">Keep note</button>
+<button type="button" id="reader-note-cancel">Cancel</button>
+</div>
+<div id="reader-note-list"></div>
+<details id="reader-note-elsewhere" hidden>
+<summary>On other pages of this run (<span id="reader-note-elsewhere-count">0</span>)</summary>
+<p class="reader-note-small">To change a note, go to its page. If the Report no longer has that
+page, the note is listed only here: copy what you want to keep.</p>
+<div id="reader-note-elsewhere-list"></div>
+</details>
+</aside>
+<script id="reader-notes-store">
+function noteStoreKey(page, review) {
+  return 'eda-helper-reader-notes:' + review + ':' + page;
+}
+
+// One page's Reader notes. `storage` is the browser's own, `page` the page's name and `review`
+// a review made for development, or ''. It touches no element, so Node can run it:
+// tests/toolbox/reader_notes_check.mjs, to run again after any change here.
+function noteStore(storage, page, review) {
+  const key = noteStoreKey(page, review);
+  let notes = [];
+  let stored = true;
+
+  function isNote(note) {
+    return note !== null && typeof note === 'object' && typeof note.text === 'string' &&
+      (note.earlier === undefined || (Array.isArray(note.earlier) && note.earlier.every(isNote)));
+  }
+
+  // What the browser holds now, which another tab may have changed. Notes it can't read are
+  // never written over.
+  function read() {
+    if (!stored) return;
+    try {
+      const text = storage.getItem(key);
+      if (text === null) return;
+      const held = JSON.parse(text);
+      if (!Array.isArray(held) || !held.every(isNote)) throw new Error('not notes');
+      notes = held;
+    } catch (error) { stored = false; }
+  }
+
+  function change(work) {
+    read();
+    const result = work();
+    if (stored) {
+      try { storage.setItem(key, JSON.stringify(notes)); }
+      catch (error) { stored = false; }
+    }
+    return result;
+  }
+
+  function newId() {
+    return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
+  function isSame(one, other) {
+    return ['anchor', 'artifact', 'quote', 'text'].every(name => one[name] === other[name]);
+  }
+
+  function hasWording(note, other) { return note.text === other.text && note.quote === other.quote; }
+
+  // The later edit of one note, with every other wording of it in its `earlier`.
+  function merged(held, opened) {
+    const [later, older] = opened.time > held.time ? [opened, held] : [held, opened];
+    const earlier = [];
+    [...(held.earlier || []), ...(opened.earlier || []), older].forEach(({quote, text, time}) => {
+      const wording = {quote, text, time};
+      if (![later, ...earlier].some(each => hasWording(each, wording))) earlier.push(wording);
+    });
+    return earlier.length ? {...later, earlier} : later;
+  }
+
+  // A note of an opened file joins the page's, and `count` says what came of it. Two notes that
+  // only share an id are both kept.
+  function join(note, count) {
+    const place = notes.findIndex(held => held.id === note.id);
+    const held = notes[place];
+    if (!held) {
+      notes.push(note);
+      count.added += 1;
+    } else if (held.time && note.time) {
+      notes[place] = merged(held, note);
+      if (!hasWording(notes[place], held)) count.changed += 1;
+      else if ((notes[place].earlier || []).length > (held.earlier || []).length) count.older += 1;
+    } else if (!notes.some(each => isSame(each, note))) {
+      notes.push({...note, id: newId()});
+      count.added += 1;
+    }
+  }
+
+  read();
+  return {
+    all() { read(); return notes.map(note => ({...note})); },
+    add(fields) {
+      return change(() => {
+        const note = {...fields, id: newId(), page, time: new Date().toISOString()};
+        notes.push(note);
+        return {...note};
+      });
+    },
+    edit(id, fields) {
+      change(() => {
+        notes = notes.map(note => note.id === id ?
+          {...note, ...fields, id, time: new Date().toISOString()} : note);
+      });
+    },
+    remove(id) { change(() => { notes = notes.filter(note => note.id !== id); }); },
+    // Whether the browser keeps the notes.
+    isKept() { return stored; },
+    // The file a reader saves: the page's name and its notes, with nothing of the computer. Its
+    // notes are under `comments`, as in feedback saved before, which still reads.
+    file(sections = []) {
+      read();
+      return JSON.stringify({report: page, saved: new Date().toISOString(), review, sections,
+        comments: notes}, null, 2);
+    },
+    // How many notes the file holds, how many are new here, how many of the page's it changed to
+    // a later wording, and how many have a later wording here.
+    open(text) {
+      let file = null;
+      try { file = JSON.parse(text); } catch (error) { /* refused below */ }
+      if (!Array.isArray(file?.comments) || !file.comments.every(isNote)) {
+        throw new Error('This is not a file of Reader notes, so nothing was opened.');
+      }
+      if (file.report !== page) {
+        throw new Error('This file holds the notes of the page ' + file.report
+          + '. Go to that page and open this file there.');
+      }
+      const count = {notes: file.comments.length, added: 0, changed: 0, older: 0};
+      change(() => file.comments.forEach(note => join({anchor: '', artifact: '', quote: '',
+        ...note, id: String(note.id || newId()), page}, count)));
+      return count;
+    }
+  };
+}
+
+// The notes the browser holds for the other pages of the run, by page: a page the Report no
+// longer has is among them. `storage.keys()` lists what it holds.
+function notesElsewhere(storage, page) {
+  const start = noteStoreKey('', '');
+  const run = page.replace(/[^/]*$/, '');
+  try {
+    return storage.keys().filter(key => key.startsWith(start + run) && key !== start + page).sort()
+      .map(key => key.slice(start.length))
+      .map(name => ({page: name, notes: noteStore(storage, name, '').all()}))
+      .filter(each => each.notes.length);
+  } catch (error) { return []; }
+}
+</script>
+<script>
+(function () {
+  'use strict';
+  ELEMENT_SCRIPT
+
+  // The page's name. A review made for development adds its id and round, the kinds of
+  // comment, each id's source and packet files, other reviewers' comments (`given`) and the
+  // way back to its start page (`home`).
+  const DATA = JSON.parse(document.getElementById('reader-notes-data').textContent);
+  const elementOf = name => document.getElementById('reader-note-' + name);
+  const root = document.querySelector('main') || document.body;
+  const BLOCKS = 'figure, div.artifact-table, div.model-card, div.column-card, table';
+  const ARTIFACT = /^(table|graph|test|profile|record|model-card):[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+
+  // Two Studies can hold a run of one name, so the browser keeps notes by the run's folder
+  // too, and by the computer a shared folder is on. A publication's own folder is left out: a
+  // new one shows the notes of the last.
+  const place = '@' + location.host + location.pathname.replace(/[^/]*$/, '')
+    .replace(/\/report-[a-z0-9_]{8}\/$/, '/');
+  const storage = {
+    getItem: key => localStorage.getItem(key + place),
+    setItem: (key, value) => localStorage.setItem(key + place, value),
+    keys: () => Object.keys(localStorage).filter(key => key.endsWith(place))
+      .map(key => key.slice(0, -place.length))
+  };
+  const store = noteStore(storage, DATA.page, DATA.review || '');
+
+  // What a note can be on, in page order, found when the notes are first opened.
+  const targets = [];
+  let pageText = '';
+  let editing = null;
+  let author = '';
+  let isUnsaved = false;
+  let fileHandle = null;
+
+  function status(text) { elementOf('status').textContent = text; }
+
+  function shorten(text, size) {
+    return text.length > size ? text.slice(0, size - 1) + '…' : text;
+  }
+
+  function cleanText(node) {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll('.reader-note-add, #reader-note-panel, svg, script, style').forEach(n => n.remove());
+    // Each text node apart, so list items and paragraphs don't run together.
+    const words = [];
+    const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) words.push(walker.currentNode.nodeValue);
+    return words.join(' ').replace(/\s+/g, ' ').replace(/\s([.,:;)])/g, '$1').trim();
+  }
+
+  // The Artifact a block shows, or ''.
+  function artifactOf(node) {
+    if (node.dataset.artifact) return node.dataset.artifact;
+    const label = Array.from(node.querySelectorAll('b')).find(b => ARTIFACT.test(b.textContent.trim()));
+    if (label) return label.textContent.trim();
+    const link = node.querySelector('a[href*="packet/model-card/"]');
+    if (link) return 'model-card:' + link.getAttribute('href').split('/').pop().replace(/\.json$/, '');
+    return '';
+  }
+
+  // Keep the selected text selected while a button is pressed.
+  function keepSelection(button) {
+    button.addEventListener('mousedown', event => event.preventDefault());
+  }
+
+  function findTargets() {
+    const choices = 'h1, h2, h3, ' + BLOCKS + (DATA.kinds ? ', a.cite[data-artifact]' : '');
+    let heading = {id: 'page', text: 'This page'};
+    root.querySelectorAll(choices).forEach(node => {
+      if (node.closest('#reader-note-panel, #artifact-preview')) return;
+      if (node.matches('table') && node.closest('figure, .artifact-table')) return;
+      const isHeading = node.matches('h1, h2, h3');
+      if (isHeading) heading = {id: node.id || cleanText(node), text: cleanText(node)};
+      const section = node.closest('section[id]')?.id || heading.id;
+      const artifact = isHeading || node.matches('table, .column-card') ? '' : artifactOf(node);
+      const button = make('button', {type: 'button', className: 'reader-note-add' +
+        (node.matches(BLOCKS) ? ' reader-note-block' : ''), textContent: 'Note'}, []);
+      button.setAttribute('aria-label', 'Note on ' + (artifact || heading.text));
+      const target = {node, button, artifact, isHeading, label: heading.text,
+        anchor: isHeading ? node.id || section : section};
+      keepSelection(button);
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        openForm(target, null, selectionIn(target), button);
+      });
+      if (node.matches('table')) node.before(button);
+      else if (node.matches('a.cite')) node.after(button);
+      else if (node.matches(BLOCKS)) node.prepend(button);
+      else node.append(button);
+      targets.push(target);
+    });
+    pageText = cleanText(root);
+  }
+
+  function selectedRange() {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    const start = range.startContainer;
+    return root.contains(start) && !elementOf('panel').contains(start) ? range : null;
+  }
+
+  function quoteOf(range) { return shorten(cleanText(range.cloneContents()), 300); }
+
+  function selectionIn(target) {
+    const range = selectedRange();
+    const area = target.isHeading ? target.node.closest('section') || root : target.node;
+    return range && area.contains(range.startContainer) ? quoteOf(range) : '';
+  }
+
+  // The block or citation around the selected text, else the last heading before it.
+  function targetAt(node) {
+    const around = targets.filter(t => !t.isHeading && t.node.contains(node));
+    const before = targets.filter(t => t.isHeading && (t.node.contains(node) ||
+      t.node.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING));
+    return around.at(-1) || before.at(-1) || targets[0];
+  }
+
+  function defaultQuote(target) {
+    const node = target.node;
+    if (target.isHeading) return shorten(cleanText(node), 200);
+    if (node.matches('a.cite')) return shorten(node.getAttribute('title') || cleanText(node), 200);
+    return shorten(cleanText(node.querySelector('figcaption, .preview-caption') || node), 200);
+  }
+
+  // The part of the page a note is on, if the page still has it.
+  function targetOf(note) {
+    const near = targets.filter(t => t.anchor === note.anchor);
+    return (note.artifact && targets.find(t => t.artifact === note.artifact)) ||
+      near.find(t => t.isHeading) || near[0];
+  }
+
+  // What of a note's place this page no longer has, or ''. A development citation's quote is
+  // its title, which the page's text doesn't hold.
+  function missingOf(note, target) {
+    if (!targets.length) return '';
+    if (!target) return 'The part this note is on is no longer on this page.';
+    if (note.artifact && target.artifact !== note.artifact) {
+      return note.artifact + ' is no longer on this page.';
+    }
+    const quote = (note.quote || '').replace(/\s+/g, ' ').replace(/…$/, '').trim();
+    return DATA.kinds || pageText.includes(quote) ? '' : "The quoted text isn't on this page now.";
+  }
+
+  // For development: where the target's text came from in the code, by its own id, else its
+  // section's.
+  function sourceOf(target) {
+    const own = DATA.sources[target.artifact];
+    return own && own !== 'not found' ? own : DATA.sources[target.anchor] || own || 'not found';
+  }
+
+  function sourceText(source, artifact) {
+    const packet = DATA.packets[artifact] || [];
+    return 'Source: ' + (source || 'not found') +
+      (packet.length ? ' | packet: ' + packet.join(', ') : '');
+  }
+
+  function openForm(target, note, quote, from) {
+    editing = {target, note, from};
+    elementOf('place').textContent = 'On: ' + (target ? target.label : note.anchor);
+    elementOf('quote').value = note ? note.quote : quote || (target ? defaultQuote(target) : '');
+    elementOf('text').value = note ? note.text : '';
+    if (DATA.kinds) {
+      elementOf('kind').value = note?.kind || DATA.kinds[0];
+      const artifact = note ? note.artifact : target.artifact;
+      elementOf('place').textContent += ' | ' + (artifact || (note || target).anchor) + ' | ' +
+        sourceText(note ? note.source : sourceOf(target), artifact);
+    }
+    elementOf('form').hidden = false;
+    elementOf('text').focus();
+  }
+
+  function closeForm() {
+    const from = editing?.from;
+    editing = null;
+    elementOf('form').hidden = true;
+    // The list is drawn again after a change, so an item's own button may be gone.
+    (from?.isConnected ? from : elementOf('new')).focus();
+  }
+
+  function keepForm() {
+    const text = elementOf('text').value.trim();
+    if (!text) {
+      status('Write your note first.');
+      elementOf('text').focus();
+      return;
+    }
+    const {target, note} = editing;
+    const fields = {quote: elementOf('quote').value.trim(), text};
+    if (DATA.kinds) fields.kind = elementOf('kind').value;
+    if (note) {
+      store.edit(note.id, fields);
+    } else {
+      const made = DATA.kinds ? {author: 'user', view: document.documentElement.dataset.view || '',
+        round: DATA.round, source: sourceOf(target)} : {};
+      store.add({anchor: target.anchor, artifact: target.artifact, ...fields, ...made});
+    }
+    changed('Kept');
+    closeForm();
+  }
+
+  function changed(what) {
+    isUnsaved = true;
+    render();
+    if (store.isKept()) {
+      status(what + " in this browser. Save to file too, so clearing the browser doesn't delete "
+        + 'your notes.');
+    }
+    else warnNotKept();
+    if (fileHandle) writeFile();
+  }
+
+  function warnNotKept() {
+    status("This browser isn't keeping your notes. Save them to a file before you leave the page. " +
+      'If you are reading it inside another program, open the page in a browser tab of its own.');
+  }
+
+  function fileText() {
+    const anchors = targets.filter(t => t.isHeading).map(t => t.anchor);
+    return store.file(Array.from(new Set(anchors)));
+  }
+
+  function fileName() {
+    return DATA.page.replace(/\.html$/, '').replaceAll('/', '-') + '-notes.json';
+  }
+
+  function download() {
+    const address = URL.createObjectURL(new Blob([fileText()], {type: 'application/json'}));
+    const link = make('a', {href: address, download: fileName()}, []);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(address), 2000);
+    isUnsaved = false;
+    status('Look for ' + fileName() + ' where your browser saves downloads. Save again after a change.');
+  }
+
+  // The browser keeps the chosen file up to date after each change.
+  async function writeFile() {
+    try {
+      const writable = await fileHandle.createWritable();
+      await writable.write(fileText());
+      await writable.close();
+      isUnsaved = false;
+      status('Saved to ' + fileHandle.name + ', and again after each change until you leave the page.');
+    } catch (error) {
+      status('Could not write ' + fileHandle.name + ': ' + error.message + '. Choose Save to file again.');
+      fileHandle = null;
+    }
+  }
+
+  async function saveFile() {
+    if (!window.showSaveFilePicker) return download();
+    try {
+      fileHandle = await window.showSaveFilePicker({suggestedName: fileName(),
+        types: [{description: 'Reader notes', accept: {'application/json': ['.json']}}]});
+    } catch (error) {
+      if (error.name !== 'AbortError') download();
+      return;
+    }
+    await writeFile();
+  }
+
+  function openedText(name, {notes, added, changed, older}) {
+    const said = ['Notes in ' + name + ': ' + notes + '. New on this page: ' + added + '.'];
+    if (changed) said.push('Changed here to the later wording in the file: ' + changed + '.');
+    if (older) said.push('Left as they were, since the wording here is later: ' + older + '.');
+    if (changed || older) said.push('The other wording is in the note, under Earlier wording.');
+    return said.join(' ');
+  }
+
+  async function openFile() {
+    const file = elementOf('file').files[0];
+    elementOf('file').value = '';
+    if (!file) return;
+    try {
+      const count = store.open(await file.text());
+      render();
+      status(openedText(file.name, count));
+      if (!store.isKept()) warnNotKept();
+    } catch (error) { status(error.message); }
+  }
+
+  function goTo(note) {
+    const target = targetOf(note);
+    if (!target) {
+      status(missingOf(note, target));
+      return;
+    }
+    for (let fold = target.node.closest('details'); fold; fold = fold.parentElement.closest('details')) {
+      fold.open = true;
+    }
+    if (!target.node.getClientRects().length) {
+      status('That part is left out of this view of the Report. Choose Evidence at the top of the page.');
+      return;
+    }
+    target.node.scrollIntoView({block: 'center'});
+    target.button.focus({preventScroll: true});
+  }
+
+  function action(label, work) {
+    const button = make('button', {type: 'button', textContent: label}, []);
+    button.addEventListener('click', () => work(button));
+    return button;
+  }
+
+  // A first press asks, since a deleted note doesn't come back.
+  function removeNote(note, button) {
+    if (!button.dataset.asked) {
+      button.dataset.asked = 'yes';
+      button.textContent = 'Press again to delete';
+      return;
+    }
+    store.remove(note.id);
+    changed('Deleted');
+    elementOf('new').focus();
+  }
+
+  function small(text) { return make('div', {className: 'reader-note-small', textContent: text}, []); }
+
+  // A note's quote and words.
+  function wordsOf({quote, text}) {
+    return [...(quote ? [make('blockquote', {textContent: quote}, [])] : []),
+      make('p', {textContent: text}, [])];
+  }
+
+  function earlierOf(note) {
+    return make('details', {}, [
+      make('summary', {textContent: 'Earlier wording (' + note.earlier.length + ')'}, []),
+      ...note.earlier.flatMap(wordsOf)]);
+  }
+
+  function itemOf(note, isOwn) {
+    const target = targetOf(note);
+    const missing = missingOf(note, target);
+    const parts = [make('b', {textContent: target ? target.label : note.anchor}, [])];
+    if (note.artifact) parts.push(small(note.artifact));
+    parts.push(...wordsOf(note));
+    if (missing) parts.push(small(missing));
+    if (note.earlier?.length) parts.push(earlierOf(note));
+    if (DATA.kinds) {
+      parts.push(small(note.kind + ' · ' + note.author + ' · round ' + note.round + ' · ' +
+        sourceText(note.source, note.artifact)));
+    }
+    parts.push(action('Go to', () => goTo(note)));
+    if (isOwn) {
+      parts.push(action('Edit', button => openForm(target, note, '', button)),
+        action('Delete', button => removeNote(note, button)));
+    } else {
+      parts.push('Given: read-only');
+    }
+    return make('div', {className: 'reader-note-item'}, parts);
+  }
+
+  function render() {
+    const own = store.all().map(note => ({note, isOwn: true}));
+    const given = (DATA.given || []).map(note => ({note, isOwn: false}));
+    const rank = ({note}) => {
+      const place = targets.indexOf(targetOf(note));
+      return place < 0 ? targets.length : place;
+    };
+    const entries = [...own, ...given].filter(({note}) => !author || note.author === author)
+      .sort((one, other) => rank(one) - rank(other));
+    elementOf('count').textContent = entries.length;
+    elementOf('toggle').textContent = entries.length ? 'Notes (' + entries.length + ')' : 'Notes';
+    targets.forEach(target => {
+      target.node.classList.remove('reader-note-has');
+      delete target.button.dataset.count;
+    });
+    entries.forEach(({note}) => {
+      const target = targetOf(note);
+      if (!target) return;
+      target.node.classList.add('reader-note-has');
+      target.button.dataset.count = Number(target.button.dataset.count || 0) + 1;
+    });
+    elementOf('list').replaceChildren(...entries.map(({note, isOwn}) => itemOf(note, isOwn)));
+    if (!DATA.kinds) renderElsewhere();
+  }
+
+  // The run's other pages, read-only: a new publication can drop a page that has notes.
+  function renderElsewhere() {
+    const items = notesElsewhere(storage, DATA.page).flatMap(({page, notes}) => notes.map(note =>
+      make('div', {className: 'reader-note-item'},
+        [make('b', {textContent: page.split('/').pop()}, []), ...wordsOf(note)])));
+    elementOf('elsewhere').hidden = !items.length;
+    elementOf('elsewhere-count').textContent = items.length;
+    elementOf('elsewhere-list').replaceChildren(...items);
+  }
+
+  function showPanel(isOpen) {
+    if (isOpen && !targets.length) findTargets();
+    elementOf('panel').hidden = !isOpen;
+    elementOf('toggle').setAttribute('aria-expanded', String(isOpen));
+    document.body.classList.toggle('reader-notes-open', isOpen);
+    render();
+    if (isOpen && !store.isKept()) warnNotKept();
+  }
+
+  // What only a review made for development shows.
+  function addDevelopment() {
+    const kind = make('select', {id: 'reader-note-kind'},
+      DATA.kinds.map(name => make('option', {value: name, textContent: name}, [])));
+    elementOf('development').append(make('label', {htmlFor: kind.id, textContent: 'Kind'}, []), kind);
+    elementOf('actions').prepend(make('p', {}, [
+      make('a', {href: DATA.home, textContent: 'All pages of this review'}, []), ' · ' + DATA.page]));
+    if (!DATA.given.length) return;
+    const names = Array.from(new Set(['user', ...DATA.given.map(note => note.author)]));
+    const authors = make('select', {id: 'reader-note-author'}, [
+      make('option', {value: '', textContent: 'every author'}, []),
+      ...names.map(name => make('option', {value: name, textContent: name}, []))]);
+    authors.addEventListener('change', () => { author = authors.value; render(); });
+    elementOf('actions').append(make('label', {htmlFor: authors.id, textContent: ' Show notes by '}, []), authors);
+  }
+
+  if (DATA.kinds) addDevelopment();
+  [elementOf('toggle'), elementOf('new')].forEach(keepSelection);
+  elementOf('toggle').addEventListener('click', () => {
+    const isOpen = elementOf('panel').hidden;
+    showPanel(isOpen);
+    elementOf('toggle').focus();
+  });
+  elementOf('new').addEventListener('click', () => {
+    const range = selectedRange();
+    const target = range ? targetAt(range.startContainer) : targets[0];
+    if (target) openForm(target, null, range ? quoteOf(range) : '', elementOf('new'));
+    else status('This page has no heading, graph or table to put a note on.');
+  });
+  elementOf('keep').addEventListener('click', keepForm);
+  elementOf('cancel').addEventListener('click', closeForm);
+  elementOf('save-file').addEventListener('click', saveFile);
+  elementOf('open-file').addEventListener('click', () => elementOf('file').click());
+  elementOf('file').addEventListener('change', openFile);
+  elementOf('panel').addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    if (editing) {
+      closeForm();
+    } else {
+      showPanel(false);
+      elementOf('toggle').focus();
+    }
+  });
+  window.addEventListener('storage', render);
+  window.addEventListener('beforeunload', event => {
+    if ((editing && elementOf('text').value.trim()) || (isUnsaved && !store.isKept())) event.preventDefault();
+  });
+  render();
+})();
+</script>

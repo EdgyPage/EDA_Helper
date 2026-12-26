@@ -16,7 +16,7 @@ from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE
 from .steps_explore import SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES, _table_artifact
 from .steps_explore_search_families import _comparison_reasons_of, _stages_with_choices
 from .steps_explore_search_fits import _SearchRows
-from .steps_explore_search_lists import SCREENS_CHANGE, SCREEN_LISTS
+from .steps_explore_search_lists import list_changes_text
 from .steps_explore_search_neighbours import _component_count_of
 from .steps_explore_search_rounds import _SearchCycle
 from .wording import joined_as_list
@@ -167,10 +167,8 @@ def _search_stages_caption(found: _SearchRows, stages: list[SearchStageResult],
     if any(stage.comparisons for stage in stages):
         caption = f"{caption} {search.PREDICTOR_LIST_RULE}"
     if table["predictor_count"].notna().any():
-        if not found.lists.keys().isdisjoint(SCREEN_LISTS):
-            caption = f"{caption} {SCREENS_CHANGE}"
-        caption = (f"{caption} predictor_count is how many Predictors the model reads "
-                   "from the list, and predictors names them.")
+        caption = (f"{caption}{list_changes_text(found.lists)} predictor_count is how many "
+                   "Predictors the model reads from the list, and predictors names them.")
     if table["rote_features_left_out"].any():
         caption = (f"{caption} rote_features_left_out marks each list that leaves out the rote "
                    "features (Predictors made from a column, such as a category's frequency), "

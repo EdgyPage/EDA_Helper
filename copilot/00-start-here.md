@@ -72,7 +72,7 @@ to load, load this file and file 24 together; Copilot then follows Output.
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | writing a periods Run file, "Periods along", "day by day", `periods.grain`. To start the run and leave its settings for later, use 01 | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
-| P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=` | 05, 25 |
+| P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=`, "Notes" | 05, 25 |
 | P25 | "what explore left out", "the search stopped", "no rank", noise, redundant, "fewer Predictors" | 26 |
 | P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
 

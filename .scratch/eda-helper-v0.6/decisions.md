@@ -322,3 +322,13 @@ gave it has what I'm looking for".
 - Effects and explore read the row and warn, with how many rows rest on it. 32 builds it, in place of 17's strict rule.
 - A row that a date or an hour shows to be later than the outcome is still never read.
 - The wider rule: where the data can't settle a doubt, the Toolbox takes the dataset as meant, and says so.
+
+## D34 - What 42 builds of scaling
+
+Measured on 453 made Studies under rules written first. The user asked for models to pick their scaling and for features made
+from scaled columns (D27), and not to "get too carried away" (D29), so only what gains is built.
+
+- **Built:** a model may straighten its skewed columns before it scales them, where that is shown better (+0.20 points on the
+  best model, 0.06 to 0.36); and pairs of columns are offered from raw and from straightened columns (+1.24, 0.77 to 1.72).
+- **Left to 0.7:** scaling that resists extreme values, splines and group means from scaled columns, and each model's own
+  choice of the simple made features. None made the best model better.

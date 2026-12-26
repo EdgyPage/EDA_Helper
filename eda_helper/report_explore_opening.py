@@ -212,6 +212,7 @@ def _link_html(link: dict[str, object], dataset: str) -> str:
                              f"{_unread_text(link, dataset)}"),
              *(f'<p class="warning">{_escaped_with_code(text)}</p>'
                for text in [*link["later_dates"], link["on_a_date"]] if text),
+             _summaries_html(link, dataset),
              _code_paragraph(_sharing_text(link)),
              _code_paragraph(f"What was checked about this link: {link['evidence']}")]
     if link["marks"]:
@@ -219,6 +220,21 @@ def _link_html(link: dict[str, object], dataset: str) -> str:
         shown.append(f'<p class="warning">Check this link before you use its columns.</p>'
                      f"<ul>{marks}</ul>")
     return "\n".join(shown)
+
+
+def _summaries_html(link: dict[str, object], dataset: str) -> str:
+    """The summaries of the linked dataset's rows that the rows of `dataset` read, and what
+    reads them; "" where it has none."""
+    if not link["summaries"]:
+        return ""
+    names = "; ".join(report.predictor_link(name) for name in link["summaries"])
+    known = " known before the cutoff" if link["known_at"] is not None else ""
+    made = (f"For some rows of {dataset}, {link['dataset']} has several matching rows{known}, "
+            "so explore also made columns that summarize those:")
+    read_by = ("Only the search of the models reads these columns, each kind of summary as a "
+               "Predictor list beside the last values. The tests, the screens and the "
+               "interactions don't read them.")
+    return f"<p>{page.escaped_text(made)} {names}. {page.escaped_text(read_by)}</p>"
 
 
 def _unread_text(link: dict[str, object], dataset: str) -> str:
