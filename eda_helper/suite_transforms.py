@@ -66,7 +66,7 @@ BOX_COX_SUFFIXES = {0.0: "log", 0.5: "sqrt", -1.0: "reciprocal"}
 # highly skewed spread (the Statistics guide's "Skew and the Q–Q correlation" entry).
 SKEW_LIMIT = 1.0
 # The most values λ and the skew are worked out on: a seeded, stated sample beyond that.
-MOST_ROWS = 200_000
+TRANSFORM_SAMPLE_ROWS = 200_000
 # A Predictor with fewer values present than this gets no transform.
 FEWEST_VALUES = 20
 # The step every Proposal here comes from.
@@ -156,7 +156,7 @@ def straightening_power_of(values: np.ndarray, seed: int) -> dict[str, object] |
     present = values[np.isfinite(values)]
     if len(present) < FEWEST_VALUES:
         return None
-    sampled = present[stated_sample(len(present), MOST_ROWS, seed).rows]
+    sampled = present[stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed).rows]
     if len(np.unique(sampled)) < 3:
         return None
     skew = float(stats.skew(sampled, bias=False))
@@ -172,11 +172,12 @@ def straightening_power_of(values: np.ndarray, seed: int) -> dict[str, object] |
 
 def fitted_power_of(values: np.ndarray, seed: int) -> dict[str, object]:
     """The power transform that fits a number column's Training `values` best, by maximum
-    likelihood on at most MOST_ROWS of them drawn with `seed`: Box–Cox where every one is above
-    zero, else Yeo–Johnson. Box–Cox's `lowest` is the smallest of them, which any later value
-    below it is raised to, a positive one too. Yeo–Johnson reads any number as it is."""
+    likelihood on at most TRANSFORM_SAMPLE_ROWS of them drawn with `seed`: Box–Cox where every
+    one is above zero, else Yeo–Johnson. Box–Cox's `lowest` is the smallest of them, which any
+    later value below it is raised to, a positive one too. Yeo–Johnson reads any number as it
+    is."""
     present = values[np.isfinite(values)]
-    sampled = present[stated_sample(len(present), MOST_ROWS, seed).rows]
+    sampled = present[stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed).rows]
     if (present > 0).all():
         return {"transform": "box_cox",
                 "lambda": float(stats.boxcox_normmax(sampled, method="mle")),
@@ -746,11 +747,11 @@ def power_transform_table(columns: dict[str, pd.Series], predictors: list[str],
     column, so never a Target: how skewed it is, and the power transform that would make it
     less so (the Statistics guide's "Skew and the Q–Q correlation" entry). The Artifact
     prepare's transform Proposals cite. One row per number Predictor, in their order: its
-    `rows` present and `rows_sampled`, a seeded sample of at most MOST_ROWS of them drawn with
-    `seed`; its `skew` and `qq_correlation`, the correlation of its normal Q–Q plot (1 for a
-    straight line); the `transform`, "box_cox" when every value is above zero and "yeo_johnson"
-    otherwise; λ's `lambda_estimate`, `interval_low` and `interval_high` (at confidence
-    `level`), and the `lambda_proposed`, named `proposed_as`; the `skew_after` and
+    `rows` present and `rows_sampled`, a seeded sample of at most TRANSFORM_SAMPLE_ROWS of them
+    drawn with `seed`; its `skew` and `qq_correlation`, the correlation of its normal Q–Q plot
+    (1 for a straight line); the `transform`, "box_cox" when every value is above zero and
+    "yeo_johnson" otherwise; λ's `lambda_estimate`, `interval_low` and `interval_high` (at
+    confidence `level`), and the `lambda_proposed`, named `proposed_as`; the `skew_after` and
     `qq_correlation_after` that λ gives; whether it is `proposed`; and the `reason`. A transform
     is proposed when the skew is beyond ±1, the λ proposed changes something, and the Q–Q
     correlation rises: judged by the size of the skew and the straightness of the Q–Q plot,
@@ -843,7 +844,7 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int,
                 "proposed": False,
                 "reason": (f"{name} has fewer than {number_text(FEWEST_VALUES)} values, or "
                            "only one value, so it has no shape to change.")}
-    sample = stated_sample(len(present), MOST_ROWS, seed)
+    sample = stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed)
     sampled = present[sample.rows]
     transform = "yeo_johnson"
     if np.all(present > 0):
