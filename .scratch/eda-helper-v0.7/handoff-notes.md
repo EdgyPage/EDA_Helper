@@ -50,3 +50,19 @@ On the example at a tenth of its orders, 3 of `order_value`'s 4 Leads are orders
 more and are missed by more, which may be all those Leads show, yet each says "No column checked explains the gap". The
 idea: compare a Segment's misses with those of other rows predicted about as large. Where that closes at least half the
 gap, the Lead says so and is listed last. It changes the Leads table. The half is a guess, to be measured.
+
+## The order of a Unit's rows
+
+From 0.6's [33](../eda-helper-v0.6/issues/33-what-a-units-history-adds.md), measured on 300 made Studies with
+[18](../eda-helper-v0.6/issues/18-summaries-compete-with-the-last-value.md), which hold the tables. A strong candidate.
+
+- **What it gains:** first-to-last change or slope, largest step, the last two categories as one, and how many rows in a row
+  hold the last value, each as a list of its own beside 0.6's five summaries: +7.33 points (5.77 to 9.10) where the order
+  matters. The longest gain is the run of one value (+14.94), the least the largest step (+3.51).
+- **Why it waits:** where no order was planted the mean was -0.10, but its interval reaches -0.61, past the limit of -0.5
+  set beforehand. One yes/no Study did it: 42 points of log loss, with its AUC from 0.755 to 0.712.
+- **Try first:** fresh Studies, more of them yes/no, and the harm judged by AUC there too, as D25 has models judged. Then
+  whether the extra lists take fits that the settings need, which was read from the code and not tested.
+- **Not found by it:** an order from earlier in a history, such as "store, then web" at any time.
+- **Also open from 18:** a Family takes one summary at most, so two that matter together were never tried; and summaries
+  always added gained 1.47 points more, but did harm where none mattered.
