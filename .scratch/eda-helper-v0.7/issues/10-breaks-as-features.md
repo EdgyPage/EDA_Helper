@@ -1,0 +1,33 @@
+# 10: Breaks as features
+
+Type: task
+Status: open
+Blocked by: 03, 08, 09
+
+## What to build
+
+03's procedure in explore's search ([D04](../decisions.md#d04---any-number-of-breaks), [D17](../decisions.md#d17---candidate-split-points-come-from-the-residuals)).
+
+- For each number Predictor and each kept ratio, any number of breaks, zero included. A bend adds a hinge and a jump adds a flag.
+- **The limit** ([D28](../decisions.md#d28---a-limit-on-breaks-and-breaks-count-towards-a-models-size)): `most_breaks` is `"unrestricted"`, the default, or a whole number from 0. At every setting the search
+  also stops where another break isn't proven or a stretch has too few rows. One function reads the setting, so tests can set it.
+- A cap that stopped a break that would have been proven is in the Run log.
+- **Size:** a model's breaks count with its Predictors in the size groups, and the fewest breaks that score about as well are found.
+- Breaks compete with 09's curves, and the simpler wins unless the other is shown better.
+- The Run log's row holds each break's place, its interval and the test that kept it.
+
+## Files
+
+09's module, `steps_explore_features.py`, the search's modules, `steps_explore_model_sizes.py`, `run_file.py`, `dashboard.py`,
+`run_log/actions.py`, `replay_functions.py`, `replay_recipe.py`, tests, the
+guide, `CONTEXT.md`, `CHANGES.md`.
+
+## Done when
+
+- 01's break tables meet D23's marks, number and yes/no Targets.
+- Tests: unrestricted, 50, 2 and 0; a small table that can't reach its cap; a cap that bites is logged; a Predictor with many
+  breaks moves its model to a larger size group.
+- Lines with skewed or spreading errors raise no more alarms than plain ones.
+- Scripts match with none, one and three breaks. The scaling tests for the step pass.
+
+## Comments

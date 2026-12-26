@@ -1,0 +1,21 @@
+# 19: The adversarial set, on the finished build
+
+Type: research
+Status: open
+Blocked by: 07, 10, 14, 15, 17, 18
+
+## Question
+
+Does the build meet [D23](../decisions.md#d23---pass-marks-for-the-adversarial-set)'s marks, on tables no ticket has seen?
+
+- 01's generator with fresh seeds, set beside 01's baseline and by the same rules.
+- The parts together: a ratio with a break inside one kind of store.
+- Each setting of `most_breaks`: unrestricted, 50 and 3.
+- The gain of the best model on fresh rows over 0.6's, and the harm where nothing is planted.
+- What the search now costs in fits, time and memory beside 0.6's.
+
+## Done when
+
+The figures are here. Any mark missed goes to the user with what was tried, and isn't reworded into a pass.
+
+## Comments

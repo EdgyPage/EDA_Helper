@@ -1,0 +1,201 @@
+# EDA Helper 0.7: decision log
+
+Append only: a changed decision is a new entry that says what it supersedes. Answers are the user's of
+2026-12-26 to [the first research](research/01-feature-engineering-and-tipping-points.md). For the entries marked
+**provisional** the user said "all else sounds plausible for now", so each is confirmed again before its build ticket.
+
+## D01 - Where the planning ends (provisional)
+
+At a settled design and build tickets, with the adversarial set measured first. Building waits for 0.6 to merge and CI to pass.
+
+## D02 - The rest of the handoff is researched after the main build
+
+The user: "add them in as research after the bulk of the .7 builds. for all we know, they may be non-issues after the stronger
+predictor sweeps. we'll research and decide then."
+
+This covers the order of a Unit's rows, Leads that only reflect a row's size, row weights no fit reads, and time-to-event
+effects. Each gets a research ticket, blocked by the last main build ticket.
+
+## D03 - What counts as found (provisional)
+
+The right curve, the right kind of shape, and where it breaks. The simplest chain that draws the curve is named. Exact chains
+are counted, not required.
+
+## D04 - Any number of breaks
+
+The user: "it is naive to think there is only ever one break point so this will have to generalize somehow." A search for
+breaks finds how many there are, zero included. This widens every place the first research says "a hinge".
+
+## D05 - Rows go to the model that suits them
+
+The user: "I want to be able to input data on a trained model, or set of models, and have that data be routed to the right model
+for that type of data [...] one store's 'critical predictor' could be the amount of back orders, the other store's could be the
+total volume of orders." They name exponential peeling, clustering and classification of distributions as ways to find where a
+different model is needed. How it works is open: see round 2.
+
+## D06 - What a tipping point is for (provisional)
+
+A feature for the models and a finding in the Report, worded as a pattern and not a cause.
+
+## D07 - Load (provisional)
+
+The number columns as supplied, and each relative to its own site's usual peak. No queue counts made from timestamps.
+
+## D08 - Targets (provisional)
+
+Yes/no and number Targets in full. Several classes wait.
+
+## D09 - Transforms are chosen in explore (provisional)
+
+prepare shows shapes only. In explore: raw columns, zero flags, ratios, the shape against the Target, then scaling. Learned on
+Training, judged on Validation.
+
+## D10 - Flags (provisional)
+
+At the median, at a searched point, and at zero. Each beside its number, never in its place, and kept only if proven.
+
+## D11 - Ratios (provisional)
+
+0.6's results stand: both ways round, the floor by standard deviations of the logs, the share, and the log ratio as a candidate.
+Made from raw columns. The floor is checked again on fresh data.
+
+The entries below are the user's answers to round 2, the same day, after
+[the second research](research/02-routing-and-several-breaks.md). "All else you say sounds good" confirms D14 to D16.
+
+## D12 - A router names the model, and that model is loaded
+
+The user: "the input data is fed in to some sort of data classifier, and that data is routed to the model that has been shown to
+best serve that data. the data classifier is some sort of map that can return a model identifier and that model is loaded".
+
+- The router is a map from a row's values to a model identifier. Each model is saved as one of its own.
+- They also asked to explore one long regression with 0/1 switches, and doubt that it generalizes better. With every switch it
+  gives the same predictions as separate regressions, to rounding. It differs only where its slopes are held back towards
+  shared ones, and that form stays a rival (D14).
+- Models from separate runs aren't routed between: their columns and Splits can differ.
+
+## D13 - The user's own categories, and a route that lets the data speak
+
+The user: "allow the user the ability to make categories [...] every category in an identifier column is treated as its own Study
+treatment, but I want a route that lets the data speak. perhpas allow categories set by the user (this is effectively take out as
+a predictor) and then one-hot encode the category for an n+1 set of model studies".
+
+- **The user's route:** for a named column of n categories, n searches, each on one category's rows and without the column, and
+  one on all rows with the column one-hot encoded. (Reading to confirm in round 3.)
+- **The data's route:** Segments found by how the Target responds, on any column known before the outcome.
+
+## D14 - What a routed row gets
+
+One model for each row, named in the output. A store never seen, or with too few rows to place, gets the all-rows model and a
+flag. One shared model whose slopes vary by store, held back, competes with the routed one.
+
+## D15 - Each Segment may have its own kind of model
+
+Segments are found with a simple model. The full search runs inside each only once the split has proven itself.
+
+## D16 - Where new data goes in, and the words
+
+0.6's script that predicts new rows does the routing, and adds the route, the model and any warning to each row. Groups stay
+"Segments". "Routed model" is a model made of several, each serving one Segment. It enters `CONTEXT.md` with its first build
+ticket, so that the glossary doesn't name what the Toolbox can't do yet.
+
+## D17 - Candidate split points come from the residuals
+
+The user: "use data driven techniques like qq plotting to find points where the errors are no longer normally distributed or some
+other quantifieable metric. all points where X is greater than x are thus candidates for a model split."
+
+Taken with another metric, since normality didn't find the points: the running sum of the residuals in the Predictor's order
+([figures](research/02-routing-and-several-breaks.md#where-the-residuals-point)). It proposes candidates, and placing the breaks together settles them. Stretches are
+straight lines on the raw or the straightened scale, with no fixed limit on their number.
+
+The entries below are the user's answers to round 3, the same day. Round 3's questions 19 and 23 got no comment. They are
+taken as recommended, and are provisional.
+
+## D18 - n+1 searches, as Segments of one run (provisional)
+
+This confirms the reading in D13. They are Segments and not Studies, since a Study is the folder for one business problem.
+
+## D19 - Routing can be turned off, and every route says what defines it
+
+The user: "make a model override param in the routing or model function to let there be some sort of base case ie no model routing
+or specialization. the documentation on what the model routes are and how the programatically generated model names show which
+columns 'define' the model ie when some set of column is above some number. The reporting and documentation just has to be honest
+in its reporting, the replay script would have to just be able to reproduce the types of model splits."
+
+- The base case is one model for all rows. It is always fitted, and a setting can force it.
+- Otherwise a Segment is routed to its own model only where Validation shows that model better. Every category's model is fitted
+  and shown, better or not.
+- A routed model's name shows the columns and limits that define it. The Report lists every route, those not taken included.
+- A Replay script makes every kind of split again.
+
+## D20 - Rows are indexed by Segment once
+
+The user, to no fixed limit on categories: "yes. this is a lot of work, but it technically just splits up the same amount of work
+over smaller subsections of the data. we'll need to index the rows on initial checks against the identifier columns to prevent
+searching for relevant rows every single time."
+
+- Each identifier column's rows are found once and kept, and every search reads that index.
+- The work is the same only where a search reads every row. A stage reads at most 50,000 Training rows (`search.STAGE_TRAINING_ROWS`),
+  so on a large dataset n Segments can cost up to n times one search. The Search plan shows this before the run.
+
+## D21 - Splits nest
+
+The user: "yes. I strongly anticipate there is a natural split in weekend-weekday performance". The router may split on a made
+feature such as "weekend", which explore makes from a date today. Each split proves itself on the rows it has left.
+
+## D22 - The Report compares Segments (provisional)
+
+As a main finding: each Segment's top Predictors side by side, with its breaks and its number of rows.
+
+## D23 - Pass marks for the adversarial set
+
+The user: "this is a good start for predictions". At 5,000 rows, where the Predictor explains 20% of the Target: the right curve in
+at least 80% of tables, the right number of breaks in at least 80%, and something found in at most 5% of tables with nothing
+planted. Weaker signals and smaller tables are reported without a mark. Today's Toolbox runs first, as the baseline.
+
+## D24 - One version
+
+The user: "all in one version". Built in this order: transforms and ratios, breaks, routing. Each brings its Replay steps.
+This removes the option of moving routing to 0.8.
+
+The entries below are the user's answers to round 4, the same day. "All else as you said" confirms D26 and the whole design as
+summarized to them, so the entries marked provisional above (D01, D03, D06 to D11, D18, D22) are settled.
+
+## D25 - Every tested model has a number, and a register holds its full name
+
+The user: "we can standardize model names to hashes or version numbers eg 1, 2, 3...., that route to an internal document with the
+full, prettier name. this could be used to programatically reconstruct Replays of every tested model, not just the top ones. We'd
+have to start naming models early."
+
+By the maintainer: a number, in the order the fits begin, since a person can say it and type it. The register beside it holds the
+full name, the rule that defines the model's Segment, and a hash of what was fitted, so the same model in two runs can be matched.
+
+- The register is made from the Run log. 0.6's D31 allows one record of a run, not two.
+- It covers every fit the search tries. This widens 0.6's D06, which gives scripts to shown and confirmed models, and others by
+  name. Scripts for the rest are built when asked for, by number, and not all written to disk.
+- This supersedes the names proposed in round 4, and D19's "a routed model's name shows the columns": the register's full name does.
+
+## D26 - The routing setting
+
+`routing` in the Run file is `"auto"` (the default: Segments found by the data), `"off"` (one model for all rows), or a column's
+name (the user's own categories). The script that predicts new rows takes `"off"` too.
+
+## D27 - Transforms leave prepare's Proposals
+
+The user: "whatever the intended design already is". Read as D09's design. prepare shows shapes and proposes no transform. A person
+can still add one by hand, and a Clean dataset that already holds transformed columns works as before.
+
+## D28 - A limit on breaks, and breaks count towards a model's size
+
+The user, 2026-12-26: "let's add a hard cap option for the amount of breaks or some other limit based on the size of the data. I
+want the abilty to do unrestricted searches, high cap searches (maybe 50 or so), or a user imposed limt like 2 or 3. This seam
+can help testing later. rating models for too much complexity still matters."
+
+- **The setting.** `most_breaks` in the Run file is `"unrestricted"` or a whole number from 0: 50 for a high cap, 2 or 3 for a tight
+  one, and 0 for no breaks at all. It holds for each Predictor.
+- **The default is `"unrestricted"`** (the maintainer's choice), as D04 and D17 have it. This adds to them and replaces neither.
+- **The limit by the data's size always holds,** at every setting: each stretch keeps 03's fewest rows, so a small dataset can't
+  reach a high cap. Every break must also be proven, whatever the cap.
+- **It is said when the cap bit:** where one more break would have been proven, the Report and the Run log say that the cap stopped it.
+- **Size.** Today a model's size is its number of Predictors, so a Predictor with 20 breaks counts as 1 (`steps_explore_model_sizes.py`,
+  at `6647edf2`). A model's size becomes its Predictors and its breaks, and for a Routed model those of every Segment's model.
+  The Report shows the parts beside the total. As with the smallest list, it also shows the fewest breaks that score about as well.

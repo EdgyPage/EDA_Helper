@@ -1,0 +1,27 @@
+# 11: Breaks in the Report
+
+Type: task
+Status: open
+Blocked by: 10
+
+## What to build
+
+[D06](../decisions.md#d06---what-a-tipping-point-is-for-provisional). For each Predictor with a proven break, a chart of the relation and a sentence such as: "Late orders stay flat until about 92%
+dock use, then climb." With it: the break's interval, how many rows lie past it, and what each stretch's slope is.
+
+- A pattern and never a cause, and the wording says so once.
+- Where few rows lie past a break, or a load is averaged over a varying number of rows, it says what that puts in doubt.
+- Whether it held up on Confirmation.
+- Where the cap stopped the search, a sentence says so, with the setting that lifts it.
+- The model's size as its Predictors and its breaks, beside the fewest breaks that score about as well.
+
+## Files
+
+`report_explore_features.py`, `report_explore_curves.py`, `charts_findings.py`, `wording.py`, tests, the guide, `CHANGES.md`.
+
+## Done when
+
+- Tests: none, one and three breaks; a break with a wide interval; a break that didn't hold up.
+- The beginner reader has read it.
+
+## Comments

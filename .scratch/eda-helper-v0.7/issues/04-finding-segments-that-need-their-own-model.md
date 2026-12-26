@@ -1,0 +1,26 @@
+# 04: Finding Segments that need their own model
+
+Type: research
+Status: open
+Blocked by: 01, 03
+
+## Question
+
+How are Segments found by how the Target responds, and when is a split worth its rows?
+
+[D13](../decisions.md#d13---the-users-own-categories-and-a-route-that-lets-the-data-speak), [D14](../decisions.md#d14---what-a-routed-row-gets), [D15](../decisions.md#d15---each-segment-may-have-its-own-kind-of-model) and [D21](../decisions.md#d21---splits-nest). Compare grouping places by their slopes with model-based partitioning, which
+tests whether a model's slopes hold along every column. Read that paper in full first. Open:
+
+- Kinds that differ less than the probe's, whose stores shared no top Predictor at all.
+- Splits on any column, a made one such as "weekend" included, and splits inside splits.
+- **Breaks or Segments first?** A limit that differs by store looks like several breaks when stores are pooled.
+- One model whose slopes vary by store, held back, as the rival. It led at 30 rows a store.
+- The fewest rows for a Segment, and how a store with few is placed or sent to the all-rows model.
+- Segments by what the columns look like, offered as a candidate where a store's kind shows in them.
+- Many splits tried: how false Segments are held at 5% over a whole run.
+
+## Done when
+
+One procedure is written down with its figures on 01's set, the rows it needs, its cost, and where it fails.
+
+## Comments
