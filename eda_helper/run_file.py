@@ -174,8 +174,10 @@ newline, so the Dashboard computes the same hash from the same content.
   `topics` list publishes no Topic pages. An empty `export_topics` list is refused:
   name at least one Topic to export. Set
   `preferred_page_mib` and `warning_page_mib` in positive whole MiB per page, and
-  `memory_share` to the fraction of available working memory the Report may use. These
-  choices leave the analysis unchanged.
+  `memory_share` to the fraction of available working memory the Report may use.
+  `reader_notes`, true unless you set it to false, puts a Notes button on each page: what a
+  reader writes there stays in their browser and in the file they save. These choices leave
+  the analysis unchanged.
 - `proposals`: written by the Toolbox, never by hand: each Proposal's `id`, `step`,
   `columns`, `change`, `evidence`, `artifact_ids`, its `refuse` and `warn` checks, and
   `no_longer_made` (true when a later pass of its step no longer made it, so it is kept, as
@@ -2511,6 +2513,9 @@ def _report_problems(report: object) -> list[str]:
     most = REPORT_BOUNDS["most_memory_share"]
     if not _is_json_number(share) or not above < share <= most:
         problems.append(_sentence("memory_share", above=above, most=most))
+    if not isinstance(report["reader_notes"], bool):
+        problems.append(_sentence("true_or_false", label="report.reader_notes",
+                                  value=_json_of(report["reader_notes"])))
     return problems
 
 

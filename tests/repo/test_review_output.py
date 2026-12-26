@@ -5,7 +5,7 @@ import json
 import re
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -13,19 +13,19 @@ import pandas as pd
 import pytest
 
 from eda_helper import example as example_data
-from eda_helper import intervals
+from eda_helper import intervals, reader_notes
 from eda_helper.page import (ArticleSection, article, citation_chip, collapsed, figure,
                              page as render_page)
 from eda_helper.records import ArtifactData
 from eda_helper.report_history import published_folder
 from eda_helper.run_file import read_run_file
-from tools import code_audit, offline_policy, review_output
+from tools import code_audit, local_paths, offline_policy, review_output
 from tools.export_main import git
 from tools.review_output import AUTHORS, collect, main, mark
 
 ROOT = Path(__file__).resolve().parents[2]
-OVERLAY_DATA = re.compile(r'<script type="application/json" id="mk-data">(.*?)</script>',
-                          re.DOTALL)
+OVERLAY_DATA = re.compile(
+    r'<script type="application/json" id="reader-notes-data">(.*?)</script>', re.DOTALL)
 PAGE = "run-explore-first-1/report-abcd1234/errors.html"
 OTHER = "run-explore-first-1/report-abcd1234/library.html"
 POINTER = re.compile(r"eda_helper/\w+\.py:\d+")
@@ -75,8 +75,8 @@ def test_mark_links_copies_of_both_runs_and_keeps_notes_and_evidence(tmp_path: P
         if path.suffix == ".html":
             html = copy.read_text(encoding="utf-8")
             assert contents.decode().split("<body>")[1].split("</body>")[0] in html
-            assert "Download comments" in html
-            assert "<script" in html
+            assert "Save to file" in html
+            assert reader_notes.page_name_of(html) == path.as_posix()
         else:
             assert copy.read_bytes() == contents
     assert not offline_policy.scan(review)
@@ -211,7 +211,6 @@ def test_mark_writes_given_comments_code_pointers_and_packet_files_into_pages(
     html = (review / PAGE).read_text(encoding="utf-8")
     assert "Save to file" in html
     assert "showSaveFilePicker" in html
-    assert "Download comments" in html
     assert not offline_policy.scan(review)
 
 
@@ -272,17 +271,157 @@ def test_collect_joins_the_browsers_export_and_given_comments_by_section_with_po
 
 def test_one_overlay_marks_up_reports_and_passes_the_offline_and_code_audits() -> None:
     assert not (ROOT / "Prototype/feedback").exists()
-    owners = {"tools/review_output.py", "tools/review_overlay.html",
-              "tests/repo/test_review_output.py"}
+    assert not (ROOT / "tools/review_overlay.html").exists()
+    owners = {"eda_helper/reader_notes.py", "eda_helper/reader_notes.html",
+              "tests/repo/test_review_output.py", "tests/toolbox/test_reader_notes.py"}
     marking = {path.relative_to(ROOT).as_posix() for path in code_audit.files_to_read(ROOT)
                if path.suffix in {".py", ".html", ".js"}
-               and 'id="mk-data"' in path.read_text(encoding="utf-8", errors="replace")}
+               and 'id="reader-notes-data"' in path.read_text(encoding="utf-8",
+                                                              errors="replace")}
     assert marking <= owners
-    overlay = ["tools/review_output.py", "tools/review_overlay.html"]
+    overlay = ["tools/review_output.py", "eda_helper/reader_notes.py",
+               "eda_helper/reader_notes.html"]
     assert not offline_policy.scan(ROOT, overlay)
     for path in overlay:
         file = ROOT / path
         assert not code_audit.findings_in_file(ROOT, file.read_bytes(), path, file.suffix)
+
+
+# --- A prototype, and the feedback saved in it ------------------------------------------------
+
+
+def _saved(folder: Path, name: str, page: str, text: str, minute: int = 0) -> None:
+    """Save one note on `page` in `folder`, as the overlay's file of the page holds it."""
+    note = {"id": "c1", "page": page, "anchor": "lineage", "quote": "Read once.",
+            "kind": "wording", "text": text, "author": "user", "view": "", "round": 1,
+            "source": "eda_helper/report.py:12 (confident)", "artifact": ""}
+    (folder / name).write_text(json.dumps(
+        {"report": page, "saved": f"2026-12-26T10:{minute:02}:00Z", "review": "r1",
+         "sections": ["lineage"], "comments": [note]}), encoding="utf-8")
+
+
+def test_one_command_makes_a_dated_prototype_of_a_study(tmp_path: Path) -> None:
+    study = _reviewed_study(tmp_path)
+    before = _files(study)
+    root = tmp_path / "root"
+    start = review_output.prototype(root, "orders", "Is the headline <clear>?", study)
+    made = start.parent
+    assert start == root / "Prototype" / f"{date.today().isoformat()}-orders" / "index.html"
+    assert (made / "feedback").is_dir()
+    index = start.read_text(encoding="utf-8")
+    assert "Is the headline &lt;clear&gt;?" in index
+    assert "feedback/" in index
+    for page in (PAGE, OTHER, "run-explore-first-1/overview.html"):
+        assert f'href="{page}"' in index
+        assert reader_notes.page_name_of((made / page).read_text(encoding="utf-8")) == page
+    # What only development needs: the kinds of comment, the round and where text came from.
+    data = json.loads(OVERLAY_DATA.search((made / PAGE).read_text(encoding="utf-8"))[1])
+    assert data["kinds"] == list(review_output.KINDS)
+    assert "round" in data
+    assert POINTER.search(data["sources"]["lineage"])
+    assert not offline_policy.scan(made)
+    assert _files(study) == before
+    held = _files(made)
+    with pytest.raises(FileExistsError):
+        review_output.prototype(root, "orders", "Again", study)
+    assert _files(made) == held
+
+
+def test_a_prototype_lists_its_design_variants_apart_to_compare(tmp_path: Path) -> None:
+    root, (first, second) = _variants(tmp_path, ["a", "b"])
+    start = review_output.prototype(root, "cards", "Which card reads faster?", first, second)
+    index = start.read_text(encoding="utf-8")
+    for name in ("a", "b"):
+        assert f'href="{name}/{SHIFTS}"' in index
+        html = (start.parent / name / SHIFTS).read_text(encoding="utf-8")
+        assert f"Design {name} words." in html
+        assert reader_notes.page_name_of(html) == f"{name}/{SHIFTS}"
+
+
+def test_one_command_reads_a_prototypes_feedback_into_the_effort(tmp_path: Path) -> None:
+    study = _reviewed_study(tmp_path)
+    made = review_output.prototype(tmp_path / "root", "orders", "Clear?", study).parent
+    _saved(made / "feedback", "old.json", PAGE, "Superseded words.")
+    _saved(made / "feedback", "new.json", PAGE, "Name the source file.", minute=5)
+    _saved(made / "feedback", "library.json", OTHER, "Show the units.")
+    effort = tmp_path / "root/.scratch/a-map"
+    effort.mkdir(parents=True)
+    written = review_output.read_feedback(made, effort)
+    assert written.is_relative_to(effort)
+    assert made.name in written.as_posix()
+    markdown = written.read_text(encoding="utf-8")
+    assert "Superseded words." not in markdown
+    for page, text in [(PAGE, "Name the source file."), (OTHER, "Show the units.")]:
+        part = _part(markdown, page)
+        assert text in part
+        assert "> Read once." in part
+        assert "eda_helper/report.py:12 (confident)" in part
+
+
+def test_feedback_gives_a_note_s_earlier_wordings(tmp_path: Path) -> None:
+    # Opening a file in the overlay keeps the wording it replaces in the note's `earlier`.
+    study = _reviewed_study(tmp_path)
+    made = review_output.prototype(tmp_path / "root", "orders", "Clear?", study).parent
+    _saved(made / "feedback", "notes.json", PAGE, "Name the source file.")
+    saved = made / "feedback/notes.json"
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    data["comments"][0]["earlier"] = [{"quote": "", "text": "Say where from.", "time": ""}]
+    saved.write_text(json.dumps(data), encoding="utf-8")
+    effort = tmp_path / "root/.scratch/a-map"
+    effort.mkdir(parents=True)
+    part = _part(review_output.read_feedback(made, effort).read_text(encoding="utf-8"), PAGE)
+    assert part.index("Name the source file.") < part.index("Earlier wording: Say where from.")
+
+
+def test_feedback_from_a_prototype_with_no_saved_notes_says_so(tmp_path: Path) -> None:
+    made = review_output.prototype(tmp_path / "root", "orders", "Clear?",
+                                   _reviewed_study(tmp_path)).parent
+    effort = tmp_path / "effort"
+    effort.mkdir()
+    with pytest.raises(ValueError, match="feedback"):
+        review_output.read_feedback(made, effort)
+    assert list(effort.iterdir()) == []
+
+
+@pytest.mark.parametrize("typed", [
+    "See C:" + "\\Users\\" + "someone\\orders.csv", "Ask pat" + "@" + "orders-team.org",
+    "Zebulon asked for this."])
+def test_a_path_or_name_typed_in_a_note_is_caught_before_a_file_is_written(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str) -> None:
+    monkeypatch.setattr(local_paths, "own_names", lambda: ("zebulon",))
+    made = review_output.prototype(tmp_path / "root", "orders", "Clear?",
+                                   _reviewed_study(tmp_path)).parent
+    _saved(made / "feedback", "errors.json", PAGE, typed)
+    effort = tmp_path / "effort"
+    effort.mkdir()
+    with pytest.raises(ValueError, match="c1"):
+        review_output.read_feedback(made, effort)
+    assert not [path for path in effort.rglob("*") if path.is_file()]
+
+
+def test_a_prototype_and_its_feedback_run_from_the_command_line(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    study = _reviewed_study(tmp_path)
+    root = tmp_path / "root"
+    (root / ".scratch/a-map").mkdir(parents=True)
+    monkeypatch.setattr(review_output, "ROOT", root)
+    monkeypatch.setattr(sys, "argv", ["review_output", "prototype", "orders", "Clear?",
+                                      str(study)])
+    main()
+    made, = (root / "Prototype").iterdir()
+    _saved(made / "feedback", "errors.json", PAGE, "Name the source file.")
+    monkeypatch.setattr(sys, "argv", ["review_output", "feedback", str(made), "a-map"])
+    main()
+    written, = (root / ".scratch/a-map").rglob("*.md")
+    assert "Name the source file." in written.read_text(encoding="utf-8")
+
+
+def test_the_agents_instructions_point_to_how_a_prototype_is_made() -> None:
+    assert "docs/agents/prototypes.md" in (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs/agents/prototypes.md").read_text(encoding="utf-8")
+    for command in ("tools.review_output prototype", "tools.review_output feedback"):
+        assert command in text
+    assert "Prototype/" in text and ".scratch/" in text
 
 
 # --- The persona sweep: render, brief, collect, score --------------------------------------

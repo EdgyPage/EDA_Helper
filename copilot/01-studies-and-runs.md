@@ -31,8 +31,9 @@ Write notebook cells. Load this file alone in a new chat.
 - `run.export_topics(destination)`: copies published Topics. Check the Run file's
   `report.export_topics` list of keys (e.g. `["eda"]`). Use `null` only for all.
   Open the returned `overview.html`. Review notes and evidence before sharing the whole folder.
+- `run.copy_with_notes(destination)`: a copy; file 25.
 - `run.rebuild_report()`: writes a separate Report from compatible saved results and
-  current notes. `run.export_topics()` always uses the original publication.
+  current notes.
 - `run.decide(proposal_id, answer, *, reason="")`: gives one Decision.
 - `run.accept_all()`: accepts each open Proposal that carries no warning.
 - `run.model(target, model, predictors="full")`: loads a model the run fitted (file

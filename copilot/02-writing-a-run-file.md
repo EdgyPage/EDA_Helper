@@ -86,7 +86,7 @@ Objective: write changed Run file sections as one JSON object. Load it alone in 
 - **R21** Set `report.topics` (generate), `report.export_topics` (export) and analysis
   independently. Use unique keys in `eda_helper/report_topics.py` like `["eda"]`, `null` for all
   applicable or `[]` for none. Whole MiB, 1 <= `report.preferred_page_mib` <=
-  `report.warning_page_mib`. 0 < `report.memory_share` <= 1.
+  `report.warning_page_mib`. 0 < `report.memory_share` <= 1. `report.reader_notes`: file 25.
 
 ## Always
 

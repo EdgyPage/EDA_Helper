@@ -729,7 +729,9 @@ def test_an_open_proposal_is_flagged_and_read_only(report_text: str) -> None:
                          re.DOTALL).group()
     assert "Open" in open_one
     assert page.escaped_text('run.decide("drop:site_code"') in open_one
-    assert "<input" not in report_text and "<button" not in report_text
+    # The Reader notes' overlay has the only controls.
+    controls = re.findall(r"<(?:input|button)\b[^>]*", report_text)
+    assert [each for each in controls if ' id="reader-note-' not in each] == []
     assert "site_code repeats site." in open_one
 
 
@@ -938,7 +940,8 @@ def test_hostile_text_is_escaped_everywhere(run_folder: Path) -> None:
     assert HOSTILE not in text
     assert page.escaped_text(HOSTILE) in text
     text = report_checks.topic_path(run_folder, "eda").read_text(encoding="utf-8")
-    assert len(re.findall(r"<script\b", text)) == 2
+    # The page's own two, and the three of its Reader notes.
+    assert len(re.findall(r"<script\b", text)) == 5
     assert page.problems_in_page(text) == []
 
 

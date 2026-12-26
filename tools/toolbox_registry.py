@@ -174,6 +174,7 @@ FILES: tuple[str, ...] = (
     "steps_explore_node_gains.py", "report_explore_node_gains.py",  # 19 what each Node adds
     # 24 a model made again without the Toolbox: its recipe, its script, the code it copies
     "replay_recipe.py", "replay_script.py", "replay_functions.py",
+    "reader_notes.py", "reader_notes.html",             # 40 a reader's notes on a Report
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -201,7 +202,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "shuffle_test", "target_gate", "screens", "predictor_record",
         "model_weights", "replay_script", "replay_functions")),
     ("L3 pages and graphs", (
-        "page", "notes", "charts_distributions", "charts_findings", "report",
+        "page", "notes", "reader_notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",
         "report_evidence", "report_pages", "report_build", "report_gallery",
         "report_overview", "report_claims", "report_shared_topics", "report_history",

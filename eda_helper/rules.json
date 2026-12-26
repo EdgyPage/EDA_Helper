@@ -33,7 +33,8 @@
     "export_topics",
     "preferred_page_mib",
     "warning_page_mib",
-    "memory_share"
+    "memory_share",
+    "reader_notes"
    ],
    "objective": [
     "question",
@@ -664,7 +665,8 @@
      "export_topics": null,
      "preferred_page_mib": 5,
      "warning_page_mib": 10,
-     "memory_share": 0.25
+     "memory_share": 0.25,
+     "reader_notes": true
     },
     "objective": {
      "confidence": 0.95,
@@ -9807,7 +9809,7 @@
  },
  "report_share": {
   "sentences": {
-   "destination_exists": "{destination} already exists. Choose a new folder for the shared Report.",
+   "destination_exists": "{destination} already exists. Choose a new folder for the copy.",
    "destination_inside": "{destination} is inside the published Report. Choose a folder outside it for the shared copy.",
    "no_sharing_records": "This Report was published before selective sharing, so it lacks the evidence index an export needs. Start a new run, which makes the index, and export Topics from its published Report. A rebuild doesn't make it: export_topics reads the original Report.",
    "only_report_html": "This run's Report predates selective sharing, so it can't be exported. Start a new run to publish a Report you can export Topics from.",
@@ -9815,8 +9817,8 @@
    "none_completed": "No Topic in this Report completed, so there is nothing to export. Check that report.topics in run.json names the Topics to publish, or set it to null for every Topic, then call run.go() again.",
    "not_completed": "\"{topic}\" isn't a completed Topic of this Report. Choose from: {completed}.",
    "other_topics": "Evidence the selected Topics need ({key}) also belongs to {topics}, so it can't be shared on its own. Add {topics} to report.export_topics in run.json.",
-   "cannot_verify": "The published Report could not be verified for sharing. The fault found: {error}. Restore the run folder from a complete copy of the published Report before sharing.",
-   "cannot_write": "The shared Report couldn't be saved as {destination}. Check that its parent folder exists and that you can save files there, then export again.",
+   "cannot_verify": "The published Report could not be verified, so no copy was made. The fault found: {error}. If you have a complete copy of the run, its whole folder with overview.html and the report- folder it links to, packet folder included, restore the run folder from it. Without one, call run.go(), which publishes the Report again, running again only a step whose saved result it can't use. Then try again.",
+   "cannot_write": "The copy couldn't be saved as {destination}. Check that its parent folder exists and that you can save files there, then try again.",
    "fault_unreadable": "{name} could not be read",
    "fault_missing_entry": "its publication record (publication.json) has no \"{entry}\" entry",
    "fault_wrong_kind": "its publication record (publication.json) holds an entry of the wrong kind"

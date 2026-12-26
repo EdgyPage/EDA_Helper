@@ -1680,8 +1680,9 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
     names, where `suite.only` is "best", the models it fits for each Target beside those added;
     and `shuffles_units` says whether a shuffle test moves whole Units."""
     pinned = suite.get("pin", {})
+    # The search never tries the Bayesian network, which reads the graph's columns alone.
     models = [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
-              if name not in pinned]
+              if name not in pinned and name != bayesian_network.MODEL]
     work = _SearchWork()
     halvings = []
     searched: set[str] = set()
