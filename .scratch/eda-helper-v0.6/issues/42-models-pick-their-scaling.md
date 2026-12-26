@@ -241,3 +241,19 @@ Report's explore pages, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
     that was proposed.
   - Not measured: Poisson, Gamma, robust regression, LDA, QDA and naive Bayes; Targets of several classes; columns
     with missing values; more than 1,200 Training rows. More Validation rows would let the rule show more.
+
+- 2026-12-26, maintainer. **What is built** ([D34](../decisions.md#d34---what-42-builds-of-scaling)). This replaces parts 1 to 3 above where they differ.
+  - **1. A preparation stage with two options, standard and normalized,** for the plain regressions (OLS, Logit, median), elastic
+    net, the linear SVM and SVR, and kNN. Today's stays unless normalized is shown better by the paired Validation interval,
+    the rule for Predictor lists. A tree spends no fit on it, and a run with no skewed number column spends none at all.
+  - **2. Pairs offered in both forms:** product, slope by level and deviation from group, from the raw column and from the
+    straightened one. The search chooses as it does among pairs today. Both forms passed the rule. The straightened form
+    alone is cheaper, but lost 0.57 points where the raw product was true, against 0.19 for both. That was read after the results.
+  - **Not built:** robust scaling, accepted features in two forms, and each model's own choice of rote features. None gained.
+    They are in 0.7's notes, with what the kernel SVM and kNN gain by themselves.
+  - **"Done when" follows:** the test that extreme values make a model take robust goes. A test takes its place: where nothing
+    is planted, today's preparation stays.
+  - Models not measured (Poisson, Gamma, robust regression, LDA, QDA, naive Bayes) keep today's preparation.
+  - The build itself was never run as one. Run it on 24 fresh Studies of each planted kind it should help and 60 of ordinary
+    lines, and record the gain, before the ticket closes.
+  - Build after 25's second half: each preparation and each new pair needs its step in a Replay script and its log row.

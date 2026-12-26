@@ -66,3 +66,17 @@ From 0.6's [33](../eda-helper-v0.6/issues/33-what-a-units-history-adds.md), meas
 - **Not found by it:** an order from earlier in a history, such as "store, then web" at any time.
 - **Also open from 18:** a Family takes one summary at most, so two that matter together were never tried; and summaries
   always added gained 1.47 points more, but did harm where none mattered.
+
+## Scaling that 0.6 measured and left
+
+From 0.6's [42](../eda-helper-v0.6/issues/42-models-pick-their-scaling.md), which holds every table. Gains are on the best model a
+search picks, in points of the baseline's loss.
+
+- **Robust scaling** (median and interquartile range): -0.01 (-0.36 to 0.38). It helps kNN by itself (+3.29 with extreme
+  values) and the kernel SVM by itself (+4.27), but a tree beat kNN in 160 of 209 planted Studies. Try it for those two.
+- **Splines, clipped copies and group means from straightened columns:** -0.83 (-2.98 to 0.64), resting on two poor yes/no
+  Studies. Not shown either way.
+- **Each model's own choice of the rote features:** nothing gained, by either rule.
+- **A rule that finds more curves without harm.** Normalized by the smallest loss gained +0.53, but cost 0.16 on ordinary
+  lines. The rule built found a curve in 9 of 48 Studies.
+- Not measured: Poisson, Gamma, robust regression, LDA, QDA, naive Bayes, Targets of several classes, missing values.
