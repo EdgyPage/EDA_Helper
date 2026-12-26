@@ -114,3 +114,9 @@ the guide, `CHANGES.md`.
   - The rows read are the last value's own: none at or after the cutoff.
   - The interaction screen and rote features don't read the summaries here either. The guide says so.
   - Replay scripts of such a model are 25's second half: say in the Comments what a recipe needs.
+
+- 2026-12-26, maintainer. 32 is merged. **D33 changes the rows read:** a row dated the cutoff's own day, where one of the two has
+  no hour, is read with a warning, so the summaries read it too. They take the last value's rows, by the one rule in `links.py`.
+- 44, the run log, is being finished on its own branch and gives each choice of a Predictor list a row. Don't build that here:
+  say in the Comments, under "For the merge with 44", which choices this ticket adds, and with what parameters.
+- The time since the last row is in hours where both times have hours, and in whole days where either has only a date.
