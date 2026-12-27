@@ -38,7 +38,7 @@ from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
 from .model_cards import CARD_PREFIX
 from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
-from .predict_script import PREDICT_FOLDER, write_predict_scripts
+from .predict_script import PREDICT_FOLDER, no_script_lines, write_predict_scripts
 from .read import SOURCE_ROWS_FILE, sources_and_rows
 from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
@@ -146,7 +146,8 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
     and rows of each Clean dataset the run made or read, the run's `log`, and of its models the
     Replay scripts and the scripts that predict new rows. Return what prepare saved with each
     Clean dataset, for the trace, `plan` with its opening ending in what the Report says of
-    those scripts, or that the run has no log, and `links` with each model's scripts."""
+    those scripts, or that the run has no log, and `links` with each model's scripts and why
+    one has none."""
     packet.mkdir()
     _write_versions(packet, versions)
     origins = _clean_origins_of(inputs, links, content)
@@ -161,7 +162,7 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
                                            workflow=content["workflow"])
         # The packet is in the Report's new folder, inside the run's.
         scripts, predict_html = write_predict_scripts(
-            packet, packet.parents[1], log, _artifact_data_of(inputs), origins)
+            packet, packet.parents[1], log, _artifact_data_of(inputs), origins, links)
         links = replace(links, scripts=scripts)
         replay_html += predict_html
     return origins, replace(plan, opening=f"{plan.opening}{replay_html}"), links
@@ -499,7 +500,9 @@ def _page_assets(inputs: StepInputs, plan: report.ReportPlan, links: report.Repo
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
              *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
-             versions: dict[str, str], log: list[LogRow] | None) -> None:
+             versions: dict[str, str], log: list[LogRow] | None) -> report.ReportLinks:
+    """Write the whole Report to `folder`. Return what its parts link to, which say of each
+    script the run couldn't write why."""
     start = perf_counter()
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
@@ -549,6 +552,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     show_metrics(folder, metrics)
     write_publication(folder, topics=topics.records(), overview=overview_record,
                       artifact_topics=plan.artifact_topics, evidence=entries, metrics=metrics)
+    return links
 
 
 def _scripts_in(old: Path) -> list[str]:
@@ -606,15 +610,15 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
             fillers: Mapping[str, Sequence[str]] | None = None) -> Path:
     """The only switch is the overview. Record exposure first to cover interruption.
     `fillers` names the Workflows that fill each Topic, for the index's rows of the Topics
-    this Workflow never fills."""
+    this Workflow never fills. Each script the run couldn't write is printed, with why."""
     destination = run_folder if output is None else output
     entry = destination / OVERVIEW
     folder = Path(tempfile.mkdtemp(prefix=REPORT_PREFIX, dir=destination))
     try:
-        _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
-                 fillers={} if fillers is None else fillers,
-                 versions=_run_versions(run_folder, rebuilt=rebuilt),
-                 log=read_log(run_folder / PACKET_FOLDER))
+        links = _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
+                         fillers={} if fillers is None else fillers,
+                         versions=_run_versions(run_folder, rebuilt=rebuilt),
+                         log=read_log(run_folder / PACKET_FOLDER))
         record_exposure(run_folder, list(plan.previews), replacing=has_report(run_folder))
         (folder / OVERVIEW).replace(entry)
     except BaseException:
@@ -627,6 +631,8 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     except OSError as error:
         warnings.warn(f"Report published. Call run.go() again to finish cleanup. {error}",
                       stacklevel=2)
+    for line in no_script_lines(links):
+        print(line)
     return entry
 
 

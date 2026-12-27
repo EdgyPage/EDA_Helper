@@ -24,21 +24,20 @@ Write notebook cells. Load this file alone in a new chat.
 - `eh.open_study(folder)`: opens an existing Study.
 - `eh.example_study(folder)`: makes a practice Study with made-up data.
 - `study.new_run(workflow, name)`: creates a run, Run file and Workflow notebook.
-- `study.open_run(name)`: reopens a run; prints its progress and where it goes on from.
+- `study.open_run(name)`: reopens a run; prints its progress and where it resumes.
 - `run.apply_edit(path)`: applies the Dashboard edit `run.edit.json`.
-- `run.go()`: runs until a Decision is needed or the run ends.
+- `run.go()`: runs until a Decision is needed or it ends.
 - `run.snapshot_report(name)`: saves the published Report, notes and evidence.
 - `run.export_topics(destination)`: copies published Topics. Check the Run file's
-  `report.export_topics` list of keys (e.g. `["eda"]`). Use `null` only for all.
-  Open the returned `overview.html`. Review notes and evidence before sharing the whole folder.
+  `report.export_topics` keys (e.g. `["eda"]`). Use `null` only for all. Review notes and evidence before sharing the whole folder.
 - `run.copy_with_notes(destination)`: a copy; file 25.
-- `run.rebuild_report()`: writes a separate Report from compatible saved results and
-  current notes.
+- `run.rebuild_report()`: writes a separate Report from compatible saved results and current notes.
+- `run.build_scripts(model)`: rebuilds the scripts of e.g. "late-logit-full".
 - `run.decide(proposal_id, answer, *, reason="")`: gives one Decision.
-- `run.accept_all()`: accepts each open Proposal that carries no warning.
+- `run.accept_all()`: accepts each open Proposal with no warning.
 - `run.model(target, model, predictors="full")`: loads a model the run fitted (file
   `10-a-run-s-models-afterwards.md`).
-- `eh.to_csv(clean_folder, csv_path)`: writes a Clean dataset out as one CSV file.
+- `eh.to_csv(clean_folder, csv_path)`: writes a Clean dataset as one CSV file.
 - `eh.guide()`: prints where the Statistics guide is.
 
 ## A Study's folder

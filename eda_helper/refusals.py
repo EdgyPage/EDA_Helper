@@ -8,6 +8,7 @@ Toolbox (a bug raises one of Python's own errors).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import NoReturn
 
 
@@ -20,3 +21,15 @@ def refuse(message: str) -> NoReturn:
     instead, such as "orders.txt isn't a CSV file or a zip of CSV files, so it can't be read."
     """
     raise Refused(message)
+
+
+def made_or_reason[T](make: Callable[..., T], *given: object) -> T | str:
+    """What `make` returns `given` these, or why the Toolbox refused it, as the end of a
+    sentence. For a part whose refusal must cost that part alone. A bug still stops."""
+    try:
+        return make(*given)
+    except Refused as refusal:
+        reason = str(refusal).removesuffix(".")
+    if reason.startswith(("The ", "This ")):
+        return reason[0].lower() + reason[1:]
+    return reason

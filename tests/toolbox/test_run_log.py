@@ -969,13 +969,17 @@ def test_a_model_s_own_rows_are_enough_for_its_recipe(walk: Logged) -> None:
             replay_recipe.recipe_from_log(walk.rows, model)), model
 
 
-@pytest.mark.parametrize("missing", ["model_fitted", "feature_made"])
-def test_a_recipe_the_log_is_too_short_for_is_refused(walk: Logged, missing: str) -> None:
+@pytest.mark.parametrize(("missing", "said"), [
+    ("model_fitted", f"{EXPLAINED}-shallow_tree-full"),
+    ("feature_made", "how the column order_date_month of clean-orders-1 is read or made")],
+    ids=["model_fitted", "feature_made"])
+def test_a_recipe_the_log_is_too_short_for_is_refused(walk: Logged, missing: str,
+                                                      said: str) -> None:
     model = f"{EXPLAINED}-shallow_tree-full"
     followed = run_log.follow_model(walk.rows, model)
     short = [row for row in followed if row.action != missing]
     assert len(short) < len(followed)
-    with pytest.raises(Refused, match=model):
+    with pytest.raises(Refused, match=said):
         replay_recipe.recipe_from_log(short, model)
 
 

@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import itertools
 import json
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import NoReturn
 
 from .artifacts import id_name_of
 from .cache import DATE_TYPES
@@ -25,7 +25,7 @@ from .effects_models import EVERY_UNIT, OLS
 from .graph import (DURATION, AttachedDataset, CausalGraph, Node, columns_of,
                     event_columns_among, event_columns_of)
 from .records import LogRow
-from .refusals import Refused, refuse
+from .refusals import made_or_reason, refuse
 from .replay_effects import (CONFIRMED, EARLIER, dependence_name_of, effect_name_of,
                              question_name_of)
 from .replay_experiment import (EVERY_ROW, LEVEL_NUMBERS, balance_name_of, effect_name_in,
@@ -131,26 +131,17 @@ def estimates_in(rows: list[LogRow]) -> dict[str, Estimates | str]:
     can't be made, as the end of a sentence. None for a run of another Workflow."""
     standing = standing_rows(rows)
     if any(row.action == "design_read" for row in standing):
-        return {EXPERIMENT: _estimates_or_reason(_experiment_of, standing)}
+        return {EXPERIMENT: made_or_reason(_experiment_of, standing)}
     found = {}
     for target in dict.fromkeys(row.target for row in standing
                                 if row.action == "effect_estimated"):
-        found[script_name_of(target)] = _estimates_or_reason(_effects_of_target, standing,
-                                                             target)
+        found[script_name_of(target)] = made_or_reason(_effects_of_target, standing, target)
     return found
 
 
 def script_name_of(target: str) -> str:
     """The name of the script of effects' estimates on `target`."""
     return f"effects-{id_name_of(target)}"
-
-
-def _estimates_or_reason(make: Callable[..., Estimates], *given: object) -> Estimates | str:
-    """What `make` gives, or why the log can't give it."""
-    try:
-        return make(*given)
-    except Refused as refusal:
-        return str(refusal).removesuffix(".")
 
 
 # --- Reading the log --------------------------------------------------------------------------
@@ -168,9 +159,14 @@ def _required_of(row: LogRow, *names: str) -> list[object]:
     """Each of the parameters `names` of `row`, refused where the row lacks one."""
     for name in names:
         if name not in row.parameters:
-            refuse(f"the run log doesn't hold {name} in a row of {row.action}. Restore the "
-                   "run's Data packet, or make a new run")
+            _refuse_missing_value(name, row.action)
     return [row.parameters[name] for name in names]
+
+
+def _refuse_missing_value(name: str, action: str) -> NoReturn:
+    """Refuse a script whose run log lacks the value `name` in a row of `action`."""
+    refuse(f"the run log doesn't hold {name} in a row of {action}. Restore the run's Data "
+           "packet, or make a new run")
 
 
 def _rows_of(rows: list[LogRow], action: str) -> list[LogRow]:

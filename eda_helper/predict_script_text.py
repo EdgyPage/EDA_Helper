@@ -395,9 +395,10 @@ def _refuse_unknown(recipe: dict[str, object]) -> None:
                "EDA Helper that wrote the recipe, or run explore again.")
     for step in recipe["steps"]:
         if step["function"] not in STEPS and step["function"] not in REPLAY_STEPS:
-            refuse(f"This recipe has the step {step['function']!r}, which this Toolbox can't "
-                   "write in a script. Build it with the version of EDA Helper that wrote the "
-                   "recipe, or run explore again.")
+            refuse("The recipe, which lists the script's steps, has the step "
+                   f"{step['function']!r}, which this Toolbox can't write in a script. Build "
+                   "it with the version of EDA Helper that wrote the recipe, or run explore "
+                   "again.")
 
 
 def written_as(function: str) -> _Step:

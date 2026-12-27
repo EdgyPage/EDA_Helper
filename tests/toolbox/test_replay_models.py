@@ -613,9 +613,8 @@ def test_a_class_balance_no_script_does_is_named(orders_dataset: Path) -> None:
     """No run fits one yet, so this is for a balance the search is given later."""
     card = {"weights": {"class_balance": "balanced"}}
     model = waiting_model(orders_dataset, card, types={"distance_km": "numeric"})
-    for reason in (replay_recipe.reason_without_script_of(model),
-                   replay_recipe.reason_in_the_card_of(card)):
-        assert "'balanced'" in reason and "can't do yet" in reason
+    reason = replay_recipe.reason_without_script_of(model)
+    assert "'balanced'" in reason and "can't do yet" in reason
 
 
 def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(

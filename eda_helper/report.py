@@ -103,7 +103,9 @@ class ReportLinks:
     `ledger_row_ids` lists the anchors in row order, and `adjustment_counts` gives the
     size of each test's adjustment family. The publisher adds the run's `workflow`, its run
     log, `log`, None where the run holds none, and `scripts`, the Data packet's files that make
-    a model again and that predict new rows with it, by the model's identifier."""
+    a model again and that predict new rows with it, by the model's identifier. `no_script` says
+    why each model, or script of a run's estimates, that should have a script has none, as the
+    end of a sentence: by the packet's folder the script would be in, then by its name."""
 
     artifacts: dict[str, ArtifactData]
     predictors: list[str]
@@ -123,6 +125,8 @@ class ReportLinks:
     workflow: str = ""
     log: list[LogRow] | None = None
     scripts: dict[str, list[str]] = field(default_factory=dict)
+    # The writer of each kind of script fills in its own folder's, as it writes them.
+    no_script: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)

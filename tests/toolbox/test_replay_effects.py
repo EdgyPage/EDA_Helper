@@ -27,13 +27,15 @@ import eda_helper as eh
 import test_steps_effects as effects_study
 import test_steps_effects_dependence as dependence_study
 import test_steps_effects_questions as questions_study
-from eda_helper import run_file
+from eda_helper import replay_script, run_file
 from eda_helper.artifacts import id_name_of
 from eda_helper.guide import entries_of
 from eda_helper.records import LogRow
-from eda_helper.replay_recipe import _where_it_starts, write_replay_scripts
+from eda_helper.replay_recipe import (_where_it_starts, estimates_recipes_in,
+                                      write_replay_scripts)
 from eda_helper.units import REACHED_THE_END
 from eda_helper.wording import joined_as_list
+from explore_walks import opened_run, printed_by
 from made_estimates import estimated_study, made_effects
 from replayed_estimates import (COMPARED, numbers_of, replay_problems, replayed_in, rows_in,
                                 scores_of, scripts_in, shape_problems, table_problems,
@@ -366,6 +368,33 @@ def test_a_dataset_or_column_with_no_row_in_the_log_never_stops_the_report(
         rows = [row for row in logged if row.action != action]
         assert "has no Replay script" in text_of(tree_of(
             write_replay_scripts(tmp_path, rows, links(), workflow="effects"))), action
+
+
+def test_no_page_points_to_a_script_the_builder_refused(
+        runs: Callable[[str], Estimated], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+    """The Report is written again by a Toolbox that can't write a step each script has. Beside
+    each Target's estimates it says why there is no script, as the run's print does."""
+    whole = runs("dependences")
+    folder = tmp_path / "study"
+    shutil.copytree(whole.study_folder, folder)
+    run_folder = folder / whole.run_folder.name
+    recipes, _ = estimates_recipes_in(whole.rows)
+    step = next(iter(recipes.values()))["steps"][-1]["function"]
+    monkeypatch.delitem(replay_script.STEPS, step)
+    printed = printed_by(opened_run(folder, run_folder.name).go)
+    assert "no step ran" in printed
+    pages = {key: text_of(tree_of(topic_path(run_folder, key).read_text(encoding="utf-8")))
+             for key in ("effect_estimation", "how_this_run_decided")}
+    assert not list((run_folder / "packet" / "replay").glob("effects-*.py"))
+    readme = (run_folder / "packet" / "README.md").read_text(encoding="utf-8")
+    for name in recipes:
+        assert [line for line in readme.splitlines() if name in line and step in line], name
+        assert [line for line in printed.splitlines() if name in line and step in line], name
+        for key, page in pages.items():
+            assert f"{name} has no Replay script" in page, (key, name)
+            assert step in page, (key, name)
+            assert f"replay/{name}.py" not in page, (key, name)
 
 
 def test_the_report_names_each_target_s_script_and_never_says_it_matched(

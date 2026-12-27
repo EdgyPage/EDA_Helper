@@ -395,6 +395,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   each column was read and the software versions, and the log of an experiment holds the interval of
   each level's spread. With a Factor of three levels or more, the log said that the design's
   interactions weren't fitted. They were, and it now says so.
+- **Where a script can't be written, only that script is missing.** Where the run log lacks a value a
+  script needs, or the Toolbox can't write one of its steps, the Report is still written with every
+  number in it. What `run.go()` prints, the Model card and the packet's `README.md` say which script
+  is missing and why, and the leaderboard marks each model that lacks one.
+- **`run.build_scripts(model)` builds a model's scripts again,** such as after you changed or deleted
+  one: `run.build_scripts("late-logit-full")`, with the identifier its Model card gives. It reads the
+  recipes in the run's Data packet and nothing else, so it needs neither the Study's data nor the
+  model's saved weights. For effects or an experiment, give the script's name without `.py`.
 - **An experiment whose groups have the wrong sizes no longer claims random assignment.** Where the
   sample ratio check warns, each finding about a Factor opened "Since channel was assigned at random"
   and said that it "changed" the Target. It now opens "The groups' sizes don't look like the planned

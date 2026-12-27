@@ -1,7 +1,7 @@
 # 27: Every run writes its scripts
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 25, 26, 44
 
 ## What to build
@@ -47,3 +47,69 @@ scripts. The Toolbox starts no process.
   - **Cost on the small example,** told as growth for twice the models and rows, and as a share of the packet.
   - 35 is adding scripts for forecast, periods and describe beside this: keep the catching in one place that its scripts pass through too,
     and leave its modules alone.
+- 2026-12-27. **Tests phase.** New `test_run_scripts.py`, at the seam of a finished run's Data packet, its published Report and what `run.go()` prints, and
+  of a new `Run.build_scripts(model) -> list[Path]` (no public call opens every model by its identifier, as `Run.model` refuses a search's
+  candidates): built again the same with the data, weights and Checkpoints gone, a stopped run, the trace, and a refused step or a lacking log
+  that costs its own scripts alone. `test_replay_effects.py` and `test_replay_experiment.py` hold the same of estimates, `test_public_names.py`
+  the name. The stopped run, the trace and the fault that still stops pass already: they pin what 25 and 26 built.
+  - A run log that lacks a value in a model's row must be refused by the value's name, as the estimates' are. Today it is a `KeyError`.
+  - `script_text_of` and `scripts_text_of` read the recipes from the log, so beside an effects or experiment Target they would name a script
+    the builder refused. `test_no_page_points_to_a_script_the_builder_refused` holds this.
+  - No two Targets of a made effects run differ in their steps, so only explore's test shows that a refusal costs one script of several.
+  - Outside Files: `test_predict_script.py`'s walk is split (`planned_run`), for the stopped run. `tests/file_seconds.json` still needs the new file's time.
+- 2026-12-27. **Implement phase.** `refusals.made_or_reason` is the one catch each script passes through: it returns what was made or why it was refused, and a
+  bug still stops. `write_replay_scripts` and `write_predict_scripts` leave each reason in `ReportLinks.no_script`, by folder and name, which the card, the
+  life, the leaderboard (a "check with" column, only where a model lacks a Replay script), the estimates' pages and the run's print read.
+  `Run.build_scripts` builds both kinds from the packet's recipes. A log's missing value is refused by its name (`replay_recipe._Logged`).
+  - Choices: a refused script's recipe stays in the packet, for a Toolbox that can build it. The print groups models by reason, at most three lines, then
+    names the README. A model the run never saved has no line there, since its card says so. `no_script_text_of` and `reason_in_the_card_of` went: the links hold the reason.
+  - Cost, one small explore run (`test_run_scripts.py`'s, 9 models): 0.85 MB in `replay` and 0.82 MB in `predict`, 45% of a 3.7 MB packet, so about 190 KB a
+    model. Building all 18 again from their recipes took 0.3 s, 0.1 s once Python had read the sources. Twice the models, twice both. Building from a recipe reads
+    no row of the data. Not measured: a run with twice the rows, and the example Study at its full size.
+  - Outside Files: `refusals.py`, `replay_recipe.py`, `replay_estimates.py`, `predict_script.py`, `report.py` and `run.py` hold the catch, the reasons and the call.
+    `report_decided.py`, `report_effects_targets.py`, `report_experiment.py` call the changed `script_text_of`, and the first also reads a log with no class
+    balance. `report_explore_leaderboards.py` has the mark. `guide.html` is built again. `test_predict_script.py` passes the new `links`, and
+    `test_replay_models.py` drops the removed name. `tests/file_seconds.json` has the new file.
+  - The new public name must be taught (`test_copilot_eval.py`, `test_copilot_files.py`): a line in `copilot/01-studies-and-runs.md` and in `copilot_eval.PUBLIC_CALLS`.
+    File 01 is now at its 9,000 characters: "Open the returned `overview.html`" went from one bullet, as W3 says to open the printed path.
+- 2026-12-27. **Fix phase.** `test_replay_models.py::test_the_units_of_copies_scale_with_the_rows` failed once at 2.74x (bound 2.5x). Nothing was changed for it:
+  the ticket doesn't touch `units_with_copies_of` or what it reads with. Run alone three times it gave 2.16x, 2.20x and 2.02x (25 measured 2.34x), and its
+  traced peak doubled with the rows, 18.4 to 36.8 MB. Its cost is sorts of the rows, so the failure is taken as timing noise. The base wasn't timed.
+- 2026-12-27. **Review fixes.** Changed: the leaderboard's column is `scripts` and marks a model that lacks either script. The Report's opening names
+  every model with no Replay script again, those of one reason together. The print says which file names the models it leaves out. A log with no class
+  balance is said to lack it in the model's life. A script that can't be built again is said to stay as it was, and `Run.build_scripts` says so.
+  File 01 says "that model's scripts", and `open_run`'s line there is shorter, for the 9,000 characters.
+  - **Cost for twice the rows,** the same Study at 1,500 and 3,000 rows. 9 and 11 models: `replay` 0.85 and 1.04 MB, `predict` 0.82 and 1.00 MB, packet
+    3.96 and 4.90 MB, so 186 and 185 KB a model and 42% of the packet at both. Writing took 0.95 s and 0.76 s of the run. The size follows the models and
+    not the rows. **The example Study at its full size is still not measured:** its run takes 30 minutes or more and is CI's. That criterion is open.
+  - Declined: `made_or_reason[T]`, since `checkpoints.inner_parts` and `run_summary.latest_piece_lines` hint the same way, and `object` would say less.
+  - Declined: one reader of a missing log value. `_Logged` and `replay_estimates._required_of` refuse through one function, `_refuse_missing_value`. A model's
+    rows are read as dicts all through `replay_recipe`, so naming each value first would repeat them all. The ADR it asks for is outside Files, and is with the maintainer.
+  - Declined: returning the reasons rather than filling `ReportLinks.no_script`. `ReportLinks.drawn` is filled the same way, and 35 is building on
+    `write_replay_scripts`'s return. The field's comment now says who fills it.
+  - Declined: a record in place of `T | str`. No maker passed to `made_or_reason` returns text other than a reason, and `estimates_in` had that shape before.
+  - `script_text_of` and `scripts_text_of` keep 34's names, which its table rows cite. The private one is `_paragraphs_on_scripts`.
+  - Declined: every name in the print. A search can fit hundreds of models, and the README, the cards and the Report name each.
+- 2026-12-27. **Wording phase.** The beginner reader's report is [reports/27-beginner-reader.md](../reports/27-beginner-reader.md), as given but for
+  its two absolute paths, written with `<user folder>` and `<scratchpad>`.
+  - Fixed: stops 5, 6, 7, 9, 10, 11 and 12; "this recipe" of 1, now "the recipe, which lists the script's steps"; and the cell of 3, now "linked on its
+    Model card". For 4, `_refuse_short_log` no longer names the model, so the models of one reason are named together, and the `model` that only passed
+    the name on is gone from `_one_row`, `_dataset_used_in` and `_DatasetRead`. File 01 is at its 9,000 characters: three other lines there are shorter.
+  - Left for the user, since each changes what a sentence claims: the advice in 1 and 2 and the log names there, where the leaderboard says why a script is
+    missing (3), the reason said twice in a model's life (4), "yet" (8), a model's other settings (13), and the two sentences that promise too much.
+  - Outside Files: `replay_script.py`, `predict_script_text.py`, `predict_script.py`, `replay_recipe.py`, `run.py` and
+    `report_explore_leaderboards.py`, for this wording, and `copilot/01-studies-and-runs.md`. `guide.html` is built again.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| What was made, or why the Toolbox refused it, where a refusal costs that part alone | `refusals.made_or_reason` (0.6's 27) |
+| A model's scripts of both kinds, or a script of estimates, built again from the packet's recipes | `predict_script.build_scripts` (0.6's 27) |
+| What a run prints of the scripts it couldn't write | `predict_script.no_script_lines` (0.6's 27) |
+| Which scripts a model lacks, for its leaderboard row | `predict_script.no_script_text` (0.6's 27) |
+- 2026-12-27. **Fix phase, the files near the change.** The leaderboard's `scripts` column is mapped, no longer a loop over a column.
+  - Outside Files: `test_run_log.py`'s refusal of a log with no `feature_made` row expects the column the log lacks. A reason no longer names its model, so that the
+    models of one reason are named together.
+  - `test_report_explore_narrowed.py`'s five errors aren't this ticket's: `walked_runs._remove_old` read the time of another session's `.part-` folder just as that session
+    removed it. `walked_runs.py` is left as it was.
