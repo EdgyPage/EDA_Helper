@@ -31,3 +31,19 @@ scripts. The Toolbox starts no process.
 - The time and disk space the scripts take on the example Study are here.
 
 ## Comments
+
+- 2026-12-27, maintainer. **What is left, now that 25, 26 and 34 are merged.** Their Comments under "For ticket 27" / "Left for ticket 27" say what is
+  done: both scripts for every model, in the packet, with a line each in the trace and a link on each card and life.
+  - **One script never stops the Report.** A refusal inside `write_script`, `write_predict_script` or a script of effects, experiment or a
+    later Workflow, or a log that lacks a value, costs that model or Target its script alone. The Report, the card, the packet's
+    README and the run's print say which and why. Catch the Toolbox's own refusals only: a fault in the code still stops, so that
+    it is found.
+  - **The Leaderboard marks each model that has no script,** and the Model card says why.
+  - **One public call builds a script again,** by the model's name and the run, from the packet's recipe: for a Replay script and a predicting
+    script alike, with a docstring, a name in `test_public_names.py`, and one way to do each thing. If a public call exists that can
+    take this on, extend it.
+  - **Tests:** a run stopped and carried on writes the same scripts byte for byte; a step the builder doesn't know costs one model its
+    script and nothing else; the trace's line for a predicting recipe.
+  - **Cost on the small example,** told as growth for twice the models and rows, and as a share of the packet.
+  - 35 is adding scripts for forecast, periods and describe beside this: keep the catching in one place that its scripts pass through too,
+    and leave its modules alone.
