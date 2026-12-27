@@ -1,0 +1,43 @@
+998 Studies, 0 failed
+picks Counter({'gradient_boosting': 80, 'shallow_tree': 58, 'logit': 28, 'quantile_median': 6, 'ols': 6, 'baseline': 2})
+numeric any ranked model right: 35/90, 39% (29 to 49) best 0.96 (0.95 to 0.97) pick 0.93 (0.89 to 0.95)
+  percent caught: median 90.0 lowest [-1. -0. 42. 70. 73.]
+  pick above 0.9 81/90, 90% (82 to 95)
+  pick above 0.95 47/90, 52% (42 to 62)
+  pick above 0.98 11/90, 12% (7 to 21)
+boolean any ranked model right: 21/90, 23% (16 to 33) best 0.96 (0.95 to 0.97) pick 0.90 (0.87 to 0.93)
+  percent caught: median 88.0 lowest [-275. -246.  -43.    2.   29.]
+  pick above 0.9 68/90, 76% (66 to 83)
+  pick above 0.95 40/90, 44% (35 to 55)
+  pick above 0.98 6/90, 7% (3 to 14)
+
+Leads on lines, by Target type and errors
+   ['busy_share'] ['channel in {phone, store} and 0.7602 < busy_share ≤ 0.8386', '0.769 ≤ busy_share ≤ 0.9689 and 4.99 ≤ price < 9.99', 'channel in {phone, store} and busy_share > 0.8386']
+   ['amount'] []
+   ['busy_share'] ['busy_share > 0.8078 and change ≤ 87.65', '0.0231 ≤ busy_share < 0.3344 and channel = phone', '0.7715 ≤ busy_share ≤ 0.9659']
+   ['amount'] ['1,620 < amount ≤ 2,505', '23.45 ≤ amount < 315.7', '23.45 ≤ amount < 315.7 and rush = False']
+   ['hours'] ['hours ≤ 2.228', '2.228 < hours ≤ 3.686 and amount_second ≤ 300.6', '28.5 ≤ amount_second < 204.5 and 0.09963 ≤ hours < 3.519']
+   ['hours'] []
+   ['temperature'] []
+   ['busy_share'] []
+   ['amount'] []
+   ['temperature'] []
+   ['temperature'] ['temperature > 82.05 and order_volume ≤ 127.5', '84.88 ≤ temperature ≤ 97.08 and channel = web', 'site in {east, west, harbour} and temperature > 82.05 and order_volume > 127.5']
+   ['busy_share'] ['busy_share > 0.7005 and yield_percent > 93.67 and amount ≤ 579.1', '0.766 ≤ busy_share ≤ 0.9673 and channel = phone', '0.766 ≤ busy_share ≤ 0.9673']
+   ['temperature'] ['82.28 < temperature ≤ 84.54', '1 ≤ staff_absent ≤ 7 and 85.25 ≤ temperature ≤ 97.28', '85.25 ≤ temperature ≤ 97.28 and channel = web']
+   ['hours'] ['11.05 ≤ hours ≤ 30.62 and channel = phone', 'hours > 9.17 and store_size > 380 and temperature > 61.89', 'hours > 9.17 and store_size ≤ 380 and busy_share > 0.5892']
+   ['amount'] ['site in {harbour, north} and amount > 1,732', '1,479 ≤ amount ≤ 22,790 and channel = web', 'site in {harbour, north} and 1,078 < amount ≤ 1,732']
+a Lead, anything planted, numeric 10/150, 7% (4 to 12)
+  a spline for a column nothing was planted in 0 of 150
+a Lead, anything planted, boolean 47/150, 31% (24 to 39)
+  a spline for a column nothing was planted in 7 of 150
+
+What is kept across a split
+Counter({('product', True): 49, ('slope by level', True): 35, ('rule', True): 25, ('product', False): 11, ('ratio', True): 4})
+bins proposed a Study, nothing planted: 3.71 (3.50 to 3.91)
+spline Proposals, nothing planted, yes/no: Counter({0: 42, 1: 6, 2: 2})
+queue spline 5/12, 42% (19 to 68)
+seconds a Study {1200: 17, 5000: 49}
+late jump [('bool', 1200, 'baseline (full)', 0), ('bool', 1200, 'shallow_tree (searched 1)', -1), ('nume', 1200, 'baseline (full)', -1), ('bool', 1200, 'logit (full)', -13), ('bool', 5000, 'gradient_boosting (searched 2)', -246), ('bool', 1200, 'baseline (full)', -1), ('bool', 5000, 'gradient_boosting (searched 1)', -235), ('bool', 5000, 'gradient_boosting (searched 2)', -275)]
+two kinds of store [('bool', 1200, 'gradient_boosting (searched 2)', 10)]
+a weekend in one kind of store [('nume', 1200, 'baseline (full)', 0), ('bool', 1200, 'gradient_boosting (searched 2)', -175), ('nume', 1200, 'baseline (full)', -1)]

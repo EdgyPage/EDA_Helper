@@ -1,7 +1,7 @@
 # 02: Ratios, their floor, and what comes first
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: 01
 
 ## Question

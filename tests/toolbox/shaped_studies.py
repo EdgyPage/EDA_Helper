@@ -96,17 +96,17 @@ def shaped_study(seed: int | Sequence[int], *, rows: int, truth: str = "none",
         choices = SHARE_PAIRS if truth == "share" else PAIRS
         pair = choices[rng.integers(len(choices))]
     names = _number_names_of(pair, rng)
-    columns = _columns_of(rows, rng)
+    columns = columns_of(rows, rng)
     if bell:
         columns |= {name: rng.normal(size=rows) for name in names}
     below = pair[0] if truth == "reverse rate" else pair[1]
     before = columns[below]
-    columns[below] = _with_low_values(before, zeros, tiny, rng)
+    columns[below] = with_low_values(before, zeros, tiny, rng)
     form = _form_of(truth, columns, pair, below, before, zero_means)
     signal = np.zeros(rows) if truth == "none" else (form - form.mean()) / form.std()
-    latent = np.sqrt(share) * signal + np.sqrt(1 - share) * _noise_of(noise, rng, rows)
+    latent = np.sqrt(share) * signal + np.sqrt(1 - share) * noise_of(noise, rng, rows)
     table = {name: columns[name] for name in (*names, "site", "channel", "rush")}
-    table["value"] = _target_of(latent, target_type, noise)
+    table["value"] = target_of(latent, target_type, noise)
     return ShapedStudy(table=pd.DataFrame(table), pair=pair, signal=signal, form=form)
 
 
@@ -117,7 +117,7 @@ def _number_names_of(pair: tuple[str, str], rng: np.random.Generator) -> list[st
     return sorted([*pair, *drawn.tolist()])
 
 
-def _columns_of(rows: int, rng: np.random.Generator) -> dict[str, np.ndarray]:
+def columns_of(rows: int, rng: np.random.Generator) -> dict[str, np.ndarray]:
     """Every column a Study can hold, each from its own distribution."""
     work = rng.normal(size=rows)
     place = rng.integers(len(SITES), size=rows)
@@ -153,8 +153,8 @@ def _with_work(work: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return TOGETHER * work + np.sqrt(1 - TOGETHER ** 2) * rng.normal(size=len(work))
 
 
-def _with_low_values(values: np.ndarray, zeros: float, tiny: float,
-                     rng: np.random.Generator) -> np.ndarray:
+def with_low_values(values: np.ndarray, zeros: float, tiny: float,
+                    rng: np.random.Generator) -> np.ndarray:
     """`values` with a share of the rows 0 and another share tiny."""
     draw = rng.random(len(values))
     lowered = np.where(draw < zeros, 0.0, values)
@@ -190,7 +190,7 @@ def _percentiles_of(values: np.ndarray) -> np.ndarray:
     return (stats.rankdata(values) - 0.5) / len(values)
 
 
-def _noise_of(noise: str, rng: np.random.Generator, rows: int) -> np.ndarray:
+def noise_of(noise: str, rng: np.random.Generator, rows: int) -> np.ndarray:
     """What no column holds, with a mean of 0 and a variance of 1."""
     if noise == "heavy":
         return rng.standard_t(2.5, rows) / np.sqrt(5)
@@ -199,7 +199,7 @@ def _noise_of(noise: str, rng: np.random.Generator, rows: int) -> np.ndarray:
     return rng.normal(size=rows)
 
 
-def _target_of(latent: np.ndarray, target_type: str, noise: str) -> np.ndarray:
+def target_of(latent: np.ndarray, target_type: str, noise: str) -> np.ndarray:
     """The Target: the number itself, or the classes it is cut into, half and half or 7 to 3
     for a yes/no one, and 5 to 3 to 2 for three classes."""
     if target_type == "numeric":

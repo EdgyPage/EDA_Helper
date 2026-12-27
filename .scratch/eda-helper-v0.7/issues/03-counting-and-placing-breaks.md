@@ -1,7 +1,7 @@
 # 03: Counting and placing breaks
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: 01
 
 ## Question

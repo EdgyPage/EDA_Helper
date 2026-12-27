@@ -32,6 +32,8 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 ## Decisions so far
 
+- [The adversarial set](issues/01-the-adversarial-set.md): today explore picks a model in 178 of 180 planted curves and breaks and draws the right
+  curve in 17. No better choice among today's models would do: the features are missing.
 - [Feature engineering and tipping points](research/01-feature-engineering-and-tipping-points.md): judge a transform by the
   relation to the Target; the curve can be recovered, the exact chain seldom; a hinge catches what a line misses.
 - [Methods for breaks and Segments](research/03-methods-for-breaks-and-segments.md): place breaks exactly, count them by a searched
@@ -44,13 +46,13 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 | Line | Tickets, in order |
 |---|---|
 | Measuring | [01](issues/01-the-adversarial-set.md), then [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md) |
-| Names | [05](issues/05-every-tested-model-has-a-number.md) |
+| Names | [05](issues/05-every-tested-model-has-a-number.md), then [26](issues/26-alarms-with-nothing-behind-them.md) |
 | Transforms and ratios | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), then [09](issues/09-the-shape-against-the-target.md) (D29) |
 | Breaks in the Report | [11](issues/11-breaks-in-the-report.md) |
 | Routing | [12](issues/12-rows-indexed-by-segment.md), [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md), [15](issues/15-the-router-and-its-rivals.md), [16](issues/16-segments-side-by-side.md) |
 | Replay | [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) |
 | Close | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) |
-| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md) |
+| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md) |
 
 Almost all of these touch explore, so no more than two or three run at once, and none that share a file. Waves are set when 0.6
 is merged, since its last tickets still move the search's files.
