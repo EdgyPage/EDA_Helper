@@ -11,6 +11,8 @@ dock use, then climb." With it: the break's interval, how many rows lie past it,
 
 - It leads with the takeoff point ([D30](../decisions.md#d30---the-takeoff-point-is-what-a-person-is-told)), "starts to climb fast at about 92%", with its interval. Breaks are detail about the fit. Where
   there is none it says that the effect is steady, or levels off.
+- The shape in plain words: steady, levels off, climbs faster and faster, changes at a point, or steps up at a point. Where the data
+  doesn't settle it, which are still possible ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 - A pattern and never a cause, and the wording says so once.
 - Where few rows lie past a break, or a load is averaged over a varying number of rows, it says what that puts in doubt.
 - Whether it held up on Confirmation.

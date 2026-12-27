@@ -16,7 +16,7 @@ Blocked by: 03, 08
 - **Size:** a model's breaks count with its Predictors in the size groups, and the fewest breaks that score about as well are found.
 - Built before 09 ([D29](../decisions.md#d29---breaks-first-then-transforms-between-them-and-no-naive-grid)). A Predictor whose line misses nothing gets no search. Until 09 adds its curves, one power over the whole
   range is the rival, so that a smooth curve isn't read as breaks.
-- The Run log's row holds each break's place, its interval and the test that kept it.
+- The Run log's row holds the shape's name, each break's kind, place and interval, the takeoff point, and the test that kept it ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 
 ## Files
 

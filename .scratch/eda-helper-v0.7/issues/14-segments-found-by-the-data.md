@@ -10,7 +10,8 @@ Blocked by: 09, 13
 
 - Segments found on Training by how the Target responds, on any column known before the outcome, made ones such as "weekend" included.
 - Splits nest. Each proves itself on Validation, on the rows it has left, before the full search runs inside it (D15).
-- Each Segment's rule is a short list of conditions in plain words, kept in the register and the Run log.
+- Each Segment's rule is a short list of conditions in plain words, kept in the register and the Run log, with its rows and its top
+  Predictors ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 - Where nothing proves itself there is one model for all rows, and the Report says what was tried.
 
 ## Files

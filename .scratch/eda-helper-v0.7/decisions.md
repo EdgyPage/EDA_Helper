@@ -229,3 +229,20 @@ grow fast."
 - A line, or a curve that levels off, has none, and the Report says so. "Growing fast" can also be downwards: a yield that collapses.
 - **Provisional, the maintainer's:** the definition of "fast" above, and a pass mark beside D23's: within 10 percentiles of the
   truth in at least 80% of tables that have one, and none reported in at least 95% of those that don't.
+
+## D31 - Everything today's Toolbox can't say gets a way to be said
+
+The user, 2026-12-26, on what ticket 01 marks "no way to say it today": "Make sure we develop ways to say that".
+
+| What can't be said today | How 0.7 says it | Ticket |
+|---|---|---|
+| Whether a relation is a line, a curve, a bend or a jump | A named shape for each Predictor that matters | 09, 10, 11 |
+| How many breaks, and where | Their number, each one's place and interval | 10, 11 |
+| Where it starts to climb fast | The takeoff point, with its interval and the range it was read over | 10, 11 |
+| That some rows follow their own Predictor, which rows, and how many such groups | Each Segment's rule, rows and top Predictors, side by side | 14, 16 |
+
+- **Each is said in three places that agree:** a sentence in the Report, a row in the Run log that a program can read, and the
+  model's entry in the register. 01's scorer reads the Run log, and no one has to interpret a chart.
+- **"Can't tell" is one of the answers.** Where the data doesn't settle a curve against a bend, or one break against two, the sentence says
+  which are still possible. A shape is never named with more certainty than its test gives.
+- Ticket 19 doesn't close while anything 01 marked "no way to say it today" still is.

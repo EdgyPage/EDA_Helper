@@ -17,7 +17,8 @@ Each is the simplest curve that straightens the relation to the Target, found on
   searched, as it only multiplies by a constant.
 - **The overshooting log** (the handoff's first item): at a best power of 0.22 the log was too strong. Compare the exact power, a
   square root and a power that resists extreme values.
-- The finding names the kind of shape: a line, a smooth curve, a bend or a jump. Bends and jumps are 10's.
+- The finding names the kind of shape: a line, a smooth curve, a bend or a jump. Bends and jumps are 10's. The name goes in the
+  Run log and the register ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)), and "can't tell" names the shapes still possible.
 - Measure whether this replaces 0.6's straightened preparation, which never reads the Target. One way stays, not two.
 
 ## Files
