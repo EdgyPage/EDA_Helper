@@ -346,3 +346,7 @@ tests, a guide entry, `CHANGES.md`.
 | A list of items ending in a full stop, for a script or a README | `replay_script.listed` (0.6's 34) |
 | Where a script starts, the Raw data or the Clean dataset, in words | `replay_recipe._where_it_starts` (0.6's 34) |
 | Whether an experiment's runs tell its Factors apart | `designs.tells_factors_apart` (0.6's 34) |
+
+- 2026-12-27, maintainer. The [byte check](../../byte-check/0ff01697-017227e4.md) of part 2 finds 286 of 3,463 files different: the new scripts,
+  explore's Replay README and functions, the logs and their pages, a count of columns, and words. No estimate, test or table of
+  either Workflow moved. Centre points, axial settings and blocks are in 0.7's notes. **The ticket is done.**

@@ -182,6 +182,7 @@ FILES: tuple[str, ...] = (
     # 34 effects' rows of the run log, and the Replay scripts of effects and experiment
     "steps_effects_run_log.py", "replay_estimates.py", "replay_effects.py",
     "replay_experiment.py",
+    "steps_periods_run_log.py", "steps_describe_run_log.py",  # 35 periods' and describe's
     "report_decided.py",                                # 45 the Topic "How this run decided"
     "search_comparisons.py",                            # 42 why the search took an option
 )
@@ -220,7 +221,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "charts_time", "charts_place", "charts_experiment")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
-        "steps_effects_run_log", "steps_describe", "steps_explore_confirmation",
+        "steps_effects_run_log", "steps_periods_run_log", "steps_describe_run_log",
+        "steps_describe", "steps_explore_confirmation",
         "steps_explore_control_charts",
         "steps_explore_dataset", "steps_explore_distributions", "steps_explore_drift",
         "steps_explore_features", "steps_explore_grid", "steps_explore_interactions",

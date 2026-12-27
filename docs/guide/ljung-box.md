@@ -33,8 +33,9 @@ seasonal naive is kept.
 
 ## Its effect size, and how to read it
 
-None: it gives a p-value only. The Report says "The weeks show no sign of a pattern to carry
-forward beyond their level (Ljung-Box and known inputs, p = 0.41)". A p-value at or above 5%,
+None: it gives a p-value only. The Report says "The test for a pattern to carry forward beyond
+the weeks' level didn't show one (p = 0.41, by Ljung-Box's test of whether the weeks follow one
+another and, where they cover two years, a test of the year's shape)". A p-value at or above 5%,
 a bar fixed whatever the Confidence level, means no pattern was shown, not that none exists.
 
 ## What it can't tell you

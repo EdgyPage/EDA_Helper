@@ -15,6 +15,7 @@ import pytest
 
 from eda_helper import forecasting
 from eda_helper.refusals import Refused
+from eda_helper.text import p_value_text
 from scaling import ROWS, check_peak_flat, check_time_scales
 
 FIRST_MONDAY = "2021-01-04"
@@ -230,8 +231,19 @@ def test_the_coverage_and_the_forecast_are_said_as_expected_never_will(
     # Build ticket 17 of report-readability-build: one week's value "is" expected.
     assert " is expected between " in said[0]
     assert not any(" are expected " in line for line in lines), lines
-    assert said[0].endswith("(80% interval).")
+    assert said[0].endswith("(80% interval). The interval rests on "
+                            f"{forecasting.HORIZON_WEEKS} Validation weeks, so it can be "
+                            "far off.")
     assert not any(" will " in f" {line} " for line in lines)
+
+
+def test_only_an_interval_that_rests_on_few_weeks_is_said_to_be_far_off() -> None:
+    """A 95% interval needs 20 weeks for one to be expected outside it."""
+    for horizon, is_few in ((4, True), (20, False)):
+        ahead = forecasting.forecast_of(seasonal_weeks(4), measure="orders",
+                                        horizon=horizon).lines[2]
+        assert f"rests on {horizon} Validation weeks" in ahead
+        assert ("can be far off" in ahead) == is_few
 
 
 # The user's answers of 2026-12-09 (Q20, Q21): each sentence says what was measured.
@@ -253,7 +265,9 @@ def test_the_kept_method_is_said_to_have_a_lower_mae_never_to_beat(
 def test_where_no_pattern_is_shown_no_line_says_the_pattern_continues(
         white_noise_forecast: forecasting.Forecast) -> None:
     lines = white_noise_forecast.lines
-    assert any("no sign of a pattern" in line for line in lines), lines
+    p_value = p_value_text(white_noise_forecast.choice.pattern_p_value)
+    assert any(f"didn't show one ({p_value}" in line for line in lines), lines
+    assert not any("no sign" in line for line in lines), lines
     assert not any("continues" in line for line in lines), lines
     # The forward week's interval is still given, as expected, never certain.
     assert any(" is expected between " in line for line in lines), lines

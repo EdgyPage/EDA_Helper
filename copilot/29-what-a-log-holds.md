@@ -42,9 +42,9 @@ Any other word is defined in `17-what-a-word-means.md`.
 ## Rules
 
 - **R1** What a log leaves out goes by the run's Workflow. A row's `action` tells it: `model_fitted`
-  is explore's, `type_chosen` prepare's, `graph_read` effects' and `design_read` experiment's. For
-  describe, periods and forecast, the log doesn't hold what their steps chose: the distributions
-  describe chose, or which Periods or which forecast method was kept. Look in the Report.
+  is explore's, `type_chosen` prepare's, `graph_read` effects' and `design_read` experiment's.
+  `series_built` is forecast's, `periods_searched` periods' and `columns_described` describe's: for
+  those three, load `30-more-on-what-a-log-holds.md` with 28 in place of this file.
 - **R2** explore: its log doesn't hold each group of settings tried and not taken, or what the steps
   on tests, Segments and Leads chose. Blanks filled are in `fill_chosen`, Predictors made in
   `interaction_made`, and each model in `model_fitted`.

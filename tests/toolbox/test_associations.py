@@ -144,6 +144,50 @@ def test_cramer_s_v_is_one_for_a_perfect_table_even_corrected() -> None:
                                   level=0.95).estimate == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize("counts", [(7, 5, 3), (351, 339, 210), (33, 31, 37, 25), (40, 60)],
+                         ids=str)
+def test_a_perfect_cramer_s_v_is_no_more_than_1_and_inside_its_interval(counts: tuple[int, ...]
+                                                                       ) -> None:
+    """Rounding put V a hair above 1, and outside its own interval of 1 to 1."""
+    first, second = _table_as_columns(np.diag(counts).tolist())
+    association = associations.cramers_v(first, second, seed=1, level=0.95)
+    low, high = association.interval
+    assert association.estimate == pytest.approx(1.0) and associations.is_perfect(
+        association.estimate)
+    assert 0 <= low <= association.estimate <= high <= 1
+
+
+@pytest.mark.parametrize("slope", [3.3, -0.1])
+def test_a_perfect_correlation_is_within_its_range_and_its_interval(slope: float) -> None:
+    x = pd.Series(np.random.default_rng(3).normal(size=700), name="x")
+    y = pd.Series(slope * x + 1.7, name="y")
+    late = pd.Series(pd.Categorical(x > 0, categories=[False, True]), name="late")
+    paid = pd.Series(np.where(x > 0, slope, 0.7), name="paid")
+    for association in (associations.pearson(x, y, 0.95), associations.spearman(x, y, 0.95),
+                        associations.point_biserial(late, paid, 0.95)):
+        low, high = association.interval
+        assert associations.is_perfect(association.estimate)
+        assert -1 <= low <= association.estimate <= high <= 1
+
+
+@pytest.mark.parametrize(("estimate", "interval", "said"), [
+    (0.7, (0.5, 0.8), "It is strong"), (-0.7, (-0.8, -0.5), "It is strong"),
+    (0.7, (0.49, 0.8), "isn't shown to be strong"),
+    (-0.45, (-0.6, -0.3), "isn't shown to be strong"),
+    (0.16, (0.0, 0.23), "though weak"), (-0.1, (-0.29, 0.1), "though weak"),
+    (0.2, (float("nan"), float("nan")), "how strong it is isn't known"),
+    (1.0, (1.0, 1.0), "one column is made from the other"),
+])
+def test_a_pair_is_strong_only_where_its_whole_interval_is(
+        estimate: float, interval: tuple[float, float], said: str) -> None:
+    sentence = associations.strength_sentence_of(estimate, *interval)
+    assert said in sentence
+    assert ("It is strong" in sentence) == (said in ("It is strong",
+                                                     "one column is made from the other"))
+    reaches_0 = interval[0] <= 0 <= interval[1]
+    assert ("reaches 0" in sentence) == reaches_0
+
+
 def test_the_correction_takes_out_what_chance_alone_puts_in_cramer_s_v() -> None:
     rng = np.random.default_rng(4)
     first = pd.Series(pd.Categorical(rng.choice(list("abcdef"), 300)), name="first")

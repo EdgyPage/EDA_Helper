@@ -64,7 +64,8 @@ from .artifacts import packet_files_of
 from .checkpoints import is_inner, target_of_inner
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, VALIDATION,
-                            open_clean_dataset, population_parts, rows_in_parts)
+                            data_columns_of, open_clean_dataset, population_parts,
+                            rows_in_parts)
 from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
 from .paths import PACKET_FOLDER, TOOLBOX_FOLDER, toolbox_version
@@ -401,7 +402,8 @@ def _add_dimensions(sizes: dict[str, float], index: dict[str, object]) -> None:
     """Add a dataset's rows (`n`) and columns except the Split's (`c`), from its column index
     `index`, to `sizes`."""
     sizes["n"] = sizes.get("n", 0) + index["rows"]
-    sizes["c"] = sizes.get("c", 0) + len(index["columns"]) - 1
+    sizes["c"] = sizes.get("c", 0) + len(
+        data_columns_of(entry["name"] for entry in index["columns"]))
 
 
 def dataset_dimensions_of(run_file: dict[str, object], study_folder: Path | None

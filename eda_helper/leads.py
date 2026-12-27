@@ -236,14 +236,14 @@ def _shared_gaps_of(tables: dict[str, pd.DataFrame], level: float) -> list[str]:
     for name in by_segment[0].index:
         in_every_model = True
         for table in by_segment:
-            if name not in table.index or not _is_measurably_worse(table.loc[name], level):
+            if name not in table.index or not is_measurably_worse(table.loc[name], level):
                 in_every_model = False
         if in_every_model:
             shared.append(name)
     return shared
 
 
-def _is_measurably_worse(row: pd.Series, level: float) -> bool:
+def is_measurably_worse(row: pd.Series, level: float) -> bool:
     """Whether one model's row of a Segment table shows a measurable gap: ranked, missing more
     than overall, and an adjusted p-value under 1 minus the confidence `level` (a missing one
     is never under it)."""
@@ -364,13 +364,13 @@ def _shares_of(is_marked: np.ndarray, rows: np.ndarray) -> tuple[float, float]:
 def _has_persisted(name: str, later_tables: dict[str, pd.DataFrame], level: float) -> bool:
     """Whether the gap of the Segment `name` shows again in every model's Segment table on the
     Confirmation part, by the same rule, at confidence `level`, as on the Validation part
-    (`_is_measurably_worse`). Its Benjamini-Hochberg adjustment is across the Segments ranked
+    (`is_measurably_worse`). Its Benjamini-Hochberg adjustment is across the Segments ranked
     there."""
     for model, table in later_tables.items():
         later = table.set_index("segment")
         if name not in later.index:
             refuse(f"{name} could be a Lead, and {model}'s Segment table on the Confirmation "
                    f"part doesn't hold it: score each Segment there, re-formed on its rows.")
-        if not _is_measurably_worse(later.loc[name], level):
+        if not is_measurably_worse(later.loc[name], level):
             return False
     return True

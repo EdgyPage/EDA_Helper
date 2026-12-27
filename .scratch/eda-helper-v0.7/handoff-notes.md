@@ -101,3 +101,17 @@ two levels and compared them with the two published. Three things are left, each
   interval can be too narrow. 0.6 says so and doesn't mend it.
 - **Within Segments:** each Segment picks its own two levels, so two Segments' figures can be of different pairs. Compare one pair
   across the Segments, and test whether it differs.
+
+## Experiments with centre points, axial settings and blocks
+
+Found by 0.6's [34](../eda-helper-v0.6/issues/34-effects-and-experiments-replay.md). 0.6 refuses these before any fit and says what to do; it fits none.
+
+- **Centre points:** a run midway on every Factor puts each one's middle level in one combination alone, so two columns of the model are
+  the same. To fit them: code the Factors -1, 0 and 1, add one column for the centre as the check for a curve, put the repeats at
+  the centre in the pure error, and keep the centre out of group sizes, level comparisons and the main effects graph. About 20
+  places in 6 files.
+- **Central composite designs:** the same fault with axial settings. Until 0.6 a number Target went on and published effects that
+  its rows can't settle. They need a response surface: squares and products of coded Factors.
+- **A block:** the Run file has no key for one.
+- **Several levels with combinations not run:** a yes/no Target stops on a singular matrix, and a number effect that needs a missing
+  combination is still given, with only the empty-cell warning.
