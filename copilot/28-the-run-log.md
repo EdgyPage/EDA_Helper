@@ -4,9 +4,9 @@
 pasted rows, in their words and numbers.
 
 Objective: read rows of a run's log and say what the run decided, who decided it and why, or that
-the log doesn't hold the answer. Load this file in a new chat, with `29-what-a-log-holds.md`, which
-says what each kind of run logs and explains an effects or an experiment run's rows. The rows are
-in `run-log.csv`, in the run's `packet` folder. The Report's page "How this run decided" shows the same rows, with filters
+the log doesn't hold the answer. Load this file in a new chat with one other: for a forecast,
+periods or describe run, `30-more-on-what-a-log-holds.md`; for any other, `29-what-a-log-holds.md`.
+It says what that kind of run logs, and explains the rows this file doesn't. The rows are in `run-log.csv`, in the run's `packet` folder. The Report's page "How this run decided" shows the same rows, with filters
 and each model's rows together. For the rest of the Report, load `05-reading-a-report.md`; for a
 Report's own words on what explore left out, `26-what-explore-left-out.md`.
 
@@ -89,7 +89,8 @@ Any other word is defined in `17-what-a-word-means.md`.
 - **R8** `weight_files`, in a model's parameters, names the files that hold its weights.
 - **R9** If no row answers, say "the rows you pasted don't hold it" and name the action
   whose rows would. If the log never logs it (R10), say "the log doesn't hold it".
-- **R10** What a log leaves out goes by the run's Workflow: file 29's R1 to R4 say it for each.
+- **R10** What a log leaves out goes by the run's Workflow: file 29's R1 to R4 say it for each, and file 30's R1, R11 and
+  R15 for a forecast, periods or describe run.
 - **R11** The log holds no row of the data, but it can hold levels of a category and any reason a
   person typed: tell the person to read it before they share it.
 - **R12** "full" at the end of an identifier is every Predictor offered. "searched", with a number,

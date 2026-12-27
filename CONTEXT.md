@@ -627,9 +627,13 @@ each Cleaning script changed, each column made or left out, how many rows were l
 cause, and how the Split was drawn. In effects it also holds each Causal graph read, what each
 estimate holds fixed, and each estimate and test, or why there is none. In experiment it also holds
 the design, the randomization checks, each Target's model with its effects and tests, and each
-Factor's levels compared. Describe,
-periods and forecast don't log the choices inside their steps yet. It holds no row of the data, but it can hold levels of a category, where a script needs
-them. The run only adds rows, and a new row can replace an earlier one. A Recipe is made from it.
+Factor's levels compared. In forecast it also holds each weekly series, the weeks held out, each
+method's score with the one kept, and its score and first week ahead. In periods it also holds each
+search, the Periods found and whether a test kept them, each change between Periods, and each Lead
+or why a group isn't one. In describe it also holds the columns read, each measure's distribution,
+how the pairs were ranked, each pair the Report leads with, and what was left out. It holds no row of the data,
+but it can hold levels of a category, where a script needs them. The run only adds rows, and a new
+row can replace an earlier one. A Recipe is made from it.
 _Avoid_: history, audit log, run journal
 
 **Logged action**:

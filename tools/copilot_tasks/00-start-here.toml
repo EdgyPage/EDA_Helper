@@ -559,3 +559,31 @@ good_answer = """
 28-the-run-log.md
 29-what-a-log-holds.md
 """
+
+[[task]]
+id = "T0043"
+split = "dev"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+My forecast run's run-log.csv says seasonal naive was kept. Why was it not ARIMA?
+"""
+routes_to = ["28", "30"]
+good_answer = """
+28-the-run-log.md
+30-more-on-what-a-log-holds.md
+"""
+
+[[task]]
+id = "T0044"
+split = "held_out"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+In the log of my describe run, which row says why customer was left out of the pairs?
+"""
+routes_to = ["28", "30"]
+good_answer = """
+28-the-run-log.md
+30-more-on-what-a-log-holds.md
+"""

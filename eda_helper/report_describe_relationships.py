@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Callable
 
 import pandas as pd
 
@@ -15,7 +14,7 @@ from .charts_findings import undirected_graph_chart
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from .intervals import level_text
 from .paths import PACKET_FOLDER
-from .records import ArtifactData, LineageEntry, StepInputs, UndirectedEdge
+from .records import ArtifactData, StepInputs, UndirectedEdge
 from .report_describe_distributions import QUANTILES_ID
 from .report_describe_shared import clean_dataset_of, part_of
 from .report_figures import (
@@ -26,8 +25,10 @@ from .report_results import folder_lineage
 from .report_shared_topics import Part
 from .report_statements import claims_html
 from .run_file import whole_population
-from .steps_describe import ASSOCIATIONS_ID, GGM_FIT_ID, GGM_ID, VIF_ID, _strongest_rows
-from .suite_transforms import days_since_first_date
+from .steps_describe import (
+    ASSOCIATIONS_ID, GGM_FIT_ID, GGM_ID, VIF_ID, _headline_pairs, _strongest_rows,
+)
+from .steps_describe_run_log import HeadlinePairs
 from .text import number_text
 from .wording import count_of, joined_as_list
 
@@ -37,8 +38,6 @@ CONDITION_ID = "table:condition-indices"
 CLUSTERS_ID = "table:collinear-clusters"
 ADJUSTED_GRAPH_COLUMNS_SHOWN = 40
 ADJUSTED_GRAPH_EDGES_SHOWN = 200
-# The maximum number of strong pairs the overview leads with as its Principal findings.
-MOST_PAIR_FINDINGS = 5
 # A pair's measure (a correlation, Cramer's V) has no unit.
 PAIR_UNIT = ""
 # What each pair's finding is shown with.
@@ -78,11 +77,8 @@ def _left_out_html(inputs: StepInputs, links: report.ReportLinks, leading: pd.Da
     construction, so the Headline and graph leave them out; empty where none does."""
     if leading.empty:
         return ""
-    tied = _tied_check_of(inputs, links)
-    stronger = _measured_pairs(links).loc[:leading.index[-1]]
-    left_out = [_columns_text([str(first), str(second)])
-                for first, second in zip(stronger["first"], stronger["second"], strict=True)
-                if tied(str(first), str(second))]
+    left_out = [_columns_text([pair.first, pair.second])
+                for pair in _pairs_to_lead(inputs, links).left_out if pair.is_made_together]
     if not left_out:
         return ""
     return ("<p>The Headline and the graph leave out each pair whose columns go together by "
@@ -103,58 +99,15 @@ def pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:
 
 
 def leading_pairs(inputs: StepInputs, links: report.ReportLinks) -> pd.DataFrame:
-    """The `MOST_PAIR_FINDINGS` strongest pairs, strongest first, whose interval was measured
-    and holds the pair's estimate (an interval made on a sample of the rows can leave out the
-    estimate made on all of them, and states no finding), and whose columns don't go together
-    by construction (`_tied_by_construction`), as a column and the column made from it do:
-    such a pair would lead with a strength the Study put there, so the next strongest pair
-    takes its place. The pairs are read strongest first only until that many are found."""
-    held = _measured_pairs(links)
-    tied = _tied_check_of(inputs, links)
-    leading: list[int] = []
-    pairs = zip(held["first"].to_numpy(), held["second"].to_numpy(), strict=True)
-    for position, (first, second) in enumerate(pairs):
-        if len(leading) == MOST_PAIR_FINDINGS:
-            break
-        if not tied(str(first), str(second)):
-            leading.append(position)
-    return held.iloc[leading]
+    """The pairs the Report leads with, strongest first, by the step's own rule
+    (`steps_describe._headline_pairs`)."""
+    return _pairs_to_lead(inputs, links).leading
 
 
-def _measured_pairs(links: report.ReportLinks) -> pd.DataFrame:
-    """The strongest pairs whose interval was measured and holds the pair's estimate."""
-    rows = _strongest_rows(links.artifacts[ASSOCIATIONS_ID].data)
-    return rows[(rows["low"] <= rows["estimate"]) & (rows["estimate"] <= rows["high"])]
-
-
-def _tied_check_of(inputs: StepInputs, links: report.ReportLinks) -> Callable[[str, str], bool]:
-    """Whether two columns of the run's Clean dataset go together by construction."""
-    return _tied_by_construction(
-        folder_lineage([inputs.study_folder / clean_dataset_of(links)]))
-
-
-def _tied_by_construction(lineage: list[LineageEntry]) -> Callable[[str, str], bool]:
-    """Whether two columns go together by construction, by the `lineage` of the Clean dataset
-    they are in: one made from the other, or both made from one Raw column (a column only cast
-    or cleaned is made from itself), or both counts of the days since a date's first
-    (`suite_transforms.days_since_first_date`, whose Proposals' ids start with its name), as
-    the dates of one order go together."""
-    made: dict[str, set[str]] = {}
-    day_counts = set()
-    day_count_ids = f"{days_since_first_date.__name__}:"
-    for entry in lineage:
-        if entry.left_as_it_was:
-            continue
-        if entry.column not in entry.raw_columns:
-            made.setdefault(entry.column, set()).update(entry.raw_columns)
-        if entry.decision_id is not None and entry.decision_id.startswith(day_count_ids):
-            day_counts.add(entry.column)
-
-    def tied(first: str, second: str) -> bool:
-        if {first, second} <= day_counts:
-            return True
-        return bool(made.get(first, {first}) & made.get(second, {second}))
-    return tied
+def _pairs_to_lead(inputs: StepInputs, links: report.ReportLinks) -> HeadlinePairs:
+    """The pairs the Report leads with and the stronger ones it leaves out."""
+    lineage = folder_lineage([inputs.study_folder / clean_dataset_of(links)])
+    return _headline_pairs(links.artifacts[ASSOCIATIONS_ID].data, lineage)
 
 
 def pair_findings(inputs: StepInputs, links: report.ReportLinks, leading: pd.DataFrame

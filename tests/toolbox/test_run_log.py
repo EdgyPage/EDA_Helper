@@ -276,25 +276,20 @@ def test_the_packet_s_readme_points_to_the_log_and_says_what_it_leaves_out(
 
 @pytest.mark.parametrize(("workflow", "held"), [
     ("effects", ("holds fixed", "no estimate", "Confirmation", "network")),
-    ("experiment", ("design", "terms", "randomization", "best level"))])
-def test_the_readme_says_what_effects_and_experiment_log_of_their_steps(
+    ("experiment", ("design", "terms", "randomization", "best level")),
+    ("forecast", ("weekly series", "held out", "each method", "kept", "interval", "warning")),
+    ("periods", ("search", "Periods", "kept", "changes", "Lead", "Period column")),
+    ("describe", ("columns", "distribution", "pairs", "Headline", "left out"))])
+def test_the_readme_says_what_each_workflow_logs_of_its_steps(
         workflow: str, held: tuple[str, ...]) -> None:
-    """Ticket 34: their steps' choices are in the log now, and what still isn't is named, such
-    as what effects' Bayesian network worked out."""
+    """Tickets 34 and 35: every Workflow's steps log their choices now, and what still isn't
+    logged is named, such as what effects' Bayesian network worked out."""
     said = " ".join(about_the_log(workflow).split())
     assert "isn't the whole list" not in said
-    assert f"the choices inside {workflow}" not in said
+    assert "the choices inside" not in said
     assert "It doesn't hold" in said
     for words in held:
         assert words in said, words
-
-
-@pytest.mark.parametrize("workflow", ["describe", "periods", "forecast"])
-def test_each_workflow_that_logs_only_part_says_so(workflow: str) -> None:
-    said = about_the_log(workflow)
-    assert "isn't the whole list" in said
-    whose = f"{workflow}'" if workflow.endswith("s") else f"{workflow}'s"
-    assert f"the choices inside {whose} steps" in " ".join(said.split())
 
 
 def test_every_action_in_the_code_is_in_the_dictionary_and_each_is_used() -> None:

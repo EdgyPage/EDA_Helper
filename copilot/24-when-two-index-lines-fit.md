@@ -70,40 +70,15 @@ choose the file to load.
 - **R15** A Report's interval coverage: 05. A prediction file's interval or set: 10 alone.
 - **R16** Drift or unusual rows in an explore run's Report: 05; in a describe run's: 11.
 - **R17** An experiment run, but its log (R26): 12; a forecast run: 13.
-- **R18** Capability in a Run file's `suite.add`: 02. Reading capability (Cpk), a model's score,
-  drift, the best level or time to event: 05 with 18, "how good is the model" too. The
-  leaderboard's ranking, the search's path, whether the search paid off (even when the request
-  also asks which model's score to report), or a time-to-event (Cox) model's score, Harrell's C:
-  08 alone.
-- **R19** What a word means ("what is a Stand-in model?"): 17 alone, even a word a Report
-  mentions. What the labels beside a Report's results tell the person: the file that reads that
-  part, such as 05 with 18 for the labels beside each level. Doing the task the word belongs to:
-  that task's file.
-- **R20** Choosing models: 08. The search, its budget (minutes, or more versions of each model),
-  its rounds (`suite.rounds`, such as searching a Target its first check would stop), no search
-  (each model's plain fit) or a pin keeping one model's fill or Predictors (`suite.pin`): 20
-  alone, even when the request names models or fills, or says to rank every model or to end with
-  fewer Predictors. Which list a model took and why, such as `"reduced"` for kNN: 20 alone. Only
-  asking which cell carries on a finished run after its edit: 01 alone. 08 beside it only when
-  the list of models fitted (`suite.only` or `suite.add`) changes too.
-- **R21** A Clean dataset as a CSV file: 21. A periods run's Run file: 22 alone, its `objective`
-  (question, Target and Predictors), `inputs`, `columns` and `periods`, its search by group too;
-  02 beside it only for a section 22 doesn't write.
-- **R22** Carrying a describe run's "Questions worth asking" into an explore run: 23, not 02 or
-  11.
-- **R23** A Report view, a finding's words for how sure it is ("held up"), its pointer, a `?view=`
-  link, or a page's Notes button (a Reader note) and leaving it out: 05 with 25. Not 25 for prior
-  exposure (05 alone), a week (R6), or whether a model's score was checked on other rows (05 with
-  18). A cell that copies a Report to give it the button: 01 with 25.
-- **R24** Reading what an explore Report says it left out: 26 alone, such as why a Target's
-  search stopped, a model with a score and no rank, or a Predictor classed noise, redundant,
-  interaction-only or uncertain; also whether fewer Predictors do about as well, a size group or
-  a smallest list. Changing the Run file so that it searches anyway: 20 (R20).
-- **R25** An effects run's Report on a Node's events ("each further visit", "having been to",
-  hours), keys written two ways, events or Units with no time, "No estimate" within a Segment, or
-  a warning in it: 06 with 27. Its other claims, and drawing the graph: 06 alone.
-- **R26** Rows of any run's `run-log.csv`, or who decided what in a run: 28 with 29, even on a
-  dropped model or a column left out. The Report's words on what explore left out: 26.
+- **R18** Capability in a Run file's `suite.add`: 02. Reading capability (Cpk), a model's score, drift, the best level or time to event: 05 with 18, "how good is the model" too. The leaderboard's ranking, the search's path, whether the search paid off (even when the request also asks which model's score to report), or a time-to-event (Cox) model's score, Harrell's C: 08 alone.
+- **R19** What a word means ("what is a Stand-in model?"): 17 alone, even a word a Report mentions. What the labels beside a Report's results tell the person: the file that reads that part, such as 05 with 18 for the labels beside each level. Doing the task the word belongs to: that task's file.
+- **R20** Choosing models: 08. The search, its budget (minutes, or more versions of each model), its rounds (`suite.rounds`, such as searching a Target its first check would stop), no search (each model's plain fit) or a pin keeping one model's fill or Predictors (`suite.pin`): 20 alone, even when the request names models or fills, or says to rank every model or to end with fewer Predictors. Which list a model took and why, such as `"reduced"` for kNN: 20 alone. Only asking which cell carries on a finished run after its edit: 01 alone. 08 beside it only when the list of models fitted (`suite.only` or `suite.add`) changes too.
+- **R21** A Clean dataset as a CSV file: 21. A periods run's Run file: 22 alone, its `objective` (question, Target and Predictors), `inputs`, `columns` and `periods`, its search by group too; 02 beside it only for a section 22 doesn't write.
+- **R22** Carrying a describe run's "Questions worth asking" into an explore run: 23, not 02 or 11.
+- **R23** A Report view, a finding's words for how sure it is ("held up"), its pointer, a `?view=` link, or a page's Notes button (a Reader note) and leaving it out: 05 with 25. Not 25 for prior exposure (05 alone), a week (R6), or whether a model's score was checked on other rows (05 with 18). A cell that copies a Report to give it the button: 01 with 25.
+- **R24** Reading what an explore Report says it left out: 26 alone, such as why a Target's search stopped, a model with a score and no rank, or a Predictor classed noise, redundant, interaction-only or uncertain; also whether fewer Predictors do about as well, a size group or a smallest list. Changing the Run file so that it searches anyway: 20 (R20).
+- **R25** An effects run's Report on a Node's events ("each further visit", "having been to", hours), keys written two ways, events or Units with no time, "No estimate" within a Segment, or a warning in it: 06 with 27. Its other claims, and drawing the graph: 06 alone.
+- **R26** Rows of any run's `run-log.csv`, or who decided what in a run: 28 with 29, or with 30 for a forecast, periods or describe run, even on a dropped model or a column left out. The Report's words on what explore left out: 26.
 
 ## Steps
 

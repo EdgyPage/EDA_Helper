@@ -1,6 +1,6 @@
 """The run log: `run-log.csv` in the Data packet, one row for each decision a step or the runner
 logs, by the person or by the Toolbox, step after step. Which choices each Workflow logs, and
-which it doesn't yet, is in `actions.about_the_log`.
+which it doesn't, is in `actions.about_the_log`.
 
 - A step records each choice it makes with `record_action`, in its result's `log_rows`. A row's
   action and what it must fill are in the dictionary, `actions.ACTIONS`.
@@ -41,7 +41,7 @@ _SETTLED = {"accept": "accepted {what}{in_bulk} as it was made",
 # The parameters that say, with a row's columns, which choice it is about.
 _WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family", "graph",
                  "node", "segment", "modifier_node", "modifier", "first_node", "second_node",
-                 "factor", "term")
+                 "factor", "term", "search", "earlier", "later", "measure", "first", "second")
 WITHDRAWN = "choice_withdrawn"
 
 

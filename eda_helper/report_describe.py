@@ -17,7 +17,7 @@ from .report_describe_relationships import (
     adjusted_graph_html, clusters_html, leading_pairs, pair_findings, pairs_part,
     questions_html,
 )
-from .report_describe_shared import MISSING_IDS, ROW_GROUPS_ID, clean_dataset_of, part_of
+from .report_describe_shared import MISSING_IDS, clean_dataset_of, part_of
 from .report_explore_drift import drift_html, unusual_rows_html
 from .report_figures import requested_graphs
 from .report_overview import Finding
@@ -28,7 +28,7 @@ from .report_shared_topics import Part, impact_graph, impact_html
 from .report_topics import setting_reason, unmade_reason
 from .run_file import population_text, whole_population
 from .run_summary import DRIFT_READ_ID
-from .steps_describe import VIF_ID
+from .steps_describe import ROW_GROUPS_ID, VIF_ID
 
 # Stable section keys keep notes attached to their findings.
 DISTRIBUTIONS = ("distributions", "Each column's distribution")

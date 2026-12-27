@@ -22,6 +22,7 @@ import pandas as pd
 
 from . import page, report
 from .artifacts import artifact_id_of
+from .charts_findings import CONTROL_CHART_WORDS
 from .records import LogRow, StepInputs
 from .report_pages import Section, page_pattern
 from .report_topics import Contribution
@@ -55,10 +56,16 @@ _OUTCOMES = ("model_picked", "model_dropped", "model_refused", "model_not_scored
 # The parameters that name the columns a row about several is about.
 _SEVERAL_COLUMNS = ("columns", "columns_dropped", "columns_left_out")
 # The parameters that tell two rows of one action, Target and column apart, such as an
-# exposure's estimates in each Segment, with how the table says each.
-_TOLD_APART_BY = {"contrast_text": "{}", "term": "term {}",
+# exposure's estimates in each Segment, with how the table says each. One that holds several
+# names, such as a measure's weekly series, says them all.
+_TOLD_APART_BY = {"contrast_text": "{}", "term": "term {}", "series": "for the series {}",
                   "factor": "between the groups of {}", "modifier": "by {}",
-                  "node": "at the Node {}", "segment": "for {}", "graph": "under {}"}
+                  "node": "at the Node {}", "segment": "for {}", "graph": "under {}",
+                  "search": "in the search {}", "grouping_column": "by {}"}
+# What each kind of test of Periods tested, as the table says it.
+_PERIODS_TESTED = {"timeline": "Periods along the timeline",
+                   "recurring": "Periods that recur each year",
+                   "day_group": "groups of days of the week"}
 # How the id of a Proposal to leave columns out starts, and the answers that let it go ahead.
 _LEAVES_COLUMNS_OUT = ("drop:", "prune:", LEAVE_OUT_PREFIX)
 _WENT_AHEAD = ("proposal_accepted", "proposal_changed")
@@ -203,13 +210,27 @@ def _details_of(row: LogRow) -> str:
     say: "site north rather than site south, at the Node orders, for every Unit, under
     causal-graph-1". Empty for any other row."""
     said = []
-    if "first_node" in row.parameters:
-        said.append(f"{row.parameters['first_node']} and {row.parameters['second_node']}")
-    said += [words.format(row.parameters[name]) for name, words in _TOLD_APART_BY.items()
-             if row.parameters.get(name)]
+    for first, second in (("first_node", "second_node"), ("first", "second")):
+        if first in row.parameters:
+            said.append(f"{row.parameters[first]} and {row.parameters[second]}")
+    if row.action == "periods_tested":
+        said.append(_PERIODS_TESTED[row.parameters["kind"]])
+    if row.action == "column_charted":
+        said.append(f"on the {CONTROL_CHART_WORDS[row.parameters['chart']]} along "
+                    f"{row.parameters['date_column']}")
+    if "earlier" in row.parameters:
+        said.append(f"{row.parameters['measure']}, Period {row.parameters['earlier']} to "
+                    f"Period {row.parameters['later']}")
+    said += [words.format(_names_text(row.parameters[name]))
+             for name, words in _TOLD_APART_BY.items() if row.parameters.get(name)]
     if "groups" in row.parameters:
         said.append(f"comparing {' with '.join(row.parameters['groups'])}")
     return ", ".join(said)
+
+
+def _names_text(value: object) -> str:
+    """The text of one name, or of a list of them as a sentence lists them."""
+    return joined_as_list(value) if isinstance(value, list) else str(value)
 
 
 def _proposal_of(row: LogRow) -> str:

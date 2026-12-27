@@ -10,7 +10,7 @@ from .charts_distributions import level_counts_chart_of_counts
 from .charts_findings import BEYOND_THE_LIMITS, control_chart, stability_index_chart
 from .records import ArtifactData, StepInputs
 from .report_describe_shared import (
-    CHARTS_DRAWN, MISSING_IDS, ROW_GROUPS_ID, artifacts_with_prefix, clean_dataset_of,
+    CHARTS_DRAWN, MISSING_IDS, artifacts_with_prefix, clean_dataset_of,
 )
 from .report_explore_control_charts import (
     CONTROL_CHART_ENTRIES, capability_reading_html, control_chart_of, unusual_weeks_html,
@@ -19,7 +19,7 @@ from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_ht
 from .report_pages import nothing_to_draw_note
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
-    CAPABILITY_ID, CAPABILITY_READ_ID, TOP_TERMS_ID, _capability_reading_of,
+    CAPABILITY_ID, CAPABILITY_READ_ID, ROW_GROUPS_ID, TOP_TERMS_ID, _capability_reading_of,
 )
 from .steps_explore import PSI_PARTS_ID
 from .text import number_text

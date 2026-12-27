@@ -156,7 +156,7 @@ def test_start_here_counts_the_files_the_folder_holds() -> None:
              "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
              "seventeen", "eighteen", "nineteen", "twenty", "twenty-one", "twenty-two",
              "twenty-three", "twenty-four", "twenty-five", "twenty-six", "twenty-seven",
-             "twenty-eight", "twenty-nine", "thirty"]
+             "twenty-eight", "twenty-nine", "thirty", "thirty-one"]
     text = " ".join(start_here_text().split())
     assert f"{words[len(FILES)]} files" in text, len(FILES)
 

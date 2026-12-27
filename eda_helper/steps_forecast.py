@@ -17,6 +17,9 @@ ahead.
 3. `forecasts` forecasts each series (`forecasting.forecasts_of`): the methods compared on
    the Validation weeks by MAE and MASE, the kept one scored once on the Confirmation weeks,
    then carried `horizon` weeks forward with its 80% and 95% intervals and the model's own.
+
+Each step adds to the run log what it read, held out, kept and left out, with what a script
+needs to do the same again.
 """
 
 from __future__ import annotations
@@ -28,11 +31,15 @@ from . import forecasting
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .checkpoints import inner_part
 from .clean_dataset import open_clean_dataset
-from .records import ArtifactData, StepInputs, StepResult
+from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .refusals import refuse
 from .run_file import one_clean_dataset
+from .run_log import record_action
+from .run_log.actions import PERSON
 from .split import CONFIRMATION, TRAINING, VALIDATION, week_split
-from .wording import joined_as_list
+from .steps_explore_run_log import log_clean_datasets
+from .text import number_text
+from .wording import as_sentence, count_of, joined_as_list
 
 READ_ID = "table:forecast-read"
 # The prefixes of each measure's weekly series, and of each series' forecast, its methods
@@ -89,7 +96,10 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
                 "each get their own series, the rows, those with a date, and the first and "
                 "last date.",
         n=len(dates), data=pd.DataFrame(rows))
-    return StepResult(artifacts=[read], sizes={"n": len(dates), "c": len(columns)})
+    log: list[LogRow] = []
+    log_clean_datasets(log, inputs)
+    return StepResult(artifacts=[read], log_rows=log,
+                      sizes={"n": len(dates), "c": len(columns)})
 
 
 def weekly_series(inputs: StepInputs) -> StepResult:
@@ -99,13 +109,14 @@ def weekly_series(inputs: StepInputs) -> StepResult:
     has no more than twice `horizon` weeks; `forecasts` then refuses a series without a
     year of Training weeks before its two held-out parts."""
     section = inputs.run_file["forecast"]
-    _, columns = _clean_dataset_of(inputs)
+    dataset, columns = _clean_dataset_of(inputs)
     group = None if section["group"] is None else columns[section["group"]]
     artifacts = []
+    log: list[LogRow] = []
     weeks = 0
     for measure in section["measures"]:
-        series = forecasting.weekly_series(columns[section["date"]],
-                                           columns[measure["measure"]], measure["how"], group)
+        series, read_as_other = forecasting.weekly_series_and_merged_levels(
+            columns[section["date"]], columns[measure["measure"]], measure["how"], group)
         # Every series of a measure spans the same weeks, so the first one's say how many.
         series_weeks = len(next(iter(series.values())))
         table = _weeks_table(series, week_split(series_weeks, section["horizon"]))
@@ -119,8 +130,9 @@ def weekly_series(inputs: StepInputs) -> StepResult:
                     f"{section['horizon']} weeks Confirmation, the {section['horizon']} before "
                     "them Validation, the rest Training.",
             n=len(columns[section["date"]]), data=table))
+        _log_series(log, dataset, section, measure, artifacts[-1], read_as_other)
     series_count = sum(table.data["series"].nunique() for table in artifacts)
-    return StepResult(artifacts=artifacts,
+    return StepResult(artifacts=artifacts, log_rows=log,
                       sizes={"n": len(columns[section["date"]]),
                              "forecast_series": series_count, "forecast_weeks": weeks})
 
@@ -133,6 +145,7 @@ def forecasts(inputs: StepInputs) -> StepResult:
     section = inputs.run_file["forecast"]
     built = inputs.earlier["weekly_series"]
     artifacts = []
+    log: list[LogRow] = []
     weeks = 0
     series_count = 0
     measures = section["measures"]
@@ -146,7 +159,8 @@ def forecasts(inputs: StepInputs) -> StepResult:
         series_count += len(by_level)
         for level, forecast in by_level.items():
             artifacts += _forecast_artifacts(name, level, forecast, len(series[level]))
-    return StepResult(artifacts=artifacts,
+            _log_forecast(log, name, level, forecast)
+    return StepResult(artifacts=artifacts, log_rows=log,
                       sizes={"forecast_series": series_count, "forecast_weeks": weeks,
                              "horizon_weeks": section["horizon"]})
 
@@ -231,6 +245,74 @@ def _forecast_artifacts(measure: str, level: str, forecast: forecasting.Forecast
                     "and how many held-out weeks fell inside each interval.",
             n=forecast.held_out_weeks, data=scores),
     ]
+
+
+# --- What the run log holds ----------------------------------------------------------------
+
+
+def _log_series(log: list[LogRow], dataset: str, section: dict[str, object],
+                measure: dict[str, str], table: ArtifactData, read_as_other: list[str]) -> None:
+    """Add a row for the weekly series of one `measure`, from their published `table`: how they
+    were made, the levels `read_as_other`, and the weeks of each part. The Run file's forecast
+    `section` settles them, so the row is the person's."""
+    names = list(table.data["series"].unique())
+    # Every series of a measure spans the same weeks, so the first one's parts are each one's.
+    weeks = table.data[table.data["series"] == names[0]]
+    parts = {}
+    for name in PART_NAMES.values():
+        here = weeks.loc[weeks["part"] == name, "week"]
+        parts[name.lower()] = {"weeks": len(here), "first_week": f"{here.min():%Y-%m-%d}",
+                               "last_week": f"{here.max():%Y-%m-%d}"}
+    horizon = number_text(section["horizon"])
+    reason = ("The Run file names this measure, how a week totals it and "
+              f"{horizon} weeks to forecast. The last {horizon} weeks are held out as the "
+              f"Confirmation part, and the {horizon} before them as the Validation part.")
+    if read_as_other:
+        own = number_text(forecasting.TOP_LEVELS)
+        reason += (f" The {own} levels of {section['group']} with the most rows each have a "
+                   f"series, and the other {count_of(len(read_as_other), 'level')} are read "
+                   "together as one, Other.")
+    record_action(log, "series_built", by=PERSON, target=measure["measure"], dataset=dataset,
+                  evidence=table.id, reason=reason,
+                  parameters={"how": measure["how"], "date_column": section["date"],
+                              "grouping_column": section["group"], "series": names,
+                              "read_as_other": read_as_other, "horizon": section["horizon"],
+                              "parts": parts})
+
+
+def _log_forecast(log: list[LogRow], measure: str, series: str,
+                  forecast: forecasting.Forecast) -> None:
+    """Add the rows of one series' forecast: the method kept and why, its score on the
+    Confirmation weeks, its weeks ahead, and each warning."""
+    choice = forecast.choice
+    scores_id = artifact_id_of(SCORES_PREFIX, measure, series)
+    choice_line, confirmation_line, ahead_line = forecast.lines
+    scores = forecast.methods[["mae", "mase"]].to_dict("index")
+    record_action(log, "forecast_method_kept", target=measure, reason=choice_line,
+                  evidence=artifact_id_of(METHODS_PREFIX, measure, series),
+                  parameters={"series": series, "kept": forecast.kept, "scores": scores,
+                              "left_out": choice.left_out,
+                              "pattern_p_value": choice.pattern_p_value, "shape": choice.shape,
+                              "fourier_pairs": choice.fourier_pairs,
+                              "refits_failed": choice.refits_failed})
+    inside = {f"inside_{level}": count for level, count in forecast.coverage.items()}
+    record_action(log, "forecast_scored", target=measure, evidence=scores_id,
+                  reason=confirmation_line,
+                  parameters={"series": series, "method": forecast.kept,
+                              "weeks": forecast.held_out_weeks,
+                              "mae": forecast.confirmation_mae,
+                              "mase": forecast.confirmation_mase} | inside)
+    first = forecast.forward.iloc[0]
+    record_action(log, "forecast_made", target=measure, reason=ahead_line,
+                  evidence=artifact_id_of(FORWARD_PREFIX, measure, series),
+                  parameters={"series": series, "method": forecast.kept,
+                              "horizon": len(forecast.forward),
+                              "interval_multiples": choice.interval_multiples,
+                              "first_week_ahead": {"week": f"{first.name:%Y-%m-%d}"}
+                              | first.to_dict()})
+    for warning in forecast.warnings:
+        record_action(log, "warning_given", target=measure, evidence=scores_id,
+                      reason=as_sentence(warning), parameters={"series": series})
 
 
 def scores_of(inputs: StepInputs) -> list[dict[str, object]]:
