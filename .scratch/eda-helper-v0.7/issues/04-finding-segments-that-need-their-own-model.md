@@ -1,7 +1,7 @@
 # 04: Finding Segments that need their own model
 
 Type: research
-Status: open
+Status: claimed
 Blocked by: 01, 03
 
 ## Question
@@ -38,6 +38,18 @@ tests whether a model's slopes hold along every column. That paper has been
 1. Model-based partitioning with each store's own level removed first. Without that, it invents Segments.
 2. Whole stores moved between regressions, from many starts. Never single rows, which finds groups in noise and can't place a new row.
 3. The model with slopes held back, which both must beat.
+
+**What another session already measured,** on `research/v07-joint-search` (Codex, 2026-12-27), with small ridge models on data of its own.
+Start from it and don't repeat it:
+
+- Residuals times each column, summed by store, order the stores, and cutting that order finds the best two-way grouping without trying the 2,047.
+- Four splits so chosen, and a second split offered only where the first's own part still shows a contrast, matched the naive grid or beat it
+  (+0.48, 0.26 to 0.74) with 96.5% fewer fits. The average residual alone, as the ranking, did no better than chance.
+- A check on Validation rows kept apart cut false routes from 93% of controls to about 1%, and cost about 6 points of the gain.
+- **It loses where the first split hides:** where a store's difference shows only on weekends it was 7.6 points below the grid.
+
+**Left for this ticket:** 01's generator and 03's breaks as candidate places, rows that share a Unit, three kinds and more, the fewest rows, the hidden
+first split, false finds over a whole table, and what the check on Validation should cost.
 
 ## Done when
 
