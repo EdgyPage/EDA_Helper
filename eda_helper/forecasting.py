@@ -193,11 +193,16 @@ def _series_by_level(totals: pd.DataFrame, how: str
     index = pd.DatetimeIndex(weeks.astype("datetime64[D]"))
     series = {}
     for name in dict.fromkeys(names.values()):
-        week = named.loc[name].reindex(weeks, fill_value=0)
-        value = {"sum": week["total"], "count": week["rows"],
-                 "mean": week["total"] / week["rows"].replace(0, np.nan)}[how]
-        series[name] = pd.Series(value.to_numpy(), index=index, name=name)
+        week = _week_values_of(named.loc[name].reindex(weeks, fill_value=0), how)
+        series[name] = pd.Series(week.to_numpy(), index=index, name=name)
     return series, merged
+
+
+def _week_values_of(weeks: pd.DataFrame, how: str) -> pd.Series:
+    """Each week's value taken by `how`, from its rows' `total` and how many `rows` it has: a
+    week with none counts 0, sums to 0, and has a missing mean."""
+    return {"sum": weeks["total"], "count": weeks["rows"],
+            "mean": weeks["total"] / weeks["rows"].replace(0, np.nan)}[how]
 
 
 # The methods. `_chosen` chooses a method's shape and parameters on the weeks it is given and

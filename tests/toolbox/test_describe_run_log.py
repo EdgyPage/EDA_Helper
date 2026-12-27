@@ -53,8 +53,9 @@ from eda_helper import (cache, clean_dataset, report_describe, run_file, steps_d
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import ArtifactData, LineageEntry, StepInputs, StepResult
 from eda_helper.run_log import LogRow
-from eda_helper.steps_describe_run_log import (log_chart, log_columns_read, log_distribution,
-                                               log_headlines, log_overlap, log_pairs)
+from eda_helper.steps_describe_run_log import (log_chart, log_columns_described,
+                                               log_distribution, log_headlines, log_overlap,
+                                               log_pairs)
 from explore_walks import edit_run_file, fewer_resamples, printed_by
 from run_log_checks import as_logged
 from test_replay_script import lists_in
@@ -522,8 +523,8 @@ def _logged_at(columns: int) -> Callable[[], list[LogRow]]:
 
     def job() -> list[LogRow]:
         log: list[LogRow] = []
-        log_columns_read(log, CLEAN, ["training"], 400, dict.fromkeys(names, "numeric"),
-                         "table:a")
+        log_columns_described(log, CLEAN, ["training"], 400, dict.fromkeys(names, "numeric"),
+                              "table:a")
         for name in names:
             log_distribution(log, name, fits, steps_describe.SEED, "table:fits")
             log_chart(log, CLEAN, name, chart, "order_date", "table:chart")

@@ -21,6 +21,7 @@ import itertools
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
@@ -53,7 +54,17 @@ TRUE_GRAPH, WRONG_GRAPH = "causal-graph-1", "causal-graph-2"
 SECONDS = {"minute": 60, "hour": 3600, "day": 86_400}
 
 
-def _traits_of(made: MadeEffects | MadeExperiment) -> set[tuple[str, object]]:
+class MadeSource(Protocol):
+    """What the names and levels of a made Study go by."""
+
+    @property
+    def seed(self) -> int: ...
+
+    @property
+    def is_odd(self) -> bool: ...
+
+
+def traits_of(made: object) -> set[tuple[str, object]]:
     """Each thing the seed sets, with what it is here."""
     return {(each.name, getattr(made, each.name)) for each in fields(made)
             if each.name != "seed"}
@@ -76,7 +87,7 @@ class MadeEffects:
 
     @property
     def traits(self) -> set[tuple[str, object]]:
-        return _traits_of(self)
+        return traits_of(self)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -92,7 +103,7 @@ class MadeExperiment:
 
     @property
     def traits(self) -> set[tuple[str, object]]:
-        return _traits_of(self)
+        return traits_of(self)
 
 
 def made_effects(seed: int) -> MadeEffects:
@@ -135,7 +146,7 @@ def _later(times: pd.Series, unit: str, low: float, high: float, rng: np.random.
     return times + pd.to_timedelta(seconds, "s")
 
 
-def _names_of(plain: list[str], study: MadeEffects | MadeExperiment) -> dict[str, str]:
+def names_of(plain: list[str], study: MadeSource) -> dict[str, str]:
     """The name each of the `plain` columns goes by in the Study."""
     if not study.is_odd:
         return {name: name for name in plain}
@@ -143,7 +154,7 @@ def _names_of(plain: list[str], study: MadeEffects | MadeExperiment) -> dict[str
             for place, name in enumerate(plain)}
 
 
-def _levels_of(plain: list[str], study: MadeEffects | MadeExperiment, start: int) -> np.ndarray:
+def levels_of(plain: list[str], study: MadeSource, start: int) -> np.ndarray:
     """The levels a category holds: `plain`, or as many odd ones from the place `start` on."""
     if study.is_odd:
         plain = [ODD_LEVELS[(start + place) % len(ODD_LEVELS)] for place in range(len(plain))]
@@ -198,10 +209,10 @@ def _effects_tables(study: MadeEffects) -> tuple[pd.DataFrame, pd.DataFrame | No
         "order_id": [f"A{number:05d}" for number in range(count)],
         "ordered_at": _stamped(ordered), "day": ordered.dt.strftime("%Y-%m-%d"),
         "site": np.array(SITES)[rng.integers(0, len(SITES), count)],
-        "grade": _levels_of(["A", "B"], study, 0)[grade],
+        "grade": levels_of(["A", "B"], study, 0)[grade],
         "moisture": np.round(moisture, 4).astype(str), "baked_at": _stamped(baked),
         "temperature": np.round(temperature, 4).astype(str),
-        "mode": _levels_of(["fast", "slow", "eco"], study, 3)[mode],
+        "mode": levels_of(["fast", "slow", "eco"], study, 3)[mode],
         "packed_at": _stamped(_later(baked, "hour", 1, 20, rng)),
         "shipped_at": _stamped(shipped)}, dtype=object)
     readings, followed = _readings_of(study, orders, ordered, rng)
@@ -212,7 +223,7 @@ def _effects_tables(study: MadeEffects) -> tuple[pd.DataFrame, pd.DataFrame | No
     if study.is_missing:
         for name in ("moisture", "temperature", "mode", "value", "late"):
             orders.loc[rng.random(count) < 0.04, name] = ""
-    names = {name: name for name in orders} | _names_of(
+    names = {name: name for name in orders} | names_of(
         ["grade", "moisture", "temperature", "mode"], study)
     return orders.rename(columns=names), readings, names
 
@@ -337,7 +348,7 @@ def _experiment_table(study: MadeExperiment) -> tuple[pd.DataFrame, list[str]]:
     order = np.arange(len(runs)) if study.design == "batches" else rng.permutation(len(runs))
     runs = runs[order]
     plain = ["temperature", "pressure", "speed", "catalyst"][:runs.shape[1]]
-    names = _names_of(plain, study)
+    names = names_of(plain, study)
     table = pd.DataFrame({
         "run_id": [f"r{number:04d}" for number in range(len(runs))],
         "run_date": (FIRST_DAY + pd.to_timedelta(np.arange(len(runs)) // 5, "D"))
@@ -347,7 +358,7 @@ def _experiment_table(study: MadeExperiment) -> tuple[pd.DataFrame, list[str]]:
         settings = _SETTINGS.get(study.design)
         if settings is None:
             count = int(runs[:, place].max()) + 1
-            settings = _levels_of([f"{name} {number}" for number in range(count)], study,
+            settings = levels_of([f"{name} {number}" for number in range(count)], study,
                                   3 * place)
         table[names[name]] = np.array(settings, dtype=object)[runs[:, place]].astype(str)
     batch = np.arange(len(runs)) // 12

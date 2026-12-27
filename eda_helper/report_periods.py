@@ -27,6 +27,8 @@ from .period_search import PeriodSearch
 from .period_search import searches_of
 from .period_tests import TARGET_QUANTILES
 from .records import ArtifactData, LineageEntry, StepInputs
+from .replay_recipe import script_parts
+from .replay_workflows import PERIODS
 from .report_pages import Section, nothing_to_draw_note
 from .report_periods_searches import (
     HELD_OUT_ENTRY, _claims_html, _day_groups_html, _period_columns_html, _recurring_html,
@@ -123,7 +125,7 @@ def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
             key=f"change-{search.key}", label=_where_long(search), finding=body,
             headline=headline,
             graph=effects_figure(links, search, in_sample_effects_id(search), headline)))
-    return sections
+    return sections + [part.section() for part in script_parts(links, PERIODS)]
 
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks

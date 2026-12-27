@@ -1,7 +1,7 @@
 # 35: Forecast, periods and describe get Replay scripts
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 34
 
 ## What to build
@@ -265,3 +265,64 @@ guide, `CHANGES.md`.
   - Costs are told as growth for twice the size.
   - Finish with the Status `resolved`.
 - 26 is being finished beside this and 27 comes after it: leave `predict_*.py` and `report_publish.py`'s part on predicting scripts alone.
+- 2026-12-27. **Tests phase, part 2.** `test_replay_workflows.py` (6 runs) and `test_replay_made_workflows.py` (`made_workflows.py`'s 60 made Studies, 20 for each Workflow, 19 of them kept for the nightly)
+  test the seam `packet/replay/<forecast|periods|describe>.py`, run without the Toolbox, its `-result.json`, and the `column_read` and `constants_used` rows. `replayed_estimates.py` lists each number of the log a script compares, and `replayed_workflows.py` each table.
+  - **A choice of the tests' for the builder:** the log holds few of the tables' numbers, so a script also writes each table it makes again to `<name>-tables` beside itself, compares it with the packet's own file, and names that file in `differences` where a cell differs. A packet with no such file is said to have none.
+  - **Newer weeks:** `python replay/forecast.py <newer>.csv`, an argument in any place beside the Study's folder. It writes `forecast-from-newer-weeks.csv`. The kept method keeps its shape and is fitted again to every week.
+  - A run with no number to make again (periods with too few weeks) has no script, and its README says why.
+  - May be named as not covered: the timeline test's p-value, periods' control charts, the adjusted graph, adversarial validation, unusual rows and top terms. The Leads' figures are asked for, by the maintainer's entry, though part 1's table said no.
+  - A numeric parameter the log gains fails until a list in `replayed_estimates.py` names it. `resamples`, `blocks`, `block_length` and `block_lengths` already are.
+  - Constant columns: prepare leaves a column of one value out, so the Studies have one that nearly is, and a count of rows that never changes from week to week.
+  - Renaming `steps_describe_run_log.log_columns_read` needs the import in `test_describe_run_log.py` changed with it.
+  - Outside Files: `tools/test_registry.py` leaves the made Studies' file to the nightly. Both new test files need their time measured for CI's shards once they pass, and then the nightly's count of shards checked.
+- 2026-12-27. **Implement phase, part 2.** `replay_workflows.py` makes each recipe from the log, as `replay_estimates.py` does; `replay_forecast.py`, `replay_periods.py` and `replay_describe.py` hold the steps, and
+  `replay_tables.py` writes the tables and compares them. All 60 made Studies match, run once outside pytest, and the 19 kept ones in it. Choices the ticket left open:
+  - A table that differs makes the verdict "doesn't match". A table the packet lacks is only said to be missing.
+  - The timeline's Periods are given and its search isn't made again. The tests of recurring Periods and of day groups are, whole. The Leads' models are fitted again only where a Lead was offered.
+  - Newer rows go through the run's own Cleaning script and what prepare made. Where several Raw data sources had one, the script says it can't tell which to use and forecasts nothing from them.
+  - describe's script is about 200 lines, one step a section, so it lists no sections at its top.
+  - A column of a Derived set, or one a script can't make, leaves the whole run with no script, and the reason is said.
+  - The log gained `has_split_units` (`capability_read`), and `unit_key` and `seed` (`lead_offered`). `column_read` and `constants_used` no longer need a Target, since describe has none.
+  - To be copied, `period_tests.py` imports names and not the module, tables of functions are copied as written, and a name two copied modules shared was changed in one: `_row_chunks` and `_terms_in`
+    (`streamed_fits`), `MISSING_GROUP` (`segments`), `FITTED_ROWS` (`suite_distributions`), `FEWEST_PAIRED_ROWS` and `_values_by_code_of` (`associations`), `_groups_in` (`capability`). No number moves.
+  - Outside Files, each needed by the above: `report_publish.py` (`rows.csv` gets `split_units` where describe read a capability, whose interval draws whole Units), `run_log/actions.py`,
+    `steps_explore_run_log.py` (docstrings), `segments.py` (`measured_segment_tables_of`), `graph_menu.py`, `suite_tests.py`, `interactions.py`, `report_experiment.py` (`replay_recipe.script_parts`, now shared),
+    `tools/toolbox_registry.py`, `CONTEXT.md`, `docs/main-readme.md`, `guide.html`, `tests/file_seconds.json`, and `.github/workflows/nightly.yml` (10 shards, since the made Studies took one from a full walk).
+  - Expectations changed in other tests: `test_report_describe.py` (the new section), `test_period_tests.py`, `test_describe_run_log.py` and `test_costs.py` (renamed names). `replayed_estimates.py` names `column_read`'s
+    `settings`, a number prepare was given, among those taken as given.
+  - Growth of a script's time for twice the size, the best of 3 runs on one made Study each: describe 1.45 times (20,000 to 40,000 rows), periods 1.79 times (60 to 120 weeks, with no Lead). forecast has no
+    fair figure: with twice the weeks the run kept another method, whose fit costs more or less.
+- 2026-12-27. **Fix phase, part 2.** The functions of `steps_describe.py` and `steps_periods.py` a script copies are named with an underscore, since a steps file's public functions are its steps.
+  Two more shared names were changed in one module: `_design_block` in `collinearity.py` (now `_complete_rows`) and `_counts_of` in `suite_models.py` (now `_part_counts_of`), both outside Files, since a script couldn't hold both.
+  - Expectation changed: `test_any_steps_can_share_one_functions_file` put the steps of every Workflow but one in one file. A script is one Workflow's, so it now takes the shared steps with those of each Workflow in turn, all five. Names that only two Workflows' steps share, such as `_model_of`, may stay.
+- 2026-12-27. **Review fixes, part 2.** Every finding of both reviewers is fixed, the smells too; none is declined.
+  - The steps are named `measure_timeline`, `find_recurring`, `group_days` and `measure_capability`. The models that look for Leads are the table `replay_periods.LEADS_MODELS`, which a test holds to `suite_models`' rows:
+    reading `MODEL_CODE` itself would copy every model into the script.
+  - **Edges are compared.** The log's `first_weeks` are scores, one a Period, for a set seen in only two years and never tested too. A set of another count fails, since each score's name says "Period 2 of 3". `day_groups` are
+    scores, one a day: the number of its group. Only groups that were tested have a step, since otherwise the days are one group. The timeline's edges stay given.
+  - `replayed_estimates.py`, of the tests phase, is stricter for it: `first_weeks` and `day_groups` moved from the numbers taken as given to those compared.
+  - A series with no newer value in a week the file has rows in is named with that week.
+  - **The example Study:** `test_replay_small_example_workflows.py` runs the three on the small example, a tenth of the orders, as 34's test does, and all three match. describe's run draws every resample, since its script does.
+  - **Growth of forecast's steps for twice the weeks** (200 to 400), the method and shape held, the best of 3 by processor time: ETS 1.30 times, ARIMA 1.02, seasonal naive 1.67. This replaces "no fair figure" above. It times
+    `build_weekly_series` and `forecast_series` in one process, on a busy machine, not the reading of the data.
+  - Outside Files: `forecasting.py` (`_week_values_of`, shared with newer weeks), `explore_walks.py` (the small example prepared without the walk cache), `suite_models.py` (one line was too long), `tools/test_registry.py` (the new test
+    file is the nightly's), `nightly.yml` (11 shards), `file_seconds.json` and `guide.html`. The new file's time, 932 s, was measured on a busy machine, so CI's is likely less. `test_replay_workflows.py` has three more tests and wasn't measured again.
+
+- 2026-12-27. **Wording phase, part 2.** The beginner reader's report is the second half of [reports/35-beginner-reader.md](../reports/35-beginner-reader.md), verbatim, after part 1's.
+  - Fixed in the printout: stop 1 (the column of parts is 16 wide, in explore's scripts too), 2 (it says how many Periods the run didn't keep) and 11.
+  - Fixed in a script's comments and opening: 2 to 7 and 12 to 17. 9 and 10 are said there and in the packet's README, 8, 12 and 15 in the README.
+  - Fixed elsewhere: 5 and 20 in the guide (`guide.html` built again), 19 in `report_decided.py`, 21 in `docs/main-readme.md` and `CHANGES.md`, and 22's next step.
+  - The line on "doesn't match" now reads "at least one of them differs by more" in every script.
+  - Left: 9's and 10's printout, since a count of the rows left out and a last line that covers the newer weeks are new behaviour. 8's verdict is every script's.
+  - Left for the user, since each changes what a sentence claims: 18, and the report's list of sentences that claim too much.
+  - Routine edits outside Files: `report_decided.py`'s heading, `docs/main-readme.md` and `guide.html`.
+- 2026-12-27. **Finish phase, part 2.** The suite passed and every review finding is fixed or answered above. The Status is `resolved`.
+
+### Rows for the one-function table, part 2
+
+| Task | The one function |
+|---|---|
+| The tables a Replay script made again, beside the packet's | `replay_tables.table_differences_of` (0.6's 35) |
+| Every pair of columns measured and ranked | `steps_describe._ranked_pairs_of` (0.6's 35) |
+| A week's sum, mean or count, from its rows' total and count | `forecasting._week_values_of` (0.6's 35) |
+| The Report's section on checking its numbers by a script | `replay_recipe.script_parts` (0.6's 35) |

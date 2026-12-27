@@ -37,14 +37,17 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import period_search
 from .cache import exact_quantiles
 from .effect_sizes import Effect
 from .intervals import (benjamini_hochberg_adjusted, block_bootstrap_interval,
                         block_length_of, level_text, resamples_of,
                         significance_level_of)
-from .period_search import (DAY_NAMES, DayGroups, RecurringPeriods, TimelinePeriods, TimeTable,
-                            cost_of_groups, iso_years_and_weeks, mondays_of, weekday_of)
+from .period_search import (DAY_NAMES, DAYS_IN_WEEK, MOST_PERIODS, RECURRING_WEEKS_APART,
+                            SHORTEST_WEEKS, DayGroups, RecurringPeriods, TimelinePeriods,
+                            TimeTable, best_periods_by_count, cost_of_groups,
+                            day_of_week_groups, distances_of, elbow_and_runner_up,
+                            iso_years_and_weeks, mondays_of, recurring_period_column,
+                            recurring_periods, shortest_steps, weekday_of)
 from .refusals import refuse
 from .text import number_text, percent_text
 from .suite_transforms import is_number_dtype
@@ -215,15 +218,15 @@ def timeline_test(table: TimeTable, found: TimelinePeriods, seed: int, level: fl
                                            "to test: the data are one Period."))
     if length is None:
         return replace(untested, sentence=_too_short_sentence(table, found.count))
-    shortest = period_search.shortest_steps(table.grain)
+    shortest = shortest_steps(table.grain)
     rng = np.random.default_rng(seed)
     shuffled = np.empty(permutations)
     for draw in range(permutations):
         order = _block_permutation(len(found.distances), length, rng)
-        by_count = period_search.best_periods_by_count(found.distances[np.ix_(order, order)],
-                                                       shortest, period_search.MOST_PERIODS)
+        by_count = best_periods_by_count(found.distances[np.ix_(order, order)], shortest,
+                                         MOST_PERIODS)
         costs = {count: cost for count, (cost, _) in by_count.items()}
-        shuffled[draw] = _share_removed(costs, period_search.elbow_and_runner_up(costs)[0])
+        shuffled[draw] = _share_removed(costs, elbow_and_runner_up(costs)[0])
     shuffles = _Shuffles(observed=_share_removed(found.costs, found.count), shuffled=shuffled,
                          seed=seed)
     p_value = _p_value_of(shuffles)
@@ -386,13 +389,13 @@ def recurring_test(table: TimeTable, seed: int, level: float,
     exploratory only. Each Predictor's change between neighbouring Periods on the held-out
     year has a permutation p-value, adjusted across them by Benjamini-Hochberg. Each is judged
     at confidence `level`, and each change's interval is at it."""
-    over_every_year = period_search.recurring_periods(table)
+    over_every_year = recurring_periods(table)
     years = over_every_year.years
     if len(years) < 3:
         return _untested_recurring(over_every_year, seed, permutations)
     found_on, held_out_year = years[:-1], years[-1]
     step_years, step_weeks = iso_years_and_weeks(table.starts.astype(np.int64))
-    found = period_search.recurring_periods(_table_of(table, np.isin(step_years, found_on)))
+    found = recurring_periods(_table_of(table, np.isin(step_years, found_on)))
     untested = RecurringTest(
         years=years, found_on=found_on, held_out_year=held_out_year, recurring=found,
         tested=False, proposed=False, exploratory_only=False, held_out_first_weeks=[],
@@ -403,17 +406,15 @@ def recurring_test(table: TimeTable, seed: int, level: float,
     length = _block_length_of(held_out)
     if not found.proposed or length is None:
         return untested
-    codes = period_search.recurring_period_column(pd.Series(held_out.starts),
-                                                  found).cat.codes.to_numpy()
-    distances = period_search.distances_of(held_out)
+    codes = recurring_period_column(pd.Series(held_out.starts), found).cat.codes.to_numpy()
+    distances = distances_of(held_out)
     rng = np.random.default_rng(seed)
     shuffles = _frozen_cut_shuffles(distances, codes, length, rng, permutations, seed)
     count = len(found.first_weeks)
-    own = period_search.best_periods_by_count(distances, period_search.SHORTEST_WEEKS, count)
+    own = best_periods_by_count(distances, SHORTEST_WEEKS, count)
     own_weeks = [int(week) for week in step_weeks[in_held_out][own[count][1]]]
     apart = int(np.max(np.abs(np.array(own_weeks) - np.array(found.first_weeks))))
-    holds = (_is_rare(shuffles, level)
-             and apart <= period_search.RECURRING_WEEKS_APART)
+    holds = _is_rare(shuffles, level) and apart <= RECURRING_WEEKS_APART
     periods = [np.flatnonzero(codes == code) for code in range(count)]
     tested = replace(
         untested, tested=True, proposed=holds, held_out_first_weeks=own_weeks,
@@ -492,7 +493,7 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
     if test.proposed:
         return (f"Found on {years}, the {periods} held on {year}, a year they were not found "
                 f"on: {shown}, and {year}'s own search put each boundary within "
-                f"{number_text(period_search.RECURRING_WEEKS_APART)} weeks of theirs.")
+                f"{number_text(RECURRING_WEEKS_APART)} weeks of theirs.")
     opening = (f"Found on {years}, the {periods} did not hold on {year}, a year they were not "
                f"found on")
     if not _is_rare(shuffles, level):
@@ -501,7 +502,7 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
             "no recurring Period is proposed.")
     return (f"{opening}: {shown}, but {year}'s own search put its boundaries at weeks "
             f"{joined_as_list([str(week) for week in test.held_out_first_weeks])}, more "
-            f"than {number_text(period_search.RECURRING_WEEKS_APART)} weeks from theirs (weeks "
+            f"than {number_text(RECURRING_WEEKS_APART)} weeks from theirs (weeks "
             f"{joined_as_list([str(week) for week in first_weeks])}), so no recurring Period "
             f"is proposed.")
 
@@ -630,7 +631,7 @@ def day_groups_test(table: TimeTable, seed: int, level: float,
                f"data has {number_text(len(weeks))}.")
     earlier_weeks = (len(weeks) + 1) // 2
     earlier = np.isin(mondays, weeks[:earlier_weeks])
-    found = period_search.day_of_week_groups(_table_of(table, earlier))
+    found = day_of_week_groups(_table_of(table, earlier))
     untested = DayGroupsTest(
         found=found, earlier_weeks=earlier_weeks, later_weeks=len(weeks) - earlier_weeks,
         tested=False, holds=False, later_groups=[], share_removed=None, p_value=None,
@@ -641,7 +642,7 @@ def day_groups_test(table: TimeTable, seed: int, level: float,
         return untested
     later = _table_of(table, ~earlier)
     shuffles = _day_shuffles(later, found.groups, seed, permutations)
-    later_groups = period_search.day_of_week_groups(later).groups
+    later_groups = day_of_week_groups(later).groups
     holds = (_is_rare(shuffles, level)
              and later_groups == found.groups)
     tested = replace(untested, tested=True, holds=holds, later_groups=later_groups,
@@ -660,7 +661,7 @@ def _day_shuffles(later: TimeTable, groups: list[list[str]], seed: int,
         days += [DAY_NAMES.index(day) for day in group]
         group_of_day += [number] * len(group)
     codes = np.array(group_of_day)
-    distances = period_search.distances_of(later)
+    distances = distances_of(later)
     rng = np.random.default_rng(seed)
     shuffled = np.empty(permutations)
     for draw in range(permutations):
@@ -676,7 +677,7 @@ def _positions_by_week(table: TimeTable) -> np.ndarray:
     day_numbers = table.starts.astype(np.int64)
     weekdays = weekday_of(day_numbers)
     weeks, week_of_step = np.unique(mondays_of(day_numbers), return_inverse=True)
-    positions = np.full((len(weeks), period_search.DAYS_IN_WEEK), -1)
+    positions = np.full((len(weeks), DAYS_IN_WEEK), -1)
     positions[week_of_step, weekdays] = np.arange(len(day_numbers))
     return positions
 

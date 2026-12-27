@@ -166,12 +166,12 @@ def lead_basis_of(segment: str, tables: dict[str, pd.DataFrame], shown: str, lev
 
 
 def log_leads(log: list[LogRow], target: str, column: str, tables: dict[str, pd.DataFrame],
-              found: dict[str, tuple[Lead, LeadBasis, str]], level: float, evidence: str
-              ) -> None:
+              found: dict[str, tuple[Lead, LeadBasis, str]], level: float, evidence: str, *,
+              unit_key: str | None, seed: int) -> None:
     """Add a row for each group of a Grouping `column`, from every model's Segment table in
     `tables`: the Leads `found`, each with what it rests on and its sentence, by its group, and
-    each group left out,
-    with why, judged at confidence `level`."""
+    each group left out, with why, judged at confidence `level`. `unit_key` is the column whose
+    Units each interval draws whole, by the `seed`."""
     by_model = {model: table.set_index("segment") for model, table in tables.items()}
     first = next(iter(by_model.values()))
     for segment in first.index.drop("overall"):
@@ -186,7 +186,8 @@ def log_leads(log: list[LogRow], target: str, column: str, tables: dict[str, pd.
         record_action(log, "lead_offered", target=target, column=column, evidence=evidence,
                       reason=sentence,
                       parameters=about | {
-                          "error_here": lead.error_here, "error_overall": lead.error_overall,
+                          "unit_key": unit_key, "seed": seed, "error_here": lead.error_here,
+                          "error_overall": lead.error_overall,
                           "large_miss_share": basis.share, "low": basis.low,
                           "high": basis.high, "large_miss_share_overall": basis.overall,
                           "largest_adjusted_p_value": basis.largest_p_value,

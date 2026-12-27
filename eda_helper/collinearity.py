@@ -365,7 +365,7 @@ def _design_of(columns: dict[str, pd.Series], predictors: list[str]) -> _Design:
     centred = np.zeros((len(names), len(names)))
     chunk_rows = max(1, DESIGN_CELLS // len(names))
     for start in range(0, first_pass.length, chunk_rows):
-        block = _design_block(columns, predictors, kinds, levels, start, start + chunk_rows)
+        block = _complete_rows(columns, predictors, kinds, levels, start, start + chunk_rows)
         block -= means
         centred += block.T @ block
     return _Design(names=names, terms=terms, kinds=kinds, rows=first_pass.rows, means=means,
@@ -450,8 +450,8 @@ def _columns_of(columns: dict[str, pd.Series], predictors: list[str], kinds: dic
     return names, terms, np.array(means), levels
 
 
-def _design_block(columns: dict[str, pd.Series], predictors: list[str], kinds: dict[str, str],
-                  levels: dict[str, list[int]], start: int, stop: int) -> np.ndarray:
+def _complete_rows(columns: dict[str, pd.Series], predictors: list[str], kinds: dict[str, str],
+                   levels: dict[str, list[int]], start: int, stop: int) -> np.ndarray:
     """The design's rows from `start` to `stop` that every Predictor has: each number's
     values, and a 0/1 column for each category level that takes one."""
     values = _chunk_values(columns, predictors, kinds, start, stop)

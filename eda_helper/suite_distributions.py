@@ -37,7 +37,7 @@ from .suite_transforms import numbers_of
 from .text import number_text
 
 # The most rows a column is fitted on; a longer column is sampled.
-MOST_ROWS = 200_000
+FITTED_ROWS = 200_000
 # The fewest present values a column is fitted on.
 FEWEST_VALUES = 20
 # The largest count the count fits take: their Anderson–Darling statistic sums over every
@@ -187,7 +187,7 @@ def fits_of(values: np.ndarray, column_type: str, seed: int) -> DistributionFits
         refuse(f"{column_type!r} isn't one of the nine column types, so no distribution can "
                f"be fitted to it. Give one of: {', '.join(MEASURE_TYPES + DATE_TYPES)}, "
                f"{', '.join(CODED_TYPES)}.")
-    sample = stated_sample(len(values), MOST_ROWS, seed)
+    sample = stated_sample(len(values), FITTED_ROWS, seed)
     present = np.array([], dtype=np.float64)
     if column_type in MEASURE_TYPES:
         sampled = np.asarray(values[sample.rows], dtype=np.float64)

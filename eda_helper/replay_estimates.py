@@ -102,13 +102,16 @@ _CELLS_NOT_COVERED = "how many rows ran each combination of the Factors' levels"
 class DatasetNeeded:
     """What a script reads of one Clean dataset: its `name`, the parameters of its
     `dataset_used` row (`used`) and of each column's row (`columns`), the columns `wanted`, and
-    the `steps` that use them."""
+    the `steps` that use them; whether it can add a file of newer rows (`takes_newer_rows`); and
+    whether it reads the Unit the Split kept each row with (`has_split_units`)."""
 
     name: str
     used: dict[str, object]
     columns: dict[str, dict[str, object]]
     wanted: list[str]
     steps: list[dict[str, object]] = field(default_factory=list)
+    takes_newer_rows: bool = False
+    has_split_units: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

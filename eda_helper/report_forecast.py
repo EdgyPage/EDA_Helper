@@ -26,6 +26,8 @@ from .charts_models import method_scores_chart
 from .charts_time import forecast_chart
 from .forecasting import LEVELS, Forecast
 from .records import ArtifactData, StepInputs
+from .replay_recipe import script_parts
+from .replay_workflows import FORECAST
 from .report_pages import Section
 from .report_shared_topics import Part
 from .steps_forecast import (
@@ -297,7 +299,7 @@ def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
         sections.append(dataclasses.replace(
             _series_section(score, body, links), headline=headline,
             graph=_forecast_figure(score, links, headline)))
-    return sections
+    return sections + [part.section() for part in script_parts(links, FORECAST)]
 
 
 def _forward_of(score: dict[str, object], links: report.ReportLinks) -> ArtifactData:

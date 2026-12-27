@@ -455,7 +455,8 @@ _Avoid_: output, result file
 A Python file in the Data packet that makes one model and its scores again without the Toolbox,
 from the Raw data and the run's choices, and compares them with what the run published. A
 script of an effects run makes one Target's estimates again, and a script of an experiment makes
-its estimates, each script listing which. Where the run doesn't say which Raw data rows a Clean
+its estimates, each script listing which. A run of forecast, periods or describe has one script,
+which makes its numbers and tables again, and forecast's also forecasts on from newer weeks. Where the run doesn't say which Raw data rows a Clean
 dataset came from, these start from that Clean dataset. It holds the steps in order, and calls the functions in its Functions
 file. Its verdict is one of three: matches, doesn't match, or not reproduced, where it couldn't
 go on. It carries on past anything that differs. The Toolbox writes it and never runs it.

@@ -249,19 +249,21 @@ def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
     return folder
 
 
-def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
+def newly_prepared_small_example(folder: Path) -> Path:
     """`prepared_study(folder)` of an example Study whose sites take a tenth of the orders
-    (about 5,000): the same columns, problems and Split, prepared once for the code that makes
-    it (`walked_runs`) and copied into `folder`."""
+    (about 5,000): the same columns, problems and Split."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(example_data, "QUIET_DAY_ORDERS",
+                      {site: orders / 10 for site, orders in
+                       example_data.QUIET_DAY_ORDERS.items()})
+        return prepared_study(folder)
 
-    def prepared_small(tree: Path) -> Path:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(example_data, "QUIET_DAY_ORDERS",
-                          {site: orders / 10 for site, orders in
-                           example_data.QUIET_DAY_ORDERS.items()})
-            return prepared_study(tree)
 
-    return walked_runs.copied_build(factory, "prepared-small-example", prepared_small, folder)
+def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
+    """`newly_prepared_small_example`, prepared once for the code that makes it (`walked_runs`)
+    and copied into `folder`."""
+    return walked_runs.copied_build(factory, "prepared-small-example",
+                                    newly_prepared_small_example, folder)
 
 
 # What a step's saved result held before 0.6.

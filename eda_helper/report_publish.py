@@ -31,7 +31,7 @@ from .artifacts import artifact_id_of, artifact_of, packet_files_of, write_artif
 from .cache import is_column_folder, read_column_index
 from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, SPLIT_COLUMNS,
                             VALIDATION, WEIGHT_COLUMN, CleanOrigin, open_clean_dataset,
-                            read_clean_origin)
+                            read_clean_origin, read_split_units)
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
@@ -42,7 +42,7 @@ from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
 from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, modelled_targets,
                             rows_mark_of, write_replay_scripts)
-from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT
+from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT, SPLIT_UNITS
 from .report_decided import NO_LOG, page_of_each_life, resolve_life_links
 from .report_decided import KEY as DECIDED
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
@@ -63,6 +63,7 @@ from .run_log.trace import REPORT_STEP, write_trace
 from .run_file import hash_of_file
 from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
                           software_versions)
+from .steps_describe import CAPABILITY_READ_ID
 from .steps_explore import SEED
 from .steps_explore_model_replay import _model_rows_again_of, _network_curve_rows_of
 from .steps_explore_model_rows import _shared_scoring_rows
@@ -178,14 +179,21 @@ def _write_rows(packet: Path, inputs: StepInputs, origins: list[CleanOrigin]) ->
     data source, its number there from 0, its part of the Split, whether the Split left it out
     (`left_out`) and its `weight`, where the Split has them, and, for each Target explore
     modelled, whether its models read the row, whether its Bayesian network did, and the row's
-    Unit by number, where a model needs it and the Unit key doesn't give it. It holds no value
-    of the data. A Clean dataset with no saved row numbers, as an older version wrote,
-    has no rows here. The dataset's name is a column only where the run read several. Each
-    dataset's rows are written before the next's are read."""
+    Unit by number, where a model needs it and the Unit key doesn't give it, or a describe run
+    read a capability, whose interval draws whole Units. It holds no value of the data. A Clean
+    dataset with no saved row numbers, as an older version wrote, has no rows here. The
+    dataset's name is a column only where the run read several. Each dataset's rows are written
+    before the next's are read."""
     numbered = [origin for origin in origins if origin.holds_rows()]
     modelled = modelled_targets(inputs, [origin.folder.name for origin in numbered])
+    charted = inputs.earlier.get("weekly_charts", StepResult())
+    reads_capability = any(artifact.id.startswith(CAPABILITY_READ_ID)
+                           for artifact in charted.artifacts)
     for position, origin in enumerate(numbered):
         rows = _row_places_of(origin, inputs, modelled)
+        units = read_split_units(origin.folder, len(rows)) if reads_capability else None
+        if units is not None:
+            rows[SPLIT_UNITS] = units
         if len(origins) > 1:
             rows.insert(0, "clean_dataset", origin.folder.name)
         rows.to_csv(packet / ROWS_FILE, mode="a", header=position == 0, index=False,

@@ -111,3 +111,132 @@ These read as honest: "Whether they are real is the test's to say", "It is no fi
 1. **`periods_tested` and 30's R8 (stops 9 and 10).** A row can be `tested` false and `kept` true, and R8's "one Period" is true only for the timeline kind. This one leads to a wrong answer, not just a slow one.
 2. **Headlines (stops 1 to 3).** The word has two meanings, pairs whose intervals reach 0 are "led with", and the strongest pair in the data "states no finding".
 3. **`interval_multiples` and the forecast's intervals (stop 19).** 0.589 and 0.599 standard errors for 80% and 95%, with nothing to say why they are nearly equal or how far to trust them.
+
+# Beginner reader: ticket 35, part 2 (Replay scripts of forecast, periods and describe)
+
+**What I read.** I read the diff's docstrings, `CHANGES.md`, `CONTEXT.md`, the main README, the guide entry "The Replay script", and the new text of the scripts, packet README, Report and run log. No file under `copilot/` changed.
+
+I also made three of the tests' runs in a scratch folder: `by site, from raw data` (forecast), `planted` (periods) and `orders` (describe). I read each script, its printout, its packet README and the Report's "Check these numbers" section. All three scripts match. I ran `forecast.py` with four newer files: one with gaps, one too old, one lacking a column and one that doesn't exist.
+
+I did not run the full example Study. The first forecast run uses the tests' stub Report, so I did not see forecast's "Check these numbers" on a page. "Script line" below is a line of a generated script, with its source after it.
+
+## Stops
+
+### Printouts
+
+1. **`eda_helper/replay_functions.py:2228` and `:2238`**, `{'part':<13}`. Describe prints `rows describedskew   1.8133235` and `rows describedaic   6741.3606`.
+   - I expected a part and a number's name. I read "describedskew" as one word and looked for it in `run-log-actions.csv`.
+   - "rows described" is 14 characters in a column of 13, so every number of describe's table is run together. "held-out year" is exactly 13, so by the same format periods would print `held-out yearshare_removed`. I had no run that shows that one.
+   - **Stuck**, until I counted characters.
+
+2. **Periods script lines 171-183** (`replay_script.py:642`, `replay_periods.py:119`). The comment says "Read the Periods that begin at `first_steps`, as the run's search put them". The call has `first_steps=["2024-01-01", "2024-03-04", "2024-04-08", "2025-06-16"], kept=False`. The printout says "site = south: the run took these rows as one Period."
+   - Four Periods or one? I had to work out that the search proposed four and the test then rejected them. Nothing in the script says that `kept=False` means this.
+   - **Stuck**.
+
+3. **Forecast script lines 44-47** (`replay_workflows.py:48`), "how many standard errors each interval reaches". The printout gives `interval_multiples 1.1161935` for 80% and `1.2492467` for 95%.
+   - A Green Belt expects 1.28 and 1.96, so I thought the script was wrong. The reason ("With few such weeks the two can be nearly equal, and far from the 1.28 and 1.96 of a normal curve") is only in `run-log-actions.csv`.
+   - **Stuck**, then a lookup.
+
+4. **Forecast printout**, `lower_80` beside `model_lower_80` (252.2 and 235.6 for one series, −0.57 and 61.9 for another).
+   - Two different 80% intervals for one week. The script's opening speaks of "their intervals" and never says there are two kinds, or which one the Report gives.
+   - **Stuck**, then a lookup.
+
+5. **Periods script line 96** (`replay_script.py:643`), "work out how clear they are (`share_removed`)". The printout gives 0.606, 0.700 and 0.053.
+   - Share of what, removed from what? Is 0.6 clear? The guide's bullet (`docs/guide/replay-script.md:45`) says "how clear the Periods are" and doesn't define it either. The dictionary does: how much nearer the weeks are to their own Period than to all weeks.
+   - **A lookup**.
+
+6. **Periods printout**, "Periods that begin in the weeks 1, 31 of a year, not tested." The opening (script line 18) promises "the Periods that recur each year and the groups of days of the week, with the test of each".
+   - I looked for the test and for the days of the week, and found neither. Two years are too few for the test, and this run grouped no days. The list doesn't depend on what the run had.
+   - The same happens at script line 28, "each Target in each Period of an accepted column", and in describe's lines 29-30 (adversarial validation, top terms of a text column). I couldn't tell from the script whether this run had any of them.
+   - **A reread**.
+
+7. **Periods printout**, `gap_closed_by_columns -0.16239138`.
+   - A negative share of a gap closed. The dictionary explains it ("they explain none of it"). The script doesn't.
+   - **A lookup**.
+
+8. **Last line of the periods and describe runs**, "matches, but not everything is as it was in the run. The run doesn't say which Raw data rows clean-shifts-1 came from."
+   - I read "not everything is as it was" as something having changed. Nothing had: the run never recorded those rows. The README's step 3 explains only "matches" alone, so this run can never give the answer I was told to look for.
+   - **A reread**.
+
+### Forecasting on from newer weeks
+
+9. **Forecast script line 20** (`replay_workflows.py`), "Rows in weeks the run already read aren't read again."
+   - If my run ended midweek, its last week is half counted. The other half is in my newer file, and is dropped. I expected the printout to say how many rows weren't read, or that the run's last week may be short. It says only which week was last. From the code (`replay_forecast.py`, `came_in > last_week`), nothing is printed.
+   - **Stuck**: I still don't know what to do in that case.
+
+10. **The file that couldn't be used.** With `nothere.csv` or `lack.csv` the printout says "So there is no forecast from newer weeks." About 60 lines later the last line is `matches`.
+    - The README tells me to read the last line. Doing that, I would think the forecast had worked. The same happens where the file holds nothing newer.
+    - **A reread**.
+
+11. **`replay_forecast.py:129`**, "Give its path from the folder this runs in."
+    - Is that the script's folder, or the one my terminal is in? The script's opening runs it from `replay`, and the README from the packet's folder, so `newer.csv` belongs in a different place for each.
+    - **A moment**.
+
+12. **Packet README and script line 15**, "with the columns the run read, written as the Raw data has them".
+    - Which columns? They aren't listed there. They are in the `types` of step 4 of the script.
+    - **A moment**.
+
+### Script text
+
+13. **Script lines 1-2 of all three** (`replay_workflows.py:112`), "Make each number of a forecast run listed below again, and compare it with the run's:" and then the single word "forecast".
+    - I expected a list after the colon. The list is 23 lines lower. "listed below" seems to go with "run".
+    - **A reread**.
+
+14. **"the Data packet's table of each of these"** (`replay_workflows.py:82`), under "It makes these again".
+    - "Each of these" is the list the line itself is in. I took it to mean that every item above has its own table, but the test for a pattern has none.
+    - **A reread**.
+
+15. **"matches": every number is within 1 part in 1,000,000** (script line 53 and packet README step 3).
+    - Tables aren't mentioned, though a differing table also gives "doesn't match". Only the guide (`replay-script.md:104`) says so.
+    - **A moment**.
+
+16. **Periods script line 19** (`replay_workflows.py:246`), "each Lead, with how far the models miss it and overall".
+    - "miss it and overall" doesn't parse. I read it as "how far the models miss it, and how far they miss all rows".
+    - **A reread**.
+
+17. **Forecast script line 148**, `shape=[None, False]`.
+    - The comment says "its trend and whether that is damped", so `None` must mean no trend. I guessed that.
+    - **A moment**.
+
+18. **Describe script line 97** (`replay_script.py:662`), "Of the distributions, the one with the lowest AIC fits best."
+    - The printout then gives `items` two fits, normal (AIC 3869) and Poisson (3813). If the lowest is best, why keep both? The Report says "among fits of its kind".
+    - **A reread**.
+
+### Report, guide and README
+
+19. **"How this run decided", heading "Make the estimates again"** (`report_decided.py:190`), above "A Replay script makes numbers again".
+    - These three runs have "numbers" everywhere else, so I looked for estimates.
+    - **A moment**.
+
+20. **`docs/guide/replay-script.md:46`**, "the Periods that recur each year and the days of the week that group, with the test of each".
+    - "days of the week that group" reads as a broken phrase. The script's own words, "the groups of days of the week", are clear.
+    - **A reread**.
+
+21. **`docs/main-readme.md:801-804`**, "A describe run that read a capability has the same as `split_units`. A **Replay script**, the Python script that makes one model's scores again without the Toolbox, reads it."
+    - I read "the same as `split_units`" as a comparison with a column I should already know. It means the column is named `split_units`. "one model's scores" is no longer the whole of it. `CHANGES.md:367` has the same fact with no reason why I would want it.
+    - **A reread**.
+
+22. **Refusal, `replay_workflows.py:133`**, "it needs {each}, which a script can't make yet: {name} doesn't hold it, so it was made after prepare".
+    - It gives no next step, where its two neighbours say "Make a new run". I read this in the code and didn't trigger it.
+    - **A moment**.
+
+What read easily: the numbered steps and their reasons, "It doesn't make these again", the newer-week warnings that name each Monday, and "A Lead says where to ask people, and is no finding."
+
+## Sentences that claim more than their numbers show
+
+- `replay_forecast.py:309`: "If the rows are only missing, the forecast is wrong." This is a certainty with no size. One missing week of a mean, filled from its neighbours, may move it little.
+- `replay_script.py:662`: "Of the distributions, the one with the lowest AIC fits best." It is only the best among those tried and of its kind, and may still fit badly.
+- `replay_recipe.py:1416`, in the Report: "To check these numbers, run packet/replay/periods.py, a Replay script that makes them again". It stands on a page that also gives the timeline test's p-values and the bands, which the script doesn't make. The later "It opens by listing what it makes again and what it doesn't" softens this. In describe it follows straight after the adjusted graph, which isn't made again either.
+- Packet README: "It makes each number and table listed below again, and compares it with the Report's". For periods the list includes the tests, and in my run no recurring or day-group test was made.
+- `replay_script.py:655`: "every one of them misses measurably more than overall". "Measurably" stands for a p-value here, with no size beside it. The printed table does give the sizes.
+- `forecast.py` printout: "Each interval reaches as many standard errors as in the run." It is true, but the new file still heads its columns `lower_80` and `lower_95`. Those multiples came from 4 Validation weeks, and the printout doesn't repeat the Report's "so it can be far off".
+
+I found no sentence in the changed text that claims a cause.
+
+## The three costliest stops
+
+1. **Stop 1**: describe's printed table runs the part into the number's name ("rows describedskew"), on every row.
+2. **Stops 3 and 4**: forecast prints interval multiples of 1.12 and 1.25, and two 80% intervals for the same week, and explains neither where they are read.
+3. **Stop 2**: the periods script is given four Periods for a group and then says the run took it as one.
+
+Stop 9 is close behind. It cost less reading time, but it is the one that could give someone a wrong forecast without telling them.

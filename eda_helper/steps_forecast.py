@@ -37,7 +37,7 @@ from .run_file import one_clean_dataset
 from .run_log import record_action
 from .run_log.actions import PERSON
 from .split import CONFIRMATION, TRAINING, VALIDATION, week_split
-from .steps_explore_run_log import log_clean_datasets
+from .steps_explore_run_log import log_clean_datasets, log_columns_read, log_versions
 from .text import number_text
 from .wording import as_sentence, count_of, joined_as_list
 
@@ -98,6 +98,13 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
         n=len(dates), data=pd.DataFrame(rows))
     log: list[LogRow] = []
     log_clean_datasets(log, inputs)
+    for measure in dict.fromkeys(each["measure"] for each in section["measures"]):
+        reasons = {section["date"]: "It says which week each row is in.",
+                   measure: "It is the measure forecast."}
+        if section["group"] is not None:
+            reasons[section["group"]] = "Each of its levels has a weekly series."
+        log_columns_read(log, inputs.study_folder / name, [measure], reasons)
+        log_versions(log, [measure])
     return StepResult(artifacts=[read], log_rows=log,
                       sizes={"n": len(dates), "c": len(data_columns_of(columns))})
 

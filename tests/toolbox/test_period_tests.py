@@ -129,7 +129,7 @@ def test_the_whole_search_is_rerun_on_each_shuffle(planted_table: period_search.
         calls.append(len(distances))
         return search(distances, shortest, most)
 
-    monkeypatch.setattr(period_search, "best_periods_by_count", counted_search)
+    monkeypatch.setattr(period_tests, "best_periods_by_count", counted_search)
     period_tests.timeline_test(planted_table, found, seed=7, permutations=20, level=0.95)
     assert calls == [len(planted_table.starts)] * 20
 

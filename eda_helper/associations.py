@@ -42,7 +42,7 @@ from .suite_transforms import is_number_dtype, numbers_of
 from .text import number_text
 
 # The fewest rows both columns must have: Fisher's z interval divides by n - 3.
-FEWEST_ROWS = 4
+FEWEST_PAIRED_ROWS = 4
 # Fisher's z of Spearman's rho has a variance of about 1.06 / (n - 3) (Fieller, Hartley and
 # Pearson 1957).
 SPEARMAN_VARIANCE = 1.06
@@ -128,7 +128,7 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
     if reason is not None:
         return _unmeasurable_association(category, number, CORRELATION_RATIO,
                                          len(codes), reason)
-    groups = _groups_of(codes, values)
+    groups = _values_by_code_of(codes, values)
     kept = [group for group in groups if len(group) >= 2]
     note = ""
     if len(kept) < len(groups):
@@ -310,9 +310,9 @@ def _values_both_have(first: pd.Series, second: pd.Series) -> tuple[np.ndarray, 
 def _why_unmeasurable(first_name: str, x: np.ndarray, second_name: str,
                       y: np.ndarray) -> str | None:
     """Why no measure can be taken of these two columns' values, or None when one can."""
-    if len(x) < FEWEST_ROWS:
+    if len(x) < FEWEST_PAIRED_ROWS:
         return (f"Only {number_text(len(x))} rows have both columns, and a measure with its "
-                f"interval needs {number_text(FEWEST_ROWS)}.")
+                f"interval needs {number_text(FEWEST_PAIRED_ROWS)}.")
     for name, values in ((first_name, x), (second_name, y)):
         if np.ptp(values) == 0:
             return f"{name} holds only one value in the rows both columns have."
@@ -336,7 +336,7 @@ def _fisher_z_interval(estimate: float, margin: float) -> tuple[float, float]:
     return (math.tanh(centre - margin), math.tanh(centre + margin))
 
 
-def _groups_of(codes: np.ndarray, values: np.ndarray) -> list[np.ndarray]:
+def _values_by_code_of(codes: np.ndarray, values: np.ndarray) -> list[np.ndarray]:
     """The values of each level present in `codes`, in the levels' order."""
     order = np.argsort(codes, kind="stable")
     sorted_codes = codes[order]

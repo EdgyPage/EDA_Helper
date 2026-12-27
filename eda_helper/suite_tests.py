@@ -458,7 +458,7 @@ def _why_two_columns_untestable(target: pd.Series, predictor: pd.Series,
                                 target_values: np.ndarray,
                                 predictor_values: np.ndarray) -> str | None:
     """Why two measures, or an ordered column and another, can't be tested, or None."""
-    if len(target_values) < associations.FEWEST_ROWS:
+    if len(target_values) < associations.FEWEST_PAIRED_ROWS:
         return (f"Only {number_text(len(target_values))} rows have both {target.name} and "
                 f"{predictor.name}, too few to test.")
     if np.ptp(target_values) == 0 or np.ptp(predictor_values) == 0:

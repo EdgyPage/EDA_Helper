@@ -72,7 +72,8 @@ TOP_PAIRS = 30
 # Describe's sections in reading order within each Topic.
 PARTS = {
     "data_quality": ["warnings"],
-    "eda": ["distributions", "relationships", "overlap", "gaussian-graphical-model"],
+    "eda": ["distributions", "relationships", "overlap", "gaussian-graphical-model",
+            "replay-script"],
     "population_structure": ["similar_rows", "unusual_rows"],
     "data_stability": ["drift"],
     "process_performance": ["control_charts"],

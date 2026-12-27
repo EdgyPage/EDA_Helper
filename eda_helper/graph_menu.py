@@ -59,7 +59,7 @@ from .records import GraphRequest, ModelCurve
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .run_file import MODEL_GRAPH_KIND, PARTS_NO_GRAPH_DRAWS, graph_model_parts
-from .suite_distributions import FEWEST_VALUES, MOST_ROWS, fit_normal
+from .suite_distributions import FEWEST_VALUES, FITTED_ROWS, fit_normal
 from .suite_models import model_name_of
 from .suite_transforms import numbers_of
 
@@ -484,7 +484,7 @@ def _qq(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
     column `y`'s values, as the distributions step samples a column; refused where it has
     fewer values than a fit needs."""
     column = data[request.y]
-    sample = stated_sample(len(column), MOST_ROWS, seed)
+    sample = stated_sample(len(column), FITTED_ROWS, seed)
     sampled = numbers_of(column)[sample.rows]
     present = sampled[~np.isnan(sampled)]
     if len(present) < FEWEST_VALUES:

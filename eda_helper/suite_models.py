@@ -601,8 +601,9 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     return ModelRows(target=target, target_type=target_type, values=values, classes=classes,
                      predictor_sets=_with_indicators(predictor_sets, after_fills.fills),
                      predictors=predictors | after_fills.indicators, levels=levels,
-                     part=part, units=units, counts=_counts_of(part_codes, complete, marked),
-                     pooled=pooled, sample=sample,
+                     part=part, units=units,
+                     counts=_part_counts_of(part_codes, complete, marked), pooled=pooled,
+                     sample=sample,
                      quantile_sample=_quantile_sample_of(sample, target_type),
                      seed=seed, level=level,
                      filled=after_fills.filled, fills=after_fills.fills,
@@ -873,8 +874,8 @@ def _with_indicators(predictor_sets: dict[str, list[str]],
     return with_indicators
 
 
-def _counts_of(part_codes: np.ndarray, complete: np.ndarray,
-               marked: np.ndarray) -> pd.DataFrame:
+def _part_counts_of(part_codes: np.ndarray, complete: np.ndarray,
+                    marked: np.ndarray) -> pd.DataFrame:
     """Each part's rows, the complete rows the models read, and the rows left out: in all
     (`left_out`), for a missing value (`incomplete`), and because a column marked them
     (`marked_left_out`), a marked row counted as marked even where it misses a value too."""

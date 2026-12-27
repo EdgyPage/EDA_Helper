@@ -262,6 +262,8 @@ def test_the_report_never_says_there_is_no_script_beside_one_there_is() -> None:
 
 
 ROWS_MADE = 900
+# The modules whose steps a script of any Workflow may hold.
+SHARED_STEPS = ("eda_helper.replay_functions", "eda_helper.replay_tables")
 
 
 def split_and_columns() -> tuple[dict[str, object], dict[str, pd.Series]]:
@@ -613,13 +615,15 @@ def test_the_log_says_whether_joined_categories_are_a_mean_and_names_every_slope
                         "km by site=north": {}, "km by site_other": {}}
 
 
-@pytest.mark.parametrize("never_beside", ["replay_effects", "replay_experiment"])
-def test_any_steps_can_share_one_functions_file(never_beside: str) -> None:
+@pytest.mark.parametrize("workflow_steps", [
+    name for name in replay_script._STEP_MODULES
+    if name not in SHARED_STEPS])
+def test_any_steps_can_share_one_functions_file(workflow_steps: str) -> None:
     """A file holds one thing under each name, and is refused where two of its steps read
-    different things of one name, such as a balanced fit's and a bag of words'. Effects' steps
-    and experiment's are never in one script."""
+    different things of one name, such as a balanced fit's and a bag of words'. A script is
+    one Workflow's, so it holds the steps every script shares and those of one Workflow."""
     called = [step.function for step in replay_script.STEPS.values()
-              if step.function.__module__ != f"eda_helper.{never_beside}"]
+              if step.function.__module__ in {*SHARED_STEPS, workflow_steps}]
     copied = {each.name for each in replay_script._copied_for(called)}
     assert {function.__name__ for function in called} <= copied
 

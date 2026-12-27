@@ -773,7 +773,7 @@ CODE_SIZES = {
     "association_interval_cap": steps_describe.INTERVAL_ROWS,
     "interval_pairs": steps_describe.TOP_PAIRS,
     "quantile_rows": suite_models.QUANTILE_SAMPLE_ROWS,
-    "distribution_rows": suite_distributions.MOST_ROWS,
+    "distribution_rows": suite_distributions.FITTED_ROWS,
     "elastic_net_rows": suite_models.ELASTIC_NET_ROWS,
     "knn_rows": suite_models.KNN_ROWS,
     "cluster_rows": segments.CLUSTER_SAMPLE_ROWS,

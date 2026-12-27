@@ -161,7 +161,7 @@ def log_columns_read(rows: list[LogRow], folder: Path, targets: list[str],
                      reasons: dict[str, str]) -> None:
     """Add a row for each of `targets` and each column of the Clean dataset in `folder` that
     `reasons` says why it is read, and for each that prepare made one of those from: what a
-    Replay script of effects or experiment reads again."""
+    Replay script of any run but explore's reads again. A run with no Target gives `[""]`."""
     prepared = _prepared_columns_of(folder)
     types = column_types_of(read_column_index(folder))
     for target in targets:
@@ -169,8 +169,8 @@ def log_columns_read(rows: list[LogRow], folder: Path, targets: list[str],
 
 
 def log_versions(rows: list[LogRow], targets: list[str]) -> None:
-    """Add a row for each of `targets` with the software versions of a run of effects or
-    experiment, whose fits use no other number that their own rows don't give."""
+    """Add a row for each of `targets`, `[""]` for a run with none, with the software versions
+    of any run but explore's, whose fits use no other number that their own rows don't give."""
     for target in targets:
         record_action(rows, "constants_used", target=target,
                       reason="The run used these software versions. Each number a fit used is "
