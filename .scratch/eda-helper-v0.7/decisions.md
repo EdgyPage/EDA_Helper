@@ -258,3 +258,19 @@ that may start a process: "Yes. Be sure to release resources as they become avai
   with four jobs of 600 MB: 2,123 MB while all ran, 628 MB once three were done.
 - Its tests hold that any number of processes gives the results of one, byte for byte.
 - Ticket 13 writes each Segment's search as a job of its own, so that a test can run them side by side.
+
+## D33 - A model splits when its residuals say so, at places its breaks suggest
+
+The user, 2026-12-26: "the models should be different if the residuals in the model are not normallly distributed on 0 using the
+information about break points and bends in the columns as segmentation clues to programaticallly sweep against".
+
+- **The trigger is the model's own residuals.** Fit the one model, its bends included. Where they don't centre on 0 in some part of the
+  rows, that part is a candidate for a model of its own.
+- **The breaks, bends and takeoff points are the places tried,** with the categories, in place of a grid. Those of one column are
+  tried as splits of the whole model.
+- **"Centred on 0" is read along every column inside each part,** not as one average. The average is no guide: a fitted model makes it 0. Of
+  100 tables where another column took over past 85%, the average split 0, a normality test 14, and this reading all 100. Where one model with a
+  bend was right it split 0 or 1 of 100, under skewed and spreading errors too, where normality split 100 and 30.
+- **Not normal but centred** is a warning about intervals and p-values, and no reason to split.
+- A split still has to prove itself on Validation (D15). This replaces the rule put to the user just before, that other columns' slopes
+  must change: it is what this reading finds, but the residuals are asked first.

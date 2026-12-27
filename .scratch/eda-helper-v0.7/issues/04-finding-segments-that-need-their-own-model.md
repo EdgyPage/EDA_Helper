@@ -13,10 +13,11 @@ tests whether a model's slopes hold along every column. That paper has been
 [read in full](../research/03-methods-for-breaks-and-segments.md#model-based-partitioning-read-in-full-13). Open:
 
 - Kinds that differ less than the probe's, whose stores shared no top Predictor at all.
-- **A break or a split?** The user, 2026-12-26: "there should be two different models produced with one using sub 85% dock and the other
-  over 85%". On a probe at 5,000 rows, one model with a bend caught as much as two models where the same columns drive both sides (99 and
-  99), and two models were needed where another column takes over past the point (97 against 50). So a break's place is a
-  candidate split, and it becomes a Segment only where the *other* columns' slopes change there too. Test that rule.
+- **The trigger is the residuals, at places the breaks suggest** ([D33](../decisions.md#d33---a-model-splits-when-its-residuals-say-so-at-places-its-breaks-suggest)). After the one model with its bends, test on
+  each side of each candidate place whether the residuals centre on 0 along every column. Measure its false splits over many places and
+  columns, with rows that share a Unit, on yes/no Targets, and where the change is weak: a weaker takeover was found in 57 of 100.
+  A probe at 5,000 rows: one model with a bend caught as much as two where the same columns drive both sides (99 and 99), and
+  two were needed where another column takes over (97 against 50).
 - Splits on any column, a made one such as "weekend" included, and splits inside splits.
 - **Breaks or Segments first?** A limit that differs by store looks like several breaks when stores are pooled.
 - One model whose slopes vary by store, held back, as the rival. It led at 30 rows a store.

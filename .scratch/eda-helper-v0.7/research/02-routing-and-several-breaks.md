@@ -453,3 +453,33 @@ else:
         for j in range(0,n-1): tot+=np.median((y[j+1:]-y[j])/(x[j+1:]-x[j])) if j%20==0 else 0
         print(f"rows {n}: every pair of points {20*(time.perf_counter()-c):.1f} s (timed on 1 in 20), search and fit {b:.2f} s")
 ```
+
+## The residual trigger
+
+[D33](../decisions.md#d33---a-model-splits-when-its-residuals-say-so-at-places-its-breaks-suggest)'s figures: 100 tables a row, 5,000 rows, one model with a searched bend, then three readings of its residuals on each side.
+
+```python
+import sys,collections,numpy as np
+from scipy import stats
+one=lambda n:np.ones(n);n=5000;S=100
+def fit(A,y): return np.linalg.lstsq(A,y,rcond=None)[0]
+def run(name,f,noise="normal",need=False):
+    o=collections.Counter()
+    for s in range(S):
+        rng=np.random.default_rng([88,s]);u=rng.uniform(size=n);Z=rng.normal(size=(n,4));t=f(u,Z);t=(t-t.mean())/(t.std() or 1)
+        e=rng.normal(size=n) if noise!="skewed" else (rng.lognormal(0,.8,n)-np.exp(.32))/1.3
+        if noise=="spreading": e=e*np.where(u>.85,2,1)
+        y=t+2*e;X=np.c_[one(n),u,Z];H=lambda k:np.c_[X,np.maximum(u-k,0)]
+        k=min(np.quantile(u,np.linspace(.05,.95,31)),key=lambda k:((y-H(k)@fit(H(k),y))**2).sum())
+        r=y-H(k)@fit(H(k),y);a=b=c=False
+        for m in (u<=k,u>k):
+            q=r[m];a|=stats.ttest_1samp(q,0).pvalue<.025;b|=stats.shapiro(q[:2000]).pvalue<.025
+            A=X[m];g=q-A@fit(A,q);df=(A.shape[1],len(q)-A.shape[1]);F=((q**2).sum()-(g**2).sum())/df[0]/((g**2).sum()/df[1]);c|=stats.f.sf(F,*df)<.025
+        o["average is 0 on each side"]+=a;o["normal on each side"]+=b;o["0 on each side, all along every column"]+=c
+    print(f"{name:52s} needs two: {'yes' if need else 'no '} | "+" | ".join(f"{k}: split {o[k]:3d}" for k in ("average is 0 on each side","normal on each side","0 on each side, all along every column")))
+bend=lambda u,Z:8*np.maximum(u-.85,0)+.35*Z[:,0]
+run("bend, same drivers",bend);run("bend, same drivers, skewed errors",bend,"skewed");run("bend, same drivers, errors spread past it",bend,"spreading")
+run("another column takes over past 85%",lambda u,Z:np.where(u>.85,3*Z[:,1]+2,Z[:,0]),need=True)
+run("another column takes over, skewed errors",lambda u,Z:np.where(u>.85,3*Z[:,1]+2,Z[:,0]),"skewed",need=True)
+run("a weaker takeover",lambda u,Z:np.where(u>.85,.6*Z[:,1]+.4*Z[:,0],Z[:,0]),need=True)
+```
