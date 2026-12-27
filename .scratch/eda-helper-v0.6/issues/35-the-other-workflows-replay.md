@@ -244,3 +244,24 @@ guide, `CHANGES.md`.
 - 2026-12-27, maintainer. The [byte check](../../byte-check/1616af67-41741793.md) of part 1 finds 130 of 3,457 files different: the logs and their
   page, counts of columns, words, and describe without `split_stratum_weight`. Its 141 other pairs are the same; the overlap, the
   row groups and the condition indices read one column fewer. No forecast, Period or estimate moved.
+
+- 2026-12-27, maintainer. **Part 2, the scripts, is the build now under way, and the last.** 34's part 2 is the pattern: read its Comments, above all its
+  list of what 35 can reuse and has to add, then `replay_estimates.py`, `replay_experiment.py` and `made_estimates.py`.
+  - One script a run for each of forecast, periods and describe, two files (D30) in `packet/replay`, from a recipe made from the log alone.
+    The table in part 1's Comments of what a script can cover is the plan.
+  - **Forecast:** the held-out scores of the method kept, the forecast and its intervals for each series; and the same script forecasts on from
+    newer weeks in a file the person names, as 26's scripts take a new file, saying how many weeks came in and warning of a gap.
+  - **Periods:** the kept Periods' edges, the tests between them and the Leads' figures. A search that would have to be copied whole is
+    named as not covered.
+  - **Describe:** the Headlines and the tables' numbers, by section: distributions and quantiles, missing values, the pairs with their
+    corrections, overlap, row groups, drift and control charts. If the script would pass about 400 lines, it takes the sections it
+    makes from a list at its top.
+  - `column_read` and `constants_used` rows are logged in the three as 34 does in effects, by its functions. `steps_describe_run_log`
+    has another function named `log_columns_read`: rename that one.
+  - What a script doesn't cover it names beside what it does. A script that can't be made never stops the Report.
+  - 20 made Studies for each Workflow that vary what 25's do, with few weeks, gaps in the weeks, constant columns and perfect pairs among
+    them. A kept set goes in the nightly: check that each full walk still has a shard of its own (`test_run_tests.py`), and add a shard
+    if it doesn't.
+  - Costs are told as growth for twice the size.
+  - Finish with the Status `resolved`.
+- 26 is being finished beside this and 27 comes after it: leave `predict_*.py` and `report_publish.py`'s part on predicting scripts alone.
