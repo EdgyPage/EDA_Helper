@@ -14,6 +14,11 @@ Blocked by: 09, 13
   Predictors ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 - Where nothing proves itself there is one model for all rows, and the Report says what was tried.
 
+- **From 04:** a small store is placed in a Segment only with about 8 rows or more, since at 4 rows placing looked harmful. The procedure as measured had no such
+  floor, so measure it here on fresh seeds.
+- **A bend inside one kind of store** got a part too many in 17 of 40 tables. Try running 03's search again inside each part before splitting it further.
+- Splits hidden behind a number, or a category of three levels or more, aren't looked for. The Report says so.
+
 ## Files
 
 A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.py`, `replay_functions.py`, `replay_recipe.py`,

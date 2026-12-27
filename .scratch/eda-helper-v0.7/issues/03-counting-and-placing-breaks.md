@@ -61,7 +61,7 @@ It fails on a yes/no break near the end of the range, on weak signals in small t
 ## Comments
 
 - 2026-12-26, measuring, **the procedure and the rules, written before the main run.** The Toolbox is not changed. The code is in
-  [03-scripts](../research/03-scripts/): `shapes.py` is the procedure, `measure.py` scores one Study, `cells.py` is the main run and `summary.py` its
+  `03-scripts` (on branch `research/v07-03-breaks`): `shapes.py` is the procedure, `measure.py` scores one Study, `cells.py` is the main run and `summary.py` its
   tables; `scouts.py` compares the scouts. It was developed on seeds that start with 30. No table of seed 303 has been made. From here on
   nothing in the procedure changes, and if a fault forces a change, it is said here and everything is run again.
 

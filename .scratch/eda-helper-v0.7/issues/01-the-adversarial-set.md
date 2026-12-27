@@ -40,7 +40,7 @@ The generator is `tests/toolbox/adversarial_studies.py`. The figures and what we
 
 - 2026-12-26, measuring, **the rules, written before the main run.** Nothing in the Toolbox is changed, at `6647edf2`. The
   generator is `tests/toolbox/adversarial_studies.py` as of `bdf8fde9`, with 37 plans; it isn't changed from
-  here on. Scripts are in [01-scripts](../research/01-scripts/): `cells.py` lists the Studies, `measure.py` runs one, and
+  here on. Scripts are in `01-scripts` (on branch `research/v07-01-adversarial-set`): `cells.py` lists the Studies, `measure.py` runs one, and
   `summary.py`, also written now, scores them. Only five pilot Studies were looked at, for time and faults, and none is in the run.
   - **A Study** has Training rows as its cell says, a third as many for Validation, and 4,000 fresh rows, which sit in the
     Confirmation part, where the models and Segments steps never look. Explore's own steps run at a new Run file's

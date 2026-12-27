@@ -28,11 +28,14 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 - **Every feature or split ships with its Replay step,** its Run log row and its guide entry, in the same ticket.
 - **Size.** Measuring uses about 10,000 rows or fewer. No run reads more rows than the example Study without the user's OK.
 - **Measurements run by `tools/side_by_side.py`** (D32), at no more processes than the machine has to spare. No ticket writes its own runner.
-- Research runs on `research/v07-<ticket>` branches that are never merged. Only its findings file comes back.
+- Research runs on `research/v07-<ticket>` branches that are never merged. Its ticket and tables come back, and its scripts
+  stay on the branch, since they break the repo's style rules. A builder reads them there with `git show <branch>:<path>`. Keep those branches.
 - New words enter `CONTEXT.md` with their first build ticket: Routed model, break, register, and the new sense of Model identifier.
 
 ## Decisions so far
 
+- [Finding Segments](issues/04-finding-segments-that-need-their-own-model.md): the residuals say whether to split and where. It matches the strongest of four naive grids for a small part of the
+  cost and beats the other three, and splits 0.7% of tables where one model is right.
 - [Ratios and the order of steps](issues/02-ratios-and-the-order-of-steps.md): offer every form, rank them by a slope, and fit only the best 5. For number Targets that beats a grid
   at 14 fits in place of 162. For yes/no Targets it doesn't match one yet, which [28](issues/28-ratios-for-yes-no-targets.md) takes up.
 - [Counting and placing breaks](issues/03-counting-and-placing-breaks.md): one pass scores every place, and only what a line is shown to miss is searched. It
@@ -57,7 +60,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 | Routing | [12](issues/12-rows-indexed-by-segment.md), [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md), [15](issues/15-the-router-and-its-rivals.md), [16](issues/16-segments-side-by-side.md) |
 | Replay | [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) |
 | Close | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) |
-| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md) |
+| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md) |
 
 Almost all of these touch explore, so no more than two or three run at once, and none that share a file. Waves are set when 0.6
 is merged, since its last tickets still move the search's files.

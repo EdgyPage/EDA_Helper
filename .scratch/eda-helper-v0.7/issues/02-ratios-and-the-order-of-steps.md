@@ -38,7 +38,7 @@ figures, the rules in full and what weakens them are in the last Comment.
 ## Comments
 
 - 2026-12-26, measuring, **the rules, written before the main run.** Nothing in the Toolbox is changed, at `b6946d66`. Scripts are in
-  [02-scripts](../research/02-scripts/): `ratios.py` holds the forms, floors and evidence, `run.py` the Studies, `summary.py`, also written
+  `02-scripts` (on branch `research/v07-02-ratios`): `ratios.py` holds the forms, floors and evidence, `run.py` the Studies, `summary.py`, also written
   now, the tables. Seeds start with 202. Looked at before this: 5 pilot Studies for time, 240 with nothing planted to check that the slopes' p
   values are honest (they are: 5 to 7% of Studies kept a ratio at a 5% limit), a pilot search, and a trial of the scripts, none of them in the run.
   - **A gain** is on 4,000 fresh rows, in points of the baseline's loss, for the better of a line (OLS or Logit) and a small boosting by
