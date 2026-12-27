@@ -98,6 +98,10 @@ class _Step:
     def comment_on(self, calls: list[dict[str, object]]) -> str:
         """Why the step is there, with each of its `cases` that one of the `calls`, each a
         call's parameters, is."""
+        return " ".join(self.sentences_on(calls))
+
+    def sentences_on(self, calls: list[dict[str, object]]) -> list[str]:
+        """What `comment_on` joins: why, then each case."""
         said = [self.why]
         for name, case in self.cases.items():
             for parameters in calls:
@@ -108,7 +112,7 @@ class _Step:
                     said.append(case)
                     if "{rows}" in case:
                         said[-1] = case.replace("{rows}", count_of(value, "row"))
-        return " ".join(sentence for sentence in dict.fromkeys(said) if sentence)
+        return [sentence for sentence in dict.fromkeys(said) if sentence]
 
 
 # What the comment on a fit says of its rows and of the columns a line reads.
@@ -1014,9 +1018,10 @@ def _packages_of(imports: list[_Copied]) -> list[str]:
     return [_PACKAGE_NAMES.get(root, root) for root in sorted(roots)]
 
 
-def _definitions_text_of(copied: list[_Copied]) -> str:
-    """The text of everything `copied` but the imports: the constants, the functions the steps
-    call, and the Toolbox's own code that these call."""
+def _definitions_text_of(copied: list[_Copied],
+                         step_modules: tuple[str, ...] = _STEP_MODULES) -> str:
+    """The text of everything `copied` but the imports: the constants, the functions of
+    `step_modules`, which the steps call, and the Toolbox's own code that these call."""
     constants, own, borrowed = [], [], []
     # A constant that is one of a class's records needs the class before it.
     classes = {each.name: each for each in copied if isinstance(each.node, ast.ClassDef)}
@@ -1033,7 +1038,7 @@ def _definitions_text_of(copied: list[_Copied]) -> str:
         if each.name in placed or isinstance(each.node, (ast.Assign, ast.AnnAssign)):
             continue
         if not isinstance(each.node, (ast.Import, ast.ImportFrom)):
-            (own if each.module in _STEP_MODULES else borrowed).append(_text_of(each))
+            (own if each.module in step_modules else borrowed).append(_text_of(each))
     parts = []
     if constants:
         parts.append(f"{_heading_of('What the functions below read')}\n\n\n"

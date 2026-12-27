@@ -25,10 +25,10 @@ reopen a fit, predict on new data or read a Model card.
 | ID | If the person asks for | Then use |
 |---|---|---|
 | P1 | a notebook cell to reopen a model or show its card | R1 to R4, W2 |
-| P2 | predictions from a file, folder or DataFrame | R1 to R3 and R5 to R8, W1 |
+| P2 | predictions from a file, folder or DataFrame | R1 to R3, R5 to R8 and R16, W1 |
 | P3 | an explanation of a Model card | R9, W3 |
 | P4 | help with a refusal while opening a model or predicting | R3, R5 and R6 |
-| P5 | an explanation of a prediction table | R7, R8, R12 to R15, W3 |
+| P5 | an explanation of a prediction table | R7, R8, R12 to R16, W3 |
 
 ## Reopen the fit
 
@@ -67,12 +67,15 @@ reopen a fit, predict on new data or read a Model card.
 - **R8** Read `row` as the original row number from one; Cleaning can leave gaps. Read
   `unit_key` if the run used one. Read `prediction` for a number Target or
   `chance_<class>` for each class, such as `chance_yes` and `chance_no` for yes or no.
-  Read `uncertain_because` as an input flag or why a prediction is blank; empty means no
+  Read `check_this_row` as an input flag or why a prediction is blank; empty means no
   flag. An out-of-range value can still get a prediction. A reason can name the fill used.
+  Read `outside_training` as `yes` where a number or a level is outside what the Training rows
+  held, where the interval isn't to be trusted. A time until an event has no such column.
   The Report's scores measure how well the model did.
 - **R12** For a number Target, `prediction_interval_low` and `prediction_interval_high` bound
   a prediction interval: across many rows it aims to include the share of outcomes in
-  `card["conformal"]["coverage"]`. It bounds one row's outcome, not a coefficient.
+  `card["conformal"]["coverage"]`, which `prediction_interval_level` repeats on each row. It
+  bounds one row's outcome, not a coefficient.
   When explaining these limits, cite the supplied Model card's exact Artifact id,
   including its `model-card:` prefix.
 - **R13** For a class Target, `prediction_set` lists the classes, joined by "; ", that aim to
@@ -81,9 +84,13 @@ reopen a fit, predict on new data or read a Model card.
 - **R14** `decision` appears only when the run stated the costs of each kind of miss. It
   applies the card's `decision` rule from those costs, so it can differ from the likeliest
   class and from `prediction_set`.
-- **R15** When `uncertain_because` says a Grouping column level gets the interval or set
+- **R15** When `check_this_row` says a Grouping column level gets the interval or set
   pooled over all levels' Validation rows, that level had under 500, or none: coverage there
   holds only as far as the level behaves like them.
+- **R16** `predict` never reads another dataset. For a model that reads one, use its
+  predicting script, `packet/predict/<model>-predict.py`, run as `packet/README.md` shows. Leave
+  the outcome time empty on a row with no outcome yet. Its `outside_training` is
+  also `yes` where a row got nothing from one.
 
 ## Read the Model card
 
@@ -105,7 +112,7 @@ print(output)
 ```
 
 Open the returned CSV. Read `prediction` in days, its prediction interval, and
-`uncertain_because` on flagged or blank rows.
+`check_this_row` on flagged or blank rows.
 
 ### W2. Reopen a Study and inspect a pruned fit
 

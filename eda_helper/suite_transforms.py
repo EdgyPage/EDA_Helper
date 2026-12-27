@@ -239,14 +239,17 @@ def straightened_columns_of(columns: Mapping[str, pd.Series],
     straightened = dict(columns)
     for name, power in powers.items():
         values = numbers_of(columns[name])
-        lowest = float(np.min(values, where=training & (values > 0), initial=np.inf))
-        if lowest == np.inf:
-            # No Training value is above zero, so Box–Cox has nothing to read the rest as.
-            lowest = np.nan
-        straightened[name] = pd.Series(straightened_values_of(values, {**power,
-                                                                       "lowest": lowest}),
-                                       index=columns[name].index)
+        straightened[name] = pd.Series(straightened_values_of(
+            values, {**power, "lowest": lowest_above_zero_of(values[training])}),
+            index=columns[name].index)
     return straightened
+
+
+def lowest_above_zero_of(values: np.ndarray) -> float:
+    """The smallest of `values` above zero, which Box–Cox raises any lower number to. NaN where
+    none is, since it then has nothing to read the rest as."""
+    lowest = float(np.min(values, where=values > 0, initial=np.inf))
+    return np.nan if lowest == np.inf else lowest
 
 
 def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray,
