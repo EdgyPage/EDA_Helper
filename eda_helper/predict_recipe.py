@@ -110,7 +110,7 @@ class SavedModel:
             behind = [name] if self.model.is_network else self.behind([name], slice(1, None))
             for each in list(behind):
                 if each in self.model.columns:
-                    behind += self.model.raw_columns_of(each)
+                    behind += self.model.home().raw_columns_of(each)
             sources = [each for each in dict.fromkeys(behind) if each != name]
             if sources and name not in self.model.marks_of_fills():
                 made[name] = sources
@@ -146,8 +146,8 @@ def _raw_types_of(saved: SavedModel, names: list[str]) -> dict[str, dict[str, ob
         if name not in saved.model.columns and name in saved.origin.types:
             types[name] = saved.origin.types[name]
             continue
-        for raw_name in saved.model.raw_columns_of(name):
-            types[raw_name] = saved.model.column(raw_name)["type"]
+        for raw_name in saved.model.home().raw_columns_of(name):
+            types[raw_name] = saved.model.home().column(raw_name)["type"]
     return types
 
 
@@ -272,7 +272,7 @@ def _own_unit_step_of(model: ReplayedModel, step: dict[str, object], split: dict
         return []
     training = replay_functions.training_rows_of(split)
     held_back = split["is_read"] & (split["part"] > 0)
-    if (unit is None or model.column(unit)["sources"]
+    if (unit is None or model.home().column(unit)["sources"]
             or not np.isin(split[units][held_back], split[units][training]).any()):
         return []
     return [_step("leave_own_unit_out", names=names, categories=categories, unit=unit,

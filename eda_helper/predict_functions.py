@@ -48,10 +48,11 @@ from .predict_notes import (ASIDE, CHECK_COLUMN, GAP, LEVEL_COLUMN, NO_PREDICTIO
 from .read import (ASSUMED_FREE_BYTES, _average_line_bytes, _chunks_of_one_csv,
                    _mark_missing_values, rows_per_chunk)
 from .refusals import Refused
-from .replay_functions import (add_nearest_site, add_sites_within, clean_dataset_columns,
-                               cleaned_raw_columns, csv_blocks_of, error_text_of,
+from .replay_functions import (add_nearest_site, add_sites_within, added_files_of,
+                               changed_files_of, clean_dataset_columns, cleaned_raw_columns,
+                               csv_blocks_of, error_text_of,
                                finished_column_of, load_cleaning_scripts, places_of,
-                               raw_differences_of, read_split, rule_marks_of,
+                               read_split, rule_marks_of,
                                starting_codes_of, targets_and_units_of, typed_values_of,
                                version_differences_of)
 from .replay_script import REPORT_PREFIX, ROWS_FILE
@@ -394,8 +395,12 @@ def earlier_columns_of(study: Path, packet: Path, places: dict[str, object],
                        scripts: dict[str, dict[str, str]]) -> dict[str, pd.Series]:
     """The `columns` of the Study's rows at `places`, from the Raw data, or from the Clean
     dataset where the Raw data can't be read as the run read it."""
-    for sentence in raw_differences_of(study, sources):
-        print(f"Differs from the run: {sentence} The earlier rows are read as they are now.")
+    for file in changed_files_of(study, sources):
+        print(f"Differs from the run: {file} has changed since the run read it. The earlier "
+              "rows are read as they are now.")
+    for file in added_files_of(study, sources):
+        print(f"Differs from the run: {file} wasn't there when the run read its folder, so "
+              "this script leaves it out.")
     listed = []
     for files in sources.values():
         listed += files

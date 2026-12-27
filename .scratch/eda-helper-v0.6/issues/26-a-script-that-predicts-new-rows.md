@@ -262,3 +262,7 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
     the published predictions and intervals to 1e-9.
   - 25's list "For ticket 27" says what is left for 27 of the scripts' links and marks. Don't do those here.
   - Finish with the Status `resolved`.
+- 2026-12-26, maintainer. After the merge the predicting modules read a model's columns through `ReplayedModel.home()`, and name changed and
+  added Raw data files by `changed_files_of` and `added_files_of`, as 25 left them. A model with a link gets no predicting script for
+  now (`_reason_of_the_run`). `test_predict_script.py` and `test_predict_notes.py` pass; the wider tests weren't run on the merge.
+  `test_replay_models.py`'s five tests of predicting scripts may fail for a model that took `straightened`: that is this part's work.

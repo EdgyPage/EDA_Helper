@@ -140,6 +140,8 @@ def _reason_of_the_run(model: ReplayedModel, card: dict[str, object] | None,
     if model.dataset not in origins:
         return f"its Clean dataset {model.dataset} isn't in the Study any more"
     # It makes the same columns as a Replay script, so it waits for the same.
+    if model.links_read():
+        return "it reads columns from another dataset, which no predicting script does yet"
     return reason_without_script_of(model)
 
 
