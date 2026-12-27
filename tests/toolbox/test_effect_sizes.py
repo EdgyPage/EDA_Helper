@@ -625,3 +625,25 @@ def test_groups_told_apart_perfectly_give_a_share_of_1_inside_its_interval(
         low, high = effect.interval
         assert effect.estimate == pytest.approx(1.0)
         assert 0 <= low <= effect.estimate <= high <= 1
+
+
+# --- Eta squared where a number is all but made from the category -----------------------------
+
+
+@pytest.mark.parametrize("between_df,within_df", [(1, 30), (2, 597), (9, 990)])
+@pytest.mark.parametrize("share_below", [0.975, 0.025])
+def test_the_far_out_noncentral_f_gives_scipy_s_share(between_df: int, within_df: int,
+                                                      share_below: float) -> None:
+    rows = between_df + within_df + 1
+    f_value = 99 * within_df / between_df
+    where = effect_sizes._noncentrality_where(f_value, between_df, within_df, share_below)
+    far_out = effect_sizes._share_below_far_out(f_value, between_df, within_df, where)
+    assert far_out == pytest.approx(share_below, abs=1e-3 if rows < 100 else 1e-4)
+
+
+def test_a_number_made_from_the_category_with_a_little_noise_gets_an_interval() -> None:
+    """SciPy's own sum all but hangs at this noncentrality, near 10 to the 16th."""
+    rng = np.random.default_rng(3)
+    groups = [10.0 * level + rng.normal(0, 1e-6, 200) for level in range(3)]
+    low, high = effect_sizes._noncentral_f_interval(groups, 0.95)
+    assert 1 - 1e-12 < low <= high <= 1

@@ -234,3 +234,9 @@ guide, `CHANGES.md`.
 | A measure's weekly series with the levels merged into "Other" | `forecasting.weekly_series_and_merged_levels` (0.6's 35) |
 | A Clean dataset's columns that hold the data | `clean_dataset.data_columns_of` (0.6's 35) |
 | How strong a pair is, in words | `associations.strength_sentence_of` (0.6's 35) |
+
+- 2026-12-27, maintainer. The cut-offs for a pair's words (0.5, 0.3) and for few weeks (20) are accepted. Of the two faults left: eta's
+  interval that all but hung is mended in `effect_sizes.py`, by the normal limit of the noncentral F above a noncentrality of a
+  million, and agrees with SciPy to 8 digits where both run. A number that never varies within a category's levels keeps no
+  eta, as the guide says. `test_report_forecast.py`'s check of each Topic's graph passes over a Topic that says it draws none.
+  For 34's builder: `steps_experiment.py` counts the Split's own columns in four places (`clean_dataset.data_columns_of`).

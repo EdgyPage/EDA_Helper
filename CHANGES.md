@@ -34,6 +34,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   VIF. Without the weight, the first pair is `size` and `site` (0.979), and `site` has a VIF of
   23.8. Describe now leaves out `part`, `split_left_out` and `split_stratum_weight` everywhere. The
   Run summary of every run, and a forecast's, no longer count them among the columns either.
+- **Eta's interval no longer hangs** where a number is made from a category with only a little
+  noise: past a point where SciPy's own sum grows too long, it is worked out by its normal
+  limit, which agrees with it to 8 digits there.
 - **Two columns that go together perfectly can now lead a describe Report.** Where two categories
   name the same places, rounding put Cramér's V at 1.0000000000000002, outside its own interval of
   1 to 1, and 0.5's Report left the pair out of its first findings. Cramér's V, and epsilon squared

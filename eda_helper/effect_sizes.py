@@ -62,6 +62,11 @@ EXACT_ODDS_INTERVAL = ("exact conditional interval, since a group has under "
 WOOLF_ODDS_INTERVAL = ("Woolf's log interval, since each group has "
                        f"{number_text(FEWEST_ROWS_FOR_WOOLF)} or more yes and "
                        f"{number_text(FEWEST_ROWS_FOR_WOOLF)} or more no")
+# The noncentral F's own distribution is worked out by SciPy up to this noncentrality, and
+# above it by its normal limit at FAR_OUT_POINTS of the spread within, where the two agree to
+# 8 digits.
+MOST_EXACT_NONCENTRALITY = 1_000_000
+FAR_OUT_POINTS = 400
 # Which way a declared hypothesis says its Predictor moves its Target, the Run file's
 # `direction`, named as SciPy's `alternative=` names it: either way, up, or down.
 TWO_SIDED = "two-sided"
@@ -571,10 +576,12 @@ def _noncentrality_where(f_value: float, between_df: int, within_df: int,
                          share_below: float) -> float:
     """The noncentrality under which `share_below` of the F distribution lies below
     `f_value`, or 0 when even the central F puts less than that below it."""
+    share_of = _share_below
+    if f_value * between_df > MOST_EXACT_NONCENTRALITY:
+        share_of = _share_below_far_out
 
     def gap(noncentrality: float) -> float:
-        below = stats.ncf.cdf(f_value, between_df, within_df, noncentrality)
-        return float(below - share_below)
+        return share_of(f_value, between_df, within_df, noncentrality) - share_below
 
     if stats.f.cdf(f_value, between_df, within_df) <= share_below:
         return 0.0
@@ -582,6 +589,24 @@ def _noncentrality_where(f_value: float, between_df: int, within_df: int,
     while gap(upper) > 0:
         upper *= 2
     return float(optimize.brentq(gap, 0.0, upper))
+
+
+def _share_below(f_value: float, between_df: int, within_df: int, noncentrality: float
+                 ) -> float:
+    """The share of the noncentral F distribution below `f_value`."""
+    return float(stats.ncf.cdf(f_value, between_df, within_df, noncentrality))
+
+
+def _share_below_far_out(f_value: float, between_df: int, within_df: int,
+                         noncentrality: float) -> float:
+    """`_share_below` where the noncentrality is very large, by the normal limit of the
+    noncentral chi-squared above the line, averaged over the one below it. SciPy's own sum has
+    more terms the larger the noncentrality, so it all but hangs where a number is made from
+    the category with a little noise."""
+    points, weights = np.polynomial.legendre.leggauss(FAR_OUT_POINTS)
+    within = stats.chi2.ppf((points + 1) / 2, within_df)
+    reach = np.sqrt(np.maximum(within * f_value * between_df / within_df - (between_df - 1), 0))
+    return float(weights / 2 @ stats.norm.cdf(reach - math.sqrt(noncentrality)))
 
 
 def _epsilon_squared_replicates(groups: list[np.ndarray], seed: int,
