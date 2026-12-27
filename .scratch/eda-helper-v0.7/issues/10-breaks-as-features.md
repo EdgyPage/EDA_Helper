@@ -18,6 +18,12 @@ Blocked by: 03, 08
   range is the rival, so that a smooth curve isn't read as breaks.
 - The Run log's row holds the shape's name, each break's kind, place and interval, the takeoff point, and the test that kept it ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 
+- **Two mends, found by [03](03-counting-and-placing-breaks.md) after its results,** so each is measured here on fresh seeds before it stays: the better of the two passes is kept for a
+  yes/no Target, whose jump could be found and then lost where every row past it is a yes; and a curved scale is held at Training's
+  range, since predictions just outside it could explode.
+- The gate, the curves and the breaks are one search (03's steps 1 to 5), so this ticket builds the whole of it. 09 adds the names and chains.
+- Log a hint where the gate passes and no shape beats the line, and say nothing of it in the Report.
+
 ## Files
 
 A new module for shapes, `tools/toolbox_registry.py`, `steps_explore_features.py`, the search's modules, `steps_explore_model_sizes.py`, `run_file.py`, `dashboard.py`,

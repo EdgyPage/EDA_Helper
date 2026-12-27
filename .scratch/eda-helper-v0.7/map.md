@@ -33,6 +33,8 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 ## Decisions so far
 
+- [Counting and placing breaks](issues/03-counting-and-placing-breaks.md): one pass scores every place, and only what a line is shown to miss is searched. It
+  beats the naive grid slightly on fresh rows at a small part of the cost, and finds something in 1% of tables with nothing planted.
 - [The adversarial set](issues/01-the-adversarial-set.md): today explore picks a model in 178 of 180 planted curves and breaks and draws the right
   curve in 17. No better choice among today's models would do: the features are missing.
 - [Feature engineering and tipping points](research/01-feature-engineering-and-tipping-points.md): judge a transform by the
