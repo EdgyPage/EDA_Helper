@@ -246,3 +246,15 @@ The user, 2026-12-26, on what ticket 01 marks "no way to say it today": "Make su
 - **"Can't tell" is one of the answers.** Where the data doesn't settle a curve against a bend, or one break against two, the sentence says
   which are still possible. A shape is never named with more certainty than its test gives.
 - Ticket 19 doesn't close while anything 01 marked "no way to say it today" still is.
+
+## D32 - Measurements run side by side, on dev alone
+
+The user, 2026-12-26: "Can we cheaply add proper parallel processing for development only?", and to its place on the list of code
+that may start a process: "Yes. Be sure to release resources as they become available."
+
+- `tools/side_by_side.py` runs a measurement's independent jobs in processes of one thread each. It never ships. 0.5's D06 stands:
+  the Toolbox starts no process and no thread.
+- A process ends after a few jobs and is replaced only while jobs are left, and each job's folder is deleted when it is done. Shown
+  with four jobs of 600 MB: 2,123 MB while all ran, 628 MB once three were done.
+- Its tests hold that any number of processes gives the results of one, byte for byte.
+- Ticket 13 writes each Segment's search as a job of its own, so that a test can run them side by side.

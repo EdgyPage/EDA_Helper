@@ -312,6 +312,12 @@ ALLOWED: tuple[Allowed, ...] = (
             "imports pickle to save one fitted model in its own run, outside the Data packet"),
     Allowed("eda_helper/predictions.py", "write_model_file", "dynamic code", "pickle.dump",
             "saves one fitted model outside its run's Data packet, for later hash checking"),
+    # Both approved by the user, 2026-12-26 (0.7): a measurement's jobs run side by side on dev.
+    # The tool never ships, and the Toolbox still starts no process.
+    Allowed("tools/side_by_side.py", "<module>", "process", "multiprocessing",
+            "imports multiprocessing, to run a measurement's jobs in this same Python"),
+    Allowed("tools/side_by_side.py", "_started", "process", "multiprocessing.get_context",
+            "starts this same Python on one share of a measurement's jobs, on this computer"),
 )
 
 

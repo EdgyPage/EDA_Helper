@@ -13,6 +13,8 @@ Blocked by: 04, 12
   without it. Every model is fitted, numbered and shown, better or not.
 - A category with fewer rows than 04's limit gets no search, and is named as using the all-rows model.
 - Transforms, ratios and breaks are learned within each Segment's own Training rows.
+- Each Segment's search is a job of its own that reads nothing another wrote, run one after another in the Toolbox
+  ([D32](../decisions.md#d32---measurements-run-side-by-side-on-dev-alone)).
 - The one Split serves all. No Segment draws its own.
 
 ## Files

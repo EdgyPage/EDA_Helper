@@ -235,7 +235,7 @@ per=int(sys.argv[1]);G=12;S=40
 def fit(X,y): return L().fit(X,y)
 # separate models against one regression with every switch
 rng=np.random.default_rng(0);g=np.repeat(np.arange(4),50);X=rng.normal(size=(200,3));y=X[:,0]*g+rng.normal(size=200);D=np.eye(4)[g]
-long=np.c_[D,(D[:,:,None]*X[:,None,:]).reshape(200,-1)];a=long@np.linalg.lstsq(long,y,rcond=None)[0];b=np.concatenate([fit(X[g==j],y[g==j]).predict(X[g==j]) for j in range(4)])
+long=np.c_[D,(D[:,:,None]*X[:,None,:]).reshape(200,-1)];a=long @ np.linalg.lstsq(long,y,rcond=None)[0];b=np.concatenate([fit(X[g==j],y[g==j]).predict(X[g==j]) for j in range(4)])
 if per==100: print("one regression with every switch, against separate ones: largest difference in a prediction",f"{abs(a-b).max():.1e}")
 for true in (1,2,3):
     pick=[];cap={"one model":[],"each store its own":[],"kinds found, kept if proven":[]};same=0

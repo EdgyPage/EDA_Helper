@@ -26,6 +26,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 - **A new option stands beside the raw one.** It replaces nothing until Validation shows it better.
 - **Every feature or split ships with its Replay step,** its Run log row and its guide entry, in the same ticket.
 - **Size.** Measuring uses about 10,000 rows or fewer. No run reads more rows than the example Study without the user's OK.
+- **Measurements run by `tools/side_by_side.py`** (D32), at no more processes than the machine has to spare. No ticket writes its own runner.
 - Research runs on `research/v07-<ticket>` branches that are never merged. Only its findings file comes back.
 - New words enter `CONTEXT.md` with their first build ticket: Routed model, break, register, and the new sense of Model identifier.
 
