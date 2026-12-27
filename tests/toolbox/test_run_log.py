@@ -1142,7 +1142,7 @@ def changed_again(count: int) -> Callable[[], None]:
 
 @pytest.mark.scaling
 def test_the_log_s_time_follows_the_rows_a_step_adds() -> None:
-    check_time_scales(changed_again, (1_000, 2_000))
+    check_time_scales(changed_again, (1_000, 2_000), turns=12)
 
 
 # --- A Study from before the log --------------------------------------------------------------
