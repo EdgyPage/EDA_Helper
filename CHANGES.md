@@ -303,6 +303,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   script dropped are counted. Under it is each model's life: its settings and its score, then every decision on that
   model, in order, from its first fit to what became of it, each with its reason and a link to its
   evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
+  open its life. The page lists each other dataset that Predictors were read from, and how its rows were
+  matched. The page also says what the log doesn't hold. A new Copilot file,
+  `28-the-run-log.md`, explains rows of the log you paste.
   open its life. The page also says what the log doesn't hold. A new Copilot file,
   `28-the-run-log.md`, explains rows of the log you paste, and another, `29-what-a-log-holds.md`,
   loaded with it, says what each kind of run logs and explains an effects or an experiment run's rows.
@@ -322,8 +325,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   SciPy, scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the
   columns, makes the features, fits the model and scores it, then prints each published score beside
   the one it made and says whether they match. A changed Raw data file or another version is a
-  warning, and the script carries on. If a Raw data file or a Cleaning script isn't found, or a
-  Cleaning script stops with an error, it says so and starts from the Clean dataset. If that isn't
+  warning, and the script carries on. If a Raw data file or a Cleaning script isn't found or can't
+  be used, it says so and starts from the Clean dataset. If that isn't
   found either, the script says "Not reproduced", which folder it looked in
   and how to name another. The packet's new `README.md` says how to run it. It makes the features,
   the filled values and the interactions that explore made for the model again too. What they
@@ -331,15 +334,34 @@ comes first. The version is the one `eda_helper/version.txt` names.
   What the run was given or its search found, such as a tree rule's thresholds and levels, it takes
   as given, and the step of a rule says which of the two it was. It makes the columns prepare made
   too, such as the log of a number, and first runs the packet's copy of each Cleaning script that
-  prepare ran. If that copy has changed since, the script warns and carries on. A model has none
-  yet if it needs a column joined from another dataset: the Report and the packet's `README.md`
-  then say why. A model of the time until
-  an event has no Confirmation score, so its script checks the Validation score alone. In the
+  prepare ran. If that copy has changed since, the script warns and carries on. Where the model
+  reads columns or their summaries from another dataset, the script reads and cleans that one too,
+  and matches its rows as the run did. A model has none yet if it needs a column of a Derived set
+  that wasn't read from another dataset by a link: the Report and the packet's `README.md` then
+  say why. A model of the time until an event has no Confirmation score, so its script checks the
+  Validation score alone. In the
   packet's `rows.csv`, each row now also has `left_out`, whether the Split left it out, and
   `weight`, how much it counts in a score. Where prepare kept exact copies of a row and a feature is
   learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
   `split_unit:` and the Target's name, which the Replay script reads. For a Study from an earlier
   version, run prepare again, then explore.
+- **Column names that stopped explore's Report no longer do.** A name with a backslash stopped it,
+  and so did two names with no Latin letter, such as "名前" and "π²", since their graphs shared an
+  id, the name each is found by. The id of a name with a letter that isn't one of A to Z, such as
+  "π" or "ß", now ends in eight digits and letters made from the name. An accented letter, such as
+  "é", counts as the one under its accent. The packet also no longer keeps the Model card of a model
+  that explore dropped when it ran the models again.
+- **A group that holds one value no longer looks certain.** Some tests in explore change their
+  result where every value of a group is the same:
+  - The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
+    value. Before, the interval could have no width, which read as certainty. The gap itself is
+    still given, and the note names the groups.
+  - Welch's ANOVA gives no p-value where a group holds one value. Before, rounding could give it one
+    near 0, for a value such as 0.1. The note names the groups and says to read Kruskal-Wallis's
+    test, run beside it. The claim gives that note, and no longer says that the two tests part.
+  - The F-test of two variances, and the test of one standard deviation against a standard, give no
+    p-value and no ratio where rounding once gave them. Two levels where every Unit moves by the
+    same amount but for rounding aren't tested, as where it is exactly the same.
 - **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
   number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
   Run plan's Search plan could promise more fits or fewer than that: it shared one budget between

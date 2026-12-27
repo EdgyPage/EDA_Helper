@@ -240,3 +240,7 @@ guide, `CHANGES.md`.
   million, and agrees with SciPy to 8 digits where both run. A number that never varies within a category's levels keeps no
   eta, as the guide says. `test_report_forecast.py`'s check of each Topic's graph passes over a Topic that says it draws none.
   For 34's builder: `steps_experiment.py` counts the Split's own columns in four places (`clean_dataset.data_columns_of`).
+
+- 2026-12-27, maintainer. The [byte check](../../byte-check/1616af67-41741793.md) of part 1 finds 130 of 3,457 files different: the logs and their
+  page, counts of columns, words, and describe without `split_stratum_weight`. Its 141 other pairs are the same; the overlap, the
+  row groups and the condition indices read one column fewer. No forecast, Period or estimate moved.

@@ -21,7 +21,8 @@ from the business, never from the data. It doesn't run by default.
 Rows independent, and the values following a normal distribution. It leans on that last one
 heavily: how far it goes wrong depends on how heavy the values' tails are (their kurtosis), even
 with many rows, and no check here shows it: read the measure's distribution fits and Q-Q plot
-before trusting it.
+before trusting it. A column that holds one value repeated has no spread, so the test gives no
+p-value and no interval.
 
 ## Its effect size, and how to read it
 

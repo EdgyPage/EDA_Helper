@@ -243,6 +243,19 @@ def test_a_published_index_and_its_record_hold_every_topic(tmp_path: Path) -> No
     assert {page.stem for page in generation.glob("*.html")} == {first, "library"}
 
 
+def test_the_card_of_a_model_no_longer_fitted_leaves_the_packet(tmp_path: Path) -> None:
+    folder = tmp_path / "orders"
+    publish_again = publication(folder, 2, body="<p>Orders</p>", chosen=list(TOPICS)[:1])
+    publish_again()
+    card = folder / "packet" / "model-card" / "late-ols-full.json"
+    card.parent.mkdir(exist_ok=True)
+    card.write_text("{}", encoding="utf-8")
+    own = folder / "packet" / "my-notes.txt"
+    own.write_text("Kept.", encoding="utf-8")
+    publish_again()
+    assert not card.exists() and own.is_file()
+
+
 def saved_versions(folder: Path) -> dict[str, str]:
     """The versions in the Data packet beside the run at `folder`, by what each is of."""
     return json.loads((folder / "packet" / "versions.json").read_text(encoding="utf-8"))

@@ -13,7 +13,8 @@ later, with no run:
 
 A recipe holds `version`; `model`, its name; `steps`, in order, each a `function`, its
 `parameters` and, where this model's reason isn't every model's, a `note` that opens the step's
-comment; `published`, each score as its `part`, `class` (only where it is one class's),
+comment, with `of_linked` true where it reads or makes columns of another dataset than the
+Target's; `published`, each score as its `part`, `class` (only where it is one class's),
 `measure` and `value`; and `versions`, the software the run used. `STEPS` says how each step is
 written: the names it reads and gives, and why it is there. A new kind of step is one more
 function in `replay_functions` and one more entry here.
@@ -34,7 +35,7 @@ import symtable
 import sys
 import textwrap
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import groupby
 from pathlib import Path
@@ -47,10 +48,10 @@ from .refusals import Refused, refuse
 from .suite_models import MOST_LEVELS, RARE_LEVEL_ROWS
 from .suite_transforms import COMBINED_LEVELS
 from .text_features import PRIVACY_ROWS, PRIVACY_UNITS, TERM_FLOOR_ROWS, TERM_FLOOR_UNITS
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 # The recipe's shape, raised by one when a script built from an older recipe would differ.
-RECIPE_VERSION = 3
+RECIPE_VERSION = 4
 # How far a score may be from the published one, as a share of it, and still match.
 TOLERANCE = 1e-6
 # The Data packet's file of each row's place in the Raw data and part of the Split, which a
@@ -64,6 +65,8 @@ SPLIT_UNIT = "split_unit:"
 REPORT_PREFIX = "report-"
 # The packages pip installs by another name than they are imported by.
 _PACKAGE_NAMES = {"sklearn": "scikit-learn"}
+# What a step reads or gives that another dataset has its own of.
+_LINKED_NAMES = re.compile(r"\b(?:columns|split)\b")
 # The widest line of a script.
 LINE_WIDTH = 96
 # The longest name of a functions file, so that the script's import of it fits on a line.
@@ -78,7 +81,8 @@ class _Step:
     `reads` before its parameters, its answer named `gives` ("" for a step that adds to
     `columns`), under a comment that says `why`. `cases` are the sentences that hold for some
     scripts alone, by the parameter that decides, each for any value of it but None and an
-    empty list, or by the value where they differ."""
+    empty list, or by the value where they differ. `{rows}` in one is the value, a count of
+    rows."""
 
     function: Callable[..., object]
     reads: str
@@ -95,8 +99,10 @@ class _Step:
                 value = parameters.get(name)
                 if isinstance(case, dict):
                     said.append(case.get(value, ""))
-                elif value not in (None, []):
+                elif value not in (None, [], {}):
                     said.append(case)
+                    if "{rows}" in case:
+                        said[-1] = case.replace("{rows}", count_of(value, "row"))
         return " ".join(sentence for sentence in dict.fromkeys(said) if sentence)
 
 
@@ -170,8 +176,34 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.read_columns, reads="study, split, differences", gives="columns",
           why="Read the columns this model needs, and clean them as the run did: each value is "
               "read as a number, a date or a level, and one that can't be is missing. Where a "
-              "Raw data file or a Cleaning script isn't found, or a Cleaning script stops with "
-              "an error, the run's Clean dataset is read instead."),
+              "Raw data file or a Cleaning script isn't found or can't be used, the run's "
+              "Clean dataset of that data, `clean_dataset`, is read instead."),
+    _Step(function=functions.read_linked_rows, reads="packet / ROWS_FILE",
+          gives="linked_split",
+          why="Read which Raw data rows prepare kept of another dataset, `clean_dataset`, "
+              "which the run linked to the Target's. The next steps read and clean the "
+              "columns this model needs of it, as its own prepare run did."),
+    _columns_step(
+        functions.add_linked_columns,
+        "Add to each row what the other dataset says of it, from its rows with the same "
+        "`keys`.",
+        "columns, linked", {
+            "known_at": "Only rows known before the cutoff are read. `known_at` says when a "
+                        "row of the other dataset was known, and the cutoff is the "
+                        "`outcome_time` of the row it is added to, or its `earlier_cutoff` "
+                        "where that is given and earlier.",
+            "rows_on_a_date": "Rows dated the cutoff's own day are read too, where either has "
+                              "no hour, since the order can't be told: in the run, {rows} "
+                              "read one.",
+            "rows_that_read": "`rows_that_read` is how many rows read at least one in the run, "
+                              "which this step checks.",
+            "last_values": "`last_values` gives each column of the other dataset whose last "
+                           "value is added, then the name of the column added.",
+            "levels_kept": "`levels_kept` are a category's most common levels, as chosen in "
+                           "prepare. Every other level is read as one, `other`.",
+            "summaries": "`summaries` names each column added that sums up all of those "
+                         "rows: the mean, lowest or highest of a column, their count, or the "
+                         "time since the last."}),
     _columns_step(
         functions.add_was_missing,
         "Add prepare's yes/no column of whether the value is missing, since a value nobody "
@@ -882,15 +914,25 @@ def _steps_text_of(steps: list[dict[str, object]]) -> str:
     """The body of the script's `make_again`: each step as one call. Steps in a row that call
     the same function, with the same note, share a number and its reason."""
     lines = []
-    alike = groupby(steps, key=lambda step: (step["function"], step.get("note", "")))
-    for number, ((function, note), calls) in enumerate(alike, start=1):
+    alike = groupby(steps, key=lambda step: (step["function"], step.get("note", ""),
+                                             step.get("of_linked", False)))
+    for number, ((function, note, of_linked), calls) in enumerate(alike, start=1):
         written = STEPS[function]
+        if of_linked:
+            written = replace(written, reads=_LINKED_NAMES.sub(_linked_name_of, written.reads),
+                              gives=_LINKED_NAMES.sub(_linked_name_of, written.gives))
         parameters = [step["parameters"] for step in calls]
         why = f"{note} {written.comment_on(parameters)}".strip()
         lines += ["", *_comment_lines_of(f"{number}. {why}")]
         for given in parameters:
             lines += _call_lines_of(written, given)
     return "\n".join(lines[1:])
+
+
+def _linked_name_of(found: re.Match[str]) -> str:
+    """What a step calls another dataset's `columns` or `split`, so that it doesn't take the
+    place of the Target's."""
+    return {"columns": "linked", "split": "linked_split"}[found[0]]
 
 
 def _comment_lines_of(text: str) -> list[str]:

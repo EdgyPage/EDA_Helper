@@ -235,6 +235,12 @@ def test_an_id_name_keeps_letters_digits_and_the_three_marks() -> None:
     assert artifacts.id_name_of("clean-orders-3/site.name") == "clean-orders-3-site.name"
 
 
+def test_names_with_letters_beyond_a_to_z_have_an_id_each() -> None:
+    names = ["名前", "π²", "温度A", "湿度A", "Maße", "Ma-e", "Łód", "Ød"]
+    assert len({artifacts.id_name_of(name) for name in names}) == len(names)
+    assert artifacts.id_name_of("π") == "450cc1df" and artifacts.id_name_of("l'été") == "l-t"
+
+
 @pytest.mark.parametrize(("value", "expected"), [
     (2.5, 2.5), (3, 3.0), (None, None), (float("nan"), None), (float("inf"), None)])
 def test_a_json_number_is_none_where_it_is_missing_or_endless(

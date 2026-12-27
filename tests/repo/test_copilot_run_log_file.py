@@ -160,6 +160,10 @@ def test_start_here_s_index_sends_the_run_log_to_the_file(typed: str) -> None:
     assert any(names[:2] == ["28", "29"] for names in sent_to)
 
 
+def test_the_file_says_which_row_holds_a_join() -> None:
+    assert has_passage(RUN_LOG, "`link_used`", "another dataset")
+
+
 def test_what_explore_left_out_sends_a_reader_of_the_log_to_the_file() -> None:
     assert RUN_LOG in text_of("26-what-explore-left-out.md")
 

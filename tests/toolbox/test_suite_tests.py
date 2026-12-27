@@ -326,6 +326,89 @@ def test_welch_s_anova_is_statsmodels_with_the_largest_gap_then_omega_squared() 
         f"largest gap between two levels' means ({highest} less {lowest})")
 
 
+# Three sites of which two hold one value each. A tenth has no exact binary form, so the
+# variance of ten of them comes out a hair above 0.
+ONE_VALUE_SITES = {
+    "revenue": pd.Series([0.1] * 10 + [0.3] * 10 + [0.0, 0.1, 0.2, 0.5, 0.9] * 2,
+                         name="revenue"),
+    "site": pd.Series(pd.Categorical(["north"] * 10 + ["south"] * 10 + ["east"] * 10),
+                      name="site")}
+
+
+def test_welch_s_anova_names_the_groups_of_one_value_and_what_to_read_instead() -> None:
+    """The made Studies of Replay scripts found it: a level of few rows holds one value."""
+    outcomes = _outcomes_of("revenue", "site", ONE_VALUE_SITES)
+    outcome = _outcome(outcomes, "welch_anova")
+    assert np.isnan(outcome.p_value) and np.isnan(outcome.statistic)
+    assert "north and south each hold one value" in outcome.note
+    assert "east" not in outcome.note
+    assert "read Kruskal-Wallis's test, run beside it" in outcome.note
+    assert outcome.note.count("Kruskal-Wallis") == 1
+    assert np.isfinite(_outcome(outcomes, "kruskal_wallis").p_value)
+
+
+def test_a_claim_with_no_p_value_says_why_and_never_that_two_tests_part() -> None:
+    grid = suite_tests.grid_of(ONE_VALUE_SITES, {"revenue": ["site"]}, seed=7, level=0.95)
+    (claim,) = grid.claims
+    assert "north and south each hold one value" in claim.text
+    assert "one is below the" not in claim.text
+    (ranking,) = [artifact.data for artifact in grid.artifacts
+                  if isinstance(artifact.data, pd.DataFrame)]
+    assert ranking["tests agree"].isna().all()
+
+
+def test_two_groups_of_one_value_each_have_no_interval_and_the_note_says_why() -> None:
+    """Games-Howell's interval would have no width, which reads as certainty."""
+    outcome = _outcome(_outcomes_of("revenue", "site", ONE_VALUE_SITES), "games_howell")
+    table = outcome.follow_ups.set_index(["first", "second"])
+    alike = table.loc[("north", "south")]
+    assert alike["difference"] == pytest.approx(0.2)
+    assert alike[["low", "high", "t", "df", "p_value"]].isna().all()
+    others = table.drop(index=("north", "south"))
+    assert len(others) == 2
+    assert (others["high"] > others["low"]).all() and others["p_value"].notna().all()
+    assert "north and south each hold one value" in outcome.note
+    assert "no interval" in outcome.note
+
+
+def test_a_largest_gap_between_two_groups_of_one_value_has_no_interval() -> None:
+    columns = ONE_VALUE_SITES | {
+        "revenue": ONE_VALUE_SITES["revenue"].replace({0.3: 7.7})}
+    for test in ("welch_anova", "games_howell"):
+        effect = _outcome(_outcomes_of("revenue", "site", columns), test).in_units
+        assert effect.estimate == pytest.approx(7.6)
+        assert np.isnan(effect.interval).all()
+        assert effect.interval_method.startswith("no interval")
+
+
+def test_the_f_test_takes_no_ratio_of_a_group_of_one_value() -> None:
+    sites = pd.Categorical(["north"] * 10 + ["east"] * 10)
+    columns = {"revenue": ONE_VALUE_SITES["revenue"].drop(range(10, 20)).reset_index(drop=True),
+               "site": pd.Series(sites)}
+    outcome = _outcome(_outcomes_of("revenue", "site", columns), "f_two_variances")
+    assert np.isnan(outcome.p_value) and outcome.standardized is None
+    assert "north holds one value" in outcome.note
+
+
+def test_units_that_all_move_alike_but_for_rounding_are_not_tested() -> None:
+    before = np.array([0.1, 0.7, 1.3, 2.9, 4.1, 5.3, 6.7, 7.1, 8.3, 9.9])
+    after = before + 0.1
+    assert np.ptp(after - before) > 0
+    columns = {"score": pd.Series(np.concatenate([before, after])),
+               "when": pd.Series(pd.Categorical(["a"] * 10 + ["b"] * 10)),
+               "person": pd.Series(pd.Categorical([f"P{number}" for number in range(10)] * 2))}
+    pair = suite_tests.pair_of(columns, "score", "when", unit_key="person")
+    assert "moves by the same amount" in pair.untestable
+
+
+def test_a_measure_of_one_value_has_no_test_of_its_spread() -> None:
+    outcome = suite_tests.one_variance(pd.Series([0.1] * 50, name="weight"), standard=2.0,
+                                       level=0.95)
+    assert np.isnan(outcome.p_value)
+    assert outcome.in_units is None and outcome.standardized is None
+    assert "holds one value" in outcome.note
+
+
 def _games_howell_by_hand(first: np.ndarray, second: np.ndarray, groups: int,
                           level: float = 0.95) -> tuple[float, float, float, float]:
     """Games and Howell's (1976) test of one pair: the second's mean less the first's, its
