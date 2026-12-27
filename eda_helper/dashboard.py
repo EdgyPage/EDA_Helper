@@ -4748,9 +4748,20 @@ function kindsDrawnFrom(tableId) {
 }
 
 // `text` as an Artifact id's name holds it, as artifacts.id_name_of writes it: each run of
-// anything but letters, digits, _, . and - made one -, and none at either end.
+// anything but letters, digits, _, . and - made one -, and none at either end, with a number
+// after a name that has a letter that isn't one of A to Z, accented or not.
 function idNameOf(text) {
-  return text.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
+  let name = text.replace(/[^A-Za-z0-9_.-]+/g, '-');
+  const letters = Array.from(text);
+  if (letters.some(letter => /[\p{L}\p{N}]/u.test(letter)
+      && letter.normalize('NFKD').codePointAt(0) > 127)) {
+    let number = 2166136261;
+    letters.forEach(letter => {
+      number = Math.imul(number ^ letter.codePointAt(0), 16777619) >>> 0;
+    });
+    name += `-${number.toString(16).padStart(8, '0')}`;
+  }
+  return name.replace(/^-+|-+$/g, '');
 }
 
 // The Leaderboard fit name. A bare model name selects its full fit, as in run.model().

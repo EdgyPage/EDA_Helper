@@ -274,3 +274,106 @@ I found no unsupported cause and no "significant" without a size in the changed 
 1. **Stop 1**, "cause boxes <= 90": I came away believing the opposite of what happened to my rows.
 2. **Stop 2**, `by` against `reason`: "who decided" is the log's main promise, and Copilot is told to trust `by` alone.
 3. **Stop 3**, "Not reproduced" after a Cleaning script error: the guide's meaning is wrong there, and the message doesn't say what to fix.
+
+# Beginner reader: ticket 25, part 2c (columns read from other datasets)
+
+**What I read**
+- The diff against `becad289`: `CHANGES.md`, `copilot/28`, the guide entry, the script's step comments, the reasons for no script, the packet README, the run log's reasons and action texts, and the new Report section.
+- One generated script, its run log and its page "How this run decided", from a made Study left by an earlier test run.
+- I ran a scratch copy of the "with interactions" script three ways: intact, with a column renamed in the linked file, and with that file and its Clean dataset gone.
+
+**What I did not see**
+- No public function's docstring changed, so I did not reread the cheat sheet.
+- I found no generated step with `summaries`, `levels_kept` or `earlier_cutoff`. I read those sentences in the source only.
+- The generated files may be slightly older than the working tree, since one function's code differs. The sentences quoted here are in the current source.
+
+**A side effect of my run:** my scratch copy went into `<scratchpad>\reader25`, which I had not checked first. It already held a Study from an earlier reader (10:18 today). My copy merged into its `study` folder and overwrote files of the same name in `raw`, `clean-orders-1` and `run-explore-models-1/packet`. Don't reuse that folder as evidence. Its `go.py` is still there. Nothing in the repository was touched.
+
+Paths below are under `<user folder>/Code and Repos/EDA_Helper/.claude/worktrees/v06-25/`.
+
+## Stops
+
+1. **`eda_helper/steps_explore_run_log.py:179-180`**, shown in the Report's new section and in `run-log.csv`. **Stuck.**
+   - Quote: "Only values known by the row's cutoff are read, by read_at, or dated its own day where either has no hour."
+   - I expected one plain rule: which rows count, and up to when.
+   - "by" has two meanings in one sentence (no later than, and using the column). "its own day" and "either" have nothing clear to point to. "Cutoff" is not explained, and the column that sets it (`placed_on`) is not named.
+   - I understood it only after reading step 5 of the script.
+
+2. **`docs/guide/replay-script.md:31`**, and `CHANGES.md:265`. **Stuck** (looked up in `CONTEXT.md`).
+   - Quote: "such as when it needs a column of a Derived set, which was made after prepare."
+   - `CONTEXT.md:210-213` says a Derived set holds "the columns explore read from other datasets by their **Links**".
+   - So the guide first says that columns from another dataset are made again, then seems to say that they can't be. I could not tell which Derived sets are meant. A Period column may be the real example.
+
+3. **`eda_helper/replay_functions.py:494`**, printed by the script. **Stuck.**
+   - Quote: "Each Raw data file is the one the run read."
+   - With `raw/readings.csv` changed, the next line was "Differs from the run: raw/readings.csv has changed since the run read it." With it deleted, the run still printed "Each Raw data file is the one the run read." and ended "Not reproduced: raw/readings.csv was not found".
+   - The line speaks for one dataset's files but says "Each". It names no dataset, and by the code it prints once per dataset.
+
+4. **`eda_helper/replay_script.py:183-188`**, step 5 of the script. **Reread.**
+   - Quote: "Only rows known before the row's cutoff are read ... Where any of these is a date with no hour, a row of the cutoff's own day is read too."
+   - "Rows" are the other dataset's and "the row" is the Target's, in one sentence.
+   - The last sentence undoes the first, and I had to work out that it is an exception.
+
+5. **`eda_helper/replay_script.py:189-190`**, step 5. **Reread.**
+   - Quote: "`last_values` names each column added that is the last value of one there."
+   - "one there" means a column of the other dataset. The call `{"heat": "readings_heat_last_by_depot_and_month"}` explained it better than the sentence. Nothing says which side is the old name.
+
+6. **`eda_helper/replay_functions.py:531`**, printed. **Reread.**
+   - Quote: "479 of 480 rows read a row of clean-readings-1."
+   - I expected to learn whether that is good. It doesn't say what the one unmatched row gets (a missing value), or whether the run had the same count.
+
+7. **`eda_helper/report_decided.py:143`**, the new section's note. **Reread.**
+   - Quote: "Each dataset here isn't the Target's own. It gave Predictors to its rows."
+   - "Each ... isn't" reads oddly. "It" is the other dataset and "its" is the Target's.
+
+8. **The same section, its line for the link.** **Reread.**
+   - Quote: "clean-readings-1, link used, by the person, row 20: Its rows are matched to the Target's by depot and month."
+   - The heading promises "What was read". The line never names the Predictors read. I had to open the log's `parameters` to find `heat` and the five summaries.
+
+9. **`eda_helper/steps_explore_run_log.py:341`**, the reason on `column_read` rows. **Reread.**
+   - Quote: "It matches the rows of clean-readings-1 to the Target's rows."
+   - True of `depot` and `month`. The same sentence is on `placed_on` and `read_at`, which match nothing: they say how late a row may be. I wondered whether dates had to be equal.
+
+10. **Steps 2 and 4 of the script**, from `eda_helper/replay_script.py:168-172`. **Reread.**
+    - Quote: "the run's Clean dataset is read instead."
+    - The two comments are word for word the same, so I compared the calls to see what differed. Step 4's comment doesn't say it is the other dataset, and there are two Clean datasets.
+
+11. **`CHANGES.md:273-276`**. **Reread.**
+    - Quote: "The id of a name with a letter that isn't one of A to Z, accented or not, such as "π" or "ß", now ends in a number of its own."
+    - I first took "accented or not" to mean that "é" gets a number too. "Id" is not explained (the name of a graph or table file?). The number is made of digits and the letters a to f, so I would not know it as one.
+
+12. **`eda_helper/suite_tests.py:704-705`**, the note on Welch's ANOVA. **Reread.**
+    - Quote: "A group holds one value, so its spread is 0 and Welch's ANOVA can't weigh it: it gives no p-value."
+    - "Holds one value" could mean one row or many identical rows. It doesn't name the group or say what to read instead.
+
+13. **`docs/guide/replay-script.md:11-13`**. **A moment.**
+    - Quote: "it does the same for that one and matches the rows of the two as the run did, reading only what was known before each row's cutoff."
+    - "Cutoff" is used with no meaning given. "Before the outcome was recorded" would have carried me.
+
+14. **`eda_helper/replay_recipe.py:546`**, a reason for no script. **A moment.**
+    - Quote: "doesn't hold it, so it was made after prepare"
+    - It says where the column isn't, not what made it or whether I can do anything. The reason for data prepared before 0.6 (lines 490-492) does say what to do, and is clear.
+
+15. **`eda_helper/replay_recipe.py:1047-1048`**, the packet README. **A moment.**
+    - Quote: "If a Raw data file or a Cleaning script isn't found or can't be used, it starts from the Clean dataset made of it"
+    - "Made of it" fits a Raw data file, not a Cleaning script.
+
+16. **`eda_helper/run_log/actions.py:177-179`**. **A moment.**
+    - Quote: "no column where it is of the rows themselves, such as their count"
+    - The time since the last row also has no column, and I needed the log's row to see that.
+
+**Read without a stop:** the changed rules in `copilot/28`, the message when a column is missing ("The file readings.csv has no column named "heat", which this script needs. So this makes the model again from the Clean dataset clean-readings-1 ..."), and the guide's paragraph on what happens when a file can't be used.
+
+## Sentences that claim more than they show
+
+- `docs/guide/replay-script.md:13`: "reading only what was known before each row's cutoff." Where a time is a date with no hour, rows of the cutoff's own day are read too, so some may be later than the outcome.
+- `eda_helper/replay_script.py:183-184`: "so that nothing recorded after the outcome reaches the model". The same exception applies, and the comment states it two lines later.
+- `eda_helper/replay_functions.py:494`: "Each Raw data file is the one the run read." It was printed while one Raw data file was changed or missing.
+
+I found no new "significant" without a size, and no new sentence that claims a cause. The Report's pick line is careful: "Their intervals overlap, so this doesn't show that the first is the better model."
+
+## The three costliest stops
+
+1. **Stop 1**: the log's cutoff sentence. It is the only explanation the new Report section gives of how rows were read, and I could not parse it.
+2. **Stop 2**: "a column of a Derived set". The guide and the glossary seem to contradict each other on whether columns from another dataset can be made again.
+3. **Stop 3**: "Each Raw data file is the one the run read." It is printed beside a message that says the opposite, which made me doubt the script's other lines.

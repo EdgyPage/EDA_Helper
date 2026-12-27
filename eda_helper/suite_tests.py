@@ -51,6 +51,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -82,6 +83,7 @@ from .refusals import refuse
 from .run_file import STANDARD_TEST_NAMES
 from .suite_transforms import numbers_of
 from .text import number_text, p_value_text
+from .wording import joined_as_list
 
 # The fewest expected counts a chi-square p-value wants in each cell (SciPy's chi2_contingency).
 FEWEST_EXPECTED = 5
@@ -197,6 +199,8 @@ EFFECT_GUIDE_ENTRIES = {
 
 # The tests of groups' means, whose claims give the groups' spreads where a rank test parts.
 WELCH_TESTS = ("welch_t", "welch_anova")
+# The most levels of one value that a note names one by one.
+MOST_LEVELS_NAMED = 6
 # How a rank test is read.
 DISTRIBUTION_NOTE = ("Read as a difference in distribution between the groups: {test} asks "
                      "whether a value from one group tends to be larger than one from "
@@ -493,11 +497,18 @@ def _unit_reading_of(shape: str, measured_is_target: bool, units: np.ndarray,
             paired = [wide[0.0].to_numpy(), wide[1.0].to_numpy()]
             notes = [f"Paired: each of {number_text(len(wide))} Units has one row in each "
                      "level."]
-            if np.ptp(paired[1] - paired[0]) == 0:
+            if _is_one_difference(*paired):
                 return paired, notes, ("Every Unit's value moves by the same amount between "
                                        "the two levels, so there is no spread to test against.")
             return paired, notes, None
     return [], _repeated_units_notes(units), None
+
+
+def _is_one_difference(first: np.ndarray, second: np.ndarray) -> bool:
+    """Whether every pair of `first` and `second` differs by the same amount, but for the
+    rounding of the two."""
+    rounding = 4 * np.finfo(np.float64).eps * max(np.abs(first).max(), np.abs(second).max())
+    return bool(np.ptp(second - first) <= rounding)
 
 
 def _repeated_units_notes(units: np.ndarray) -> list[str]:
@@ -594,7 +605,10 @@ def welch_t(pair: Pair, seed: int, level: float, direction: str = TWO_SIDED) -> 
     Predictor's 25th to its 75th percentile in place of the difference in means. One-sided
     in `direction` where it isn't `TWO_SIDED`."""
     first, second = pair.groups
-    result = stats.ttest_ind(second, first, equal_var=False, alternative=direction)
+    with warnings.catch_warnings():
+        # A group of one value has no spread to lose precision in: the other's gives the test.
+        warnings.filterwarnings("ignore", "Precision loss occurred", RuntimeWarning)
+        result = stats.ttest_ind(second, first, equal_var=False, alternative=direction)
     effect_level = two_sided_level_of(level, direction)
     in_units = None
     if pair.measured_is_target:
@@ -689,20 +703,44 @@ def welch_anova(pair: Pair, seed: int, level: float) -> Outcome:
     between two levels' means and its Games-Howell interval, then omega squared."""
     values = np.concatenate(pair.groups)
     labels = np.repeat(np.arange(len(pair.groups)), [len(group) for group in pair.groups])
-    result = anova_oneway(values, labels, use_var="unequal")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        result = anova_oneway(values, labels, use_var="unequal")
     in_units = None
     if pair.measured_is_target and pair.target_kind == "number":
         in_units = _largest_gap_of(_games_howell_intervals(pair.groups, pair.levels, level),
                                    len(pair.target))
     assumption = _means_assumption(pair)
     note = _spreads_note(pair.groups, "Welch's ANOVA", level)
-    if not assumption.held:
+    statistic, p_value = float(result.statistic), float(result.pvalue)
+    df = tuple(float(each) for each in result.df)
+    of_one_value = _levels_of_one_value(pair.groups, pair.levels)
+    if of_one_value:
+        # Rounding can leave such a group a spread just above 0, and so all the weight.
+        statistic, df, p_value = math.nan, (), math.nan
+        note += (f" {_holding_one_value_text(of_one_value)} repeated, a spread of 0, which "
+                 "Welch's ANOVA can't weigh. So it gives no p-value: read Kruskal-Wallis's "
+                 "test, run beside it.")
+    elif not assumption.held:
         note += (" A group is too small or skewed, so read Kruskal-Wallis's test, run beside "
                  "it.")
-    return _outcome_of(pair, "welch_anova", float(result.statistic),
-                       tuple(float(df) for df in result.df), float(result.pvalue),
-                       in_units=in_units, standardized=omega_squared(pair.groups, seed, level),
+    return _outcome_of(pair, "welch_anova", statistic, df, p_value, in_units=in_units,
+                       standardized=omega_squared(pair.groups, seed, level),
                        assumptions=[assumption], note=note)
+
+
+def _levels_of_one_value(groups: list[np.ndarray], levels: list[str]) -> list[str]:
+    """The `levels` whose group of `groups` holds one value alone."""
+    return [level for group, level in zip(groups, levels, strict=True) if np.ptp(group) == 0]
+
+
+def _holding_one_value_text(levels: list[str]) -> str:
+    """That `levels` hold one value each, as a sentence opens: "north holds one value"."""
+    if len(levels) == 1:
+        return f"{levels[0]} holds one value"
+    if len(levels) > MOST_LEVELS_NAMED:
+        others = len(levels) - MOST_LEVELS_NAMED + 1
+        levels = [*levels[:-others], f"{number_text(others)} other levels"]
+    return f"{joined_as_list(levels)} each hold one value"
 
 
 def games_howell(pair: Pair, seed: int, level: float) -> Outcome:
@@ -717,6 +755,11 @@ def games_howell(pair: Pair, seed: int, level: float) -> Outcome:
         in_units = _largest_gap_of(table, len(pair.target))
     note = ("Each pair's p-value and interval allow for every pair of levels compared, and "
             "for their spreads differing.")
+    of_one_value = _levels_of_one_value(pair.groups, pair.levels)
+    if len(of_one_value) > 1:
+        note += (f" {_holding_one_value_text(of_one_value)} repeated, so nothing in the data "
+                 "says how far a difference between two of them could move: it has no interval "
+                 "and no p-value.")
     return _outcome_of(pair, "games_howell", float(largest["t"]), (float(largest["df"]),),
                        float(largest["p_value"]),
                        compared=f"{largest['second']} less {largest['first']}",
@@ -746,18 +789,25 @@ def _games_howell_intervals(groups: list[np.ndarray], levels: list[str],
     critical values from `_critical_values_of`."""
     sizes = np.array([len(group) for group in groups], dtype=np.float64)
     means = np.array([group.mean() for group in groups])
-    shares = np.array([group.var(ddof=1) for group in groups]) / sizes
+    # Rounding can leave a group of one value a variance just above 0.
+    shares = np.array([0.0 if np.ptp(group) == 0 else group.var(ddof=1)
+                       for group in groups]) / sizes
     # Each pair of groups, as a first and a second index: (0, 1), (0, 2), ..., (1, 2), ...
     first, second = np.triu_indices(len(groups), k=1)
     error = np.sqrt(shares[first] + shares[second])
-    df = (shares[first] + shares[second]) ** 2 / (shares[first] ** 2 / (sizes[first] - 1)
-                                                  + shares[second] ** 2 / (sizes[second] - 1))
     difference = means[second] - means[first]
+    # Two groups that each hold one value have no spread, so no degrees of freedom, no t and
+    # no interval: one of no width would read as certainty.
+    error[error == 0] = math.nan
+    with np.errstate(invalid="ignore"):
+        df = (shares[first] + shares[second]) ** 2 / (
+            shares[first] ** 2 / (sizes[first] - 1) + shares[second] ** 2 / (sizes[second] - 1))
+        t = difference / error
     margin = _critical_values_of(level, len(groups), df) / math.sqrt(2) * error
     names = np.array(levels, dtype=object)
     return pd.DataFrame({"first": names[first], "second": names[second],
                          "difference": difference, "low": difference - margin,
-                         "high": difference + margin, "t": difference / error, "df": df})
+                         "high": difference + margin, "t": t, "df": df})
 
 
 def _critical_values_of(level: float, groups: int, df: np.ndarray) -> np.ndarray:
@@ -916,10 +966,11 @@ def f_two_variances(pair: Pair, seed: int, level: float) -> Outcome:
     first_df, second_df = len(second) - 1, len(first) - 1
     note = ("The F-test leans on each group following a normal distribution, which no check "
             "here shows; Brown-Forsythe's test, beside it, doesn't lean on that.")
-    if first.var(ddof=1) == 0 or second.var(ddof=1) == 0:
-        return _outcome_of(pair, "f_two_variances", math.nan, (first_df, second_df),
-                           math.nan, note="A group holds one value, so its spread is 0 and "
-                           "no ratio can be taken.")
+    of_one_value = _levels_of_one_value(pair.groups, pair.levels)
+    if of_one_value:
+        return _outcome_of(pair, "f_two_variances", math.nan, (first_df, second_df), math.nan,
+                           note=f"{_holding_one_value_text(of_one_value)} repeated, a spread "
+                                "of 0, so no ratio can be taken.")
     ratio = float(second.var(ddof=1) / first.var(ddof=1))
     p_value = 2 * min(stats.f.cdf(ratio, first_df, second_df),
                       stats.f.sf(ratio, first_df, second_df))
@@ -1131,6 +1182,13 @@ def one_variance(values: pd.Series, standard: float, level: float) -> Outcome:
         refuse(f"The one-variance test reads a number column, and {values.name} isn't one.")
     present = values.dropna().to_numpy(dtype=np.float64)
     df = len(present) - 1
+    if np.ptp(present) == 0:
+        return Outcome(test="one_variance", target=str(values.name),
+                       predictor=f"the standard {number_text(standard)}", statistic=math.nan,
+                       df=(df,), p_value=math.nan, n=len(present),
+                       note=f"{values.name} holds one value repeated, so its standard "
+                            "deviation is 0, and nothing in the data says how far that could "
+                            "move: the test gives no p-value and no interval.")
     statistic = df * present.var(ddof=1) / standard ** 2
     p_value = 2 * min(stats.chi2.cdf(statistic, df), stats.chi2.sf(statistic, df))
     lower_end, upper_end = interval_ends_of(level)
@@ -1296,9 +1354,11 @@ def _largest_gap_of(table: pd.DataFrame, n: int) -> Effect:
     if estimate < 0:
         higher, lower = lower, higher
         estimate, interval = -estimate, (-interval[1], -interval[0])
+    method = "Games-Howell interval, which allows for every pair"
+    if math.isnan(interval[0]):
+        method = "no interval, since each of the two levels holds one value repeated"
     return Effect(measure=f"largest gap between two levels' means ({higher} less {lower})",
-                  estimate=estimate, interval=interval,
-                  interval_method="Games-Howell interval, which allows for every pair",
+                  estimate=estimate, interval=interval, interval_method=method,
                   standardized=False, n=n)
 
 
@@ -1524,7 +1584,8 @@ def _ranking_row(pair: Pair, outcomes: list[Outcome], level: float) -> list[obje
     rank_test, rank_p, agree = "", math.nan, None
     if beside:
         rank_test, rank_p = beside[0].test, beside[0].p_value
-        agree = not _is_disagreeing(main, beside, level)
+        if not math.isnan(main.p_value):
+            agree = not _is_disagreeing(main, beside, level)
     return [str(pair.predictor.name), main.test, *in_units, *standardized, main.p_value,
             math.nan, main.n, rank_test, rank_p, agree, ranked_by,
             _greyed_reason(main, beside)]
@@ -1539,8 +1600,10 @@ def _effect_parts(effect: Effect | None) -> list[object]:
 
 def _is_disagreeing(main: Outcome, beside: list[Outcome], level: float) -> bool:
     """Whether a rank test beside the main test parts from it at confidence `level`: one
-    p-value below 1 minus the level (0.05 at 0.95) and the other not. It decides nothing
-    else."""
+    p-value below 1 minus the level (0.05 at 0.95) and the other not. A main test with no
+    p-value parts from none. It decides nothing else."""
+    if math.isnan(main.p_value):
+        return False
     judged_at = significance_level_of(level)
     below = main.p_value < judged_at
     return any((outcome.p_value < judged_at) != below for outcome in beside)
@@ -1776,8 +1839,8 @@ def _check_sentences(pair: Pair, main: Outcome, beside: list[Outcome], target_un
                      level: float) -> list[str]:
     """What the rank tests run `beside` a claim's `main` test add to it: each one's statistic,
     whether it parts from the main test at confidence `level`, and the main test's note where
-    an assumption failed. Where a rank test parts from a test of means, the note and the
-    groups' spreads are given whether or not an assumption failed."""
+    an assumption failed or it has no p-value. Where a rank test parts from a test of means, the
+    note and the groups' spreads are given whether or not an assumption failed."""
     sentences = [f"{_test_statistic(outcome)}, run beside it as a check."
                  for outcome in beside]
     for outcome in beside:
@@ -1788,7 +1851,8 @@ def _check_sentences(pair: Pair, main: Outcome, beside: list[Outcome], target_un
                 f"{level_text(significance_level_of(level))} cutoff and the other is at or "
                 "above it.")
     is_parting = main.test in WELCH_TESTS and _is_disagreeing(main, beside, level)
-    if is_parting or not all(assumption.held for assumption in main.assumptions):
+    if (is_parting or math.isnan(main.p_value)
+            or not all(assumption.held for assumption in main.assumptions)):
         sentences.append(main.note)
     if is_parting:
         sentences.append(_spreads_sentence(pair, target_units))

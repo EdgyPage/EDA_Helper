@@ -54,8 +54,8 @@ Any other word is defined in `17-what-a-word-means.md`.
 ## Rules
 
 - **R1** To follow a run, read the rows by `number`: the data read (`dataset_used`,
-  `target_read`), the search's choices, each model fitted and scored, then the pick
-  (`model_picked`).
+  `target_read`, and `link_used` for Predictors from another dataset), the search's choices, each
+  model fitted and scored, then the pick (`model_picked`).
 - **R2** Before you use a row, look for a later row whose `replaces` gives its number. If there is
   one, the earlier row no longer holds: use the later one. If that one is `choice_withdrawn`,
   nothing took its place.

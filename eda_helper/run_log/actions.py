@@ -104,6 +104,9 @@ _NOT_LOGGED = {
                 "fitted to a column",
     "periods": "the choices inside periods' steps, such as which Periods it kept",
     "forecast": "the choices inside forecast's steps, such as which method it kept"}
+# Which rows of another dataset a row of the Target's reads, by time.
+CUTOFF_RULE = ("only rows known before the cutoff are read, and rows dated the cutoff's own "
+               "day where either has no hour, since the order can't be told")
 _ABOUT_THE_LOG = """
 ## What was decided in this run
 
@@ -218,9 +221,25 @@ ACTIONS: dict[str, Action] = {
                 "Target's rows; for effects, columns that measure a Node, onto the Units.",
         by=(TOOLBOX, PERSON), columns=("dataset", "evidence"), parameters={
             "keys": "the columns its rows are matched by",
-            "columns": "the columns read from it"},
-        may_fill={"known_at": "the column that says when a value was known; empty where the "
-                              "Run file says that its values never change"}),
+            "columns": "the columns read from it; for explore, by each one's name there, the "
+                       "name it has on the Target's rows"},
+        may_fill={
+            "onto": "the Clean dataset whose rows they were read onto",
+            "summaries": "the summaries read from it, each with its kind and the column it is "
+                         "of; no column where it is of the rows themselves: their count, or "
+                         "the time since the last",
+            "levels_kept": "for each category read with its most common levels alone, those "
+                           "levels and the name the rest are read as",
+            "known_at": "the column that says when a value was known; empty where the "
+                        "Run file says that its values never change",
+            "rows_that_read": "how many of the Target's rows read at least one row of it",
+            "rows_on_a_date": "how many of those read one dated the cutoff's own day, where "
+                              "either has no hour",
+            "outcome_time": "the column of the Target's dataset that says when the outcome was "
+                            f"recorded, which is the cutoff: {CUTOFF_RULE}; empty where "
+                            "nothing is read by time",
+            "earlier_cutoff": "the column of the Target's dataset that gives an earlier "
+                              "cutoff, where the Run file names one"}),
     "target_read": Action(
         meaning="Explore read a Target the Run file names, as this type and by this Unit key.",
         by=(PERSON,), columns=("target", "dataset", "evidence"),
@@ -247,17 +266,21 @@ ACTIONS: dict[str, Action] = {
             "other": "the name the rest are read as"}),
     "column_read": Action(
         meaning="A column of the Clean dataset is read for a Target's models: as a Predictor, "
-                "to make one, or as the Target or the Unit key.",
+                "to make one, to match it to another dataset's rows, or as the Target or the "
+                "Unit key.",
         columns=("target", "column"),
         parameters={
             "type": "its type as prepare kept it, with the order of an ordinal's levels or a "
                     "date's format",
             "sources": "the columns prepare made it from; empty where it comes straight from "
                        "the Raw data",
-            "is_in_dataset": "whether the Clean dataset holds it",
+            "is_in_dataset": "whether the Clean dataset holds it; one read from another "
+                             "dataset isn't in the Target's",
             "changes": "what else was done to it, a sentence each",
             "read_as": "the type explore read it as; empty where no model was offered it"},
-        may_fill=_HOW_MADE | _SETTINGS_FROM),
+        may_fill=_HOW_MADE | _SETTINGS_FROM | {
+            "derived_set": "the Derived set that holds it, for a column made after prepare "
+                           "that wasn't read by a link of this run"}),
     "cleaning_script_run": Action(
         meaning="A Cleaning script the Run file names changed the Raw data before it was read.",
         by=(PERSON,), parameters={
