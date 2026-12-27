@@ -398,8 +398,13 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
     for read in reads.reads:
         dataset = datasets[read.link.dataset]
         matches = _read_link(dataset, read, targets, cutoffs[1], training, linked)
-        record.data["links"][-1]["on_a_date"] = _on_a_date_text(
-            home, dataset, reads, read, matches.last_rows, cutoffs[0])
+        rests = np.zeros(len(cutoffs[0]), dtype=bool)
+        if read.known_at is not None:
+            rests = rests_on_a_date(matches.last_rows, dataset.columns[read.known_at],
+                                    cutoffs[0])
+        record.data["links"][-1] |= {
+            "rows_on_a_date": int(rests.sum()),
+            "on_a_date": _on_a_date_text(home, dataset, reads, read, rests)}
         if has_summaries(matches, training):
             in_days = read.known_at is not None and is_timed_by_day(home, dataset, reads, read)
             _add_summaries(dataset, read, matches, cutoffs[1], linked, taken, in_days=in_days)
@@ -506,12 +511,9 @@ def _summary_reason(read: LinkedRead, summary: Summary) -> str:
 
 
 def _on_a_date_text(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,
-                    read: LinkedRead, rows: np.ndarray, earliest_cutoffs: np.ndarray) -> str:
-    """The warning of the rows of `home` whose row of `dataset`, at `rows`, only a date places
-    on the day of their cutoff; "" where there are none."""
-    if read.known_at is None:
-        return ""
-    rests = rests_on_a_date(rows, dataset.columns[read.known_at], earliest_cutoffs)
+                    read: LinkedRead, rests: np.ndarray) -> str:
+    """The warning of the rows of `home` whose row of `dataset` only a date places on the day of
+    their cutoff, those `rests` marks; "" where there are none."""
     if not rests.any():
         return ""
     in_training = eligible_part_rows(home.columns, TRAINING)

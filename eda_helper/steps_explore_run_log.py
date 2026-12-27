@@ -29,7 +29,7 @@ from .records import ArtifactData, Decision, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
 from .run_file import COMBINED, SAMPLE_ROWS_SETTING, read_run_file
 from .run_log import record_action
-from .run_log.actions import PERSON, TOOLBOX
+from .run_log.actions import CUTOFF_RULE, PERSON, TOOLBOX
 from .run_log.lineage import decision_in
 from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_behind,
                           settled_text, sources_of_link)
@@ -176,9 +176,11 @@ def _log_links(rows: list[LogRow], record: ArtifactData, run_file: dict[str, obj
         keys = joined_as_list(link["keys"])
         when = "The Run file says that its values never change."
         if link["known_at"] is not None:
-            when = (f"A value is read only where its time, {link['known_at']}, is before the "
-                    "cutoff of the Target's row, or on the same day where either of those two "
-                    "times is a date with no hour.")
+            cutoff = record.data["outcome_column"]
+            if record.data["cutoff_column"] is not None:
+                cutoff = f"{cutoff}, or {record.data['cutoff_column']} where that is earlier"
+            when = (f"{CUTOFF_RULE[0].upper()}{CUTOFF_RULE[1:]}. {link['known_at']} says when "
+                    f"a row was known, and the cutoff is the Target row's {cutoff}.")
         by, whose = TOOLBOX, ""
         if link["dataset"] in named:
             by, whose = PERSON, " The Run file names this link."
@@ -195,6 +197,7 @@ def _link_parameters_of(link: dict[str, object], record: dict[str, object]
     """What a script needs to read one `link` of `record` again."""
     return {"onto": record["dataset"], "keys": link["keys"], "columns": link["columns"],
             "summaries": link["summaries"], "levels_kept": link["levels_kept"],
+            "rows_that_read": link["rows_that_read"], "rows_on_a_date": link["rows_on_a_date"],
             "known_at": link["known_at"], "outcome_time": record["outcome_column"],
             "earlier_cutoff": record["cutoff_column"]}
 
@@ -331,9 +334,12 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
                   if name not in prepared.made or name not in profile["predictors"]}
     wanted = _columns_wanted(profile, setup, cards, indicators)
     reasons = _column_reasons_of(profile, wanted, cards)
+    derived_sets = _derived_sets_of(inputs.study_folder, profile)
     linked_reasons = {}
     for dataset, link in _links_onto(inputs, profile).items():
         source_of = sources_of_link(link)
+        for name in source_of:
+            derived_sets.pop(name, None)
         read = [name for name in wanted if name in source_of]
         if not read:
             continue
@@ -347,10 +353,10 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
             f"The Predictors read from {dataset} are made from it.")
         for name in linked_columns_matched_by(link):
             linked_reasons[dataset].setdefault(name, matching)
-    _log_columns_of(log, prepared, profile, reasons)
+    _log_columns_of(log, prepared, profile, reasons, derived_sets)
     for dataset, own_reasons in linked_reasons.items():
         _log_columns_of(log, _prepared_columns_of(inputs.study_folder / dataset), profile,
-                        own_reasons)
+                        own_reasons, {})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -372,6 +378,16 @@ def _prepared_columns_of(folder: Path) -> _PreparedColumns:
         name: change for name, change in changes.items() if name in saved})
 
 
+def _derived_sets_of(study: Path, profile: dict[str, object]) -> dict[str, str]:
+    """The Derived set that holds each column the Target of `profile` can read from one, by the
+    column's name."""
+    held = {}
+    for derived in profile.get("derived_sets", []):
+        index = read_column_index(study / derived)
+        held |= {entry["name"]: derived for entry in index["columns"]}
+    return held
+
+
 def _links_onto(inputs: StepInputs, profile: dict[str, object]) -> dict[str, dict[str, object]]:
     """The `_link_parameters_of` each link by which the Target of `profile` reads Predictors,
     by the dataset it reads them from."""
@@ -383,12 +399,13 @@ def _links_onto(inputs: StepInputs, profile: dict[str, object]) -> dict[str, dic
 
 
 def _log_columns_of(log: list[LogRow], prepared: _PreparedColumns, profile: dict[str, object],
-                    reasons: dict[str, str]) -> None:
+                    reasons: dict[str, str], derived_sets: dict[str, str]) -> None:
     """Add a row for each column of one Clean dataset that `reasons` says why the models need,
-    and for each that prepare made one of those from."""
+    or of one of its `derived_sets`, and for each that prepare made one of those from."""
     made = prepared.made
     for name, reason in reasons.items():
-        _log_column(log, prepared, profile, name, reason=reason, made=made.get(name))
+        _log_column(log, prepared, profile, name, reason=reason, made=made.get(name),
+                    derived_set=derived_sets.get(name))
     behind = chain.from_iterable(made[name].proposal.columns for name in reasons
                                  if name in made)
     for name in dict.fromkeys(behind):
@@ -465,9 +482,10 @@ def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> 
 
 
 def _log_column(log: list[LogRow], prepared: _PreparedColumns, profile: dict[str, object],
-                name: str, *, reason: str, made: PreparedChange | None) -> None:
+                name: str, *, reason: str, made: PreparedChange | None,
+                derived_set: str | None = None) -> None:
     """Add the row of the column `name`, for the `reason` the models need it, and how prepare
-    `made` it, None where it was in the Raw data. What a
+    `made` it, None where it was in the Raw data or a Derived set, `derived_set`. What a
     Cleaning script did to it is that script's, which `dataset_used` names."""
     origin = prepared.origin
     how_made: dict[str, object] = {"sources": []}
@@ -483,6 +501,8 @@ def _log_column(log: list[LogRow], prepared: _PreparedColumns, profile: dict[str
                    if entry.column == name and not entry.left_as_it_was
                    and entry.step != "cleaning_scripts"
                    and not str(entry.decision_id).startswith(("type:", "missing:"))]
+    if derived_set is not None:
+        how_made["derived_set"] = derived_set
     record_action(log, "column_read", target=str(profile["target"]), column=name,
                   dataset=origin.folder.name, reason=reason,
                   parameters=how_made | {

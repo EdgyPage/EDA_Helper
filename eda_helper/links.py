@@ -968,15 +968,19 @@ def link_codes_of(targets: Mapping[str, pd.Series], linked: Mapping[str, pd.Seri
     code, the same in both where every key is the same."""
     codes = None
     for key in keys:
-        codes = _paired_codes_of(codes, _key_codes_of(targets[key], linked[key])[0])
+        # Only which rows share a key is read, never which key has which number.
+        key_codes, _ = _key_codes_of(targets[key], linked[key], in_level_order=True)
+        codes = _paired_codes_of(codes, key_codes)
     return codes
 
 
-def _key_codes_of(targets: pd.Series, linked: pd.Series) -> tuple[_KeyCodes, np.ndarray]:
+def _key_codes_of(targets: pd.Series, linked: pd.Series, *, in_level_order: bool = False
+                  ) -> tuple[_KeyCodes, np.ndarray]:
     """The codes of one key column, as each dataset holds it, in one numbering, and each code's
-    key."""
+    key, numbered as they first appear or `in_level_order` (`_used_levels_of`)."""
     (target_codes, linked_codes), keys = _codes_shared_by([
-        _used_levels_of(*_column_key_of(column)) for column in (targets, linked)])
+        _used_levels_of(*_column_key_of(column), in_level_order=in_level_order)
+        for column in (targets, linked)])
     return _KeyCodes(targets=target_codes, linked=linked_codes, count=len(keys)), keys
 
 

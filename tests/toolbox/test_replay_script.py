@@ -455,7 +455,7 @@ def test_the_script_matches_without_the_toolbox(explored: Explored, tmp_path: Pa
     assert published == pytest.approx(published_scores_of(packet), rel=1e-12)
     assert all(measure in ran.printed for _, measure in published)
     assert "matches" in ran.printed.strip().splitlines()[-1]
-    assert "Each Raw data file is the one the run read." in ran.printed
+    assert "Each Raw data file of clean-orders-1 is the one the run read." in ran.printed
 
 
 def test_the_script_compares_every_library_it_imports_and_names_them(

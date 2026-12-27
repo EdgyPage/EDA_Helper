@@ -382,6 +382,31 @@ def test_the_log_says_how_each_link_was_read(walk: Explored) -> None:
     for dataset in (BAKES, STAFFING):
         assert '"shipped"' in named[dataset] and '"promised"' in named[dataset]
     assert rows[STAFFING]["keys"] == ["site", "line"]
+    # The bakes have hours, and the sites are fixed.
+    assert rows[STAFFING]["rows_on_a_date"] > 0
+    assert rows[BAKES]["rows_on_a_date"] == rows[SITES]["rows_on_a_date"] == 0
+
+
+def test_a_script_says_what_the_run_read_of_each_dataset(walk: Explored,
+                                                         replays: dict[str, Replayed]) -> None:
+    """Each line names its dataset. Rows of the cutoff's own day are spoken of only where the
+    run read some."""
+    script = model_that_reads_all(walk)
+    said = replays[script.stem].printed
+    text = " ".join(line.removeprefix("    # ") for line in
+                    script.read_text(encoding="utf-8").splitlines())
+    rows = {row.dataset: row.parameters for row in run_log.read_log(walk.packet)
+            if row.action == "link_used"}
+    for dataset in (ORDERS, *LINKED):
+        assert f"Each Raw data file of {dataset} is the one the run read." in said
+    for dataset in LINKED:
+        read = f"{rows[dataset]['rows_that_read']:,}"
+        assert re.search(rf"\b{read} of [\d,]+ rows read at least one row of {dataset}, as "
+                         "many as in the run", said), dataset
+    assert text.count("Only rows known before the cutoff are read.") == 2
+    (on_its_day,) = re.findall(r"since the order can't be told: in the run, ([\d,]+) rows? "
+                               "read one", text)
+    assert on_its_day == f"{rows[STAFFING]['rows_on_a_date']:,}"
 
 
 # --- A linked dataset that can't be made again ------------------------------------------------
@@ -396,6 +421,8 @@ def test_a_changed_cell_of_a_linked_dataset_is_named(explored: Explored, tmp_pat
     path.write_text(text.replace("12.0", "40.0"), encoding="utf-8", newline="")
     ran = finished(script, tmp_path / "away")
     assert "sites.csv" in " ".join(ran.result["differences"])
+    assert f"Each Raw data file of {SITES} is" not in ran.printed
+    assert f"Each Raw data file of {BAKES} is the one the run read." in ran.printed
     assert ran.result["verdict"] != "matches"
     assert ran.result["largest_difference"] > 0
 
@@ -477,7 +504,7 @@ def test_with_no_raw_data_at_all_each_dataset_is_read_from_its_own_clean_dataset
 
 
 # How many of the other dataset's rows there are to each row.
-LINKED_TO_EACH = 2
+LINKED_TO_EACH = 4
 BYTES_A_ROW = 400
 
 
@@ -504,8 +531,8 @@ def joining_job(rows: int, numbers: int) -> Callable[[], None]:
         made = dict(columns)
         replay_functions.add_linked_columns(
             made, linked, dataset=BAKES, keys=["order_id"], known_at="baked_at",
-            outcome_time="shipped", last_values={name: f"last_{name}" for name in names},
-            summaries=summaries)
+            outcome_time="shipped", rows_that_read=0, summaries=summaries,
+            last_values={name: f"last_{name}" for name in names})
         assert made["last_heat_0"].notna().any()
 
     return job
@@ -513,12 +540,10 @@ def joining_job(rows: int, numbers: int) -> Callable[[], None]:
 
 @pytest.mark.scaling
 def test_reading_another_dataset_onto_the_rows_scales_with_the_rows() -> None:
-    """Both datasets grow. One part grows faster than the rows: each row's place among the
-    other dataset's sorted rows is found by a binary search, whose reads jump about, so they
-    slow down once those rows outgrow the processor's cache. The steps it takes grow no
-    faster. With more linked rows to a row that part passes the bound on some machines, so
-    there are two, and the sizes are timed in turn."""
-    scaling.check_time_scales(lambda rows: joining_job(rows, 1), scaling.ROWS, turns=5)
+    """Both datasets grow. The keys' texts are matched, and the rows sorted and looked up, in
+    the order they lie in memory, since reads that jump about slow down once the rows outgrow
+    the processor's cache. The sizes are timed in turn, as a job that sorts asks for."""
+    scaling.check_time_scales(lambda rows: joining_job(rows, 1), scaling.ROWS, turns=12)
 
 
 @pytest.mark.scaling

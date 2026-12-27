@@ -745,3 +745,116 @@ examples, on its research branch.
 - **Finish phase, part 2c.** Status set to `resolved`, as the maintainer's note on 2c says. `test_replay_joined.py` and
   `test_replay_made_studies.py` have no measured time in `tests/file_seconds.json` yet. Linux and the newest libraries are still to be run,
   by CI and the maintainer.
+- 2026-12-26, builder. **The maintainer's answers on part 2c, done.** Status stays `resolved`.
+  - **Who gets what (stops 3 and 6).** Each line on Raw data names its dataset, and what it says of a file is checked of that file. The
+    line on matched rows gives the run's number beside its own. `link_used` has two new values for it, `rows_that_read` and
+    `rows_on_a_date`, and `column_read` has `derived_set` for stop 14. All three are in the log's own dictionary.
+  - **The one rule on time** is `run_log.actions.CUTOFF_RULE`, in the log, its dictionary, the script and the guide's entry on the Replay
+    script. Left as they were, since they aren't this ticket's: the Lineage's reasons ("known before the row's cutoff") and
+    `copilot/20`. The Report's part on links, the guide's entry on linked datasets and `CHANGES.md` say the exception further on.
+  - **Tests of one value (stop 12 and Games-Howell).** The same case in `suite_tests.py`:
+
+    | Test | Where the values are one | Now |
+    |---|---|---|
+    | Games-Howell, two groups of one value each | An interval of no width, or, by rounding, one of no width with a p-value near 0 | No interval, no p-value, and why |
+    | Welch's ANOVA, any group of one value | No p-value, or by rounding one near 0 (0.1 repeated) | No p-value, the levels named, and what to read |
+    | F-test of two variances, a group of one value | None, but by rounding a ratio of about 10^16 with p = 0 | None, the level named |
+    | One standard deviation against a standard | An interval of no width with p = 0 | No interval, no p-value, and why |
+    | Paired t and Wilcoxon, every Unit moved alike | Not tested, but by rounding an interval of no width | Not tested |
+    | Welch's t-test, one group of one value | A sound test, with a warning from SciPy | The same, with no warning |
+    | Pearson's r and Spearman's rho, points exactly on a line or in one order | An interval of no width | **Not mended:** it is `associations.py`'s |
+    | Mann-Whitney, Mood's or Wilcoxon's difference in medians, most values alike | The bootstrap's interval can be 0 to 0 | **Not mended:** it is `effect_sizes.py`'s and `intervals.py`'s |
+    | Two-way ANOVA, no spread left within the groups | F and p by rounding | **Not mended:** no interval is given, and it needs a rule for how little is none |
+
+    A claim whose test has no p-value now gives that test's note, and no longer says that the two tests part.
+  - **A join's growth: the code, not the measuring.** Three parts read memory in an order that jumps about, which slows down once
+    the data outgrow the processor's cache. Each now reads it in the order it lies in, all in `units.py`:
+    - `ends_of` looked up each row's place in the order the rows came. It now looks them up sorted.
+    - `_stable_order_of` sorted positions by the places they point at. It now sorts each place with its position as its last digits.
+    - `_used_levels_of` listed the keys' texts as they first appear. For a link, where no order changes the answer, it lists them as they lie.
+
+    On this machine, which other work shares, at four linked rows to each row, 250,000 and 500,000 rows, the best of five:
+
+    | | Before | After |
+    |---|---|---|
+    | The lookup alone | 0.12 and 0.66 s | 0.03 and 0.07 s |
+    | Sorting the linked rows | 0.10 and 0.31 s | 0.05 and 0.14 s |
+    | The whole join | 0.59 and 1.75 s, 2.96 times | 0.45 and 0.92 s, 2.05 times (2.05 to 2.12 in four runs) |
+
+    The test is back at four, timed in turn (`turns=12`, as ticket 32's test of a link), with the same bound of 2.5. At `turns=5` four
+    runs of five passed, at 1.95 to 2.34. The fifth gave 2.53, in a slow spell in which `test_links.py`'s own test gave 2.94.
+    Another session's five-process study ran beside all of these. At `turns=12`, alone, it gave 2.03.
+    explore and effects read their links by the same code, so they gain too. The answers are the same: new tests in
+    `test_units.py` hold the sort to NumPy's stable one and the lookup to a count by hand.
+  - **What the scripts add to a run,** on this machine: `write_replay_scripts` alone, inside the step that publishes the Report.
+
+    | Run | Models | Scripts | Seconds | `packet/replay` |
+    |---|---|---|---|---|
+    | Two linked datasets (this ticket's joined Study without its third, 900 rows) | 11 | 11 | 0.5 of 56 | 1.4 MB of a 3.2 MB packet |
+    | The example's searched explore run (the byte check's small one) | 33 | 32 | 0.8 | 3.1 MB of a 9.0 MB packet |
+
+    A script's size and time follow the number of models and their Predictors, not the rows. The published Report's folder holds a
+    second copy of the packet, so the disk holds each script twice. The searched run's scripts were written again from 2b's saved log;
+    the one model without a script has no score to check.
+  - **`tests/file_seconds.json`:** `test_replay_joined.py` 171 seconds and `test_replay_made_studies.py` 641, with `--full`, two files at a time.
+    No shard of the nightly changes, as neither file runs there: its longest job is 21.4 minutes, under its own limit of 30, and was so
+    before. Of a push's four jobs, each is under 15: 12.2 minutes for the one that holds the made Studies alone, and 11.3 for the rest.
+  - **`copilot/28`** has every sentence as dev has it but R1. That one is worded shorter, only because this branch's file is at its limit.
+    **For the merge with 34's 28 and 29, by rule:** R1: among the data read, `link_used` is the row for Predictors read from another
+    dataset. Take 34's wording for all the rest, and give R1 its full sentence back: "the data read (`dataset_used`, `target_read`, and
+    `link_used` for Predictors from another dataset), the search's choices, each model fitted and scored, then the pick
+    (`model_picked`)". No other rule of 28 states a fact this ticket changed.
+  - **The wording stops of parts 1, 2a and 2b.** Each was checked against the later answers. Part 1's stops 1, 2 and 12 and its five
+    claims are in "Each sentence changed for a reader". 2a's stops 1 to 5 and its six claims are in its table. 2b's stops 2, 3, 7, 11
+    and 13 and its three claims are in its answers and 2c's, whose README and script now name a Cleaning script too. None was left
+    but two of 2a's, on Copilot files, which 2b's stop 15 gives to **ticket 30**: `copilot/08` says that `suite.fit_weights`
+    `"stratum"` gives each stratum its original share of the fit, and no fit reads it; `copilot/20`'s R2 lists the weights `"balanced"`
+    and `"rare_class_sample"` and doesn't say that the run keeps the plain fit's choice. Both files are at their limit.
+  - **Outside Files:** `links.py`, `units.py`, `suite_tests.py`, `steps_explore_dataset.py`, `steps_explore_run_log.py`, `run_log/actions.py`,
+    `copilot/28`, `CHANGES.md`, the guide's entries on the Replay script, Games-Howell, Welch's ANOVA and one standard deviation, and
+    `guide.html` built again. `dashboard.html` and `docs/workflows.md` have no changed source.
+  - **Sentences changed for a reader:**
+
+    | Where | Before | After |
+    |---|---|---|
+    | Script, files as the run read them | "Each Raw data file is the one the run read." | "Each Raw data file of clean-bakes-1 is the one the run read.", or, where some aren't, "Raw data files of clean-bakes-1 that are as the run read them: 1 of 2." |
+    | Script, a changed file | "raw/bakes.csv has changed since the run read it." | "Of the Raw data of clean-bakes-1, raw/bakes.csv has changed since the run read it." |
+    | Script, a missing file | "raw/bakes.csv was not found in the Study's folder" | "Of the Raw data of clean-bakes-1, raw/bakes.csv was not found in the Study's folder" |
+    | Script, matched rows | "820 of 900 rows read a row of clean-bakes-1." | "820 of 900 rows read at least one row of clean-bakes-1, as many as in the run [or: where the run had 815]. A row that read none gets missing values[, and 0 in bakes_count_by_order_id]." |
+    | Script, rows of the cutoff's own day | Nothing | "629 rows read one dated the cutoff's own day, where either has no hour, as many as in the run." |
+    | Script, the step's comment | "A row of the other dataset is read only where it was known before the cutoff ..., so that nothing recorded after the outcome reaches the model ... The one exception: where any of these is a date with no hour, the other dataset's rows of the cutoff's own day are read too." | "Only rows known before the cutoff are read. `known_at` says when a row of the other dataset was known, and the cutoff is the `outcome_time` of the row it is added to, or its `earlier_cutoff` where that is given and earlier." and, only where the run read some, "Rows dated the cutoff's own day are read too, where either has no hour, since the order can't be told: in the run, 629 rows read one." |
+    | Log and Report, a link | "A value is read only where its time, baked_at, is before the cutoff of the Target's row, or on the same day where either of those two times is a date with no hour." | "Only rows known before the cutoff are read, and rows dated the cutoff's own day where either has no hour, since the order can't be told. baked_at says when a row was known, and the cutoff is the Target row's shipped, or promised where that is earlier." |
+    | Log's dictionary, `outcome_time` | "...; only a row known before then is read, and it is empty where nothing is read by time" | "..., which is the cutoff: " and the rule; "empty where nothing is read by time" |
+    | Guide, the Replay script | "reading only what was known before each row's cutoff: the time its outcome was recorded, or an earlier one the Run file names" | The rule, then "A row's cutoff is the time its outcome was recorded, or an earlier one the Run file names." |
+    | The reason, a Derived set | "clean-orders-1 doesn't hold it, so it was made after prepare" | "it is a column of the Derived set periods-weekly-1, made after prepare. For models that can have a script, run explore again on clean-orders-1 without periods-weekly-1 in the Run file's inputs.derived_sets and without period among the Predictors" |
+    | Note, Welch's ANOVA | "A group holds one value repeated, so its spread is 0 and Welch's ANOVA can't weigh it: it gives no p-value." | "north and south each hold one value repeated, a spread of 0, which Welch's ANOVA can't weigh. So it gives no p-value: read Kruskal-Wallis's test, run beside it." |
+    | Note, Games-Howell | Nothing | "north and south each hold one value repeated, so nothing in the data says how far a difference between two of them could move: it has no interval and no p-value." |
+    | Note, the F-test of two variances | "A group holds one value, so its spread is 0 and no ratio can be taken." | "north holds one value repeated, a spread of 0, so no ratio can be taken." |
+    | Note, one standard deviation | Nothing | "weight holds one value repeated, so its standard deviation is 0, and nothing in the data says how far that could move: the test gives no p-value and no interval." |
+
+  - **For the maintainer: the made Studies run at each push, not in the nightly.** `standard` runs a file's `slow` tests too, and the
+    nightly runs only the files `standard` leaves out. To move them, add `test_replay_made_studies.py` to
+    `tools/test_registry.py`'s `LEFT_OUT_OF_STANDARD_FILES`, which is outside this ticket's Files.
+    There they would be a shard of about 12 minutes, or join a short one.
+  - **Checks.** `near 090214e6` passed but for one timing test this ticket doesn't touch, `test_screens.py`'s of mutual information,
+    which passes alone (2.28 times). The four Replay files pass with `--full` (their scaling tests left out), all ten kept made
+    Studies among them, and `test_replay_joined.py`'s three scaling tests pass alone. All 40 made Studies weren't run again.
+- 2026-12-26, builder. **For ticket 27, by each line of it.** Explore writes every script itself since 25.
+  - *A recipe for every model, and both scripts from each:* the recipe and the script that rebuilds the model are written as the Report is
+    published. **Left:** the script that predicts new rows, once 26 has it.
+  - *Recipes and scripts in the packet, with a line each in the trace:* done, as `trace.json` lists every packet file with its hash.
+    **Left:** a test that names a script's line there.
+  - *One call builds a script again from a recipe, with no run and no Study:* done, `replay_script.write_script(path)`. **Left:** the same for
+    26's script. From the run log alone, `replay_recipe.recipe_from_log` gives a model's recipe by its name.
+  - *The Report links each model's scripts and says how to run one, and never that it matched:* it names them, points to the
+    packet's `README.md` and says that the Toolbox hasn't run any. **Left:** a link to each script, on the Model card or the
+    model's life; today one paragraph names up to three and gives the folder for the rest.
+  - *A step the builder doesn't know stops that model's script alone:* done for a feature, an interaction, a class balance, a kind of model
+    and a column no step makes; the reason is in the Report and the README. **Left:** a step `write_script` refuses, or a log that
+    lacks a value, still stops the whole Report. 27 has to decide whether such a fault costs one script or stops the run.
+  - *The numbers stay, marked as having none:* the numbers stay. **Left:** the Leaderboard and the Model card don't mark a model with no
+    script; the card does only for a class balance.
+  - *Tests:* scripts made again from the log byte for byte are held (`files_not_made_again`). **Left:** a run stopped and carried on writes
+    the same ones, and an unknown step costs one model its script and nothing else.
+  - *The offline policy finds no process started in `eda_helper/`:* it finds none today, and its test holds that.
+  - *Time and disk space on the example Study:* above, for this ticket's scripts. **Left:** 26's.

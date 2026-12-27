@@ -10,8 +10,9 @@ Source checked: yes
 A Python script that makes one model and its scores again without the Toolbox. It starts from the
 Raw data, runs your Cleaning scripts on it where prepare did, and cleans it. Where the model reads
 columns from another dataset, it does the same for that one and matches the rows of the two as the
-run did, reading only what was known before each row's cutoff: the time its outcome was recorded,
-or an earlier one the Run file names. It makes the model's
+run did: only rows known before the cutoff are read, and rows dated the cutoff's own day where
+either has no hour, since the order can't be told. A row's cutoff is the time its outcome was
+recorded, or an earlier one the Run file names. It makes the model's
 Predictors, fits the model, predicts, and scores the parts of the Split the run scored it on:
 Validation, and for some models Confirmation too. It then
 prints each score the Report gives beside the one it made. Read it to see how a score was made

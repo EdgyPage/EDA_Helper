@@ -77,8 +77,8 @@ from .group_features import (group_aggregates, lagged_features,
                              training_group_means_and_deviations)
 from .interactions import RuleCondition, _saved_category_codes, rule_indicator_of
 from .intervals import unit_codes_of
-from .links import (_matches_among, any_holds_only_dates, cutoff_bounds_of, link_codes_of,
-                    rows_at, summaries_of)
+from .links import (COUNT_SUMMARY, _matches_among, any_holds_only_dates, cutoff_bounds_of,
+                    link_codes_of, rests_on_a_date, rows_at, summaries_of)
 from .locations import (SITE_COLUMNS, fit_location_clusters, grid_cells, haversine_km,
                         nearest_sites)
 from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, _fill_value_of,
@@ -422,23 +422,28 @@ def clean_dataset_columns(folder: Path, columns: dict[str, dict[str, object]], r
     return found
 
 
-def raw_differences_of(study: Path, sources: dict[str, dict[str, str]]) -> list[str]:
-    """A sentence for each Raw data file that has changed since the run, and each CSV file
-    added to a folder of them. `sources` holds each file's SHA-256 hash, a fingerprint that
-    changes if one byte does."""
-    sentences = []
-    for source, files in sources.items():
+def changed_files_of(study: Path, sources: dict[str, dict[str, str]]) -> list[str]:
+    """Each Raw data file that is there and has changed since the run. `sources` holds each
+    file's SHA-256 hash, a fingerprint that changes if one byte does."""
+    changed = []
+    for files in sources.values():
         for file, published in files.items():
             if (study / file).is_file():
                 with (study / file).open("rb") as handle:
                     if hashlib.file_digest(handle, "sha256").hexdigest() != published:
-                        sentences.append(f"{file} has changed since the run read it.")
+                        changed.append(file)
+    return changed
+
+
+def added_files_of(study: Path, sources: dict[str, dict[str, str]]) -> list[str]:
+    """Each CSV file added to a folder of `sources` since the run."""
+    added = []
+    for source, files in sources.items():
         for path in sorted((study / source).glob("*")):
             file = f"{source}/{path.name}"
             if path.suffix.lower() == ".csv" and file not in files:
-                sentences.append(f"{file} wasn't there when the run read {source}, so this "
-                                 "script leaves it out.")
-    return sentences
+                added.append(file)
+    return added
 
 
 def load_cleaning_scripts(packet: Path, split: dict[str, object], differences: list[str],
@@ -467,32 +472,48 @@ def load_cleaning_scripts(packet: Path, split: dict[str, object], differences: l
                 f"({why})")
 
 
-def read_columns(study: Path, split: dict[str, object], differences: list[str], *,
-                 sources: dict[str, dict[str, str]], clean_dataset: str,
-                 columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
-    """Read and clean `columns` from the Raw data, and name each file that isn't as the run
-    read it, by its hash in `sources`. Where a file or a Cleaning script isn't found or can't be
-    used, start from the Clean dataset instead."""
-    changed = raw_differences_of(study, sources)
-    for sentence in changed:
-        tell(differences, sentence)
+def say_which_files_changed(study: Path, differences: list[str],
+                            sources: dict[str, dict[str, str]], clean_dataset: str
+                            ) -> list[str]:
+    """Say which Raw data files of `clean_dataset` have changed since the run, were added since
+    or are the ones it read. Return those that are missing."""
+    changed = changed_files_of(study, sources)
+    for file in changed:
+        tell(differences, f"Of the Raw data of {clean_dataset}, {file} has changed since the "
+                          "run read it.")
+    for file in added_files_of(study, sources):
+        tell(differences, f"Of the Raw data of {clean_dataset}, {file} wasn't there when the "
+                          "run read that folder, so this script leaves it out.")
     listed = []
     for files in sources.values():
         listed += files
+    absent = [file for file in listed if not (study / file).is_file()]
+    unchanged = len(listed) - len(changed) - len(absent)
+    if unchanged == len(listed):
+        print(f"Each Raw data file of {clean_dataset} is the one the run read.")
+    elif unchanged:
+        print(f"Raw data files of {clean_dataset} that are as the run read them: "
+              f"{unchanged:,} of {len(listed):,}.")
+    return absent
+
+
+def read_columns(study: Path, split: dict[str, object], differences: list[str], *,
+                 sources: dict[str, dict[str, str]], clean_dataset: str,
+                 columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
+    """Read and clean `columns` from the Raw data of `clean_dataset`, and say of its files which
+    are as the run read them, by each one's hash in `sources`. Where a file or a Cleaning script
+    isn't found or can't be used, start from the Clean dataset instead."""
     stopped = []
-    absent = ", ".join(file for file in listed if not (study / file).is_file())
+    absent = say_which_files_changed(study, differences, sources, clean_dataset)
     if absent:
-        stopped.append(f"{absent} was not found in the Study's folder")
+        stopped.append(f"Of the Raw data of {clean_dataset}, {', '.join(absent)} was not found "
+                       "in the Study's folder")
     stopped += split.get("cleaning_stopped", [])
     if not stopped:
         try:
-            cleaned = cleaned_raw_columns(study, split, sources, columns)
+            return cleaned_raw_columns(study, split, sources, columns)
         except ValueError as error:
             stopped.append(str(error).removesuffix("."))
-        else:
-            if not changed:
-                print("Each Raw data file is the one the run read.")
-            return cleaned
     why = ". ".join(stopped)
     if not (study / clean_dataset).is_dir():
         raise ValueError(f"{why}. This script looked in the folder {study.resolve()} for the "
@@ -510,37 +531,47 @@ def read_columns(study: Path, split: dict[str, object], differences: list[str], 
 
 def add_linked_columns(columns: dict[str, pd.Series], linked: dict[str, pd.Series], *,
                        dataset: str, keys: list[str], known_at: str | None,
+                       rows_that_read: int, rows_on_a_date: int = 0,
                        outcome_time: str | None = None, earlier_cutoff: str | None = None,
                        last_values: dict[str, str] | None = None,
                        levels_kept: dict[str, dict[str, object]] | None = None,
                        summaries: dict[str, dict[str, str | None]] | None = None) -> None:
     """Add what the columns `linked` of another dataset, `dataset`, say of each row: of its rows
-    with the same `keys`, known by `known_at` before the row's cutoff, the value of each column
-    of `last_values` in the last one, by the name to give it, and each of `summaries`, by its
-    name, as its kind and the column it is of. With no `known_at`, its values never change."""
+    with the same `keys`, known by `known_at` before the row's cutoff, or dated its own day
+    where either has no hour, the value of each column of `last_values` in the last one, by the
+    name to give it, and each of `summaries`, by its name, as its kind and the column it is of.
+    With no `known_at`, its values never change. Say how many rows read one, and how many read
+    one of the cutoff's own day, beside the run's `rows_that_read` and `rows_on_a_date`."""
     codes = link_codes_of(columns, linked, keys)
     known = None if known_at is None else linked[known_at]
     times = [] if known_at is None else [known]
     cutoffs = np.zeros(len(codes.targets), dtype=SECONDS)
+    earliest = cutoffs
     if outcome_time is not None:
-        cutoffs = cutoff_bounds_of(columns, outcome_time, earlier_cutoff)[1]
+        earliest, cutoffs = cutoff_bounds_of(columns, outcome_time, earlier_cutoff)
         times += [columns[name] for name in (outcome_time, earlier_cutoff) if name is not None]
     keyed = keyed_rows_of(codes.linked, codes.count,
                           None if known is None else known.to_numpy(dtype=SECONDS))
     matches = _matches_among(keyed, codes.targets, cutoffs)
-    print(f"{int((matches.counts > 0).sum()):,} of {len(matches.counts):,} rows read a row of "
-          f"{dataset}.")
     if last_values is None:
         last_values = {}
     if levels_kept is None:
         levels_kept = {}
+    if summaries is None:
+        summaries = {}
+    on_a_date = 0
+    if known is not None:
+        on_a_date = int(rests_on_a_date(matches.last_rows, known, earliest).sum())
+    counted = [name for name, made in summaries.items() if made["kind"] == COUNT_SUMMARY]
+    gets = [f"0 in {name}" for name in counted]
+    if last_values or len(summaries) > len(counted):
+        gets = ["missing values", *gets]
+    say_rows_matched(dataset, matches.counts, on_a_date, gets, rows_that_read, rows_on_a_date)
     for source, name in last_values.items():
         columns[name] = rows_at(linked[source], matches.last_rows)
         if source in levels_kept:
             kept = levels_kept[source]
             columns[name] = with_top_levels(columns[name], kept["levels"], kept["other"])
-    if summaries is None:
-        return
     numbers = {made["column"]: numbers_of(linked[made["column"]])
                for made in summaries.values() if made["column"] is not None}
     # A date with no hour gives the time since the last row in whole days.
@@ -548,6 +579,29 @@ def add_linked_columns(columns: dict[str, pd.Series], linked: dict[str, pd.Serie
         matches, numbers, known, cutoffs, in_days=any_holds_only_dates(times))}
     for name, made in summaries.items():
         columns[name] = pd.Series(found[made["kind"], made["column"]])
+
+
+def say_rows_matched(dataset: str, counts: np.ndarray, on_a_date: int, gets: list[str],
+                     rows_that_read: int, rows_on_a_date: int) -> None:
+    """Say how many rows read a row of `dataset`, given how many each did (`counts`), and how
+    many read one of the cutoff's own day (`on_a_date`), beside the run's numbers; and what a
+    row that read none `gets`."""
+    read = int((counts > 0).sum())
+    print(f"{read:,} of {len(counts):,} rows read at least one row of {dataset}, "
+          f"{beside_the_run_s(read, rows_that_read)}.")
+    if on_a_date or rows_on_a_date:
+        rows = "row" if on_a_date == 1 else "rows"
+        print(f"  {on_a_date:,} {rows} read one dated the cutoff's own day, where either has "
+              f"no hour, {beside_the_run_s(on_a_date, rows_on_a_date)}.")
+    if read < len(counts):
+        print(f"  A row that read none gets {', and '.join(gets)}.")
+
+
+def beside_the_run_s(count: int, published: int) -> str:
+    """How `count` compares with the run's own, `published`, as the end of a sentence."""
+    if count == published:
+        return "as many as in the run"
+    return f"where the run had {published:,}"
 
 
 # --- Making the features ----------------------------------------------------------------------

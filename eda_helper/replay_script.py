@@ -48,7 +48,7 @@ from .refusals import Refused, refuse
 from .suite_models import MOST_LEVELS, RARE_LEVEL_ROWS
 from .suite_transforms import COMBINED_LEVELS
 from .text_features import PRIVACY_ROWS, PRIVACY_UNITS, TERM_FLOOR_ROWS, TERM_FLOOR_UNITS
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 # The recipe's shape, raised by one when a script built from an older recipe would differ.
 RECIPE_VERSION = 4
@@ -81,7 +81,8 @@ class _Step:
     `reads` before its parameters, its answer named `gives` ("" for a step that adds to
     `columns`), under a comment that says `why`. `cases` are the sentences that hold for some
     scripts alone, by the parameter that decides, each for any value of it but None and an
-    empty list, or by the value where they differ."""
+    empty list, or by the value where they differ. `{rows}` in one is the value, a count of
+    rows."""
 
     function: Callable[..., object]
     reads: str
@@ -100,6 +101,8 @@ class _Step:
                     said.append(case.get(value, ""))
                 elif value not in (None, [], {}):
                     said.append(case)
+                    if "{rows}" in case:
+                        said[-1] = case.replace("{rows}", count_of(value, "row"))
         return " ".join(sentence for sentence in dict.fromkeys(said) if sentence)
 
 
@@ -180,13 +183,15 @@ STEPS = {step.function.__name__: step for step in (
         "Add to each row what the other dataset says of it, from its rows with the same "
         "`keys`.",
         "columns, linked", {
-            "known_at": "A row of the other dataset is read only where it was known before "
-                        "the cutoff of the row it is added to, so that nothing recorded after "
-                        "the outcome reaches the model: `known_at` says when it was known, "
-                        "and the cutoff is `outcome_time`, or `earlier_cutoff` where that is "
-                        "given and earlier. The one exception: where any of these is a date "
-                        "with no hour, the other dataset's rows of the cutoff's own day are "
-                        "read too.",
+            "known_at": "Only rows known before the cutoff are read. `known_at` says when a "
+                        "row of the other dataset was known, and the cutoff is the "
+                        "`outcome_time` of the row it is added to, or its `earlier_cutoff` "
+                        "where that is given and earlier.",
+            "rows_on_a_date": "Rows dated the cutoff's own day are read too, where either has "
+                              "no hour, since the order can't be told: in the run, {rows} "
+                              "read one.",
+            "rows_that_read": "`rows_that_read` is how many rows read at least one in the run, "
+                              "which this step checks.",
             "last_values": "`last_values` gives each column of the other dataset whose last "
                            "value is added, then the name of the column added.",
             "levels_kept": "`levels_kept` are a category's most common levels, as chosen in "

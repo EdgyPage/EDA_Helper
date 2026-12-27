@@ -54,6 +54,7 @@ from eda_helper import (cache, features, replay_functions, replay_recipe, replay
 from eda_helper.artifacts import id_name_of
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_dataset
 from eda_helper.clean_dataset import write_clean_dataset as write_dataset_folder
+from eda_helper.clean_dataset import write_derived_set
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import ArtifactData, LineageEntry, LogRow, StepInputs
 from eda_helper.report_history import published_generation
@@ -519,10 +520,11 @@ def orders_dataset(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
                name: str = "distance_km",
                lineage: list[LineageEntry] | None = None, top_levels: object = None,
-               types: dict[str, str] | None = None) -> list[LogRow]:
+               types: dict[str, str] | None = None,
+               derived_set: str | None = None) -> list[LogRow]:
     """The run log's rows of an OLS of `order_value` on the column `name` of the Clean dataset
     in `folder`, with these parts of its Model card, of prepare's Lineage and types, and of the
-    levels explore read."""
+    levels explore read. `derived_set` holds the column where one does."""
     kinds = {"order_value": "numeric"} | (types or {})
     origin = CleanOrigin(folder=folder, sources=[], scripts=[],
                          types={column: {"type": kind} for column, kind in kinds.items()},
@@ -539,9 +541,9 @@ def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
     steps_explore_run_log._log_target(rows, ArtifactData(
         id="profile:explore-order_value", kind="test result", title="", caption="", n=2,
         data=profile))
-    for column in ("order_value", name):
+    for column, held_by in (("order_value", None), (name, derived_set)):
         steps_explore_run_log._log_column(rows, prepared, profile, column, made=None,
-                                          reason="It was so.")
+                                          reason="It was so.", derived_set=held_by)
     steps_explore_run_log._log_constants(
         rows, StepInputs(run_file=starting_run_file("explore")), "order_value")
     steps_explore_run_log._log_fit(rows, fitted | (card or {}), {}, {"training": 2})
@@ -586,6 +588,22 @@ def test_the_reason_says_what_a_column_a_script_cannot_read_is(orders_dataset: P
     added = replay_recipe.reason_without_script_of(waiting_model(
         orders_dataset, name="visits_last"))
     assert "visits_last" in added and "after prepare" in added
+
+
+def test_the_reason_names_the_derived_set_that_holds_a_column_and_what_to_do(
+        orders_dataset: Path) -> None:
+    study = orders_dataset.parent
+    write_derived_set(study / "periods-weekly-1", orders_dataset,
+                      {"period": pd.Series(pd.Categorical(["a", "b"]))}, lineage={})
+    profile = {"derived_sets": ["periods-weekly-1"]}
+    assert steps_explore_run_log._derived_sets_of(study, profile) == {
+        "period": "periods-weekly-1"}
+    model = waiting_model(orders_dataset, name="period", derived_set="periods-weekly-1",
+                          types={"period": "categorical"})
+    reason = replay_recipe.reason_without_script_of(model)
+    assert "it is a column of the Derived set periods-weekly-1, made after prepare" in reason
+    assert ("run explore again on clean-orders-1 without periods-weekly-1 in the Run file's "
+            "inputs.derived_sets and without period among the Predictors") in reason
 
 
 def test_a_class_balance_no_script_does_is_named(orders_dataset: Path) -> None:

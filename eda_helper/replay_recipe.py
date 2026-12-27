@@ -542,6 +542,11 @@ def _change_no_script_makes(dataset: _DatasetRead, name: str, *, is_predictor: b
         kind = raw["type"].get("type")
         if kind is not None and kind not in (_READ_TYPES if is_read else _SOURCE_TYPES):
             return f"its type is {kind}"
+        if "derived_set" in raw:
+            return (f"it is a column of the Derived set {raw['derived_set']}, made after "
+                    f"prepare. For models that can have a script, run explore again on "
+                    f"{dataset.name} without {raw['derived_set']} in the Run file's "
+                    f"inputs.derived_sets and without {raw_name} among the Predictors")
         if kind is None or not (raw["is_in_dataset"] and read["is_in_dataset"]):
             return f"{dataset.name} doesn't hold it, so it was made after prepare"
     return None
@@ -823,6 +828,7 @@ def _linked_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
                        if name in read}
         # The step names each of these only where the link has it.
         optional_parameters = {
+            "rows_on_a_date": link["rows_on_a_date"],
             "outcome_time": link["outcome_time"], "earlier_cutoff": link["earlier_cutoff"],
             "last_values": last_values,
             "levels_kept": {source: kept for source, kept in link["levels_kept"].items()
@@ -830,7 +836,7 @@ def _linked_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
             "summaries": {name: made for name, made in link["summaries"].items()
                           if name in read}}
         steps.append(_step("add_linked_columns", dataset=dataset.name, keys=link["keys"],
-                           known_at=link["known_at"],
+                           known_at=link["known_at"], rows_that_read=link["rows_that_read"],
                            **{name: value for name, value in optional_parameters.items()
                               if value}))
     return steps

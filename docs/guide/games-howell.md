@@ -32,6 +32,9 @@ The pair with the
 largest gap gives Welch's ANOVA its effect in business units. Each p-value is already allowed
 for every pair compared: don't adjust it again.
 
+Where two levels each hold one value repeated, nothing in the data says how far their difference
+could move. That pair has no interval and no p-value, and the note names the levels.
+
 ## What it can't tell you
 
 Why two levels differ. Pairs the Report doesn't show still count: the allowance covers them all.

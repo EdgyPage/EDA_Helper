@@ -29,6 +29,9 @@ it, as its check, and Games-Howell's follow-up compares every pair of levels aft
   the rank test always sits beside it.
 - **Not assumed: equal spreads.** Brown-Forsythe's p-value is given beside it.
 
+Where a level holds one value repeated, its spread is 0 and the test can't weigh it: it gives no
+p-value, and the note names the level and says to read Kruskal-Wallis's test, run beside it.
+
 A level with fewer than 2 rows is left out, and the claim says so. Where both this test's and
 Kruskal-Wallis's assumptions fail, the claim is shown greyed with the reason.
 

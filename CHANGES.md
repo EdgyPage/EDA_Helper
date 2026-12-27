@@ -277,6 +277,17 @@ comes first. The version is the one `eda_helper/version.txt` names.
   "π" or "ß", now ends in eight digits and letters made from the name. An accented letter, such as
   "é", counts as the one under its accent. The packet also no longer keeps the Model card of a model
   that explore dropped when it ran the models again.
+- **A group that holds one value no longer looks certain.** Some tests in explore change their
+  result where every value of a group is the same:
+  - The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
+    value. Before, the interval could have no width, which read as certainty. The gap itself is
+    still given, and the note names the groups.
+  - Welch's ANOVA gives no p-value where a group holds one value. Before, rounding could give it one
+    near 0, for a value such as 0.1. The note names the groups and says to read Kruskal-Wallis's
+    test, run beside it. The claim gives that note, and no longer says that the two tests part.
+  - The F-test of two variances, and the test of one standard deviation against a standard, give no
+    p-value and no ratio where rounding once gave them. Two levels where every Unit moves by the
+    same amount but for rounding aren't tested, as where it is exactly the same.
 - **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
   number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
   Run plan's Search plan could promise more fits or fewer than that: it shared one budget between
