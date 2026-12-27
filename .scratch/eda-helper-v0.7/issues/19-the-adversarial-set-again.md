@@ -19,6 +19,6 @@ Does the build meet [D23](../decisions.md#d23---pass-marks-for-the-adversarial-s
 
 - Every item that 01 marked "no way to say it today" is said, and is scored from the Run log ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)). How often "can't tell" is the
   answer is here too, so that it can't hide a miss.
-The figures are here. Any mark missed goes to the user with what was tried, and isn't reworded into a pass.
+- The figures are here. Any mark missed goes to the user with what was tried, and isn't reworded into a pass.
 
 ## Comments
