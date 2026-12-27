@@ -22,6 +22,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
 - **Evidence decides what is searched next** (D29). No step sweeps a grid that an earlier, cheaper check has ruled out.
+- **The bar is relative** (D34): at least match a naive grid search on fresh rows, preferably exceed it, with less search.
 - **What is found is said** (D31): in the Report, the Run log and the register alike, with "can't tell" as an honest answer.
 - **A new option stands beside the raw one.** It replaces nothing until Validation shows it better.
 - **Every feature or split ships with its Replay step,** its Run log row and its guide entry, in the same ticket.

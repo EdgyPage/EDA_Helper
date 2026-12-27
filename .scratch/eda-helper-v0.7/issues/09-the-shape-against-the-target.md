@@ -28,7 +28,8 @@ Each is the simplest curve that straightens the relation to the Target, found on
 
 ## Done when
 
-- 01's transform tables meet D23's marks at 5,000 rows and a 20% signal, or the shortfall goes to the user with its figures.
+- On 01's transform tables it at least matches the naive grid with fewer fits and seconds ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)), or the shortfall goes to the user with its
+  figures.
 - A smooth curve isn't read as breaks, and a sweep that was skipped is in the Run log with why. The setting that runs every sweep finds
   no more, by 01's marks, or the shortfall is here.
 - The fits made, beside sweeping every transform with its own breaks.

@@ -6,19 +6,15 @@ Blocked by: 07, 10, 14, 15, 17, 18, 26
 
 ## Question
 
-Does the build meet [D23](../decisions.md#d23---pass-marks-for-the-adversarial-set)'s marks, on tables no ticket has seen?
+Does the build at least match the naive grid search, and preferably exceed it, with less search ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)), on tables no ticket has seen?
 
 - 01's generator with fresh seeds, set beside 01's baseline and by the same rules.
 - The parts together: a ratio with a break inside one kind of store.
-- The takeoff point against [D30](../decisions.md#d30---the-takeoff-point-is-what-a-person-is-told)'s mark, on curves and on breaks.
+- Three searches on the same tables: 0.7's, the same with every sweep run, and 0.6's. Each against the ceiling, the true function.
+- Shapes, breaks, takeoff points and Segments, as rates beside the grid's. At most 5% of tables with nothing planted find something.
 - Each setting of `most_breaks`: unrestricted, 50 and 3.
 - The gain of the best model on fresh rows over 0.6's, and the harm where nothing is planted.
 - What the search now costs in fits, time and memory beside 0.6's.
-
-## To settle with the user before the run
-
-D23's right-curve mark scores the whole prediction, where unrelated columns' noise counts: a plain line reached 0.98 in only 19 of 30
-tables of 01. The curve in its own column is recommended as the mark, with the whole prediction's score beside it. Both are recorded.
 
 ## Done when
 

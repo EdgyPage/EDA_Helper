@@ -274,3 +274,24 @@ information about break points and bends in the columns as segmentation clues to
 - **Not normal but centred** is a warning about intervals and p-values, and no reason to split.
 - A split still has to prove itself on Validation (D15). This replaces the rule put to the user just before, that other columns' slopes
   must change: it is what this reading finds, but the residuals are asked first.
+
+## D34 - Judged against a naive grid search, not against a fixed number
+
+The user, 2026-12-26: "Adjust the goal for performance to be relative. I want the best models to at least match the best results in the
+naive grid search with higher performance being greatly preffered. We want to match and/or exceed on model performance with less
+search time. Some number like 80% on validation scores doesn't make sense depending on how the data noise is generated unless there is
+some closed form equation that could be generated based on how to targets were generated."
+
+This replaces the 80% marks of D23 and D30.
+
+- **The rival** is the search with nothing skipped: every transform with its own breaks for every Predictor, every ratio form and order,
+  every split, on the same rows, with the same final models. D29's setting runs it.
+- **Match, required:** the paired difference in percent caught on fresh rows, 0.7 less the grid, has a 95% interval wholly above -0.5
+  points, the limit 0.6 used for harm. **Exceed, greatly preferred:** the interval lies wholly above 0.
+- **With less search,** in fits and in seconds, on the same tables.
+- **The closed form exists here.** The generator makes each Target from a known function, so the best any model could do is known. Percent
+  caught is measured against it: 100 is the true function. Every table shows the grid, 0.7 and that ceiling.
+- **Shapes, numbers of breaks, takeoff points and Segments** are given as rates beside the grid's own, by the same rule.
+- **One limit stays absolute:** something found in at most 5% of tables where nothing is planted. It is about honesty and not
+  performance, and the noise doesn't move it.
+- On real data there is no closed form. There the Report compares models on Validation and Confirmation, as today.

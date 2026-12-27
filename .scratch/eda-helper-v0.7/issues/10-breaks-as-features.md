@@ -26,7 +26,7 @@ guide, `CONTEXT.md`, `CHANGES.md`.
 
 ## Done when
 
-- 01's break tables meet D23's marks, number and yes/no Targets.
+- On 01's break tables, number and yes/no Targets, it at least matches the naive grid with fewer fits and seconds ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)).
 - Tests: unrestricted, 50, 2 and 0; a small table that can't reach its cap; a cap that bites is logged; a Predictor with many
   breaks moves its model to a larger size group.
 - Lines with skewed or spreading errors raise no more alarms than plain ones.
