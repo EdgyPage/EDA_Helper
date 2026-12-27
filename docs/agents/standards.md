@@ -68,7 +68,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Escaping text a page shows | `page.escaped_text` (08) |
 | Escaping JSON inside a page's `<script>` | `page.json_in_script` (08) |
 | Writing an Artifact into the Data packet | `artifacts.write_artifact` (06) |
-| Adding a Lineage entry | `lineage.add_lineage_entry` (06) |
+| Adding a Lineage entry | `run_log.lineage.add_lineage_entry` (06) |
 | Reading and writing the Run file | `run_file.read_run_file`, `run_file.write_run_file` (05) |
 | A Run file's hash | `run_file.hash_of` (05) |
 | A step's fingerprint | `checkpoints.fingerprint_of` (07) |
@@ -76,7 +76,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Decided Proposals that a step no longer makes | `run_file.retained_proposals` |
 | Streaming Raw data in chunks | `read.raw_chunks` (02) |
 | Streaming Raw data through its Cleaning scripts | `cleaning.cleaned_raw_chunks` (33) |
-| A Cleaning script's hash | `lineage.script_hash_of` (06) |
+| A Cleaning script's hash | `run_log.lineage.script_hash_of` (06) |
 | Opening a Clean dataset, a Derived set or a column cache, or some of its columns | `clean_dataset.open_clean_dataset` (04, 40) |
 | A Unit key read as numbers, none of its text kept | `clean_dataset.read_unit_key`; as explore's model column, `clean_dataset.unit_key_codes_column_of` (0.5's 20) |
 | Each row's Unit as a number in the key's code order | `clean_dataset.unit_numbers_in_code_order_of` (0.5's 20) |
@@ -122,11 +122,11 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A Node effect's estimate with its interval and n, in words | `effects_models.estimate_text` (30) |
 | A streamed fit's design, chunk by chunk, for predictions | `streamed_fits.design_chunks` (10) |
 | Whether a column folder is written (its `columns.json` exists) | `cache.is_column_folder` (04, 40) |
-| A run's Lineage, from its steps' results and Decisions | `lineage.run_lineage_of` (06, 44) |
-| A Decision, from a Run file's `decisions` | `lineage.decision_in` (06) |
-| Whether a Decision lets its change go ahead (there, not stale, an answer named) | `lineage.stands` (06) |
-| The Proposals under an id prefix whose Decisions go ahead | `lineage.standing_ids_under` (06) |
-| The JSON of a `lineage.json` | `lineage.lineage_json_of` (06, 40) |
+| A run's Lineage, from its steps' results and Decisions | `run_log.lineage.run_lineage_of` (06, 44) |
+| A Decision, from a Run file's `decisions` | `run_log.lineage.decision_in` (06) |
+| Whether a Decision lets its change go ahead (there, not stale, an answer named) | `run_log.lineage.stands` (06) |
+| The Proposals under an id prefix whose Decisions go ahead | `run_log.lineage.standing_ids_under` (06) |
+| The JSON of a `lineage.json` | `run_log.lineage.lineage_json_of` (06, 40) |
 | A level-counts chart from counts per level | `charts_distributions.level_counts_chart_of_counts` (23, 44) |
 | A histogram chart from a fixed-edge histogram's bins | `charts_distributions.histogram_chart_of` (23, 40) |
 | Each row's Unit as a code | `intervals.unit_codes_of` (11, 28) |
@@ -324,7 +324,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | What a graph's column holds where it is made from a Node's events | `graph.event_column_named` (0.5's 74) |
 | How a claim says a column made from events moves | `graph.event_step_text` (0.5's 74) |
 | A graph's column as a sentence names it, measured or made from events | `graph.column_text` (0.5's 74) |
-| Whether a Proposal is open (no Decision, or a stale one) | `lineage.is_open` (0.5's 77) |
+| Whether a Proposal is open (no Decision, or a stale one) | `run_log.lineage.is_open` (0.5's 77) |
 | The few-Units warning in an estimate's saved sentences | `effects_models.nearly_alike_warning_in` (0.5's 77) |
 | What a run found of every Predictor offered for a Target, the class of each one left out, and the partner of one that tells about the Target only with another | `predictor_record.predictor_record_of` (0.5's 76) |
 | Name the interactions stage's options, for the Run plan and the search | `run_plan.interaction_options_of` (0.5's 73) |
@@ -398,6 +398,123 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Whether a number and its interval can be stated as a claim | `report_claims.is_stateable` (report-readability 14) |
 | A graph's caption stating its section's Headline number | `report_claims.caption_stating` (report-readability 14) |
 | A Lead's saved sentence as a Report shows it | `wording.shown_lead_sentence` (report-readability 14) |
+| The key columns, known-at column and fixed values that link a dataset to the Target's | `links.link_of` (0.6's 16) |
+| Each Target row's cutoff | `links.cutoffs_of` (0.6's 16) |
+| The rows of a linked dataset known before each Target row's cutoff | `links.matches_of` (0.6's 16) |
+| What a link's evidence shows, and its marks | `links.evidence_of` (0.6's 16) |
+| Keys numbered alike across datasets | `units.event_codes_and_keys_of` (0.6's 16) |
+| Keys two datasets write two ways | `units.keys_written_two_ways_of` (0.6's 16) |
+| Keys one dataset writes a second way, beside one that matches | `units.second_spellings_of` (0.6's 16) |
+| The name in a Clean dataset's folder name, without its version | `paths.dataset_name_of` (0.6's 17) |
+| The next version's name for the Derived set a run writes for each Clean dataset | `paths.derived_set_names` (0.6's 17) |
+| The Unit key prepare used for a Clean dataset | `run_plan.unit_key_of` (0.6's 17) |
+| The date a Clean dataset's Split cut on, else its first date column | `links.date_column_of` (0.6's 17) |
+| The dataset that gives a Target its rows, and the Predictors it lacks | `links.home_of` (0.6's 17) |
+| Where each Predictor a Target's dataset lacks is read from, by which link, known when and before what | `links.linked_reads_of` (0.6's 17) |
+| Which of a Node's two date columns is its start and which its end | `units.start_and_end_of` (0.6's 17) |
+| Text escaped for a Report, its names in backticks set as code | `report_explore_shared._escaped_with_code` (0.6's 17) |
+| The columns a saved model was offered, from its Clean dataset and Derived sets | `predictions._columns_offered_to` (0.6's 17) |
+| Whether a linked dataset has several rows to sum up | `links.has_summaries` (0.6's 18) |
+| The Predictor lists a linked dataset's summaries give | `links.summary_lists_of` (0.6's 18) |
+| The mean, lowest, highest, count and time since the last of a linked dataset's rows | `links.summaries_of` (0.6's 18) |
+| Whether the time to a cutoff is known only in whole days | `links.is_timed_by_day` (0.6's 18) |
+| What a summary's column is called on the Target's rows | `run_plan.summary_column_name_of` (0.6's 18) |
+| Number columns added to a model's rows without leaving a row out | `suite_models.with_numbers_beside` (0.6's 18) |
+| What the summary lists that were tried hold, in words | `report_explore_leaderboards.summary_lists_text` (0.6's 18) |
+| How long before its cutoff a linked dataset's value was typically known | `links.typical_lead_of` (0.6's 19) |
+| The orders, each Causal graph's and time's, in which the datasets linked to a Target's can be added as Nodes | `links.node_orders_of` (0.6's 19) |
+| The order for the datasets one model reads, and what set it | `links.node_order_of` (0.6's 19) |
+| The dataset each Predictor offered for a Target is read from | `steps_explore_node_gains.nodes_of_predictors` (0.6's 19) |
+| A stretch of seconds in words, in days or in hours up to two days | `links.time_text` (0.6's 19) |
+| Each Raw data file's size and hash | `read.raw_file_records` (0.6's 21) |
+| Each row's place in the Raw data, its Split part and whether a Target's models read it, as `rows.csv` | `report_publish._write_rows` (0.6's 21) |
+| The trace of a Data packet's files, back to the Raw data | `report_publish._write_trace` (0.6's 21) |
+| Writing a model's weights beside its saved model file | `model_weights.write_weights` (0.6's 23) |
+| The numpy code that predicts from a model's weights, as text | `model_weights.predicting_code_of` (0.6's 23) |
+| What prepare saved with a Clean dataset of where it came from | `clean_dataset.read_clean_origin` (0.6's 24) |
+| Each Target explore modelled, with its profile and models record | `replay_recipe.modelled_targets` (0.6's 24) |
+| The recipes and Replay scripts of a run, in its Data packet | `replay_recipe.write_replay_scripts` (0.6's 24) |
+| A Replay script from its recipe | `replay_script.write_script` (0.6's 24) |
+| Each column behind a Predictor, in turn | `run_log.log.names_behind` (0.6's 25) |
+| The Split's Units where the Unit key doesn't give them | `steps_explore_run_log.units_with_copies_of` (0.6's 25) |
+| In a Replay script, which rows are unmarked Training rows | `replay_functions.training_rows_of` (0.6's 25) |
+| In a Replay script, each row's Target and Unit | `replay_functions.targets_and_units_of` (0.6's 25) |
+| Categories joined into one, their commonest pairs a level each | `suite_transforms._commonest_joined_of` (0.6's 25) |
+| Each model of the run log, from its own rows | `replay_recipe._replayed_models_in` (0.6's 25) |
+| How prepare made each column it made, with the Proposal behind it | `steps_prepare._changes_made_of` (0.6's 25) |
+| A number by a Box–Cox transform of a given λ | `suite_transforms._box_cox_of` (0.6's 25) |
+| A number by a Yeo–Johnson transform of a given λ | `suite_transforms._yeo_johnson_of` (0.6's 25) |
+| Each date as days since a first date | `suite_transforms._days_since` (0.6's 25) |
+| Each column read from another dataset, with the column it comes from | `run_log.log.sources_of_link` (0.6's 25) |
+| Two or more datasets' Unit keys in one numbering | `units._codes_shared_by` (0.6's 25) |
+| A link's keys as one code in both datasets | `links.link_codes_of` (0.6's 25) |
+| Whether any of some times are dates with no hour | `links.any_holds_only_dates` (0.6's 25) |
+| A column's values at given rows, missing where there is none | `links.rows_at` (0.6's 25) |
+| The columns that match a row to another dataset's | `run_log.log.columns_matched_by`, `run_log.log.linked_columns_matched_by` (0.6's 25) |
+| The predicting scripts of a run, in its Data packet | `predict_script.write_predict_scripts` (0.6's 26) |
+| A predicting script from its recipe | `predict_script_text.write_predict_script` (0.6's 26) |
+| The paragraph naming a model's scripts, on its card and its life | `predict_script.scripts_html` (0.6's 26) |
+| Each row's level of a category as text, None where missing | `predict_functions.level_texts_of` (0.6's 26) |
+| One reason for each cause of what is unusual about a new row | `predict_notes.settle_notes` (0.6's 26) |
+| A skewed Target's quantile fits, shared and the network's own | `steps_explore_model_intervals._ends_fitted_on` (0.6's 26) |
+| Another dataset's rows for a predicting script, from a file, the Study or both | `predict_linked.read_linked_dataset` (0.6's 26) |
+| A file's rows that the Study doesn't have, added to its own | `predict_linked.with_given_rows` (0.6's 26) |
+| The power of each number a pair is made from | `replay_functions.pair_powers_of` (0.6's 26) |
+| A new row's number read through the power a pair's step gives it | `predict_functions.numbers_through` (0.6's 26) |
+| The smallest value above zero, which Box-Cox raises a lower one to | `suite_transforms.lowest_above_zero_of` (0.6's 26) |
+| Which rows of a given file prepare would leave out | `predict_linked.left_out_rows_of` (0.6's 26) |
+| Another dataset's rows read onto the rows by the one rule, with nothing printed | `replay_functions.join_linked_columns` (0.6's 26) |
+| What was made, or why the Toolbox refused it, where a refusal costs that part alone | `refusals.made_or_reason` (0.6's 27) |
+| A model's scripts of both kinds, or a script of estimates, built again from the packet's recipes | `predict_script.build_scripts` (0.6's 27) |
+| What a run prints of the scripts it couldn't write | `predict_script.no_script_lines` (0.6's 27) |
+| Which scripts a model lacks, for its leaderboard row | `predict_script.no_script_text` (0.6's 27) |
+| Whether each exposure's effect depends on each column settled before it | `effects_models.effect_dependences_of` (0.6's 28) |
+| The dependences found, estimated again on other rows | `effects_models.dependences_again_of` (0.6's 28) |
+| The pairs tried for a dependence, as a table | `effects_models.dependences_table_of` (0.6's 28) |
+| The dependences found, read back from that table | `effects_models.dependences_found_in` (0.6's 28) |
+| Whether a graph draws a path from one Node to another | `graph.comes_before` (0.6's 28) |
+| Whether a Node reaches the Target's without passing through another Node | `graph.reaches_target_without` (0.6's 28) |
+| What a model holds fixed to test an exposure's effect by a modifier | `graph.adjustment_set_with` (0.6's 28) |
+| Whether an estimate made again agrees with the earlier one | `effects_models.verdict_of` (0.6's 28) |
+| The standard error behind an interval, normal or clustered by day | `intervals.standard_error_of` (0.6's 28) |
+| When each row was known, a date with no hour at the end of its day | `units.seconds_known_of` (0.6's 32) |
+| A linked dataset's rows by key and then time | `units.keyed_rows_of` (0.6's 32) |
+| The one row last known before each Target row's cutoff | `links.last_rows_of` (0.6's 32) |
+| How each of the datasets wanted is read, by which link, known when and before what | `links.reads_of_datasets` (0.6's 32) |
+| The name of the Replay script of effects' estimates on a Target | `replay_estimates.script_name_of` (0.6's 34) |
+| The Report's sentence on one script of a run's estimates | `replay_recipe.script_text_of` (0.6's 34) |
+| The Report's paragraphs on every script of a run's estimates | `replay_recipe.scripts_text_of` (0.6's 34) |
+| A dataset's events from its columns, with when each row was known | `steps_effects._events_of_columns` (0.6's 34) |
+| A Node's events from their table | `steps_effects._node_events_from` (0.6's 34) |
+| An experiment's p-values adjusted by family, declared or not | `steps_experiment._adjusted_by_family` (0.6's 34) |
+| A list of items ending in a full stop, for a script or a README | `replay_script.listed` (0.6's 34) |
+| Where a script starts, the Raw data or the Clean dataset, in words | `replay_recipe._where_it_starts` (0.6's 34) |
+| Whether an experiment's runs tell its Factors apart | `designs.tells_factors_apart` (0.6's 34) |
+| The pairs describe leads with, and the stronger ones it leaves out | `steps_describe._headline_pairs` (0.6's 35) |
+| A run log's row for a weekly control chart | `steps_describe_run_log.log_chart` (0.6's 35) |
+| Whether the models miss a group measurably more than overall | `leads.is_measurably_worse` (0.6's 35) |
+| A measure's weekly series with the levels merged into "Other" | `forecasting.weekly_series_and_merged_levels` (0.6's 35) |
+| A Clean dataset's columns that hold the data | `clean_dataset.data_columns_of` (0.6's 35) |
+| How strong a pair is, in words | `associations.strength_sentence_of` (0.6's 35) |
+| The key columns and cutoffs of a dataset's rows that its links are matched by | `run_plan.link_rows_and_cutoffs_of` (0.6's 36) |
+| What a column read from another dataset is called | `run_plan.linked_column_name_of` (0.6's 36) |
+| How many Training rows a date shows to be before the outcome | `leakage.rows_known_before` (0.6's 36) |
+| Putting the Reader notes' overlay on a page | `reader_notes.with_overlay` (0.6's 40) |
+| The name a run's page keeps its Reader notes by | `reader_notes.page_name_in`; read back from a page, `reader_notes.page_name_of` (0.6's 40) |
+| Copying a published Report, checked against its record | `report_history.copy_publication` (0.6's 40) |
+| The size of every page in an overview's notice | `report_publish.with_page_total` (0.6's 40) |
+| Saving a copy of a Report as a new folder, whole or not at all | `report_share._save_copy` (0.6's 40) |
+| The power that straightens a skewed column, or none | `suite_transforms.straightening_power_of` (0.6's 42) |
+| Numbers read through such a power, in a fit, a pair, the weights and a Replay script | `suite_transforms.straightened_values_of` (0.6's 42) |
+| Whether a model has a preparation to choose | `search.can_straighten` (0.6's 42) |
+| A power in words, and how to work it by hand | `suite_transforms.power_text_of`, `suite_transforms.power_by_hand_text_of` (0.6's 42) |
+| An interval's end that must show which side of 0 it is on | `search_comparisons.interval_end_text` (0.6's 42) |
+| A row of the run log | `run_log.log.record_action` (0.6's 44) |
+| A model's one identifier | `model_cards.model_id_of` (0.6's 44) |
+| Every row of the run log on one model | `run_log.log.follow_model` (0.6's 44) |
+| Writing the trace | `run_log.trace.write_trace` (0.6's 44) |
+| A link to a model's life in the run log | `report_decided.life_link` (0.6's 45) |
+| Those links pointed at their pages, or left as words, in a page made or shared | `report_decided.resolve_life_links` (0.6's 45) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
