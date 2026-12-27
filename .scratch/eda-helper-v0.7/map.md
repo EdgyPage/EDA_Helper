@@ -36,8 +36,8 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 - [Finding Segments](issues/04-finding-segments-that-need-their-own-model.md): the residuals say whether to split and where. It matches the strongest of four naive grids for a small part of the
   cost and beats the other three, and splits 0.7% of tables where one model is right.
-- [Ratios and the order of steps](issues/02-ratios-and-the-order-of-steps.md): offer every form, rank them by a slope, and fit only the best 5. For number Targets that beats a grid
-  at 14 fits in place of 162. For yes/no Targets it doesn't match one yet, which [28](issues/28-ratios-for-yes-no-targets.md) takes up.
+- [Ratios and the order of steps](issues/02-ratios-and-the-order-of-steps.md) and [ratios for yes/no Targets](issues/28-ratios-for-yes-no-targets.md): offer every form and floor, rank them by likelihood without fitting
+  them, and fit at most about 10. That beats a grid of every form for both Target types. Against the strongest grid, with a yes in 10% of rows, a match isn't shown.
 - [Counting and placing breaks](issues/03-counting-and-placing-breaks.md): one pass scores every place, and only what a line is shown to miss is searched. It
   beats the naive grid slightly on fresh rows at a small part of the cost, and finds something in 1% of tables with nothing planted.
 - [The adversarial set](issues/01-the-adversarial-set.md): today explore picks a model in 178 of 180 planted curves and breaks and draws the right

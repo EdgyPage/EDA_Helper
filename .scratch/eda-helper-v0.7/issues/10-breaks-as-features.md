@@ -24,6 +24,9 @@ Blocked by: 03, 08
 - The gate, the curves and the breaks are one search (03's steps 1 to 5), so this ticket builds the whole of it. 09 adds the names and chains.
 - Log a hint where the gate passes and no shape beats the line, and say nothing of it in the Report.
 
+- 28 found that the sign-only gate finds too much for ratios where a yes is rare. The maintainer checked it here, on 1,200 rows with nothing planted: 3 of
+  150 with a yes in 10% and 1 of 75 in 5%. The criterion beside the gate holds it. Keep both.
+
 ## Files
 
 A new module for shapes, `tools/toolbox_registry.py`, `steps_explore_features.py`, the search's modules, `steps_explore_model_sizes.py`, `run_file.py`, `dashboard.py`,
