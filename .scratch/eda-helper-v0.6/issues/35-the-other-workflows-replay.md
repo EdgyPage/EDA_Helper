@@ -401,3 +401,7 @@ guide, `CHANGES.md`.
 - 2026-12-27, maintainer. The builder stopped on a usage limit before committing; the maintainer finished it: the log's rows moved to a function of
   their own in `steps_forecast.py`, and a test given the new argument. `near` was cut off at 76% by its own time limit, with no failure before that.
   The files the change touches, and both script files with `--full`, passed. The standard tests run whole on the merged code.
+
+- 2026-12-27, maintainer. The [byte check](../../byte-check/f26758b3-70892943.md) finds 320 of 3,485 files different: the three new scripts, the run logs'
+  new rows and dictionary, and wording. No table, graph, test, model or prediction file differs. After the merge with 46, forecast's script fits
+  ARIMA as the run does, through `forecasting._centre_and_scale_of`. **The ticket is done.**
