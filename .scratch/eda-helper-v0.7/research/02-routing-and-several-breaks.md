@@ -388,6 +388,28 @@ whole range. The same idea finds "knees" in computer systems (Satopää and othe
 - On a gentle curve such as a square it is a soft middle, not a limit. Its interval should be wide there, and isn't measured yet.
 - Not covered: falling relations, two takeoffs, uneven columns, yes/no Targets, other Predictors.
 
+### By derivatives
+
+The user's point: comparing slopes point to point takes n² time, and derivatives should do better. They do. The rule above is already
+one: the place furthest below the line between the ends is where the fit's first derivative crosses the average slope. The fit's
+derivative is known exactly, so finding it costs the same at any number of rows once the fit is made.
+
+**Measured** [probe], 5,000 rows, 40 tables a cell: takeoffs within 10 percentiles of the truth, and the middle 80% of those found.
+
+| Way | One bend (70) | Queue (81) | Log rise, then steep (75) |
+|---|---|---|---|
+| Slopes between neighbouring points | 0 | 0 | 0 |
+| First derivative of a smoothed line | 40, 64 to 68 | 40, 78 to 80 | 40, 70 to 75 |
+| Second derivative of a smoothed line, its largest | 40, 66 to 73 | 40, 80 to 82 | 40, 73 to 79 |
+| First derivative of the fit | 40, **69 to 71** | 38, 76 to 80 | 40, 73 to 78 |
+
+- **The raw points can't be differentiated:** noise over a tiny gap swamps the slope. Smooth or fit first.
+- The smoothed line is 50 equal-count bins with a local quadratic through 21 of them. It costs one sort.
+- **The second derivative's place on the queue is partly luck.** Its window can't centre past about the 80th percentile, and a queue
+  speeds up all the way to its end. It also always names a place, even on a line.
+- Slopes between every pair took 0.6, 1.8 and 6.4 seconds at 5,000, 10,000 and 20,000 rows, by timing 1 in 20. The search and fit
+  took 0.07, 0.29 and 0.77.
+
 `takeoff.py <rows> <part>` is `order.py` with its last part replaced by this:
 
 ```python
@@ -403,4 +425,31 @@ for i,(name,f) in enumerate(T.items()):
         _,p,k,_=with_rival(x,y,chains(x));got.append(takeoff(p)[0]);ks.append(k)
     g=np.array([z for z in got if z is not None]);e=abs(g-true) if true is not None else None
     print(f"{n} rows, {name}: true takeoff {'none' if true is None else round(true)}; found in {len(g)}/{S}"+(f"; middle 80% {np.quantile(g,.1):.0f} to {np.quantile(g,.9):.0f}; within 5: {(e<=5).sum()}, within 10: {(e<=10).sum()}" if len(g) and e is not None else "")+f"; breaks reported {np.bincount(ks).tolist()}",flush=True)
+```
+
+`deriv.py <rows> <part>` replaces the loop at the end of `takeoff.py` with this:
+
+```python
+from scipy.signal import savgol_filter
+def raw(x,y):      # slope between neighbours: last place it is below the average slope
+    o=np.argsort(x);d=np.diff(y[o])/np.diff(x[o]);m=(x[o]+x[o])[:-1]/2;w=np.flatnonzero(d<(y[o][-1]-y[o][0])/(x.max()-x.min()));return 100*(m[w[-1]]-1)
+def smooth(x,y,d):  # 50 equal-count bins, a local quadratic through 21 of them, its first or second derivative
+    o=np.argsort(x);X=np.array([q.mean() for q in np.array_split(x[o],50)]);Y=np.array([q.mean() for q in np.array_split(y[o],50)])
+    f=savgol_filter(Y,21,2);g=savgol_filter(Y,21,2,deriv=d)
+    if d==2: return 100*(X[g.argmax()]-1)
+    h=f-(f[0]+(f[-1]-f[0])*(X-X[0])/(X[-1]-X[0]));return 100*(X[h.argmin()]-1)
+i=int(sys.argv[2])
+if i<3:
+    name=["one bend at 70","queue","log rise, then steep at 75"][i];f=T[name];true=takeoff(lambda v:f(v-1))[0];E={}
+    for s in range(S):
+        rng=np.random.default_rng([41,s,n]);x=1+rng.uniform(size=n);t=f(x-1);y=(t-t.mean())/t.std()+2*rng.normal(size=n)
+        for k,z in {"slopes between neighbours":raw(x,y),"1st derivative of a smoothed line":smooth(x,y,1),"2nd derivative of a smoothed line":smooth(x,y,2),"1st derivative of the fit":takeoff(with_rival(x,y,chains(x))[1])[0]}.items(): E.setdefault(k,[]).append(z)
+    for k,z in E.items():
+        z=np.array([np.nan if q is None else q for q in z],float);print(f"{n} {name} (true {true:.0f}): {k:34s} within 10: {(abs(z-true)<=10).sum()}/{S}, middle 80% {np.nanquantile(z,.1):.0f} to {np.nanquantile(z,.9):.0f}")
+else:
+    for n in (2500,5000,10000,20000):
+        rng=np.random.default_rng(n);x=1+rng.uniform(size=n);t=T["queue"](x-1);y=(t-t.mean())/t.std()+2*rng.normal(size=n);C=chains(x)
+        c=time.perf_counter();with_rival(x,y,C);b=time.perf_counter()-c;c=time.perf_counter();tot=0
+        for j in range(0,n-1): tot+=np.median((y[j+1:]-y[j])/(x[j+1:]-x[j])) if j%20==0 else 0
+        print(f"rows {n}: every pair of points {20*(time.perf_counter()-c):.1f} s (timed on 1 in 20), search and fit {b:.2f} s")
 ```

@@ -26,6 +26,9 @@ together, and a bootstrap that repeats the search tests one more. Open:
   the few best curves with their own breaks.
 - **The takeoff point** ([D30](../decisions.md#d30---the-takeoff-point-is-what-a-person-is-told)), read from the chosen fit: its interval, relations that fall instead of rise, more than one, yes/no
   Targets (on the chance, or on the log odds?), and how far it moves when the data covers less of the range.
+- **Derivatives as the scout,** the user's idea: the second derivative of a smoothed relation says where the slope changes most, in one
+  pass over the rows ([figures](../research/02-routing-and-several-breaks.md#by-derivatives)). Can its peaks replace the grid of places tried? It needs a test of whether
+  anything is there, since a straight line has a largest value too, and it can't see near the ends of the range.
 - Whether boosting, which every run fits, can say where to look.
 
 **Most worth testing,** from [the methods read](../research/03-methods-for-breaks-and-segments.md#most-worth-testing):
