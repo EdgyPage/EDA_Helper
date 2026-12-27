@@ -194,3 +194,7 @@ tests, a guide entry, `CHANGES.md`.
     - A category's comparison isn't clustered where its Units share values. The Report and the log now say so; a clustered comparison would change numbers.
     - Each Segment's estimate of a category names its own two levels, so two Segments' figures can be of different pairs. A graph's second estimate can be too, and its sentence says so.
   - **For part 2:** `levels_compared` in `effect_estimated` gives a script the two levels, and on Confirmation the reference to hold.
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/aa62b4c0-92226417.md) of part 1 finds 46 of 3,445 files different: the logs, their
+  dictionary, README and page, words, and two empty columns for the levels compared. The example's exposures are numbers, so no
+  estimate or re-check moved. What is left of a category exposure is in 0.7's notes.
