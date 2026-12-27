@@ -25,6 +25,7 @@ from . import page, report
 from .artifacts import artifact_id_of
 from .charts_findings import CONTROL_CHART_WORDS
 from .records import LogRow, StepInputs
+from .replay_recipe import scripts_text_of
 from .report_pages import Section, page_pattern
 from .report_topics import Contribution
 from .run_log import ACTIONS
@@ -128,7 +129,7 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
     standing = standing_rows(links.log)
     sections = [_picked_section(standing, links), _linked_section(standing, links),
-                _left_out_section(standing, links),
+                _left_out_section(standing, links), _scripts_section(standing),
                 _contents_section(links.workflow), _log_section(links.log, links),
                 *_lives_sections(links.log, links), _actions_section(links.log)]
     return [section for section in sections if section is not None]
@@ -179,6 +180,15 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
                  "rows.</p>"]
     return Section(key="left_out", label="What was left out, by whom and why",
                    finding="".join(parts))
+
+
+def _scripts_section(standing: list[LogRow]) -> Section | None:
+    """The Replay scripts of a run's estimates; None for a run of another Workflow."""
+    paragraphs = scripts_text_of(standing)
+    if not paragraphs:
+        return None
+    return Section(key="scripts", label="Make the estimates again",
+                   finding="".join(f"<p>{page.escaped_text(each)}</p>" for each in paragraphs))
 
 
 def _rows_cleaned_out_of(row: LogRow) -> int:

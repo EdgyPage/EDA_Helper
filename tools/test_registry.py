@@ -188,7 +188,8 @@ LEFT_OUT_OF_STANDARD_FILES = (*(f"tests/toolbox/test_end_to_end_{workflow}.py"
                                 for workflow in workflows.WORKFLOWS),
                               "tests/repo/test_readme.py", "tests/toolbox/test_scaling.py",
                               "tests/toolbox/test_memory_budget.py",
-                              "tests/toolbox/test_replay_made_studies.py")
+                              "tests/toolbox/test_replay_made_studies.py",
+                              "tests/toolbox/test_replay_made_estimates.py")
 LEFT_OUT_OF_STANDARD_MARKS = ("scaling", "memory")
 
 

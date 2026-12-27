@@ -345,6 +345,28 @@ comes first. The version is the one `eda_helper/version.txt` names.
   learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
   `split_unit:` and the Target's name, which the Replay script reads. For a Study from an earlier
   version, run prepare again, then explore.
+- **Effects and experiment get Replay scripts too.** An effects run writes one for each Target,
+  `effects-` and the Target's name, and an experiment writes one, `experiment.py`. Each
+  builds the rows again, from the Raw data where the run says which rows it read and otherwise from
+  the Clean dataset, which the script and the Report then say. It makes each estimate it lists where
+  it opens again, with its interval and p-value, and says whether they match. Beside that list is
+  what it leaves out, such as the graph search and the Bayesian network. An effects script lists what
+  each graph says to hold fixed for each exposure, with the reason for each column. The estimates are
+  effects only if the graph is right, and the script can't check that. The Report names the script beside the estimates. The run logs of the two now also hold how
+  each column was read and the software versions, and the log of an experiment holds the interval of
+  each level's spread. With a Factor of three levels or more, the log said that the design's
+  interactions weren't fitted. They were, and it now says so.
+- **An experiment whose groups have the wrong sizes no longer claims random assignment.** Where the
+  sample ratio check warns, each finding about a Factor opened "Since channel was assigned at random"
+  and said that it "changed" the Target. It now opens "The groups' sizes don't look like the planned
+  assignment, so this may not be channel's doing", and says by how much the Target differs. The
+  numbers are the same.
+- **An experiment with centre points says why it can't be read.** Runs with every Factor midway at
+  once stopped the run after its fit, with "A p-value must be between 0 and 1". It now stops before
+  any fit, names the runs, and says to leave them out with a Cleaning script. A central composite
+  design stops too. In 0.5 one could give effects that its rows can't settle.
+- **The Run summary of an experiment no longer counts the Split's own columns** (`part`,
+  `split_left_out` and `split_stratum_weight`) among the data's columns.
 - **Column names that stopped explore's Report no longer do.** A name with a backslash stopped it,
   and so did two names with no Latin letter, such as "名前" and "π²", since their graphs shared an
   id, the name each is found by. The id of a name with a letter that isn't one of A to Z, such as

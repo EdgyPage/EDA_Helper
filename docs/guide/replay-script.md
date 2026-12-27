@@ -7,14 +7,14 @@ Source checked: yes
 
 ## What it is
 
-A Python script that makes one model and its scores again without the Toolbox. It starts from the
-Raw data, runs your Cleaning scripts on it where prepare did, and cleans it. Where the model reads
-columns from another dataset, it does the same for that one and matches the rows of the two as the
-run did: only rows known before the cutoff are read, and rows dated the cutoff's own day where
-either has no hour, since the order can't be told. A row's cutoff is the time its outcome was
-recorded, or an earlier one the Run file names. It makes the model's
-Predictors, fits the model, predicts, and scores the parts of the Split the run scored it on:
-Validation, and for some models Confirmation too. It then
+A Python script that makes one model and its scores again without the Toolbox, or the estimates of
+an effects or experiment run, as told below. It starts from the Raw data, runs your Cleaning
+scripts on it where prepare did, and cleans it. Where the model reads columns from another
+dataset, it does the same for that one and matches the rows of the two as the run did: only rows
+known before the cutoff are read, and rows dated the cutoff's own day where either has no hour,
+since the order can't be told. A row's cutoff is the time its outcome was recorded, or an earlier
+one the Run file names. It makes the model's Predictors, fits the model, predicts, and scores the
+parts of the Split the run scored it on: Validation, and for some models Confirmation too. It then
 prints each score the Report gives beside the one it made. Read it to see how a score was made
 from the Raw data once the run had chosen its model, or run it to check the score. It leaves out
 how the run chose, as "What it can't tell you" says.
@@ -24,16 +24,26 @@ with the reason for it. The file beside it, whose name ends in `_functions.py`, 
 functions the script calls and the scores the run published. You can skip that one, but the
 script can't run without it.
 
+An effects run gets one script for each Target, `effects-` and the Target's name, and an experiment
+gets one, `experiment.py`. These make estimates again instead of a model's scores: the row for each
+Unit, or the experiment's rows, then each estimate the script lists where it opens. What it doesn't
+make again is listed beside them. An effects script lists what each graph says to hold fixed for
+each exposure, with the run log's reason for each column. A test of whether an effect depends on
+another column names the columns it holds fixed. Those are its own estimate's, and the log gives no
+reasons for them. The script doesn't choose either list, and an estimate is an effect only if the
+graph is right.
+
 ## When the Toolbox runs or proposes it
 
-The Toolbox writes it and never runs it. After an explore run, the Data packet's `replay` folder
-holds the two files for each model that has a Model card, and for the baseline of a time until an
-event, which has no card. Beside them is the recipe, the list of steps they were built from. The
-packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
-such as when it needs a column of a Derived set that wasn't read from another dataset by a link,
-since that column was made after prepare. The packet's
-`README.md` lists those models too. Data prepared before version 0.6 needs prepare run again, then explore,
-before it gets one.
+The Toolbox writes it and never runs it. After a run of effects or experiment, the script is in
+the Data packet's `replay` folder, and the Report names it beside the estimates. After an explore
+run, that folder holds the two files for each model that has a Model card, and for the baseline of
+a time until an event, which has no card. Beside them is the recipe, the list of steps they were
+built from. The packet's `README.md` says how to run the script. Where a model has no script, the
+Report says why, such as when it needs a column of a Derived set that wasn't read from another
+dataset by a link, since that column was made after prepare. The packet's `README.md` lists those
+models too. Data prepared before version 0.6 needs prepare run again, then explore, before it gets
+one.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -74,6 +84,9 @@ In the functions file, the function that works a score out says what it is: `num
 `every_class_scores_of`. A model of the time until an event is never scored on the Confirmation
 part, so its script checks the Validation score alone and says so.
 
+For effects and experiment, each number goes by its name in the run log, such as `estimate`,
+`low` and `high`, or `p_value`. The Data packet's `run-log-actions.csv` says what each name means.
+
 ## What it can't tell you
 
 Whether the model is a good one, or the data are right. The script takes as given what the run
@@ -82,6 +95,11 @@ levels, and every setting), and works out again the cleaned values, the Predicto
 them, the fit, the predictions and the scores. So a match means that the Report's scores follow
 from the data and those choices, not that the choices were good ones. It leaves out the
 prediction interval and the search that chose among models.
+
+A script of effects can't say whether the graph is right. It leaves out how the graph was checked
+against the data, the graph search, the Bayesian network with its what-if answers, and the Markov
+blankets. A script of an experiment prints the ANOVA table's sums of squares and F beside the
+published ones and doesn't compare them. Each script names what it leaves out where it opens.
 
 ## Sources
 

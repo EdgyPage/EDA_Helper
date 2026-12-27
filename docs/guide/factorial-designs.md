@@ -35,6 +35,10 @@ that stop early, and choosing the runs of a new design.
   name the unit, and the standard errors are clustered by it, which widens the intervals to
   match.
 - **Every cell run**: a combination of levels with no rows is named in a warning.
+- **Factors that move apart**: the run stops before any fit where the rows can't tell the Factors'
+  levels apart. That is so of centre points, runs with every Factor midway at once, and of a
+  central composite design. The message says which runs to leave out. The rest can be read, but
+  don't show whether the Target curves between the levels.
 - **The Target's leftover spread** about alike in every cell and close to a normal
   distribution: the fitted values and residuals are kept so the residual checks can read them.
 - **Rows got their assignment**: when a column says some didn't, each effect is of being

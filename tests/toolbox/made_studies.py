@@ -208,8 +208,8 @@ def _tables_of(study: MadeStudy) -> _Tables:
                    numbers=numbers, categories=categories)
 
 
-def _prepare(folder: Path, name: str, table: pd.DataFrame, split: dict[str, object],
-             decisions: dict[str, object]) -> None:
+def prepare_table(folder: Path, name: str, table: pd.DataFrame, split: dict[str, object],
+                  decisions: dict[str, object]) -> None:
     """Prepare `table` as the Clean dataset clean-`name`-1."""
     table.to_csv(folder / "raw" / f"{name}.csv", index=False, encoding="utf-8")
     run = new_run(folder, "prepare", name)
@@ -296,10 +296,10 @@ def explored_study(study: MadeStudy, folder: Path) -> Explored:
     if study.keeps_copies:
         decisions |= {name: decided("reject")
                       for name in ("duplicate_rows", "repeated_unit_key:order_id")}
-    _prepare(folder, "orders", tables.orders, split, decisions)
+    prepare_table(folder, "orders", tables.orders, split, decisions)
     if tables.linked is not None:
         unit = next(name for name in ("order_id", "depot") if name in tables.linked)
-        _prepare(folder, "readings", tables.linked, {
+        prepare_table(folder, "readings", tables.linked, {
             "date_column": None, "unit_key": unit},
             {f"repeated_unit_key:{unit}": decided("reject")})
     run = new_run(folder, "explore", "models")

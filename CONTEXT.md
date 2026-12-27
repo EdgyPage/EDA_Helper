@@ -51,7 +51,8 @@ _Avoid_: prediction (a model's word for one row)
 A column the person assigned at random in an experiment, such as which page each visitor saw.
 A claim about a Factor says the change in the Target goes with it, and opens with "Since
 <factor> was assigned at random": that is the one setting where the assignment, not something
-unmeasured, is what differs between the groups.
+unmeasured, is what differs between the groups. Where the groups' sizes don't fit the plan, the
+claim says so instead and gives only a difference between the groups.
 _Avoid_: treatment variable, independent variable
 
 **Sitting**:
@@ -452,19 +453,21 @@ _Avoid_: output, result file
 
 **Replay script**:
 A Python file in the Data packet that makes one model and its scores again without the Toolbox,
-from the Raw data and the run's choices, and compares them with what the run published. It
-holds the steps in order, and calls the functions in its Functions file. Its verdict is one of
-three: matches, doesn't match, or not reproduced, where it couldn't go on. It carries on past
-anything that differs. The Toolbox writes it and never runs it.
+from the Raw data and the run's choices, and compares them with what the run published. A
+script of an effects run makes one Target's estimates again, and a script of an experiment makes
+its estimates, each script listing which. Where the run doesn't say which Raw data rows a Clean
+dataset came from, these start from that Clean dataset. It holds the steps in order, and calls the functions in its Functions
+file. Its verdict is one of three: matches, doesn't match, or not reproduced, where it couldn't
+go on. It carries on past anything that differs. The Toolbox writes it and never runs it.
 _Avoid_: export script, verification script
 
 **Functions file**:
-The Python file beside a Replay script that holds the functions it calls, the published scores and
+The Python file beside a Replay script that holds the functions it calls, the published numbers and
 the comparison with them. The script can't run without it, and a reader can skip it.
 
 **Recipe**:
-The JSON file a Replay script and its Functions file are built from: the model's steps in
-order, the published scores and the versions the run used. It holds no row of the data, and the
+The JSON file a Replay script and its Functions file are built from: the steps in
+order, the published numbers and the versions the run used. It holds no row of the data, and the
 same recipe always gives the same two files.
 
 **Report**:

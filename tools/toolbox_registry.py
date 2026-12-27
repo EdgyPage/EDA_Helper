@@ -179,7 +179,9 @@ FILES: tuple[str, ...] = (
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
     "run_log/trace.py", "steps_explore_run_log.py", "steps_explore_run_log_search.py",
-    "steps_effects_run_log.py",                         # 34 effects' rows of the run log
+    # 34 effects' rows of the run log, and the Replay scripts of effects and experiment
+    "steps_effects_run_log.py", "replay_estimates.py", "replay_effects.py",
+    "replay_experiment.py",
     "steps_periods_run_log.py", "steps_describe_run_log.py",  # 35 periods' and describe's
     "report_decided.py",                                # 45 the Topic "How this run decided"
     "search_comparisons.py",                            # 42 why the search took an option
@@ -209,7 +211,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
-        "model_weights", "replay_script", "replay_functions")),
+        "model_weights", "replay_functions")),
     ("L3 pages and graphs", (
         "page", "notes", "reader_notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",
@@ -239,7 +241,9 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_segments", "steps_experiment",
         "steps_forecast")),
     ("L5 Workflow Reports", (
-        "replay_recipe", "report_prepare", "report_explore", "report_periods", "report_effects",
+        "replay_recipe", "replay_script", "replay_estimates", "replay_effects",
+        "replay_experiment", "report_prepare", "report_explore", "report_periods",
+        "report_effects",
         "report_describe", "report_describe_shared", "report_describe_distributions",
         "report_describe_relationships", "report_describe_process",
         "report_explore_cards", "report_explore_confirmation",

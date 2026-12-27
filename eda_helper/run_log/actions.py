@@ -151,22 +151,23 @@ were left out for each reason, and the Split: how it was drawn and the rows of e
 Prepare fills no missing value: explore does, and its own log says how. It doesn't hold what
 prepare's checks measured, such as how skewed a number is: the Report does."""
 _HELD_BY_EFFECTS = """\
-It holds the Proposals and your answers, each Clean dataset, link and Causal graph read, the
-Nodes no model reads, and each pair of Nodes a graph was checked on, or why that pair couldn't
-be checked. For each exposure it holds what the estimate holds fixed and why, and then each
-estimate, with its model, its standard errors, what it compared and its interval, or why there
-is no estimate. It holds each test of whether an effect depends on another column, each
-question the data ask of a graph, how far the graph search went, and each estimate made again
-on the Confirmation part. It doesn't hold what the Bayesian network worked out, its what-if
-answers among them, or the Markov blankets: the Report does."""
+It holds the Proposals and your answers, each Clean dataset, link and Causal graph read, how
+each column was read, the software versions, the Nodes no model reads, and each pair of Nodes a
+graph was checked on, or why that pair couldn't be checked. For each exposure it holds what the
+estimate holds fixed and why, and then each estimate, with its model, its standard errors, what
+it compared and its interval, or why there is no estimate. It holds each test of whether an
+effect depends on another column, each question the data ask of a graph, how far the graph
+search went, and each estimate made again on the Confirmation part. It doesn't hold what the
+Bayesian network worked out, its what-if answers among them, or the Markov blankets: the Report
+does."""
 _HELD_BY_EXPERIMENT = """\
-It holds the Proposals and your answers, the Clean dataset read, the design and its Factors,
-each check of the randomization, and for each Target the model fitted, the terms it kept, the
-terms it left out and why, each effect with its interval, each term's test, each warning, and
-each Factor's levels compared: with the best level, and which others aren't shown to be worse,
-or, where the Run file doesn't say which way is better, with the one with the most rows. It
-doesn't hold the ANOVA table's sums of squares, or how many rows ran each combination of the
-Factors' levels: the Report does."""
+It holds the Proposals and your answers, the Clean dataset read, how each column was read, the
+software versions, the design and its Factors, each check of the randomization, and for each
+Target the model fitted, the terms it kept, the terms it left out and why, each effect with its
+interval, each term's test, each warning, and each Factor's levels compared: with the best
+level, and which others aren't shown to be worse, or, where the Run file doesn't say which way
+is better, with the one with the most rows. It doesn't hold the ANOVA table's sums of squares,
+or how many rows ran each combination of the Factors' levels: the Report does."""
 _HELD_BY_FORECAST = """\
 It holds the Proposals and your answers, the Clean dataset read, and for each measure its
 weekly series, the levels read together as Other, and the weeks held out to choose a method
@@ -262,6 +263,9 @@ ACTIONS: dict[str, Action] = {
                            "levels and the name the rest are read as",
             "known_at": "the column that says when a value was known; empty where the "
                         "Run file says that its values never change",
+            "is_known_at_named": "for effects, whether the Run file names that column. Where "
+                                 "it doesn't, a value counts as known no earlier than the "
+                                 "first date its Node attaches",
             "rows_that_read": "how many of the Target's rows read at least one row of it",
             "rows_on_a_date": "how many of those read one dated the cutoff's own day, where "
                               "either has no hour",
@@ -297,7 +301,8 @@ ACTIONS: dict[str, Action] = {
     "column_read": Action(
         meaning="A column of the Clean dataset is read for a Target's models: as a Predictor, "
                 "to make one, to match it to another dataset's rows, or as the Target or the "
-                "Unit key.",
+                "Unit key. For effects it can also measure a Node, and for experiment it can "
+                "be a Factor or a column the groups are compared on.",
         columns=("target", "column"),
         parameters={
             "type": "its type as prepare kept it, with the order of an ordinal's levels or a "
@@ -307,7 +312,8 @@ ACTIONS: dict[str, Action] = {
             "is_in_dataset": "whether the Clean dataset holds it; one read from another "
                              "dataset isn't in the Target's",
             "changes": "what else was done to it, a sentence each",
-            "read_as": "the type explore read it as; empty where no model was offered it"},
+            "read_as": "the type the run read it as; empty where explore offered it to no "
+                       "model"},
         may_fill=_HOW_MADE | _SETTINGS_FROM | {
             "derived_set": "the Derived set that holds it, for a column made after prepare "
                            "that wasn't read by a link of this run"}),
@@ -421,7 +427,8 @@ ACTIONS: dict[str, Action] = {
     "constants_used": Action(
         meaning="The numbers and software versions that every fit of a Target used.",
         columns=("target",), parameters={
-            "constants": _CONSTANTS,
+            "constants": f"{_CONSTANTS}. Empty for effects and experiment, whose own rows give "
+                         "each number their fits used",
             "versions": "the version of each piece of software the run used"}),
     # The search.
     "target_gate_read": Action(
@@ -747,10 +754,12 @@ ACTIONS: dict[str, Action] = {
                                "didn't get their assignment",
             "rows_read": "how many rows the model read",
             "confidence": "the confidence level of the intervals",
-            "effects": "each effect with its interval's ends, by its name in the effects "
-                       "table, in the Target's own units, or in percentage points for a "
-                       "yes/no one"},
+            "effects": "each effect with its interval's ends, lower and upper, by its name "
+                       "in the effects table, in the Target's own units, or in percentage "
+                       "points for a yes/no one"},
         may_fill={
+            "randomized_by": "the column the Run file says was assigned at random, whose "
+                             "missing values leave a row out; empty where it names none",
             "lenth_pse": "Lenth's pseudo standard error, where no combination was run twice; "
                          "empty for any other design",
             "lenth_margin": "the size an effect must pass to be told from the noise, worked "
@@ -780,10 +789,11 @@ ACTIONS: dict[str, Action] = {
                                  "first; empty where each level was read by itself",
             "warnings": "what it warned of; empty for nothing",
             "levels": "each level's estimate, its difference from the reference with the "
-                      "interval's ends, its spread, and its adjusted_spread, with the other "
-                      "Factors held fixed. For a yes/no Target the estimate, the difference "
-                      "and its interval are shares of 1, so 0.139 here is 13.9 percentage "
-                      "points in design_fitted"}),
+                      "interval's ends (low and high), its spread with the interval's ends "
+                      "(spread_low and spread_high), and its adjusted_spread, with the "
+                      "other Factors held fixed. For a yes/no Target the estimate, the "
+                      "difference and its interval are shares of 1, so 0.139 here is 13.9 "
+                      "percentage points in design_fitted"}),
     # What forecast read, chose and forecast.
     "series_built": Action(
         meaning="Forecast made a measure's weekly series and held out its last weeks.",

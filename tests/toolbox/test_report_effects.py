@@ -24,6 +24,7 @@ import importlib
 import math
 import re
 import shutil
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -50,6 +51,7 @@ from eda_helper import (report, report_claims, report_effects, report_effects_de
                         run_file, steps_effects, units, wording, workflows)
 from eda_helper.report_figures import effect_ledger_id_of, requested_graphs
 from eda_helper.report_overview import Finding, WrittenFinding
+from eda_helper.records import ArtifactData
 from eda_helper.report_results import proposals_of
 from eda_helper.report_pages import CITED
 from eda_helper.report_gallery import graph_gallery
@@ -1511,3 +1513,18 @@ def test_the_count_of_finds_rests_on_the_drawn_graph(
         finished_with_dependence: Finished) -> None:
     section = shown_text(target_section(finished_with_dependence, "effect_estimation", "scrap"))
     assert "If the drawn graph is right and complete, 1 of the 4 pairs tried" in section
+
+
+def test_the_targets_tables_are_joined_where_one_has_no_value_in_a_column() -> None:
+    """A category exposure has no ratio, and pandas warned on joining its Target's table with
+    another's. The warning is an error in the tests."""
+    tables = {f"effects-{name}": ArtifactData(
+        id=f"effects-{name}", kind="table", title="", caption="", n=1,
+        data=pd.DataFrame({"estimate": [1.0], "risk_ratio": ratio, "note": [""]}))
+        for name, ratio in (("days", [None]), ("late", [1.25]))}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        joined = report_effects_read._tables_of(tables, "effects-")
+    assert list(joined.columns) == ["estimate", "risk_ratio", "note", "artifact_id"]
+    assert joined["risk_ratio"].isna().tolist() == [True, False]
+    assert joined["risk_ratio"].dtype == float
