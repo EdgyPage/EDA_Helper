@@ -362,3 +362,45 @@ for name,(m,f) in T.items():
     for w,r in R.items(): a=np.array(r,float);print(f"  {w:36s} {a[:,0].mean():5.1f}  {a[:,1].mean():.1f} ({int(a[:,5].sum())})  {a[:,2].mean():.1f}  {a[:,3].mean():5.0f}  {a[:,4].mean():.3f}",flush=True)
 print("different curves among the chains:",len(C))
 ```
+
+## The takeoff point
+
+The user's aim for a break: where the relation starts to grow fast. A smooth curve has such a point and no break, so it is read from
+the fit, whichever kind won. **The rule:** draw a straight line between the fit's two ends, and take the place where the fit is furthest
+below it. From there on the relation is steeper than its own average. It counts only where that gap is over a tenth of the fit's
+whole range. The same idea finds "knees" in computer systems (Satopää and others 2011, "Finding a Kneedle in a Haystack")
+[abstract], whose authors say that no definition of a knee is agreed.
+
+**Measured** [probe], with breaks first and one whole curve as rival, a 20% signal, 40 tables a cell. Places are percentiles.
+
+| Truth | True takeoff | Found, 1,200 and 5,000 rows | Within 10 percentiles | Right number of breaks |
+|---|---|---|---|---|
+| Line | none | 0, 0 | - | 40, 40 |
+| Levels off | none | 0, 0 | - | 39, 40 |
+| Square | 50 | 39, 40 | 38, 40 | 40, 39 |
+| Queue | 81 | 40, 40 | 39, 38 | 39, 31 |
+| One bend | 70 | 40, 40 | 40, 40 | 33, 40 |
+| Log rise, then steep | 75 | 40, 40 | 39, **40** | 37, **12** |
+
+- **It survives a wrong count.** In the last row the count was right in 12 tables of 40, and the takeoff point in all 40.
+- **It depends on the range seen.** A queue watched only up to 80% busy has an earlier takeoff than one watched up to 97%. So the
+  Report gives the range it was read over.
+- On a gentle curve such as a square it is a soft middle, not a limit. Its interval should be wide there, and isn't measured yet.
+- Not covered: falling relations, two takeoffs, uneven columns, yes/no Targets, other Predictors.
+
+`takeoff.py <rows> <part>` is `order.py` with its last part replaced by this:
+
+```python
+# The takeoff point: where the fitted relation turns steeper than its own average slope, so furthest below the straight line between its ends.
+def takeoff(p,lo=1.02,hi=1.98):
+    v=np.linspace(lo,hi,961);h=p(v);d=h-(h[0]+(h[-1]-h[0])*(v-lo)/(hi-lo));i=int(d.argmin());return (100*(v[i]-1),-d[i]) if -d[i]>.1*np.ptp(h) else (None,0)
+T={"line":(lambda q:q),"levels off (log-like)":(lambda q:np.log(.03+q)),"queue":(lambda q:q/(1.03-q)),"square":(lambda q:q**2),"one bend at 70":(lambda q:np.maximum(q-.7,0)),"log rise, then steep at 75":(lambda q:.25*np.log(.03+q)+5*np.maximum(q-.75,0))}
+for i,(name,f) in enumerate(T.items()):
+    if i%3!=int(sys.argv[2]): continue
+    true=takeoff(lambda v:f(v-1))[0];got=[];ks=[]
+    for s in range(S):
+        rng=np.random.default_rng([31,s,n]);x=1+rng.uniform(size=n);t=f(x-1);y=(t-t.mean())/t.std()+2*rng.normal(size=n)
+        _,p,k,_=with_rival(x,y,chains(x));got.append(takeoff(p)[0]);ks.append(k)
+    g=np.array([z for z in got if z is not None]);e=abs(g-true) if true is not None else None
+    print(f"{n} rows, {name}: true takeoff {'none' if true is None else round(true)}; found in {len(g)}/{S}"+(f"; middle 80% {np.quantile(g,.1):.0f} to {np.quantile(g,.9):.0f}; within 5: {(e<=5).sum()}, within 10: {(e<=10).sum()}" if len(g) and e is not None else "")+f"; breaks reported {np.bincount(ks).tolist()}",flush=True)
+```

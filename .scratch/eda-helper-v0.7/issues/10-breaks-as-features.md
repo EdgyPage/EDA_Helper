@@ -11,6 +11,7 @@ Blocked by: 03, 08
 - For each number Predictor and each kept ratio, any number of breaks, zero included. A bend adds a hinge and a jump adds a flag.
 - **The limit** ([D28](../decisions.md#d28---a-limit-on-breaks-and-breaks-count-towards-a-models-size)): `most_breaks` is `"unrestricted"`, the default, or a whole number from 0. At every setting the search
   also stops where another break isn't proven or a stretch has too few rows. One function reads the setting, so tests can set it.
+- **The takeoff point** ([D30](../decisions.md#d30---the-takeoff-point-is-what-a-person-is-told)) is read from the chosen fit, curve or breaks, and offered as a split point and a flag (08).
 - A cap that stopped a break that would have been proven is in the Run log.
 - **Size:** a model's breaks count with its Predictors in the size groups, and the fewest breaks that score about as well are found.
 - Built before 09 ([D29](../decisions.md#d29---breaks-first-then-transforms-between-them-and-no-naive-grid)). A Predictor whose line misses nothing gets no search. Until 09 adds its curves, one power over the whole

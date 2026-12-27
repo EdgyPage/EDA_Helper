@@ -215,3 +215,17 @@ system that avoids naive grid searches".
 - The same rule holds for Segments: a full search runs only where a split has proven itself (D15).
 - **What is skipped is said.** The working rules ask that every option be measured, so the Run log names each sweep that was
   skipped and the evidence for skipping it. A setting runs every sweep, for tests to compare the two.
+
+## D30 - The takeoff point is what a person is told
+
+The user, 2026-12-26: "we need a way to handle curves and breaks. The breaks are intended to find places where the curve starts to
+grow fast."
+
+- **Two things, kept apart.** The *fit* is whatever follows the data best: a line, a curve, breaks, or a curve with breaks. The
+  **takeoff point** is read from that fit: where the relation turns steeper than its own average slope for good. A smooth curve has
+  one without having a break.
+- It is found well even where the number of breaks is wrong ([figures](research/02-routing-and-several-breaks.md#the-takeoff-point)), so the Report leads with it, and breaks are
+  detail about the fit.
+- A line, or a curve that levels off, has none, and the Report says so. "Growing fast" can also be downwards: a yield that collapses.
+- **Provisional, the maintainer's:** the definition of "fast" above, and a pass mark beside D23's: within 10 percentiles of the
+  truth in at least 80% of tables that have one, and none reported in at least 95% of those that don't.

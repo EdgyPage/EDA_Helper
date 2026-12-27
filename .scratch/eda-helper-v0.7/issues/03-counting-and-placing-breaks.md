@@ -24,6 +24,8 @@ together, and a bootstrap that repeats the search tests one more. Open:
 - **A curve with a break in it over-counts** at 5,000 rows: 14 of 40 right, 24 with each break rechecked once transforms are in, and 39 by
   trying everything ([figures](../research/02-routing-and-several-breaks.md#breaks-or-transforms-first)). Try placing the breaks left again beside the chosen curve, and trying
   the few best curves with their own breaks.
+- **The takeoff point** ([D30](../decisions.md#d30---the-takeoff-point-is-what-a-person-is-told)), read from the chosen fit: its interval, relations that fall instead of rise, more than one, yes/no
+  Targets (on the chance, or on the log odds?), and how far it moves when the data covers less of the range.
 - Whether boosting, which every run fits, can say where to look.
 
 **Most worth testing,** from [the methods read](../research/03-methods-for-breaks-and-segments.md#most-worth-testing):
