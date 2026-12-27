@@ -31,6 +31,9 @@ DAY = pd.Timedelta(days=1)
 # The largest log a float's e to the power of can hold, about 709.8: past it, a hazard ratio
 # is endless.
 LARGEST_LOG_RATIO = math.log(sys.float_info.max)
+# How every Cox fit, and the shares read from it, takes several events on one day: Efron's way,
+# as if they came one after another. Follow-up is in whole days, so days share events.
+COX_TIES = "efron"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,7 +89,8 @@ class Curve:
     are without the event. The first step is day 0 at a share of 1, and the curve steps at
     each day an event was seen. `lower` and `upper` are its log-log band at each step.
     `median` is the days to the event, with `median_interval` (nan where the curve or its
-    band never falls to a half)."""
+    band never falls to a half). `last_day` is the last day any of the Units was followed (nan
+    for a curve read back from its table, which holds no such day)."""
     group: str | None
     time: np.ndarray
     share: np.ndarray
@@ -94,10 +98,12 @@ class Curve:
     upper: np.ndarray
     median: float
     median_interval: tuple[float, float]
+    last_day: float = math.nan
 
     @property
     def at_horizons(self) -> dict[int, tuple[float, float, float]]:
-        """At each of `HORIZON_DAYS`, the share without the event as (share, lower, upper)."""
+        """At each of `HORIZON_DAYS`, the share without the event as (share, lower, upper), nan
+        past the last day followed (`_share_at`)."""
         return {day: _share_at(self, day) for day in HORIZON_DAYS}
 
 
@@ -267,7 +273,8 @@ def _curve(group: str | None, follow_up: _FollowUp, level: float) -> Curve:
     return Curve(group=group, time=days, share=share, lower=lower, upper=upper,
                  median=_first_day_at_half(days, share),
                  median_interval=(_first_day_at_half(days, lower),
-                                  _first_day_at_half(days, upper)))
+                                  _first_day_at_half(days, upper)),
+                 last_day=float(follow_up.time.max(initial=0.0)))
 
 
 def _first_day_at_half(days: np.ndarray, share: np.ndarray) -> float:
@@ -277,7 +284,13 @@ def _first_day_at_half(days: np.ndarray, share: np.ndarray) -> float:
 
 
 def _share_at(curve: Curve, day: float) -> tuple[float, float, float]:
-    """The curve's share without the event on `day`, and its band."""
+    """The curve's share without the event on `day`, and its band: nan past the last day
+    followed, where the curve says nothing, unless it had fallen to 0, where it stays."""
+    # Not followed, too, where the last day isn't known (nan).
+    followed = day <= curve.last_day
+    fell_to_zero = curve.share[-1] == 0
+    if not followed and not fell_to_zero:
+        return (math.nan, math.nan, math.nan)
     step = np.searchsorted(curve.time, day, side="right") - 1
     return (float(curve.share[step]), float(curve.lower[step]), float(curve.upper[step]))
 
@@ -323,7 +336,7 @@ def log_rank_of(durations: Durations, groups: pd.Series | np.ndarray) -> LogRank
 def _cox_fit(follow_up: _FollowUp, values: np.ndarray) -> PHRegResults:
     """The Cox model (statsmodels `PHReg`) of the one term `values` on these rows."""
     return PHReg(follow_up.time, values.astype(float)[:, None],
-                 status=follow_up.event.astype(float),
+                 status=follow_up.event.astype(float), ties=COX_TIES,
                  entry=follow_up.entry if follow_up.entry.any() else None).fit()
 
 
@@ -356,11 +369,45 @@ def hazard_ratio_of(durations: Durations, groups: pd.Series | np.ndarray, of: ob
 def cox_of(durations: Durations, values: pd.Series | np.ndarray, *,
            level: float = 0.95) -> Estimate:
     """The hazard ratio per one more of the number Predictor `values`, from a one-term Cox
-    model (statsmodels `PHReg`) of the rows that have a value, with its interval at
-    confidence `level`."""
+    model (statsmodels `PHReg`, Efron's ties) of the rows that have a value, with its
+    interval at confidence `level`."""
     kept = _kept_values_of(durations, values).astype(float)
     has_value = ~np.isnan(kept)
     return _one_term_cox(durations._follow_up.at(has_value), kept[has_value], level)
+
+
+def reference_shares_of(durations: Durations, risk: np.ndarray) -> dict[int, float]:
+    """The share without the event at each of `HORIZON_DAYS` of a Unit whose risk is 0, where
+    `risk` is each kept Unit's log hazard ratio against it: e to minus the cumulative hazard,
+    summed over the event days up to that day, itself among them. nan past the last day any of
+    the Units was followed, where the sum can't grow.
+
+    A day's d events leave the Units at risk one after another (Efron 1977): the day adds, for k
+    from 0 to d - 1, 1 over the hazard ratios of all followed that day less k/d of those of the
+    Units with an event. With one event a day this is Breslow's sum."""
+    follow_up = durations._follow_up
+    days, _, events = _risk_table(follow_up)
+    ratios = np.exp(risk)
+    followed = (_total_from(follow_up.time, ratios, days)
+                - _total_from(follow_up.entry, ratios, days))
+    leaving = np.bincount(np.searchsorted(days, follow_up.time[follow_up.event]),
+                          weights=ratios[follow_up.event], minlength=len(days))
+    # One place for each event, a day's side by side: the share of that day's gone before it.
+    first = np.cumsum(events) - events
+    gone = (np.arange(events.sum()) - np.repeat(first, events)) / np.repeat(events, events)
+    steps = 1 / (np.repeat(followed, events) - gone * np.repeat(leaving, events))
+    hazard = np.r_[0.0, np.cumsum(steps)]
+    through = np.r_[0, np.cumsum(events)]
+    last_day = follow_up.time.max(initial=0.0)
+    return {day: math.exp(-hazard[through[np.searchsorted(days, day, side="right")]])
+            if day <= last_day else math.nan for day in HORIZON_DAYS}
+
+
+def _total_from(values: np.ndarray, weights: np.ndarray, days: np.ndarray) -> np.ndarray:
+    """The total weight of the rows whose value is each of `days` or later."""
+    order = np.argsort(values, kind="stable")
+    totals = np.r_[np.cumsum(weights[order][::-1])[::-1], 0.0]
+    return totals[np.searchsorted(values[order], days, side="left")]
 
 
 def _restricted_mean(follow_up: _FollowUp, horizon: float) -> tuple[float, float]:
@@ -450,40 +497,65 @@ def _changes(values: np.ndarray) -> np.ndarray:
     return np.r_[True, values[1:] != values[:-1]]
 
 
-def _harrell_c(time: np.ndarray, event: np.ndarray, risk: np.ndarray,
-               weights: np.ndarray) -> np.ndarray:
+def _harrell_c(time: np.ndarray, event: np.ndarray, risk: np.ndarray, weights: np.ndarray,
+               entry: np.ndarray | None = None) -> np.ndarray:
     """Harrell's C of `risk` against these rows' follow-up (see `harrell_c`), by ranks, for
     each row of `weights`: a resample's count of each row, or ones for the rows as they are.
-    In order of time, then risk, the later positions with a lower risk are the concordant
-    pairs, since a later position on the same day holds a risk no lower."""
-    by_risk = np.argsort(risk, kind="stable")
-    order = by_risk[np.argsort(time[by_risk], kind="stable")]
-    time, event, risk, weights = time[order], event[order], risk[order], weights[:, order]
-    through = np.cumsum(weights, axis=1)
-    later = through[:, -1:] - through[:, _block_ends(_changes(time)) - 1]
-    by_risk = np.argsort(risk, kind="stable")
-    risk_changes = _changes(risk[by_risk])
-    through_by_risk = np.cumsum(weights[:, by_risk], axis=1)
-    same_risk_later = np.empty_like(weights)
-    same_risk_later[:, by_risk] = (
-        through_by_risk[:, _block_ends(risk_changes) - 1]
-        - through_by_risk[:, _block_ends(risk_changes | _changes(time[by_risk])) - 1])
-    event_weights = weights * event
-    concordant = (event_weights * (_later_and_lower(risk, weights)
-                                   + 0.5 * same_risk_later)).sum(axis=1)
-    comparable = (event_weights * later).sum(axis=1)
+    `entry` is the days of each row's late entry, where any entered late."""
+    concordant, comparable = _pair_counts_of(time, event, risk, weights * event, weights)
+    late = np.zeros(len(time), dtype=bool) if entry is None else entry > 0
+    if late.any():
+        # A row that entered on an event's day or after wasn't followed that day, so its pair
+        # with the event is taken out again: it is found as a row last seen on its entry day.
+        unseen = np.zeros_like(weights[:, late])
+        not_followed = _pair_counts_of(
+            np.r_[time, entry[late]], np.r_[event, np.zeros(late.sum(), dtype=bool)],
+            np.r_[risk, risk[late]], np.hstack([weights * event, unseen]),
+            np.hstack([np.zeros_like(weights), weights[:, late]]))
+        concordant, comparable = concordant - not_followed[0], comparable - not_followed[1]
     with np.errstate(divide="ignore", invalid="ignore"):
         return concordant / comparable
 
 
+def _pair_counts_of(time: np.ndarray, event: np.ndarray, risk: np.ndarray,
+                   event_weights: np.ndarray, later_weights: np.ndarray
+                   ) -> tuple[np.ndarray, np.ndarray]:
+    """The pairs of an event, counted by `event_weights`, and a row known to have lasted
+    longer, counted by `later_weights`: how many the risk puts in order, a tie in risk
+    counting half, and how many there are, for each row of the weights.
+    In order of time, an event before a row last seen that day, then risk, a later position
+    outside the event's own block lasted longer, and one with a lower risk is in order, since
+    a later position in the block holds a risk no lower."""
+    order = np.lexsort((risk, ~event, time))
+    time, event, risk = time[order], event[order], risk[order]
+    event_weights, later_weights = event_weights[:, order], later_weights[:, order]
+    opens = _changes(time) | _changes(event)
+    block = np.cumsum(opens)
+    through = np.cumsum(later_weights, axis=1)
+    later = through[:, -1:] - through[:, _block_ends(opens) - 1]
+    by_risk = np.argsort(risk, kind="stable")
+    risk_changes = _changes(risk[by_risk])
+    through_by_risk = np.cumsum(later_weights[:, by_risk], axis=1)
+    same_risk_later = np.empty_like(later_weights)
+    same_risk_later[:, by_risk] = (
+        through_by_risk[:, _block_ends(risk_changes) - 1]
+        - through_by_risk[:, _block_ends(risk_changes | _changes(block[by_risk])) - 1])
+    in_order = (event_weights * (_later_and_lower(risk, later_weights)
+                                 + 0.5 * same_risk_later)).sum(axis=1)
+    return in_order, (event_weights * later).sum(axis=1)
+
+
 def harrell_c(durations: Durations, risk: pd.Series | np.ndarray) -> float:
-    """Harrell's C of `risk`: of the pairs of Units whose shorter time ended in the event,
-    the share in which that Unit had the higher risk, a tie in risk counting half (Harrell,
-    Lee and Mark 1996). 1 orders every pair, 0.5 is a coin's toss. Counted by ranks, in
-    O(n log n), never pair by pair; nan with no pair to compare."""
+    """Harrell's C of `risk`: each Unit that had the event is paired with every Unit
+    followed that day and known to have lasted longer, one last seen that same day among them. C
+    is the share of the pairs in which the Unit that had the event had the higher risk, a tie in
+    risk counting half (Harrell, Lee and Mark 1996). 1 orders every pair, 0.5 is a coin's
+    toss. Counted by ranks, in O(n log n), never pair by pair; nan
+    with no pair to compare."""
     every_row_once = np.ones((1, len(durations.time)), dtype=np.int32)
     return float(_harrell_c(durations.time, durations.event,
-                            _kept_values_of(durations, risk).astype(float), every_row_once)[0])
+                            _kept_values_of(durations, risk).astype(float), every_row_once,
+                            durations.entry)[0])
 
 
 def concordance_of(durations: Durations, risk: pd.Series | np.ndarray, *,
@@ -496,7 +568,8 @@ def concordance_of(durations: Durations, risk: pd.Series | np.ndarray, *,
 
     def statistics(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
         weights = unit_counts[:, unit_codes]
-        return {"c": _harrell_c(durations.time, durations.event, risk, weights)}
+        return {"c": _harrell_c(durations.time, durations.event, risk, weights,
+                                durations.entry)}
     estimate, low, high = intervals.estimates_with_unit_intervals_of(
         statistics, unit_codes, seed, level)["c"]
     return Estimate(estimate=estimate, interval=(low, high))
@@ -507,7 +580,7 @@ def calibration_of(durations: Durations, predicted: dict[int, pd.Series | np.nda
     """At each horizon of `predicted` (days, each with every row's predicted share without
     the event by then), the mean prediction against the Kaplan-Meier share observed and its
     band at confidence `level`: a table of `horizon`, `predicted`, `observed`, `lower` and
-    `upper`."""
+    `upper`. Past the last day any Unit was followed, nothing was observed (nan)."""
     (curve,) = kaplan_meier_of(durations, level=level)
     rows = [(horizon, float(_kept_values_of(durations, values).mean()),
              *_share_at(curve, horizon))
@@ -556,15 +629,26 @@ def share_at_horizon_sentence(day: int, groups: list[tuple[str | None, float,
                               noun: str, event: str) -> str:
     """The share of `noun` without the `event` at `day`, for each of `groups` (its name, or
     None for every row, its share and its interval), the first stated in full and the rest
-    against it, in whole percentages."""
+    against it, in whole percentages. A group with no share (nan) was followed for fewer days,
+    and is said to be."""
     def interval_text(interval: tuple[float, float]) -> str:
         return f"({_whole_percent_text(interval[0])} to {_whole_percent_text(interval[1])})"
-    (first, share, interval), *others = groups
-    whose = f"{first}'s {noun}" if first is not None else noun
-    sentence = (f"At {number_text(day)} days, {_whole_percent_text(share)}% of {whose} "
-                f"{interval_text(interval)} hadn't {event}")
-    if others:
-        sentence += ", against " + joined_as_list(
-            [f"{_whole_percent_text(other_share)}% {interval_text(other_interval)} at {name}"
-             for name, other_share, other_interval in others])
-    return sentence + "."
+    days = f"{number_text(day)} days"
+    known = [group for group in groups if not math.isnan(group[1])]
+    unknown = [name for name, share, _ in groups if math.isnan(share)]
+    sentences = []
+    if known:
+        (first, share, interval), *others = known
+        whose = f"{first}'s {noun}" if first is not None else noun
+        sentence = (f"At {days}, {_whole_percent_text(share)}% of {whose} "
+                    f"{interval_text(interval)} hadn't {event}")
+        if others:
+            sentence += ", against " + joined_as_list(
+                [f"{_whole_percent_text(share)}% {interval_text(interval)} at {name}"
+                 for name, share, interval in others])
+        sentences.append(sentence + ".")
+    if unknown:
+        where = "" if unknown == [None] else f" at {joined_as_list(unknown)}"
+        sentences.append(f"The share of {noun}{where} that hadn't {event} by {days} isn't "
+                         "known: that is past the last day any of them was followed.")
+    return " ".join(sentences)

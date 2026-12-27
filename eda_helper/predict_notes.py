@@ -25,8 +25,8 @@ from .wording import count_of, joined_as_list
 LEVEL_COLUMN = "prediction_interval_level"
 OUTSIDE_COLUMN = "outside_training"
 CHECK_COLUMN = "check_this_row"
-# How serious a note is, the most serious first: the row has no prediction; it is outside what
-# Training held; a value it lacks; and anything else.
+# How serious a note is, the most serious first: the row has no prediction, or lacks one of
+# its shares; it is outside what Training held; a value it lacks; and anything else.
 NO_PREDICTION = 0
 OUTSIDE = 1
 GAP = 2
@@ -64,6 +64,12 @@ class Note:
         """The note of those of its rows where `is_kept`, which has one for each."""
         texts = None if self.texts is None else self.texts[is_kept]
         return replace(self, rows=self.rows[is_kept], texts=texts)
+
+
+def no_share_words_of(day: int) -> str:
+    """Why a row has no share without the event at `day`, though it has others."""
+    return (f"no share at {day} days, which is past the last day a Training Unit was "
+            "followed")
 
 
 def note_unusual(unusual: list[Note], kind: int, words: str, is_true: np.ndarray,
@@ -397,7 +403,7 @@ def tell_what_was_unusual(written: str, predictions: dict[str, np.ndarray],
     count, predicted = len(first), int(np.count_nonzero(has_one))
     is_alike = predicted > 1 and all(
         np.nanmin(values) == np.nanmax(values) for name, values in predictions.items()
-        if not name.startswith("prediction_interval"))
+        if not name.startswith("prediction_interval") and not np.isnan(values).all())
     if is_alike:
         causes = dict.fromkeys(note.if_alike for note in unusual if note.if_alike)
         print(" ".join(["Every row got the same prediction.", *causes]))

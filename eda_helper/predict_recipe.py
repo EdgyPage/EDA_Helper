@@ -211,6 +211,10 @@ def predict_recipe_of(saved: SavedModel, training: TrainingRows, run_folder: Pat
     if groups:
         steps.append(_step("group_labels_of", names=groups))
     steps += [*made, _step("predict_rows", by=FORM_CODE[form][-1].__name__)]
+    unseen = [entry["horizon"] for entry in saved.card.get("baseline", [])
+              if entry["share"] is None]
+    if unseen:
+        steps.append(_step("note_no_share", days=unseen))
     if interval:
         steps.append(_step("add_intervals", **interval))
         if not groups:

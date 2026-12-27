@@ -50,9 +50,10 @@ half, the median has no value: more than half were still waiting at the data's e
 
 Why one group's curve falls faster than another's: a group is a set of Units, and other
 differences between those Units may explain the gap. Nor where the curve goes past the last day
-any Unit was seen. The Report still gives a share at 30, 90 and 365 days: past a curve's last day
-it repeats the curve's last value, as if no more events came, which can be far too high. Check how
-long the group was followed before you read its share at 365 days.
+any Unit was seen. Where a group was followed for fewer than 30, 90 or 365 days, the Report gives
+no share for that day and says why. The one exception is a curve that has fallen to 0: every Unit
+still followed had the event, so its share stays 0. Near a curve's end few Units are left, so
+read the interval there.
 
 ## Going further
 
@@ -73,6 +74,7 @@ half to the day its upper edge does.
 - The reference manual of R's survival package, cran.r-project.org/web/packages/survival/survival.pdf.
   Under "plot.survfit", the interval worked on the log of minus the log of the share; under
   "print.survfit", the median and its interval read where the curve and its band cross a half; and
-  under "summary.survfit", that a share past the curve's end is often badly off.
+  under "summary.survfit", that a share past the curve's end is often badly off, so the Toolbox
+  gives none.
 - statsmodels' documentation of its survival methods, www.statsmodels.org/stable/duration.html. The
   `SurvfuncRight` the Toolbox's curves and bands are tested against.

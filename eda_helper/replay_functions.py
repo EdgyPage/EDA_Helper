@@ -107,7 +107,7 @@ from .suite_transforms import (_arithmetic_combination_of, _box_cox_of, _commone
                                fitted_power_of, numbers_of, ranked_training_levels_of,
                                smeared_means, straightened_columns_of, straightened_values_of,
                                training_centers_of)
-from .survival import _harrell_c, durations_of
+from .survival import COX_TIES, _harrell_c, durations_of
 from .text_features import basic_features_of, fit_bag_of_words, fit_tfidf
 from .units import SECONDS, keyed_rows_of
 
@@ -1915,7 +1915,8 @@ def fit_hazards(rows: dict[str, object], *, predictors: list[str], types: dict[s
     at = np.flatnonzero(rows["part"] == 0)
     terms = _cox_terms_of(rows["columns"], predictors, types, at)
     fitted = PHReg(rows["time"][at], terms.design_of(rows["columns"])[at],
-                   status=rows["event"][at].astype(np.float64)).fit(maxiter=COX_ITERATIONS)
+                   status=rows["event"][at].astype(np.float64), ties=COX_TIES
+                   ).fit(maxiter=COX_ITERATIONS)
     return {"terms": terms, "coefficients": np.asarray(fitted.params)}
 
 

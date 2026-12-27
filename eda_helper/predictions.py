@@ -41,7 +41,7 @@ from .model_cards import (
     pointwise_feature_columns, refit_of, replay_fits_of, with_top_levels,
 )
 from .paths import CLEANING_FOLDER, PACKET_FOLDER, RUN_FILE
-from .predict_notes import CHECK_COLUMN, LEVEL_COLUMN, OUTSIDE_COLUMN
+from .predict_notes import CHECK_COLUMN, LEVEL_COLUMN, OUTSIDE_COLUMN, no_share_words_of
 from .period_search import OUTSIDE, period_column_from_labels
 from .read import free_memory_bytes, rows_per_chunk
 from .records import CleaningScriptRecord, LineageEntry, Proposal
@@ -131,7 +131,8 @@ class FittedModel:
           (not after today), which never rises as the horizon grows. The table has no
           interval for these shares: the run calibrates no interval for a time-to-event
           Target, and checks its shares only on average, against the Validation Units at
-          each horizon (the Report's calibration table);
+          each horizon (the Report's calibration table). A horizon past the last day a
+          Training Unit was followed has no share, and `check_this_row` says so;
         - for a number Target, `prediction_interval_low` and `prediction_interval_high`: the
           prediction interval, calibrated on the Validation part so that, across many rows,
           it aims to include the share of outcomes the run asked for (its coverage, on the
@@ -1404,7 +1405,8 @@ def _shares_table_of(cox: CoxModel, raw: pd.DataFrame, *, reading: _Reading,
                      counts: Counter[str]) -> pd.DataFrame:
     """A chunk's predicted share without the event at each horizon
     (`share_without_event_<days>_days`), blank on a row cox can't read, which
-    `check_this_row` names (`_note_unread_terms`)."""
+    `check_this_row` names (`_note_unread_terms`), and past the last day a Training Unit was
+    followed, which it says too."""
     original_rows = raw.index.to_numpy() + 1
     raw = raw.reset_index(drop=True)
     reasons = _Reasons(counts=counts, pieces=[])
@@ -1412,6 +1414,9 @@ def _shares_table_of(cox: CoxModel, raw: pd.DataFrame, *, reading: _Reading,
     columns |= {name: with_top_levels(columns[name], top["levels"], top["other"])
                 for name, top in reading.top_levels.items() if name in cox.terms.names}
     blank = _note_unread_terms(cox.terms, columns, reasons)
+    for day, share in cox.baseline.items():
+        if np.isnan(share):
+            _note_reason(reasons, ~blank, no_share_words_of(day))
     shares = {day: np.where(blank, np.nan, values) for day, values in
               cox.shares_of(cox.risk_of(cox.terms.design_of(columns))).items()}
     table = _row_index_of(raw, original_rows, reading) | {
