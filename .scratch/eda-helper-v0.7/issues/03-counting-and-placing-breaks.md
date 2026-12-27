@@ -21,6 +21,9 @@ together, and a bootstrap that repeats the search tests one more. Open:
   whether many breaks that are each proven still predict fresh rows worse than few.
 - **Breaks before transforms** ([D29](../decisions.md#d29---breaks-first-then-transforms-between-them-and-no-naive-grid)), with one whole curve as the rival, against every transform with its own breaks: on 01's set,
   with skewed columns and jumps, which the probe left out. The cheapest check that a line misses nothing, and what it lets slip.
+- **A curve with a break in it over-counts** at 5,000 rows: 14 of 40 right, 24 with each break rechecked once transforms are in, and 39 by
+  trying everything ([figures](../research/02-routing-and-several-breaks.md#breaks-or-transforms-first)). Try placing the breaks left again beside the chosen curve, and trying
+  the few best curves with their own breaks.
 - Whether boosting, which every run fits, can say where to look.
 
 **Most worth testing,** from [the methods read](../research/03-methods-for-breaks-and-segments.md#most-worth-testing):

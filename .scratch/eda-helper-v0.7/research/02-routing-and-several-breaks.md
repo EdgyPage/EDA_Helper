@@ -281,6 +281,20 @@ three steps draw. Each cell: percent caught on fresh rows, then tables with the 
 - **Taking the best transform first hides breaks:** a curve soaks up most of a single bend.
 - Not covered: jumps, skewed columns, other Predictors and yes/no Targets. Ticket 03 covers them.
 
+**At 5,000 rows** the saving is larger (235 to 457 fits against 5,373 to 9,728, but for the line), and predictions stay within 1.1 points of trying
+everything. The *count* of breaks gets worse where a curve and a break sit in one relation:
+
+| Truth, 5,000 rows | Every transform with its own breaks | Breaks first, with the rival | And each break rechecked |
+|---|---|---|---|
+| A line, a log-like curve | 40, 39 | 40, 39 | 40, 39 |
+| Queue | 8 | 29 | 29 |
+| One bend, two bends | 40, 34 | 40, 40 | 40, 40 |
+| Log rise, then steep | **39** | **14** | **24** |
+
+With more rows, straight stretches fit a curve less well, so an extra break looks real. Rechecking drops a break where one curve over
+the joined stretch does as well. It mends part of this, and at 1,200 rows it cost two bends 7 of their 40. So the order is settled for
+speed and prediction, and the count beside a curve is not.
+
 The script, `order.py <rows>`:
 
 ```python
