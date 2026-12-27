@@ -24,8 +24,9 @@ A second script, the predicting script, uses the same model on new rows. It is i
 `predict` folder, under the model's name with `-predict.py` at the end, and has a functions file
 too. A Replay script fits the model again to check it. A predicting script never fits: it opens
 the model's saved weights, the numbers it predicts from, and reads a new file as the run read its
-own. The file it writes has your rows as they were, then the prediction with its interval, or the
-chance of each class, and last `uncertain_because`, which says what was unusual about the row.
+own. The file it writes has your rows as they were, then the prediction with its interval and
+that interval's level, or the chance of each class. Two columns end it: `outside_training`, yes or
+no, and `check_this_row`, which says what to know about the row.
 
 ## When the Toolbox runs or proposes it
 
@@ -57,20 +58,26 @@ can't be read either, where a Raw data file it did find can't be read or lacks a
 needs, or where the packet has no `rows.csv`. It then shows the published scores and says what is
 missing. If its functions file isn't beside it, Python stops at once and names it.
 
-A predicting script warns and carries on too. It counts each of these on the screen, and says it
-in the last column, `uncertain_because`, of each row it is true of:
+A predicting script warns and carries on too, which can end with no row predicted: it prints how
+many were. It counts each of these on the screen, and says it in the last column,
+`check_this_row`, of each row it is true of, the most serious first:
 
 - a missing value, or a column that isn't in the new file, which it reads as missing on every row.
   Where the run filled that column's gaps, it fills them with the value the run used, such as
   the Training median;
 - a level that no Training row held. Where the run pooled its rare levels into one, the script
   reads a new level as that one;
-- a number outside the range of the Training rows.
+- a number or a date outside the range of the Training rows. `outside_training` is then yes, as it
+  is for a new level, and `check_this_row` names each such column and how far the furthest is
+  outside. The script looks at one column at a time, so it misses an unusual mix of values that
+  are each ordinary.
 
 A row that still lacks something the model needs, or has a level it has no way to read, has no
-prediction. Where a Predictor comes from a Unit's earlier rows, or compares a row with its group,
-the script reads the Study's own rows: from the Raw data, or from the Clean dataset where that
-isn't found. With neither, it counts those values as missing. It stops only where it can't read
+prediction, and `check_this_row` says why. Where a Predictor comes from a Unit's earlier rows, or
+compares a row with its group, the script reads the Study's own rows: from the Raw data, or from
+the Clean dataset where that isn't found. With neither, it counts those values as missing. A Unit
+with no earlier row in the days a Predictor looks back over can leave its row with no prediction
+too. The script's opening says whether it needs the Study's data. It stops only where it can't read
 the new file or the weights, or where the file has none of the columns the model needs.
 
 ## Its effect size, and how to read it
@@ -95,6 +102,12 @@ In the functions file, the function that works a score out says what it is: `num
 part, so its script checks the Validation score alone and says so.
 
 ## What it can't tell you
+
+Whether a predicting script's interval holds for a row unlike Training's. The run made the
+interval wide enough to hold a share of the Validation rows' actual values, such as 90%, and only
+checked it on rows like Training's. For a distance of 900 km where Training's furthest was 85, it
+is no wider than for any other row, so don't trust it where `outside_training` is yes. On ordinary
+new rows too, values can fall outside more often than the Validation rows' did.
 
 Whether the model is a good one, or the data are right. A Replay script takes as given what the run
 chose (the Split, how to read each column, the list of Predictors, a tree rule's thresholds and

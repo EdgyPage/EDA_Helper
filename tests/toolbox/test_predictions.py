@@ -301,12 +301,12 @@ def test_a_prediction_batch_explains_new_levels_fills_and_extrapolation(
     path = fitted.predict(batch)
     output = pd.concat([chunk for _, chunk in raw_chunks([path])])
     assert output["row"].tolist() == ["1", "2", "3", "4"]
-    unseen = output.iloc[0]["uncertain_because"]
+    unseen = output.iloc[0]["check_this_row"]
     assert "level 'unseen site' of site not seen in Training" in unseen
     assert "read as 'unseen site'" not in unseen
-    assert "above the Training range" in output.iloc[1]["uncertain_because"]
-    assert "items missing, filled with " in output.iloc[2]["uncertain_because"]
-    unclear = output.iloc[3]["uncertain_because"]
+    assert "above the Training range" in output.iloc[1]["check_this_row"]
+    assert "items missing, filled with " in output.iloc[2]["check_this_row"]
+    unclear = output.iloc[3]["check_this_row"]
     assert "unknown channel flag" in unclear
     assert "channel missing, filled with" in unclear
     assert pd.isna(output.iloc[0]["prediction"])
@@ -614,11 +614,11 @@ def test_a_grouping_level_never_seen_gets_the_pooled_interval_and_says_so(
     pooled = [level for level in levels if level["grouping_column"] == ""]
     widened = high - low - (spans[0] if uses_ends else 0)
     np.testing.assert_allclose(widened[1:], 2 * pooled[0]["half_width"])
-    reason = output["uncertain_because"].iloc[2]
+    reason = output["check_this_row"].iloc[2]
     assert "'unseen region'" in reason and "region" in reason, reason
     assert "pooled" in reason, reason
-    assert pd.isna(output["uncertain_because"].iloc[0]) or "region" not in str(
-        output["uncertain_because"].iloc[0])
+    assert pd.isna(output["check_this_row"].iloc[0]) or "region" not in str(
+        output["check_this_row"].iloc[0])
 
 
 @pytest.mark.parametrize(("target", "model"), [("order_value", "ols"), ("late", "logit")])

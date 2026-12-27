@@ -10,7 +10,7 @@ import pytest
 import scaling
 from test_suite_models import EXACT_LOSS, least_quantile_loss_of, quantile_loss_of
 
-from eda_helper import conformal, suite_models
+from eda_helper import conformal, steps_explore_model_intervals, suite_models
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
 from eda_helper.refusals import Refused
 from eda_helper.segments import Segment
@@ -56,7 +56,7 @@ def test_mondrian_takes_the_widest_level_interval_even_when_column_labels_match(
 
     np.testing.assert_array_equal(intervals["lower"], [5, 5, 9])
     np.testing.assert_array_equal(intervals["upper"], [15, 15, 11])
-    assert not intervals["uncertain_because"].fillna("").astype(bool).any()
+    assert not intervals["check_this_row"].fillna("").astype(bool).any()
 
 
 def test_small_and_unseen_levels_use_the_pooled_interval_with_a_reason() -> None:
@@ -71,7 +71,7 @@ def test_small_and_unseen_levels_use_the_pooled_interval_with_a_reason() -> None
 
     np.testing.assert_array_equal(intervals["lower"], [7, 7, 9])
     np.testing.assert_array_equal(intervals["upper"], [13, 13, 11])
-    reasons = intervals["uncertain_because"].fillna("").str.lower()
+    reasons = intervals["check_this_row"].fillna("").str.lower()
     assert "pooled" in reasons.iloc[0] and "validation" in reasons.iloc[0]
     assert "pooled" in reasons.iloc[1] and "validation" in reasons.iloc[1]
     assert reasons.iloc[0] != reasons.iloc[1]
@@ -110,7 +110,7 @@ def test_class_sets_can_use_a_level_threshold_or_fall_back_to_pooled() -> None:
     assert [set(classes) for classes in predictions["prediction_set"]] == [
         {"blue"}, {"red", "blue"}, {"red", "blue"},
     ]
-    reasons = predictions["uncertain_because"].fillna("")
+    reasons = predictions["check_this_row"].fillna("")
     assert not reasons.iloc[0]
     assert reasons.iloc[1] and reasons.iloc[2]
 
@@ -227,8 +227,8 @@ def test_mondrian_treats_missing_values_as_one_level_across_dtypes() -> None:
     result = calibrated.intervals(np.full(3, 10), grouping=new_groups)
 
     np.testing.assert_array_equal(result["upper"], [11, 13, 13])
-    assert result.loc[0, "uncertain_because"] is None
-    assert "unseen" in result.loc[1, "uncertain_because"]
+    assert result.loc[0, "check_this_row"] is None
+    assert "unseen" in result.loc[1, "check_this_row"]
 
 
 @pytest.mark.parametrize("coverage", [0, 1, -0.1, 1.1, np.nan, np.inf])
@@ -378,6 +378,39 @@ def test_cqr_refuses_a_fit_that_cannot_hold_enough_training_rows(
 
     with pytest.raises(Refused, match="fewer Predictors"):
         conformal.quantile_ends_of(rows, "full")
+
+
+def _network_ends_job(count: int) -> Callable[[], object]:
+    """The two quantile fits a Bayesian network has of its own, on the four columns its graph
+    gives it, with their predictions of the Validation rows: `count` rows, half in Training."""
+    rng = np.random.default_rng(26)
+    parts = np.repeat(PARTS, [count // 2, count // 4, count - count // 2 - count // 4])
+    names = [f"x{place}" for place in range(4)]
+    columns = {PART_COLUMN: pd.Series(pd.Categorical(parts, categories=PARTS, ordered=True)),
+               "wait": pd.Series(rng.exponential(size=count))}
+    columns |= {name: pd.Series(rng.normal(size=count)) for name in names}
+    rows = suite_models.model_rows_of(columns, "wait", "numeric", {"full": names}, seed=4,
+                                      level=0.95)
+    validation = np.flatnonzero(rows.part == suite_models.VALIDATION)
+
+    def job() -> object:
+        ends, unfit = steps_explore_model_intervals._fitted_quantile_ends(rows, 0.9)
+        assert ends is not None and not unfit
+        return ends.predict(rows, validation)
+
+    return job
+
+
+@pytest.mark.scaling
+def test_a_network_s_own_quantile_fits_scale_with_the_rows() -> None:
+    """The fits read at most 50,000 Training rows, so past that only the predictions grow."""
+    scaling.check_time_scales(_network_ends_job, scaling.ROWS)
+
+
+@pytest.mark.scaling
+def test_a_network_s_own_quantile_fits_hold_a_few_columns() -> None:
+    scaling.check_peak_grows_at_most(_network_ends_job, scaling.ROWS,
+                                     scaling.COLUMN_COPIES_BYTES)
 
 
 def _segment_job(count: int) -> Callable[[], object]:

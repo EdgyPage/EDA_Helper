@@ -271,16 +271,31 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **A script predicts new rows without EDA Helper.** An explore run now writes one for every model
   whose weights it saves, in the Data packet's `predict` folder, under the model's name with
   `-predict.py` at the end. Give it a CSV file of new rows with the Raw data's column names. It
-  writes your rows again, in their order, with the prediction and its interval, or the chance of
-  each class, and a last column that says what was unusual about the row. It never fits the model:
-  it opens the saved weights, and what the run learned from the Training rows is written in the
-  script's own files.
+  writes your rows again, in their order, with the prediction, its interval and the interval's
+  level, or the chance of each class. It never fits the model: it opens the saved weights, and
+  what the run learned from the Training rows is written in the script's own files.
+- **A predicting script says which rows not to trust.** `outside_training` is yes where a number,
+  a date or a level is outside what the Training rows held. The interval is no wider there, and
+  the run never checked it on such rows. `check_this_row` names the columns and how far the
+  furthest is outside, or why a row has no prediction, such as a customer with no order in the 7
+  days before. It looks at one column at a time, so it misses an unusual mix of ordinary values.
 - **A predicting script carries on where it can.** A new level, a missing value or column, and
-  another version are counted, and it carries on. Where a Predictor comes from a Unit's earlier
-  rows, or compares a row with its group, the script reads those rows from the Study, and says so
-  where they can't be found. Each Model card, and each model's life in "How
+  another version are counted, and it carries on, though that can end with no row predicted. Where
+  a Predictor comes from a Unit's earlier rows, or compares a row with its group, the script reads
+  those rows from the Study, and says so where they can't be found. Each Model card, and each model's life in "How
   this run decided", names the model's two scripts. A model that needs a column joined from another
   dataset has none yet, and the packet's `README.md` says so.
+- **A result change: a Bayesian network's prediction interval for a skewed Target.** For a skewed
+  Target the interval is measured from two fitted lines, one low and one high. The run set the
+  width on the lines of the full list of Predictors, but `predict` added it to lines of the
+  graph's own columns, so the interval wasn't the one that had been checked. The run now sets the
+  width on the network's own two lines, for its published intervals and coverage, for `predict`
+  and for the predicting script. On 48 made Studies of 400 to 3,000 rows, with an aim of 90%, the
+  old intervals from `predict` held 94.2% of fresh rows on average, and the new ones hold 90.1%.
+  They are 6% narrower in the middle Study. No other model's interval changes. Run explore again
+  to have it.
+- **`predict`'s last column is now `check_this_row`.** It was `uncertain_because`, and holds the
+  same. A notebook that reads the old name needs the new one.
 - **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
   number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
   Run plan's Search plan could promise more fits or fewer than that: it shared one budget between

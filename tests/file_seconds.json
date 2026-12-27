@@ -108,6 +108,7 @@
   "tests/toolbox/test_paths.py": 3.9,
   "tests/toolbox/test_period_search.py": 0.3,
   "tests/toolbox/test_period_tests.py": 54.3,
+  "tests/toolbox/test_predict_notes.py": 0.1,
   "tests/toolbox/test_predict_script.py": 76.4,
   "tests/toolbox/test_predictions.py": 124.3,
   "tests/toolbox/test_predictions_time_text_place.py": 94.1,

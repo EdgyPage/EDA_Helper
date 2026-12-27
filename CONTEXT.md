@@ -460,8 +460,8 @@ _Avoid_: export script, verification script
 
 **Predicting script**:
 A Python file in the Data packet that predicts new rows with one saved model without the Toolbox.
-It opens the model's weights and never fits. It writes the new rows again with the prediction and
-what was unusual about each.
+It opens the model's weights and never fits. It writes the new rows again with the prediction,
+whether each is outside what the Training rows held, and what to know about it.
 _Avoid_: scoring script
 
 **Functions file**:

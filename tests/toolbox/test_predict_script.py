@@ -16,8 +16,10 @@ built from.
   the run's `models` folder.
 - The **predictions** are the new file's own columns, rows and order, then `prediction` for a
   number, with `prediction_interval_low` and `prediction_interval_high`, or `chance_<class>` for
-  each class, or `share_without_event_<days>_days`, as `FittedModel.predict` names them; then
-  `uncertain_because`, what was unusual about the row, empty where nothing was.
+  each class, or `share_without_event_<days>_days`, as `FittedModel.predict` names them. An
+  interval's level follows it, as `prediction_interval_level`. Then `outside_training`, yes
+  where a column is outside what the Training rows held, and `check_this_row`, what to know
+  about the row, empty where there is nothing.
 - What is unusual is printed too, with its number of rows. Where nothing can be predicted, the
   script says why in plain words and writes no file.
 
@@ -44,9 +46,10 @@ import pytest
 import scaling
 
 import eda_helper as eh
-from eda_helper import predictions, suite_models
+from eda_helper import comparing, predictions, suite_models
 from eda_helper.clean_dataset import CleanOrigin
 from eda_helper.guide import entries_of
+from eda_helper.model_cards import model_id_of
 from eda_helper.replay_recipe import ReplayedModel
 from eda_helper.report_history import published_generation
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
@@ -70,7 +73,7 @@ ADDED_FOR = {"order_value": ["prediction", "prediction_interval_low",
              "late": ["chance_no", "chance_yes"],
              "fuel_cost": ["prediction", "prediction_interval_low",
                            "prediction_interval_high"]}
-UNUSUAL = "uncertain_because"
+UNUSUAL, OUTSIDE = "check_this_row", "outside_training"
 # How far a prediction may be from the run's, relative to it.
 TOLERANCE = 1e-6
 WEIGHTS = (".npz", ".json")
@@ -572,6 +575,90 @@ def test_another_version_is_a_warning(explored: Explored, tmp_path: Path) -> Non
     assert_as_the_toolbox_predicts(explored, VALUE_LINE, left.table, new, tmp_path / "toolbox")
 
 
+# --- What each row is told, and how much ------------------------------------------------------
+
+
+def later_orders(count: int = 6) -> pd.DataFrame:
+    """Orders from the middle of the year, all their values there and inside what the Training
+    rows held, as new ones."""
+    raw = orders().iloc[400:]
+    whole = raw[raw["distance_km"] != ""].iloc[:count]
+    return whole.drop(columns=list(TARGETS)).reset_index(drop=True)
+
+
+@pytest.mark.parametrize("model", [VALUE_TREE, VALUE_LINE])
+def test_a_row_far_outside_training_says_so_and_by_how_much(small_walk: Explored,
+                                                            tmp_path: Path, model: str) -> None:
+    """Its interval is no wider than any other, so the row, the screen and the script have to
+    say that it can't be trusted there."""
+    new = later_orders()
+    new.loc[1, "distance_km"] = "900"
+    new.loc[2, ["distance_km", "weight_kg"]] = ["200", "90"]
+    new.loc[3, "order_date"] = "2027-01-01"
+    left = finished(small_walk.script(model), new, tmp_path / "away")
+    assert left.table[OUTSIDE].tolist() == ["no", "yes", "yes", "yes", "no", "no"]
+    reasons = left.table[UNUSUAL].tolist()
+    assert [reasons[place] for place in (0, 4, 5)] == ["", "", ""]
+    assert re.search(r"distance_km 900, 8\d\d\S* above the highest there", reasons[1])
+    assert re.search(r"distance_km, weight_kg; the furthest is weight_kg 90, ", reasons[2])
+    assert re.search(r"order_date 2027-01-01, \d+ days after the last there", reasons[3])
+    # What is made from a column outside is told with it, never again.
+    assert "week" not in reasons[3] and " | " not in reasons[3]
+    assert says(left.printed, "3 of 6 rows", OUTSIDE), left.printed
+    assert says(left.printed, "only checked an interval", "don't trust one there")
+    text = small_walk.script(model).read_text(encoding="utf-8").replace("#", "")
+    assert says(" ".join(text.split()), "don't trust one where `outside_training` is yes")
+
+
+def test_the_file_gives_the_interval_s_level_as_a_number(small_walk: Explored, tmp_path: Path
+                                                         ) -> None:
+    new = later_orders()
+    new.loc[1, "weight_kg"] = ""
+    left = finished(small_walk.script(VALUE_LINE), new, tmp_path / "away")
+    assert left.table["prediction_interval_level"].tolist() == [
+        "0.9", "", "0.9", "0.9", "0.9", "0.9"]
+    assert says(left.printed, "at the 90% level")
+    assert says(left.printed, "hold 90% of the Validation rows' actual values")
+    assert says(left.printed, "New rows can fall outside", "more often")
+    # The file keeps every digit, and the screen rounds.
+    longest = max(left.table["prediction"], key=len)
+    assert len(longest) > 10 and longest not in left.printed
+
+
+def test_one_missing_column_gives_one_reason_that_names_what_it_feeds(
+        small_walk: Explored, tmp_path: Path) -> None:
+    left = finished(small_walk.script(VALUE_TREE), later_orders().drop(columns="priority"),
+                    tmp_path / "away")
+    (reason,) = set(left.table[UNUSUAL])
+    assert reason.startswith("no prediction, since the file has no column priority")
+    assert "priority_ordered_code" in reason and " | " not in reason
+    assert set(left.table[OUTSIDE]) == {"no"}
+    assert says(left.printed, "0 of 6 got a prediction"), left.printed
+
+
+def test_no_prediction_comes_before_what_else_is_unusual(small_walk: Explored, tmp_path: Path
+                                                         ) -> None:
+    new = later_orders()
+    new.loc[0, ["distance_km", "weight_kg"]] = ["900", "heavy"]
+    left = finished(small_walk.script(VALUE_TREE), new, tmp_path / "away")
+    first, second = left.table[UNUSUAL][0].split(" | ")
+    assert first.startswith("no prediction, since weight_kg 'heavy' can't be read as a number")
+    assert second.startswith("outside Training: distance_km 900")
+
+
+def test_a_row_with_no_earlier_row_in_the_window_says_whose_and_which_window(
+        small_walk: Explored, tmp_path: Path) -> None:
+    new = later_orders(60)
+    new.loc[0, "customer_id"] = "NEW1"
+    left = finished(small_walk.script(FUEL), new, tmp_path / "away")
+    assert "customer_id NEW1 has no earlier amount to use" in left.table[UNUSUAL][0]
+    lacks = [text for text in left.table[UNUSUAL][1:] if text.startswith("no prediction")]
+    assert lacks and len(lacks) == sum(left.table["prediction"][1:] == "")
+    assert all(re.match(r"no prediction, since customer_id C\d+ has no (earlier amount to use|"
+                        r"amount in the (7|28) days before the row's order_date)", text)
+               for text in lacks), lacks[:3]
+
+
 # --- Rows that need earlier ones --------------------------------------------------------------
 
 
@@ -637,6 +724,41 @@ def test_the_packet_s_readme_and_trace_name_the_script(small_walk: Explored) -> 
     trace = (packet / "trace.json").read_text(encoding="utf-8")
     for path in (script, functions_file_of(script)):
         assert f"predict/{path.name}" in trace
+
+
+def test_the_readme_shows_the_model_picked_and_what_each_column_says(
+        small_walk: Explored, tmp_path: Path) -> None:
+    packet = small_walk.run_folder / "packet"
+    readme = (packet / "README.md").read_text(encoding="utf-8")
+    shown = re.findall(r"python predict/(\S+)-predict\.py new_rows", readme)
+    picked = [comparing.best_model_of(small_walk.run_folder, target) for target in TARGETS]
+    assert set(shown) == {model_id_of(target, model)
+                          for target, model in zip(TARGETS, picked, strict=True)}
+    assert not [name for name in shown if "baseline" in name]
+    reports = published_generation(small_walk.run_folder).glob("*.html")
+    said = [page.read_text(encoding="utf-8") for page in reports]
+    assert not [text for text in said if "such as predict/" in text and "baseline-full-predict"
+                in text.partition("such as predict/")[2][:60]]
+    left = finished(small_walk.script(VALUE_LINE), later_orders(), tmp_path / "away")
+    table = readme.partition("| Column |")[2]
+    for name in list(left.table)[len(later_orders().columns):]:
+        assert f"`{name}`" in table, name
+
+
+def test_a_script_s_opening_says_whether_it_needs_the_study_s_data(small_walk: Explored
+                                                                   ) -> None:
+    openings = {model: " ".join(ast.get_docstring(ast.parse(
+        small_walk.script(model).read_text(encoding="utf-8"))).split())
+        for model in (VALUE_LINE, FUEL)}
+    assert "It never needs the Study's data." in openings[VALUE_LINE]
+    assert "It needs the Study's data each time it runs: it works out amount_lag" in (
+        openings[FUEL])
+
+
+def test_the_functions_file_is_named_after_the_model_and_what_it_is_for(small_walk: Explored
+                                                                        ) -> None:
+    assert functions_file_of(small_walk.script(VALUE_LINE)).name == (
+        "order_value__ols__full_predict_functions.py")
 
 
 @pytest.mark.parametrize("model", [VALUE_TREE, LATE])
@@ -775,7 +897,9 @@ def test_the_script_prints_why_there_is_no_interval(capsys: pytest.CaptureFixtur
     from eda_helper import predict_functions
 
     predict_functions.tell_no_interval({"prediction": np.array([np.nan, 2.0])}, why="so it is")
-    assert capsys.readouterr().out == "The predictions have no interval, since so it is.\n"
+    assert capsys.readouterr().out == (
+        "The predictions have no interval, since so it is. Use another model of the Target "
+        "that has one, or read this one's median error on its Model card.\n")
     predict_functions.tell_no_interval({"prediction": np.array([np.nan])}, why="so it is")
     assert capsys.readouterr().out == ""
 

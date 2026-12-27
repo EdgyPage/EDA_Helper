@@ -16,7 +16,7 @@ from itertools import chain
 import numpy as np
 import pandas as pd
 
-from . import bayesian_network, intervals
+from . import intervals
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import exact_quantiles
 from .checkpoints import inner_parts
@@ -50,8 +50,9 @@ from .steps_explore_model_costs import (
 )
 from .steps_explore_model_details import _score_details_of
 from .steps_explore_model_intervals import (
-    PREDICTION_INTERVALS, _calibrations_of, _coverage_hits_of, _grouping_table, _interval_kind,
-    _predicted_ends_of, _saved_quantile_ends_of, _time_blocked,
+    NETWORK, PREDICTION_INTERVALS, _calibrations_of, _coverage_hits_of, _ends_key_of,
+    _grouping_table, _interval_kind, _predicted_ends_of, _saved_quantile_ends_of,
+    _time_blocked,
 )
 from .steps_explore_model_leaderboards import _mapped_model_names_of
 from .steps_explore_model_replay import _rows_and_fits_again_of
@@ -65,7 +66,7 @@ from .steps_explore_segments import (
 )
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, ModelFits, confirmation_scores_of,
-    confusion_matrix_of, model_name_of, predictions_of, search_gain_of,
+    confusion_matrix_of, predictions_of, search_gain_of,
 )
 from .text import number_text
 from .winner_checks import PartPredictions, checks_of
@@ -96,8 +97,6 @@ WHY_SCORED_SENTENCE = ("The why_scored column says why each model is scored here
                        "compared for first place or as a Segment's best; "
                        f"\"{FOR_LEADS}\" for a model not picked that has a Segment table; and "
                        f"\"{BASELINE}\" for the baseline where it is neither.")
-# The Bayesian network's name among the fits.
-NETWORK = model_name_of(bayesian_network.MODEL, "full")
 # The Statistics guide entries of a Confirmation score's claim.
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 
@@ -247,7 +246,8 @@ def _coverage_of(inputs: StepInputs, rows: ModelRows, held_out: ModelRows,
     tables = []
     for model, calibration in calibrations.items():
         hits = _coverage_hits_of(calibration, actual, scores.predictions[model],
-                                 held_out.classes, grouping, confirmation_ends)
+                                 held_out.classes, grouping,
+                                 confirmation_ends[_ends_key_of(model)])
         table = coverage_by_segment(hits, confirmation_part.units, segments,
                                     coverage=coverage, level=rows.level, seed=SEED,
                                     time_blocked=_time_blocked(profile))

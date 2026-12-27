@@ -708,6 +708,30 @@ def test_each_interval_is_the_toolbox_s(
         assert_it_predicts(predicted[model].table, expected, model)
 
 
+@pytest.mark.parametrize("row", [NETWORK, "ols"])
+def test_a_skewed_target_s_interval_holds_the_share_it_was_calibrated_for(
+        walk: Explored, predicted: dict[str, Predicted], row: str) -> None:
+    """The width has to be calibrated on the same two lines a prediction's interval is measured
+    from. The network's are lines of the columns its graph gives it, and no other model's."""
+    model = model_of("order_value", f"{row} (full)")
+    own = walk.table("prediction-intervals", "order_value").set_index("model").loc[
+        [f"{row} (full)"]]
+    assert set(own["quantile_ends"]) == {"True"}, "The study's own check: the Target is skewed."
+    assert set(own.loc[own["grouping_column"] != "", "uses_pooled"]) == {"True"}
+    pooled = own[own["grouping_column"] == ""].iloc[0]
+    rows, columns, _ = rows_and_columns_of(walk, ["order_value"])
+    mark = "models_read:order_value" + (f":{NETWORK}" if row == NETWORK else "")
+    validation = np.flatnonzero((rows["part"] == "validation") & rows[mark])
+    assert len(validation) == int(pooled["validation_rows"])
+    table = predicted[model].table.iloc[rows["row"].astype(int).to_numpy()[validation]]
+    low, high = (table[f"prediction_interval_{end}"].astype(float).to_numpy()
+                 for end in ("low", "high"))
+    actual = columns["order_value"].to_numpy(dtype=float)[validation]
+    is_held = (low - 1e-9 <= actual) & (actual <= high + 1e-9)
+    assert is_held.sum() == math.ceil(
+        (len(validation) + 1) * float(pooled["target_coverage"]))
+
+
 def test_a_model_with_no_predicting_script_is_named_with_the_reason(walk: Explored) -> None:
     """One the run saved no weights of: a fit the search ruled out, or the baseline of a time
     until an event."""

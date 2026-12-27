@@ -67,7 +67,7 @@ reopen a fit, predict on new data or read a Model card.
 - **R8** Read `row` as the original row number from one; Cleaning can leave gaps. Read
   `unit_key` if the run used one. Read `prediction` for a number Target or
   `chance_<class>` for each class, such as `chance_yes` and `chance_no` for yes or no.
-  Read `uncertain_because` as an input flag or why a prediction is blank; empty means no
+  Read `check_this_row` as an input flag or why a prediction is blank; empty means no
   flag. An out-of-range value can still get a prediction. A reason can name the fill used.
   The Report's scores measure how well the model did.
 - **R12** For a number Target, `prediction_interval_low` and `prediction_interval_high` bound
@@ -81,7 +81,7 @@ reopen a fit, predict on new data or read a Model card.
 - **R14** `decision` appears only when the run stated the costs of each kind of miss. It
   applies the card's `decision` rule from those costs, so it can differ from the likeliest
   class and from `prediction_set`.
-- **R15** When `uncertain_because` says a Grouping column level gets the interval or set
+- **R15** When `check_this_row` says a Grouping column level gets the interval or set
   pooled over all levels' Validation rows, that level had under 500, or none: coverage there
   holds only as far as the level behaves like them.
 
@@ -105,7 +105,7 @@ print(output)
 ```
 
 Open the returned CSV. Read `prediction` in days, its prediction interval, and
-`uncertain_because` on flagged or blank rows.
+`check_this_row` on flagged or blank rows.
 
 ### W2. Reopen a Study and inspect a pruned fit
 

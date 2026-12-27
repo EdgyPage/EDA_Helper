@@ -1,8 +1,9 @@
 """The functions a script that predicts new rows is built from, kept here as ordinary code so
-they can be read and tested. `predict_script.write_predict_script` copies the text of those a
-script needs into the functions file beside it, with all they read in turn, as
-`replay_functions` says of its own. Where a step is the same for a new row as for the run's,
-such as the month of a date, the script calls `replay_functions` itself.
+they can be read and tested. `predict_script_text.write_predict_script` copies the text of
+those a script needs into the functions file beside it, with all they read in turn, as
+`replay_functions` says of its own. What a script says of each row is in `predict_notes`. Where
+a step is the same for a new row as for the run's, such as the month of a date, the script calls
+`replay_functions` itself.
 
 No function here learns anything. What the run learned from the Training rows, such as the value
 a gap is filled with, is given to it.
@@ -14,8 +15,7 @@ A script hands these on from step to step:
 - `columns`, each cleaned column of the new rows by name;
 - `kept`, which rows the Cleaning script left in;
 - `earlier`, the Study's own rows, where a Predictor needs them (`read_earlier_rows`);
-- `unusual`, what was unusual, each under the words it is counted by: a text for each row it is
-  true of, by the row's place in the file;
+- `unusual`, what is unusual about some rows, as `predict_notes.Note`s;
 - `weights`, `rows` and `predictions`, each under the function that returns it.
 
 A step that can't go on raises a ValueError whose message is one plain sentence.
@@ -36,11 +36,15 @@ import pandas as pd
 
 from .encodings import target_encoding_of
 from .features import _bin_numbers, _spline_basis
-from .group_features import group_aggregates, lagged_features
+from .group_features import ROLLING_WINDOW_DAYS, group_aggregates, lagged_features
 from .locations import LocationClusters
 from .missing_data import indicator_name
 from .model_cards import _placed_values_filled_in, target_signal
 from .model_weights import predict_linear
+from .predict_notes import (ASIDE, CHECK_COLUMN, GAP, LEVEL_COLUMN, NO_PREDICTION, OUTSIDE,
+                            OUTSIDE_COLUMN, TAKEN_OUT, Note, is_outside_of, note_unusual,
+                            reasons_of, settle_notes, tell_what_was_unusual,
+                            without_rows_taken_out)
 from .read import (ASSUMED_FREE_BYTES, _average_line_bytes, _chunks_of_one_csv,
                    _mark_missing_values, rows_per_chunk)
 from .refusals import Refused
@@ -53,12 +57,11 @@ from .replay_functions import (add_nearest_site, add_sites_within, clean_dataset
 from .replay_script import REPORT_PREFIX, ROWS_FILE
 from .suite_transforms import _arithmetic_combination_of, _slope_of, numbers_of
 from .text_features import _vectorizer, masked_text_of
-from .wording import count_of
+from .wording import count_of, joined_as_list
 
-# The predictions file's last column.
-UNUSUAL_COLUMN = "uncertain_because"
-# What a row that a Cleaning script takes out is counted under.
-TAKEN_OUT = "no prediction, since a Cleaning script takes the row out"
+# What to do about predictions with no interval.
+NO_INTERVAL_ADVICE = ("Use another model of the Target that has one, or read this one's "
+                      "median error on its Model card.")
 # How many rows are predicted, and how many are written, at a time.
 PREDICTED_AT_ONCE = 100_000
 WRITTEN_AT_ONCE = 20_000
@@ -66,7 +69,7 @@ WRITTEN_AT_ONCE = 20_000
 # --- Running the script -----------------------------------------------------------------------
 
 
-def predict_file(predict: Callable[[Path, dict[str, Path], dict[str, pd.Series]],
+def predict_file(predict: Callable[[Path, dict[str, Path], list[Note]],
                                    dict[str, np.ndarray]],
                  script: str, new_rows: str, predictions: str, run: dict[str, object]) -> None:
     """Predict each row of a file with the `predict` of the file `script`, and write the file
@@ -82,7 +85,7 @@ def predict_file(predict: Callable[[Path, dict[str, Path], dict[str, pd.Series]]
     print(f"Predicting with {run['model']}.")
     for sentence in version_differences_of(run["versions"], run["packages"]):
         print(f"Differs from the run: {sentence}")
-    unusual = {}
+    unusual: list[Note] = []
     try:
         if not source.is_file():
             raise ValueError(f"The file of new rows, {source}, was not found.")
@@ -98,7 +101,7 @@ def predict_file(predict: Callable[[Path, dict[str, Path], dict[str, pd.Series]]
     except OSError as error:
         print(f"Nothing was predicted: The file {error.filename} couldn't be opened.")
         sys.exit(1)
-    tell_what_was_unusual(written, predicted, unusual)
+    tell_what_was_unusual(str(written), predicted, unusual)
 
 
 def folders_of(script: Path, study: str | None) -> dict[str, Path]:
@@ -116,42 +119,18 @@ def folders_of(script: Path, study: str | None) -> dict[str, Path]:
     return folders
 
 
-def note_unusual(unusual: dict[str, pd.Series], words: str, rows: np.ndarray,
-                 texts: np.ndarray | pd.Series | None = None) -> None:
-    """Add to `unusual`, under `words`, the `rows` it is true of, each with its own text of
-    `texts`, or with `words` where that is None."""
-    at = np.flatnonzero(rows)
-    if not len(at):
-        return
-    own = words if texts is None else np.asarray(texts, dtype=object)[at]
-    unusual[words] = pd.Series(own, index=at, dtype=object)
-
-
-def without_rows_taken_out(unusual: dict[str, pd.Series]) -> dict[str, pd.Series]:
-    """`unusual`, where a row that a Cleaning script takes out is told nothing else."""
-    if TAKEN_OUT not in unusual:
-        return unusual
-    taken_out = unusual[TAKEN_OUT].index
-    left = {words: texts if words == TAKEN_OUT else texts.drop(taken_out, errors="ignore")
-            for words, texts in unusual.items()}
-    return {words: texts for words, texts in left.items() if len(texts)}
-
-
 def data_lines_of(lines: Iterator[list[str]]) -> Iterator[list[str]]:
     """The `lines` of a CSV file that are its header and its rows. A blank line is neither."""
     return (line for line in lines if line and not (len(line) == 1 and line[0].isspace()))
 
 
 def write_predictions(source: Path, written: Path, predictions: dict[str, np.ndarray],
-                      unusual: dict[str, pd.Series]) -> None:
+                      unusual: list[Note]) -> None:
     """Write to `written` each row of the file `source` as it is, in its order, then its
-    `predictions` and what was unusual about it."""
+    `predictions`, whether it is outside what the Training rows held, and what to know of it."""
     count = len(next(iter(predictions.values())))
-    reasons = np.full(count, "", dtype=object)
-    for texts in unusual.values():
-        at = texts.index.to_numpy()
-        joined = np.where(reasons[at] == "", "", " | ")
-        reasons[at] = reasons[at] + joined + texts.to_numpy()
+    of_each = {OUTSIDE_COLUMN: np.where(is_outside_of(unusual, count), "yes", "no"),
+               CHECK_COLUMN: reasons_of(unusual, count)}
     unfinished = written.with_name(f"{written.name}.part")
     longer = 0
     # The two loops over a block's rows are here because Python's csv module gives and takes a
@@ -162,7 +141,7 @@ def write_predictions(source: Path, written: Path, predictions: dict[str, np.nda
         lines = data_lines_of(csv.reader(read))
         writer = csv.writer(opened, lineterminator="\n")
         header = list(islice(lines, 1))[0]
-        writer.writerow([*header, *predictions, UNUSUAL_COLUMN])
+        writer.writerow([*header, *predictions, *of_each])
         for first in range(0, count, WRITTEN_AT_ONCE):
             block = list(islice(lines, WRITTEN_AT_ONCE))
             longer += sum(len(line) > len(header) for line in block)
@@ -170,7 +149,8 @@ def write_predictions(source: Path, written: Path, predictions: dict[str, np.nda
             for name, values in predictions.items():
                 numbers = pd.Series(values[first:first + WRITTEN_AT_ONCE])
                 added[name] = numbers.astype(object).where(numbers.notna(), "")
-            added[UNUSUAL_COLUMN] = reasons[first:first + WRITTEN_AT_ONCE]
+            for name, texts in of_each.items():
+                added[name] = texts[first:first + WRITTEN_AT_ONCE]
             cells = pd.DataFrame(added).to_numpy(dtype=object).tolist()
             blank = [""] * len(header)
             writer.writerows([*(line + blank)[:len(header)], *own]
@@ -179,20 +159,6 @@ def write_predictions(source: Path, written: Path, predictions: dict[str, np.nda
     if longer:
         print(f"{count_of(longer, 'row')} had more cells than the header has names. The cells "
               "past the last name aren't in the predictions file.")
-
-
-def tell_what_was_unusual(written: Path, predictions: dict[str, np.ndarray],
-                          unusual: dict[str, pd.Series]) -> None:
-    """Print how many rows were written and predicted, then how many each thing in `unusual` is
-    true of."""
-    first = next(iter(predictions.values()))
-    print(f"Wrote {count_of(len(first), 'row')} to {written}. "
-          f"{count_of(np.count_nonzero(~np.isnan(first)), 'row')} got a prediction.")
-    if unusual:
-        print(f"What was unusual, by how many rows. The column {UNUSUAL_COLUMN} says it for "
-              "each row, and a row can count on several of these lines:")
-    for words, texts in unusual.items():
-        print(f"  {count_of(len(texts), 'row')} with {words}.")
 
 
 # --- Reading the weights and the new rows -----------------------------------------------------
@@ -222,7 +188,7 @@ def load_weights(folders: dict[str, Path], *, folder: str, files: dict[str, str]
     return weights
 
 
-def read_new_rows(path: Path, folders: dict[str, Path], unusual: dict[str, pd.Series], *,
+def read_new_rows(path: Path, folders: dict[str, Path], unusual: list[Note], *,
                   columns: dict[str, dict[str, object]], known: list[str],
                   sources: list[str], scripts: dict[str, dict[str, str]]
                   ) -> tuple[dict[str, pd.Series], np.ndarray]:
@@ -255,10 +221,10 @@ def read_new_rows(path: Path, folders: dict[str, Path], unusual: dict[str, pd.Se
         raise ValueError(f"{path.name} has no rows under its header, so there is nothing to "
                          "predict.")
     if why_not:
-        note_unusual(unusual, f"no cleaning by a Cleaning script, since {why_not}",
+        note_unusual(unusual, ASIDE, f"no Cleaning script cleaned the row, since {why_not}",
                      np.ones(len(kept), dtype=bool))
     if script is not None:
-        note_unusual(unusual, TAKEN_OUT, ~kept, np.full(
+        note_unusual(unusual, NO_PREDICTION, TAKEN_OUT, ~kept, np.full(
             len(kept), f"no prediction, since the Cleaning script {Path(script[0]).name} takes "
                        "this row out", dtype=object))
     note_missing_values(path, read, columns, header, unusual)
@@ -366,7 +332,7 @@ def typed_rows_of(tables: Iterator[tuple[pd.DataFrame, np.ndarray]],
 
 def note_missing_values(path: Path, read: dict[str, object],
                         columns: dict[str, dict[str, object]], header: list[str],
-                        unusual: dict[str, pd.Series]) -> None:
+                        unusual: list[Note]) -> None:
     """Note each value of the new rows that is missing or can't be read, by its column, and each
     column that isn't in the file. A file with no column the model reads is refused."""
     absent = [name for name in columns
@@ -377,17 +343,19 @@ def note_missing_values(path: Path, read: dict[str, object],
     for name, column in columns.items():
         is_missing = read["columns"][name].isna().to_numpy() & read["kept"]
         if name in absent:
-            note_unusual(unusual, f"{name} missing, since the file has no such column",
-                         is_missing)
+            note_unusual(unusual, GAP, f"the file has no column {name}", is_missing,
+                         about=(name,))
             continue
         texts = read["unread"][name]
         is_missing[texts.index] = False
-        note_unusual(unusual, f"{name} missing", is_missing)
+        note_unusual(unusual, GAP, f"{name} is missing", is_missing, about=(name,))
         if len(texts):
             what = {"date": "a date", "timestamp": "a time", "boolean": "yes or no",
                     "ordinal": "one of its levels"}.get(column["type"], "a number")
-            shown = f"{name} '" + texts.astype("string") + f"', which can't be read as {what}"
-            unusual[f"{name} that can't be read as {what}"] = shown.astype(object)
+            shown = f"{name} '" + texts.astype("string") + f"' can't be read as {what}"
+            unusual.append(Note(kind=GAP, words=f"{name} can't be read as {what}",
+                                rows=texts.index.to_numpy(), about=(name,),
+                                texts=shown.to_numpy(dtype=object)))
 
 
 # --- Reading the Study's earlier rows ---------------------------------------------------------
@@ -473,18 +441,18 @@ def joined_with_earlier(columns: dict[str, pd.Series], earlier: dict[str, object
     return tables[0], tables[1]
 
 
-def note_no_earlier_rows(columns: dict[str, pd.Series], unusual: dict[str, pd.Series],
+def note_no_earlier_rows(columns: dict[str, pd.Series], unusual: list[Note],
                          names: list[str], count: int) -> None:
     """Make the columns `names` missing on all `count` rows, since the Study's rows weren't
     read."""
     for name in names:
         columns[name] = pd.Series(np.full(count, np.nan))
-    note_unusual(unusual, f"{', '.join(names)} missing, since the Study's earlier rows weren't "
-                 "read", np.ones(count, dtype=bool))
+    note_unusual(unusual, GAP, "the Study's earlier rows weren't read",
+                 np.ones(count, dtype=bool), about=tuple(names), only_if_felt=True)
 
 
 def add_history_with_earlier(columns: dict[str, pd.Series], earlier: dict[str, object],
-                             unusual: dict[str, pd.Series], *, names: list[str], source: str,
+                             unusual: list[Note], *, names: list[str], source: str,
                              unit: str, date: str, cuts: list[str]) -> None:
     """Add the columns `names` of what the row's `unit` held before the row's `date`, in the
     Study's rows and the new ones: its last value of `source`, then the mean, and the count, of
@@ -506,10 +474,46 @@ def add_history_with_earlier(columns: dict[str, pd.Series], earlier: dict[str, o
     places[is_new] = len(others) + np.arange(is_new.sum())
     for name in names:
         columns[name] = pd.Series(made[name].to_numpy()[places])
+    note_no_history(columns, unusual, made.iloc[places].reset_index(drop=True), source=source,
+                    unit=unit, date=date, cuts=cuts)
+
+
+def note_no_history(columns: dict[str, pd.Series], unusual: list[Note], made: pd.DataFrame, *,
+                    source: str, unit: str, date: str, cuts: list[str]) -> None:
+    """Note each row whose `unit` held no `source` to use before its `date`, or in the 7 or the
+    28 days before, by the columns `made` for the rows. One note says it of a row: the widest
+    of these that is true of it. A row past one of `cuts` says that earlier ones don't count."""
+    dates = columns[date]
+    can_tell = (columns[unit].notna() & dates.notna()).to_numpy()
+    since = pd.Series("", index=dates.index, dtype=object)
+    for cut in sorted(cuts):
+        since[(dates >= pd.Timestamp(cut)).to_numpy()] = (
+            f" (as in the run, none from before {pd.Timestamp(cut):%Y-%m-%d} counts)")
+    whose = f"{unit} " + columns[unit].astype("string") + " has no "
+    windows = [f"{source}_rolling_{days}d" for days in sorted(ROLLING_WINDOW_DAYS)]
+    lacks = {name: made[name].isna().to_numpy() & can_tell
+             for name in (f"{source}_lag", *windows)}
+    lacks_all = np.logical_and.reduce(list(lacks.values()))
+    note_unusual(unusual, GAP, f"{unit} has no earlier {source} to use", lacks_all,
+                 whose + f"earlier {source} to use" + since, about=tuple(made),
+                 only_if_felt=True)
+    note_unusual(unusual, GAP, f"{unit} has no single {source} on its last earlier date",
+                 lacks[f"{source}_lag"] & ~lacks_all,
+                 whose + f"single {source} on its last earlier date" + since,
+                 about=(f"{source}_lag",), only_if_felt=True)
+    is_told = lacks_all
+    for place, days in reversed(list(enumerate(sorted(ROLLING_WINDOW_DAYS)))):
+        held = f"{source} in the {days} days before the row's {date}"
+        about = []
+        for name in windows[:place + 1]:
+            about += [name, f"{name}_count"]
+        note_unusual(unusual, GAP, f"{unit} has no {held}", lacks[windows[place]] & ~is_told,
+                     whose + held + since, about=tuple(about), only_if_felt=True)
+        is_told = is_told | lacks[windows[place]]
 
 
 def leave_own_unit_out(columns: dict[str, pd.Series], earlier: dict[str, object],
-                       unusual: dict[str, pd.Series], *, names: list[str],
+                       unusual: list[Note], *, names: list[str],
                        categories: list[str], unit: str, target: str,
                        classes: list[int | None]) -> None:
     """Take the row's own `unit` out of each mean Target of `names`, by the levels of
@@ -517,8 +521,8 @@ def leave_own_unit_out(columns: dict[str, pd.Series], earlier: dict[str, object]
     its own unit's rows. `classes` gives the place of the class each is the share of, or
     None."""
     if not earlier["is_read"]:
-        note_unusual(unusual, f"{', '.join(names)} that may count rows of the same {unit}, "
-                     "since the Study's earlier rows weren't read",
+        note_unusual(unusual, ASIDE, f"{joined_as_list(names)} may count rows of the same "
+                     f"{unit}, since the Study's earlier rows weren't read",
                      np.ones(len(columns[unit]), dtype=bool))
         return
     own, others = joined_with_earlier(columns, earlier, [*categories, unit])
@@ -542,7 +546,7 @@ def leave_own_unit_out(columns: dict[str, pd.Series], earlier: dict[str, object]
 
 
 def add_group_summaries_with_earlier(columns: dict[str, pd.Series], earlier: dict[str, object],
-                                     unusual: dict[str, pd.Series], *, names: list[str],
+                                     unusual: list[Note], *, names: list[str],
                                      source: str, group: str, fill: float | None = None
                                      ) -> None:
     """Add three columns `names`: the mean of `source` over the Study's Training rows of each
@@ -692,25 +696,25 @@ def add_sites_within_if_placed(columns: dict[str, pd.Series], *, name: str, lat:
 # --- Filling missing values and noting new levels ---------------------------------------------
 
 
-def note_new_levels(columns: dict[str, pd.Series], unusual: dict[str, pd.Series], *,
+def note_new_levels(columns: dict[str, pd.Series], unusual: list[Note], *,
                     seen: dict[str, list[str]]) -> None:
     """Note each row that holds a level that no Training row held, by the levels `seen` there in
     each category."""
     for name, levels in seen.items():
         texts = pd.Series(level_texts_of(columns[name]), dtype=object)
         is_new = (texts.notna() & ~texts.isin(levels)).to_numpy()
-        note_unusual(unusual, f"a level of {name} that no Training row held", is_new,
-                     "level '" + texts.astype("string") + f"' of {name}, which no Training row "
-                     "held")
+        note_unusual(unusual, OUTSIDE, f"a level of {name} that no Training row held", is_new,
+                     f"{name} '" + texts.astype("string") + "'", about=(name,))
 
 
-def fill_with(columns: dict[str, pd.Series], unusual: dict[str, pd.Series], *, name: str,
+def fill_with(columns: dict[str, pd.Series], unusual: list[Note], *, name: str,
               value: float, how: str, mark: bool = True) -> None:
     """Give the missing values of `name` the `value` the run gave its own, the Training rows'
     `how`, and note each. Where `mark`, add a column that is 1 where one was missing."""
     is_missing = columns[name].isna().to_numpy()
-    note_unusual(unusual, f"{name}'s missing value filled with {value:,.6g}, "
-                 f"the Training {how}", is_missing)
+    fill = f"{value:,.6g}, the Training {how}"
+    note_unusual(unusual, GAP, f"{name} has no value, so it is filled with {fill}", is_missing,
+                 about=(name,), fill=fill)
     if mark:
         columns[indicator_name(name)] = pd.Series(is_missing.astype(np.float64))
     columns[name] = pd.Series(numbers_filled_with(columns[name], value))
@@ -841,38 +845,28 @@ def group_labels_of(columns: dict[str, pd.Series], *, names: list[str]
 
 
 def rows_as_read(columns: dict[str, pd.Series], kept: np.ndarray,
-                 unusual: dict[str, pd.Series], *, predictors: list[str],
-                 categories: dict[str, dict[str, object]], ranges: dict[str, list[float]]
-                 ) -> dict[str, object]:
+                 unusual: list[Note], *, predictors: list[str],
+                 categories: dict[str, dict[str, object]], ranges: dict[str, list[object]],
+                 made_from: dict[str, list[str]]) -> dict[str, object]:
     """The `predictors` as the model reads them, a category's levels as text (`values`), and
     which rows hold a value of every one (`is_whole`), which alone get a prediction.
-    `categories` says how each category's levels are read (`levels_as_read`), and `ranges` gives
-    the lowest and highest Training value of a number."""
-    values, is_whole = {}, kept.copy()
+    `categories` says how each category's levels are read (`levels_as_read`). Say in `unusual`
+    why a row has no prediction and which of its columns are outside `ranges`, the lowest and
+    highest Training value of each number and date. `made_from` gives the columns behind each
+    one that a step made, so that one cause is told once (`settle_notes`)."""
+    values, lacking, is_whole = {}, {}, kept.copy()
     for name in predictors:
         if name in categories:
             values[name] = levels_as_read(columns[name], **categories[name])
             has_none = pd.isna(values[name])
-            why = f"the model has no way to read the row's {name}"
         else:
             values[name] = numbers_of(columns[name])
             has_none = ~np.isfinite(values[name])
-            why = f"the row has no number for {name} that the model can use"
-        if name in ranges:
-            note_outside(unusual, name, values[name], *ranges[name])
-        note_unusual(unusual, f"no prediction, since {why}", has_none & kept)
+        lacking[name] = has_none & kept
         is_whole &= ~has_none
+    settle_notes(unusual, columns, lacking, ranges=ranges, made_from=made_from,
+                 read_as={name: record["other"] for name, record in categories.items()})
     return {"values": values, "is_whole": is_whole}
-
-
-def note_outside(unusual: dict[str, pd.Series], name: str, values: np.ndarray, low: float,
-                 high: float) -> None:
-    """Note each of `values` under `low` or over `high`, the ends of the Training rows' own."""
-    for rows, side, end in ((values < low, "below", low), (values > high, "above", high)):
-        if rows.any():
-            note_unusual(unusual, f"{name} {side} every Training row's", rows,
-                         f"{name} " + pd.Series(values).astype("string")
-                         + f", {side} every Training row's ({end:,.6g})")
 
 
 def predict_rows(weights: dict[str, dict[str, object]], rows: dict[str, object], *,
@@ -903,17 +897,19 @@ def predict_rows(weights: dict[str, dict[str, object]], rows: dict[str, object],
 def tell_no_interval(predictions: dict[str, np.ndarray], *, why: str) -> None:
     """Print that the `predictions` have no interval, and `why`, unless no row was predicted."""
     if np.isfinite(predictions["prediction"]).any():
-        print(f"The predictions have no interval, since {why}.")
+        print(f"The predictions have no interval, since {why}. {NO_INTERVAL_ADVICE}")
 
 
 def add_intervals(predictions: dict[str, np.ndarray], rows: dict[str, object],
-                  groups: dict[str, np.ndarray], unusual: dict[str, pd.Series], *,
-                  half_width: float | None, by_group: dict[str, dict[str, object]],
+                  groups: dict[str, np.ndarray], unusual: list[Note], *,
+                  level: float, half_width: float | None,
+                  by_group: dict[str, dict[str, object]] | None = None,
                   ends: dict[str, object] | None = None) -> None:
-    """Add each prediction's interval, as wide as the run found it had to be on the Validation
-    rows: `half_width` either side, None for no end. `by_group` gives each category of `groups`
-    its own half width at each level (`levels`), the widest of a row's own counting, and the
-    levels with too few Validation rows for one (`few`). Where `ends` is given, the width is
+    """Add each prediction's interval, as wide as the run found it had to be to hold the share
+    `level` of the Validation rows, and that level: `half_width` either side, None for no end.
+    `by_group` gives each category of `groups` its own half width at each level (`levels`), the
+    widest of a row's own counting, and the levels with too few Validation rows for one
+    (`few`). Where `ends` is given, the width is
     added to the two straight lines it holds in place of the prediction."""
     at = np.flatnonzero(rows["is_whole"])
     low = high = predictions["prediction"][at]
@@ -926,7 +922,7 @@ def add_intervals(predictions: dict[str, np.ndarray], rows: dict[str, object],
             lines.append(predict_linear(line, ends | {"link": "identity"}, columns)
                          if len(at) else low)
         low, high = np.minimum(*lines), np.maximum(*lines)
-    pooled = np.inf if half_width is None else half_width
+    pooled, by_group = np.inf if half_width is None else half_width, by_group or {}
     width = np.full(len(at), -np.inf if by_group else pooled)
     for name, group in by_group.items():
         labels = pd.Series(groups[name][at], dtype=object)
@@ -935,12 +931,12 @@ def add_intervals(predictions: dict[str, np.ndarray], rows: dict[str, object],
         width = np.maximum(width, own)
         is_new = np.zeros(len(rows["is_whole"]), dtype=bool)
         is_new[at[~labels.isin([*group["levels"], *group["few"]]).to_numpy()]] = True
-        note_unusual(unusual, f"a level of {name} that no Validation row held, so the interval "
-                     "is the one for all levels", is_new)
+        note_unusual(unusual, ASIDE, f"{name} has a level that no Validation row held, so the "
+                     "interval is the one for all levels", is_new)
         if group["few"]:
             print(f"The interval is the one for all levels at each level of {name} with too "
                   "few Validation rows for its own.")
     for name, values in (("prediction_interval_low", low - width),
-                         ("prediction_interval_high", high + width)):
+                         ("prediction_interval_high", high + width), (LEVEL_COLUMN, level)):
         predictions[name] = np.full(len(rows["is_whole"]), np.nan)
         predictions[name][at] = values

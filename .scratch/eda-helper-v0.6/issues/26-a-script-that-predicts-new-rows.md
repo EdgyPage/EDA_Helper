@@ -1,7 +1,7 @@
 # 26: A script that predicts new rows
 
 Type: task
-Status: resolved
+Status: open
 Blocked by: 23, 24, 44 (joined columns wait for 25)
 
 ## What to build
@@ -131,9 +131,114 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
 | Task | The one function |
 |---|---|
 | The predicting scripts of a run, in its Data packet | `predict_script.write_predict_scripts` (0.6's 26) |
-| A predicting script from its recipe | `predict_script.write_predict_script` (0.6's 26) |
+| A predicting script from its recipe | `predict_script_text.write_predict_script` (0.6's 26) |
 | The paragraph naming a model's scripts, on its card and its life | `predict_script.scripts_html` (0.6's 26) |
 | Each row's level of a category as text, None where missing | `predict_functions.level_texts_of` (0.6's 26) |
+| One reason for each cause of what is unusual about a new row | `predict_notes.settle_notes` (0.6's 26) |
+| A skewed Target's quantile fits, shared and the network's own | `steps_explore_model_intervals._ends_fitted_on` (0.6's 26) |
 
 - 2026-12-26. **Test fixes.** Outside Files: `test_report_explore.py`'s byte-for-byte rebuild now copies the run's `models` folder beside
   its log. The predicting scripts read the weights there, so without them the rebuilt cards named no predicting script. No assertion changed.
+
+- 2026-12-26. **Finish phase, as far as it goes before 25's 2c.** The Status is `open` again: joined columns and 18's summaries are added
+  once 2c is in. What the maintainer asked for, by number:
+  1. The baseline of a time until an event has no script, and the README's sentence says why. Nothing changed.
+  2. **The network's interval was a fault, and it is mended.** The run set the width on the lines of the full list
+     (`_predicted_ends_of(quantile_ends, rows, ...)`), and `_replay_of` in `predictions.py` fits its lines on the network's own rows.
+     The network's card held the same half width as OLS's in each of the made Studies. The models step now fits the
+     network's own two lines, calibrates on them, and says so in the intervals table's caption. The Confirmation step
+     rebuilds them for the published coverage. `predict` needed no change: it already read those lines.
+     - 48 made Studies (400, 800, 1,600 and 3,000 rows, 12 of each; a lognormal Target; 10 numbers and a category offered, 3 of them in
+       the graph; in half the graph holds every cause). Coverage of `predict`'s intervals on 4,000 fresh rows each, with an aim of 90%:
+
+       | Rows | Before | After |
+       |---|---|---|
+       | 400 | 96.9% | 91.2% |
+       | 800 | 94.6% | 89.2% |
+       | 1,600 | 93.0% | 90.2% |
+       | 3,000 | 92.3% | 89.9% |
+       | All 48 | 94.2% (89.3% to 98.7%) | 90.1% (82.4% to 95.0%) |
+
+       The mean gap to 90% fell from 4.2 to 2.2 points. In the middle Study the interval is 6% narrower (45% narrower to 8% wider). OLS's
+       intervals didn't move. The coverage the run publishes from Confirmation was 89.9% and is 90.2%: it was right for the lines it used,
+       which weren't `predict`'s. The spread after is that of a width set on a few hundred Validation rows or fewer.
+     - `test_a_skewed_target_s_interval_holds_the_share_it_was_calibrated_for` in `test_replay_models.py` fails on 47737fca for the network.
+  3. `outside_training` is yes or no, and `check_this_row` names each column outside and how far the furthest is. A script checks the
+     columns the model's Predictors are made from, dates among them, and then what is made from them where that isn't told already.
+     The date by which a Unit's earlier rows are found isn't checked, or every later row would say yes. A model that reads parts of
+     the date does say yes for every row after Training's last date.
+  4. and 5. In the script's comments and opening, the README, the guide and the print. `prediction_interval_level` is the level.
+     A row whose Unit has no earlier row in the window says whose and which window.
+  6. One reason for one cause (`predict_notes.settle_notes`), the most serious first. `uncertain_because` is `check_this_row` in
+     `FittedModel.predict`, `conformal`, the tests, `copilot/10` and its tasks too.
+  7. The README and the Report show the model picked for each Target. The functions file is `<model>_predict_functions.py`.
+  8. `predict_script.py` is four modules: the scripts of a run (`predict_script`), a recipe (`predict_recipe`), what its steps learned
+     (`predict_learned`) and the two files (`predict_script_text`). What a script says of a row is in `predict_notes`, beside
+     `predict_functions`. The longest is `predict_functions.py`, 942 lines.
+  9. **The network's own pair of quantile fits,** with their predictions of the Validation rows, on four columns with half the rows in
+     Training. Run again with `tools/run_tests.py scaling -n 0 -rP -k network_s_own`:
+
+     | Rows | Seconds | Peak MiB |
+     |---|---|---|
+     | 25,000 | 0.13 | 3.6 |
+     | 50,000 | 0.30 | 7.3 |
+     | 100,000 | 0.67 | 14.5 |
+     | 250,000 | 0.83 | 15.1 |
+     | 500,000 | 0.73 | 16.0 |
+     | 1,000,000 | 0.89 | 19.1 |
+
+     Twice the rows take about twice of both until Training has 50,000, the most a quantile fit reads, and little more after.
+  10. **What it adds to a run.** On the models walk of `test_replay_models.py` (141 scripts, 1,200 rows): 8.1 s and 14.7 MB of the packet's
+      31.7. On the walk of `test_predict_script.py` (9 scripts, 1,500 rows): 0.5 s and 0.7 MB of 1.8. No file is near 20 MB. The largest is
+      0.18 MB, the functions file of a gamma regression with interactions, then kNN's (0.16) and a random forest's (0.16). Most of each is
+      copied code, the same for every row count: the levels and words a recipe holds are all that grow. The weights are apart, in `models`.
+
+      Coordinates: the range of a latitude or a longitude is taken outwards to a tenth of a degree, since the packet gives no row's place.
+      `test_report_explore_features.py` caught the exact ends.
+
+  | Where | Before | After |
+  |---|---|---|
+  | Cell, a new level | "level 'south' of site, which no Training row held", then "no prediction, since the model has no way to read the row's site" | "no prediction, since the model has no way to read site 'south', a level no Training row held" |
+  | Cell, no order in the window | "no prediction, since the row has no number for amount_rolling_7d that the model can use" | "no prediction, since customer_id C085 has no amount in the 7 days before the row's order_date (used for ...)" |
+  | Cell, one column gone | five reasons, such as "priority_ordered_code -1.0, below every Training row's (0)" | "no prediction, since the file has no column priority (used also for ...)" |
+  | Cell, a gap filled | "distance_km missing", then "distance_km's missing value filled with 51.017, the Training median" | "distance_km is missing, so filled with 51.017, the Training median" |
+  | Cell, outside | "distance_km 900.0, above every Training row's (85.457)" | "outside Training: distance_km 900, 814.543 above the highest there (85.457)" |
+  | Print, first line | "8 rows ... 0 rows got a prediction." | "0 of 8 got a prediction, and the lines below say why." |
+  | Print, new | none | the predictions' lowest, middle and highest, rounded; "Each interval is at the 90% level: ... New rows can fall outside theirs more often."; "4 of 8 rows are outside what the Training rows held ... don't trust one there." |
+  | Print, no interval | "The predictions have no interval, since ..." | the same, then "Use another model of the Target that has one, or read this one's median error on its Model card." |
+  | Script, opening | "If a step reads the Study's own rows, keep it in its Data packet instead" | "It never needs the Study's data." or "It needs the Study's data each time it runs: it works out amount_lag ... from the Study's own rows." |
+  | Script, the rows step | "the model never saw one like it" | "That looks at one column at a time, so it misses an unusual mix." |
+  | Script, the interval step | "The run chose the half width that held the share of the Validation rows it was asked for." | "wide enough to hold the share `level` of the Validation rows. New rows can fall outside theirs more often. It was only checked on rows like Training's: don't trust one where `outside_training` is yes." |
+  | README | "then `prediction` with the two ends of its interval, ..." | a table of each column, then "How far to trust it", "What stops a prediction" and "Where to run it" |
+  | README, no interval | why alone | what to do first, then why |
+  | Report | "such as predict/fuel_cost-baseline-full-predict.py" | the script of a model picked |
+  | Intervals table's caption | "shared by every model" | "shared by every model but the Bayesian network, which has two of its own on the columns its graph gives it" |
+
+  - Outside Files, each needed for the above: `steps_explore_confirmation.py`, `conformal.py` and `predictions.py` (the column's name),
+    `docs/guide/conformal-prediction-intervals.md`, `copilot/10` and `tools/copilot_tasks/10` (the column's name alone),
+    `tests/repo/test_copilot_files_10_and_11.py`, `CONTEXT.md`, `tools/toolbox_registry.py`; `guide.html` and `dashboard.html` were built again.
+  - The guide's and the reader's new text hasn't been read by the beginner reader again.
+
+- 2026-12-26. **What joined columns and summaries will need, by file.**
+  - `predict_learned.py`: an entry in `_LEARNED` for 2c's join and for each summary. Neither learns: each reads the linked dataset, so it is
+    given as it is, as `_history_given` gives a history. `TrainingRows` runs 2c's steps too, which read another dataset's `split`: it holds
+    one Clean dataset's today.
+  - `predict_script_text.py`: a step for each in `STEPS`, and its columns in `READS_EARLIER`, so the opening says the script needs the
+    Study's data. `RECIPE_VERSION` goes up.
+  - `predict_recipe.py`: `_made_steps_of` puts the linked dataset's own steps before the join; `_raw_types_of` reads the types of one dataset;
+    `made_from` has to give a joined column the new row's key and date, as it does for a history, so that a key with no match is told once.
+  - `predict_functions.py` (942 lines) has little room: put the reading of a linked dataset in a module of its own and add it to the modules
+    `write_predict_script` names. It needs a note, `only_if_felt`, for a key that has no match and one for a match with no known value.
+  - `predict_script.py`: `_reason_of_the_run` asks 24's `reason_without_script_of`, so a model has a script once 2c lets it through.
+  - Tests: `test_a_model_that_reads_a_joined_column_gets_no_predicting_script` goes, and the 40 made Studies of 2c predict too.
+  - **When dev is merged, 42's models need the same:** `predict_learned` a power learned on Training for `straighten_columns` and for each
+    `straightened` number of a pair, and a step given it. This branch has neither.
+
+- 2026-12-26. **For ticket 30**, what the Copilot files should say.
+  - A run leaves `packet/predict/<model>-predict.py` for each saved model. Run it with the new file and the file to write. It needs no EDA Helper.
+  - Read `outside_training` first: where yes, don't trust the interval. Then `check_this_row`. Then `prediction_interval_level`.
+  - The check looks at one column at a time. New rows can fall outside more often than the level says.
+  - Whether a script needs the Study's data is in its opening. A Unit with no recent row can have no prediction.
+  - `copilot/10` has the new column name for `FittedModel.predict` already. That one has no `outside_training` and no level column: its
+    level is `card["conformal"]["coverage"]`. Both files' measured evaluations are of the old name.
+  - Before 0.6, `predict` gave a Bayesian network's interval for a skewed Target too wide on average. Run explore again.

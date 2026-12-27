@@ -263,7 +263,7 @@ def test_a_new_row_cox_can_t_read_has_blank_shares_and_a_reason(
     raw.loc[raw.index[3], "monthly_spend"] = np.nan
     table = predicted(fitted, raw, tmp_path)
     assert table.loc[3, SHARES].isna().all(), table.loc[3, SHARES].tolist()
-    assert "monthly_spend" in table.loc[3, "uncertain_because"]
+    assert "monthly_spend" in table.loc[3, "check_this_row"]
     assert np.isfinite(numbers(table.loc[[0, 1, 2], SHARES[0]])).all()
 
 
@@ -276,7 +276,7 @@ def test_a_level_training_never_saw_has_blank_shares_where_cox_pooled_no_level(
     raw.loc[raw.index[2], "region"] = "mars"
     table = predicted(fitted, raw, tmp_path)
     assert table.loc[2, SHARES].isna().all(), table.loc[2, SHARES].tolist()
-    reason = table.loc[2, "uncertain_because"]
+    reason = table.loc[2, "check_this_row"]
     assert "level 'mars' of region not seen in Training" in reason
     assert "read as" not in reason
     assert np.isfinite(numbers(table.loc[[0, 1, 3], SHARES[0]])).all()
@@ -290,7 +290,7 @@ def test_a_missing_category_cox_never_saw_missing_has_blank_shares_and_a_reason(
     raw.loc[raw.index[4], "region"] = None
     table = predicted(fitted, raw, tmp_path)
     assert table.loc[4, SHARES].isna().all(), table.loc[4, SHARES].tolist()
-    assert "region missing" in table.loc[4, "uncertain_because"]
+    assert "region missing" in table.loc[4, "check_this_row"]
     assert np.isfinite(numbers(table.loc[[0, 1, 2, 3], SHARES[0]])).all()
 
 
