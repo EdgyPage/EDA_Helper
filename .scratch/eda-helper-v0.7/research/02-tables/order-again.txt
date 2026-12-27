@@ -1,0 +1,48 @@
+
+[all] percent caught, less the grid over 13 arms
+  | nothing | -7.14 (-7.67 to -6.60) | median -6.87 |
+  | ratio | -2.99 (-3.35 to -2.63) | median -2.61 |
+  | ratio, then straightened | -4.23 (-4.73 to -3.72) | median -3.72 |
+  | ratio, and it straightened | -1.14 (-1.46 to -0.81) | median -0.10 |
+  | straightened, then ratio | -5.99 (-6.49 to -5.50) | median -5.91 |
+  | ratio, and the straightened's ratio | -2.25 (-2.61 to -1.90) | median -0.84 |
+  | share | -4.95 (-5.44 to -4.48) | median -4.74 |
+  | log ratio | -4.22 (-4.72 to -3.72) | median -3.66 |
+  | ratio, a bend on it | -2.26 (-2.62 to -1.89) | median -1.55 |
+  | ratio, a bend and a jump on it | -2.16 (-2.48 to -1.81) | median -1.30 |
+  | ratio, a bend on each part | -1.63 (-1.94 to -1.31) | median -0.57 |
+  | ratio, and ratios of bent parts | -1.07 (-1.38 to -0.76) | median -0.09 |
+  | told | +2.96 (+2.65 to +3.29) | median +1.98 |
+  | the grid's own percent caught | +95.88 (+95.53 to +96.22) | median +96.93 |
+
+[transforms] percent caught, less the grid over 13 arms
+  | nothing | -5.97 (-6.49 to -5.42) | median -6.32 |
+  | ratio | -2.25 (-2.62 to -1.86) | median -1.62 |
+  | ratio, then straightened | -3.43 (-4.02 to -2.86) | median -2.24 |
+  | ratio, and it straightened | -0.37 (-0.67 to -0.07) | median +0.00 |
+  | straightened, then ratio | -4.94 (-5.48 to -4.40) | median -4.88 |
+  | ratio, and the straightened's ratio | -1.71 (-2.14 to -1.32) | median -0.54 |
+  | share | -4.59 (-5.11 to -4.06) | median -4.70 |
+  | log ratio | -3.42 (-3.99 to -2.84) | median -2.09 |
+  | ratio, a bend on it | -1.89 (-2.35 to -1.48) | median -1.07 |
+  | ratio, a bend and a jump on it | -2.17 (-2.58 to -1.79) | median -1.54 |
+  | ratio, a bend on each part | -1.07 (-1.41 to -0.73) | median -0.19 |
+  | ratio, and ratios of bent parts | -1.20 (-1.57 to -0.81) | median -0.36 |
+  | told | +2.50 (+2.17 to +2.84) | median +1.39 |
+  | the grid's own percent caught | +96.52 (+96.19 to +96.84) | median +97.39 |
+
+[breaks] percent caught, less the grid over 13 arms
+  | nothing | -9.18 (-10.14 to -8.20) | median -9.25 |
+  | ratio | -4.29 (-4.88 to -3.66) | median -4.07 |
+  | ratio, then straightened | -5.61 (-6.43 to -4.79) | median -4.78 |
+  | ratio, and it straightened | -2.48 (-3.11 to -1.83) | median -2.53 |
+  | straightened, then ratio | -7.82 (-8.70 to -7.01) | median -7.88 |
+  | ratio, and the straightened's ratio | -3.19 (-3.78 to -2.59) | median -2.79 |
+  | share | -5.58 (-6.44 to -4.75) | median -4.83 |
+  | log ratio | -5.62 (-6.44 to -4.80) | median -5.08 |
+  | ratio, a bend on it | -2.92 (-3.53 to -2.30) | median -2.93 |
+  | ratio, a bend and a jump on it | -2.12 (-2.74 to -1.47) | median -0.62 |
+  | ratio, a bend on each part | -2.61 (-3.17 to -2.06) | median -2.66 |
+  | ratio, and ratios of bent parts | -0.86 (-1.40 to -0.33) | median +0.00 |
+  | told | +3.77 (+3.20 to +4.38) | median +2.57 |
+  | the grid's own percent caught | +94.76 (+94.07 to +95.42) | median +96.26 |

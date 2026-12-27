@@ -2,11 +2,11 @@
 
 Type: task
 Status: open
-Blocked by: 02, 06
+Blocked by: 02, 06, 28
 
 ## What to build
 
-What 02 settled of [D11](../decisions.md#d11---ratios-provisional).
+What 02 and 28 settled of [D11](../decisions.md#d11---ratios-provisional).
 
 - Ratios both ways round, the share `a / (a + b)`, and the log ratio if 02 keeps it. All from raw columns, before any scaling.
 - The floor below the line, learned on Training and saved with the feature. A smaller size is raised to it, keeping its sign, and 0 over
@@ -14,6 +14,9 @@ What 02 settled of [D11](../decisions.md#d11---ratios-provisional).
 - A column relative to its own site's usual peak, by 02's rule.
 - A ratio is offered beside its two columns, never in their place.
 - 02's rule for the places and the proof.
+
+- The Report says "ratio" only where its slope also passes beside bent columns (02): a listed ratio often stands for a curve in one column.
+- Explore's whole search is run before and after on 01's Studies, which 02 didn't do.
 
 ## Files
 

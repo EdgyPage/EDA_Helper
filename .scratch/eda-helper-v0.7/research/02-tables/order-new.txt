@@ -1,0 +1,50 @@
+
+[all] percent caught less the grid over 12 arms, n=352
+  | lowest 1 on Training | -0.38 (-0.76 to -0.06) | median +0.00 |
+  | lowest 3 on Training | +0.03 (-0.19 to +0.24) | median +0.00 |
+  | ratio | -3.03 (-3.37 to -2.69) | median -2.64 |
+  | ratio, and it straightened | -1.04 (-1.34 to -0.73) | median -0.01 |
+  | ratio, a bend and a jump on it | -1.96 (-2.29 to -1.65) | median -0.97 |
+  | ratio, and ratios of bent parts | -1.11 (-1.42 to -0.81) | median -0.11 |
+  | told | +3.11 (+2.80 to +3.43) | median +2.05 |
+  | the grid's own percent caught | +95.73 (+95.40 to +96.06) | median +96.61 |
+
+[number] percent caught less the grid over 12 arms, n=176
+  | lowest 1 on Training | +0.60 (+0.37 to +0.87) | median +0.00 |
+  | lowest 3 on Training | +0.29 (+0.14 to +0.46) | median +0.00 |
+  | ratio | -2.22 (-2.59 to -1.85) | median -1.95 |
+  | ratio, and it straightened | -0.79 (-1.12 to -0.45) | median -0.02 |
+  | ratio, a bend and a jump on it | -1.70 (-2.03 to -1.35) | median -0.89 |
+  | ratio, and ratios of bent parts | -1.04 (-1.44 to -0.65) | median -0.18 |
+  | told | +3.21 (+2.80 to +3.66) | median +2.33 |
+  | the grid's own percent caught | +95.99 (+95.53 to +96.42) | median +96.66 |
+
+[transforms] percent caught less the grid over 12 arms, n=224
+  | lowest 1 on Training | -0.12 (-0.49 to +0.25) | median +0.00 |
+  | lowest 3 on Training | +0.35 (+0.14 to +0.58) | median +0.00 |
+  | ratio | -2.30 (-2.67 to -1.91) | median -1.69 |
+  | ratio, and it straightened | -0.27 (-0.59 to +0.03) | median +0.00 |
+  | ratio, a bend and a jump on it | -1.87 (-2.24 to -1.50) | median -1.19 |
+  | ratio, and ratios of bent parts | -1.23 (-1.60 to -0.84) | median -0.23 |
+  | told | +2.66 (+2.29 to +3.04) | median +1.49 |
+  | the grid's own percent caught | +96.27 (+95.88 to +96.65) | median +97.21 |
+
+[yes/no] percent caught less the grid over 12 arms, n=176
+  | lowest 1 on Training | -1.37 (-1.96 to -0.81) | median -0.12 |
+  | lowest 3 on Training | -0.22 (-0.59 to +0.15) | median +0.00 |
+  | ratio | -3.84 (-4.39 to -3.27) | median -3.58 |
+  | ratio, and it straightened | -1.29 (-1.79 to -0.81) | median -0.01 |
+  | ratio, a bend and a jump on it | -2.22 (-2.75 to -1.71) | median -1.02 |
+  | ratio, and ratios of bent parts | -1.17 (-1.67 to -0.68) | median -0.00 |
+  | told | +3.01 (+2.56 to +3.52) | median +1.95 |
+  | the grid's own percent caught | +95.46 (+94.94 to +95.96) | median +96.57 |
+
+[breaks] percent caught less the grid over 12 arms, n=128
+  | lowest 1 on Training | -0.85 (-1.49 to -0.28) | median +0.00 |
+  | lowest 3 on Training | -0.52 (-0.91 to -0.15) | median +0.00 |
+  | ratio | -4.31 (-4.92 to -3.73) | median -4.21 |
+  | ratio, and it straightened | -2.38 (-2.91 to -1.86) | median -1.70 |
+  | ratio, a bend and a jump on it | -2.13 (-2.71 to -1.55) | median -0.53 |
+  | ratio, and ratios of bent parts | -0.90 (-1.44 to -0.37) | median +0.00 |
+  | told | +3.91 (+3.32 to +4.52) | median +3.06 |
+  | the grid's own percent caught | +94.77 (+94.17 to +95.37) | median +95.40 |

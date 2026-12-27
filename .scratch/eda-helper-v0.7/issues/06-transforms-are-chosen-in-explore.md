@@ -15,6 +15,8 @@ Blocked by: 02, 05
 - 0.6's search stage for straightened columns stays until 09 shows whether the new funnel replaces it.
 - The guide and prepare's notebook say plainly why: linear models ask for normal errors, not normal Predictors.
 
+- `suite_transforms.fitted_power_of` can fail on a made column (SciPy's `BracketError`, found by 02). Leave that candidate out and log it.
+
 ## Files
 
 `steps_prepare.py`, `suite_transforms.py`, `steps_explore_features.py`, `steps_explore_models.py`, prepare's notebook, `run_file.py`,

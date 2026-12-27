@@ -33,6 +33,8 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 ## Decisions so far
 
+- [Ratios and the order of steps](issues/02-ratios-and-the-order-of-steps.md): offer every form, rank them by a slope, and fit only the best 5. For number Targets that beats a grid
+  at 14 fits in place of 162. For yes/no Targets it doesn't match one yet, which [28](issues/28-ratios-for-yes-no-targets.md) takes up.
 - [Counting and placing breaks](issues/03-counting-and-placing-breaks.md): one pass scores every place, and only what a line is shown to miss is searched. It
   beats the naive grid slightly on fresh rows at a small part of the cost, and finds something in 1% of tables with nothing planted.
 - [The adversarial set](issues/01-the-adversarial-set.md): today explore picks a model in 178 of 180 planted curves and breaks and draws the right
@@ -48,7 +50,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 | Line | Tickets, in order |
 |---|---|
-| Measuring | [01](issues/01-the-adversarial-set.md), then [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md) |
+| Measuring | [01](issues/01-the-adversarial-set.md), then [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md), [28](issues/28-ratios-for-yes-no-targets.md) |
 | Names | [05](issues/05-every-tested-model-has-a-number.md), then [26](issues/26-alarms-with-nothing-behind-them.md) |
 | Transforms and ratios | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), then [09](issues/09-the-shape-against-the-target.md) (D29) |
 | Breaks in the Report | [11](issues/11-breaks-in-the-report.md) |

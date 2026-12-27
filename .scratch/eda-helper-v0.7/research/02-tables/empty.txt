@@ -1,0 +1,4 @@
+| order, number | taken on Training 0/60, 0% (-0 to 6) | kept by Validation 0/60, 0% (-0 to 6) | grid 52/60, 87% (76 to 93) |
+| order, yes/no | taken on Training 2/60, 3% (1 to 11) | kept by Validation 0/60, 0% (-0 to 6) | grid 52/60, 87% (76 to 93) |
+| peaks, number | taken on Training 1/60, 2% (0 to 9) | kept by Validation 0/60, 0% (-0 to 6) | grid 38/60, 63% (51 to 74) |
+| peaks, yes/no | taken on Training 2/60, 3% (1 to 11) | kept by Validation 0/60, 0% (-0 to 6) | grid 45/60, 75% (63 to 84) |

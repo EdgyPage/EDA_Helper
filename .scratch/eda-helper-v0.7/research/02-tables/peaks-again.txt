@@ -1,0 +1,17 @@
+
+[all] percent caught, less the grid over 14 arms
+  | load alone | -44.80 (-46.57 to -42.97) | median -47.51 |
+  | max | -36.69 (-43.14 to -31.02) | median -14.77 |
+  | 99th | -18.93 (-21.48 to -16.19) | median -10.02 |
+  | 95th | -20.09 (-22.52 to -17.53) | median -16.46 |
+  | 90th | -21.60 (-23.99 to -19.07) | median -21.23 |
+  | 75th | -24.53 (-26.87 to -22.02) | median -25.57 |
+  | median | -27.48 (-29.98 to -24.90) | median -29.09 |
+  | mean | -26.19 (-28.53 to -23.64) | median -28.40 |
+  | 2 robust SD above | -21.49 (-23.92 to -18.96) | median -16.23 |
+  | 95th, held to the rest | -25.20 (-27.35 to -22.96) | median -23.93 |
+  | 95th, held to 1.5 peaks | -1.97 (-2.79 to -1.24) | median +0.00 |
+  | 95th, a new site: all rows | -20.09 (-22.52 to -17.53) | median -16.46 |
+  | 95th, a new site: no answer | -20.09 (-22.52 to -17.53) | median -16.46 |
+  | told | +20.37 (+18.67 to +22.15) | median +15.63 |
+  | the grid's own percent caught | +75.06 (+73.34 to +76.70) | median +78.55 |

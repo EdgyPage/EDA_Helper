@@ -1,0 +1,318 @@
+
+line gain, over the raw columns alone: by what was planted
+[plain] n=32
+  | ratio | +2.68 (+2.27 to +3.16) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.82 (+0.61 to +1.06) | over the ratio -1.86 (-2.20 to -1.57) |
+  | ratio, and it straightened | +2.67 (+2.26 to +3.15) | over the ratio -0.01 (-0.02 to +0.00) |
+  | straightened, then ratio | +0.64 (+0.35 to +0.98) | over the ratio -2.04 (-2.43 to -1.67) |
+  | ratio, and the straightened's ratio | +2.78 (+2.35 to +3.28) | over the ratio +0.10 (+0.05 to +0.16) |
+  | share | +0.32 (+0.17 to +0.51) | over the ratio -2.36 (-2.76 to -2.00) |
+  | log ratio | +0.86 (+0.65 to +1.10) | over the ratio -1.82 (-2.15 to -1.53) |
+  | ratio, a bend on it | +2.67 (+2.25 to +3.15) | over the ratio -0.01 (-0.02 to +0.00) |
+  | ratio, a bend and a jump on it | +2.64 (+2.22 to +3.11) | over the ratio -0.04 (-0.07 to -0.02) |
+  | ratio, a bend on each part | +2.76 (+2.33 to +3.25) | over the ratio +0.08 (+0.02 to +0.15) |
+  | ratio, and ratios of bent parts | +2.72 (+2.30 to +3.21) | over the ratio +0.04 (+0.01 to +0.08) |
+  | told | +2.91 (+2.47 to +3.41) | over the ratio +0.22 (+0.14 to +0.32) |
+[after] n=96
+  | ratio | +1.20 (+1.03 to +1.40) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +2.50 (+2.27 to +2.74) | over the ratio +1.29 (+1.03 to +1.55) |
+  | ratio, and it straightened | +2.71 (+2.51 to +2.93) | over the ratio +1.50 (+1.30 to +1.71) |
+  | straightened, then ratio | +1.08 (+0.80 to +1.39) | over the ratio -0.12 (-0.39 to +0.15) |
+  | ratio, and the straightened's ratio | +1.74 (+1.50 to +2.01) | over the ratio +0.53 (+0.37 to +0.71) |
+  | share | +1.71 (+1.48 to +1.96) | over the ratio +0.51 (+0.24 to +0.76) |
+  | log ratio | +2.51 (+2.29 to +2.75) | over the ratio +1.30 (+1.05 to +1.56) |
+  | ratio, a bend on it | +2.26 (+2.08 to +2.45) | over the ratio +1.05 (+0.90 to +1.21) |
+  | ratio, a bend and a jump on it | +2.28 (+2.10 to +2.48) | over the ratio +1.07 (+0.92 to +1.24) |
+  | ratio, a bend on each part | +2.25 (+2.09 to +2.44) | over the ratio +1.05 (+0.91 to +1.19) |
+  | ratio, and ratios of bent parts | +2.08 (+1.92 to +2.25) | over the ratio +0.87 (+0.75 to +1.00) |
+  | told | +2.85 (+2.65 to +3.07) | over the ratio +1.64 (+1.45 to +1.85) |
+[before] n=96
+  | ratio | +2.19 (+1.93 to +2.45) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +1.29 (+1.07 to +1.53) | over the ratio -0.89 (-0.99 to -0.79) |
+  | ratio, and it straightened | +2.39 (+2.10 to +2.71) | over the ratio +0.20 (+0.16 to +0.26) |
+  | straightened, then ratio | +0.97 (+0.67 to +1.28) | over the ratio -1.22 (-1.46 to -0.98) |
+  | ratio, and the straightened's ratio | +2.40 (+2.10 to +2.71) | over the ratio +0.21 (+0.16 to +0.26) |
+  | share | +0.63 (+0.45 to +0.83) | over the ratio -1.55 (-1.71 to -1.39) |
+  | log ratio | +1.34 (+1.11 to +1.58) | over the ratio -0.85 (-0.94 to -0.76) |
+  | ratio, a bend on it | +2.32 (+2.04 to +2.62) | over the ratio +0.14 (+0.11 to +0.18) |
+  | ratio, a bend and a jump on it | +2.29 (+2.01 to +2.59) | over the ratio +0.10 (+0.07 to +0.14) |
+  | ratio, a bend on each part | +2.70 (+2.35 to +3.06) | over the ratio +0.51 (+0.40 to +0.64) |
+  | ratio, and ratios of bent parts | +2.64 (+2.30 to +3.00) | over the ratio +0.45 (+0.36 to +0.56) |
+  | told | +3.00 (+2.60 to +3.40) | over the ratio +0.82 (+0.66 to +0.99) |
+[break: bend on] n=32
+  | ratio | +2.79 (+2.42 to +3.21) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.22 (+0.14 to +0.33) | over the ratio -2.56 (-2.93 to -2.24) |
+  | ratio, and it straightened | +3.23 (+2.85 to +3.68) | over the ratio +0.45 (+0.36 to +0.54) |
+  | straightened, then ratio | +0.27 (+0.13 to +0.44) | over the ratio -2.52 (-2.91 to -2.17) |
+  | ratio, and the straightened's ratio | +3.17 (+2.72 to +3.68) | over the ratio +0.38 (+0.29 to +0.49) |
+  | share | +0.14 (+0.08 to +0.19) | over the ratio -2.65 (-3.08 to -2.28) |
+  | log ratio | +0.24 (+0.16 to +0.35) | over the ratio -2.54 (-2.91 to -2.22) |
+  | ratio, a bend on it | +3.16 (+2.78 to +3.60) | over the ratio +0.37 (+0.29 to +0.46) |
+  | ratio, a bend and a jump on it | +3.19 (+2.81 to +3.64) | over the ratio +0.41 (+0.31 to +0.50) |
+  | ratio, a bend on each part | +3.08 (+2.69 to +3.51) | over the ratio +0.29 (+0.22 to +0.36) |
+  | ratio, and ratios of bent parts | +3.13 (+2.75 to +3.57) | over the ratio +0.34 (+0.29 to +0.40) |
+  | told | +3.69 (+3.24 to +4.19) | over the ratio +0.90 (+0.76 to +1.04) |
+[break: jump on] n=32
+  | ratio | +1.10 (+0.85 to +1.37) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +1.31 (+1.09 to +1.55) | over the ratio +0.21 (+0.03 to +0.40) |
+  | ratio, and it straightened | +1.55 (+1.32 to +1.80) | over the ratio +0.45 (+0.34 to +0.58) |
+  | straightened, then ratio | +0.89 (+0.56 to +1.24) | over the ratio -0.21 (-0.47 to +0.04) |
+  | ratio, and the straightened's ratio | +1.39 (+1.12 to +1.68) | over the ratio +0.29 (+0.18 to +0.42) |
+  | share | +0.58 (+0.34 to +0.86) | over the ratio -0.52 (-0.68 to -0.37) |
+  | log ratio | +1.37 (+1.16 to +1.60) | over the ratio +0.27 (+0.09 to +0.46) |
+  | ratio, a bend on it | +2.04 (+1.81 to +2.29) | over the ratio +0.94 (+0.78 to +1.12) |
+  | ratio, a bend and a jump on it | +5.48 (+5.18 to +5.82) | over the ratio +4.38 (+4.15 to +4.62) |
+  | ratio, a bend on each part | +1.46 (+1.24 to +1.70) | over the ratio +0.36 (+0.26 to +0.47) |
+  | ratio, and ratios of bent parts | +2.04 (+1.80 to +2.29) | over the ratio +0.94 (+0.75 to +1.13) |
+  | told | +5.70 (+5.41 to +6.06) | over the ratio +4.61 (+4.38 to +4.82) |
+[break: bend above] n=32
+  | ratio | +1.29 (+1.03 to +1.57) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.02 (-0.00 to +0.06) | over the ratio -1.26 (-1.53 to -1.01) |
+  | ratio, and it straightened | +1.59 (+1.29 to +1.91) | over the ratio +0.30 (+0.22 to +0.38) |
+  | straightened, then ratio | +0.09 (+0.04 to +0.15) | over the ratio -1.20 (-1.45 to -0.96) |
+  | ratio, and the straightened's ratio | +1.49 (+1.20 to +1.82) | over the ratio +0.20 (+0.12 to +0.30) |
+  | share | +0.06 (+0.01 to +0.11) | over the ratio -1.23 (-1.51 to -0.96) |
+  | log ratio | +0.03 (+0.00 to +0.06) | over the ratio -1.26 (-1.52 to -1.01) |
+  | ratio, a bend on it | +1.46 (+1.19 to +1.76) | over the ratio +0.17 (+0.11 to +0.22) |
+  | ratio, a bend and a jump on it | +1.48 (+1.19 to +1.79) | over the ratio +0.19 (+0.13 to +0.25) |
+  | ratio, a bend on each part | +1.55 (+1.25 to +1.88) | over the ratio +0.26 (+0.19 to +0.35) |
+  | ratio, and ratios of bent parts | +1.88 (+1.56 to +2.25) | over the ratio +0.60 (+0.48 to +0.73) |
+  | told | +2.14 (+1.76 to +2.57) | over the ratio +0.85 (+0.68 to +1.05) |
+[break: bend below] n=32
+  | ratio | +0.30 (+0.19 to +0.41) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.10 (+0.04 to +0.18) | over the ratio -0.20 (-0.27 to -0.13) |
+  | ratio, and it straightened | +0.32 (+0.22 to +0.43) | over the ratio +0.02 (+0.01 to +0.04) |
+  | straightened, then ratio | +0.06 (+0.01 to +0.14) | over the ratio -0.23 (-0.31 to -0.16) |
+  | ratio, and the straightened's ratio | +0.33 (+0.22 to +0.44) | over the ratio +0.03 (+0.01 to +0.05) |
+  | share | +0.07 (+0.03 to +0.12) | over the ratio -0.23 (-0.33 to -0.14) |
+  | log ratio | +0.10 (+0.04 to +0.17) | over the ratio -0.20 (-0.27 to -0.14) |
+  | ratio, a bend on it | +0.32 (+0.21 to +0.43) | over the ratio +0.02 (+0.01 to +0.04) |
+  | ratio, a bend and a jump on it | +0.30 (+0.20 to +0.42) | over the ratio +0.00 (-0.02 to +0.03) |
+  | ratio, a bend on each part | +0.59 (+0.42 to +0.78) | over the ratio +0.29 (+0.21 to +0.38) |
+  | ratio, and ratios of bent parts | +0.88 (+0.66 to +1.13) | over the ratio +0.58 (+0.44 to +0.73) |
+  | told | +1.15 (+0.92 to +1.43) | over the ratio +0.86 (+0.71 to +1.03) |
+[all] n=352
+  | ratio | +1.67 (+1.53 to +1.80) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +1.26 (+1.13 to +1.40) | over the ratio -0.41 (-0.56 to -0.24) |
+  | ratio, and it straightened | +2.24 (+2.11 to +2.39) | over the ratio +0.58 (+0.49 to +0.67) |
+  | straightened, then ratio | +0.74 (+0.62 to +0.87) | over the ratio -0.93 (-1.08 to -0.79) |
+  | ratio, and the straightened's ratio | +1.96 (+1.81 to +2.11) | over the ratio +0.29 (+0.24 to +0.35) |
+  | share | +0.75 (+0.64 to +0.87) | over the ratio -0.92 (-1.08 to -0.77) |
+  | log ratio | +1.28 (+1.15 to +1.43) | over the ratio -0.38 (-0.54 to -0.22) |
+  | ratio, a bend on it | +2.13 (+2.00 to +2.27) | over the ratio +0.46 (+0.40 to +0.53) |
+  | ratio, a bend and a jump on it | +2.43 (+2.27 to +2.61) | over the ratio +0.77 (+0.63 to +0.91) |
+  | ratio, a bend on each part | +2.21 (+2.07 to +2.36) | over the ratio +0.54 (+0.48 to +0.61) |
+  | ratio, and ratios of bent parts | +2.25 (+2.12 to +2.40) | over the ratio +0.59 (+0.53 to +0.65) |
+  | told | +3.01 (+2.84 to +3.20) | over the ratio +1.35 (+1.21 to +1.50) |
+
+best gain, over the raw columns alone: by what was planted
+[plain] n=32
+  | ratio | +0.70 (+0.56 to +0.83) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.17 (+0.07 to +0.26) | over the ratio -0.53 (-0.66 to -0.39) |
+  | ratio, and it straightened | +0.70 (+0.56 to +0.84) | over the ratio +0.01 (-0.02 to +0.04) |
+  | straightened, then ratio | +0.11 (+0.01 to +0.21) | over the ratio -0.59 (-0.69 to -0.48) |
+  | ratio, and the straightened's ratio | +0.77 (+0.64 to +0.89) | over the ratio +0.07 (+0.03 to +0.12) |
+  | share | +0.10 (-0.02 to +0.21) | over the ratio -0.59 (-0.75 to -0.43) |
+  | log ratio | +0.14 (+0.05 to +0.23) | over the ratio -0.55 (-0.68 to -0.42) |
+  | ratio, a bend on it | +0.70 (+0.56 to +0.83) | over the ratio +0.01 (-0.02 to +0.04) |
+  | ratio, a bend and a jump on it | +0.67 (+0.53 to +0.80) | over the ratio -0.03 (-0.06 to +0.02) |
+  | ratio, a bend on each part | +0.76 (+0.65 to +0.88) | over the ratio +0.07 (+0.01 to +0.13) |
+  | ratio, and ratios of bent parts | +0.73 (+0.60 to +0.86) | over the ratio +0.04 (+0.00 to +0.08) |
+  | told | +0.92 (+0.82 to +1.03) | over the ratio +0.23 (+0.15 to +0.31) |
+[after] n=96
+  | ratio | +0.17 (+0.11 to +0.24) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.48 (+0.39 to +0.57) | over the ratio +0.30 (+0.20 to +0.41) |
+  | ratio, and it straightened | +0.63 (+0.56 to +0.71) | over the ratio +0.46 (+0.40 to +0.53) |
+  | straightened, then ratio | +0.13 (+0.07 to +0.20) | over the ratio -0.04 (-0.11 to +0.03) |
+  | ratio, and the straightened's ratio | +0.24 (+0.17 to +0.33) | over the ratio +0.07 (+0.02 to +0.13) |
+  | share | +0.19 (+0.12 to +0.27) | over the ratio +0.02 (-0.06 to +0.09) |
+  | log ratio | +0.49 (+0.40 to +0.57) | over the ratio +0.31 (+0.21 to +0.41) |
+  | ratio, a bend on it | +0.22 (+0.13 to +0.31) | over the ratio +0.05 (-0.02 to +0.12) |
+  | ratio, a bend and a jump on it | +0.23 (+0.15 to +0.31) | over the ratio +0.06 (-0.01 to +0.12) |
+  | ratio, a bend on each part | +0.29 (+0.21 to +0.37) | over the ratio +0.12 (+0.06 to +0.17) |
+  | ratio, and ratios of bent parts | +0.23 (+0.16 to +0.32) | over the ratio +0.06 (+0.01 to +0.12) |
+  | told | +0.79 (+0.72 to +0.85) | over the ratio +0.61 (+0.55 to +0.68) |
+[before] n=96
+  | ratio | +0.25 (+0.17 to +0.34) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.03 (-0.03 to +0.08) | over the ratio -0.22 (-0.30 to -0.14) |
+  | ratio, and it straightened | +0.30 (+0.22 to +0.39) | over the ratio +0.05 (+0.02 to +0.08) |
+  | straightened, then ratio | +0.03 (-0.01 to +0.07) | over the ratio -0.22 (-0.30 to -0.14) |
+  | ratio, and the straightened's ratio | +0.28 (+0.19 to +0.37) | over the ratio +0.03 (-0.01 to +0.08) |
+  | share | +0.02 (-0.02 to +0.07) | over the ratio -0.23 (-0.31 to -0.15) |
+  | log ratio | +0.02 (-0.03 to +0.08) | over the ratio -0.22 (-0.30 to -0.15) |
+  | ratio, a bend on it | +0.29 (+0.21 to +0.37) | over the ratio +0.04 (+0.00 to +0.07) |
+  | ratio, a bend and a jump on it | +0.26 (+0.18 to +0.35) | over the ratio +0.01 (-0.03 to +0.05) |
+  | ratio, a bend on each part | +0.39 (+0.31 to +0.48) | over the ratio +0.14 (+0.09 to +0.20) |
+  | ratio, and ratios of bent parts | +0.38 (+0.30 to +0.48) | over the ratio +0.13 (+0.07 to +0.19) |
+  | told | +0.73 (+0.66 to +0.80) | over the ratio +0.48 (+0.40 to +0.56) |
+[break: bend on] n=32
+  | ratio | +0.32 (+0.22 to +0.42) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.23 (+0.16 to +0.31) | over the ratio -0.08 (-0.15 to -0.02) |
+  | ratio, and it straightened | +0.64 (+0.50 to +0.78) | over the ratio +0.32 (+0.23 to +0.42) |
+  | straightened, then ratio | +0.12 (+0.05 to +0.18) | over the ratio -0.20 (-0.29 to -0.12) |
+  | ratio, and the straightened's ratio | +0.58 (+0.45 to +0.72) | over the ratio +0.26 (+0.18 to +0.34) |
+  | share | +0.21 (+0.13 to +0.30) | over the ratio -0.11 (-0.19 to -0.03) |
+  | log ratio | +0.23 (+0.16 to +0.30) | over the ratio -0.09 (-0.17 to -0.01) |
+  | ratio, a bend on it | +0.55 (+0.41 to +0.68) | over the ratio +0.23 (+0.14 to +0.32) |
+  | ratio, a bend and a jump on it | +0.59 (+0.44 to +0.72) | over the ratio +0.27 (+0.17 to +0.36) |
+  | ratio, a bend on each part | +0.50 (+0.37 to +0.62) | over the ratio +0.18 (+0.10 to +0.26) |
+  | ratio, and ratios of bent parts | +0.56 (+0.44 to +0.68) | over the ratio +0.24 (+0.15 to +0.33) |
+  | told | +1.04 (+0.92 to +1.15) | over the ratio +0.72 (+0.63 to +0.82) |
+[break: jump on] n=32
+  | ratio | +0.98 (+0.81 to +1.17) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.98 (+0.81 to +1.17) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, and it straightened | +0.98 (+0.81 to +1.17) | over the ratio +0.00 (+0.00 to +0.00) |
+  | straightened, then ratio | +0.37 (+0.23 to +0.51) | over the ratio -0.62 (-0.80 to -0.45) |
+  | ratio, and the straightened's ratio | +0.96 (+0.78 to +1.14) | over the ratio -0.02 (-0.07 to +0.02) |
+  | share | +0.98 (+0.80 to +1.16) | over the ratio -0.01 (-0.06 to +0.05) |
+  | log ratio | +1.01 (+0.83 to +1.18) | over the ratio +0.02 (-0.01 to +0.05) |
+  | ratio, a bend on it | +1.03 (+0.85 to +1.21) | over the ratio +0.04 (+0.01 to +0.08) |
+  | ratio, a bend and a jump on it | +1.42 (+1.27 to +1.59) | over the ratio +0.44 (+0.34 to +0.53) |
+  | ratio, a bend on each part | +0.99 (+0.81 to +1.17) | over the ratio +0.00 (-0.02 to +0.03) |
+  | ratio, and ratios of bent parts | +0.97 (+0.79 to +1.15) | over the ratio -0.01 (-0.06 to +0.03) |
+  | told | +1.63 (+1.45 to +1.82) | over the ratio +0.64 (+0.57 to +0.72) |
+[break: bend above] n=32
+  | ratio | +0.28 (+0.17 to +0.39) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.07 (+0.01 to +0.13) | over the ratio -0.21 (-0.33 to -0.09) |
+  | ratio, and it straightened | +0.36 (+0.23 to +0.49) | over the ratio +0.08 (+0.01 to +0.16) |
+  | straightened, then ratio | +0.00 (-0.06 to +0.06) | over the ratio -0.27 (-0.39 to -0.16) |
+  | ratio, and the straightened's ratio | +0.31 (+0.19 to +0.43) | over the ratio +0.04 (-0.00 to +0.07) |
+  | share | +0.05 (+0.00 to +0.10) | over the ratio -0.22 (-0.33 to -0.12) |
+  | log ratio | +0.07 (+0.01 to +0.13) | over the ratio -0.21 (-0.32 to -0.09) |
+  | ratio, a bend on it | +0.30 (+0.16 to +0.43) | over the ratio +0.02 (-0.04 to +0.07) |
+  | ratio, a bend and a jump on it | +0.32 (+0.20 to +0.44) | over the ratio +0.04 (+0.01 to +0.08) |
+  | ratio, a bend on each part | +0.37 (+0.23 to +0.50) | over the ratio +0.09 (+0.01 to +0.17) |
+  | ratio, and ratios of bent parts | +0.62 (+0.51 to +0.73) | over the ratio +0.35 (+0.24 to +0.45) |
+  | told | +0.90 (+0.80 to +0.99) | over the ratio +0.62 (+0.52 to +0.72) |
+[break: bend below] n=32
+  | ratio | +0.02 (-0.11 to +0.11) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.03 (-0.01 to +0.08) | over the ratio +0.01 (-0.07 to +0.13) |
+  | ratio, and it straightened | +0.04 (-0.08 to +0.12) | over the ratio +0.02 (+0.01 to +0.04) |
+  | straightened, then ratio | +0.01 (-0.01 to +0.04) | over the ratio -0.00 (-0.10 to +0.12) |
+  | ratio, and the straightened's ratio | +0.01 (-0.11 to +0.12) | over the ratio -0.00 (-0.08 to +0.06) |
+  | share | +0.01 (-0.02 to +0.05) | over the ratio -0.00 (-0.09 to +0.12) |
+  | log ratio | +0.03 (-0.03 to +0.08) | over the ratio +0.01 (-0.08 to +0.13) |
+  | ratio, a bend on it | +0.06 (-0.06 to +0.14) | over the ratio +0.04 (-0.02 to +0.10) |
+  | ratio, a bend and a jump on it | +0.06 (+0.01 to +0.12) | over the ratio +0.05 (-0.05 to +0.17) |
+  | ratio, a bend on each part | +0.16 (+0.04 to +0.27) | over the ratio +0.14 (+0.05 to +0.23) |
+  | ratio, and ratios of bent parts | +0.45 (+0.35 to +0.55) | over the ratio +0.43 (+0.32 to +0.54) |
+  | told | +0.72 (+0.64 to +0.81) | over the ratio +0.71 (+0.60 to +0.83) |
+[all] n=352
+  | ratio | +0.32 (+0.28 to +0.37) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.27 (+0.23 to +0.32) | over the ratio -0.05 (-0.10 to -0.00) |
+  | ratio, and it straightened | +0.50 (+0.46 to +0.55) | over the ratio +0.18 (+0.15 to +0.21) |
+  | straightened, then ratio | +0.10 (+0.07 to +0.13) | over the ratio -0.22 (-0.27 to -0.18) |
+  | ratio, and the straightened's ratio | +0.38 (+0.33 to +0.44) | over the ratio +0.06 (+0.04 to +0.08) |
+  | share | +0.18 (+0.14 to +0.22) | over the ratio -0.14 (-0.19 to -0.10) |
+  | log ratio | +0.27 (+0.23 to +0.32) | over the ratio -0.05 (-0.10 to -0.00) |
+  | ratio, a bend on it | +0.38 (+0.33 to +0.43) | over the ratio +0.05 (+0.03 to +0.08) |
+  | ratio, a bend and a jump on it | +0.41 (+0.36 to +0.47) | over the ratio +0.09 (+0.06 to +0.12) |
+  | ratio, a bend on each part | +0.44 (+0.39 to +0.49) | over the ratio +0.11 (+0.09 to +0.14) |
+  | ratio, and ratios of bent parts | +0.47 (+0.42 to +0.52) | over the ratio +0.15 (+0.12 to +0.18) |
+  | told | +0.89 (+0.84 to +0.94) | over the ratio +0.56 (+0.52 to +0.60) |
+
+line caught, over the raw columns alone: by what was planted
+[plain] n=32
+  | ratio | +31.13 (+27.41 to +35.19) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +10.20 (+7.80 to +12.69) | over the ratio -20.93 (-23.60 to -18.52) |
+  | ratio, and it straightened | +30.99 (+27.25 to +35.05) | over the ratio -0.14 (-0.21 to -0.09) |
+  | straightened, then ratio | +7.93 (+4.66 to +11.55) | over the ratio -23.20 (-26.93 to -19.72) |
+  | ratio, and the straightened's ratio | +32.20 (+28.32 to +36.61) | over the ratio +1.07 (+0.49 to +1.75) |
+  | share | +3.91 (+2.25 to +5.84) | over the ratio -27.22 (-30.47 to -24.29) |
+  | log ratio | +10.76 (+8.36 to +13.25) | over the ratio -20.37 (-22.96 to -18.01) |
+  | ratio, a bend on it | +30.97 (+27.24 to +35.03) | over the ratio -0.16 (-0.22 to -0.10) |
+  | ratio, a bend and a jump on it | +30.49 (+26.74 to +34.59) | over the ratio -0.64 (-0.80 to -0.51) |
+  | ratio, a bend on each part | +31.66 (+27.81 to +35.94) | over the ratio +0.53 (+0.01 to +1.15) |
+  | ratio, and ratios of bent parts | +31.48 (+27.69 to +35.65) | over the ratio +0.35 (+0.11 to +0.63) |
+  | told | +33.40 (+29.40 to +37.93) | over the ratio +2.27 (+1.38 to +3.28) |
+[after] n=96
+  | ratio | +10.96 (+9.37 to +12.75) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +22.15 (+20.07 to +24.55) | over the ratio +11.19 (+8.78 to +13.83) |
+  | ratio, and it straightened | +24.15 (+22.23 to +26.43) | over the ratio +13.19 (+11.27 to +15.32) |
+  | straightened, then ratio | +9.77 (+7.18 to +12.66) | over the ratio -1.19 (-3.66 to +1.41) |
+  | ratio, and the straightened's ratio | +15.84 (+13.61 to +18.33) | over the ratio +4.87 (+3.35 to +6.61) |
+  | share | +15.36 (+13.14 to +17.69) | over the ratio +4.40 (+1.93 to +6.86) |
+  | log ratio | +22.18 (+20.11 to +24.54) | over the ratio +11.22 (+8.87 to +13.82) |
+  | ratio, a bend on it | +20.25 (+18.49 to +22.24) | over the ratio +9.29 (+7.93 to +10.77) |
+  | ratio, a bend and a jump on it | +20.36 (+18.55 to +22.41) | over the ratio +9.40 (+7.93 to +11.00) |
+  | ratio, a bend on each part | +19.98 (+18.44 to +21.70) | over the ratio +9.01 (+7.73 to +10.45) |
+  | ratio, and ratios of bent parts | +18.51 (+17.04 to +20.19) | over the ratio +7.55 (+6.43 to +8.85) |
+  | told | +25.22 (+23.25 to +27.52) | over the ratio +14.26 (+12.38 to +16.39) |
+[before] n=96
+  | ratio | +23.82 (+20.92 to +26.62) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +14.39 (+12.04 to +16.90) | over the ratio -9.42 (-10.46 to -8.38) |
+  | ratio, and it straightened | +25.79 (+22.65 to +28.93) | over the ratio +1.97 (+1.50 to +2.51) |
+  | straightened, then ratio | +10.06 (+7.09 to +13.24) | over the ratio -13.75 (-16.50 to -11.08) |
+  | ratio, and the straightened's ratio | +25.93 (+22.68 to +29.14) | over the ratio +2.11 (+1.59 to +2.64) |
+  | share | +6.83 (+4.87 to +8.91) | over the ratio -16.99 (-18.68 to -15.24) |
+  | log ratio | +14.91 (+12.51 to +17.42) | over the ratio -8.91 (-9.83 to -7.97) |
+  | ratio, a bend on it | +24.99 (+21.88 to +27.97) | over the ratio +1.17 (+0.90 to +1.46) |
+  | ratio, a bend and a jump on it | +24.65 (+21.52 to +27.71) | over the ratio +0.83 (+0.50 to +1.20) |
+  | ratio, a bend on each part | +29.11 (+25.44 to +32.76) | over the ratio +5.29 (+4.11 to +6.48) |
+  | ratio, and ratios of bent parts | +28.81 (+25.21 to +32.35) | over the ratio +4.99 (+3.99 to +6.01) |
+  | told | +32.44 (+28.43 to +36.53) | over the ratio +8.63 (+6.98 to +10.29) |
+[break: bend on] n=32
+  | ratio | +41.17 (+37.07 to +45.65) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +4.49 (+3.17 to +5.84) | over the ratio -36.68 (-40.23 to -33.56) |
+  | ratio, and it straightened | +45.90 (+41.92 to +50.23) | over the ratio +4.73 (+3.95 to +5.51) |
+  | straightened, then ratio | +5.33 (+3.25 to +7.55) | over the ratio -35.84 (-40.17 to -31.94) |
+  | ratio, and the straightened's ratio | +45.61 (+40.60 to +51.14) | over the ratio +4.44 (+3.38 to +5.52) |
+  | share | +1.85 (+1.22 to +2.46) | over the ratio -39.31 (-43.99 to -35.03) |
+  | log ratio | +4.87 (+3.45 to +6.28) | over the ratio -36.30 (-39.70 to -33.31) |
+  | ratio, a bend on it | +45.42 (+41.55 to +49.69) | over the ratio +4.25 (+3.50 to +5.02) |
+  | ratio, a bend and a jump on it | +45.56 (+41.65 to +49.81) | over the ratio +4.39 (+3.61 to +5.19) |
+  | ratio, a bend on each part | +44.29 (+40.24 to +48.66) | over the ratio +3.12 (+2.50 to +3.77) |
+  | ratio, and ratios of bent parts | +44.87 (+40.76 to +49.36) | over the ratio +3.70 (+3.24 to +4.18) |
+  | told | +51.58 (+47.01 to +56.49) | over the ratio +10.41 (+9.13 to +11.72) |
+[break: jump on] n=32
+  | ratio | +10.64 (+8.36 to +13.04) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +11.60 (+9.55 to +13.94) | over the ratio +0.97 (-1.44 to +3.52) |
+  | ratio, and it straightened | +14.50 (+12.54 to +16.60) | over the ratio +3.86 (+2.23 to +5.63) |
+  | straightened, then ratio | +7.71 (+4.90 to +10.98) | over the ratio -2.93 (-5.74 to -0.05) |
+  | ratio, and the straightened's ratio | +13.09 (+10.82 to +15.52) | over the ratio +2.45 (+1.09 to +3.94) |
+  | share | +5.29 (+3.03 to +7.96) | over the ratio -5.35 (-7.45 to -3.22) |
+  | log ratio | +12.23 (+10.21 to +14.52) | over the ratio +1.59 (-0.87 to +4.15) |
+  | ratio, a bend on it | +18.60 (+16.69 to +20.77) | over the ratio +7.97 (+5.97 to +10.07) |
+  | ratio, a bend and a jump on it | +50.09 (+47.67 to +52.75) | over the ratio +39.45 (+36.70 to +42.31) |
+  | ratio, a bend on each part | +14.03 (+12.15 to +15.94) | over the ratio +3.40 (+2.09 to +4.80) |
+  | ratio, and ratios of bent parts | +18.52 (+16.76 to +20.52) | over the ratio +7.88 (+5.67 to +10.17) |
+  | told | +52.39 (+49.90 to +55.11) | over the ratio +41.75 (+39.02 to +44.67) |
+[break: bend above] n=32
+  | ratio | +16.57 (+13.75 to +19.59) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.52 (+0.26 to +0.80) | over the ratio -16.04 (-19.02 to -13.27) |
+  | ratio, and it straightened | +21.24 (+18.26 to +24.59) | over the ratio +4.68 (+4.12 to +5.27) |
+  | straightened, then ratio | +0.79 (+0.43 to +1.16) | over the ratio -15.78 (-18.72 to -13.05) |
+  | ratio, and the straightened's ratio | +19.29 (+16.12 to +22.75) | over the ratio +2.72 (+1.91 to +3.62) |
+  | share | +1.84 (+1.22 to +2.46) | over the ratio -14.73 (-17.72 to -11.91) |
+  | log ratio | +0.53 (+0.26 to +0.81) | over the ratio -16.03 (-18.97 to -13.27) |
+  | ratio, a bend on it | +19.52 (+16.78 to +22.49) | over the ratio +2.95 (+2.50 to +3.41) |
+  | ratio, a bend and a jump on it | +19.18 (+16.25 to +22.35) | over the ratio +2.61 (+2.21 to +3.02) |
+  | ratio, a bend on each part | +20.24 (+17.18 to +23.52) | over the ratio +3.67 (+3.10 to +4.27) |
+  | ratio, and ratios of bent parts | +24.41 (+21.33 to +27.89) | over the ratio +7.84 (+6.77 to +8.90) |
+  | told | +27.44 (+23.92 to +31.54) | over the ratio +10.87 (+9.33 to +12.43) |
+[break: bend below] n=32
+  | ratio | +3.09 (+1.98 to +4.40) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +0.87 (+0.45 to +1.40) | over the ratio -2.21 (-3.09 to -1.48) |
+  | ratio, and it straightened | +3.13 (+2.08 to +4.40) | over the ratio +0.04 (-0.04 to +0.11) |
+  | straightened, then ratio | +0.57 (+0.13 to +1.13) | over the ratio -2.52 (-3.44 to -1.75) |
+  | ratio, and the straightened's ratio | +3.42 (+2.28 to +4.74) | over the ratio +0.34 (+0.16 to +0.51) |
+  | share | +0.45 (+0.24 to +0.71) | over the ratio -2.64 (-3.80 to -1.66) |
+  | log ratio | +0.84 (+0.43 to +1.35) | over the ratio -2.25 (-3.14 to -1.50) |
+  | ratio, a bend on it | +3.11 (+2.03 to +4.39) | over the ratio +0.02 (-0.06 to +0.10) |
+  | ratio, a bend and a jump on it | +2.75 (+1.65 to +4.06) | over the ratio -0.34 (-0.51 to -0.18) |
+  | ratio, a bend on each part | +6.25 (+4.58 to +8.14) | over the ratio +3.16 (+2.45 to +3.90) |
+  | ratio, and ratios of bent parts | +9.15 (+6.99 to +11.59) | over the ratio +6.06 (+4.89 to +7.32) |
+  | told | +11.61 (+9.31 to +14.21) | over the ratio +8.52 (+7.26 to +9.89) |
+[all] n=352
+  | ratio | +18.81 (+17.27 to +20.41) | over the ratio +0.00 (+0.00 to +0.00) |
+  | ratio, then straightened | +12.48 (+11.31 to +13.78) | over the ratio -6.33 (-8.08 to -4.51) |
+  | ratio, and it straightened | +24.14 (+22.61 to +25.79) | over the ratio +5.33 (+4.55 to +6.21) |
+  | straightened, then ratio | +7.44 (+6.26 to +8.79) | over the ratio -11.37 (-13.08 to -9.77) |
+  | ratio, and the straightened's ratio | +21.72 (+20.00 to +23.48) | over the ratio +2.91 (+2.42 to +3.43) |
+  | share | +7.26 (+6.27 to +8.38) | over the ratio -11.55 (-13.35 to -9.81) |
+  | log ratio | +12.77 (+11.59 to +14.06) | over the ratio -6.04 (-7.78 to -4.28) |
+  | ratio, a bend on it | +23.03 (+21.55 to +24.62) | over the ratio +4.22 (+3.66 to +4.86) |
+  | ratio, a bend and a jump on it | +25.73 (+24.05 to +27.55) | over the ratio +6.92 (+5.72 to +8.24) |
+  | ratio, a bend on each part | +23.97 (+22.38 to +25.67) | over the ratio +5.16 (+4.56 to +5.78) |
+  | ratio, and ratios of bent parts | +24.58 (+23.00 to +26.16) | over the ratio +5.77 (+5.23 to +6.35) |
+  | told | +31.76 (+29.92 to +33.68) | over the ratio +12.95 (+11.69 to +14.36) |
