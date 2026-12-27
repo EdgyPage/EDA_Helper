@@ -228,7 +228,7 @@ COPILOT_FILES = (
     "22-a-periods-run-file.md", "23-questions-worth-asking.md",
     "24-when-two-index-lines-fit.md", "25-a-report-s-views.md",
     "26-what-explore-left-out.md", "27-an-effects-report-s-events-and-units.md",
-    "28-the-run-log.md")
+    "28-the-run-log.md", "29-what-a-log-holds.md")
 # Each release's Copilot index: the files it added or changed, which 00-start-here.md points
 # to.
 COPILOT_INDEXES: dict[str, tuple[str, ...]] = {

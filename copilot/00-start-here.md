@@ -6,8 +6,8 @@ to load, load this file and file 24 together; Copilot then follows Output.
 
 ## Terms
 
-- **Copilot file**: one of the twenty-nine files here; each teaches one task. Every word they
-  use is defined in `17-what-a-word-means.md`.
+- **Copilot file**: one of the thirty files here; each teaches one task. Every word they
+  use is in `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods,
   describe, experiment or forecast. A **run** is one run of a Workflow, started in a notebook.
 - **Time-to-event** Target: how long each item followed, such as a customer, waits for an event.
@@ -32,19 +32,20 @@ to load, load this file and file 24 together; Copilot then follows Output.
 - `14-a-split-and-combinations.md`: the Split, or a new column.
 - `15-a-lead.md`: a Lead in a Report.
 - `16-a-model-warning.md`: a model's warning or refusal.
-- `17-what-a-word-means.md`: what a word these files use means.
+- `17-what-a-word-means.md`: a word these files use.
 - `18-a-report-s-model-and-data-parts.md`: a Report's model scores, drift, capability, best
   level or time to event.
-- `19-a-model-card.md`: explaining a pasted Model card.
+- `19-a-model-card.md`: a pasted Model card.
 - `20-the-guided-search.md`: the Guided search, its budget and pins.
 - `21-a-clean-dataset-as-a-csv-file.md`: a Clean dataset as a CSV file.
 - `22-a-periods-run-file.md`: a periods run's Run file.
 - `23-questions-worth-asking.md`: "Questions worth asking" in an explore run.
-- `24-when-two-index-lines-fit.md`: the Rules between two Index lines, loaded with this file.
+- `24-when-two-index-lines-fit.md`: the Rules between two Index lines, with this file.
 - `25-a-report-s-views.md`: a Report view, how sure a finding is, or a pointer; with 05.
 - `26-what-explore-left-out.md`: a stopped search, a class, a smaller model.
 - `27-an-effects-report-s-events-and-units.md`: visits, hours, keys; with 06.
 - `28-the-run-log.md`: who decided what in a run, and why.
+- `29-what-a-log-holds.md`: what each run logs; with 28.
 
 ## Index: when you would type X, load Y
 
@@ -76,7 +77,7 @@ to load, load this file and file 24 together; Copilot then follows Output.
 | P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=`, "Notes" | 05, 25 |
 | P25 | "what explore left out", "the search stopped", "no rank", noise, redundant, "fewer Predictors" | 26 |
 | P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
-| P27 | `run-log.csv`, the run log, "who left this out" | 28 |
+| P27 | `run-log.csv`, the run log, "who left this out" | 28, 29 |
 
 ## Rules every request keeps
 

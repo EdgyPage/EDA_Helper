@@ -39,7 +39,9 @@ _SETTLED = {"accept": "accepted {what}{in_bulk} as it was made",
             "change": "accepted {what}{in_bulk} with another value",
             "reject": "rejected {what}"}
 # The parameters that say, with a row's columns, which choice it is about.
-_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family")
+_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family", "graph",
+                 "node", "segment", "modifier_node", "modifier", "first_node", "second_node",
+                 "factor", "term")
 WITHDRAWN = "choice_withdrawn"
 
 

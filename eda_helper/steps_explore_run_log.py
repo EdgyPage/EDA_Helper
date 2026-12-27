@@ -6,6 +6,7 @@ the values a Replay script needs to make a model again (`replay_recipe.recipe_fr
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from itertools import chain
 from pathlib import Path
 
@@ -41,7 +42,7 @@ from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
-    as_sentence, cards_of, list_name_of, log_judged_models, log_search, settings_of,
+    cards_of, list_name_of, log_judged_models, log_search, settings_of,
 )
 from .steps_prepare import (
     WEIGHT_COLUMN, PreparedChange, _changes_made_of, _kind_and_settings_of,
@@ -51,7 +52,7 @@ from .suite_models import (
     TREE_LEAF_SHARE, ModelRows,
 )
 from .text import number_text, signed_number_text
-from .wording import count_of, joined_as_list
+from .wording import as_sentence, count_of, joined_as_list
 
 LINKS_RECORD_PREFIX = "record:links-"
 # How the id of the models' scores on the Confirmation part starts, before a Target's name.
@@ -113,9 +114,7 @@ def log_datasets(inputs: StepInputs, result: StepResult,
     link used, each dataset left out, each Target and each category read by its top levels, and
     each of a Target's `repeated_marks` (`run_plan.without_repeated_marks`)."""
     rows = result.log_rows
-    names = inputs.run_file["inputs"]["clean_datasets"]
-    for name in names:
-        _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
+    log_clean_datasets(rows, inputs)
     for artifact in result.artifacts:
         if artifact.id.startswith(LINKS_RECORD_PREFIX):
             _log_links(rows, artifact, inputs.run_file)
@@ -130,6 +129,13 @@ def log_datasets(inputs: StepInputs, result: StepResult,
                           reason=f"Prepare made it to mark the rows where {column} is missing, "
                                  f"and {column} is offered too, which says the same. Explore "
                                  f"marks those rows itself where it fills {column}.")
+
+
+def log_clean_datasets(rows: list[LogRow], inputs: StepInputs) -> None:
+    """Add a row for each Clean dataset the Run file names, for any Workflow that reads them."""
+    names = inputs.run_file["inputs"]["clean_datasets"]
+    for name in names:
+        _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
 
 
 def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -> None:
@@ -172,20 +178,28 @@ def _log_links(rows: list[LogRow], record: ArtifactData, run_file: dict[str, obj
     named = [entry["dataset"] for entry in run_file["links"]["datasets"]]
     for link in record.data["links"]:
         keys = joined_as_list(link["keys"])
-        when = "The Run file says that its values never change."
-        if link["known_at"] is not None:
-            when = (f"Only values known by the row's cutoff are read, by {link['known_at']}, "
-                    "or dated its own day where either has no hour.")
-        by, whose = TOOLBOX, ""
-        if link["dataset"] in named:
-            by, whose = PERSON, " The Run file names this link."
-        record_action(rows, "link_used", by=by, dataset=link["dataset"], evidence=record.id,
-                      parameters={"keys": link["keys"], "columns": link["columns"],
-                                  "known_at": link["known_at"]},
-                      reason=f"Its rows are matched to the Target's by {keys}. {when}{whose}")
+        log_link(rows, link, is_named=link["dataset"] in named, evidence=record.id,
+                 how=f"Its rows are matched to the Target's by {keys}.",
+                 when=f"Only values known by the row's cutoff are read, by {link['known_at']}, "
+                      "or dated its own day where either has no hour.")
     for warning in record.data["left_out"]:
         record_action(rows, "dataset_left_out", evidence=record.id,
                       parameters={"left_out": warning}, reason=as_sentence(warning))
+
+
+def log_link(rows: list[LogRow], link: Mapping[str, object], *, is_named: bool, evidence: str,
+             how: str, when: str) -> None:
+    """Add a row for one `link`, its `dataset`, `keys`, `columns` and `known_at`, the person's
+    where the Run file names it (`is_named`): `how` its rows are matched, and `when` its values
+    count, where `known_at` says when each was known."""
+    if link["known_at"] is None:
+        when = "The Run file says that its values never change."
+    by, whose = TOOLBOX, ""
+    if is_named:
+        by, whose = PERSON, " The Run file names this link."
+    record_action(rows, "link_used", by=by, dataset=link["dataset"], evidence=evidence,
+                  parameters={name: link[name] for name in ("keys", "columns", "known_at")},
+                  reason=f"{how} {when}{whose}")
 
 
 def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:

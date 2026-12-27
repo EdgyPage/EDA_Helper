@@ -318,10 +318,15 @@ def factor_clause_sentence(factor: str, claim: str, *, intent_to_treat: bool = F
     return f"{sentence}."
 
 
+def as_sentence(text: str) -> str:
+    """`text` ending in a full stop."""
+    return text if text.endswith(".") else f"{text}."
+
+
 def level_against_best_text(compared: str, reference: str, *, exposure: str, target: str,
                             difference: str, interval: tuple[str, str], direction: str,
                             level: float = 0.95, is_best: bool = True,
-                            tied_for_best: bool = False) -> str:
+                            tied_for_best: bool = False, is_earlier: bool = False) -> str:
     """The clause for one level of a category exposure against the level it is compared with,
     to sit inside `graph_conditional_sentence`: the Target at `exposure` `compared` would be
     `difference` (in its units, without its sign) `direction` ("higher" or "lower"), with its
@@ -329,15 +334,18 @@ def level_against_best_text(compared: str, reference: str, *, exposure: str, tar
     "the best <exposure>"; "one of the levels of <exposure> tied for best" where
     `tied_for_best` (other levels tie with it,
     so the data can't separate them); or, with `is_best` False (no direction is better), "the
-    <exposure> with the most rows". With `direction` "", for an interval that holds 0, it says
-    that neither is clear, `difference` and `interval` then with their signs.
-    For example, "delivery days at site north would be 1.2
+    <exposure> with the most rows"; or, with `is_earlier`, "the <exposure> the earlier estimate
+    compared with", for an estimate made again on other rows. With `direction` "", for an
+    interval that holds 0, it says that neither is clear, `difference` and `interval` then with
+    their signs. For example, "delivery days at site north would be 1.2
     days higher (95% interval 0.9 to 1.5) than at site east, the best site"."""
     if direction not in ("higher", "lower", ""):
         raise ValueError(f'A level is "higher" or "lower" than the level it is compared with, '
                          f'or "" where neither is clear; it was given {direction!r}.')
     low, high = interval
-    if not is_best:
+    if is_earlier:
+        named = f"the {exposure} the earlier estimate compared with"
+    elif not is_best:
         named = f"the {exposure} with the most rows"
     elif tied_for_best:
         named = f"one of the levels of {exposure} tied for best"

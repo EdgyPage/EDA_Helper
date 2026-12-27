@@ -179,6 +179,7 @@ FILES: tuple[str, ...] = (
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
     "run_log/trace.py", "steps_explore_run_log.py", "steps_explore_run_log_search.py",
+    "steps_effects_run_log.py",                         # 34 effects' rows of the run log
     "report_decided.py",                                # 45 the Topic "How this run decided"
     "search_comparisons.py",                            # 42 why the search took an option
 )
@@ -217,7 +218,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "charts_time", "charts_place", "charts_experiment")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
-        "steps_describe", "steps_explore_confirmation", "steps_explore_control_charts",
+        "steps_effects_run_log", "steps_describe", "steps_explore_confirmation",
+        "steps_explore_control_charts",
         "steps_explore_dataset", "steps_explore_distributions", "steps_explore_drift",
         "steps_explore_features", "steps_explore_grid", "steps_explore_interactions",
         "steps_explore_model_cards", "steps_explore_model_costs",

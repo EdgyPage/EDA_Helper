@@ -7,6 +7,7 @@
 id = "T2801"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 These rows are from my run-log.csv. What did the run do, and who chose the model?
 '''
@@ -31,6 +32,7 @@ table:leaderboard-order_value).
 id = "T2802"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 Walk me through what this run decided. Which model did it end up with?
 '''
@@ -55,6 +57,7 @@ table:leaderboard-scrap). Row 77 replaces row 40, so the first pick no longer ho
 id = "T2803"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 What happened to order_value-elastic_net-searched-1, start to finish?
 '''
@@ -79,6 +82,7 @@ the model that came first.
 id = "T2804"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 Follow late-logit-searched-1 for me. Is it the same model as late-logit-full?
 '''
@@ -102,6 +106,7 @@ Validation (row 90, table:leaderboard-late).
 id = "T2805"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 Why was the shallow tree dropped for weight_kg? Did someone on my team do that?
 '''
@@ -122,6 +127,7 @@ interval is above 0, and this one isn't. The baseline is the model that reads no
 id = "T2806"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 Our nearest neighbours model has a score for returned but it is gone from the ranking. Who took it out and why?
 '''
@@ -143,6 +149,7 @@ interval is above 0, so the search dropped it.
 id = "T2807"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 Who left humidity out of the models for scrap, and why? I never agreed to that.
 '''
@@ -163,6 +170,7 @@ Predictor (row 33).
 id = "T2808"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 fax_number is missing from our Clean dataset but site is still there. Who decided that?
 '''
@@ -185,6 +193,7 @@ May." (row 24), so it was kept. The log says "person", not which one.
 id = "T2809"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 This is my prepare run's log. How did it fill the blanks in weight_kg?
 '''
@@ -204,6 +213,7 @@ Helper proposed one (row 9, table:types-form), and a person accepted it, in bulk
 id = "T2810"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 It says yes for the leakage check on late, so which column is leaking? And which other settings did the search try for the tree?
 '''
@@ -225,6 +235,7 @@ didn't take.
 id = "T2811"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 Why don't the linear models of scrap read oven_age? Did somebody take it out?
 '''
@@ -245,6 +256,7 @@ The forests Family read the full list, which leaves nothing out (row 49, profile
 id = "T2812"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 region isn't used for the Target returned, and k-nearest neighbours doesn't read weight_kg. Who decided each?
 '''
