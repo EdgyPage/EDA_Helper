@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -39,13 +40,18 @@ import pandas as pd
 import pytest
 
 import run_log_checks
+import scaling
 import test_steps_periods as periods_study
-from eda_helper import steps_periods
+from eda_helper import steps_periods, suite_control_charts
 from eda_helper.artifacts import artifact_id_of
-from eda_helper.period_search import PeriodSearch, id_name_of_parts, searches_of
+from eda_helper.period_search import (PeriodSearch, TimelinePeriods, TimeTable,
+                                      id_name_of_parts, searches_of)
 from eda_helper.records import ArtifactData, StepResult
 from eda_helper.run import Run
 from eda_helper.run_log import LogRow
+from eda_helper.steps_periods_run_log import (log_changes, log_period_count, log_search_chart,
+                                              log_searches, log_test)
+from eda_helper.text import percent_text
 from run_log_checks import as_logged
 from test_steps_effects import results_of
 
@@ -299,6 +305,15 @@ def test_each_group_is_a_lead_offered_or_left_out_with_the_reason(planted: Logge
         for number in ("error_here", "error_overall", "gap_closed_by_columns"):
             assert held[number] == as_logged(each[number]), number
         assert "; ".join(held["not_passed"]) == each["not_passed"]
+        best = misses.data.set_index("segment").loc[each["segment"]]
+        assert (held["large_miss_share"], held["low"], held["high"]) == tuple(
+            as_logged(best[name]) for name in (
+                "large_miss_share", "large_miss_share_low", "large_miss_share_high"))
+        assert held["low"] > held["large_miss_share_overall"]
+        assert held["largest_adjusted_p_value"] < 1 - held["confidence"]
+        interval = f"{percent_text(held['low'])} to {percent_text(held['high'])}"
+        for said in (offered[each["segment"]].reason, each["sentence"]):
+            assert interval in said
         assert " ".join(held["data_problems"]) == each["data_problems"]
 
 
@@ -373,3 +388,57 @@ def test_the_log_holds_no_row_of_the_data(periods: Logged) -> None:
     assert periods.of("periods_searched")
     text = (periods.run_folder / "packet" / "run-log.csv").read_text(encoding="utf-8")
     assert re.search(r"\bW\d{3}\b", text) is None, "a worker's id"
+
+
+# --- The cost of the rows ---------------------------------------------------------------------
+
+
+def _logged_at(weeks: int) -> Callable[[], list[LogRow]]:
+    """The job that logs one search's rows over so many weeks, from results made beforehand:
+    three Periods, with a change in each of two Predictors between them, and a chart of each."""
+    starts = np.datetime64("2020-01-06") + 7 * np.arange(weeks)
+    predictors = ["oven_temp", "speed"]
+    search = PeriodSearch(key="k", clean_dataset="clean-batches-1", derived_sets=[],
+                          date_column="made_on", target="scrap", predictors=predictors,
+                          types=dict.fromkeys(predictors, "numeric"), grouping_column=None,
+                          segment=None, rows=weeks, column_stem="scrap")
+    table = TimeTable(grain="week", predictors=predictors, starts=starts,
+                      rows=np.ones(weeks), dropped=[], quantiles={}, scales={}, medians={},
+                      shares={}, levels={})
+    found = TimelinePeriods(distances=np.zeros((weeks, weeks)), costs={},
+                            starts={3: [0, weeks // 3, 2 * weeks // 3]}, count=3, runner_up=2,
+                            marked_count=3, cross_check=[], fragile=[weeks // 3])
+    changes = pd.DataFrame([{
+        "predictor": name, "earlier": earlier, "later": earlier + 1, "measure": "difference",
+        "estimate": 1.0, "interval_low": 0.5, "interval_high": 1.5, "interval_method": "blocks",
+        "rows": weeks, "weeks_or_days": weeks, "label": "in-sample", "p_value": None,
+        "adjusted_p_value": None} for name in predictors for earlier in (1, 2)])
+    published = ArtifactData(id="table:effects", kind="table", title="", caption="", n=weeks,
+                             data=changes)
+    test = ArtifactData(id="test:timeline", kind="test result", title="", caption="", n=weeks,
+                        data={"p_value": 0.01, "kept": True, "seed": 1, "share_removed": 0.4,
+                              "sentence": "They are kept."})
+    chart = suite_control_charts.weekly_chart_of(
+        pd.Series(np.random.default_rng(3).normal(size=2 * weeks)),
+        pd.Series(np.repeat(starts, 2)), [])
+
+    def job() -> list[LogRow]:
+        log: list[LogRow] = []
+        log_searches(log, [search])
+        for name in predictors:
+            log_search_chart(log, search, name, chart, "table:chart")
+        log_period_count(log, search, table, found, "table:search")
+        log_test(log, search, "timeline", test, 0.95)
+        log_changes(log, search, published, 0.95)
+        return log
+    return job
+
+
+def test_twice_the_weeks_give_no_more_rows() -> None:
+    """A search's rows go by its Periods and Predictors, never by its weeks."""
+    assert len(_logged_at(104)()) == len(_logged_at(208)()) == 9
+
+
+@pytest.mark.scaling
+def test_logging_a_search_takes_no_more_than_as_long_again_for_twice_the_weeks() -> None:
+    scaling.check_time_scales(_logged_at, (104, 208), turns=20)

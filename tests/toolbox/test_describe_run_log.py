@@ -36,7 +36,9 @@ A published number is in its row at every digit, and is None where the table has
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -45,11 +47,14 @@ import pytest
 
 import eda_helper as eh
 import run_log_checks
+import scaling
 from eda_helper import (cache, clean_dataset, report_describe, run_file, steps_describe,
-                        steps_explore, suite_distributions, workflows)
+                        steps_explore, suite_control_charts, suite_distributions, workflows)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import ArtifactData, LineageEntry, StepInputs, StepResult
 from eda_helper.run_log import LogRow
+from eda_helper.steps_describe_run_log import (log_chart, log_columns_read, log_distribution,
+                                               log_headlines, log_overlap, log_pairs)
 from explore_walks import edit_run_file, fewer_resamples, printed_by
 from run_log_checks import as_logged
 from test_replay_script import lists_in
@@ -297,6 +302,27 @@ def test_each_headline_has_a_row_in_the_report_s_order(orders: Logged) -> None:
         assert (row.by, row.evidence) == ("toolbox", steps_describe.ASSOCIATIONS_ID)
 
 
+def test_a_pair_that_goes_together_perfectly_leads_and_says_what_that_often_means(
+        orders: Logged) -> None:
+    """`site` and `area` name the same places, which rounding once kept from leading."""
+    first = min(orders.of("headline_chosen"), key=lambda row: row.parameters["place"])
+    assert {first.parameters["first"], first.parameters["second"]} == {"site", "area"}
+    assert (first.parameters["low"], first.parameters["high"]) == (1, 1)
+    claim = orders.results["associations"].claims[0]
+    for said in (first.reason, claim.text, " ".join(findings_of(orders)[0].warnings)):
+        assert "one column is made from the other or says the same thing" in said
+
+
+def test_a_weak_pair_that_leads_is_never_called_strong(orders: Logged) -> None:
+    weak = [(row, finding) for row, finding in zip(orders.of("headline_chosen"),
+                                                   findings_of(orders), strict=True)
+            if row.parameters["high"] < 0.3]
+    assert weak
+    for row, finding in weak:
+        for said in (row.reason, " ".join(finding.warnings)):
+            assert "though weak" in said and "It is strong" not in said
+
+
 def test_each_stronger_pair_that_doesn_t_lead_has_a_row_with_the_reason(orders: Logged) -> None:
     pairs = orders.published(steps_describe.ASSOCIATIONS_ID).data
     measured = pairs[pairs["estimate"].notna()].drop_duplicates(["first", "second"])
@@ -398,6 +424,9 @@ def test_each_weekly_chart_has_a_row_with_the_chart_chosen(described: Logged) ->
         assert chart_id == artifact_id_of("table:control-chart", row.column)
         assert f"on the {row.parameters['chart']} chart" in charts[chart_id].caption
         assert row.parameters["date_column"] == "order_date"
+        # The reason is of this column: how many of its own weeks the other limits would leave.
+        weeks = len(charts[chart_id].data)
+        assert f"{row.parameters['outside_within_limits']} of its {weeks} weeks" in row.reason
 
 
 @pytest.mark.parametrize(("name", "column", "limits"), [
@@ -472,3 +501,46 @@ def test_a_row_for_each_measure_and_not_for_each_pair(orders: Logged) -> None:
     pairs = orders.of("pairs_ranked")
     assert len(pairs) == 1 and pairs[0].parameters["pairs"] > len(orders.rows)
     assert len(orders.of("headline_chosen")) <= 5
+
+
+# --- The cost of the rows ---------------------------------------------------------------------
+
+
+def _logged_at(columns: int) -> Callable[[], list[LogRow]]:
+    """The job that logs describe's rows for `columns` measures, from results made beforehand:
+    each one's distribution and chart, every pair of them, and what overlaps."""
+    rng = np.random.default_rng(7)
+    names = [f"x{number}" for number in range(columns)]
+    values = pd.Series(rng.lognormal(3, 0.5, 400))
+    fits = suite_distributions.fits_of(values.to_numpy(), "numeric", steps_describe.SEED)
+    dates = pd.Series(np.datetime64("2024-01-01") + np.arange(400))
+    chart = suite_control_charts.weekly_chart_of(values, dates, [])
+    pairs = pd.DataFrame(itertools.combinations(names, 2), columns=["first", "second"])
+    estimates = np.sort(rng.random(len(pairs)))[::-1]
+    pairs = pairs.assign(measure="Pearson r", estimate=estimates, low=estimates - 0.1,
+                         high=estimates + 0.1, n=400, note="")
+
+    def job() -> list[LogRow]:
+        log: list[LogRow] = []
+        log_columns_read(log, CLEAN, ["training"], 400, dict.fromkeys(names, "numeric"),
+                         "table:a")
+        for name in names:
+            log_distribution(log, name, fits, steps_describe.SEED, "table:fits")
+            log_chart(log, CLEAN, name, chart, "order_date", "table:chart")
+        log_pairs(log, pairs, {}, with_intervals=30, interval_rows=400, level=LEVEL,
+                  seed=steps_describe.SEED, evidence=steps_describe.ASSOCIATIONS_ID)
+        log_headlines(log, steps_describe._headline_pairs(pairs, []), LEVEL,
+                      steps_describe.ASSOCIATIONS_ID)
+        log_overlap(log, names, {}, [names], 400, steps_describe.VIF_ID)
+        return log
+    return job
+
+
+def test_the_rows_for_twice_the_columns_are_two_more_a_column() -> None:
+    """One for a column's distribution and one for its chart; the pairs share theirs."""
+    assert len(_logged_at(80)()) - len(_logged_at(40)()) == 2 * 40
+
+
+@pytest.mark.scaling
+def test_logging_describe_takes_as_long_again_for_twice_the_columns() -> None:
+    scaling.check_time_scales(_logged_at, (40, 80), turns=20)

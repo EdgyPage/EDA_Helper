@@ -25,6 +25,30 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Predictor that gives its Target away, the difference in a Target's mean that the data could show,
   and the counts of Validation rows and Units in each group. In 0.5 they read those rows too, so
   which Predictors the plan proposes leaving out, and those numbers, can change.
+- **Describe no longer reads the Split's own columns as data.** Where prepare took more rows from
+  some groups than their share, the Clean dataset holds each row's weight in
+  `split_stratum_weight`. In 0.5, describe measured that column like any other: it had a
+  distribution, a weekly chart and a VIF, it could be in the pair the Report leads with, and it
+  changed the overlap of other columns, the groups of rows and the count of columns. In a test of
+  600 rows, the first pair was `size` and the weight (Pearson r -0.979), and `site` had an infinite
+  VIF. Without the weight, the first pair is `size` and `site` (0.979), and `site` has a VIF of
+  23.8. Describe now leaves out `part`, `split_left_out` and `split_stratum_weight` everywhere. The
+  Run summary of every run, and a forecast's, no longer count them among the columns either.
+- **Two columns that go together perfectly can now lead a describe Report.** Where two categories
+  name the same places, rounding put Cramér's V at 1.0000000000000002, outside its own interval of
+  1 to 1, and 0.5's Report left the pair out of its first findings. Cramér's V, and epsilon squared
+  in explore's tests, now stay within 0 to 1 and inside their intervals. The Report says that such a
+  pair often means that one column is made from the other or says the same thing.
+- **Describe says how strong a pair is.** A pair is called strong only where all of its interval is
+  0.5 or more from 0, and weak where all of it is within 0.3 of 0. The Report's first findings can
+  hold weak pairs, and now say so.
+- **A forecast says how little its interval may rest on.** The sentence on the first week ahead now
+  gives the number of Validation weeks behind its interval and, under 20 weeks, says that it can be
+  far off. Where the test for a pattern doesn't show one, the Report says that and gives the
+  p-value. It said that the weeks showed "no sign of a pattern".
+- **A Lead in a periods run gives what "measurably more" rests on.** Its sentence now has the share
+  of the group's rows that the model misses by a lot, with its interval, the share of all rows, and
+  the largest of the models' p-values.
 - **Prediction intervals.** Those of every skewed Target come from quantile regressions, so they
   can change too. A few of them had the same width at every row, because a fit didn't converge.
   Where that fit now converges, their width can differ from row to row. With a long Predictor

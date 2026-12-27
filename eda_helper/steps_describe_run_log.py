@@ -9,14 +9,16 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from .associations import strength_sentence_of
 from .collinearity import FLAG_VIF, PRUNE_VIF
 from .graphical_models import GaussianGraphicalModel
 from .outliers import UnusualRows
 from .records import ArtifactData, LogRow
 from .run_log import record_action
 from .run_log.actions import PERSON, TOOLBOX
+from .suite_control_charts import ControlChart
 from .suite_distributions import DistributionFits
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
 
@@ -112,7 +114,8 @@ def log_headlines(log: list[LogRow], pairs: HeadlinePairs, level: float, evidenc
         record_action(log, "headline_chosen", evidence=evidence,
                       reason=f"It is number {number_text(place)} of the strongest pairs whose "
                              "interval holds their estimate and whose columns don't go "
-                             "together by how they were made.",
+                             "together by how they were made, as far as the Lineage says. "
+                             + strength_sentence_of(row["estimate"], row["low"], row["high"]),
                       parameters={"place": place, "first": row["first"],
                                   "second": row["second"], "measure": row["measure"],
                                   "estimate": row["estimate"], "low": row["low"],
@@ -122,9 +125,8 @@ def log_headlines(log: list[LogRow], pairs: HeadlinePairs, level: float, evidenc
         reason = "It has no interval, so the Report doesn't lead with it."
         if pair.has_interval:
             reason = ("Its interval doesn't hold its estimate, so the Report doesn't lead with "
-                      "it, however strong it is. That can happen where the interval is made on "
-                      "a sample of the rows, or where the measure is at its largest and the "
-                      "two differ by rounding.")
+                      "it, however large it is. That can happen where the interval is made on "
+                      "a sample of the rows and the estimate on all of them.")
         if pair.is_made_together:
             reason = ("Its columns go together by how they were made, such as a column and the "
                       "one made from it, so its strength says little new.")
@@ -214,18 +216,29 @@ def log_drift(log: list[LogRow], by_part: ArtifactData, parts: list[str], date: 
                               "confidence": level})
 
 
-def log_chart(log: list[LogRow], dataset: str, column: str, chart: str, date: str,
-              rows_read: int, evidence: str, *, why: str = "") -> None:
+def log_chart(log: list[LogRow], dataset: str, column: str, chart: ControlChart, date: str,
+              evidence: str, *, why: str = "") -> None:
     """Add a row for one weekly control `chart` of a column, along `date`, which periods' steps
-    add too: `why` the chart was chosen, where there was a choice, and why an I-MR chart reads
-    each week's mean."""
+    add too: `why` the chart was chosen, where there was a choice, and, for an I-MR chart of
+    each week's mean, how many of this column's weeks limits from the spread within weeks would
+    leave out."""
     reasons = [why] if why else []
-    if chart == "i_mr":
-        reasons.append("Each week's mean is one value, since limits from the spread within "
-                       "weeks would be so narrow that many weeks fall outside them.")
+    if chart.chart == "i_mr":
+        outside, weeks = chart.outside_within_limits, len(chart.subgroups)
+        reasons.append("Each week's mean is one value, and the limits come from how far the "
+                       "means move from week to week.")
+        if outside is None:
+            reasons.append(f"The values of {column} don't differ within any week, so no limits "
+                           "could come from the spread there.")
+        else:
+            reasons.append("Limits from the spread within weeks get narrower the more rows a "
+                           f"week has. For {column}, they would leave {number_text(outside)} "
+                           f"of its {count_of(weeks, 'week')} "
+                           f"({percent_text(outside / weeks)}) outside.")
     record_action(log, "column_charted", column=column, dataset=dataset, evidence=evidence,
                   reason=" ".join(reasons),
-                  parameters={"chart": chart, "date_column": date, "rows_read": rows_read})
+                  parameters={"chart": chart.chart, "date_column": date, "rows_read": chart.n,
+                              "outside_within_limits": chart.outside_within_limits})
 
 
 def log_capability(log: list[LogRow], table: ArtifactData, request: dict[str, object],

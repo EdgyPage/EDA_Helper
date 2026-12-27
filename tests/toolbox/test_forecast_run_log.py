@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +42,8 @@ from statsmodels.tsa.statespace.sarimax import SARIMAX
 
 import eda_helper as eh
 import run_log_checks
-from eda_helper import forecasting, steps_forecast
+import scaling
+from eda_helper import forecasting, split, steps_forecast
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import ArtifactData
 from eda_helper.run_log import LogRow
@@ -357,3 +359,40 @@ def test_the_rows_grow_with_the_series_and_not_with_their_weeks(noisy: Forecaste
         assert len(rows_of(run, "series_built")) == measures
         for action in ("forecast_method_kept", "forecast_scored", "forecast_made"):
             assert len(rows_of(run, action)) == series, action
+
+
+# --- The cost of the rows ---------------------------------------------------------------------
+
+
+def _logged_at(series: int) -> Callable[[], list[LogRow]]:
+    """The job that logs one measure's rows for so many series, from a forecast and the weekly
+    table made beforehand."""
+    weekly = pd.Series(np.random.default_rng(5).normal(50, 4, 80), name="cost",
+                       index=pd.date_range("2024-01-01", periods=80, freq="7D"))
+    forecast = forecasting.forecast_of(weekly, measure="cost", horizon=4)
+    parts = split.week_split(80, 4)
+    names = [f"site {number}" for number in range(series)]
+    table = ArtifactData(id="table:weekly", kind="table", title="", caption="", n=80,
+                         data=steps_forecast._weeks_table(dict.fromkeys(names, weekly), parts))
+    section = {"date": "order_date", "group": "site", "horizon": 4}
+
+    def job() -> list[LogRow]:
+        log: list[LogRow] = []
+        steps_forecast._log_series(log, "clean-orders-1", section,
+                                   {"measure": "cost", "how": "mean"}, table, [])
+        for name in names:
+            steps_forecast._log_forecast(log, "cost", name, forecast)
+        return log
+    return job
+
+
+def test_the_rows_double_with_the_series() -> None:
+    """A series has its method, its score, its weeks ahead and its warnings."""
+    of_one = (len(_logged_at(2)()) - 1) // 2
+    assert of_one >= 3
+    assert len(_logged_at(4)()) == 1 + 4 * of_one
+
+
+@pytest.mark.scaling
+def test_logging_a_forecast_takes_as_long_again_for_twice_the_series() -> None:
+    scaling.check_time_scales(_logged_at, (8, 16), turns=20)

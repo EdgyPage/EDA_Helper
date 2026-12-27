@@ -70,6 +70,9 @@ SEASON_WEEKS = 52
 WEEKS_PER_YEAR = 365.25 / 7
 # The interval levels, in percent.
 LEVELS = (80, 95)
+# With fewer Validation weeks than this, not one is expected outside a 95% interval, so nothing
+# tells where its ends are.
+FEW_WEEKS = 20
 # The chance of finding a pattern in weeks that hold none, shared by the two tests for one.
 PATTERN_ALPHA = 0.05
 
@@ -424,7 +427,7 @@ def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS
              f"Scored once on the {horizon} Confirmation weeks, {kept} had an MAE of "
              f"{number_text(confirmation_mae)} (MASE {number_text(confirmation_mase)}), and "
              f"{coverage[80]} of {horizon} held-out weeks fell inside the 80% interval.",
-             _forward_line(forward, measure, len(weeks),
+             _forward_line(forward, measure, len(weeks), horizon,
                            pattern_shown=pattern < PATTERN_ALPHA))
     return Forecast(measure=measure, kept=kept, methods=table,
                     confirmation_mae=confirmation_mae, confirmation_mase=confirmation_mase,
@@ -581,16 +584,19 @@ def _forward_frame(ahead: _Ahead, se_multiples: dict[int, float],
     return pd.DataFrame(frame, index=weeks)[list(INTERVAL_COLUMNS + MODEL_COLUMNS)]
 
 
-def _forward_line(forward: pd.DataFrame, measure: str, week_count: int, *,
+def _forward_line(forward: pd.DataFrame, measure: str, week_count: int, horizon: int, *,
                   pattern_shown: bool) -> str:
-    """The sentence on the first forward week's 80% interval, as expected, never certain; it
+    """The sentence on the first forward week's 80% interval, as expected, never certain, and
+    the `horizon` Validation weeks it rests on, with a caution where they are few; it
     reads on from the last weeks' pattern only where the weeks show one."""
     week = f"the week of {forward.index[0]:%Y-%m-%d}"
     opening = (f"If the weekly pattern of the last {week_count} weeks continues, {measure} in "
                f"{week}" if pattern_shown else f"In {week}, {measure}")
+    caution = ", so it can be far off" if horizon < FEW_WEEKS else ""
     return (f"{opening} is expected between "
             f"{number_text(forward['lower_80'].iloc[0])} and "
-            f"{number_text(forward['upper_80'].iloc[0])} (80% interval).")
+            f"{number_text(forward['upper_80'].iloc[0])} (80% interval). The interval rests on "
+            f"{horizon} Validation weeks{caution}.")
 
 
 def _choice_line(table: pd.DataFrame, kept: str, pattern: float, horizon: int) -> str:
@@ -602,10 +608,12 @@ def _choice_line(table: pd.DataFrame, kept: str, pattern: float, horizon: int) -
                 f"(MASE {number_text(table.loc[kept, 'mase'])}), "
                 "so it is kept.")
     if pattern >= PATTERN_ALPHA:
-        return ("The weeks show no sign of a pattern to carry forward beyond their level "
-                f"(Ljung-Box and known inputs, {p_value_text(pattern)}), so seasonal naive "
-                "(the same week a year before), the reference, is kept: another method is "
-                "kept only where its MAE is lower on weeks with a pattern.")
+        return ("The test for a pattern to carry forward beyond the weeks' level didn't show "
+                f"one ({p_value_text(pattern)}, by Ljung-Box's test of whether the weeks "
+                "follow one another and, where they cover two years, a test of the year's "
+                "shape). That doesn't show that there is none, but seasonal naive (the "
+                "same week a year before), the reference, is kept: another method is kept "
+                "only where its MAE is lower and the test shows a pattern.")
     return (f"No method had a lower MAE than seasonal naive (the same week a year before) "
             f"over the {horizon} Validation weeks (its MAE {number_text(naive)}), so seasonal "
             "naive, the reference, is kept.")

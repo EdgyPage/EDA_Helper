@@ -6,7 +6,8 @@ pasted rows, in their words and numbers.
 Objective: read rows of a run's log and say what the run decided, who decided it and why, or that
 the log doesn't hold the answer. Load this file in a new chat with one other: for a forecast,
 periods or describe run, `30-more-on-what-a-log-holds.md`; for any other, `29-what-a-log-holds.md`.
-It says what that kind of run logs, and explains the rows this file doesn't. The rows are in `run-log.csv`, in the run's `packet` folder. The Report's page "How this run decided" shows the same rows, with filters
+Each says what its kinds of run log. File 29 also explains an effects or an experiment run's rows,
+and file 30 those of its three. The rows are in `run-log.csv`, in the run's `packet` folder. The Report's page "How this run decided" shows the same rows, with filters
 and each model's rows together. For the rest of the Report, load `05-reading-a-report.md`; for a
 Report's own words on what explore left out, `26-what-explore-left-out.md`.
 

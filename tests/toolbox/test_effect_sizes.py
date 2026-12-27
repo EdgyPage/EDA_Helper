@@ -613,3 +613,15 @@ def test_the_difference_in_medians_is_its_resamples_percentiles_at_the_level(
 def test_a_bootstrap_interval_at_99_percent_states_its_5000_resamples() -> None:
     effect = effect_sizes.median_difference(TREATED, CONTROL, seed=3, level=0.99)
     assert effect.interval_method.startswith("percentile bootstrap, 5,000 resamples, seed 3")
+
+
+@pytest.mark.parametrize("sizes", [(246, 200), (117, 101, 109, 119), (1300, 1298)], ids=str)
+def test_groups_told_apart_perfectly_give_a_share_of_1_inside_its_interval(
+        sizes: tuple[int, ...]) -> None:
+    """Rounding put each a hair outside its range, or its own interval."""
+    groups = [np.full(size, float(number)) for number, size in enumerate(sizes)]
+    for effect in (effect_sizes.epsilon_squared(groups, seed=1, level=0.95),
+                   effect_sizes.moods_median_cramers_v(groups[:2], seed=1, level=0.95)):
+        low, high = effect.interval
+        assert effect.estimate == pytest.approx(1.0)
+        assert 0 <= low <= effect.estimate <= high <= 1

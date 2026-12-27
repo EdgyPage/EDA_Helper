@@ -29,7 +29,8 @@ from . import survival
 from .artifacts import artifact_id_of
 from .cache import exact_quantiles
 from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING,
-                            VALIDATION, eligible_part_rows, open_clean_dataset, rows_in_parts)
+                            VALIDATION, data_columns_of, eligible_part_rows, open_clean_dataset,
+                            rows_in_parts)
 from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .run_log.lineage import decision_in, read_lineage, stands
@@ -57,7 +58,7 @@ from .steps_explore import (
     _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
 from .steps_explore_run_log import log_datasets
-from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _changes_made_of
+from .steps_prepare import SPLIT_PROPOSAL_ID, _changes_made_of
 from .suite_transforms import numbers_of
 from .wording import count_of, joined_as_list, sample_size_text
 
@@ -426,9 +427,7 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
     long before the cutoff its values were typically known, on the rows `training` marks. Return
     the rows of `dataset` that each may read."""
     link, known_at = read.link, read.known_at
-    # The Split's columns say how prepare divided the rows, nothing of what the rows hold.
-    table = _table_of(dataset, [name for name in dataset.types if name not in (
-        PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)])
+    table = _table_of(dataset, data_columns_of(dataset.types))
     matches = matches_of(link, targets, table, cutoffs, time_column=known_at)
     rows = matches.last_rows
     evidence = evidence_of(link, targets, table, cutoffs, seed=SEED, time_column=known_at)

@@ -786,7 +786,8 @@ ACTIONS: dict[str, Action] = {
                       "weeks: mae, the mean absolute error in the measure's units, and mase, "
                       "that error over the one seasonal naive makes across all the weeks "
                       "before Confirmation, so seasonal naive's own mase need not be 1",
-            "left_out": "each method not tried or not fitted, with why; empty for none",
+            "left_out": "each method not tried or not fitted, with why; empty for none. The "
+                        "Report warns of each too, so a warning_given row says it again",
             "pattern_p_value": "the p-value of the test for a pattern in the weeks before "
                                "Confirmation. At 0.05 or more, seasonal naive is kept whatever "
                                "the scores",
@@ -898,11 +899,21 @@ ACTIONS: dict[str, Action] = {
             "confidence": "the confidence level of its interval"}),
     "lead_offered": Action(
         meaning="A group is a Lead: every model misses it measurably more than the rows "
-                "overall, so it is worth asking people about. It is no finding.",
+                "overall (each model's adjusted p-value is below 1 less the confidence "
+                "level), so it is worth asking people about. It is no finding.",
         columns=("target", "column", "evidence"), parameters=_LEAD_FROM | {
             "error_here": "the miss, in the Target's units, that 90% of the group's rows are "
                           "within",
             "error_overall": "the same for every Validation row",
+            "large_miss_share": "the share of the group's rows missed by more than "
+                                "error_overall, by the model shown, which is what measurably "
+                                "more rests on",
+            "low": "the lower end of that share's interval",
+            "high": "the upper end of that share's interval",
+            "large_miss_share_overall": "the same share of every Validation row",
+            "largest_adjusted_p_value": "the largest, over the models, of the p-values that "
+                                        "the group's share is above the share overall, each "
+                                        "adjusted for the groups tested",
             "gap_closed_by_columns": "the share of the gap between the two that the Predictors "
                                      "explain. Below 0, they predict the misses worse than the "
                                      "group's median miss does, so they explain none of it",
@@ -925,7 +936,10 @@ ACTIONS: dict[str, Action] = {
             "chart": "the chart's kind. i_mr is each week's mean, with limits from how far the "
                      "means move from week to week",
             "date_column": "the date whose weeks it goes by",
-            "rows_read": "how many rows it read"}),
+            "rows_read": "how many rows it read",
+            "outside_within_limits": "for i_mr, how many weeks' means would fall outside "
+                                     "limits made from the spread within weeks instead; empty "
+                                     "where there are no such limits, or for another chart"}),
     # What describe read and chose.
     "columns_described": Action(
         meaning="Describe read these columns of the Clean dataset, on the rows of these parts.",
@@ -957,11 +971,13 @@ ACTIONS: dict[str, Action] = {
             "interval_rows": "how many rows were drawn to make the intervals",
             "confidence": "the confidence level of the intervals"}),
     "headline_chosen": Action(
-        meaning="The Report leads with this pair of columns, as one of the strongest. A pair "
-                "can rank among them and still be weak: read its estimate and its interval, "
-                "which can reach 0.",
+        meaning="The Report leads with this pair of columns, as one of the strongest found. A "
+                "pair can rank among them and still be weak: read its estimate and its "
+                "interval, which can reach 0.",
         columns=("evidence",), parameters=_PAIR | _ESTIMATE | _READING | {
-            "place": "its place among the pairs the Report leads with, from 1",
+            "place": "its place among the pairs the Report leads with, from 1. The reason says "
+                     "whether it is strong: only where all of its interval is 0.5 or more from "
+                     "0",
             "measure": "how the two were measured, by their types"}),
     "headline_left_out": Action(
         meaning="A pair is stronger than one the Report leads with and isn't one of them. How "

@@ -91,7 +91,9 @@ class ControlChart:
     """One control chart: `chart` is its row's name in `CHARTS`; `subgroups` each subgroup's
     label and `sizes` its rows, in time order; `panels` the location panel, then the spread
     panel if it has one. `n` is the rows charted, `rows_missing` the rows left out for having
-    no value, and `notes` what a reader must know to read the limits."""
+    no value, and `notes` what a reader must know to read the limits. On an I-MR chart of
+    subgroups' means, `outside_within_limits` is how many of them would fall outside an X-bar
+    chart's limits, made from the spread within the subgroups; None where there is none."""
 
     chart: str
     subgroups: np.ndarray
@@ -100,6 +102,7 @@ class ControlChart:
     n: int
     rows_missing: int
     notes: list[str]
+    outside_within_limits: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -235,8 +238,8 @@ def weekly_chart_of(values: pd.Series, dates: pd.Series,
                     rules: list[str]) -> ControlChart | None:
     """`values` charted week by week (weeks starting Monday) as each week's mean (for yes/no,
     its share of yes), one point a week on an I-MR chart (`i_mr_chart_of_means`), whose limits
-    come from the spread between weeks: a week's own rows, hundreds of them, would give limits
-    so narrow that many weeks fall outside them. None with fewer than 2 weeks holding a
+    come from the spread between weeks: limits from the spread of a week's own rows are the
+    narrower the more rows it has. None with fewer than 2 weeks holding a
     value."""
     days = dates.to_numpy().astype("datetime64[D]")
     dated = ~np.isnat(days)
@@ -298,7 +301,22 @@ def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,
                      f"{number_text(len(grouped.values))} rows, where a subgroup of more rows "
                      f"weighs more, the mean is {every_row}.")
     return replace(chart, sizes=grouped.sizes, n=len(grouped.values),
-                   rows_missing=grouped.rows_missing, notes=notes)
+                   rows_missing=grouped.rows_missing, notes=notes,
+                   outside_within_limits=_outside_within_limits_of(grouped))
+
+
+def _outside_within_limits_of(grouped: _Subgroups) -> int | None:
+    """How many subgroups' means fall outside the X-bar and S chart's limits; None where no
+    subgroup's values differ, which leaves no such limits."""
+    if grouped.sizes.max() < 2:
+        return None
+    standard_deviations, c4_by_subgroup = _standard_deviations_of(
+        grouped, grouped.sizes[grouped.sizes > 1])
+    sigma = np.mean(standard_deviations[grouped.sizes > 1] / c4_by_subgroup)
+    if sigma == 0:
+        return None
+    means = _means_panel_of(grouped, sigma, [])
+    return int(np.count_nonzero((means.points < means.lower) | (means.points > means.upper)))
 
 
 def xbar_r_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
@@ -334,15 +352,9 @@ def xbar_s_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) ->
     subgroups of one size these are NIST's formulas in s-bar and c4 (NIST 6.3.2.1). A subgroup
     of one value has a mean but no standard deviation."""
     grouped = _subgroups_of(values, subgroups)
-    spread_sizes = _sizes_with_spread(grouped, "xbar_s")
-    deviations = grouped.values - grouped.means[grouped.positions]
-    squares = np.bincount(grouped.positions, weights=deviations**2,
-                          minlength=len(grouped.labels))
-    standard_deviations = np.full(len(grouped.labels), np.nan)
-    has_spread = grouped.sizes > 1
-    standard_deviations[has_spread] = np.sqrt(squares[has_spread] / (spread_sizes - 1))
-    c4_by_subgroup = np.array([c4(size) for size in spread_sizes])
-    sigma = np.mean(standard_deviations[has_spread] / c4_by_subgroup)
+    standard_deviations, c4_by_subgroup = _standard_deviations_of(
+        grouped, _sizes_with_spread(grouped, "xbar_s"))
+    sigma = np.mean(standard_deviations[grouped.sizes > 1] / c4_by_subgroup)
     _check_spread(sigma)
     spread = _spread_panel_of("standard deviation", grouped, standard_deviations,
                               c4_by_subgroup * sigma,
@@ -486,6 +498,19 @@ def _ranges_of(grouped: _Subgroups) -> np.ndarray:
     ends = np.cumsum(grouped.sizes)
     ranges = in_order[ends - 1] - in_order[ends - grouped.sizes]
     return np.where(grouped.sizes > 1, ranges, np.nan)
+
+
+def _standard_deviations_of(grouped: _Subgroups, spread_sizes: np.ndarray
+                            ) -> tuple[np.ndarray, np.ndarray]:
+    """Each subgroup's standard deviation, NaN for a subgroup of one value, and c4 for each of
+    the others, whose sizes are `spread_sizes`."""
+    deviations = grouped.values - grouped.means[grouped.positions]
+    squares = np.bincount(grouped.positions, weights=deviations**2,
+                          minlength=len(grouped.labels))
+    standard_deviations = np.full(len(grouped.labels), np.nan)
+    has_spread = grouped.sizes > 1
+    standard_deviations[has_spread] = np.sqrt(squares[has_spread] / (spread_sizes - 1))
+    return standard_deviations, np.array([c4(size) for size in spread_sizes])
 
 
 def _means_panel_of(grouped: _Subgroups, sigma: float, rules: list[str]) -> ChartPanel:

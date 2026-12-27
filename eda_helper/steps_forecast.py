@@ -30,7 +30,7 @@ import pandas as pd
 from . import forecasting
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .checkpoints import inner_part
-from .clean_dataset import open_clean_dataset
+from .clean_dataset import data_columns_of, open_clean_dataset
 from .records import ArtifactData, LogRow, StepInputs, StepResult
 from .refusals import refuse
 from .run_file import one_clean_dataset
@@ -99,7 +99,7 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
     log: list[LogRow] = []
     log_clean_datasets(log, inputs)
     return StepResult(artifacts=[read], log_rows=log,
-                      sizes={"n": len(dates), "c": len(columns)})
+                      sizes={"n": len(dates), "c": len(data_columns_of(columns))})
 
 
 def weekly_series(inputs: StepInputs) -> StepResult:
@@ -295,9 +295,14 @@ def _log_forecast(log: list[LogRow], measure: str, series: str,
                               "pattern_p_value": choice.pattern_p_value, "shape": choice.shape,
                               "fourier_pairs": choice.fourier_pairs,
                               "refits_failed": choice.refits_failed})
+    few = ""
+    if forecast.held_out_weeks < forecasting.FEW_WEEKS:
+        few = (f" With only {count_of(forecast.held_out_weeks, 'week')}, these counts can't "
+               "show whether either interval holds its share.")
     inside = {f"inside_{level}": count for level, count in forecast.coverage.items()}
     record_action(log, "forecast_scored", target=measure, evidence=scores_id,
-                  reason=confirmation_line,
+                  reason=(f"{confirmation_line} The 95% interval held "
+                          f"{number_text(forecast.coverage[95])} of them.{few}"),
                   parameters={"series": series, "method": forecast.kept,
                               "weeks": forecast.held_out_weeks,
                               "mae": forecast.confirmation_mae,

@@ -9,6 +9,7 @@ import pandas as pd
 
 from . import page, report, report_claims
 from .artifacts import packet_path_of
+from .associations import STRENGTH_RULE, strength_sentence_of
 from .charts_distributions import Chart, association_heatmap_chart
 from .charts_findings import undirected_graph_chart
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
@@ -62,7 +63,8 @@ def _pairs_html(inputs: StepInputs, links: report.ReportLinks, leading: pd.DataF
              "rows, each by the measure its two types call for, and the pairs ranked by "
              "effect size: the size of that measure, whichever way it points. The "
              f"{count_of(len(training_claims), 'strongest pair')} are listed below in rank "
-             f"order, strongest first, each with its {level} interval. Each is exploratory: "
+             f"order, strongest first, each with its {level} interval. {STRENGTH_RULE} Each is "
+             "exploratory: "
              "found by looking at every pair, it says two columns are associated, not that "
              "one sets the other.</p>",
              _left_out_html(inputs, links, leading),
@@ -83,9 +85,9 @@ def _left_out_html(inputs: StepInputs, links: report.ReportLinks, leading: pd.Da
         return ""
     return ("<p>The Headline and the graph leave out each pair whose columns go together by "
             "how they were made, such as two dates of one row or two columns made from one, "
-            "since its strength says little new. Among the pairs strong enough to lead, that "
-            f"is {'; '.join(left_out)}. A weaker pair in the list below can be of this kind "
-            "too.</p>")
+            "since its strength says little new. Among the pairs ranked high enough to lead, "
+            f"that is {'; '.join(left_out)}. A weaker pair in the list below can be of this "
+            "kind too.</p>")
 
 
 def pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:
@@ -121,7 +123,9 @@ def pair_findings(inputs: StepInputs, links: report.ReportLinks, leading: pd.Dat
                 number=float(row["estimate"]), interval=(float(row["low"]), float(row["high"])),
                 unit=PAIR_UNIT, level=links.level,
                 pointer=report_claims.Pointer(table=ASSOCIATIONS_ID),
-                how_sure=how_sure, warnings=PAIR_WARNINGS)
+                how_sure=how_sure,
+                warnings=(strength_sentence_of(row["estimate"], row["low"], row["high"]),
+                          *PAIR_WARNINGS))
             for row in leading.to_dict("records")]
 
 
@@ -263,9 +267,9 @@ def _adjusted_graph_caption(status: ArtifactData, edges: ArtifactData) -> str:
 
 
 def questions_html(links: report.ReportLinks) -> str:
-    """Each strong pair as a declared hypothesis about a suggested Target, then each cluster of
-    columns that overlap as a suggested Target, each as the JSON a person copies into a new
-    explore run's Run file; nothing runs from them."""
+    """Each of the strongest pairs as a declared hypothesis about a suggested Target, then each
+    cluster of columns that overlap as a suggested Target, each as the JSON a person copies into
+    a new explore run's Run file; nothing runs from them."""
     pairs = _pair_questions(links)
     questions = [*pairs, *_cluster_questions(links)]
     shown = ["<p>What this run found, written as questions an explore run can ask. Each "
@@ -296,9 +300,9 @@ def questions_html(links: report.ReportLinks) -> str:
 
 
 def _pair_questions(links: report.ReportLinks) -> list[tuple[str, dict[str, object]]]:
-    """Each strong pair, in rank order, as a heading and the `objective` keys of a declared
-    hypothesis about a suggested Target: a pair among the strongest whose interval lies wholly
-    on one side of 0."""
+    """Each of the strongest pairs, in rank order, as a heading and the `objective` keys of a
+    declared hypothesis about a suggested Target: only one whose interval lies wholly on one
+    side of 0."""
     strongest = _strongest_rows(links.artifacts[ASSOCIATIONS_ID].data)
     measures = _measures_of(links)
     questions = []

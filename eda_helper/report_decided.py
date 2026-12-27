@@ -221,8 +221,10 @@ def _details_of(row: LogRow) -> str:
     if "earlier" in row.parameters:
         said.append(f"{row.parameters['measure']}, Period {row.parameters['earlier']} to "
                     f"Period {row.parameters['later']}")
+    # A Segment's name says its Grouping column too.
     said += [words.format(_names_text(row.parameters[name]))
-             for name, words in _TOLD_APART_BY.items() if row.parameters.get(name)]
+             for name, words in _TOLD_APART_BY.items() if row.parameters.get(name)
+             and not (name == "grouping_column" and row.parameters.get("segment"))]
     if "groups" in row.parameters:
         said.append(f"comparing {' with '.join(row.parameters['groups'])}")
     return ", ".join(said)

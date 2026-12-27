@@ -20,8 +20,8 @@ decided a row and the rows a later one replaces. For the other kinds of run, loa
 - **Lead**: a group every model misses by more than overall: something to ask people about, never a
   finding.
 - **AIC**: a score of how well a distribution fits. Lower is better, only against the others tried.
-- **Headline pair**: one of the strongest pairs of columns, which a describe Report leads with as its
-  Principal findings. It can still be weak.
+- **Headline pair**: one of the strongest pairs of columns found, which a describe Report leads with as
+  its Principal findings. It is strong only where all of its interval is 0.5 or more from 0.
 - **Interval**: the range the data allow for a number, at a stated confidence level.
 
 Any other word is defined in `17-what-a-word-means.md`.
@@ -42,8 +42,8 @@ Any other word is defined in `17-what-a-word-means.md`.
 
 ## Rules
 
-- **R1** forecast: the log doesn't hold each week's value or the weeks ahead after the first. Look in
-  the Report.
+- **R1** forecast: the log doesn't hold each week's value, the weeks ahead after the first or the
+  numbers fitted inside a method. The Report has the weeks.
 - **R2** `series_built`: `parts` gives the first and last week of each part, so which weeks were held
   out; `read_as_other` names the levels read together as one series.
 - **R3** `forecast_method_kept`: `kept` is the method and `scores` the error of each one tried, `mae` in
@@ -51,10 +51,11 @@ Any other word is defined in `17-what-a-word-means.md`.
   show a pattern, a `pattern_p_value` below 0.05. So a kept seasonal naive can have a higher error than
   another method: quote the `reason`. `left_out` says why a method wasn't tried.
 - **R4** `forecast_scored`: the kept method's error on the Confirmation weeks, and how many of those
-  `weeks` fell `inside_80` and `inside_95`, its two intervals.
+  `weeks` fell `inside_80` and `inside_95`, its two intervals. Under 20 weeks, those counts can't show
+  whether an interval holds its share.
 - **R5** `forecast_made`: `first_week_ahead` has the forecast with its intervals. `interval_multiples`
   says how many standard errors each reaches, from how far the method missed before. With few
-  Validation weeks the two can be nearly equal.
+  Validation weeks the two can be nearly equal, and far off: say how many weeks the `reason` gives.
 - **R6** `periods_not_searched`: too few weeks, so the rows are taken as one Period. It doesn't show
   that nothing changed.
 - **R7** `period_count_chosen`: `count` Periods were found, and `first_steps` says where each begins. Those
@@ -68,20 +69,22 @@ Any other word is defined in `17-what-a-word-means.md`.
 - **R9** `period_change_measured`: give `estimate`, `low` to `high`, and the two Periods. Where `label` says
   in-sample, say that the same weeks found the Periods, so the change looks larger than it would
   on new data.
-- **R10** `lead_offered` and `lead_left_out`: quote the `reason`. A Partial Lead is one with a check in
+- **R10** `lead_offered` and `lead_left_out`: quote the `reason`. For "measurably more", give
+  `large_miss_share` with `low` to `high`, beside `large_miss_share_overall`. A Partial Lead is one with a check in
   `not_passed`: it didn't pass, or couldn't be made. `leads_not_sought` says why no group could be
   one.
-- **R11** periods: the log doesn't hold how far apart the weeks are, or each week's values. Look in the
-  Report.
+- **R11** periods: the log doesn't hold how far apart the weeks are, each week's values, or the models
+  fitted to find the Leads. The Report has the first two.
 - **R12** `distribution_chosen`: `kept` had the lowest AIC of those tried, which can still fit badly. Send
   the person to the Report's graph of it. `not_fitted` says why others weren't tried.
 - **R13** `pairs_ranked`: pairs are ranked by strength, never by p-value. `left_out` says why a column is in
   no pair.
 - **R14** `headline_chosen` is a pair the Report leads with. Give its `estimate` and `low` to `high`: it
-  can be weak, and its interval can reach 0. `headline_left_out` is a stronger pair that
+  can be weak, and its interval can reach 0: use the `reason`'s own word for how strong it is. A
+  perfect pair often means one column is made from the other or says the same thing. `headline_left_out` is a stronger pair that
   isn't: most often its columns were made one from the other, so its strength says little new.
 - **R15** describe: the log doesn't hold missing values, quantiles, a category's levels, every pair's
-  strength or any word of a text. Look in the Report.
+  strength, the adjusted graph's links or any word of a text. Look in the Report.
 
 ## Worked patterns
 
@@ -90,8 +93,8 @@ Any other word is defined in `17-what-a-word-means.md`.
 Row: "6, forecast_method_kept, revenue, series north, kept seasonal naive, scores seasonal naive mae
 2.1, ETS mae 1.2, pattern_p_value 0.36, table:forecast-methods-revenue-north".
 
-Reply: ETS missed by less over the Validation weeks, 1.2 against 2.1, but the weeks show no sign of a
-pattern (p-value 0.36). So seasonal naive, the reference, is kept (row 6,
+Reply: ETS missed by less over the Validation weeks, 1.2 against 2.1, but the test didn't show a
+pattern in the weeks (p-value 0.36), which doesn't show that there is none. So seasonal naive, the reference, is kept (row 6,
 table:forecast-methods-revenue-north).
 
 ### W2: periods, not kept

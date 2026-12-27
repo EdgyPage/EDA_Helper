@@ -6,6 +6,8 @@ the Artifact that holds the same result."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import pandas as pd
 
 from .leads import Lead, is_measurably_worse
@@ -14,8 +16,10 @@ from .period_tests import PERMUTATIONS
 from .records import ArtifactData, LogRow
 from .run_log import record_action
 from .run_log.actions import PERSON
+from .segments import floors_missed_text
 from .steps_describe_run_log import log_chart
-from .wording import as_sentence, count_of, joined_as_list
+from .suite_control_charts import ControlChart
+from .wording import count_of, joined_as_list
 
 # The name each kind of test's Artifact gives to whether the Periods (or groups) were kept.
 _KEPT_NAME_OF_TEST = {"timeline": "kept", "recurring": "proposed", "day_group": "holds"}
@@ -59,12 +63,11 @@ def log_not_searched(log: list[LogRow], search: PeriodSearch, table: TimeTable, 
                                                            "weeks": len(table.starts)})
 
 
-def log_search_chart(log: list[LogRow], search: PeriodSearch, predictor: str, chart: str,
-                     artifact: ArtifactData) -> None:
+def log_search_chart(log: list[LogRow], search: PeriodSearch, predictor: str,
+                     chart: ControlChart, evidence: str) -> None:
     """Add a row for one control `chart` of a Predictor, drawn on every row of the search's
     Clean dataset."""
-    log_chart(log, search.clean_dataset, predictor, chart, search.date_column, artifact.n,
-              artifact.id,
+    log_chart(log, search.clean_dataset, predictor, chart, search.date_column, evidence,
               why=f"The chart suits how {predictor} is typed ({search.types[predictor]}).")
 
 
@@ -112,8 +115,9 @@ def log_changes(log: list[LogRow], search: PeriodSearch, table: ArtifactData, le
     for change in table.data.to_dict("records"):
         record_action(log, "period_change_measured", target=search.target,
                       column=change["predictor"], evidence=table.id,
-                      reason=as_sentence("Each Predictor is compared from one Period to the "
-                                         f"next. This change is {change['label']}"),
+                      reason=(f"Period {change['later']} is compared with the one before it, "
+                              f"Period {change['earlier']}. Its label says which weeks the "
+                              "change was measured on, and so whether it was tested."),
                       parameters=_search_parameters(search) | {
                           "low": change["interval_low"], "high": change["interval_high"],
                           "rows_read": change["rows"], "confidence": level}
@@ -132,10 +136,41 @@ def log_leads_not_sought(log: list[LogRow], target: str, column: str, why: str, 
                   reason=why)
 
 
+@dataclass(frozen=True, kw_only=True)
+class LeadBasis:
+    """What says that the models miss a Lead's group measurably more: the `share` of its rows
+    that are large misses for the model shown, past its 90th-percentile error over every row,
+    with its interval at confidence `level`; the same share `overall`; and the largest over the
+    models of the adjusted p-values that the group's share is above it."""
+
+    share: float
+    low: float
+    high: float
+    overall: float
+    largest_p_value: float
+    level: float
+
+
+def lead_basis_of(segment: str, tables: dict[str, pd.DataFrame], shown: str, level: float
+                  ) -> LeadBasis:
+    """What a Lead's group `segment` rests on, from every model's Segment table in `tables`, the
+    model `shown` among them."""
+    by_model = {model: table.set_index("segment") for model, table in tables.items()}
+    row = by_model[shown].loc[segment]
+    return LeadBasis(
+        share=float(row["large_miss_share"]), low=float(row["large_miss_share_low"]),
+        high=float(row["large_miss_share_high"]),
+        overall=float(by_model[shown].at["overall", "large_miss_share"]),
+        largest_p_value=float(max(table.at[segment, "bh_adjusted_p_value"]
+                                  for table in by_model.values())), level=level)
+
+
 def log_leads(log: list[LogRow], target: str, column: str, tables: dict[str, pd.DataFrame],
-              found: dict[str, tuple[Lead, str]], level: float, evidence: str) -> None:
+              found: dict[str, tuple[Lead, LeadBasis, str]], level: float, evidence: str
+              ) -> None:
     """Add a row for each group of a Grouping `column`, from every model's Segment table in
-    `tables`: the Leads `found`, each with its sentence, by its group, and each group left out,
+    `tables`: the Leads `found`, each with what it rests on and its sentence, by its group, and
+    each group left out,
     with why, judged at confidence `level`."""
     by_model = {model: table.set_index("segment") for model, table in tables.items()}
     first = next(iter(by_model.values()))
@@ -147,11 +182,14 @@ def log_leads(log: list[LogRow], target: str, column: str, tables: dict[str, pd.
                           evidence=evidence, parameters=about,
                           reason=_why_no_lead(segment, by_model, level))
             continue
-        lead, sentence = found[segment]
+        lead, basis, sentence = found[segment]
         record_action(log, "lead_offered", target=target, column=column, evidence=evidence,
                       reason=sentence,
                       parameters=about | {
                           "error_here": lead.error_here, "error_overall": lead.error_overall,
+                          "large_miss_share": basis.share, "low": basis.low,
+                          "high": basis.high, "large_miss_share_overall": basis.overall,
+                          "largest_adjusted_p_value": basis.largest_p_value,
                           "gap_closed_by_columns": lead.gap_closed_by_columns,
                           "not_passed": lead.not_passed, "data_problems": lead.data_problems})
 
@@ -161,8 +199,10 @@ def _why_no_lead(segment: str, by_model: dict[str, pd.DataFrame], level: float) 
     more than overall."""
     rows = {model: table.loc[segment] for model, table in by_model.items()}
     if not all(row["ranked"] for row in rows.values()):
-        note = next(iter(rows.values()))["note"]
-        return (f"It is too small to say whether the models miss it more than overall. {note}")
+        row = next(iter(rows.values()))
+        missed = floors_missed_text(int(row["rows"]), int(row["units"]))
+        return ("It is too small to say whether the models miss it more than overall. "
+                f"{missed}.")
     fewer = [model for model, row in rows.items() if not is_measurably_worse(row, level)]
     if not fewer:
         return ("Every model misses it measurably more than overall, but its rows are the same "

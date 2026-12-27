@@ -69,14 +69,14 @@ from .run_plan import run_plan_result, unit_keys_of
 from .run_summary import MODEL_FITS, gathered_sizes, model_sizes_of, segment_sizes_of
 from .steps_explore_run_log import log_clean_datasets
 from .steps_periods_run_log import (
-    log_changes, log_leads, log_leads_not_sought, log_not_searched, log_period_count,
-    log_search_chart, log_searches, log_test,
+    LeadBasis, lead_basis_of, log_changes, log_leads, log_leads_not_sought, log_not_searched,
+    log_period_count, log_search_chart, log_searches, log_test,
 )
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
 from .suite_tests import ledger_id_of
 from .period_search import PeriodSearch, id_name_of_parts, percentile_column_of, searches_of
-from .text import duration_text, number_text
+from .text import duration_text, number_text, p_value_text, percent_text
 from .wording import count_of
 
 # The seed of every test and model fit periods makes, stated wherever it is used.
@@ -222,10 +222,10 @@ def weekly_distances(inputs: StepInputs) -> StepResult:
             for predictor in search.predictors:
                 if (*along, predictor) not in charted:
                     charted.add((*along, predictor))
-                    for chart, name in _control_charts_of(inputs.study_folder, search,
-                                                          predictor):
-                        artifacts.append(chart)
-                        log_search_chart(log, search, predictor, name, chart)
+                    for table, chart in _control_charts_of(inputs.study_folder, search,
+                                                           predictor):
+                        artifacts.append(table)
+                        log_search_chart(log, search, predictor, chart, table.id)
     return StepResult(artifacts=artifacts, log_rows=log,
                       sizes=gathered_sizes(met) | {"searches": len(searches)})
 
@@ -657,7 +657,8 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
     met (`run_summary.segment_sizes_of`), none where there are no misses to compare."""
     name = id_name_of_parts(dataset.name, str(target["target"]), column)
     leads_id = artifact_id_of("table:leads", name)
-    found, sentence = [], misses.why_none
+    found: list[tuple[leads.Lead, LeadBasis]] = []
+    sentence = misses.why_none
     rows_of: dict[str, int] = {}
     tables: dict[str, pd.DataFrame] = {}
     sizes: dict[str, float] = {}
@@ -682,20 +683,22 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
                                                              leads_id))
         sentence = _no_lead_sentence(years)
         if sentence == "":
-            found = leads.leads_of(named, tables, validation, misses.actual,
-                                   misses.predicted[overall], misses.units, predictors,
-                                   years_of_history=years, later_tables=None, seed=SEED,
-                                   level=level)
+            found = [(lead, lead_basis_of(lead.segment, tables, overall, level))
+                     for lead in leads.leads_of(
+                         named, tables, validation, misses.actual, misses.predicted[overall],
+                         misses.units, predictors, years_of_history=years, later_tables=None,
+                         seed=SEED, level=level)]
     result.artifacts.append(_leads_artifact(leads_id, column, target, found, sentence,
                                             len(misses.positions)))
     if sentence != "":
         log_leads_not_sought(result.log_rows, str(target["target"]), column, sentence, leads_id)
     else:
         log_leads(result.log_rows, str(target["target"]), column, tables,
-                  {lead.segment: (lead, _lead_text(lead)) for lead in found}, level, leads_id)
-    for lead in found:
+                  {lead.segment: (lead, basis, _lead_text(lead, basis))
+                   for lead, basis in found}, level, leads_id)
+    for lead, basis in found:
         result.claims.append(Claim(
-            text=_lead_text(lead), n=rows_of[lead.segment], primary=False,
+            text=_lead_text(lead, basis), n=rows_of[lead.segment], primary=False,
             citations=[leads_id], target=str(target["target"]), guide_entries=["leads"]))
     return sizes
 
@@ -712,11 +715,16 @@ def _no_lead_sentence(years: float) -> str:
             "misses are shown, and explore raises the Leads.")
 
 
-def _lead_text(lead: leads.Lead) -> str:
+def _lead_text(lead: leads.Lead, basis: LeadBasis) -> str:
     """A Lead's sentence, its misses written as `number_text` writes a number, in the
-    Target's units."""
-    return leads.lead_sentence_of(lead, number_text(lead.error_here),
-                                  number_text(lead.error_overall))
+    Target's units, then the interval and the p-value it rests on."""
+    sentence = leads.lead_sentence_of(lead, number_text(lead.error_here),
+                                      number_text(lead.error_overall))
+    return (f"{sentence} By the model shown, {percent_text(basis.share)} of its rows are "
+            f"missed by more than that overall error ({intervals.level_text(basis.level)} "
+            f"interval {percent_text(basis.low)} to {percent_text(basis.high)}), against "
+            f"{percent_text(basis.overall)} of all rows. The largest of the models' adjusted "
+            f"p-values for that is {p_value_text(basis.largest_p_value, label=False)}.")
 
 
 def _misses_artifact(name: str, column: str, model: str, table: pd.DataFrame,
@@ -736,14 +744,15 @@ def _misses_artifact(name: str, column: str, model: str, table: pd.DataFrame,
 
 
 def _leads_artifact(artifact_id: str, column: str, target: dict[str, object],
-                    found: list[leads.Lead], sentence: str, rows: int) -> ArtifactData:
+                    found: list[tuple[leads.Lead, LeadBasis]], sentence: str, rows: int
+                    ) -> ArtifactData:
     """The Leads among a Grouping column's groups, each with its sentence."""
     table = pd.DataFrame(
-        [{"segment": lead.segment, "sentence": _lead_text(lead),
+        [{"segment": lead.segment, "sentence": _lead_text(lead, basis),
           "error_here": lead.error_here, "error_overall": lead.error_overall,
           "gap_closed_by_columns": lead.gap_closed_by_columns,
           "not_passed": "; ".join(lead.not_passed),
-          "data_problems": " ".join(lead.data_problems)} for lead in found],
+          "data_problems": " ".join(lead.data_problems)} for lead, basis in found],
         columns=["segment", "sentence", "error_here", "error_overall",
                  "gap_closed_by_columns", "not_passed", "data_problems"])
     caption = (f"The Leads among the groups of {column} for {target['target']}: a group where "
@@ -834,10 +843,10 @@ def _bands_artifact(search: PeriodSearch, table: period_search.TimeTable) -> Art
 
 
 def _control_charts_of(study_folder: Path, search: PeriodSearch, predictor: str
-                       ) -> list[tuple[ArtifactData, str]]:
-    """A control chart of `predictor` week by week, with the chart's name, on every row of the
-    search's dataset, for each chart its type takes; none for a category, or a Predictor that
-    never varies."""
+                       ) -> list[tuple[ArtifactData, ControlChart]]:
+    """A control chart of `predictor` week by week, as its table and as drawn, on every row of
+    the search's dataset, for each chart its type takes; none for a category, or a Predictor
+    that never varies."""
     columns = _search_columns(study_folder, search, [search.date_column, predictor])
     days = period_search.days_of(columns[search.date_column], search.date_column)
     dated = days != MISSING_DAY
@@ -851,7 +860,7 @@ def _control_charts_of(study_folder: Path, search: PeriodSearch, predictor: str
     for chart_name in charts_for(search.types[predictor], values, labels):
         chart, rows = _chart_of(chart_name, values, labels)
         if chart is not None:
-            charts.append((_chart_artifact(search, predictor, chart, rows), chart.chart))
+            charts.append((_chart_artifact(search, predictor, chart, rows), chart))
     return charts
 
 
@@ -904,7 +913,7 @@ def _chart_artifact(search: PeriodSearch, predictor: str, chart: ControlChart,
         how = ("each week's mean as one value on an I-MR chart, its limits from how far the "
                "weekly means move from one week to the next. An X-bar chart's limits come from "
                "the spread within weeks only, narrower the more rows a week holds (here up "
-               f"to {number_text(rows.max())}), so weeks that differ from one another would "
+               f"to {number_text(rows.max())}), so weeks that differ from one another can "
                "fall outside them")
     caption = " ".join([
         f"In {search.clean_dataset}, {predictor} along {search.date_column}, weeks starting "

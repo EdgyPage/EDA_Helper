@@ -48,12 +48,13 @@ import pandas as pd
 
 from . import intervals
 from .artifacts import artifact_id_of, artifact_of
-from .associations import MATRIX_COLUMNS, association_matrix
+from .associations import (MATRIX_COLUMNS, association_matrix, interval_holds,
+                           strength_sentence_of)
 from .capability import Capability, capability_of
 from .cache import MEASURE_TYPES, count_levels, read_column_index, stated_sample
 from .charts_distributions import left_out_sentence
-from .clean_dataset import (PART_COLUMN, open_clean_dataset, population_parts,
-                            read_split_units, rows_in_parts)
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, data_columns_of, open_clean_dataset,
+                            population_parts, read_split_units, rows_in_parts)
 from .collinearity import VIF_FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
 from .missing_data import MOST_PATTERNS, missing_patterns, unlisted_rows_sentence
@@ -75,7 +76,7 @@ from .steps_explore import (
     add_drift_findings, add_unusual_row_findings,
 )
 from .steps_explore import SEED as EXPLORE_SEED
-from .steps_prepare import LEFT_OUT_COLUMN, TEXT_TYPE, WAS_MISSING_PREFIX, WEIGHT_COLUMN
+from .steps_prepare import TEXT_TYPE, WAS_MISSING_PREFIX
 from .suite_control_charts import ControlChart, chart_table_of, weekly_chart_of
 from .suite_distributions import (
     DistributionFits,
@@ -334,13 +335,13 @@ def row_groups(inputs: StepInputs) -> StepResult:
 def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
     """Fit the adjusted graph and rank unusual selected rows, then compare parts and years.
 
-    Use the source number and category columns and leave out Split bookkeeping and copies
-    made from other columns. Compare the rows of each assigned Split part.
+    Use the source number and category columns and leave out copies made from other columns.
+    Compare the rows of each assigned Split part.
     """
     dataset = _clean_dataset_of(inputs)
     predictors = [
         name for name in _names_of(dataset, PREDICTOR_TYPES)
-        if name not in dataset.derived and name not in (LEFT_OUT_COLUMN, WEIGHT_COLUMN)
+        if name not in dataset.derived
     ]
     measures = [name for name in predictors if dataset.types[name] in MEASURE_TYPES]
     rows = dataset.rows
@@ -435,8 +436,7 @@ def weekly_charts(inputs: StepInputs) -> StepResult:
             chart = weekly_chart_of(_column_at(dataset.folder, name, rows), days, [])
             if chart is not None:
                 artifacts.append(_chart_artifact(name, chart))
-                log_chart(log, dataset.folder.name, name, chart.chart, date, chart.n,
-                          artifacts[-1].id)
+                log_chart(log, dataset.folder.name, name, chart, date, artifacts[-1].id)
     level = intervals.confidence_of(inputs.run_file)
     for name in inputs.run_file["suite"]["add"]:
         if name.startswith(CAPABILITY_PREFIX):
@@ -564,7 +564,7 @@ def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset, log: list[L
 class _CleanDataset:
     """The Clean dataset a describe run reads: its folder; whether it reads the whole eligible
     population or the eligible Training rows, and those rows; each column's type, by name, every
-    column but the Split's part and exclusion flag, in its order, and the
+    column but the Split's own (`clean_dataset.data_columns_of`), in its order, and the
     columns prepare made by transforming another, such as `distance_km_log`, and to mark
     where another is missing, such as `distance_km_was_missing`, each with the columns it was
     made from; and its Lineage."""
@@ -606,8 +606,8 @@ def _clean_dataset_of(inputs: StepInputs) -> _CleanDataset:
     folder = inputs.study_folder / name
     lineage, _ = read_lineage(folder)
     decided = {entry.column: entry for entry in lineage if entry.decision_id is not None}
-    types = {entry["name"]: entry["type"] for entry in read_column_index(folder)["columns"]
-             if entry["name"] not in (PART_COLUMN, LEFT_OUT_COLUMN)}
+    held = {entry["name"]: entry["type"] for entry in read_column_index(folder)["columns"]}
+    types = {name: held[name] for name in data_columns_of(held)}
     whole = whole_population(inputs.run_file)
     rows = _population_rows(folder, population_parts(whole))
     return _CleanDataset(
@@ -741,7 +741,7 @@ def _headline_pairs(table: pd.DataFrame, lineage: list[LineageEntry]) -> Headlin
         if len(leading) == MOST_HEADLINE_PAIRS:
             break
         first, second = str(row["first"]), str(row["second"])
-        holds_estimate = row["low"] <= row["estimate"] <= row["high"]
+        holds_estimate = interval_holds(row["estimate"], row["low"], row["high"])
         if holds_estimate and not tied(first, second):
             leading.append(position)
         else:
@@ -785,7 +785,7 @@ def _pair_claim(row: dict[str, object], level: float, *, part: str) -> Claim:
             f"{row['measure']} {number_text(estimate)} "
             f"({intervals.level_text(level)} interval {number_text(low)} to "
             f"{number_text(high)}) on {number_text(n)} rows from the {part}. "
-            f"{EXPLORATORY_SENTENCE}")
+            f"{strength_sentence_of(estimate, low, high)} {EXPLORATORY_SENTENCE}")
     return Claim(
         text=text, n=n, primary=False, citations=[ASSOCIATIONS_ID], estimate=estimate,
         interval=(low, high), effect_standardized=estimate,

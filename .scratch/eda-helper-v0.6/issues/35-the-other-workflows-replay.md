@@ -128,6 +128,102 @@ guide, `CHANGES.md`.
 - 2026-12-26. **Finish phase, part 1.** The suite passed and every review finding is fixed or answered above. The Status stays `open`, as the
   maintainer's entry on the two parts asks: part 2, the scripts, waits for 27 and 34.
 
+- 2026-12-27. **Part 1's faults and wording mended, by the maintainer's answers.** The Status stays `open` for part 2.
+  - **The Split's own columns are no data.** `clean_dataset.SPLIT_COLUMNS` names `part`, `split_left_out` and `split_stratum_weight`, and `data_columns_of` leaves
+    all three out: the one rule. The small Study (600 rows, `size` about 20 at north and 10 at south, `cost` unrelated, weight 0.5 and 1.5), before and after:
+
+    | | 0.5 and before | now |
+    |---|---|---|
+    | first pair | `size` and `split_stratum_weight`, Pearson r -0.979 | `size` and `site`, bias-corrected eta 0.979 |
+    | `site`'s VIF | infinite | 23.8 |
+    | `size`'s VIF | 23.8 | 23.8 |
+    | columns with a VIF | 4 | 3 |
+
+    The example Study's Clean dataset holds the weight too, so describe's numbers on it change: it now describes 23 columns, not 24.
+
+    | Where | Verdict |
+    |---|---|
+    | describe: distributions, missing values, pairs, overlap, groups of rows, weekly charts, count of columns, log | Read the weight as data. Mended |
+    | describe: adjusted graph, unusual rows, drift | Left it out by a rule of its own. Now by the shared one |
+    | Run summary: a dataset's columns, "except the Split's" | Counted the mark and the weight. Mended, for every Workflow |
+    | forecast: its first step's count of columns | Counted all three. Mended. Its series are of columns the Run file names |
+    | explore: drift and unusual rows; the evidence for a link | Left all three out already. Now by the shared rule |
+    | explore: distributions, collinearity, the test grid, screens | Read only the Target and the Predictors a person offers. Nothing to mend |
+    | periods | Reads the Predictors, dates and Grouping columns the Run file names. Nothing to mend |
+    | effects | Reads the columns a drawn Node attaches. Nothing to mend |
+    | experiment: `c` in four steps' sizes, `len(columns)` | Not mended: 34 is at work in `steps_experiment.py`. For its builder to check |
+    | a column a person offers by name | Refused or warned of as before. A `capability:` request for the weight is now refused, as one for the mark was |
+
+  - **A perfect association can lead.** `effect_sizes.bias_corrected_v_of` and epsilon squared are held to 0 to 1, and their bootstrap intervals hold the estimate. In
+    `test_describe_run_log.py`'s orders, `site` and `area` were 1.0000000000000002 with an interval of 1.0000000000000002 to 1, and left out; they are now 1, 1 to 1, and first.
+    Each other measure, on up to 60 synthetic Studies of 8 to 3,000 rows with a perfect or near-perfect pattern:
+
+    | Measure | Verdict |
+    |---|---|
+    | Pearson r, Spearman rho, point-biserial r | In range and inside their intervals, each time |
+    | correlation ratio eta, omega squared | The same, where the number varies within a level |
+    | epsilon squared | Over 1 in 8 of 25, outside its interval in 15. Mended |
+    | Mood's median V | Outside its interval in 8 of 27. Mended |
+    | rank-biserial r | In range. A perfect one has no interval, as its guide entry says |
+    | partial correlations (graph checks) | Already held to 1 |
+
+    `steps_describe._headline_pairs` compares to within 1e-12, since over 200,000 rows the interval is made on a sample and rounds in its own way.
+  - **Two faults found here and not mended, for the maintainer.**
+    - *A number that never varies within a category's levels*, such as a site's code, has no eta: the guide says "eta would be 1 but no interval can be made". So that perfect pair is not
+      measured and can't lead. Giving it 1 with an interval of 1 to 1 would also let a pair lead on very few rows.
+    - *Eta's interval all but stops where the number is made from the category to within about 1 part in 10,000,000*: SciPy's noncentral F takes time in line with the ratio. A gap of 10
+      with noise of 0.001 took 0.1 to 0.3 s, and with 0.000001 it hadn't finished in 12 s.
+  - **Not of this ticket.** `test_report_forecast.py::test_each_topic_draws_its_essential_graph` fails at 7e5b6254 too: it asks the page of the log, which 44 added, for a figure.
+  - **For the merge of `run_log/actions.py`,** what this ticket took out and what took its place:
+
+    | Taken out | In its place |
+    |---|---|
+    | `_NOT_LOGGED`, three texts on what describe, periods and forecast don't log | `_HELD_BY_DESCRIBE`, `_HELD_BY_PERIODS` and `_HELD_BY_FORECAST`, each saying what is held and what isn't |
+    | `_HELD_BY_OTHERS`, the README's text for a Workflow that logs only part | nothing: no Workflow is left that it is true of |
+    | the parameter `strong` of `log_contents_text`, which made that text bold | nothing: `about_the_log` calls it with the Workflow alone |
+    | `log_contents_text`'s four `if`s | the dict `_HELD_BY`, by Workflow |
+    | `warning_given` with no `may_fill` | `may_fill` holds `series` |
+
+    A trial merge with dev conflicts in one place: dev put `CUTOFF_RULE` right under `_NOT_LOGGED`. Keep `CUTOFF_RULE` and drop `_NOT_LOGGED`. dev's `link_used` and `column_read` aren't touched here.
+    34 and 26 may still call `log_contents_text(..., strong=...)` or add to `_NOT_LOGGED`: neither exists after this.
+  - **`copilot/28`, `29` and `30`, line by line against 1616af67.**
+
+    | File | Verdict |
+    |---|---|
+    | 28, Objective | Had lost that file 29 explains an effects or an experiment run's rows. Put back, with what 30 explains |
+    | 28, R10 | Only added to |
+    | 29, R1 | The one line changed. Its "the log doesn't hold what their steps chose" is no longer true; what those logs still leave out is in 30's R1, R11 and R15 |
+    | 30, R1, R11, R15 | Lacked three things the README says a log leaves out: the numbers fitted inside a method, the Leads' models and the adjusted graph's links. Added |
+
+    They are 8,619, 8,655 and 8,458 characters, so none is split.
+  - **Growth of the log's rows,** a `scaling` test each, timed in turn (`turns=20`, bound 2.5 times): describe 1.44 and 1.54 times, in two runs, for 40 to 80 columns (780 to 3,160 pairs, which share their rows),
+    forecast 1.96 and 1.97 times for 8 to 16 series, periods 0.97 and 0.94 times for 104 to 208 weeks.
+  - **Each sentence a reader sees that changed.**
+
+    | Where | Before | After |
+    |---|---|---|
+    | describe, each of the strongest pairs, its finding and its log row | (nothing on how strong) | "It is strong: all of its interval is 0.5 or more from 0.", or "It is among the strongest found, though weak: all of its interval is within 0.3 of 0.", or "It is among the strongest found, and isn't shown to be strong: its interval comes within 0.5 of 0." Then, where so, "Its interval reaches 0, so the two may not go together at all." |
+    | the same, for a perfect pair | left out of the first findings | "The two go together perfectly, which often means that one column is made from the other or says the same thing." |
+    | describe, above the pairs | (no rule) | "A pair is called strong only where all of its interval is 0.5 or more from 0, and weak where all of it is within 0.3 of 0." |
+    | describe, the pairs left out | "Among the pairs strong enough to lead" | "Among the pairs ranked high enough to lead" |
+    | log, a pair left out for its interval | "however strong it is ... or where the measure is at its largest and the two differ by rounding" | "however large it is. That can happen where the interval is made on a sample of the rows and the estimate on all of them." |
+    | forecast, the first week ahead | "... (80% interval)." | "... (80% interval). The interval rests on 4 Validation weeks, so it can be far off." The last words only under 20 weeks |
+    | forecast, seasonal naive kept | "The weeks show no sign of a pattern to carry forward beyond their level (Ljung-Box and known inputs, p = 0.365)" | "The test for a pattern to carry forward beyond the weeks' level didn't show one (p = 0.365, by Ljung-Box's test of whether the weeks follow one another and, where they cover two years, a test of the year's shape). That doesn't show that there is none, but seasonal naive ... is kept" |
+    | log, a forecast's score | the 80% count alone | adds "The 95% interval held 3 of them. With only 4 weeks, these counts can't show whether either interval holds its share." |
+    | log, a weekly chart | "limits from the spread within weeks would be so narrow that many weeks fall outside them" | "Limits from the spread within weeks get narrower the more rows a week has. For minutes, they would leave 0 of its 60 weeks (0.0%) outside.", by the column's own count. So on that Study the old words were untrue: the other columns had 0 to 4 of 60 |
+    | periods, a chart's caption | "weeks that differ from one another would fall outside them" | "... can fall outside them" |
+    | periods, a Lead | "every model misses by more", with two errors | adds "By the model shown, 28.3% of its rows are missed by more than that overall error (95% interval 22.1% to 34.5%), against 10.0% of all rows. The largest of the models' adjusted p-values for that is 0.012." |
+    | log, a group too small (stop 16) | "... under the floor of 100 rows, so it uses the model chosen best overall." | "... under the floor of 100 rows." |
+    | log, a change between Periods (17) | the label, again on each row | "Period 2 is compared with the one before it, Period 1. Its label says which weeks the change was measured on, and so whether it was tested." |
+    | page of the log, a Segment's search (18) | "for site = north, in the search ..., by site" | without "by site" |
+    | dictionary, `left_out` of a forecast (23) | (nothing) | "The Report warns of each too, so a warning_given row says it again" |
+    | `CONTEXT.md`, Run log (26) | one paragraph | a list by Workflow |
+
+    Stop 28 stays: a rule of `copilot/30` opens with the action's name, which is what a pasted row shows. explore's Leads give no interval yet: their sentence is explore's own.
+  - Routine edits outside Files: `test_steps_describe.py` (the columns it expects described), `test_forecasting.py`, `test_steps_periods.py`, the Copilot tasks and files 13 and 30 that quote the sentences,
+    `docs/guide/ljung-box.md` with `guide.html`, `run_summary.py`, `suite_control_charts.py`, `effect_sizes.py`, `associations.py`, explore's three step files and `report_publish.py`
+    (the shared rule for the Split's columns), and `segments.py` (the start of its sentence on the floors, now also the log's).
+
 ### Rows for the one-function table
 
 | Task | The one function |
@@ -136,3 +232,5 @@ guide, `CHANGES.md`.
 | A run log's row for a weekly control chart | `steps_describe_run_log.log_chart` (0.6's 35) |
 | Whether the models miss a group measurably more than overall | `leads.is_measurably_worse` (0.6's 35) |
 | A measure's weekly series with the levels merged into "Other" | `forecasting.weekly_series_and_merged_levels` (0.6's 35) |
+| A Clean dataset's columns that hold the data | `clean_dataset.data_columns_of` (0.6's 35) |
+| How strong a pair is, in words | `associations.strength_sentence_of` (0.6's 35) |

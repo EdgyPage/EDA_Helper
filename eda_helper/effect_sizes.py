@@ -193,9 +193,15 @@ def _centred_share_interval_of(replicates: np.ndarray, estimate: float,
     1. Resampling groups puts chance's spread between them a second time, so with many small
     groups the plain percentile interval can sit wholly above the estimate."""
     low, high = centred_interval_of(replicates, estimate, level)
+    return _share_interval_holding(estimate, low, high)
+
+
+def _share_interval_holding(estimate: float, low: float, high: float) -> tuple[float, float]:
+    """The interval `low` to `high` of a share kept within 0 to 1, and widened where rounding
+    alone puts its `estimate` a hair outside it, as at a perfect 1."""
     if math.isnan(low):
         return (low, high)
-    return (max(low, 0.0), min(high, 1.0))
+    return (max(min(low, estimate), 0.0), min(max(high, estimate), 1.0))
 
 
 def centred_root_interval_of(replicates: np.ndarray, estimate: float,
@@ -207,7 +213,7 @@ def centred_root_interval_of(replicates: np.ndarray, estimate: float,
     in a second time there, so the centring is made in the square, as the correlation ratio
     eta's interval is the root of omega squared's."""
     low, high = _centred_share_interval_of(replicates ** 2, estimate ** 2, level)
-    return (math.sqrt(low), math.sqrt(high))
+    return _share_interval_holding(estimate, math.sqrt(low), math.sqrt(high))
 
 
 def bias_corrected_v_of(table: np.ndarray) -> float:
@@ -215,7 +221,8 @@ def bias_corrected_v_of(table: np.ndarray) -> float:
     association chance alone puts in, its empty rows and columns left out. With r rows, c
     columns and n counts, it is the square root of phi squared less (r - 1)(c - 1) / (n - 1),
     set to 0 below 0, divided by one less than the smaller of r - (r - 1)^2 / (n - 1) and
-    c - (c - 1)^2 / (n - 1). NaN when fewer than two rows or columns hold a count."""
+    c - (c - 1)^2 / (n - 1), and never over 1, where rounding alone puts a perfect table's.
+    NaN when fewer than two rows or columns hold a count."""
     occupied = table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
     rows, columns = occupied.shape
     n = occupied.sum()
@@ -226,7 +233,8 @@ def bias_corrected_v_of(table: np.ndarray) -> float:
     corrected = max(0.0, phi_squared - (rows - 1) * (columns - 1) / (n - 1))
     corrected_rows = rows - (rows - 1) ** 2 / (n - 1)
     corrected_columns = columns - (columns - 1) ** 2 / (n - 1)
-    return math.sqrt(corrected / min(corrected_rows - 1, corrected_columns - 1))
+    # The share comes first, so a table that gives no number stays NaN.
+    return min(math.sqrt(corrected / min(corrected_rows - 1, corrected_columns - 1)), 1.0)
 
 
 def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
@@ -621,9 +629,10 @@ def _epsilon_squared_of(groups: list[np.ndarray]) -> float:
 
 def _epsilon_squared_from_h(h: float, group_count: int, rows: int) -> float:
     """Epsilon squared, bias-corrected, from Kruskal-Wallis' `h`: (H - k + 1) / (n - k), with
-    k `group_count` and n `rows`, set to 0 below 0. H is about k - 1 where the groups differ
+    k `group_count` and n `rows`, set to 0 below 0 and to 1 above it, where rounding alone puts
+    groups told apart perfectly. H is about k - 1 where the groups differ
     by chance alone, and that k - 1 is taken out."""
-    return max((h - (group_count - 1)) / (rows - group_count), 0.0)
+    return min(max((h - (group_count - 1)) / (rows - group_count), 0.0), 1.0)
 
 
 def _moods_median_cramers_v_of(groups: list[np.ndarray]) -> float:
