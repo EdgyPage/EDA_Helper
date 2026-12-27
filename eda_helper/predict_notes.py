@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from itertools import compress
 
 import numpy as np
 import pandas as pd
@@ -32,6 +33,8 @@ GAP = 2
 ASIDE = 3
 # How many columns one reason names before it counts the others.
 MOST_NAMED = 3
+# How many values that were filled it names, each with its fill, before it counts the others.
+MOST_FILLS_NAMED = 5
 # What a row that a Cleaning script takes out is counted under.
 TAKEN_OUT = "no prediction, since a Cleaning script takes the row out"
 
@@ -43,7 +46,9 @@ class Note:
     nothing where that is None. `about` are the columns that what it says accounts for, the one
     it is of first. `fill` is what was put in a gap. One `only_if_felt` is told of the rows
     where a gap in a column it is about was filled or left the row with no prediction, and of
-    no other."""
+    no other. One that `is_outside` says that the row got nothing from another dataset, so it
+    is outside what the model learned from, whatever `kind` it is told as. `if_alike` is the
+    likely cause to give where every row gets the same prediction."""
 
     kind: int
     words: str
@@ -52,6 +57,8 @@ class Note:
     about: tuple[str, ...] = ()
     fill: str = ""
     only_if_felt: bool = False
+    is_outside: bool = False
+    if_alike: str = ""
 
     def of(self, is_kept: np.ndarray) -> Note:
         """The note of those of its rows where `is_kept`, which has one for each."""
@@ -92,7 +99,7 @@ def settle_notes(unusual: list[Note], columns: dict[str, pd.Series],
         behind[name] = [place for place, cause in enumerate(causes)
                         if sources & set(cause.about)]
     is_blocked = _blocked_by(causes, behind, lacking, made_from, told)
-    is_filled, endings = _filled_after(causes, behind, fills, told)
+    filled = _filled_after(causes, behind, fills, told)
     outside = _Outside(max([len(column) for column in columns.values()], default=0))
     # New rows are nearly always later than Training's, so a date is never outside by itself:
     # `tell_later_rows` counts those. What is made of one, such as its week, can be.
@@ -122,14 +129,34 @@ def settle_notes(unusual: list[Note], columns: dict[str, pd.Series],
             outside.is_outside[blocked.rows] = True
             outside.add_level(told, left, read_as.get(cause.about[0]), used)
             continue
-        if cause.only_if_felt:
-            left = left.of(is_filled[place][~is_blocked[place]])
-        if len(left.rows):
-            end = used + endings.get(place, "")
-            told.append(replace(left, words=left.words + end, texts=left.texts + end,
-                                about=()))
+        _tell_gap(told, cause, is_blocked[place], filled[place], used,
+                  _fed_by(cause, lacking, made_from))
     outside.finish(told)
     unusual[:] = told
+
+
+def _tell_gap(told: list[Note], cause: Note, is_blocked: np.ndarray,
+              filled: list[tuple[Note, np.ndarray]], used: str, fed: list[str]) -> None:
+    """Add to `told` the gap `cause` on the rows that still get a prediction, not `is_blocked`,
+    with what was `filled` for it (`_endings_of`, which takes `used` and `fed`)."""
+    is_one_column = len(cause.about) == 1 and not cause.only_if_felt
+    ends, every_end = _endings_of(filled, len(cause.rows), used, fed,
+                                  of=cause.about[0] if is_one_column else "",
+                                  is_covered=cause.is_outside)
+    is_told = ~is_blocked
+    if cause.only_if_felt:
+        is_felt = np.zeros(len(cause.rows), dtype=bool)
+        for _, is_its in filled:
+            is_felt |= is_its
+        is_told &= is_felt
+    left = cause.of(is_told)
+    if not len(left.rows):
+        return
+    start, kind = "", cause.kind
+    if cause.is_outside:
+        start, kind = "outside Training: ", OUTSIDE
+    told.append(replace(left, kind=kind, words=left.words + every_end,
+                        texts=start + left.texts + ends[is_told], about=()))
 
 
 def _blocked_by(causes: list[Note], behind: dict[str, list[int]],
@@ -152,25 +179,52 @@ def _blocked_by(causes: list[Note], behind: dict[str, list[int]],
 
 
 def _filled_after(causes: list[Note], behind: dict[str, list[int]], fills: list[Note],
-                  told: list[Note]) -> tuple[list[np.ndarray], dict[int, str]]:
-    """For each of `causes`, which of its rows had a gap filled that it accounts for, and, by
-    its place, what to say of the fill. A gap filled for no known cause is added to `told`."""
-    is_filled = [np.zeros(len(cause.rows), dtype=bool) for cause in causes]
-    endings: dict[int, str] = {}
+                  told: list[Note]) -> list[list[tuple[Note, np.ndarray]]]:
+    """For each of `causes`, the `fills` it accounts for, each with which of the cause's rows
+    had that gap. A gap filled for no known cause is added to `told`."""
+    filled: list[list[tuple[Note, np.ndarray]]] = [[] for _ in causes]
     for fill in fills:
         name, is_left = fill.about[0], np.ones(len(fill.rows), dtype=bool)
         for place in behind[name]:
             cause = causes[place]
             is_its = np.isin(cause.rows, fill.rows)
-            is_filled[place] |= is_its
             is_left &= ~np.isin(fill.rows, cause.rows)
-            if is_its.any() and name in cause.about:
-                is_its_own = cause.about == (name,) and not cause.only_if_felt
-                what = "filled" if is_its_own else f"{name} is filled"
-                endings.setdefault(place, f", so {what} with {fill.fill}")
+            if is_its.any():
+                filled[place].append((fill, is_its))
         if is_left.any():
             told.append(replace(fill.of(is_left), about=(), fill=""))
-    return is_filled, endings
+    return filled
+
+
+def _endings_of(filled: list[tuple[Note, np.ndarray]], count: int, used: str, fed: list[str],
+                *, of: str, is_covered: bool) -> tuple[np.ndarray, str]:
+    """What to say after a cause on each of its `count` rows: what it is `used` for, the
+    Predictors `fed`, unless the fills name them all, and which values were `filled` on that
+    row. Then the same of every value filled on any of them, for the screen. `of` is the one
+    column the cause names, "" where it names none. Where the fills say enough alone, it
+    `is_covered`, and what it is used for is left out."""
+    def ending_of(fills: list[Note]) -> str:
+        names = [fill.about[0] for fill in fills]
+        if len(fills) == 1:
+            what = "filled" if names[0] == of else f"{names[0]} is filled"
+            return f"{'' if is_covered else used}, so {what} with {fills[0].fill}"
+        if not fills:
+            return used
+        named = [f"{name} with {fill.fill}"
+                 for name, fill in zip(names[:MOST_FILLS_NAMED], fills, strict=False)]
+        if len(fills) > MOST_FILLS_NAMED:
+            named.append(f"and {len(fills) - MOST_FILLS_NAMED} more")
+        start = "" if is_covered or set(fed) <= set(names) else used
+        return f"{start}, so {len(fills)} values are filled: {'; '.join(named)}"
+
+    if not filled:
+        return np.full(count, used, dtype=object), used
+    # Rows with the same gaps are told the same.
+    patterns, which = np.unique(np.column_stack([is_its for _, is_its in filled]), axis=0,
+                                return_inverse=True)
+    fills = [fill for fill, _ in filled]
+    texts = [ending_of(list(compress(fills, pattern))) for pattern in patterns]
+    return np.array(texts, dtype=object)[which.ravel()], ending_of(fills)
 
 
 def _named(names: list[str]) -> str:
@@ -182,12 +236,18 @@ def _named(names: list[str]) -> str:
 
 def _used_for(cause: Note, predictors: Iterable[str], made_from: dict[str, list[str]]) -> str:
     """The other `predictors` that what `cause` is about goes into, in brackets."""
-    first = cause.about[0]
-    others = [name for name in predictors if name != first or cause.only_if_felt]
-    fed = [name for name in others if {name, *made_from.get(name, [])} & set(cause.about)]
+    fed = _fed_by(cause, predictors, made_from)
     if not fed:
         return ""
-    return f" (used {'also ' if len(others) < len(predictors) else ''}for {_named(fed)})"
+    is_one_itself = cause.about[0] in predictors and not cause.only_if_felt
+    return f" (used {'also ' if is_one_itself else ''}for {_named(fed)})"
+
+
+def _fed_by(cause: Note, predictors: Iterable[str], made_from: dict[str, list[str]]
+            ) -> list[str]:
+    """The other `predictors` that what `cause` is about goes into."""
+    others = [name for name in predictors if name != cause.about[0] or cause.only_if_felt]
+    return [name for name in others if {name, *made_from.get(name, [])} & set(cause.about)]
 
 
 class _Outside:
@@ -295,9 +355,20 @@ def is_outside_of(unusual: list[Note], count: int) -> np.ndarray:
     """Which of the `count` rows are outside what the Training rows held."""
     is_outside = np.zeros(count, dtype=bool)
     for note in unusual:
-        if note.kind == OUTSIDE:
+        if note.kind == OUTSIDE or note.is_outside:
             is_outside[note.rows] = True
     return is_outside
+
+
+def note_width_unmeasured(unusual: list[Note], is_whole: np.ndarray) -> None:
+    """Note each row with a prediction (`is_whole`) that got nothing from another dataset: its
+    interval was measured on others, and is no wider for it."""
+    got_nothing = np.zeros(len(is_whole), dtype=bool)
+    for note in unusual:
+        if note.is_outside:
+            got_nothing[note.rows] = True
+    note_unusual(unusual, ASIDE, "the interval may be too narrow, since it was measured on "
+                 "rows with their values from other datasets", got_nothing & is_whole)
 
 
 def tell_later_rows(columns: dict[str, pd.Series], kept: np.ndarray,
@@ -324,12 +395,18 @@ def tell_what_was_unusual(written: str, predictions: dict[str, np.ndarray],
     first = next(iter(predictions.values()))
     has_one = ~np.isnan(first)
     count, predicted = len(first), int(np.count_nonzero(has_one))
+    is_alike = predicted > 1 and all(
+        np.nanmin(values) == np.nanmax(values) for name, values in predictions.items()
+        if not name.startswith("prediction_interval"))
+    if is_alike:
+        causes = dict.fromkeys(note.if_alike for note in unusual if note.if_alike)
+        print(" ".join(["Every row got the same prediction.", *causes]))
     print(f"Wrote {count_of(count, 'row')} to {written}. {predicted:,} of {count:,} got a "
           f"prediction{'' if predicted else ', and the lines below say why'}.")
     if predicted and "prediction" in predictions:
         low, middle, high = np.quantile(first[has_one], [0, 0.5, 1])
         print(f"The predictions run from {low:,.4g} to {high:,.4g}, and half are at or below "
-              f"{middle:,.4g}." if predicted > 1 else f"The prediction is {low:,.4g}.")
+              f"{middle:,.4g}." if low < high else f"The prediction is {low:,.4g}.")
     has_interval = predicted and LEVEL_COLUMN in predictions
     if has_interval:
         level = percent_text(np.nanmax(predictions[LEVEL_COLUMN]), whole_bare=True)
@@ -339,9 +416,11 @@ def tell_what_was_unusual(written: str, predictions: dict[str, np.ndarray],
     outside = np.count_nonzero(is_outside_of(unusual, count))
     if outside:
         what = "an interval" if has_interval else "a prediction"
+        gets_none = ", or got nothing from another dataset" if any(
+            note.is_outside for note in unusual) else ""
         print(f"{outside:,} of {count_of(count, 'row')} {'is' if outside == 1 else 'are'} "
-              f"outside what the Training rows held ({OUTSIDE_COLUMN} is yes). The run only "
-              f"checked {what} on rows like Training's, so don't trust one there.")
+              f"outside what the Training rows held{gets_none} ({OUTSIDE_COLUMN} is yes). "
+              f"The run only checked {what} on rows like Training's, so don't trust one there.")
     if unusual:
         print(f"What to know about the rows, the most serious first. {CHECK_COLUMN} says it "
               "for each row, and a row can count on several of these lines:")

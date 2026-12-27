@@ -200,6 +200,22 @@ def test_each_row_whose_unit_key_an_earlier_row_holds_is_a_repeat() -> None:
     assert repeats.tolist() == [False, False, True, False, False, True, True]
 
 
+def test_the_rows_prepare_may_leave_out_are_found_once_and_left_out_as_asked() -> None:
+    columns = {"order_id": pd.Series(["A", "A", "A", "B", None, None]),
+               "units": pd.Series([1.0, 1.0, 2.0, -3.0, 5.0, 6.0]),
+               "site": pd.Series(["n", "n", "n", "s", "e", "w"])}
+    faulty = data_quality.faulty_rows_of(columns, [data_quality.read_rule("units >= 0")],
+                                         ["order_id", "units"])
+    # Row 1 copies row 0, so it isn't a repeat of its key too, and no units repeat.
+    assert {name: np.flatnonzero(rows).tolist() for name, rows in faulty.repeats.items()} == {
+        "order_id": [2]}
+    for asked, left_out in (((False, []), [3]), ((True, []), [1, 3]),
+                            ((False, ["order_id", "units"]), [2, 3]),
+                            ((True, ["order_id"]), [1, 2, 3])):
+        found = faulty.left_out(copies=asked[0], repeated=asked[1])
+        assert np.flatnonzero(found).tolist() == left_out
+
+
 # --- Scaling: whole-column operations, and memory flat as the rules double --------------------
 
 

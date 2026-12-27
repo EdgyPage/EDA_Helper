@@ -120,6 +120,42 @@ def rule_failures(rules: Sequence[QualityRule], columns: Mapping[str, pd.Series]
     return RuleFailures(counts=counts, rows=failing)
 
 
+@dataclass(frozen=True, kw_only=True)
+class FaultyRows:
+    """The rows of a dataset that prepare may leave out: those that fail a rule (`failures`),
+    those that repeat an earlier row in every column (`copies`), and by each Unit key that
+    repeats, those that hold a key an earlier row holds, no copy among them (`repeats`)."""
+
+    failures: RuleFailures
+    copies: np.ndarray
+    repeats: dict[str, np.ndarray]
+
+    def left_out(self, *, copies: bool, repeated: Sequence[str]) -> np.ndarray:
+        """Which rows to leave out: those that fail a rule; where `copies`, those that repeat an
+        earlier row; and those that repeat one of the keys `repeated`."""
+        is_left_out = self.failures.rows
+        if copies:
+            is_left_out = is_left_out | self.copies
+        for column in repeated:
+            if column in self.repeats:
+                is_left_out = is_left_out | self.repeats[column]
+        return is_left_out
+
+
+def faulty_rows_of(columns: Mapping[str, pd.Series], rules: Sequence[QualityRule],
+                   unit_keys: Sequence[str]) -> FaultyRows:
+    """The rows of `columns`, all the columns of a dataset, that fail one of `rules`, repeat
+    another row, or repeat one of `unit_keys`."""
+    copies = duplicate_rows(columns)
+    repeats = {}
+    for column in unit_keys:
+        is_repeat = np.zeros(len(copies), dtype=bool)
+        is_repeat[~copies] = repeated_keys(columns[column][~copies])
+        if is_repeat.any():
+            repeats[column] = is_repeat
+    return FaultyRows(failures=rule_failures(rules, columns), copies=copies, repeats=repeats)
+
+
 def duplicate_groups(columns: Mapping[str, pd.Series]) -> np.ndarray:
     """Each row's group of exact duplicate rows, as a whole number a row shares with every row
     equal to it in each of `columns`, a missing value matching a missing one. Read one column

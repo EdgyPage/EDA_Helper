@@ -324,8 +324,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **A predicting script reads the other datasets its model reads.** It matches their rows to the
   new ones as the run did. Give it a file of a dataset's newer rows with `<dataset>=<file>`, and it
   reads them with the Study's, or alone with `--without-study-rows`. With no file it reads the
-  Study's rows, and says so. A row with nothing to read there names the dataset in
-  `check_this_row`.
+  Study's rows, and says so. A row with nothing to read there is marked in `outside_training`, and
+  `check_this_row` names the dataset and each value that was filled, up to five by name. A new row
+  most often has no outcome time yet, such as an order that hasn't shipped. It then reads every
+  row known by now, or by the time you write after `AS_OF` at the script's top. A dataset's name
+  or a file in the command that it can't find stops it, and nothing is predicted.
 - **`predict` says which rows are outside Training too.** Its table has `outside_training`, except
   for a time until an event, and `prediction_interval_level` after an interval, as a predicting
   script's file has.

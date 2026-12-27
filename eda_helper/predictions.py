@@ -150,8 +150,10 @@ class FittedModel:
           least expected cost: each possible miss's cost weighted by the row's chances;
         - `outside_training`: "yes" where a number the model reads is below or above every
           Training row's, or a level is one no Training row held, else "no". The run checked
-          the model only on rows like Training's, so don't trust an interval there. A
-          time-to-event Target's table has no such column;
+          the model only on rows like Training's, so don't trust an interval there. A value
+          left empty in a column read from another dataset doesn't make it "yes" here, though
+          a predicting script says "yes" for a row that got nothing from one. A time-to-event
+          Target's table has no such column;
         - `check_this_row`, explaining a blank prediction or flagging an input, such as
           "level 'X' of site not seen in Training", "price 9,400 above the Training range"
           or "price missing, filled with 12.4"; empty when nothing applies. A level of a

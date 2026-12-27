@@ -59,6 +59,71 @@ def test_a_gap_that_was_filled_is_told_once_with_what_filled_it() -> None:
     assert reasons == ["", "km is missing, so filled with 5, the Training median", "", ""]
 
 
+def gaps_of(names: list[str], *where: int) -> list[Note]:
+    """What is noted where the rows `where` read nothing of a dataset that gives `names`, each
+    of which is then filled with its place."""
+    unusual: list[Note] = []
+    note_unusual(unusual, GAP, "clean-visits-1 has no row of the same customer", rows(*where),
+                 about=("clean-visits-1", *names), is_outside=True)
+    for place, name in enumerate(names):
+        note_unusual(unusual, GAP, f"{name} has no value", rows(*where), about=(name,),
+                     fill=f"{place}, the Training median")
+    return unusual
+
+
+def test_every_value_that_was_filled_is_named_up_to_five() -> None:
+    start = "outside Training: clean-visits-1 has no row of the same customer, so "
+    for count, end in ((2, ""), (5, ""), (7, "; and 2 more")):
+        names = [f"visit_{place}" for place in range(count)]
+        reasons, is_outside = settled(gaps_of(names, 1),
+                                      lacking={name: [False] * COUNT for name in names})
+        named = "; ".join(f"{name} with {place}, the Training median"
+                          for place, name in enumerate(names[:5]))
+        assert reasons == ["", f"{start}{count} values are filled: {named}{end}", "", ""]
+        assert is_outside == [False, True, False, False]
+
+
+def test_a_row_is_told_only_of_the_values_filled_on_it() -> None:
+    unusual = gaps_of(["cost", "minutes"], 0, 1)
+    unusual[-1] = unusual[-1].of(np.array([True, False]))
+    reasons, _ = settled(unusual, lacking={name: [False] * COUNT
+                                           for name in ("cost", "minutes")})
+    assert "2 values are filled" in reasons[0]
+    assert reasons[1].endswith("so cost is filled with 0, the Training median")
+
+
+def test_a_row_with_no_prediction_that_read_nothing_is_outside_too() -> None:
+    reasons, is_outside = settled(gaps_of(["cost"], 2)[:1],
+                                  lacking={"cost": rows(2).tolist()})
+    assert reasons[2].startswith("no prediction, since clean-visits-1 has no row")
+    assert is_outside == [False, False, True, False]
+
+
+def test_the_interval_of_a_row_that_read_nothing_is_said_to_be_measured_on_others() -> None:
+    unusual = gaps_of(["cost"], 1, 2)
+    settled(unusual, lacking={"cost": rows(1).tolist()})
+    predict_notes.note_width_unmeasured(unusual, ~rows(1))
+    reasons = predict_notes.reasons_of(unusual, COUNT)
+    assert "may be too narrow" in reasons[2] and reasons[0] == ""
+    assert "too narrow" not in reasons[1], "It has no prediction."
+
+
+def test_the_same_prediction_on_every_row_is_said_first_with_its_likely_cause(
+        capsys: pytest.CaptureFixture[str]) -> None:
+    clue = "No customer is in both."
+    unusual: list[Note] = []
+    note_unusual(unusual, GAP, "clean-visits-1 has no row", rows(0, 1, 2, 3), if_alike=clue)
+    alike = {"prediction": np.full(COUNT, 441.0)}
+    predict_notes.tell_what_was_unusual("out.csv", alike, unusual)
+    printed = capsys.readouterr().out
+    assert printed.startswith(f"Every row got the same prediction. {clue}\n")
+    assert "run from" not in printed and "The prediction is 441." in printed
+    predict_notes.tell_what_was_unusual("out.csv", alike, [])
+    assert capsys.readouterr().out.startswith("Every row got the same prediction.\n")
+    predict_notes.tell_what_was_unusual("out.csv", {"prediction": np.arange(4.0)}, unusual)
+    assert "same prediction" not in capsys.readouterr().out
+
+
 def test_a_history_is_told_of_only_where_the_model_feels_it() -> None:
     """The lag is filled on both rows; the mean of the last days has no fill, and only row 2
     lacks it."""

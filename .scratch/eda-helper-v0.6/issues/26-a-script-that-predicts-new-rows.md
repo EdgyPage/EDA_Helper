@@ -344,3 +344,85 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
   `test_predict_linked.py`. Those of the files that only grew (`test_replay_joined.py`, `test_replay_models.py`,
   `test_replay_made_studies.py`, `test_predict_script.py`) weren't measured again: a nightly's logs give them.
   The made Studies' predicting test is still to pass under pytest, in the nightly.
+
+- 2026-12-27. **The maintainer's answers on the reader's stops, part 2.** Built test-first.
+  - **Stop 1, no outcome time.** A new row without one reads every row known before its earlier cutoff, or with none, by now: the
+    computer's clock, so a row dated later than now isn't read, and is counted. `AS_OF` at the script's top names an earlier time. It then
+    limits every new row, those with an outcome time too, since that is how things stood. A date alone is the end of that day. The time
+    since the last row is counted to the same moment, so a model that reads it can predict otherwise than when the time was there. A row
+    with an outcome time but no earlier cutoff still reads nothing, as in the run, and now says that this is why.
+    `FittedModel.predict` reads no other dataset, so nothing of this is for it.
+  - **Stop 2.** `outside_training` is yes for a row that got nothing from a dataset: a missing or never-seen key, no row in time, or only
+    empty values. A row that got some values isn't marked. `predict` can't tell, as it is given the values: its docstring says so.
+  - **Stop 3.** An unknown name, a path that isn't there, a file that can't be read, and a Study's folder that isn't one are refused, for
+    every predicting script. A name changed in `LINKED_ROWS` must be there too. A file with a header alone still gives way to the Study's rows.
+  - **Stop 5.** Each row names what was filled on that row. A category read as missing isn't a fill, and isn't in that list.
+  - **Claim D.** Said first where every prediction is the same. The cause and the examples are given only where no key is in both.
+  - **Claim C.** One note a row, for those that got nothing. The README and the guide say it of any filled value.
+  - **Stop 8.** The steps of a second dataset say "The same as step 3, for ..." and only what is new.
+  - **Item 9, done:** `data_quality.faulty_rows_of` serves prepare and the script. Five prepare runs (this ticket's four datasets, and one
+    with a rule, copies and a repeated key) at e0513017 and here leave the same 828 files, the same but for step times once
+    `byte_check.without_noise` is applied (the Dashboard differs in line ends alone, from how the old copy was unpacked).
+  - **Tests of the tests phase that changed,** by these answers: `test_a_given_file_that_lacks_something_is_a_warning` no longer has the
+    file that isn't there, which is now refused and has its own test. `test_an_argument_it_doesn_t_know_...` gives a file that exists.
+  - Outside Files: `steps_prepare.py`, `data_quality.py` and its test (item 9), `replay_script.py` (`sentences_on` out of `comment_on`),
+    `predictions.py` (docstring), `copilot/10` (the reader's 16), and `guide.html` built again.
+  - Left as it is: a new row with no date has no history of its Unit's earlier rows, where a model reads one. The README now says so.
+
+  | Where | Before | After |
+  |---|---|---|
+  | A cell | clean-sites-1 has no row of the same site (where `shipped` was missing) | none, as the row now reads it; or "no row of clean-sites-1 is read for a row with no promised" |
+  | A cell | clean-bakes-1 has no row of the same order_id known before ... (used for a, b, c and 4 more), so a is filled with 200.353, the Training median | outside Training: clean-bakes-1 has no row of the same order_id known by now, so 3 values are filled: a with 200.353, the Training median; b with ...; c with ... |
+  | A cell | nothing | the interval may be too narrow, since it was measured on rows with their values from other datasets |
+  | Screen | nothing | 5 of 6 rows have no shipped yet. Each reads the rows of clean-bakes-1 known by now, 2026-12-27 03:57. |
+  | Screen | The predictions run from 441 to 441, and half are at or below 441. | Every row got the same prediction. (first) ... The prediction is 441. |
+  | Screen | nothing | No new row has the site of a row of clean-sites-1. Unless it holds nothing for these rows yet, the likely cause is that the two files write it in different ways: a new row has site 'S-Hull', and clean-sites-1 has site 'Hull'. |
+  | Screen | ... are outside what the Training rows held | ... are outside what the Training rows held, or got nothing from another dataset |
+  | Refusal | The file x.csv, given for clean-bakes-1, was not found, so the rows of clean-bakes-1 in the Study are read. | Nothing was predicted: The file x.csv, given for clean-bakes-1, was not found. Correct its name, or leave it out to read the rows of clean-bakes-1 in the Study. |
+  | Refusal | The Clean dataset clean-bakes-1 was not found in bakes=newer.csv either. | Nothing was predicted: This script doesn't know the argument bakes=newer.csv. It takes ... |
+  | README, `outside_training` | outside what the Training rows held, else `no` | outside what the Training rows held, or the row got nothing from another dataset the model reads, else `no` |
+  | README and opening | nothing | the key and time columns of each dataset, what a missing outcome time does, and `AS_OF` |
+  | Guide | nothing there that matches the new row | nothing there for the new row. `outside_training` is then yes too |
+
+- 2026-12-27. **How the script's run grows,** as a whole, for the forest that reads all three datasets, from 100,000 new rows and a
+  file of 400,000 bakes, read with the Study's. The best of 3 runs of each, starting Python and reading the weights included:
+
+  | New rows | Rows in the file | Time | Peak memory |
+  |---|---|---|---|
+  | twice | the same | 1.48 times | 1.22 times |
+  | the same | twice | 1.26 times | 1.43 times |
+  | twice | twice | 1.68 times | 1.52 times |
+
+  Twice of both takes less than twice, partly as some of the run is the same whatever the size. The join alone, which has no such part,
+  takes 2.20 times as long at 500,000 new rows as at 250,000 (the bound is 2.5), and its peak grows 1.84 times:
+  `tools/run_tests.py scaling -n 0 -rP -k given_file`.
+
+- 2026-12-27. **Tests, part 2.** The made Studies pass under pytest with `--full`: 21 tests, the 10 kept Studies, both ways. The four files of
+  the predicting and Replay scripts pass with `--full -m "not scaling"`. `near e0513017` had one failure, `copilot/10` over 9,000 characters with
+  Windows line ends, which is fixed: this ticket's own new rule there was made shorter, and no older teaching was cut. After those runs one
+  note was reworded ("no row of ... is read for a row with no ..."), and the tests of it were run again. `tests/file_seconds.json` has the times
+  of the four that grew, measured here and not on CI, so the next nightly's logs should replace them.
+
+- 2026-12-27. **For ticket 27, what is left now that both scripts are written.** By its lines and 25's list.
+  - *A recipe for every model, and both scripts from each:* done. The predicting one is there where the run saved the model's weights.
+  - *Recipes and scripts in the packet, with a line each in the trace:* done, and held by `test_replay_script.py` and
+    `test_the_packet_s_readme_and_trace_name_the_script`. **Left:** the predicting recipe's own line in that test.
+  - *One call builds a script again from a recipe, with no run and no Study:* done, `replay_script.write_script(path)` and
+    `predict_script_text.write_predict_script(path)`. **Left:** whether a person gets one public call for the two, by a model's name.
+    The predicting recipe can't come from the run log alone, since it holds what was learned from the Training rows.
+  - *The Report links each model's scripts and says how to run one, and never that it matched:* done, on each Model card and each model's life.
+  - *A step the builder doesn't know stops that model's script alone:* done for what 25 lists, and here for what can't be learned again.
+    **Left:** a step that `write_script` or `write_predict_script` itself refuses still stops the whole Report (`_write_recipe` is
+    outside the `try`), as does a log that lacks a value.
+  - *The numbers stay, marked as having none:* **left** on the Leaderboard and the Model card.
+  - *Tests:* **left:** a run stopped and carried on writes the same scripts, and an unknown step costs one model its script alone.
+    The byte for byte test of the predicting scripts is `test_one_recipe_gives_the_same_bytes_from_that_file_alone`.
+  - *The offline policy finds no process started in `eda_helper/`:* done.
+  - *Time and disk space on the example Study:* **left** for the predicting scripts.
+
+- 2026-12-27. **For ticket 30,** beside the list above. `copilot/10` now has `outside_training`, `prediction_interval_level` and R16, on models
+  that read another dataset (8,995 characters with its line ends as Windows writes them), so its measured evaluation is of the older text. Still to say in the Copilot files:
+  - Leave the outcome time empty for a row whose outcome is still to come. Set `AS_OF` only to predict as things stood at an earlier time.
+  - `outside_training` is yes too for a row that got nothing from another dataset. `check_this_row` names what was filled.
+  - Where every row gets the same prediction, compare how the two files write the key. The script's first line shows one of each.
+  - A dataset is named in full in the command, `clean-bakes-1=newer.csv`. A wrong name or path stops the script.

@@ -32,6 +32,11 @@ by the same rule:
   place of the Study's of the same keys.
 - With no such file the Study's own rows are read, and the screen says so. With neither, the
   joined values are missing, which each row says, by the dataset's name.
+- A new row most often has no outcome time yet, since its outcome is still to come. It then
+  reads every row known by now, or before its earlier cutoff where it has one. `AS_OF` names an
+  earlier time to read to, for every row.
+- A row that gets nothing from a dataset is outside Training.
+- A file or a dataset's name that isn't there is refused, and nothing is predicted.
 """
 
 from __future__ import annotations
@@ -55,9 +60,10 @@ from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_
                            narrowed_run_file, new_run, opened_run, printed_by,
                            stub_report_in_place)
 from replayed_visits import decided
-from test_predict_script import (OUTSIDE, UNUSUAL, assert_it_predicts, predicted_by_each,
-                                 printed_by_its_top, published_predictions_of, raw_rows_of,
-                                 says, top_level_texts_of, with_joined_columns)
+from test_predict_script import (OUTSIDE, UNUSUAL, assert_it_predicts, predicted,
+                                 predicted_by_each, printed_by_its_top,
+                                 published_predictions_of, raw_rows_of, says,
+                                 top_level_texts_of, with_joined_columns)
 from test_predict_script import finished as finished_predicting
 from test_replay_models import (SCORE_TABLES, Explored, model_of, ran_without_the_toolbox,
                                 predicting_scripts_of, report_text_of, table_at)
@@ -708,6 +714,7 @@ def test_new_orders_with_no_row_in_the_study_say_which_dataset_has_none(walk: Ex
     for dataset in LINKED:
         assert all(dataset in reason for reason in left.table[UNUSUAL]), dataset
         assert says(left.printed, f"{ROWS} rows", dataset), left.printed
+    assert set(left.table[OUTSIDE]) == {"yes"}
     assert_predicts_as_the_toolbox_without(walk, script, set(LINKED), left.table, tmp_path)
 
 
@@ -764,9 +771,78 @@ def test_with_every_file_given_it_needs_none_of_the_study_s_data(
                         table_at(folder / settings["PREDICTIONS"]))
 
 
-def without_a_file(path: Path) -> str:
-    path.unlink()
-    return path.name
+def orders_of_their_own(folder: Path) -> tuple[pd.DataFrame, dict[str, Path]]:
+    """Some orders that have both times, each at a site of its own, and a file of each linked
+    dataset with none of an order's rows from after its cutoff."""
+    tables, orders = raw_tables(), new_orders()
+    is_whole = (orders[["order_id", "shipped", "promised"]] != "").all(axis=1)
+    orders = orders[is_whole].iloc[::20].reset_index(drop=True)
+    cutoffs = np.minimum(pd.to_datetime(orders["shipped"]), pd.to_datetime(orders["promised"]))
+    own = orders[["order_id", "site"]].assign(cutoff=cutoffs, own_site=[
+        f"site {place}" for place in range(len(orders))])
+    bakes = tables["bakes"].merge(own.drop(columns="site"), on="order_id")
+    staffing = tables["staffing"].merge(own.drop(columns="order_id"), on="site")
+    sites = tables["sites"].merge(own.drop(columns="order_id"), on="site")
+    known = {BAKES: bakes[pd.to_datetime(bakes["baked_at"]) < bakes["cutoff"]],
+             STAFFING: staffing[pd.to_datetime(staffing["worked_on"]) < staffing["cutoff"]],
+             SITES: sites}
+    folder.mkdir()
+    files = {}
+    for dataset, table in known.items():
+        files[dataset] = folder / f"{dataset}.csv"
+        if "site" in table:
+            table = table.assign(site=table["own_site"])
+        table[list(tables[Path(LINKED[dataset]).stem])].to_csv(files[dataset], index=False)
+    return orders.assign(site=own["own_site"]), files
+
+
+def test_a_row_that_loses_its_outcome_time_gets_the_same_prediction(walk: Explored,
+                                                                    tmp_path: Path) -> None:
+    """An order that hasn't shipped reads all that is known, which is what it would read by the
+    rule where nothing in the files comes after its cutoff."""
+    script = predicts_all(walk)
+    orders, files = orders_of_their_own(tmp_path / "files")
+    ways = {"as it was": orders, "not shipped": orders.assign(shipped=""),
+            "no time": orders.assign(shipped="", promised=""),
+            "half": orders.assign(shipped=orders["shipped"].where(orders.index % 2 == 0, "")),
+            "no column": orders.drop(columns=["shipped", "promised"])}
+    left = {way: finished_predicting(script, new, tmp_path / way, *given(files), ALONE)
+            for way, new in ways.items()}
+    before = left["as it was"].table
+    assert (before["prediction"] != "").all() and before["prediction"].nunique() > 10
+    added = list(before)[len(orders.columns):]
+    for way, ran in left.items():
+        assert ran.table[added].to_numpy().tolist() == before[added].to_numpy().tolist(), way
+    for dataset in (BAKES, STAFFING):
+        assert says(left["no time"].printed, f"{len(orders)} of {len(orders)} rows",
+                    "no shipped yet")
+        assert says(left["no time"].printed, dataset, "known by now"), left["no time"].printed
+        assert says(left["not shipped"].printed, dataset, "known before that")
+    assert "no shipped yet" not in left["as it was"].printed
+
+
+def test_as_of_a_time_before_every_row_nothing_dated_is_read(explored: Explored, tmp_path: Path
+                                                             ) -> None:
+    script = predicts_all(explored)
+    text = script.read_text(encoding="utf-8")
+    assert text.count('AS_OF = ""') == 1
+    script.write_text(text.replace('AS_OF = ""', 'AS_OF = "2024-12-31"'), encoding="utf-8")
+    left = finished_predicting(script, new_orders(), tmp_path / "away")
+    for dataset in (BAKES, STAFFING):
+        assert says(left.printed, f"0 of {ROWS} rows read at least one row of {dataset}")
+    assert set(left.table[OUTSIDE]) == {"yes"}
+    script.write_text(text.replace('AS_OF = ""', 'AS_OF = "last week"'), encoding="utf-8")
+    assert "AS_OF" in predicted(script, new_orders(), tmp_path / "wrong").printed
+
+
+@pytest.mark.parametrize("wrong", ["bakes=newer.csv", "clean-bake-1=newer.csv", "gone.csv"])
+def test_a_wrong_name_in_the_command_stops_it_and_nothing_is_predicted(
+        walk: Explored, tmp_path: Path, wrong: str) -> None:
+    asked = f"{BAKES}={wrong}" if wrong == "gone.csv" else wrong
+    left = predicted(predicts_all(walk), new_orders(), tmp_path / "away", asked)
+    assert left.table is None
+    assert "Nothing was predicted" in left.printed and wrong in left.printed
+    assert BAKES in left.printed
 
 
 def without_the_trays(path: Path) -> str:
@@ -779,7 +855,7 @@ def with_a_header_alone(path: Path) -> str:
     return path.name
 
 
-@pytest.mark.parametrize("spoil", [without_a_file, without_the_trays, with_a_header_alone])
+@pytest.mark.parametrize("spoil", [without_the_trays, with_a_header_alone])
 def test_a_given_file_that_lacks_something_is_a_warning(
         walk: Explored, tmp_path: Path, spoil: Callable[[Path], str]) -> None:
     script = predicts_all(walk)
@@ -816,6 +892,10 @@ def test_the_script_opens_with_the_files_it_needs_of_each_dataset(walk: Explored
     for dataset in LINKED:
         assert dataset in opening
     assert f"{BAKES}=" in opening and ALONE in opening
+    assert "AS_OF" in named and named["AS_OF"] < first
+    for told in (opening, (walk.packet / "README.md").read_text(encoding="utf-8")):
+        for name in ("shipped", "promised", "baked_at", "worked_on", "AS_OF"):
+            assert name in told
 
 
 def test_a_model_that_reads_no_other_dataset_asks_for_none(walk: Explored) -> None:

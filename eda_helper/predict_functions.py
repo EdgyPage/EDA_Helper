@@ -44,9 +44,8 @@ from .model_cards import _placed_values_filled_in, target_signal
 from .model_weights import predict_linear
 from .predict_notes import (ASIDE, CHECK_COLUMN, GAP, LEVEL_COLUMN, NO_PREDICTION, OUTSIDE,
                             OUTSIDE_COLUMN, TAKEN_OUT, Note, is_outside_of, note_unusual,
-                            reasons_of, settle_notes, tell_later_rows,
-                            tell_what_was_unusual,
-                            without_rows_taken_out)
+                            note_width_unmeasured, reasons_of, settle_notes, tell_later_rows,
+                            tell_what_was_unusual, without_rows_taken_out)
 from .read import (ASSUMED_FREE_BYTES, _average_line_bytes, _chunks_of_one_csv,
                    _mark_missing_values, rows_per_chunk)
 from .refusals import Refused
@@ -87,7 +86,8 @@ def predict_file(predict: Callable[[Path, dict[str, Path], list[Note]],
     if hasattr(sys.stdout, "reconfigure"):
         # A name this screen has no letters for is printed as its code, never an error.
         sys.stdout.reconfigure(errors="backslashreplace")
-    asked = dict(enumerate(sys.argv[1:] if arguments is None else arguments, start=1))
+    given = sys.argv[1:] if arguments is None else arguments
+    asked = dict(enumerate(given, start=1))
     source, written = Path(asked.get(1, new_rows)), Path(asked.get(2, predictions))
     folders = folders_of(Path(script).resolve(), asked.get(3))
     print(f"Predicting with {run['model']}.")
@@ -95,6 +95,7 @@ def predict_file(predict: Callable[[Path, dict[str, Path], list[Note]],
         print(f"Differs from the run: {sentence}")
     unusual: list[Note] = []
     try:
+        refuse_unknown_arguments(given)
         if not source.is_file():
             raise ValueError(f"The file of new rows, {source}, was not found.")
         if source.resolve() == written.resolve():
@@ -110,6 +111,23 @@ def predict_file(predict: Callable[[Path, dict[str, Path], list[Note]],
         print(f"Nothing was predicted: The file {error.filename} couldn't be opened.")
         sys.exit(1)
     tell_what_was_unusual(str(written), predicted, unusual)
+
+
+def is_option(argument: str) -> bool:
+    """Whether an `argument` asks for something by its name and names no file or folder."""
+    return argument.startswith("--") or ("=" in argument and not Path(argument).exists())
+
+
+def refuse_unknown_arguments(given: list[str]) -> None:
+    """Stop where the arguments `given` hold more than the two files' names and the Study's
+    folder, or a folder that isn't there: one that was meant to say something else would be
+    passed over without a word."""
+    takes = ("It takes the file to read, the file to write and, last, the Study's folder where "
+             "the packet isn't in it.")
+    for argument in [*filter(is_option, given), *given[3:]]:
+        raise ValueError(f"This script doesn't know the argument {argument}. {takes}")
+    if len(given) == 3 and not Path(given[2]).is_dir():
+        raise ValueError(f"The Study's folder, {given[2]}, was not found. {takes}")
 
 
 def folders_of(script: Path, study: str | None) -> dict[str, Path]:
@@ -198,12 +216,14 @@ def load_weights(folders: dict[str, Path], *, folder: str, files: dict[str, str]
 
 def read_new_rows(path: Path, folders: dict[str, Path], unusual: list[Note], *,
                   columns: dict[str, dict[str, object]], known: list[str],
-                  sources: list[str], scripts: dict[str, dict[str, str]]
+                  sources: list[str], scripts: dict[str, dict[str, str]],
+                  told_later: list[str] | None = None
                   ) -> tuple[dict[str, pd.Series], np.ndarray]:
     """The `columns` of the file of new rows at `path`, cleaned as the run cleaned its own, and
     which rows the Cleaning script kept. `known` are the columns the run saw, `sources` its Raw
     data, and `scripts` the Cleaning script of each source that had one. A column the file
-    doesn't have is missing throughout."""
+    doesn't have is missing throughout. The step that reads other datasets says what becomes of
+    a row without one of the times `told_later`."""
     read = rows_of_file(path, folders, columns, known, sources, scripts)
     header, script, why_not = read["header"], read["script"], read["why_not_cleaned"]
     never_seen = [name for name in header if name not in known]
@@ -221,7 +241,7 @@ def read_new_rows(path: Path, folders: dict[str, Path], unusual: list[Note], *,
         note_unusual(unusual, NO_PREDICTION, TAKEN_OUT, ~kept, np.full(
             len(kept), f"no prediction, since the Cleaning script {Path(script[0]).name} takes "
                        "this row out", dtype=object))
-    note_missing_values(path, read, columns, unusual)
+    note_missing_values(path, read, columns, unusual, told_later or [])
     return read["columns"], kept
 
 
@@ -357,9 +377,11 @@ def absent_columns_of(read: dict[str, object], names: Iterable[str]) -> list[str
 
 
 def note_missing_values(path: Path, read: dict[str, object],
-                        columns: dict[str, dict[str, object]], unusual: list[Note]) -> None:
+                        columns: dict[str, dict[str, object]], unusual: list[Note],
+                        told_later: list[str]) -> None:
     """Note each value of the new rows that is missing or can't be read, by its column, and each
-    column that isn't in the file. A file with no column the model reads is refused."""
+    column that isn't in the file. A missing one of the times `told_later` is told only where
+    another value is missing for it. A file with no column the model reads is refused."""
     absent = absent_columns_of(read, columns)
     if columns and len(absent) == len(columns):
         raise ValueError(f"{path.name} has none of the columns the model reads: "
@@ -368,11 +390,12 @@ def note_missing_values(path: Path, read: dict[str, object],
         is_missing = read["columns"][name].isna().to_numpy() & read["kept"]
         if name in absent:
             note_unusual(unusual, GAP, f"the file has no column {name}", is_missing,
-                         about=(name,))
+                         about=(name,), only_if_felt=name in told_later)
             continue
         texts = read["unread"][name]
         is_missing[texts.index] = False
-        note_unusual(unusual, GAP, f"{name} is missing", is_missing, about=(name,))
+        note_unusual(unusual, GAP, f"{name} is missing", is_missing, about=(name,),
+                     only_if_felt=name in told_later)
         if len(texts):
             what = NOT_A_NUMBER_WORDS.get(column["type"], "a number")
             shown = f"{name} '" + texts.astype("string") + f"' can't be read as {what}"
@@ -990,3 +1013,4 @@ def add_intervals(predictions: dict[str, np.ndarray], rows: dict[str, object],
                          ("prediction_interval_high", high + width), (LEVEL_COLUMN, level)):
         predictions[name] = np.full(len(rows["is_whole"]), np.nan)
         predictions[name][at] = values
+    note_width_unmeasured(unusual, rows["is_whole"])

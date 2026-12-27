@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 from dataclasses import replace
+from itertools import chain
 from pathlib import Path
 
 from . import predict_functions as functions
@@ -35,6 +37,7 @@ from .refusals import Refused
 from .replay_recipe import (README_FILE, REPLAY_FOLDER, ReplayedModel, _data_steps_of,
                             _MOST_NAMED, _replayed_models_in, reason_without_script_of)
 from .report import ReportLinks
+from .run_log.log import columns_matched_by
 from .segments import BEST_MODELS_PREFIX
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_model_intervals import NETWORK_ENDS, SHARED_ENDS
@@ -110,7 +113,7 @@ def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
     examples = _examples_of(models, scripts, data_by_id)
     if models:
         with (packet / README_FILE).open("a", encoding="utf-8", newline="\n") as readme:
-            linked = {scripts[name]: list(models[name].links_read()) for name in scripts
+            linked = {scripts[name]: models[name].links_read() for name in scripts
                       if models[name].links_read()}
             readme.write(_readme_of(list(scripts.values()), examples, reasons,
                                     without_interval, linked))
@@ -187,7 +190,9 @@ _COLUMNS_ADDED = {
                                                    "those four: the share of rows like this "
                                                    "one still without the event by then.",
     f"`{functions.OUTSIDE_COLUMN}`": "`yes` where a number or a level the model reads "
-                                     "is outside what the Training rows held, else `no`. A "
+                                     "is outside what the Training rows held, or the row "
+                                     "got nothing from another dataset the model reads, else "
+                                     "`no`. A "
                                      "date later than Training's last isn't marked, only "
                                      "counted on the screen.",
     f"`{functions.CHECK_COLUMN}`": "What to know about the row, the most serious first, such "
@@ -219,12 +224,18 @@ rows like Training's, so don't trust one where that says `yes`: it is no wider t
 looks at one column at a time, so it misses an unusual mix of ordinary values. On ordinary new
 rows too, values can fall outside the interval more often than the Validation rows' did.
 
-**What stops a prediction.** A new level, a missing value or column, or another version is
-counted on the screen, and the script carries on. That can end with no row predicted, and the
-first line it prints counts the rows that were. A row gets no prediction where it lacks
-something the model needs, which the run had no fill for, or has a level the model has no way
-to read. Where a Predictor comes from a Unit's earlier rows, such as a customer's orders in the
-7 days before, a row with none in that time can have no prediction either.
+**Where every row gets the same prediction,** the first line it prints says so. If no row
+matched another dataset, it shows how each of the two writes the key that matches them, such as
+`A-17` in one and `A17` in the other.
+
+**What stops a prediction.** The script stops at once, and predicts nothing, where it doesn't
+know a word of the command or can't find a file you name. It says which it takes. A new level,
+a missing value or column, or another version is counted on the screen, and the script carries
+on. That can end with no row predicted, and the screen counts the rows that were. A row gets no
+prediction where it lacks something the model needs, which the run had no fill for, or has a
+level the model has no way to read. Where a Predictor comes from a Unit's earlier rows, such as
+a customer's orders in the 7 days before, a row with none in that time, or with no date, can
+have no prediction either.
 
 **Where to run it.** Each script's opening says whether it needs the Study's data. One that
 doesn't can run on another computer: copy the script, the file beside it whose name ends in
@@ -245,7 +256,11 @@ before its cutoff, as the run did. The keys are the columns the two share, such 
 number. The cutoff is the time the row's outcome was recorded, or an earlier one the Run file
 names. These are the scripts:
 
-{columns}
+{scripts}
+
+Each file needs these columns:
+
+{times}
 
 With no more than the new rows, a script reads the Study's rows of each. If you have newer ones,
 save them as a CSV file with the column names of that dataset's Raw data, and add it to the
@@ -258,10 +273,16 @@ command after the dataset's name and `=`, one for each dataset:
   without the Study's rows of its dataset, add `{argument}`. A dataset you give no file for is
   still read from the Study.
 - Where a dataset has no row for a new row, the values it would give are missing there, and
-  `check_this_row` names the dataset. A Predictor with no fill leaves the row with no
-  prediction.
+  `check_this_row` names the dataset and each value that was filled, up to five by name.
+  `outside_training` is `yes` where the row got nothing at all from a dataset. A Predictor with
+  no fill leaves the row with no prediction.
+- An interval was measured on rows that had their values from these datasets. It is no wider for
+  a row whose values were filled, so it may be too narrow there.
+- A dataset's name or a file that isn't there stops the script, and nothing is predicted.
 
 """
+# How wide a line of the README's text is.
+_README_WIDTH = 96
 _README_NO_INTERVAL = """
 ## Predictions with no interval
 
@@ -277,10 +298,12 @@ _README_WITHOUT = """
 
 
 def _readme_of(scripts: list[str], examples: list[str], reasons: dict[str, str],
-               without_interval: dict[str, str], linked: dict[str, list[str]]) -> str:
+               without_interval: dict[str, str],
+               linked: dict[str, dict[str, dict[str, object]]]) -> str:
     """The README's part on the `scripts` that predict, with the commands of `examples`, the
-    other datasets that each script of `linked` reads, why the predictions of each model in
-    `without_interval` have no interval, and why each model in `reasons` has no script."""
+    other datasets that each script of `linked` reads, with how each is linked, why the
+    predictions of each model in `without_interval` have no interval, and why each model in
+    `reasons` has no script."""
     text = ""
     if scripts:
         text = _README.format(
@@ -292,10 +315,12 @@ def _readme_of(scripts: list[str], examples: list[str], reasons: dict[str, str],
     if linked:
         shown = [each for each in examples if each in linked] or list(linked)
         script = shown[0]
-        example = f"{linked[script][0]}=newer.csv"
+        example = f"{next(iter(linked[script]))}=newer.csv"
         text += _README_LINKED.format(
-            columns="\n".join(f"- `{each}` reads {joined_as_list(names)}."
-                              for each, names in linked.items()),
+            scripts="\n".join(f"- `{each}` reads {joined_as_list(list(links))}."
+                              for each, links in linked.items()),
+            times=_times_text_of(dict(chain.from_iterable(
+                links.items() for links in linked.values()))),
             command=f"python {script} new_rows.csv predictions.csv {example}",
             argument=WITHOUT_STUDY_ROWS)
     if without_interval:
@@ -307,6 +332,41 @@ def _readme_of(scripts: list[str], examples: list[str], reasons: dict[str, str],
             f"- `{name}` has no script that predicts new rows, because {reason}.\n"
             for name, reason in reasons.items())
     return text
+
+
+def _times_text_of(links: dict[str, dict[str, object]]) -> str:
+    """The README's table of the columns each other dataset needs, by how each is linked
+    (`links`), and what the new rows' own times do."""
+    lines = ["| Dataset | Matched by | When each of its rows was known |", "|---|---|---|"]
+    times: dict[str, None] = {}
+    for name, link in links.items():
+        known_at = link["known_at"]
+        known = "Not needed: its values never change" if known_at is None else f"`{known_at}`"
+        keys = joined_as_list([f"`{key}`" for key in link["keys"]])
+        lines.append(f"| `{name}` | {keys} | {known} |")
+        times |= dict.fromkeys(each for each in columns_matched_by(link)
+                               if each not in link["keys"])
+    if not times:
+        return "\n".join(lines)
+    outcome_time, *earlier = [f"`{name}`" for name in times]
+    reads = "the row reads every row known by now"
+    if earlier:
+        reads = (f"the row reads every row known before its {earlier[0]}, or with none, every "
+                 "row known by now")
+    said = [f"**{outcome_time} in the new rows is the time the outcome was recorded.** "
+            f"Where there is no outcome yet, leave it empty: {reads}. The screen says how "
+            "many rows had none, and what they read."]
+    if earlier:
+        said.append(f"A row with a {outcome_time} but no {earlier[0]} reads nothing, as in "
+                     "the run.")
+    said += [
+        "To predict as things stood at an earlier time, write it after `AS_OF` at the top of "
+        "the script. Then no new row reads anything known later.",
+        "A row of another dataset with no time of its own is never read. In a file with no "
+        "such column, that is every row."]
+    return "\n".join([*lines, "", *(textwrap.fill(
+        f"- {each}", _README_WIDTH, subsequent_indent="  ", break_long_words=False,
+        break_on_hyphens=False) for each in said)])
 
 
 def _examples_of(models: dict[str, ReplayedModel], scripts: dict[str, str],

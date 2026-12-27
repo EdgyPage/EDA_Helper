@@ -77,7 +77,13 @@ many were. It counts each of these on the screen, and says it in the last column
   new level, and `check_this_row` names each such column and how far the furthest is outside. The
   script looks at one column at a time, so it misses an unusual mix of values that are each
   ordinary;
-- where the model reads another dataset, nothing there that matches the new row.
+- where the model reads another dataset, nothing there for the new row. `outside_training` is then
+  yes too, since nothing the model learned speaks of such a row. `check_this_row` says why, and
+  names each value that was filled, up to five by name.
+
+Where every row gets the same prediction, the first line of its summary says so. If no row matched
+another dataset, that line shows how each of the two writes the key that matches them, such as
+`A-17` in one and `A17` in the other.
 
 New rows are nearly always later than Training's, so a date isn't marked for that. The screen says
 once how many rows are later than Training's last date, and by how many days. What the model reads
@@ -92,18 +98,28 @@ too.
 
 Where the model reads other datasets, such as a customer's visits, the script matches them to the
 new rows as the run did. A new row reads the visits with the same keys, such as the customer's
-number, known before its cutoff. A visit dated the cutoff's own day counts too, where the visit or
-the cutoff has no hour, and the screen says for how many new rows the last one read was such. The
-script's top names a file for the newer rows of each dataset. With no such file, it reads the rows
-the Study holds, and says so. With one, it reads both. A row of your file that is the same as one
-of the Study's in every column the model reads is taken as that row, and counts once, even where
-the two differ in another column. The screen says how many did. With `--without-study-rows` it
-reads your file without the Study's rows of that dataset, and still reads the Study for a dataset
-you give no file for. A dataset whose values never change is different: a row of your file takes the place of the
-Study's of the same key.
+number, known before its cutoff. Most new rows have no outcome yet, so the time it is recorded, such
+as when an order shipped, isn't there. Leave it empty: the row then reads the visits known before
+its earlier cutoff, if the Run file names one and the row has it, and otherwise every visit known by
+now. The screen says how many rows had no such time and what they read. To predict as things stood
+at an earlier time, write that time after `AS_OF` at the script's top. The script's opening and the
+packet's `README.md` say which columns and times each file needs.
 
-The script's opening says whether it needs the Study's data. It stops only where it can't read
-the new file or the weights, or where the file has none of the columns the model needs.
+A visit with no time is never read. A visit dated the cutoff's own day counts too, where the visit
+or the cutoff has no hour, and the screen says for how many new rows the last one read was such.
+
+The script's top names a file for the newer rows of each dataset. With no such file, it reads the
+rows the Study holds, and says so. With one, it reads both. A row of your file that is the same as
+one of the Study's in every column the model reads is taken as that row, and counts once, even where
+the two differ in another column. The screen says how many did. With `--without-study-rows` it reads
+your file without the Study's rows of that dataset, and still reads the Study for a dataset you give
+no file for. A dataset whose values never change is different: a row of your file takes the place of
+the Study's of the same key.
+
+The script's opening says whether it needs the Study's data. It stops, and predicts nothing, where
+the command names a dataset or a file it can't find, so that it never leaves out a file you meant
+to give. It also stops where it can't read a file you give or the weights, or where the file of new
+rows has none of the columns the model needs.
 
 ## Its effect size, and how to read it
 
@@ -131,7 +147,9 @@ part, so its script checks the Validation score alone and says so.
 Whether a predicting script's interval holds for a row unlike Training's. The run made the
 interval wide enough to hold a share of the Validation rows' actual values, such as 90%, and only
 checked it on rows like Training's. For a distance of 900 km where Training's furthest was 85, it
-is no wider than for any other row, so don't trust it where `outside_training` is yes. On ordinary
+is no wider than for any other row, so don't trust it where `outside_training` is yes. It was
+measured on rows that had their values from the other datasets too, so it may be too narrow for a
+row whose values were filled. On ordinary
 new rows too, values can fall outside more often than the Validation rows' did.
 
 Whether the model is a good one, or the data are right. A Replay script takes as given what the run

@@ -93,6 +93,10 @@ class _Step:
     def comment_on(self, calls: list[dict[str, object]]) -> str:
         """Why the step is there, with each of its `cases` that one of the `calls`, each a
         call's parameters, is."""
+        return " ".join(self.sentences_on(calls))
+
+    def sentences_on(self, calls: list[dict[str, object]]) -> list[str]:
+        """What `comment_on` joins: why, then each case."""
         said = [self.why]
         for name, case in self.cases.items():
             for parameters in calls:
@@ -103,7 +107,7 @@ class _Step:
                     said.append(case)
                     if "{rows}" in case:
                         said[-1] = case.replace("{rows}", count_of(value, "row"))
-        return " ".join(sentence for sentence in dict.fromkeys(said) if sentence)
+        return [sentence for sentence in dict.fromkeys(said) if sentence]
 
 
 # What the comment on a fit says of its rows and of the columns a line reads.

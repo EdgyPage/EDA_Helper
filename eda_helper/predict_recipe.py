@@ -63,6 +63,15 @@ class SavedModel:
             matched |= dict.fromkeys(sources_of_link(link), columns_matched_by(link))
         return matched
 
+    def cutoff_times(self) -> list[str]:
+        """The columns that give each row's cutoff where it reads another dataset. A new row
+        most often has none yet, and reads the dataset all the same."""
+        times = {}
+        for link in self.model.links_read().values():
+            times |= dict.fromkeys(name for name in columns_matched_by(link)
+                                   if name not in link["keys"])
+        return list(times)
+
     def interval(self) -> dict[str, object]:
         """The width of its interval, pooled and by each category of its own, as `add_intervals`
         takes it; empty for a model with none."""
@@ -119,9 +128,11 @@ class SavedModel:
     def made_from(self, names: list[str]) -> dict[str, list[str]]:
         """Each of `names` that a step makes, with the columns behind its value on one row, down
         to those of the Raw data. A Unit's earlier rows are found by the row's Unit and date,
-        and don't read its own number, and another dataset's by its keys and times. A mark of
-        what was filled is of no use here."""
-        made, matched = {}, self.matched_by()
+        and don't read its own number, and another dataset's by its keys. A time it lacks for
+        those is told where they are read. A mark of what was filled is of no use here."""
+        made, matched = {}, {}
+        for link in self.model.links_read().values():
+            matched |= dict.fromkeys(sources_of_link(link), link["keys"])
         for name in dict.fromkeys(names):
             behind = [name] if self.model.is_network else self.behind([name], slice(1, None))
             for each in list(behind):
@@ -195,7 +206,8 @@ def predict_recipe_of(saved: SavedModel, training: TrainingRows, run_folder: Pat
         _step("read_new_rows", columns=_raw_types_of(saved, names),
               known=_known_columns_of(saved.origin),
               sources=list(given["read_split"]["sources"]),
-              scripts=scripts)]
+              scripts=scripts,
+              **({"told_later": saved.cutoff_times()} if saved.cutoff_times() else {}))]
     if groups:
         steps.append(_step("group_labels_of", names=groups))
     steps += [*made, _step("predict_rows", by=FORM_CODE[form][-1].__name__)]
@@ -275,7 +287,8 @@ def _joining_steps_of(saved: SavedModel, training: TrainingRows,
               if each not in ("rows_that_read", "rows_on_a_date")}
     if only_dates:
         joined["only_dates"] = only_dates
-    return [*steps, _step("add_linked_rows", **joined) | {"reads": f"columns, {name}, unusual"}]
+    return [*steps, _step("add_linked_rows", **joined) | {
+        "reads": f"columns, {name}, unusual, linked_files"}]
 
 
 def _made_steps_of(saved: SavedModel, training: TrainingRows,
@@ -406,7 +419,7 @@ def _repeat_on_earlier(steps: list[dict[str, object]], names: list[str],
         reads = step.get("reads", written_as(step["function"]).reads)
         reads = reads.replace("columns", 'earlier["columns"]').replace("unusual", "[]")
         if step["function"] == "add_linked_rows":
-            given = given | {"is_told": False}
+            given = given | {"are_new": False}
         copies.append(step | {"reads": reads, "parameters": given,
                               "note": "Do the same for the Study's own rows."})
     return copies

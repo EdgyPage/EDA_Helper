@@ -44,7 +44,10 @@ STEPS = {step.function.__name__: step for step in (
           gives="columns, kept",
           why="Read the columns the model needs from the new file, and clean them as the run "
               "cleaned its own. A value that can't be read as its type is missing. `kept` says "
-              "which rows the Cleaning script left in, all of them where there is none."),
+              "which rows the Cleaning script left in, all of them where there is none.",
+          cases={"told_later": "`told_later` are the times a new row may not have yet. The "
+                               "step that adds another dataset's columns says what it does "
+                               "then."}),
     _Step(function=functions.read_earlier_rows, reads="folders", gives="earlier",
           why="Read the Study's own rows, since a Predictor says what a row's customer, "
               "machine or other group held in them. They come from the Raw data, or from the "
@@ -63,11 +66,16 @@ STEPS = {step.function.__name__: step for step in (
                  "others": "`others` are the columns that this alone reads."}),
     _columns_step(predict_linked.add_linked_rows,
                 "Add to each new row what the other dataset says of it, by the names the run "
-                "gave, from its rows with the same `keys`.", "columns, linked, unusual", {
+                "gave, from its rows with the same `keys`. A row that gets nothing is marked "
+                "`outside_training`.", "columns, linked, unusual, linked_files", {
                     "known_at": "Only rows known before the cutoff are read. `known_at` says "
                                 "when a row of the other dataset was known, and the cutoff is "
                                 "the new row's `outcome_time`, or its `earlier_cutoff` where "
-                                "that is given and earlier.",
+                                "that is given and earlier. A new row with no `outcome_time` "
+                                "yet reads every row known before its `earlier_cutoff`, or "
+                                "with none, every row known by now or by AS_OF.",
+                    "earlier_cutoff": "As in the run, a row with an `outcome_time` but no "
+                                      "`earlier_cutoff` reads nothing.",
                     "only_dates": "A row dated the cutoff's own day is read too, where either "
                                   "has no hour, since the order can't be told. `only_dates` "
                                   "says which of these times had no hour in the run.",
@@ -187,15 +195,20 @@ _NO_LINKED = {"linked_names": "", "linked_parameter": "",
               "start": "predict_file(predict, __file__, NEW_ROWS, PREDICTIONS, RUN)"}
 _LINKED = {
     "linked_names": """
-# The file of each other dataset's newer rows, looked for there too. Where one isn't there,
-# the Study's rows of that dataset are read.
+# The file of each other dataset's newer rows, looked for there too. Where one of these names
+# isn't there, the Study's rows of that dataset are read. If you change a name, that file must
+# be there, or nothing is predicted.
 LINKED_ROWS = {files}
 # Whether to read the Study's rows with those of a file, or the file's alone.
 ADD_STUDY_ROWS = True
+# A new row with no outcome time yet reads the rows known by now. To predict as things stood at
+# an earlier time, write it here, such as "2025-03-04 17:30", or "2025-03-04" for the end of
+# that day. Then no new row reads anything known later.
+AS_OF = ""
 """,
     "linked_parameter": ",\n            linked_files: LinkedFiles",
     "start": "predict_with_linked(predict, __file__, NEW_ROWS, PREDICTIONS, RUN, LINKED_ROWS,\n"
-             "                        ADD_STUDY_ROWS)"}
+             "                        ADD_STUDY_ROWS, AS_OF)"}
 
 _FUNCTIONS = '''{opening}
 
@@ -237,7 +250,7 @@ def write_predict_script(recipe: Path) -> tuple[Path, Path]:
     fields = _NO_LINKED
     if linked:
         called.append(predict_linked.LinkedFiles)
-        files = {dataset: linked_file_of(dataset) for dataset in linked}
+        files = {dataset: predict_linked.linked_file_of(dataset) for dataset in linked}
         fields = _LINKED | {"linked_names": _LINKED["linked_names"].replace(
             "{files}", _literal_of(files, 0, len("LINKED_ROWS = ")))}
     for step in content["steps"]:
@@ -285,9 +298,38 @@ def linked_datasets_of(steps: list[dict[str, object]]) -> list[str]:
             if step["function"] == "read_linked_dataset"]
 
 
-def linked_file_of(dataset: str) -> str:
-    """The name a script looks for a file of the newer rows of `dataset` under."""
-    return f"new_rows_of_{dataset}.csv"
+def times_text_of(joins: list[dict[str, object]]) -> str:
+    """Which columns each file needs for a model that reads other datasets, by the parameters of
+    the steps that `joins` them, and what happens to a row without its time."""
+    said = []
+    # Those whose values never change come first, so that what is said of times ends the rest.
+    for join in sorted(joins, key=lambda each: each["known_at"] is not None):
+        when = (f"and its {join['known_at']} says when each row was known"
+                if join["known_at"] is not None else "and its values never change")
+        said.append(f"{join['dataset']} is matched by {joined_as_list(join['keys'])}, {when}.")
+    dated = [join for join in joins if join["known_at"] is not None]
+    if dated:
+        said.append("A row there with no such time is never read.")
+    # The new rows' own times are the same for every dataset.
+    outcome_time, earlier = joins[0].get("outcome_time"), joins[0].get("earlier_cutoff")
+    if outcome_time is None:
+        return " ".join(said)
+    if not dated:
+        said.append(f"Your rows need no {outcome_time}.")
+    elif earlier is None:
+        said.append(f"Your rows' {outcome_time} is when the outcome was recorded, and a row "
+                    f"reads what was known before it. Leave it empty where there is no outcome "
+                    "yet: the row reads what is known by now, or by AS_OF below.")
+    else:
+        said.append(f"Your rows' {outcome_time} is when the outcome was recorded, and a row "
+                    f"reads what was known before the earlier of it and {earlier}. Leave "
+                    f"{outcome_time} empty where there is no outcome yet: the row reads what "
+                    f"was known before its {earlier}, or with none, what is known by now, or "
+                    "by AS_OF below.")
+    if earlier is not None:
+        said.append(f"A row with a {outcome_time} but no {earlier} reads nothing, as in the "
+                    "run.")
+    return " ".join(said)
 
 
 def _opening_of(recipe: dict[str, object], name: str, module: str, packages: list[str]) -> str:
@@ -302,7 +344,10 @@ def _opening_of(recipe: dict[str, object], name: str, module: str, packages: lis
             f"    {linked[0]}=newer.csv",
             "They are read with the Study's rows. A row in both counts once. To read your "
             f"files alone, add {predict_linked.WITHOUT_STUDY_ROWS}. A dataset you give no file "
-            "for is read from the Study."]
+            "for is read from the Study.",
+            times_text_of([step["parameters"] for step in recipe["steps"]
+                           if step["function"] == "add_linked_rows"
+                           and step["parameters"].get("are_new", True)])]
     return _docstring_of(
         "Predict new rows with one saved model:\n" + recipe["model"],
         f"It needs {joined_as_list(['Python', *packages])}, and no EDA Helper. Keep it beside "
@@ -373,14 +418,21 @@ def _way_of_predicting(name: str) -> Callable[..., object]:
 def _steps_text_of(steps: list[dict[str, object]], saved: dict[str, object]) -> str:
     """The body of the script's `predict`: each step as one call, those in a row of one function
     under one number and reason. A value too long for a step is added to `saved`."""
-    lines = []
+    lines, linked_said = [], {}
     alike = groupby(steps, key=lambda step: (step["function"], step.get("reads", ""),
                                              step.get("gives", ""), step.get("note", "")))
     for number, ((function, reads, gives, note), calls) in enumerate(alike, start=1):
         written = written_as(function)
         written = replace(written, reads=reads or written.reads, gives=gives or written.gives)
         given = [step["parameters"] for step in calls]
-        why = f"{note} {written.comment_on(given)}".strip()
+        sentences = [note, *written.sentences_on(given)]
+        if "dataset" in given[0]:
+            # The same steps come once for each other dataset. Only the first says it all.
+            first, said = linked_said.setdefault((function, note), (number, sentences))
+            if first != number:
+                sentences = [f"The same as step {first}, for {given[0]['dataset']}.",
+                             *(each for each in sentences if each not in said)]
+        why = " ".join(sentences).strip()
         lines += ["", *_comment_lines_of(f"{number}. {why}")]
         for parameters in given:
             lines += _call_lines_of(written, _move_long_values(function, parameters,
