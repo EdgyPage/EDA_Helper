@@ -1,9 +1,7 @@
 # Keep one log of a run's decisions, and make each Replay script from it
 
 Every run writes `packet/run-log.csv`: one row for each decision it logs, by the person or by the
-Toolbox, in the order the steps ran. Explore and prepare log the choices inside their steps. The
-other Workflows log their Proposals, answers and changed columns, and not yet the choices inside
-their steps; the packet's README, the glossary and the change notes say so. A
+Toolbox, in the order the steps ran. Every Workflow logs the choices inside its steps. A
 Replay script's recipe is made from those rows and nothing else. What the recipe needs and the
 log doesn't hold is refused by name, so a log that leaves something out can't go unnoticed.
 

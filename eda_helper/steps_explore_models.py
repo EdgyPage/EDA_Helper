@@ -294,7 +294,7 @@ def _with_refusals_recorded(fits: ModelFits, refusals: dict[str, str],
     skipped = _drop_refused_candidates(setup["search"], refusals)
     path = artifact_of(result, artifact_id_of(SEARCH_PROFILE, target), missing_ok=True)
     if path is None:
-        # A pinned model of a Target whose search the Target gate stopped has no path.
+        # A pinned model of a Target that had no search has no path.
         return replace(fits, warnings=[*fits.warnings, *skipped])
     if skipped:
         path.data.setdefault("skipped", []).extend(skipped)
