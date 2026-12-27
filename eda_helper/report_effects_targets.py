@@ -24,6 +24,8 @@ from .report_effects_read import (
     _Read, _event_contrasts_text, _graph_version_id_of, _reason_text, _unit_of,
     _written_cells,
 )
+from .replay_estimates import script_name_of
+from .replay_recipe import script_text_of
 from .report_figures import add_figure, drawn_from, effect_ledger_id_of
 from .report_statements import claim_html
 from .steps_effects import (
@@ -92,6 +94,9 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
                              "named Segment.</p>"]
     shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
     shown += _dependences_html(read, target, links)
+    script = script_text_of(links.log, script_name_of(target))
+    if script:
+        shown.append(f"<p>{page.escaped_text(script)}</p>")
     return "\n".join(shown)
 
 

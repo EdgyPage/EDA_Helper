@@ -42,8 +42,9 @@ from scipy import stats
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .best_level import BestLevelComparison, comparison_with_best
 from .clean_dataset import open_clean_dataset
-from .designs import (Balance, Design, DesignEffects, SampleRatio, balance_of, design_of,
-                      effects_of, factors_of, read_at_text, sample_ratio_of, term_name)
+from .designs import (Balance, Design, DesignEffects, SampleRatio, _cell_name, _codes_of,
+                      balance_of, design_of, effects_of, factors_of, read_at_text,
+                      sample_ratio_of, term_name)
 from .effects_models import LOGIT, OLS, YES_NO_UNITS
 from .intervals import (
     benjamini_hochberg_adjusted,
@@ -57,7 +58,7 @@ from .run_file import better_of, is_time_to_event, one_clean_dataset, target_uni
 from .run_log import record_action
 from .run_log.actions import PERSON
 from .steps_effects_run_log import WHY_MODEL, best_level_text
-from .steps_explore_run_log import log_clean_datasets
+from .steps_explore_run_log import log_clean_datasets, log_columns_read, log_versions
 from .suite_tests import ledger_id_of
 from .text import number_text
 from .wording import as_sentence, factor_clause_sentence, joined_as_list, level_words
@@ -148,7 +149,7 @@ def experiment_checks(inputs: StepInputs) -> StepResult:
     balance column."""
     section = inputs.run_file["experiment"]
     design, columns = design_and_columns_of(inputs)
-    groups = _groups_of(columns, design)
+    groups = _assigned_groups_of(columns, design)
     ratio = sample_ratio_of(groups, section["planned_shares"])
     n, rows = int(ratio.counts.sum()), _row_count(columns)
     planned = _planned_shares(ratio.counts.index, section["planned_shares"])
@@ -203,6 +204,9 @@ def experiment_effects(inputs: StepInputs) -> StepResult:
     hypotheses = objective["hypotheses"]
     artifacts, entries, effects = [], [], []
     log: list[LogRow] = []
+    log_columns_read(log, inputs.study_folder / one_clean_dataset(inputs.run_file),
+                     targets_of(objective), _columns_read(section, targets_of(objective)))
+    log_versions(log, targets_of(objective))
     for target in targets_of(objective):
         result = fitted_effects(columns, design, section, target, level)
         units = _units_of(objective, target, result.yes_no)
@@ -287,6 +291,17 @@ def _balance_artifact(balances: Mapping[tuple[str, str], Balance], rows: int) ->
 # --- The run log ------------------------------------------------------------------------------
 
 
+def _columns_read(section: Mapping[str, object], targets: list[str]) -> dict[str, str]:
+    """Why the experiment reads each column it does, by the Run file's experiment `section`."""
+    reasons = dict.fromkeys(section["factors"], "The Run file names it as a Factor.")
+    reasons |= dict.fromkeys(section["balance_columns"], "The Run file says it was measured "
+                                                         "before treatment.")
+    if section["randomized_by"] is not None:
+        reasons.setdefault(section["randomized_by"], "The Run file says it is what was "
+                                                     "assigned at random.")
+    return reasons | dict.fromkeys(targets, "It is a Target.")
+
+
 def _log_design(log: list[LogRow], design: Design) -> None:
     """Add a row for the design read, whose Factors the Run file names."""
     named, each = "these Factors", "combination of them"
@@ -334,8 +349,7 @@ def _log_fit(log: list[LogRow], result: DesignEffects, design: Design,
     """Add a row for the one model a Target's effects are read from, with every effect and each
     term left out, and a row for each of its warnings."""
     effects = result.effects[["effect", "lower", "upper"]].to_dict("index")
-    terms = list(dict.fromkeys(term_name(factors_of(str(name), design.factors))
-                               for name in effects))
+    terms = _terms_fitted(result, design, section["three_way"])
     model = LOGIT if result.yes_no else OLS
     why = WHY_MODEL[model]
     if result.yes_no:
@@ -352,6 +366,7 @@ def _log_fit(log: list[LogRow], result: DesignEffects, design: Design,
                       "model": model, "terms": terms,
                       "terms_left_out": _terms_left_out(design, section["three_way"], terms),
                       "clustered_by": result.clustered_by,
+                      "randomized_by": section["randomized_by"],
                       "intent_to_treat": result.intent_to_treat,
                       "rows_read": len(result.fitted), "confidence": level,
                       "effects": effects,
@@ -363,17 +378,33 @@ def _log_fit(log: list[LogRow], result: DesignEffects, design: Design,
                       reason=as_sentence(warning))
 
 
+def _terms_wanted(design: Design, three_way: Sequence[Sequence[str]]) -> list[str]:
+    """Each term the model was to have: every Factor, every pair of them, and each interaction
+    of `three_way`."""
+    wanted = [(factor,) for factor in design.factors]
+    wanted += itertools.combinations(design.factors, 2)
+    wanted += [tuple(sorted(named, key=design.factors.index)) for named in three_way]
+    return [term_name(term) for term in wanted]
+
+
+def _terms_fitted(result: DesignEffects, design: Design,
+                  three_way: Sequence[Sequence[str]]) -> list[str]:
+    """Each term the model of `result` fits. With a Factor of more than two levels it fits every
+    term, and an interaction with that Factor has no effect of its own to name it by."""
+    if any(len(levels) > 2 for levels in design.levels.values()):
+        return _terms_wanted(design, three_way)
+    return list(dict.fromkeys(term_name(factors_of(str(name), design.factors))
+                              for name in result.effects.index))
+
+
 def _terms_left_out(design: Design, three_way: Sequence[Sequence[str]], fitted: list[str]
                     ) -> dict[str, str]:
     """Why each term the model was to have isn't among those `fitted`, by its name: another
     term the design can't tell it from is."""
-    wanted = [(factor,) for factor in design.factors]
-    wanted += itertools.combinations(design.factors, 2)
-    wanted += [tuple(sorted(named, key=design.factors.index)) for named in three_way]
     why = {repeated: as_sentence(line) for (_, repeated), line in zip(
         design.aliases, design.alias_lines, strict=True)}
     return {name: why.get(name, "The rows can't tell it apart from the terms fitted.")
-            for name in map(term_name, wanted) if name not in fitted}
+            for name in _terms_wanted(design, three_way) if name not in fitted}
 
 
 def _log_term_tests(log: list[LogRow], entries: list[LedgerEntry]) -> None:
@@ -404,7 +435,7 @@ def _log_levels(log: list[LogRow], table: ArtifactData, comparison: BestLevelCom
         why = (f"The Run file says {better} is better, so each level is compared with the best "
                f"one here, {comparison.best}. {best_level_text(comparison)}")
     levels = table.data.set_index("level")[["estimate", "difference", "low", "high", "spread",
-                                            "adjusted_spread"]]
+                                            "spread_low", "spread_high", "adjusted_spread"]]
     record_action(log, "levels_compared", target=target, column=factor, evidence=table.id,
                   reason=why,
                   parameters={"better": better, "best": comparison.best,
@@ -484,11 +515,6 @@ def _row_count(columns: Mapping[str, pd.Series]) -> int:
     return len(next(iter(columns.values())))
 
 
-def _codes_of(values: pd.Series, levels: list[object]) -> np.ndarray:
-    """Each row's level as its place in `levels`, -1 where it has none."""
-    return np.asarray(pd.Index(levels).get_indexer(values), dtype=np.int64)
-
-
 def _target_values(columns: Mapping[str, pd.Series], target: str) -> pd.Series:
     """The Target's column, a yes/no one (which opens as a category of False and True) as 0
     and 1, missing where it is missing."""
@@ -513,7 +539,7 @@ def _units_of(objective: Mapping[str, object], target: str, yes_no: bool) -> str
 # --- The sample ratio -------------------------------------------------------------------------
 
 
-def _groups_of(columns: Mapping[str, pd.Series], design: Design) -> pd.Series:
+def _assigned_groups_of(columns: Mapping[str, pd.Series], design: Design) -> pd.Series:
     """Each row's group: its level of a single Factor, or its combination of several
     Factors' levels, named as the design's cells name it ("temperature high, pressure low");
     missing where a Factor is."""
@@ -525,18 +551,13 @@ def _groups_of(columns: Mapping[str, pd.Series], design: Design) -> pd.Series:
     combined = np.full(len(usable), -1, dtype=np.int64)
     combined[usable] = np.ravel_multi_index([code[usable] for code in codes], sizes)
     every_level = [design.levels[factor] for factor in design.factors]
-    names = [_cell_name(design.factors, cell) for cell in itertools.product(*every_level)]
-    cells_run = zip(*[design.cells[factor] for factor in design.factors], strict=True)
-    shown = {_cell_name(design.factors, cell) for cell in cells_run}
+    names = [_cell_name(design.factors, dict(zip(design.factors, cell, strict=True)))
+             for cell in itertools.product(*every_level)]
+    shown = {_cell_name(design.factors, cell)
+             for cell in design.cells[design.factors].to_dict("records")}
     groups = pd.Categorical.from_codes(combined, categories=names)
     return pd.Series(groups).cat.remove_categories(
         [name for name in names if name not in shown])
-
-
-def _cell_name(factors: list[str], levels: tuple[object, ...]) -> str:
-    """A combination of the Factors' levels, as the design's cells name it: "temperature high,
-    pressure low"."""
-    return ", ".join(f"{factor} {level}" for factor, level in zip(factors, levels, strict=True))
 
 
 def _planned_shares(groups: pd.Index, planned: Mapping[str, float] | None) -> list[float]:
@@ -610,7 +631,7 @@ def _term_tests(result: DesignEffects, design: Design, level: float
         for name, p_value in result.anova["PR(>F)"].items():
             term = by_name.get(str(name), factors_of(str(name), design.factors))
             if set(term) <= set(design.factors):
-                estimate, interval = _estimate_of(rows.get(term, []))
+                estimate, interval = _contrast_estimate_of(rows.get(term, []))
                 tests[term] = _TermTest(method=ANOVA_TEST, p_value=float(p_value),
                                         estimate=estimate, interval=interval)
         return tests
@@ -621,14 +642,14 @@ def _term_tests(result: DesignEffects, design: Design, level: float
         else:
             method = WALD_TEST
             p_values = [_wald_p(row, level) for row in effects]
-        estimate, interval = _estimate_of(effects)
+        estimate, interval = _contrast_estimate_of(effects)
         tests[term] = _TermTest(method=method, p_value=min(1.0, min(p_values) * len(p_values)),
                                 estimate=estimate, interval=interval)
     return tests
 
 
-def _estimate_of(effects: list[Mapping[str, float]]
-                 ) -> tuple[float | None, tuple[float, float] | None]:
+def _contrast_estimate_of(effects: list[Mapping[str, float]]
+                          ) -> tuple[float | None, tuple[float, float] | None]:
     """A term's effect and interval where it is one contrast, else none."""
     if len(effects) != 1:
         return None, None
@@ -662,16 +683,26 @@ def _term_of(design: Design, hypothesis: Mapping[str, object]) -> tuple[str, ...
 def _adjusted(entries: list[LedgerEntry]) -> list[LedgerEntry]:
     """The entries with their adjusted p-values: the declared ones by Holm over every declared
     hypothesis, the rest by Benjamini-Hochberg over each Target's."""
+    adjusted = _adjusted_by_family([(entry.family, entry.target) for entry in entries],
+                                   [entry.p_value for entry in entries])
+    return [replace(entry, adjusted_p_value=p_value)
+            for entry, p_value in zip(entries, adjusted, strict=True)]
+
+
+def _adjusted_by_family(tests: Sequence[tuple[str, str | None]], p_values: Sequence[float]
+                        ) -> list[float]:
+    """Each of `p_values` adjusted, given the family and the Target of its test in `tests`: the
+    declared ones by Holm over every Target's, the rest by Benjamini-Hochberg over each
+    Target's."""
     families: dict[tuple[str, str | None], list[int]] = {}
-    for place, entry in enumerate(entries):
-        families.setdefault((entry.family, None if entry.family == DECLARED else entry.target),
-                            []).append(place)
-    adjusted = list(entries)
+    for place, (family, target) in enumerate(tests):
+        families.setdefault((family, None if family == DECLARED else target), []).append(place)
+    adjusted = [float("nan")] * len(p_values)
     for (family, _), places in families.items():
         adjust = holm_adjusted if family == DECLARED else benjamini_hochberg_adjusted
-        for place, p_value in zip(places, adjust([entries[place].p_value for place in places]),
+        for place, p_value in zip(places, adjust([p_values[place] for place in places]),
                                   strict=True):
-            adjusted[place] = replace(entries[place], adjusted_p_value=float(p_value))
+            adjusted[place] = float(p_value)
     return adjusted
 
 

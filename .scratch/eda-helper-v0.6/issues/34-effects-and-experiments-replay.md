@@ -1,7 +1,7 @@
 # 34: Effects and experiments get Replay scripts
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 25, 32, 44
 
 ## What to build
@@ -218,3 +218,64 @@ tests, a guide entry, `CHANGES.md`.
   - A script that can't be made costs its own Target its script and never stops the Report: the Report says why.
   - The log's page and each Target's section name its script, with how to run it, and never say that it matched.
   - Finish with the Status `resolved`.
+- 2026-12-26. **Tests phase, part 2.** `test_replay_effects.py`, `test_replay_experiment.py`, `test_replay_small_example_estimates.py` and `test_replay_made_estimates.py` (new) test
+  what a run leaves in `packet/replay`, run without the Toolbox and held to the run log and the packet's tables; `replayed_estimates.py` says what a script's result holds, and `made_estimates.py` makes the 40 Studies.
+  - Shapes the tests set: scripts named `effects-<Target>` and `experiment`; each score's `measure` is the log's parameter; a run with no Raw data `sources` still gets a script, which starts from the Clean dataset;
+    `write_replay_scripts` gives a Target whose rows lack a value no script, and names the value.
+  - An estimate the log or a table gains fails until a list in `replayed_estimates.py` names it and a script makes it. The pairs a graph leaves unjoined and a spread's interval may be compared or named as not covered.
+  - **Part 1's log is wrong for a Factor of three levels or more:** its interactions are fitted, but `design_fitted` leaves them out of `terms` and says in `terms_left_out` that the rows can't tell them apart. A test holds it.
+  - **Not reachable, so not tested:** a block, which the Run file has no key for (the Studies assign batches together instead), and runs midway on every Factor at once, a response surface's.
+    Such a design stops with "A p-value must be between 0 and 1, and no value isn't", which doesn't say why. The Studies have centre points on one Factor.
+  - **Found beside this, not changed:** with a category exposure, a number Target and a yes/no one, `report_effects_read._tables_of` makes pandas give a FutureWarning on joining the Targets' tables. So the run of `deliveries` has a stub Report.
+  - Outside Files: `tools/test_registry.py` leaves the made Studies' file to the nightly; `made_studies.py`'s `_prepare` is now `prepare_table`, which both sets of Studies call.
+  - The four new test files need their time measured for CI's shards once they pass. All 40 Studies were run to their end here, with no script yet. A kept one took 6 to 27 seconds before its scripts.
+- 2026-12-27. **Implement phase, part 2.** The recipes come from `replay_estimates.py`, by the effects step's own rules for how a Node is read, and the steps are in `replay_effects.py` and
+  `replay_experiment.py`. They call the Toolbox's own functions, which the functions file copies letter for letter (`unit_table_of`, `_node_effect_of`, `effects_of`), so effects' file is about 6,700 lines. Every script of the 40 made Studies matches, run outside pytest.
+  - The log gains what a script reads: `column_read` and `constants_used` for each Target, `is_known_at_named`, `randomized_by`, and each spread's interval, which the script compares. `design_fitted` now names every term fitted.
+  - `steps_effects.py` gives the script `events_of_columns` and `node_events_from`, split out of the functions that read the datasets. No number changes.
+  - Named as not covered: the pairs a graph leaves unjoined, and a category's levels other than the two an estimate names. A run with no Raw data `sources` starts from the Clean dataset.
+  - **Four tests fail on `deliveries`, and seeds 3 (a kept one), 8 and 13 of the made effects Studies: the tests contradict each other.** These runs publish estimates of "reached the end", which `table_problems` wants a script to make, and the
+    small example's test takes its Targets from the log. The others take them from the Run file, so they call `effects-reached-the-end` one too many. The script is kept, since the numbers are published, and it matches. The mend is
+    in `went_to_its_end` and `estimated_study`: Targets from the log's `effect_estimated` rows. `test_a_script_lists_...` then reads only the exposures estimated, and `test_a_script_that_can_t_be_made_...` expects that script too.
+  - Of the tests phase's own files, only how `test_replay_experiment.py` reads a CSV file changed: the offline policy refuses `pd.read_csv` there.
+  - Outside Files: `tools/toolbox_registry.py` (three new files; `replay_script` is now in L5, since it copies from steps), `steps_effects_run_log.py`, `steps_explore_run_log.py` and `run_log/actions.py` (the new rows),
+    `report_effects_targets.py` and `report_decided.py` (each names the script), `CONTEXT.md`, `guide.html`, and `test_replay_functions.py` (effects' steps and experiment's are never in one script, so never in one file).
+  - Left for the finish phase: the four new test files' times for CI's shards.
+- 2026-12-27. **Fix phase, part 2.** The tests that contradicted each other are mended as the implement phase proposed: their Targets are the Run file's and any other the log holds an
+  estimate of (`targets_estimated_in` in `replayed_estimates.py`, used by `went_to_its_end` and `estimated_study`), since a run publishes estimates of "reached the end" too. Each Target the Run file names is held to all it was.
+  - `test_a_script_lists_what_is_held_fixed_...` reads, for "reached the end" alone, the exposures and graphs the log has an estimate for: a model with `staff`, which has a value only for Units that reached the end, gives none. `test_a_script_that_can_t_be_made_...` expects that Target's script too.
+  - `steps_effects.py`'s two functions split out for the scripts are now `_events_of_columns` and `_node_events_from`: a public function in a steps file is a Workflow step.
+- 2026-12-27. **Review fixes, part 2.** Every Standards finding is fixed but one, and so is the Spec's (c).
+  - **A gap in the log never stops the Report.** Each value a script's recipe reads of a Clean dataset, a column, an estimate or a question is refused by name where the log lacks it, and `estimates_recipes_in` turns a refusal
+    made while the recipe is put together into that script's reason too. The new tests found that a log with no `column_read` rows gave a script that read no columns; that is refused now.
+  - The nodes, Units and estimates the effects steps hand on are records (`NodesRead`, `UnitTables`, `EstimatesMade`). An experiment's `fits` and `numbers` stay dicts, since they are keyed by Target and by name.
+  - The families of an experiment's tests are adjusted by one function, `steps_experiment._adjusted_by_family`, for the run and the script. `replay_recipe` uses `replay_estimates._step`.
+  - Declined, the parameters `effect_of`, `estimate_effects` and `estimate_with_columns` share: each is a value the script states by name in its step, for its reader and from its JSON recipe, and a record would hide them.
+  - Answered, Spec (b)4: no blocks, and centre points on one Factor, for the reasons the tests phase gives above: the Run file has no key for a block, and such a design stops before it has an estimate.
+  - Answered, Spec (d): the loosened test reads fewer rows for "reached the end" alone, since a model with no estimate has no step to say what it holds fixed.
+  - The kept set takes about 3.5 minutes here, one Study after another (7 of effects, 16 to 21 seconds each; 8 of experiment, 9 to 10), and every script matches. Run outside pytest.
+  - Left for the finish phase: the four new test files' times for CI's shards, the beginner reader on one script, and the Status.
+- 2026-12-27. **Wording phase, part 2.** The beginner reader's report on the scripts is the second half of
+  [reports/34-beginner-reader.md](../reports/34-beginner-reader.md), after part 1's, verbatim but for its absolute path, written as `<user folder>`.
+  - Fixed in the scripts' text: stops 1 to 3 (which levels a Factor's effect is read at, the level compared with, the units of a yes/no Target), 6 to 13, 16 and 18, and "Check that" is "Check whether".
+    Fixed elsewhere: 14 (`run_log/actions.py`), 17 (the Report's paragraph on one script), 19 (the guide entry, and `guide.html` again) and 20 (`CONTEXT.md`).
+  - Stop 4, in part: the step says what a test's `held_fixed` is and that the run log gives no reason for each. Stop 15: the step says what a p-value of 0 is, since the table shows the number itself.
+  - `read_columns` and `read_linked_rows` say "this script needs" in a model's script too.
+  - Left for the user, since each changes what a sentence claims: "with the reason for each column" (4), "from the Raw data" where the script can't start there (5), "The Factors were assigned at random",
+    "every published estimate", and the Report's "Since channel was assigned at random" where the group sizes look wrong.
+- 2026-12-27. **Finish phase, part 2.** The suite passed, and every review finding is answered above. The Status is `resolved`.
+  - Outside Files: `tests/file_seconds.json`, the times of three of the four new test files for CI's shards.
+  - **Left undone, for the maintainer: the nightly needs a ninth shard.** `test_replay_made_estimates.py` took 232 seconds here, under its 10 minutes. With that time recorded, the plan for 8 shards puts two
+    Workflows' full walks on one, and `test_the_nightly_puts_each_full_walk_s_group_on_a_shard_of_its_own` fails. At 9 the plan keeps them apart. `.github/workflows/nightly.yml` is outside Files, so
+    its count is unchanged and the time isn't recorded: the plan takes the file as 29 seconds until then. Raise the count (the matrix, `--shard I/9` and the comment) and record the time together.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| The name of the Replay script of effects' estimates on a Target | `replay_estimates.script_name_of` (0.6's 34) |
+| The Report's sentence on one script of a run's estimates | `replay_recipe.script_text_of` (0.6's 34) |
+| The Report's paragraphs on every script of a run's estimates | `replay_recipe.scripts_text_of` (0.6's 34) |
+| A dataset's events from its columns, with when each row was known | `steps_effects._events_of_columns` (0.6's 34) |
+| A Node's events from their table | `steps_effects._node_events_from` (0.6's 34) |
+| An experiment's p-values adjusted by family, declared or not | `steps_experiment._adjusted_by_family` (0.6's 34) |

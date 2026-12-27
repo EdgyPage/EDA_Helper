@@ -15,7 +15,10 @@ A recipe holds `version`; `model`, its name; `steps`, in order, each a `function
 `parameters` and, where this model's reason isn't every model's, a `note` that opens the step's
 comment, with `of_linked` true where it reads or makes columns of another dataset than the
 Target's; `published`, each score as its `part`, `class` (only where it is one class's),
-`measure` and `value`; and `versions`, the software the run used. `STEPS` says how each step is
+`measure` and `value`; and `versions`, the software the run used. The recipe of a run's
+estimates, of effects or of experiment, holds `about` too: what the script `makes`, what it is
+`given`, what each of its `parts` is and what it leaves out (`not_covered`). Its numbers'
+`class` says what each is about. `STEPS` says how each step is
 written: the names it reads and gives, and why it is there. A new kind of step is one more
 function in `replay_functions` and one more entry here.
 
@@ -40,6 +43,8 @@ from functools import cache
 from itertools import groupby
 from pathlib import Path
 
+from . import replay_effects as effects
+from . import replay_experiment as experiment
 from . import replay_functions as functions
 from .encodings import TARGET_ENCODING_LEVELS
 from .missing_data import MISSING_LEVEL_FILL
@@ -174,15 +179,15 @@ STEPS = {step.function.__name__: step for step in (
               "prepare did. It is the copy in the Data packet, and `sha256` is the hash of the "
               "one prepare ran."),
     _Step(function=functions.read_columns, reads="study, split, differences", gives="columns",
-          why="Read the columns this model needs, and clean them as the run did: each value is "
-              "read as a number, a date or a level, and one that can't be is missing. Where a "
-              "Raw data file or a Cleaning script isn't found or can't be used, the run's "
+          why="Read the columns this script needs, and clean them as the run did: each value "
+              "is read as a number, a date or a level, and one that can't be is missing. Where "
+              "a Raw data file or a Cleaning script isn't found or can't be used, the run's "
               "Clean dataset of that data, `clean_dataset`, is read instead."),
     _Step(function=functions.read_linked_rows, reads="packet / ROWS_FILE",
           gives="linked_split",
           why="Read which Raw data rows prepare kept of another dataset, `clean_dataset`, "
               "which the run linked to the Target's. The next steps read and clean the "
-              "columns this model needs of it, as its own prepare run did."),
+              "columns this script needs of it, as its own prepare run did."),
     _columns_step(
         functions.add_linked_columns,
         "Add to each row what the other dataset says of it, from its rows with the same "
@@ -495,9 +500,104 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.score_follow_up, reads="rows, predictions", gives="scores",
           why=_SCORE),
 )}
+# The steps of a run's estimates, of effects and then of experiment.
+STEPS |= {step.function.__name__: step for step in (
+    _Step(function=functions.read_dataset_rows, reads="packet / ROWS_FILE", gives="split",
+          why="Read which Raw data rows prepare kept of `clean_dataset`, and each one's part "
+              "of the Split."),
+    _Step(function=functions.read_clean_rows, reads="study", gives="split",
+          why="Read each row's part of the Split from the Clean dataset itself, since the run "
+              "doesn't say which Raw data rows it came from."),
+    _Step(function=functions.read_clean_columns, reads="study, split, differences",
+          gives="columns", why="Read the columns this script needs from the Clean dataset."),
+    _Step(function=effects.list_nodes, reads="", gives="nodes",
+          why="List the Nodes the graphs draw, in time order, the Target's last, and the "
+              "arrows between them. The arrows are used here for one thing only: a Node with "
+              "no Unit key is read on the day the Unit was at the Node its arrow points into."),
+    _Step(function=effects.add_node, reads="nodes, columns, split", gives="",
+          why="Add these rows to the Node they measure. `time` says when each happened, and "
+              "`known_at` when it was known, which can be the same column. A setting that is "
+              "empty or None doesn't apply to this Node.",
+          cases={"keys": "`keys` are the columns that match its rows to the Target's, as the "
+                         "Run file links them.",
+                 "never_changes": {True: "The Run file says that these values never change."}}),
+    _Step(function=effects.add_target_node, reads="nodes, columns, split", gives="",
+          why="Add these rows to the last Node, which holds the outcome."),
+    _Step(function=effects.build_units, reads="nodes", gives="units, made",
+          why="Build one row for each Unit. It takes from each Node the Unit's last value that "
+              "was known before its cutoff: the time of its outcome, or an earlier one the Run "
+              "file names. `made` will hold what is worked out from them.",
+          cases={"follow_up_days": "An outcome counts only within `follow_up_days` days of the "
+                                   "Unit's first row at any Node, and a Unit that started too "
+                                   "late to be followed that long is left out.",
+                 "days_earlier": "A Node with no Unit key is read `days_earlier` days before "
+                                 "the day the arrows give.",
+                 "segment_columns": "Each level of `segment_columns` is a Segment."}),
+    _Step(function=effects.estimate_effects, reads="units, made", gives="",
+          why="Estimate the effect with the columns in `held_fixed` held fixed, or none where "
+              "it is empty. The second estimate, `minimal_estimate` in the result, holds fixed "
+              "only `fewest_held_fixed`, the fewest the graph allows."),
+    _Step(function=effects.adjust_effects, reads="made", gives="",
+          why="Adjust the p-values of the estimates above for how many there are "
+              "(Benjamini-Hochberg)."),
+    _Step(function=effects.try_dependence, reads="units, made", gives="",
+          why="Test whether the effect depends on another column, `modifier`: estimate it in "
+              "each of the column's groups, and test whether any two differ. `held_fixed` is "
+              "what the graph says to hold fixed for this test: most often what an estimate of "
+              "`exposure` holds, and `modifier` too. The run log gives no reason for each.",
+          cases={"groups": "On the Confirmation part, compare the two groups found before."}),
+    _Step(function=effects.adjust_dependences, reads="made", gives="",
+          why="Adjust those tests' p-values for how many there are, in the same way. Work out "
+              "how large a difference each test would find at least 80% of the time."),
+    _Step(function=effects.estimate_with_columns, reads="units, made", gives="",
+          why="Make the second estimate beside each question that the data raise about a "
+              "graph: the same step of the exposure, with the columns in question held "
+              "fixed too."),
+    _Step(function=effects.numbers_of_effects, reads="made", gives="numbers",
+          why="Gather each number under its name in the run log, and work out how far each "
+              "estimate on the Confirmation part is from the earlier one."),
+    _Step(function=experiment.build_design, reads="columns", gives="design, fits, numbers",
+          why="Read the design: each Factor's levels and the rows that ran each combination of "
+              "them. The Factors were assigned at random, so every row is read, "
+              "whatever part of the Split it is in."),
+    _Step(function=experiment.check_group_sizes, reads="columns, design, numbers", gives="",
+          why="Check whether the groups' sizes are as planned (a chi-square test). With no "
+              "`planned_shares`, the plan is equal shares. A p-value of 0 is one too small for "
+              "Python to hold."),
+    _Step(function=experiment.check_balance, reads="columns, numbers", gives="",
+          why="Check whether the groups were alike before treatment: each group's mean less "
+              "the first's, in standard deviations."),
+    _Step(function=experiment.fit_design, reads="packet, columns, design, fits, numbers",
+          gives="",
+          why="Fit one model of the Target, with each Factor and, where there are several, "
+              "each pair of them: least squares for a number, or a Logit for yes or no, whose "
+              "effects are in percentage points. A Factor's effect is one of its levels less "
+              "its first. In it, another Factor of more than two levels is at its first level, "
+              "and one of two levels is at the average of the two. `lower` and `upper` are the "
+              "ends of an effect's interval. For a number, the ANOVA table, where there is "
+              "one, is printed beside the published one.",
+          cases={"three_way": "It fits the interactions of three Factors in `three_way` too.",
+                 "randomized_by": "What was assigned at random is `randomized_by`, so where "
+                                  "rows share one, the standard errors are clustered by it."}),
+    _Step(function=experiment.add_tests_of_terms, reads="design, fits, numbers", gives="",
+          why="Test each term once. The p-values of the terms a hypothesis named beforehand "
+              "(`declared`) are adjusted by Holm, and the others of a Target by "
+              "Benjamini-Hochberg."),
+    _Step(function=experiment.compare_levels, reads="columns, design, fits, numbers", gives="",
+          why="Compare each Factor's levels with the best one, or with the one with the most "
+              "rows where the Run file doesn't say which way is `better`. The level compared "
+              "with is the one whose difference and interval are all 0. Each difference is "
+              "between plain means of the rows, over every level of the other Factors, so it "
+              "can differ from the effect above. For yes or no it is a share of 1, so 0.139 is "
+              "13.9 percentage points."),
+    _Step(function=experiment.numbers_by_part, reads="numbers", gives="numbers",
+          why="Name the rows the numbers are of: every row."),
+)}
 # The functions whose docstrings say what each score is, as a functions file points to them.
 _SCORE_FUNCTIONS = (functions.number_scores_of, functions.follow_up_scores_of,
                     functions.class_scores_of, functions.every_class_scores_of)
+# The modules of the steps' own functions.
+_STEP_MODULES = (functions.__name__, effects.__name__, experiment.__name__)
 # What every script needs, whatever its steps.
 _ALWAYS = (functions.tell, functions.version_differences_of, functions.compared_scores_of,
            functions.score_differences_of, functions.replay_verdict_of, functions.report_result)
@@ -511,9 +611,9 @@ from pathlib import Path
 
 def make_again(study: Path, packet: Path, differences: list[str]
                ) -> dict[str, dict[str, dict[str, float]]]:
-    """Make the model again from the data and return its scores, by part of the Split."""
+    """{does}"""
 {steps}
-    return scores
+    return {returned}
 
 
 if __name__ == "__main__":
@@ -540,9 +640,7 @@ TOLERANCE = {tolerance}
 # compared with yours.
 VERSIONS = {versions}
 PACKAGES = {packages}
-# What the run published, by part of the Split, then by class: "" is the whole Target. A score's
-# _low and _high are the ends of its interval. The docstring that says what each score is:
-# {score_functions}, below.
+{about_published}
 PUBLISHED = {published}
 
 
@@ -583,13 +681,23 @@ def run_and_compare(make_again: Callable[[Path, Path, list[str]],
         apart = [stopped]
     else:
         apart = score_differences_of(compared, TOLERANCE)
-        verdict = replay_verdict_of(differences, apart, len(compared))
+        verdict = replay_verdict_of(differences, apart, len(compared){noun})
     report_result(here.with_name(f"{{MODEL}}-result.json"), MODEL, compared, verdict,
-                  [*differences, *apart])
+                  [*differences, *apart]{noun})
 
 
 {definitions}
 '''
+
+
+# The comment above what a run published: a model's scores, and a run's estimates.
+_ABOUT_SCORES = """\
+# What the run published, by part of the Split, then by class: "" is the whole Target. A score's
+# _low and _high are the ends of its interval. The docstring that says what each score is:
+# {score_functions}, below."""
+_ABOUT_ESTIMATES = """\
+# What the run published, by the rows it was worked out on, then by what it is about, then by
+# its name in the run log. The packet's run-log-actions.csv says what each name means."""
 
 
 def functions_module_of(model: str) -> str:
@@ -628,12 +736,12 @@ def _refuse_unknown(recipe: dict[str, object]) -> None:
     if version != RECIPE_VERSION:
         refuse(f"This recipe is version {version}, and this Toolbox builds a Replay script "
                f"from version {RECIPE_VERSION} alone. Build it with the version of EDA Helper "
-               "that wrote the recipe, or run explore again.")
+               "that wrote the recipe, or make a new run.")
     for step in recipe["steps"]:
         if step["function"] not in STEPS:
             refuse(f"This recipe has the step {step['function']!r}, which this Toolbox can't "
                    "write in a Replay script. Build it with the version of EDA Helper that "
-                   "wrote the recipe, or run explore again.")
+                   "wrote the recipe, or make a new run.")
 
 
 def _functions_called_by(recipe: dict[str, object]) -> list[Callable[..., object]]:
@@ -646,8 +754,20 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
     `module`, with everything `copied` into that."""
     model = recipe["model"]
     packages = _packages_of(_imports_in(copied))
+    makes = "Make one model and its scores again, and compare them with the run's:"
+    takes = ["It takes as given what the run chose: the Split, how to read each column, the "
+             "list of Predictors and every setting. It works out again the cleaned values, the "
+             "Predictors made from them, the fit, the predictions and the scores."]
+    does = "Make the model again from the data and return its scores, by part of the Split."
+    score = "score"
+    if "about" in recipe:
+        about = recipe["about"]
+        makes, score = about["makes"], "number"
+        takes = [about["given"], about["parts"], "It doesn't make these again:\n" + "\n".join(
+            f"- {each}" for each in about["not_covered"])]
+        does = "Make the run's numbers again from the data and return them, by the rows read."
     opening = _docstring_of(
-        "Make one model and its scores again, and compare them with the run's:\n" + model,
+        f"{makes}\n{model}",
         f"It needs {joined_as_list(['Python', *packages])}, and no EDA Helper. Keep it beside "
         f"{module}.py, which holds the functions it calls: without that file, Python stops and "
         "names it. Open a terminal in this file's folder and run:",
@@ -655,19 +775,18 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
         "If you moved it, or copied the Data packet elsewhere, keep the packet's files "
         "together and name the Study's folder too:",
         f'    python {model}.py "path/to/the study"',
-        "It takes as given what the run chose: the Split, how to read each column, the list of "
-        "Predictors and every setting. It works out again the cleaned values, the Predictors "
-        "made from them, the fit, the predictions and the scores.",
-        "It prints each published score beside the one made again, and writes the same to "
+        *takes,
+        f"It prints each published {score} beside the one made again, and writes the same to "
         f"{model}-result.json. Whatever differs from the run, such as a Raw data file or a "
         "version, is a warning, and it carries on. The last line is the verdict, one of three:",
-        f'- "matches": every score is within 1 part in {1 / TOLERANCE:,.0f} of the published '
+        f'- "matches": every {score} is within 1 part in {1 / TOLERANCE:,.0f} of the published '
         "one. What else differs from the run, if anything, is named after it.\n"
-        '- "doesn\'t match": at least one score differs by more.\n'
+        f'- "doesn\'t match": at least one {score} differs by more.\n'
         '- "Not reproduced": it couldn\'t go on, and the line says what is missing.')
     names = {function.__name__ for function in _functions_called_by(recipe)}
     return _SCRIPT.format(
-        opening=opening, steps=_steps_text_of(recipe["steps"]),
+        opening=opening, does=does, returned=STEPS[recipe["steps"][-1]["function"]].gives,
+        steps=_steps_text_of(recipe["steps"]),
         functions_import=_import_text_of(module, ["ROWS_FILE",
                                                   *sorted({*names, "run_and_compare"})]))
 
@@ -690,8 +809,12 @@ def _functions_text_of(recipe: dict[str, object], copied: list[_Copied]) -> str:
     names = {each.name for each in copied}
     says_what = [f"`{function.__name__}`" for function in _SCORE_FUNCTIONS
                  if function.__name__ in names]
+    about_published, noun = _ABOUT_ESTIMATES, ', noun="numbers"'
+    if "about" not in recipe:
+        about_published = _ABOUT_SCORES.format(score_functions=joined_as_list(says_what))
+        noun = ""
     return _FUNCTIONS.format(
-        score_functions=joined_as_list(says_what),
+        about_published=about_published, noun=noun,
         opening=opening, name=_literal_of(recipe["model"], 0),
         imports=_imports_text_of(imports), stops=stops,
         packages=_literal_of(_packages_of(imports), 0),
@@ -783,7 +906,8 @@ def _names_read_by(text: str) -> tuple[str, ...]:
 
 def _text_of(copied: _Copied) -> str:
     """The text of `copied` as its module has it, with a decorator, and a constant's comment
-    above it. A constant worked out from the Toolbox's others is written as its value."""
+    above it. A constant worked out from the Toolbox's others is written as its value, but for
+    one that is a record, or a hint, of a class the script holds."""
     lines, nodes = _lines_and_nodes_of(copied.module)
     node = copied.node
     first = min([node.lineno, *(each.lineno for each in getattr(node, "decorator_list", []))])
@@ -792,7 +916,7 @@ def _text_of(copied: _Copied) -> str:
         return text
     reads = [nodes[name] for name in _names_read_by(text) if name in nodes]
     is_plain = isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
-    if not is_plain or any(not isinstance(each, (ast.Import, ast.ImportFrom)) or
+    if not is_plain or any(not isinstance(each, (ast.Import, ast.ImportFrom, ast.ClassDef)) or
                            getattr(each, "level", 0) for each in reads):
         value = vars(sys.modules[copied.module])[copied.name]
         text = f"{copied.name} = {_literal_of(value, 0)}"
@@ -824,7 +948,7 @@ def _copied_for(called: list[Callable[..., object]]) -> list[_Copied]:
         waiting += [_definition_of(name, copied.module)
                     for name in _names_read_by(_text_of(copied))]
     return sorted(found.values(), key=lambda each: (
-        each.module != functions.__name__, each.module, each.node.lineno, each.name))
+        each.module not in _STEP_MODULES, each.module, each.node.lineno, each.name))
 
 
 def _import_line_of(copied: _Copied) -> tuple[str, str]:
@@ -888,11 +1012,22 @@ def _definitions_text_of(copied: list[_Copied]) -> str:
     """The text of everything `copied` but the imports: the constants, the functions the steps
     call, and the Toolbox's own code that these call."""
     constants, own, borrowed = [], [], []
+    # A constant that is one of a class's records needs the class before it.
+    classes = {each.name: each for each in copied if isinstance(each.node, ast.ClassDef)}
+    placed = set()
     for each in copied:
         if isinstance(each.node, (ast.Assign, ast.AnnAssign)):
-            constants.append(_text_of(each))
-        elif not isinstance(each.node, (ast.Import, ast.ImportFrom)):
-            (own if each.module == functions.__name__ else borrowed).append(_text_of(each))
+            text = _text_of(each)
+            for name in _names_read_by(text):
+                if name in classes and name not in placed:
+                    placed.add(name)
+                    constants.append(f"\n\n{_text_of(classes[name])}\n\n")
+            constants.append(text)
+    for each in copied:
+        if each.name in placed or isinstance(each.node, (ast.Assign, ast.AnnAssign)):
+            continue
+        if not isinstance(each.node, (ast.Import, ast.ImportFrom)):
+            (own if each.module in _STEP_MODULES else borrowed).append(_text_of(each))
     parts = []
     if constants:
         parts.append(f"{_heading_of('What the functions below read')}\n\n\n"
@@ -922,7 +1057,10 @@ def _steps_text_of(steps: list[dict[str, object]]) -> str:
             written = replace(written, reads=_LINKED_NAMES.sub(_linked_name_of, written.reads),
                               gives=_LINKED_NAMES.sub(_linked_name_of, written.gives))
         parameters = [step["parameters"] for step in calls]
-        why = f"{note} {written.comment_on(parameters)}".strip()
+        why = written.comment_on(parameters)
+        if note:
+            # A note that ends in a list has its reason on the next line.
+            why = f"{note}{why}" if note.endswith("\n") else f"{note} {why}"
         lines += ["", *_comment_lines_of(f"{number}. {why}")]
         for given in parameters:
             lines += _call_lines_of(written, given)
@@ -936,12 +1074,15 @@ def _linked_name_of(found: re.Match[str]) -> str:
 
 
 def _comment_lines_of(text: str) -> list[str]:
-    """`text` as a comment inside a function, on lines no wider than a script's."""
-    lines = ["    #"]
-    for word in text.split(" "):
-        if len(lines[-1]) + 1 + len(word) > LINE_WIDTH:
-            lines.append("    #")
-        lines[-1] += f" {word}"
+    """`text` as a comment inside a function, on lines no wider than a script's, each line of
+    it on a line of its own, and the rest of an item of a list set in under it."""
+    lines = []
+    for line in text.split("\n"):
+        lines.append("    #")
+        for word in line.split(" ") if line else []:
+            if len(lines[-1]) + 1 + len(word) > LINE_WIDTH:
+                lines.append("    #  " if line.startswith("- ") else "    #")
+            lines[-1] += f" {word}"
     return lines
 
 
@@ -950,12 +1091,14 @@ def _call_lines_of(step: _Step, parameters: dict[str, object]) -> list[str]:
     for each parameter."""
     name = step.function.__name__
     start = f"    {step.gives} = {name}(" if step.gives else f"    {name}("
-    short = step.reads
-    for key, value in parameters.items():
-        short += f", {key}={_flat_literal_of(value)}"
+    given = [step.reads] if step.reads else []
+    given += [f"{key}={_flat_literal_of(value)}" for key, value in parameters.items()]
+    short = ", ".join(given)
     if len(start) + len(short) + 1 <= LINE_WIDTH:
         return [f"{start}{short})"]
-    lines = [start, f"        {step.reads},"]
+    lines = [start]
+    if step.reads:
+        lines.append(f"        {step.reads},")
     lines += [f"        {key}={_literal_of(value, 8, len(key) + 2)}," for key, value in
               parameters.items()]
     return [*lines, "    )"]

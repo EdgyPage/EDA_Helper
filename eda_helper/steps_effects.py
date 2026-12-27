@@ -146,8 +146,8 @@ from .refusals import Refused, refuse
 from .run_file import read_run_file, target_units_of
 from .run_plan import column_types_of, run_plan_result
 from .steps_effects_run_log import (
-    log_adjustment_set, log_data_warnings, log_dependences, log_effects, log_graph_checks,
-    log_graph_question, log_graph_search, log_graphs, log_links, log_units,
+    log_adjustment_set, log_columns, log_data_warnings, log_dependences, log_effects,
+    log_graph_checks, log_graph_question, log_graph_search, log_graphs, log_links, log_units,
 )
 from .steps_explore_run_log import log_clean_datasets
 from .steps_prepare import LEFT_OUT_COLUMN
@@ -413,6 +413,7 @@ def _log_what_was_read(log: list[LogRow], inputs: StepInputs, graphs: list[Causa
     modelled = _modelled_graphs_of(inputs.study_folder, graphs, links)
     named = [entry["dataset"] for entry in inputs.run_file["links"]["datasets"]]
     log_clean_datasets(log, inputs)
+    log_columns(log, inputs.study_folder, record, graphs)
     log_graphs(log, graphs, modelled, GRAPHS_READ_ID)
     log_links(log, record, modelled, named, GRAPHS_READ_ID)
     log_units(log, record, GRAPHS_READ_ID)
@@ -1535,22 +1536,38 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], links: _Lin
         wanted.append(time_column)
     date_read = _date_read_of(node, attached_dates)
     events = _joined_events_of(study_folder, node, wanted, date_read, time_column, links)
+    return _node_events_from(
+        events, node=node.name, dataset=first.dataset, unit_key=unit_key, link_keys=link_keys,
+        time_column=time_column, columns=named,
+        start_and_end=attached_dates if has_duration else [], known_at=read.known_at,
+        known_no_earlier_than=_known_no_earlier_than(read, date_read), is_fixed=read.is_fixed,
+        key_folders=_key_folders_of(study_folder, node, unit_key))
+
+
+def _node_events_from(events: pd.DataFrame, *, node: str, dataset: str, unit_key: str | None,
+                      link_keys: list[str], time_column: str | None, columns: list[str],
+                      start_and_end: list[str], known_at: str | None,
+                      known_no_earlier_than: str | None, is_fixed: bool,
+                      key_folders: list[Path]) -> NodeEvents:
+    """The events of the Node `node` from its table `events` (`_events_of_columns`, with each
+    row's part), of the dataset `dataset`: the rest is as `NodeEvents` holds it, and
+    `start_and_end` are its two dates where it names the hours between them, else none."""
     known_from, known_times = _known_bounds_taken_from(events)
     start_column, end_column = None, None
-    if has_duration:
-        start_column, end_column = start_and_end_of(events, attached_dates)
+    if start_and_end:
+        start_column, end_column = start_and_end_of(events, start_and_end)
     last_rows_before = None
     if link_keys:
         last_rows_before = _last_rows_before_of(
-            first.dataset, events, link_keys, known_times if known_from is None else known_from)
-    return NodeEvents(node=node.name, events=events, unit_key=unit_key,
-                      time_column=time_column, columns=named,
+            dataset, events, link_keys, known_times if known_from is None else known_from)
+    return NodeEvents(node=node, events=events, unit_key=unit_key,
+                      time_column=time_column, columns=columns,
                       start_column=start_column, end_column=end_column,
-                      key_folders=_key_folders_of(study_folder, node, unit_key),
+                      key_folders=key_folders,
                       part_codes=events.pop(PART_COLUMN).to_numpy(), known_times=known_times,
-                      known_from=known_from, known_at=read.known_at,
-                      known_no_earlier_than=_known_no_earlier_than(read, date_read),
-                      is_fixed=read.is_fixed, link_keys=link_keys,
+                      known_from=known_from, known_at=known_at,
+                      known_no_earlier_than=known_no_earlier_than,
+                      is_fixed=is_fixed, link_keys=link_keys,
                       last_rows_before=last_rows_before)
 
 
@@ -1644,22 +1661,35 @@ def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDatase
     parts = opened.pop(PART_COLUMN).cat.codes
     if LEFT_OUT_COLUMN in opened:
         parts = parts.mask(opened.pop(LEFT_OUT_COLUMN).isin([True]), -1)
-    columns = {name: _event_values_of(opened[name]) for name in names if name in wanted}
-    if read.known_at is not None:
-        if stands_in:
-            columns[time_column] = opened[read.known_at]
-        known_from = opened[read.known_at].to_numpy(dtype=SECONDS)
-        known = seconds_known_of(opened[read.known_at])
-        later_date = _known_no_earlier_than(read, date_read)
-        if later_date is not None:
-            # A time missing on either side stays missing.
-            known_from = np.maximum(known_from, opened[later_date].to_numpy(dtype=SECONDS))
-            known = np.maximum(known, seconds_known_of(opened[later_date]))
-        columns[KNOWN] = known
-        if not np.array_equal(known_from, known, equal_nan=True):
-            columns[KNOWN_FROM] = known_from
+    columns = _events_of_columns(opened, [name for name in names if name in wanted],
+                                 time_column=time_column, known_at=read.known_at,
+                                 no_earlier_than=_known_no_earlier_than(read, date_read))
     columns[PART_COLUMN] = parts
     return pd.DataFrame(columns, copy=False)
+
+
+def _events_of_columns(opened: dict[str, pd.Series], wanted: list[str], *,
+                       time_column: str | None, known_at: str | None,
+                       no_earlier_than: str | None) -> dict[str, pd.Series | np.ndarray]:
+    """The columns of one dataset's events, from those `opened`: each of `wanted`, its
+    `time_column`, which `known_at` stands in for where the dataset has none, and, where
+    `known_at` names a column, when each row was known: no earlier than `no_earlier_than`, and,
+    where a date has no hour, the earliest it may have been too."""
+    columns = {name: _event_values_of(opened[name]) for name in wanted}
+    if known_at is None:
+        return columns
+    if time_column is not None and time_column not in opened:
+        columns[time_column] = opened[known_at]
+    known_from = opened[known_at].to_numpy(dtype=SECONDS)
+    known = seconds_known_of(opened[known_at])
+    if no_earlier_than is not None:
+        # A time missing on either side stays missing.
+        known_from = np.maximum(known_from, opened[no_earlier_than].to_numpy(dtype=SECONDS))
+        known = np.maximum(known, seconds_known_of(opened[no_earlier_than]))
+    columns[KNOWN] = known
+    if not np.array_equal(known_from, known, equal_nan=True):
+        columns[KNOWN_FROM] = known_from
+    return columns
 
 
 def _event_values_of(series: pd.Series) -> pd.Series:

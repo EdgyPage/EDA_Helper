@@ -304,6 +304,16 @@ comes first. The version is the one `eda_helper/version.txt` names.
   learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
   `split_unit:` and the Target's name, which the Replay script reads. For a Study from an earlier
   version, run prepare again, then explore.
+- **Effects and experiment get Replay scripts too.** An effects run writes one for each Target,
+  `effects-` and the Target's name, and an experiment writes one, `experiment.py`. From the Raw data
+  each builds the rows again and makes every published estimate again with its interval and p-value,
+  then says whether they match. An effects script lists what each graph says to hold fixed, with the
+  reason for each column: the estimates are effects only if the graph is right, and the script can't
+  check that. Each script opens by naming what it leaves out, such as the graph search and the Bayesian
+  network. The Report names the script beside the estimates. The run logs of the two now also hold how
+  each column was read and the software versions, and the log of an experiment holds the interval of
+  each level's spread. With a Factor of three levels or more, the log said that the design's
+  interactions weren't fitted. They were, and it now says so.
 - **Column names that stopped explore's Report no longer do.** A name with a backslash stopped it,
   and so did two names with no Latin letter, such as "名前" and "π²", since their graphs shared an
   id, the name each is found by. The id of a name with a letter that isn't one of A to Z, such as
