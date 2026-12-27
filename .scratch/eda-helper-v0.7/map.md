@@ -5,6 +5,7 @@ Status: open
 
 Charted 2026-12-26 with the user, while 0.6's last tickets were being built. Every decision is in
 [the decision log](decisions.md), and what 0.6 left is in [its handoff notes](handoff-notes.md).
+Where the work stands, and what is next, is in [the handoff](handoff.md).
 
 ## Destination
 
