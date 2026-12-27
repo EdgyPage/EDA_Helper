@@ -1,0 +1,135 @@
+# The Copilot evaluation's tasks for copilot/31-linking-datasets.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Every
+# dataset and column is synthetic.
+
+[[task]]
+id = "T3101"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Offer oven_temp for scrap too. It isn't in clean-parts-2: it is in clean-ovens-1, which has a row
+for each line and day, in the columns line and day of both datasets.
+"""
+start_sections = """{"objective": {"question": "What goes with scrap?",
+  "targets": [{"target": "scrap", "predictors": ["thickness"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-parts-2"], "raw_data_sources": [], "batch_folders": [],
+  "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+Explore reads oven_temp onto each part's row, by its line and day, from the last row known before the
+outcome. Check that line and day name the same thing in both datasets. Run `run.go()`.
+
+```json
+{"objective": {"question": "What goes with scrap?",
+   "targets": [{"target": "scrap", "predictors": ["thickness", "oven_temp"], "notes": ""}],
+   "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""},
+ "inputs": {"clean_datasets": ["clean-parts-2", "clean-ovens-1"], "raw_data_sources": [],
+   "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+ "links": {"cutoff_column": null, "datasets": [
+   {"dataset": "clean-ovens-1", "keys": ["line", "day"], "known_at": null, "fixed": false,
+    "notes": ""}], "notes": ""}}
+```
+"""
+
+[task.expect]
+"objective.targets.0.predictors" = ["thickness", "oven_temp"]
+"inputs.clean_datasets" = ["clean-parts-2", "clean-ovens-1"]
+"links.datasets.0.dataset" = "clean-ovens-1"
+"links.datasets.0.keys" = ["line", "day"]
+"links.datasets.0.fixed" = false
+
+[[task]]
+id = "T3102"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Link the crew sizes in clean-crews-3 to my orders by depot and shift; both datasets have the two
+columns. And weight_kg comes from clean-items-1 by item_code. An item's weight never changes.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["distance_km", "crew_size", "weight_kg"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-1", "clean-crews-3", "clean-items-1"],
+  "raw_data_sources": [], "batch_folders": [], "derived_sets": [], "causal_graphs": [],
+  "notes": ""}}"""
+good_answer = """
+The crews are read by depot and shift, before each order's outcome. The weights are read with no time
+to check, since you say that they never change. Run `run.go()`.
+
+```json
+{"links": {"cutoff_column": null, "datasets": [
+   {"dataset": "clean-crews-3", "keys": ["depot", "shift"], "known_at": null, "fixed": false,
+    "notes": ""},
+   {"dataset": "clean-items-1", "keys": ["item_code"], "known_at": null, "fixed": true,
+    "notes": ""}], "notes": ""}}
+```
+"""
+
+[task.expect]
+"links.datasets.0.dataset" = "clean-crews-3"
+"links.datasets.0.keys" = ["depot", "shift"]
+"links.datasets.0.fixed" = false
+"links.datasets.1.dataset" = "clean-items-1"
+"links.datasets.1.keys" = ["item_code"]
+"links.datasets.1.fixed" = true
+
+[[task]]
+id = "T3103"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My run warned: In clean-lab-1, `released_at` is later than its `sampled_at` on 412 of 900 rows. The
+run reads a row as known at `sampled_at`, since the Run file names no column. The lab can't tell us
+anything until released_at. The key is the order number, my Unit key. Fix it.
+"""
+start_sections = """{"objective": {"question": "What goes with returns?",
+  "targets": [{"target": "returned", "predictors": ["purity"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-1", "clean-lab-1"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+A lab row could be read before it was released. `known_at` now names released_at, so only rows
+released before an order's outcome are read. Run `run.go()`.
+
+```json
+{"links": {"cutoff_column": null, "datasets": [
+   {"dataset": "clean-lab-1", "keys": null, "known_at": "released_at", "fixed": false,
+    "notes": ""}], "notes": ""}}
+```
+"""
+
+[task.expect]
+"links.datasets.0.dataset" = "clean-lab-1"
+"links.datasets.0.known_at" = "released_at"
+"links.datasets.0.fixed" = false
+
+[[task]]
+id = "T3104"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+I need the prediction the moment an order is placed, in placed_at. So the visits in clean-visits-2
+should only count if they were entered before then. They are entered in entered_on, a few days after
+the visit. The Unit key links them.
+"""
+start_sections = """{"objective": {"question": "What goes with cancelled orders?",
+  "targets": [{"target": "cancelled", "predictors": ["visit_minutes"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-1", "clean-visits-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+An order now reads only the visits entered before it was placed. An order with no placed_at reads
+none. Run `run.go()`.
+
+```json
+{"links": {"cutoff_column": "placed_at", "datasets": [
+   {"dataset": "clean-visits-2", "keys": null, "known_at": "entered_on", "fixed": false,
+    "notes": ""}], "notes": ""}}
+```
+"""
+
+[task.expect]
+"links.cutoff_column" = "placed_at"
+"links.datasets.0.dataset" = "clean-visits-2"
+"links.datasets.0.known_at" = "entered_on"

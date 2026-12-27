@@ -33,6 +33,7 @@ COPILOT_FILES = {
     "00-start-here.md": "# Start here\n\n- A Run file edit: load 02-writing-a-run-file.md.\n",
     "02-writing-a-run-file.md": "# Writing a Run file\n\n- **R1** Give whole sections.\n",
     "24-when-two-index-lines-fit.md": "# When two lines fit\n\n- **R1** A refusal: 07.\n",
+    "40-the-files-and-more-rules.md": "# The files\n\n- **R21** A CSV file: 21.\n",
 }
 
 RUN_FILE_TASK = '''
@@ -519,7 +520,32 @@ def test_a_version_ending_a_name_is_not_a_number_of_the_reply_s_own() -> None:
     reply = task.good_answer + "\n\nSave the change as causal-graph-3, after causal-graph-2."
     score = copilot_eval.score_reply(task, reply, "C")
     assert score.passed, score.note
-    assert copilot_eval.numbers_in("-0.01 to 0.03, 10-20") == ["0.01", "0.03", "10", "20"]
+    assert copilot_eval.numbers_in("-0.01 to 0.03, 10-20") == ["-0.01", "0.03", "10", "20"]
+
+
+@pytest.mark.parametrize(("report", "reply", "missing"), [
+    ("The change is \u22120.35.", "The change is -0.35.", []),
+    ("The change is \u22120.35.", "The change is 0.35.", ["0.35"]),
+    ("The change is \u22120.35.", "It is 0.35 lower.", []),
+    ("The change is \u22120.35.", "It falls by 0.35. The change is 0.35.", ["0.35"]),
+    ("The gain is 0.01.", "The gain is \u22120.01.", ["-0.01"]),
+    ("The gain is 0.01.", "The gain is 0.01 lower.", []),
+    ("From 10-20 rows (95%-5 rows).", "From 10 to 20 rows.", []),
+    ("815 above the highest there (85).", "815 above 85, step (3).", [])],
+    ids=["either minus", "a sign lost", "said in words", "said in another sentence",
+         "a sign added", "no minus to say", "a range", "a number the Report brackets"])
+def test_a_number_s_sign_is_read_as_the_report_gives_it(report: str, reply: str,
+                                                         missing: list[str]) -> None:
+    assert copilot_eval.numbers_not_in(report, reply) == missing
+
+
+def test_a_report_explanation_that_turns_a_number_s_sign_round_fails() -> None:
+    task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
+    reply = task.good_answer.replace("The gap is 1.1 days", "The gap is \u22121.1 days")
+    assert reply != task.good_answer
+    score = copilot_eval.score_reply(task, reply, "C")
+    assert not score.passed
+    assert "-1.1" in score.note
 
 
 def test_a_report_explanation_with_banned_wording_fails() -> None:
@@ -573,6 +599,8 @@ def test_banned_wording_as_a_plain_claim_still_fails(sentence: str) -> None:
     'Keep the name and remove any "(1)".',
     "Go back to step 3, after the 2nd step.",
     "Set suite.rounds, as file 20 describes.",
+    "The test changed in version 0.6.",
+    "The share is blank there. It isn't 0.",
     "Load files 05 and 25 for it.",
     "The interval holds 0, so the data fit a rise or a fall.",
     "The whole interval sits above 0, or wholly below zero.",
@@ -690,7 +718,8 @@ def test_the_proxies_split_the_tasks_by_the_files_they_load(tmp_path: Path) -> N
     assert COPILOT_FILES["00-start-here.md"] in message
     assert COPILOT_FILES["24-when-two-index-lines-fit.md"] in message
     assert message.index("copilot/00-start-here.md") < message.index(
-        "copilot/24-when-two-index-lines-fit.md")
+        "copilot/24-when-two-index-lines-fit.md") < message.index(
+        "copilot/40-the-files-and-more-rules.md")
     assert COPILOT_FILES["02-writing-a-run-file.md"] not in message
     # Arm A0 loads nothing, and asks no routing task.
     lines = copilot_eval.write_batch(root, "A0", "all", None, "haiku", False, "r3")

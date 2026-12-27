@@ -31,9 +31,10 @@ FILE_NAME = re.compile(r"^(\d\d)-[a-z0-9-]+\.md$")
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 # An Index row of 00: `| P8 | "words", ... | 08 |`, its id and the files it loads.
 INDEX_ROW = re.compile(r"^\| (P\d+) \|.*\|([^|]*)\|[ \t]*$", re.MULTILINE)
-# The file 00's Rules split into (R1 to R7, R10 on): loaded beside 00, never by an Index line,
-# and named in 00's Steps.
-ROUTING_RULES = COPILOT / "24-when-two-index-lines-fit.md"
+# The files 00's Rules split into (R1 to R7, R10 on): loaded beside 00, never by an Index line,
+# and named in 00's Steps. The second lists every file too.
+THE_FILES = COPILOT / "40-the-files-and-more-rules.md"
+ROUTING_RULES = (COPILOT / "24-when-two-index-lines-fit.md", THE_FILES)
 RULE = re.compile(r"^- \*\*(R\d+)\*\*(.*?)(?=^- \*\*|^#|\Z)", re.MULTILINE | re.DOTALL)
 
 
@@ -53,7 +54,7 @@ def start_here_text() -> str:
 
 def rules_text() -> str:
     """00's text and that of its Rules, which a person loads beside 00."""
-    return start_here_text() + "\n" + text_of(ROUTING_RULES)
+    return "\n".join([start_here_text(), *map(text_of, ROUTING_RULES)])
 
 
 def sections_of(text: str, heading: str) -> list[str]:
@@ -114,7 +115,7 @@ def test_each_file_after_00_is_loaded_by_an_index_line() -> None:
     for row_id, files in INDEX_ROW.findall(start_here_text()):
         loaded |= set(re.findall(r"\b\d\d\b", files))
     for path in FILES[1:]:
-        if path != ROUTING_RULES:
+        if path not in ROUTING_RULES:
             assert file_id(path) in loaded, path.name
 
 
@@ -122,9 +123,10 @@ def test_start_here_s_steps_load_its_rules_to_break_a_tie() -> None:
     # 00's Rules are no request's own file: 00's Steps send a person to them when two Index
     # lines fit, and no Index line loads them.
     steps = " ".join(" ".join(sections_of(start_here_text(), "Steps")).split())
-    assert f"`{ROUTING_RULES.name}`" in steps
-    for row_id, files in INDEX_ROW.findall(start_here_text()):
-        assert file_id(ROUTING_RULES) not in re.findall(r"\b\d\d\b", files), row_id
+    for rules in ROUTING_RULES:
+        assert f"`{rules.name}`" in steps
+        for row_id, files in INDEX_ROW.findall(start_here_text()):
+            assert file_id(rules) not in re.findall(r"\b\d\d\b", files), row_id
 
 
 def test_each_index_line_loads_a_file_the_folder_holds() -> None:
@@ -143,8 +145,8 @@ def test_each_index_line_has_its_own_id_numbered_from_one() -> None:
 @pytest.mark.parametrize("path", [path for path in FILES if path.name not in BEFORE_THE_SPLITS],
                          ids=lambda path: path.name)
 def test_each_file_a_split_made_has_a_routing_rule_and_is_listed(path: Path) -> None:
-    text = start_here_text()
-    if path != ROUTING_RULES:
+    text = text_of(THE_FILES)
+    if path not in ROUTING_RULES:
         # The Rules themselves are reached by 00's Steps, not by a rule.
         rules = [" ".join(body.split()) for _, body in RULE.findall(rules_text())]
         assert any(re.search(rf"\b{file_id(path)}\b", rule) for rule in rules), path.name
@@ -156,7 +158,9 @@ def test_start_here_counts_the_files_the_folder_holds() -> None:
              "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
              "seventeen", "eighteen", "nineteen", "twenty", "twenty-one", "twenty-two",
              "twenty-three", "twenty-four", "twenty-five", "twenty-six", "twenty-seven",
-             "twenty-eight", "twenty-nine", "thirty", "thirty-one"]
+             "twenty-eight", "twenty-nine", "thirty", "thirty-one", "thirty-two",
+             "thirty-three", "thirty-four", "thirty-five", "thirty-six", "thirty-seven",
+             "thirty-eight", "thirty-nine", "forty", "forty-one"]
     text = " ".join(start_here_text().split())
     assert f"{words[len(FILES)]} files" in text, len(FILES)
 

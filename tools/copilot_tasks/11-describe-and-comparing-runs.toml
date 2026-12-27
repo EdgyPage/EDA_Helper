@@ -240,3 +240,41 @@ must_cite = ["table:unusual-rows"]
 good_answer = """
 Only Training was checked. It had 14 unusual rows among 500 (table:unusual-rows).
 """
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1112"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+The first finding of my describe run is about width and weight. Is that a strong link?
+"""
+report = """
+width and weight go together: Pearson r 0.24 (95% interval 0.18 to 0.29, n = 1,200). It is among the
+strongest found, though weak: all of its interval is within 0.3 of 0. [table:associations]
+"""
+must_cite = ["table:associations"]
+good_answer = """
+No: the Report calls it weak. Its r is 0.24, and all of its interval, 0.18 to 0.29, is within 0.3 of 0
+(table:associations). It leads the Report since it is among the strongest found here.
+"""
+
+[[task]]
+id = "T1113"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+depot_code and depot_name are the top pair, at a perfect 1. Is that our big discovery?
+"""
+report = """
+depot_code and depot_name go together: Cramer's V 1 (95% interval 1 to 1, n = 1,200). It is strong: all of
+its interval is 0.5 or more from 0. A pair this perfect often means that one column is made from the other
+or says the same thing. [table:associations]
+"""
+must_cite = ["table:associations"]
+good_answer = """
+Probably not. A pair at 1 often means that one column is made from the other or says the same thing
+(table:associations). Here both may name the same depots, so ask where the two columns come from. If they
+say the same thing, look at the next pair.
+"""

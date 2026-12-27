@@ -1,6 +1,6 @@
 # The Copilot evaluation's tasks for copilot/24-when-two-index-lines-fit.md: two Index lines
 # fit, and a Rule chooses. File 24 holds the Rules file 00 held before it split, and is
-# loaded with 00. The held-out task was written before any round measured file 24.
+# loaded with 00 and 40. The held-out task was written before any round measured file 24.
 
 # Two lines fit, P3 (a Cleaning script) and P2 (a Run file section): R3 sends naming a
 # written script to 02.
@@ -8,7 +8,7 @@
 id = "T2401"
 split = "dev"
 kind = "routing"
-loads_with = ["00"]
+loads_with = ["00", "40"]
 prompt = """
 I have already written cleaning/fix-prices.py. How do I make my prepare run use it?
 """
@@ -19,7 +19,7 @@ good_answer = "02-writing-a-run-file.md"
 id = "T2404"
 split = "dev"
 kind = "routing"
-loads_with = ["00"]
+loads_with = ["00", "40"]
 prompt = """
 I already chose export_topics. Give me a notebook cell to share those published Topics.
 """
@@ -32,7 +32,7 @@ good_answer = "01-studies-and-runs.md"
 id = "T2402"
 split = "held_out"
 kind = "routing"
-loads_with = ["00"]
+loads_with = ["00", "40"]
 prompt = """
 My effects run's Report has a what if for discount_pct set to 10. What does it say about
 returns?
@@ -44,9 +44,65 @@ good_answer = "06-the-causal-graph.md"
 id = "T2403"
 split = "held_out"
 kind = "routing"
-loads_with = ["00"]
+loads_with = ["00", "40"]
 prompt = """
 My full Explore run should keep fitting models. Edit the Run file to publish only EDA.
 """
 routes_to = ["02"]
 good_answer = "02-writing-a-run-file.md"
+
+# Like T0115: a change already made to a finished run, where only the cell that carries it on is asked for,
+# is 01's (R10); one still to be written is 08's.
+[[task]]
+id = "T2405"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "40"]
+prompt = """
+I already took two models out of suite.only in my finished explore run. Which cell carries that run on?
+"""
+routes_to = ["01"]
+good_answer = """
+01-studies-and-runs.md
+"""
+
+[[task]]
+id = "T2406"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "40"]
+prompt = """
+My explore run finished. Now fit only OLS and kNN. What do I write, and what runs again?
+"""
+routes_to = ["08"]
+good_answer = """
+08-choosing-models.md
+"""
+
+# Like T1911: a pasted Model card is 19's, a kNN's that names its components too (R12, R20); which list the
+# search's Report says a model took is 20's.
+[[task]]
+id = "T2407"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "40"]
+prompt = """
+The Model card of my kNN says it reads 4 principal components in place of 22 columns. What does that mean?
+"""
+routes_to = ["19"]
+good_answer = """
+19-a-model-card.md
+"""
+
+[[task]]
+id = "T2408"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "40"]
+prompt = """
+The search's Report says that knn took "reduced" over the full list. Why did it?
+"""
+routes_to = ["20"]
+good_answer = """
+20-the-guided-search.md
+"""

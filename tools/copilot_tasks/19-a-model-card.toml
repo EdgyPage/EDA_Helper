@@ -217,7 +217,7 @@ id = "T1911"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What did this kNN actually read? Is an intrinsic dimension of 4 bad?
+What did this kNN actually read? Is its intrinsic dimension bad?
 """
 report = """
 The Model card of knn (searched 1), for scrap. [model-card:scrap-knn-searched-1]
@@ -265,4 +265,47 @@ Its intrinsic dimension, 1.443, estimates how many separate directions the rows 
 relative contrast, 5, says how much farther the farthest row is than the nearest, as a multiple of
 the nearest distance (model-card:order_value-knn-searched-2). Both describe the rows; its Validation
 score says how well it predicts.
+"""
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1913"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My kNN's card talks about components and a contrast. What did the model read, and should I drop it?
+"""
+report = """
+The Model card of knn (searched 2), for cost. [model-card:cost-knn-searched-2]
+This model reads 5 principal components (combined scores worked out from its columns) in place of 22
+columns. The intrinsic dimension is 6.31: an estimate of how many separate directions the rows spread in.
+The relative contrast is 3.2 on the columns, and 4.1 on the components. No value is good or bad by
+itself, and neither is a reason to leave the model out.
+"""
+must_cite = ["model-card:cost-knn-searched-2"]
+good_answer = """
+It read 5 principal components, combined scores worked out from its columns, in place of its 22 columns
+(model-card:cost-knn-searched-2). The contrast, 4.1 on the components, says how much farther the farthest
+row is than the nearest. Neither that nor the intrinsic dimension of 6.31 is a reason to drop the model:
+its Validation score says how well it predicts.
+"""
+
+[[task]]
+id = "T1914"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What are the two entries under weight_files, and are they the class weights?
+"""
+report = """
+[model-card:late-logit-full] target late, model logit, predictor_set full; sha256 the hash of
+logit-full.pkl; weight_files the hashes of logit-full.npz and logit-full.json; weights column null,
+class_balance none; versions EDA Helper, Python, numpy, pandas and the matrix library.
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+No. `weight_files` gives the hash of each of the two files that hold the model's own weights, the numbers
+it predicts from: logit-full.npz and logit-full.json (model-card:late-logit-full). How the classes were
+balanced is under `weights`, where `class_balance` is none.
 """

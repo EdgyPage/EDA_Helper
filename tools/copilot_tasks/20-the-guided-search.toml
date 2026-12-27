@@ -152,9 +152,8 @@ id = "T2006"
 split = "held_out"
 kind = "run_file_edit"
 prompt = """
-My last explore run stopped the search for late: it said two simple models didn't show clear
-predictive evidence. I think there is something there. Search late this time, whatever that
-check says.
+My last explore run dropped every model but one for late, as not shown to beat the baseline. I want
+each of them ranked this time, and no check made before the search either.
 """
 start_sections = """{"objective": {"question": "What goes with late orders?",
   "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
@@ -162,8 +161,8 @@ start_sections = """{"objective": {"question": "What goes with late orders?",
   "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
   "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
-`suite.rounds` "off" searches every Target without that check, and drops no model afterwards,
-so read any score it finds with the Confirmation part's. The Run plan is made again, then the run goes on from its models step and keeps the
+`suite.rounds` "off" makes no check before the search and drops no model after it, so every model is
+ranked. Read their scores with the Confirmation part's. The Run plan is made again, then the run goes on from its models step and keeps the
 steps between. Run `run.go()`.
 
 ```json
@@ -209,8 +208,8 @@ id = "T2008"
 split = "dev"
 kind = "run_file_edit"
 prompt = """
-Keep the check before the search, so a hopeless Target isn't searched. But once a Target is
-searched, rank every model, even the ones not shown to beat the baseline.
+Keep the check before the search, so I'm warned where a Target looks hopeless. But rank every model,
+even the ones not shown to beat the baseline.
 """
 start_sections = """{"objective": {"question": "What goes with late orders?",
   "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
@@ -218,7 +217,7 @@ start_sections = """{"objective": {"question": "What goes with late orders?",
   "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
   "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
-`suite.rounds` "gate" keeps the check before the search and drops no model after it. The Run plan is made again, then the run goes on from its models step and keeps the
+`suite.rounds` "gate" keeps the check, which only warns, and drops no model after the search. The Run plan is made again, then the run goes on from its models step and keeps the
 steps between. Run `run.go()`.
 
 ```json
@@ -349,3 +348,56 @@ columns; its median miss was 106.7. knn took the relief list, 1 Predictor, whose
 above 0 (table:search-stages-order_value). It was the best of 6 lists on the rows that chose it,
 which flatters it, so the Confirmation part's score is the check.
 """
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T2013"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+distance_km has a long tail. Always have logit read its skewed columns straightened, and leave every
+other model to the search.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+logit now puts each skewed number column through a power first. A pinned model skips the search, so it
+takes the plain fit's choice for the rest. Explore goes on from its models step. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+           "rounds": "one", "pin": {"logit": {"preparation": "straightened"}}, "budget": null, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.pin.logit.preparation" = "straightened"
+
+[[task]]
+id = "T2014"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Fix kNN so that it always reads my number columns the way they are, with no log or other power first.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+kNN reads each number column as it is, scaled by its mean and spread. A pinned model skips the search, so
+it takes the plain fit's choice for the rest. Explore goes on from its models step. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+           "rounds": "one", "pin": {"knn": {"preparation": "as_is"}}, "budget": null, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.pin.knn.preparation" = "as_is"

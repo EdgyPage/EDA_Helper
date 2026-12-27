@@ -230,7 +230,11 @@ COPILOT_FILES = (
     "22-a-periods-run-file.md", "23-questions-worth-asking.md",
     "24-when-two-index-lines-fit.md", "25-a-report-s-views.md",
     "26-what-explore-left-out.md", "27-an-effects-report-s-events-and-units.md",
-    "28-the-run-log.md", "29-what-a-log-holds.md", "30-more-on-what-a-log-holds.md")
+    "28-the-run-log.md", "29-what-a-log-holds.md", "30-more-on-what-a-log-holds.md",
+    "31-linking-datasets.md", "32-when-a-value-was-known.md", "33-reading-links-and-nodes.md",
+    "34-a-replay-script.md", "35-a-predicting-script.md", "36-the-files-behind-a-report.md",
+    "37-straightened-columns.md", "38-what-an-effect-depends-on.md", "39-fewer-predictors.md",
+    "40-the-files-and-more-rules.md")
 # Each release's Copilot index: the files it added or changed, which 00-start-here.md points
 # to.
 COPILOT_INDEXES: dict[str, tuple[str, ...]] = {
@@ -241,4 +245,9 @@ COPILOT_INDEXES: dict[str, tuple[str, ...]] = {
             "12-an-experiment-run.md", "13-a-forecast-run.md"),
     "0.5": ("19-a-model-card.md", "20-the-guided-search.md", "26-what-explore-left-out.md",
             "27-an-effects-report-s-events-and-units.md"),
+    "0.6": ("31-linking-datasets.md", "32-when-a-value-was-known.md",
+            "33-reading-links-and-nodes.md", "34-a-replay-script.md",
+            "35-a-predicting-script.md", "36-the-files-behind-a-report.md",
+            "37-straightened-columns.md", "38-what-an-effect-depends-on.md",
+            "39-fewer-predictors.md"),
 }

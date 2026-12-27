@@ -17,6 +17,7 @@
   "tests/repo/test_copilot_files_08_and_02.py": 0.0,
   "tests/repo/test_copilot_files_10_and_11.py": 0.0,
   "tests/repo/test_copilot_files_for_0_5.py": 1.1,
+  "tests/repo/test_copilot_files_for_0_6.py": 1.0,
   "tests/repo/test_copilot_forecast_file.py": 0.0,
   "tests/repo/test_copilot_run_log_file.py": 0.5,
   "tests/repo/test_export_main.py": 7.9,

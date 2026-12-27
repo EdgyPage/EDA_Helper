@@ -2,41 +2,25 @@
 
 **Follow the steps below in order, as written, and add nothing to them.**
 
-Objective: write the Run file's (`run.json`) `suite` and `columns.fills` for an explore
-run, and read the leaderboard and the search's path. Load it in a new chat.
+Objective: write the Run file's (`run.json`) `suite` and `columns.fills` for an explore run, and read the leaderboard and the search's path. Load it in a new chat.
 
 ## Terms
 
-- **explore run**: a run of the `"explore"` Workflow, which fits models to explain each
-  **Target**, a column, from its **Predictors**, the columns offered. A **time-to-event** Target:
-  how long each **Unit**, one thing followed, waits for an event (censored if still waiting).
-- **Model library**: every model the Toolbox can fit, on a Statistics guide page. A model's
-  **family** is its kind, such as linear models or forests.
-- **Tier**: when a model runs. **always run**: for each Target whose type it takes. **proposed**:
-  once a **Decision** accepts the **Proposal** that offers it. **run when named**: only where
-  `suite` names it. **out**: never.
-- **Search**: explore's tries of each model's choices (file 20's stages), scored on the
-  **Validation part**.
+- **explore run**: a run of the `"explore"` Workflow, which fits models to explain each **Target**, a column, from its **Predictors**, the columns offered. A **time-to-event** Target: how long each **Unit**, one thing followed, waits for an event (censored if still waiting).
+- **Model library**: every model the Toolbox can fit, on a Statistics guide page. A model's **family** is its kind, such as linear models or forests.
+- **Tier**: when a model runs. **always run**: for each Target whose type it takes. **proposed**: once a **Decision** accepts the **Proposal** that offers it. **run when named**: only where `suite` names it. **out**: never.
+- **Search**: explore's tries of each model's choices (file 20's stages), scored on the **Validation part**.
 - **Leaderboard**: every model explore compared for a Target, best first.
-- **Fill**: how a model fills a Predictor's missing values, worked out on the **Training part**,
-  the rows models are fitted on.
+- **Fill**: how a model fills a Predictor's missing values, worked out on the **Training part**, the rows models are fitted on.
 - **Warning**: the run goes on as written. **Refusal**: the run stops.
 
 ## The Model library page
 
-Each row of the page gives a model's name, what it does, the Target types it takes, its
-tier, its family, its stated cost (how its fitting time grows with the data) and its
-settings, each with its default and range.
+Each row of the page gives a model's name, what it does, the Target types it takes, its tier, its family, its stated cost (how its fitting time grows with the data) and its settings, each with its default and range.
 
-- Always run: `baseline`, `ols`, `logit`, `multinomial_logit`, `ordered_logit`, `poisson`,
-  `gradient_boosting` (`iterations`, `leaves`, `learning_rate`, `min_leaf_rows`), `shallow_tree`
-  (`depth`), `quantile_median`, `quantile_p90`, `cox` (a time-to-event Target). For a
-  time-to-event Target, the defaults fit only the Kaplan-Meier baseline and `cox`, on each list of
-  Predictors.
-- Proposed: `gamma_regression`, `log_ols`, `negative_binomial_regression`, `robust_regression`,
-  `elastic_net` (`l1_ratio`, `rows`), `random_forest` (`trees`, `leaves`, `rows_per_tree`).
-- Run when named: `naive_bayes`, `lda`, `qda`, `knn` (`neighbours`, `rows`), `linear_svm` (`C`),
-  `linear_svr` (`C`, `epsilon`), `approximate_kernel_svm` (`components`, `rows`, `gamma`).
+- Always run: `baseline`, `ols`, `logit`, `multinomial_logit`, `ordered_logit`, `poisson`, `gradient_boosting` (`iterations`, `leaves`, `learning_rate`, `min_leaf_rows`), `shallow_tree` (`depth`), `quantile_median`, `quantile_p90`, `cox` (a time-to-event Target). For a time-to-event Target, the defaults fit only the Kaplan-Meier baseline and `cox`, on each list of Predictors.
+- Proposed: `gamma_regression`, `log_ols`, `negative_binomial_regression`, `robust_regression`, `elastic_net` (`l1_ratio`, `rows`), `random_forest` (`trees`, `leaves`, `rows_per_tree`).
+- Run when named: `naive_bayes`, `lda`, `qda`, `knn` (`neighbours`, `rows`), `linear_svm` (`C`), `linear_svr` (`C`, `epsilon`), `approximate_kernel_svm` (`components`, `rows`, `gamma`).
 - Out: `kernel_svm`, `uncapped_random_forest`, `hierarchical_clustering`, `deep_learning`.
 
 ## Patterns: when the person says X, write Y
@@ -55,64 +39,34 @@ settings, each with its default and range.
 
 ## Rules for models and settings
 
-- **R1** `suite.only` is `null` (the defaults: each always-run model, each proposed model a
-  Decision accepts, and each in `suite.add`), `"best"`, or a list of names, which fits only those
-  (W1). The baseline is always fitted.
+- **R1** `suite.only` is `null` (the defaults: each always-run model, each proposed model a Decision accepts, and each in `suite.add`), `"best"`, or a list of names, which fits only those (W1). The baseline is always fitted.
 - **R2** Name no model that is out.
-- **R3** To add a model: if `suite.only` is `null`, write it in `suite.add`; if a list, add it
-  there.
-- **R4** `suite.settings` holds, by model, only the settings the page lists for it:
-  `{"random_forest": {"trees": 300}}`, and beside the models `sample_rows`, the most Training rows
-  a sampled model reads (200,000).
+- **R3** To add a model: if `suite.only` is `null`, write it in `suite.add`; if a list, add it there.
+- **R4** `suite.settings` holds, by model, only the settings the page lists for it: `{"random_forest": {"trees": 300}}`, and beside the models `sample_rows`, the most Training rows a sampled model reads (200,000).
 - **R5** Give settings only to a model this run fits, by R1 and R3.
-- **R6** `"best"` fits, for each Target, the baseline and the best of each family in the latest
-  finished explore run's top slots. `suite.leaderboard` is how many models a leaderboard lists:
-  10, 5 to 50 read well.
+- **R6** `"best"` fits, for each Target, the baseline and the best of each family in the latest finished explore run's top slots. `suite.leaderboard` is how many models a leaderboard lists: 10, 5 to 50 read well.
 
 ## Rules for the search
 
-- **R7** `suite.search`, `suite.rounds`, `suite.budget` and `suite.pin`: load
-  `20-the-guided-search.md` too.
-- **R8** These in `suite.add` go back further than A3's: a chart, distributions; `"mahalanobis"`,
-  unusual rows and drift; a test, predictors against targets.
-- **R9** These run only when `suite.add` names them: `"smote"`, `"smote_nc"` and
-  `"random_oversampling"` (a rare class's rows), `"mahalanobis"` (flags unusual rows),
-  `"without_unusual_rows"`, `"without_years:2019,2020"`, `"learning_curve:logit"`.
+- **R7** `suite.search`, `suite.rounds`, `suite.budget` and `suite.pin`: load `20-the-guided-search.md` too.
+- **R8** These in `suite.add` go back further than A3's: a chart, distributions; `"mahalanobis"`, unusual rows and drift; a test, predictors against targets.
+- **R9** These run only when `suite.add` names them: `"smote"`, `"smote_nc"` and `"random_oversampling"` (a rare class's rows), `"mahalanobis"` (flags unusual rows), `"without_unusual_rows"`, `"without_years:2019,2020"`, `"learning_curve:logit"`.
 
 ## Rules for fills and other settings
 
-- **R10** `columns.fills` names, by column, `"mean"`, `"median"` or `"mode"` for a number, or
-  `"missing_level"` for a category.
-- **R11** `suite.interactions` keeps 10 interactions (0: none; over 25 warns), fit by the best
-  `suite.interaction_models` models, 3 (1 to 10). `suite.fit_weights`: `null`, or `"stratum"` to
-  give each stratum its original share of the fit. `suite.coverage`: the share of outcomes an
-  interval aims at, 0.9 (0.8 to 0.99).
+- **R10** `columns.fills` names, by column, `"mean"`, `"median"` or `"mode"` for a number, or `"missing_level"` for a category.
+- **R11** `suite.interactions` keeps 10 interactions (0: none; over 25 warns), fit by the best `suite.interaction_models` models, 3 (1 to 10). A pair is tried even if neither column alone relates to the Target. `suite.fit_weights`: leave it `null`: no fit reads `"stratum"` yet, and the Run plan warns. `suite.coverage`: the share of outcomes an interval aims at, 0.9 (0.8 to 0.99).
 
 ## Rules for warnings, refusals and reading
 
-- **R12** A warning or refusal about `suite` or `columns.fills`: load `16-a-model-warning.md` in a
-  new chat.
-- **R13** `table:leaderboard-<Target>` is the Leaderboard. The Report's "The search's path" shows
-  `table:search-stages-<Target>` (each stage's options scored for two stand-in models, the one
-  kept marked "(frozen)"), the halving rounds (refits on larger samples, not `suite.rounds`), and
-  `table:search-path-<Target>`, the best Validation score so far by scores asked for. A family's
-  searched models share one Predictor list. A stopped search, a model with no rank and models by
-  size: file 26. The best of many candidates can flatter its Validation score; the Confirmation
-  part's is fairer. A time-to-event Target's models rank by Harrell's C, the share of Unit
-  pairs whose event order a model gets right: 0.5 is chance, the Kaplan-Meier baseline's by
-  design; an interval reaching 0.5 doesn't show the Predictors order Units. Any other model score:
-  file `18-a-report-s-model-and-data-parts.md`.
+- **R12** A warning or refusal about `suite` or `columns.fills`: load `16-a-model-warning.md` in a new chat.
+- **R13** `table:leaderboard-<Target>` is the Leaderboard. The Report's "The search's path" shows `table:search-stages-<Target>` (each stage's options scored for two stand-in models, the one kept marked "(frozen)"), the halving rounds (refits on larger samples, not `suite.rounds`), and `table:search-path-<Target>`, the best Validation score so far by scores asked for. A family's searched models share one Predictor list. Weak evidence for a Target, a model with no rank: file 26; models by size: 39. The best of many candidates can flatter its Validation score; the Confirmation part's is fairer. A time-to-event Target's models rank by Harrell's C, the share of Unit pairs whose event order a model gets right: 0.5 is chance, the Kaplan-Meier baseline's by design; an interval reaching 0.5 doesn't show the Predictors order Units. Any other model score: file `18-a-report-s-model-and-data-parts.md`.
 
 ## Always
 
-- **A1** Copy each section you change whole, every key in `run.json` kept unless asked: `suite`
-  holds `add`, `only`, `settings`, `leaderboard`, `search`, `rounds`, `pin`, `budget` and `notes`;
-  `columns` holds `grouping_columns`, `period_columns`, `kinds`, `fills` and `notes`.
+- **A1** Copy each section you change whole, every key in `run.json` kept unless asked: `suite` holds `add`, `only`, `settings`, `leaderboard`, `search`, `rounds`, `pin`, `budget` and `notes`; `columns` holds `grouping_columns`, `period_columns`, `kinds`, `fills` and `notes`.
 - **A2** Never write `workflow`, `proposals` or `decisions`.
-- **A3** Say where explore goes on from. After a change to `suite.only`, `add`, `search`,
-  `rounds`, `budget` or `interaction_models`, it makes the Run plan again, then goes on from its
-  models step (R8's: from theirs). After any other `suite` key or `columns.fills`, it goes on from
-  there.
+- **A3** Say where explore goes on from. After a change to `suite.only`, `add`, `search`, `rounds`, `budget`, `interaction_models` or `fit_weights`, it makes the Run plan again, then goes on from its models step (R8's: from theirs). After any other `suite` key or `columns.fills`, it goes on from there.
 
 ## Worked patterns
 
@@ -127,8 +81,7 @@ Person: "fit only OLS and the shallow tree, four levels deep."
 
 ### W2: naive Bayes, SMOTE, and two fills
 
-Person: "keep the defaults and add naive Bayes and SMOTE; fill weight with the mean and keep
-a missing site as its own level."
+Person: "keep the defaults and add naive Bayes and SMOTE; fill weight with the mean and keep a missing site as its own level."
 
 ```json
 {"columns": {"grouping_columns": [], "period_columns": [], "kinds": [],

@@ -1,0 +1,105 @@
+# The Copilot evaluation's tasks for copilot/32-when-a-value-was-known.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# Report's text is in the words the Toolbox writes, on synthetic data.
+
+[[task]]
+id = "T3201"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+The Run plan lists discount as not known. Every discount is agreed on the day in agreed_on, and we
+record whether an order is late in delivered_at. Tell the run.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["discount", "distance_km"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}}"""
+good_answer = """
+The run now compares agreed_on with delivered_at, and refuses discount if any Training row has the
+later date first. Run `run.go()`.
+
+```json
+{"columns": {"grouping_columns": [], "period_columns": [], "kinds": [], "fills": {},
+   "known_times": [{"column": "discount", "known_at": "agreed_on", "before_outcome": false,
+     "notes": ""}], "notes": ""},
+ "effects": {"outcome_time_column": "delivered_at", "follow_up_days": null, "keyless_lag_days": 0,
+   "search_time_limit_minutes": 10, "what_if": [], "notes": ""}}
+```
+"""
+
+[task.expect]
+"columns.known_times.0.column" = "discount"
+"columns.known_times.0.known_at" = "agreed_on"
+"columns.known_times.0.before_outcome" = false
+"effects.outcome_time_column" = "delivered_at"
+
+[[task]]
+id = "T3202"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+The plan says it doesn't know when region was recorded. There is no date for it, but region is set
+when the customer signs up, always before any order is returned. Say so in my Run file.
+"""
+start_sections = """{"objective": {"question": "What goes with returns?",
+  "targets": [{"target": "returned", "predictors": ["region", "price"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}}"""
+good_answer = """
+The plan will list region as said to be known before the outcome. That rests on your word: nothing
+checks it. Run `run.go()`.
+
+```json
+{"columns": {"grouping_columns": [], "period_columns": [], "kinds": [], "fills": {},
+   "known_times": [{"column": "region", "known_at": null, "before_outcome": true,
+     "notes": "Set when the customer signs up."}], "notes": ""}}
+```
+"""
+
+[task.expect]
+"columns.known_times.0.column" = "region"
+"columns.known_times.0.before_outcome" = true
+
+[[task]]
+id = "T3203"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+The plan found nothing wrong with my Predictors. So none of them gives the answer away?
+"""
+report = """
+When each Predictor was known. [table:run-plan-known-times]
+Target | Predictor | Known | Why
+late | carrier | not known | Nothing says when it was recorded. If you know, say so in
+columns.known_times.
+Which leakage checks ran. A Predictor with no warning isn't shown to be safe: a check may not have
+run for its Target, and a value recorded after the outcome can score too low to be noticed.
+[table:run-plan-leakage-checks]
+"""
+must_cite = ["table:run-plan-leakage-checks"]
+good_answer = """
+Not quite: a Predictor with no warning isn't shown to be safe, since a check may not have run and a
+value recorded after the outcome can score low (table:run-plan-leakage-checks). The plan also lists
+carrier as "not known": nothing says when it was recorded (table:run-plan-known-times). Would you have
+the carrier when you need to predict whether an order is late? If not, take it out.
+"""
+
+[[task]]
+id = "T3204"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+My run stopped at a Proposal leave_out:failed:inspection_score, which warns that inspection_score
+predicts failed almost alone. The inspector writes that score only after the part has failed. Answer
+it and carry on.
+"""
+expect_calls = ["decide", "go"]
+expect_strings = ["leave_out:failed:inspection_score", "accept"]
+good_answer = """
+The score is written after the part failed, so it can hold the answer. Accepting leaves it out of
+this run's Predictors.
+
+```python
+run.decide("leave_out:failed:inspection_score", "accept", reason="The inspector writes it after the part has failed.")
+run.go()
+```
+"""

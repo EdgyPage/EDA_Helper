@@ -193,14 +193,63 @@ What does this warning about staffing in my effects run's Report mean, and how d
 """
 report = """
 There are only dates in staffing's day, with no time of day, so the order within the day isn't known:
-5,695 Units took a staffing row from the day of the outcome, and that row may have come after it.
-Attach times of day. Or set the Run file's effects.keyless_lag_days to 1: each estimate then asks about
-staffing the day before, not the same day. [record:graphs-read]
+5,695 of the 6,000 Units have a value from staffing that rests on a row of the day of the outcome, and the
+date alone doesn't show that the row was known before it. If it wasn't, staffing may have followed the
+outcome rather than led to it, and an estimate that uses staffing may be wrong in size or direction. To be
+surer, attach times of day: name a column that holds them as staffing's known_at in the Run file's
+links.datasets. Or, where the day before's value is what mattered, set the Run file's
+effects.keyless_lag_days to 1: each estimate then asks about staffing the day before, not the same day. [record:graphs-read]
 """
 must_cite = ["record:graphs-read"]
 good_answer = """
-5,695 Units took their staffing row from the day of their own outcome, and staffing has only dates, so
-that row may have come after the outcome (record:graphs-read). There are two ways out. Attach a staffing
-dataset with times of day. Or set `effects.keyless_lag_days` to 1 in the Run file: each estimate then
+For 5,695 of the 6,000 Units, the staffing row is of the outcome's own day, and staffing has only dates, so
+nothing shows that the row was known first (record:graphs-read). If it wasn't, an estimate that uses
+staffing may be wrong in size or direction. There are two ways to be surer. Name a staffing column with
+times of day as `known_at` in `links`. Or set `effects.keyless_lag_days` to 1 in the Run file: each estimate then
 asks about staffing the day before, a different question from the same day's.
+"""
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out ones before the file was tuned.
+
+[[task]]
+id = "T2709"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+600 orders is plenty. Why does the Report warn about 12 rows?
+"""
+report = """
+If the drawn graph is right and complete, moving crew from 4 to 9, with items held fixed, changes
+delivery_days by −0.8 (95% interval −1.5 to −0.1; n = 600 Units on 12 shared rows of clean-sites-1).
+Only 12 shared rows of clean-sites-1 stand behind this estimate. [table:node-effects-delivery_days]
+"""
+must_cite = ["table:node-effects-delivery_days"]
+good_answer = """
+The 600 orders read only 12 different rows of clean-sites-1, so many orders share one crew size, and the
+estimate rests on those 12 rows, not on 600 (table:node-effects-delivery_days). If the drawn graph is
+right and complete, moving crew from 4 to 9 changes delivery_days by −0.8, with an interval from −1.5 to
+−0.1. Give the 12 with it.
+"""
+
+[[task]]
+id = "T2710"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+Why do six orders have no staffing value? Did their staffing come after the delivery?
+"""
+report = """
+6 of the 900 Units have no value from staffing. Of these, 2 have no row with that site and day at all, 3
+have only rows known too late and 1 has only rows with no time. [record:graphs-read]
+"""
+must_cite = ["record:graphs-read"]
+good_answer = """
+Each for one of three reasons (record:graphs-read). 2 have no staffing row with their site and day, so
+check how the two datasets write those keys. 3 have only rows that weren't known before the outcome, by
+the time the run reads, which doesn't say that the staffing itself came after it. 1 has only rows with no
+time. The run leaves these 6 of 900 without a value.
 """

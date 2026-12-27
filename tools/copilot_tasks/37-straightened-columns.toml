@@ -1,0 +1,91 @@
+# The Copilot evaluation's tasks for copilot/37-straightened-columns.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# text shown is in the words the Toolbox writes, on synthetic data.
+
+[[task]]
+id = "T3701"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Straightening gave ols a lower miss. Why didn't the search take it?
+"""
+report = """
+For ols, straightened (each skewed number column straightened first) has the smaller loss but was not
+shown better than as_is (every number column as it is). Its Validation loss (the median miss) was 0.21
+lower on these rows, 8.75 against 8.96. The paired Validation interval for that difference is from −0.12
+to 0.55, not wholly above 0. So the search kept as_is. [table:search-stages-cost]
+"""
+must_cite = ["table:search-stages-cost"]
+good_answer = """
+The miss was 0.21 lower, 8.75 against 8.96, but the interval for that difference runs from −0.12 to 0.55
+and isn't wholly above 0 (table:search-stages-cost). So these rows don't show straightening better for
+ols, and the search kept its number columns as they are. It doesn't show that straightening is worse.
+"""
+
+[[task]]
+id = "T3702"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+So if we raise order size from 20 to 90, cost goes up by 6.4?
+"""
+report = """
+The column order_size was straightened first, by Box–Cox with λ 0. By hand, raise any order_size below 2,
+its smallest Training value, to 2, then work out log(order_size), the natural log. When order_size goes
+from 20 to 90 in its own units (its lower and upper Training quartiles), the prediction changes by +6.4
+in the Target's own units on average, the model's other Predictors held as they are. It is how the
+model's predictions differ, not what changing the column would do to cost.
+[model-card:cost-ols-searched-1]
+"""
+must_cite = ["model-card:cost-ols-searched-1"]
+good_answer = """
+The card doesn't say that. From 20 to 90, the lower and upper Training quartiles of order_size, the
+model's prediction of cost is 6.4 higher with the other Predictors held (model-card:cost-ols-searched-1).
+That is how its predictions differ, not what raising the order size would do. The model reads the
+natural log of order_size, so the same step in size counts for less among large orders.
+"""
+
+[[task]]
+id = "T3703"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I have two Proposals for the same pair. Can I accept both to be safe?
+"""
+report = """
+Candidate 2 in the Training screen used product with price, items (straightened first: price by Box–Cox
+with λ 0.1) and lowered median miss by 1.9 on 600 Validation rows (95% paired interval 0.8 to 3.1). The
+same pair made from the columns as they are lowered it by 1.2 on the same rows (95% paired interval for
+the drop 0.3 to 2.2), and is proposed too, as price_items_product_9f8e7d6c5b4a. Accept one of the two,
+not both: they say nearly the same thing, so a straight-line model can't tell their effects apart. The
+one that lowered the median miss more is the one to start with, though the two weren't compared with each
+other, so a small difference may be chance. [table:interactions-cost]
+"""
+must_cite = ["table:interactions-cost"]
+good_answer = """
+Accept one, not both: they say nearly the same thing, so a straight-line model can't tell them apart
+(table:interactions-cost). The straightened form lowered the median miss by 1.9, and the raw one by 1.2,
+so start with the straightened one. The two weren't compared with each other, so that gap may be chance.
+Which one to accept is your choice; reject the other.
+"""
+
+[[task]]
+id = "T3704"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+The table of preparations has ols and knn but not random_forest. Did the run forget it?
+"""
+report = """
+Each model's preparation of its number columns. OLS, Logit, the median regression, elastic net, the
+linear SVM, the linear SVR and kNN compare them, each only where it reads a skewed column. A tree
+doesn't: a single or boosted tree splits a column at the same rows either way, and a forest at almost the
+same. [table:search-stages-cost]
+"""
+must_cite = ["table:search-stages-cost"]
+good_answer = """
+No. A forest has no such choice: it splits a column at almost the same rows whether or not the column is
+straightened first, so there is little to compare (table:search-stages-cost). Seven models choose, ols
+and knn among them, each only where it reads a skewed column.
+"""

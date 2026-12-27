@@ -1,47 +1,13 @@
 # Copilot files for EDA Helper 0.5.0: start here
 
-**Follow the steps in order, as written, and add nothing to them.** Find your words in the Index, load the file it names in a new chat, and send your request. To ask Copilot which files to load, load this file and file 24; Copilot then follows Output.
+**Follow the steps in order, as written, and add nothing to them.** Find your words in the Index, load the file it names in a new chat, and send your request. To ask Copilot which files to load, load this file with files 24 and 40; Copilot then follows Output.
 
 ## Terms
 
-- **Copilot file**: one of the thirty-one files; each teaches one task. Their words are in `17-what-a-word-means.md`.
+- **Copilot file**: one of the forty-one files; each teaches one task, and `40-the-files-and-more-rules.md` lists them. Their words are in `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods, describe, experiment or forecast. A **run** is one run of a Workflow, started in a notebook.
 - **Time-to-event** Target: how long each item, such as a customer, waits for an event.
 - **Detectable difference**: the difference a Report's rows would detect 80% of the time.
-
-## The files
-
-- `00-start-here.md`: this index.
-- `01-studies-and-runs.md`: a Study and its runs.
-- `02-writing-a-run-file.md`: a Run file's sections.
-- `03-a-cleaning-script.md`: writing a Cleaning script.
-- `04-answering-proposals.md`: a Decision on a Proposal.
-- `05-reading-a-report.md`: explaining a Report.
-- `06-the-causal-graph.md`: a Causal graph, an effects run's Report.
-- `07-fixing-a-refusal.md`: a refusal's fix, or a warning.
-- `08-choosing-models.md`: an explore run's models, settings, fills and leaderboard.
-- `09-graphs-and-notes.md`: a graph for a Report, or an Analyst note.
-- `10-a-run-s-models-afterwards.md`: a run's model on new data; a cell showing its Model card.
-- `11-describe-and-comparing-runs.md`: a run with no Target; comparing runs.
-- `12-an-experiment-run.md`: an experiment run.
-- `13-a-forecast-run.md`: a forecast run.
-- `14-a-split-and-combinations.md`: the Split, or a new column.
-- `15-a-lead.md`: a Lead in a Report.
-- `16-a-model-warning.md`: a model's warning or refusal.
-- `17-what-a-word-means.md`: a word these files use.
-- `18-a-report-s-model-and-data-parts.md`: a Report's model scores, drift, capability, best level or time to event.
-- `19-a-model-card.md`: a pasted Model card.
-- `20-the-guided-search.md`: the Guided search, its budget and pins.
-- `21-a-clean-dataset-as-a-csv-file.md`: a Clean dataset as a CSV file.
-- `22-a-periods-run-file.md`: a periods run's Run file.
-- `23-questions-worth-asking.md`: "Questions worth asking" in an explore run.
-- `24-when-two-index-lines-fit.md`: the Rules between two Index lines, with this file.
-- `25-a-report-s-views.md`: a Report view, how sure a finding is, or a pointer; with 05.
-- `26-what-explore-left-out.md`: a stopped search, a class, a smaller model.
-- `27-an-effects-report-s-events-and-units.md`: visits, hours, keys; with 06.
-- `28-the-run-log.md`: who decided what, and why.
-- `29-what-a-log-holds.md`: what each run logs; with 28.
-- `30-more-on-what-a-log-holds.md`: a forecast, periods or describe log.
 
 ## Index: when you would type X, load Y
 
@@ -66,15 +32,24 @@
 | P17 | "what does X mean", "what is a Stage", a word in these files | 17 |
 | P18 | AUC, "how accurate", "is the model any good", importance, "Benchmark", Pp, Ppk, "a share without the event" | 18 |
 | P19 | "what does this card say", explaining a pasted card's `predictors`, `formula` or `rules`, `chosen_by_only`, "where did it rank", "what does a blank get", "the comparison level" | 19 |
-| P20 | the search, its budget or rounds, "search it anyway", "search for longer", "no search", "just the plain fits", `suite.pin`, "keep this choice", "always use this fill (or these Predictors) for one model" | 20 |
+| P20 | the search, its budget or rounds, "search for longer", "no search", "just the plain fits", `suite.pin`, "keep this choice", "always use this fill (or these Predictors) for one model" | 20 |
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | writing a periods Run file, "Periods along", "day by day", `periods.grain` | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
 | P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=`, "Notes" | 05, 25 |
-| P25 | "what explore left out", "the search stopped", "no rank", noise, redundant, "fewer Predictors" | 26 |
+| P25 | "what explore left out", "the evidence was weak", "no rank", noise, redundant, "don't read its chances" | 26 |
 | P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
 | P27 | `run-log.csv`, the run log, "who left this out" | 28, 29 |
 | P28 | a forecast, periods or describe run's log | 28, 30 |
+| P29 | "the Predictor is in another dataset", "link it by", "known at", a cutoff, "its values never change", a refusal or warning about `links` | 31 |
+| P30 | `known_times`, "it was known before the outcome", "not known", `leave_out:`, leakage | 32 |
+| P31 | "with the keys shuffled", "Check this link", "no match", "what each Node adds", a gain | 33 |
+| P32 | "Replay script", "matches", "doesn't match", "Not reproduced", "has no Replay script" | 34 |
+| P33 | "predict without EDA Helper", `-predict.py`, `AS_OF`, `--without-study-rows`, a predicting script's file | 35 |
+| P34 | `trace.json`, `rows.csv`, `versions.json`, `requirements.txt`, a hash, `.npz`, a Raw data file that changed | 36 |
+| P35 | "straightened", `as_is`, "by Box–Cox with λ", two Proposals for one pair | 37 |
+| P36 | "Where an effect depends on another column", "Is an arrow missing?", an open question on a graph | 06, 38 |
+| P37 | "fewer Predictors", "a simpler model", a size group, "the smallest list" | 39 |
 
 ## Rules every request keeps
 
@@ -89,18 +64,18 @@
 ## Steps
 
 1. **Find.** Goal: the file's number. Find your words in the Index. Done when read: if one row fits, go to 3; if two fit, 2; if none, 5.
-2. **Break the tie.** Goal: one file. Apply the Rules in `24-when-two-index-lines-fit.md`, R1 first. Done when one is left, or two for two tasks (R8); go to 3.
+2. **Break the tie.** Goal: one file. Apply the Rules in `24-when-two-index-lines-fit.md`, then those in `40-the-files-and-more-rules.md`, R1 first. Done when one is left, or two for two tasks (R8); go to 3.
 3. **Load.** Goal: Copilot has the file. Attach or paste it in a new chat. Done when there; go to 4.
 4. **Ask.** Goal: an answer. Send your request, with what R9 says to paste. Done when Copilot replies.
-5. **Pick.** Goal: a file. Choose the one in The files whose task is yours; if none is, these files don't cover it. Done when one is picked; go to 3.
+5. **Pick.** Goal: a file. Choose the one in The files (file 40) whose task is yours; if none is, these files don't cover it. Done when one is picked; go to 3.
 
 ## Output
 
-Asked which files to load, Copilot replies with each file's full name, such as `02-writing-a-run-file.md`, one per line, and nothing else; if no row fits, it names the closest in The files. It never names 00 or 24, which only choose.
+Asked which files to load, Copilot replies with each file's full name, such as `02-writing-a-run-file.md`, one per line, and nothing else; if no row fits, it names the closest in The files. It never names 00, 24 or 40, which only choose.
 
 ## Self-check
 
-- **C1** Each file named is in The files, by its full name.
+- **C1** Each file named is in The files (file 40), by its full name.
 - **C2** One file per task (R8).
 - **C3** Refusals and Python errors went where R1 (in file 24) says.
 - **C4** Nothing pasted holds rows of data (R9).

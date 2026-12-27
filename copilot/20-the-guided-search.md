@@ -9,8 +9,8 @@ Objective: write an explore run's Guided search in the Run file's `suite` (wheth
 - **Run file**: `run.json` in a run's folder: what the run reads and does, in sections such as `objective`, `columns` and `suite`.
 - **explore run**: a run of the `"explore"` Workflow, which fits models to explain each **Target**, a column, from its **Predictors**, the columns offered.
 - **Guided search**: explore's tries of ways to prepare and fit each model, one **Stage** (one choice, such as how to fill blanks) at a time, its options scored by a **Stand-in model** on the **Validation part**, the rows models are judged on. Its **Budget** is the minutes of work it plans for.
-- **Rounds**: the search's steps that only take things out: Targets, models, then Predictors. A **cycle** is one pass of the whole search.
-- **Target gate**: the check before a Target's search, for any sign that it can be predicted.
+- **Rounds**: the search's steps that only take things out: models, then Predictors. A **cycle** is one pass of the whole search.
+- **Target gate**: the check before a Target's search, for any sign that it can be predicted. It stops nothing.
 - **Baseline**: the model that reads no Predictor.
 - **Family**: a kind of model, such as linear models or forests.
 - **Plain fit**: a fit with the run's own settings, no search.
@@ -24,13 +24,13 @@ Objective: write an explore run's Guided search in the Run file's `suite` (wheth
 | P1 | "search for longer", "a quicker run", "no search", a budget | W1, W2, R1 |
 | P2 | "keep this choice", "always use the pruned Predictors for logit" | W1, R2, R8, R9 |
 | P3 | the search's path, a Stage the Report froze | R3 |
-| P4 | "search it anyway", "rank every model", "a shorter list", rounds | W3, R5 |
+| P4 | "rank every model", "a shorter list", rounds | W3, R5 |
 | P5 | "why this list", "shown better", a Family's list | R6 |
 
 ## Rules
 
 - **R1** `suite.search` is `"default"`, the search, or `"off"`, the plain fit only. `suite.budget` is minutes of work, as in W1, or `null` for the default; the search plans its tries to fit it, and past it the run warns and finishes. More tries: a larger budget; a quicker run: a smaller one or `"off"`.
-- **R2** `suite.pin` fixes, by model, the choices the search would make (W1); a pinned model skips the search, taking the plain fit's choice for each it omits and the settings `suite.settings` gives it. Stages and choices: `fills` (`"none"`, `"mean"`, `"median"`, `"mode"`, `"missing_level"`, `"iterative"`); `features` (`"off"`, `"on"`); `interactions` (0, 10, 25); `predictors` (`"full"`, `"pruned"`, `"elastic_net"`, `"grid"`, `"mutual_information"`, `"relief"`, `"stability"`, `"mean"`, `"lowest"`, `"highest"`, `"count"`, `"time_since_last"`, `"blanket"`, and for `knn` alone `"reduced"`), each defined under Predictor lists; `reduction` (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`, `"lda"`); `encoding` (`"none"`, 50, 10); `weights` (`"none"`, `"balanced"`, `"rare_class_sample"`, `"random_oversampling"`, `"smote"`, `"smote_nc"`); `preparation` (`"as_is"`, and for the models R9 names `"straightened"`).
+- **R2** `suite.pin` fixes, by model, the choices the search would make (W1); a pinned model skips the search, taking the plain fit's choice for each it omits and the settings `suite.settings` gives it. Stages and choices: `fills` (`"none"`, `"mean"`, `"median"`, `"mode"`, `"missing_level"`, `"iterative"`); `features` (`"off"`, `"on"`); `interactions` (0, 10, 25); `predictors` (`"full"`, `"pruned"`, `"elastic_net"`, `"grid"`, `"mutual_information"`, `"relief"`, `"stability"`, `"mean"`, `"lowest"`, `"highest"`, `"count"`, `"time_since_last"`, `"blanket"`, and for `knn` alone `"reduced"`), each defined under Predictor lists; `reduction` (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`, `"lda"`); `encoding` (`"none"`, 50, 10); `weights` (`"none"`, `"random_oversampling"`, `"smote"`, `"smote_nc"`; no run fits `"balanced"` or `"rare_class_sample"`); `preparation` (`"as_is"`, and for the models R9 names `"straightened"`).
 - **R3** Reading the search's path in a Report: file 08's R13, or file 18 for the rest of the Report.
 - **R4** Copy `suite` whole, every key in `run.json` kept unless asked; a budget is in minutes, such as `"60 minutes"`.
 - **R5** `suite.rounds` sets how much the search takes out:

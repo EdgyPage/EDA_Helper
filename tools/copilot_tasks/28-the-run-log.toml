@@ -272,3 +272,44 @@ EDA Helper's search decided on weight_kg: k-nearest neighbours chose the list "g
 one-Predictor tests keep, and that list leaves weight_kg out (row 58, table:search-stages-returned). That
 holds for k-nearest neighbours alone. These rows don't say that another model goes without it.
 '''
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T2813"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["29"]
+prompt = """
+What does the row say about amount in this model? Was my column changed?
+"""
+report = """
+number,action,model,by,reason,parameters,evidence
+61,model_fitted,cost-ols-searched-1,toolbox,"Fitted cost-ols-searched-1, on 6 Predictors.","preparation:
+straightened; straightened: amount",model-card:cost-ols-searched-1
+"""
+must_cite = ["model-card:cost-ols-searched-1"]
+good_answer = """
+Row 61 says that cost-ols-searched-1 reads amount through a power first, such as a log
+(model-card:cost-ols-searched-1). That happens inside the model: your column in the Clean dataset stays as
+it was. The Model card gives the power.
+"""
+
+[[task]]
+id = "T2814"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["29"]
+prompt = """
+What does preparation as_is mean in this row?
+"""
+report = """
+number,action,model,by,reason,parameters,evidence
+58,model_fitted,late-knn-searched-2,toolbox,"Fitted late-knn-searched-2, on 9 Predictors.","preparation:
+as_is",model-card:late-knn-searched-2
+"""
+must_cite = ["model-card:late-knn-searched-2"]
+good_answer = """
+Row 58 says that late-knn-searched-2 reads its number columns as they are, with no power such as a log put
+on a skewed one first (model-card:late-knn-searched-2). kNN then scales each by its mean and spread.
+"""

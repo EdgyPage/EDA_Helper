@@ -81,3 +81,44 @@ good_answer = """
 The Confirmation AUC was 0.82. Independence is uncertain because earlier findings were
 available. We cannot tell who saw them (table:model-scores-late).
 """
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1805"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+At 365 days the share is blank. So every order had shipped by then?
+"""
+report = """
+Of the Validation Units cox predicts are still without the event, against the Kaplan-Meier share they
+showed: at 30 days, 41% predicted against 43% observed (95% band 38% to 48%); at 365 days, no share, as
+neither the Training nor the Validation Units were followed that long. [table:calibration-shipped]
+"""
+must_cite = ["table:calibration-shipped"]
+good_answer = """
+No. The blank says that no order was followed for 365 days, so nothing was seen there: it isn't 0
+(table:calibration-shipped). At 30 days, the model predicts that 41% are still without the event, against
+43% observed (95% band 38% to 48%).
+"""
+
+[[task]]
+id = "T1806"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Why is there no 90-day figure for the north, and what do I tell the team?
+"""
+report = """
+For site = north, 22% (95% interval 17% to 28%) hadn't shipped at 30 days; at 90 days, no share, as that
+is past the last day a Unit there was followed. For site = south, 25% (20% to 31%) at 30 days and 0% at
+90 days. [table:shipped-at-horizons]
+"""
+must_cite = ["table:shipped-at-horizons"]
+good_answer = """
+No order in the north was followed for 90 days, so the Report gives no share there
+(table:shipped-at-horizons). Tell the team that it isn't known, not that none were left. At 30 days, 22%
+in the north hadn't shipped (95% interval 17% to 28%). In the south the share had fallen to 0% by 90 days,
+which is a figure the Report does give.
+"""

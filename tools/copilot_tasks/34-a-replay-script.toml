@@ -1,0 +1,89 @@
+# The Copilot evaluation's tasks for copilot/34-a-replay-script.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# text shown is in the words the Toolbox writes, on synthetic data.
+
+[[task]]
+id = "T3401"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I ran the Replay script and its last line is below. Does that mean the model is a good one?
+"""
+report = """
+Each published score beside the one made again, for model-card:late-logit-full.
+matches, but not everything is as it was in the run. numpy is 2.2.0 here and was 2.1.3 in the run.
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+No: it means that the scores of model-card:late-logit-full follow from the data and from what the run
+chose. The script made each of them again. It doesn't say that those choices were good, or that the data
+are right. The line adds that your numpy is another version than the run's, and the scores agree all the
+same.
+"""
+
+[[task]]
+id = "T3402"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+The Replay script of my model doesn't match. Is the Report wrong? What should I do first?
+"""
+report = """
+model-card:order_value-ols-full
+doesn't match: 2 of 14 scores differ, counting each end of an interval as one. median_error on
+Validation is 12.31 here and was published as 11.94. The table shows how far off each one is. What else
+differs from the run: Of the Raw data of clean-orders-1, raw/orders.csv has changed since the run read it.
+"""
+must_cite = ["model-card:order_value-ols-full"]
+good_answer = """
+That doesn't show the Report to be wrong. Of 14 scores of model-card:order_value-ols-full, 2 differ: the
+median error on Validation is 12.31 here, against 11.94. But raw/orders.csv has changed since the run,
+so the script read other data. First put back the file the run read: its hash is in
+`packet/trace.json`. Then run the script again.
+"""
+
+[[task]]
+id = "T3403"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Why does this model have no Replay script? Should I run explore again to get one?
+"""
+report = """
+model-card:late-logit-searched-1 has no Replay script, because the run log doesn't say how the classes
+were balanced for the fit (class_balance, in model_fitted). Every number in the Report stands. Where a
+reason ends in a name in brackets, nothing you did caused it: the Toolbox is at fault. If you need that
+script, use another model that has one: late-shallow_tree-full. Or keep this run's Data packet, and tell
+whoever maintains the Toolbox that name.
+"""
+must_cite = ["model-card:late-logit-searched-1"]
+good_answer = """
+A new run wouldn't mend it. The reason ends in a name in brackets, class_balance, so the Toolbox is at
+fault and nothing you did (model-card:late-logit-searched-1). Every number in the Report stands. If you
+need a script, use late-shallow_tree-full, which has one. Or keep the Data packet and pass that name on
+to whoever maintains the Toolbox.
+"""
+
+[[task]]
+id = "T3404"
+split = "held_out"
+kind = "report_explanation"
+is_effects = true
+prompt = """
+The script of my effects run says "matches". So now we know that staffing changes late orders?
+"""
+report = """
+replay/effects-late.py makes again the estimates of table:node-effects-late.
+It doesn't make these again: how a graph was checked against the data; the graph search; the Bayesian
+network, its what-if answers and the Markov blankets. An estimate is an effect only if the graph is
+right, and the script can't check that.
+matches
+"""
+must_cite = ["table:node-effects-late"]
+good_answer = """
+No. "matches" says that the estimates in table:node-effects-late follow from the data and your graph:
+the script made each one again. They are effects only if the graph is right, and the script can't check
+that. It also leaves out the graph's own check against the data and the graph search. Whether staffing
+changes late orders still rests on your graph.
+"""
