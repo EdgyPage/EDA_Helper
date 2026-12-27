@@ -565,6 +565,10 @@ def test_the_leads_models_leave_out_the_rows_the_split_left_out(tmp_path: Path) 
                 if artifact.id == "table:leads-clean-shifts-1-staffing-site"]
     kept_validation_rows = int(((part == "validation") & ~left_out).sum())
     assert found.n == kept_validation_rows
+    # The grid says that Leads are measured on the rows it counts, so it counts the same.
+    (grid,) = [artifact for artifact in result.artifacts
+               if artifact.id == "table:grid-clean-shifts-1-shift_date-site"]
+    assert grid.data["validation_rows"].sum() == kept_validation_rows
 
 
 def test_a_run_with_no_date_column_to_search_along_is_refused(tmp_path: Path) -> None:

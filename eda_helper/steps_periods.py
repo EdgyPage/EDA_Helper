@@ -48,7 +48,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import read_column_index
 from .charts_distributions import left_out_sentence
 from .checkpoints import inner_part
-from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .clean_dataset import eligible_part_rows, open_clean_dataset
 from .run_log.lineage import decision_in, stands
 from .paths import RUN_FILE, derived_set_names
 from .records import (
@@ -560,7 +560,8 @@ def _years_of(dataset: _Dataset, dates: list[str]) -> float:
 
 def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
     """The naive Grouping column × week grid: each group's rows in each week (Monday first),
-    in all and in the Validation part, and its Units where there is a Unit key."""
+    in all and among the Validation rows the Split didn't leave out, which its Leads are
+    measured on, and its Units where there is a Unit key."""
     days = period_search.days_of(dataset.columns[date], date)
     dated = days != MISSING_DAY
     groups = _named_segments_of(dataset, column)
@@ -572,7 +573,7 @@ def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
     cell = group_of_row[dated] * len(weeks) + week_of_row
     size = len(groups) * len(weeks)
     rows = np.bincount(cell, minlength=size)
-    in_validation = (dataset.columns[PART_COLUMN] == "validation").to_numpy()[dated]
+    in_validation = eligible_part_rows(dataset.columns, "validation")[dated]
     validation_rows = np.bincount(cell, weights=in_validation, minlength=size)
     table = pd.DataFrame({
         "group": np.repeat([segment.name.removeprefix(f"{column} = ") for segment in groups],
@@ -588,8 +589,9 @@ def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
         id=artifact_id_of("table:grid", dataset.name, date, column), kind="table",
         title=f"Each {column} week by week",
         caption=f"Each group of the Grouping column {column}, week by week along {date} (weeks "
-                "start on Monday): its rows, those in the Validation part (where its Leads "
-                "are measured), and its Units where the data has a Unit key. A week with no "
+                "start on Monday): its rows, those in the Validation part that the Split "
+                "didn't leave out (where its Leads are measured), and its Units where the data "
+                "has a Unit key. A week with no "
                 f"rows of a group is left out, and so are the "
                 f"{count_of(int((~dated).sum()), 'row')} with no date.",
         n=int(dated.sum()), data=table)
