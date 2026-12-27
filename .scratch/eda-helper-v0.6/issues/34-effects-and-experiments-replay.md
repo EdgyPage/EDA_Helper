@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 32, 44
+Blocked by: 25, 32, 44
 
 ## What to build
 
@@ -198,3 +198,23 @@ tests, a guide entry, `CHANGES.md`.
 - 2026-12-26, maintainer. The [byte check](../../byte-check/aa62b4c0-92226417.md) of part 1 finds 46 of 3,445 files different: the logs, their
   dictionary, README and page, words, and two empty columns for the levels compared. The example's exposures are numbers, so no
   estimate or re-check moved. What is left of a category exposure is in 0.7's notes.
+
+- 2026-12-26, maintainer. **Part 2, the scripts, is the build now under way, and the last.** It doesn't wait for 27, which only finishes how explore's
+  Report names its scripts. The table "What a script can cover from the log" above is the plan.
+  - **One script a Target** for effects, and one for experiment, each two files (D30) in `packet/replay`, built from a recipe that is made from the
+    log alone, as 25's are. Read `replay_recipe.py`, `replay_script.py` and 25's Comments first, and use their steps for the data: Raw data,
+    Cleaning scripts, prepared columns, linked datasets by the one rule, and the fall back to the Clean dataset.
+  - What is new goes in modules of its own (`replay_effects.py`, `replay_experiment.py` or the like), with the Toolbox's fitting code copied by the
+    builder and held to the original by a test. 26 is at work in `predict_*.py`: leave those alone, and add to `replay_*.py` without moving.
+  - Every "Yes" row of the table is made again and compared. The "Made again, not checked" row is printed beside the published
+    figure where the packet holds one. Log what the MCB levels, the spread's interval and the binning lack if that is a few parameters;
+    otherwise the script names them as not covered, as it does the "No" rows.
+  - Where a script says what is held fixed and why, it says it as the log does: a plain list, "if the graph is right".
+  - A category's re-check compares the two published levels, as part 1 mended it.
+  - Tests: every number covered matches on the small example, on part 1's Studies and on 20 made Studies for each Workflow that vary what
+    25's do (odd names and levels, missing values, few Units, links by two keys, same-day rows, yes/no and number Targets, blocks
+    and centre points for experiment). Put a kept set of them in the nightly, under 10 minutes. An estimate added later with no part of the
+    script fails a test.
+  - A script that can't be made costs its own Target its script and never stops the Report: the Report says why.
+  - The log's page and each Target's section name its script, with how to run it, and never say that it matched.
+  - Finish with the Status `resolved`.
