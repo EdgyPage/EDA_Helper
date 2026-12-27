@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `designs.design_of`, `designs.effects_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -54,7 +54,8 @@ midway between them. Where another Factor has more than two, the effect is the o
 first level, not a mean over its levels: the result names it, as in "with channel at phone". Whether
 the effect differs by channel is in the interactions. An interaction's effect is half of how much
 one Factor's effect changes between the other's two levels: a Factor whose effect is 4 at one level
-of the other and 6 at the other has an interaction of 1. For a yes/no Target the effect is in
+of the other and 6 at the other has an interaction of 1. Some books give the whole change, 2, so
+check which one a figure from elsewhere uses. For a yes/no Target the effect is in
 percentage points: "Conversion is 3.0 points higher with the new page (95% interval 2.4 to 3.6, n =
 40,000)." The ANOVA table beside it tests each term.
 
@@ -68,8 +69,8 @@ failed may come from how rows were assigned, not from the Factor.
 
 A number Target is fitted by least squares on the coded Factors, and each term is tested by
 a Type II ANOVA (statsmodels' `anova_lm`): each term's sum of squares is the drop in the
-leftover sum of squares when it is added to the model holding the other terms it doesn't
-contain. In a balanced design with -1/+1 coding the terms are uncorrelated, so each effect is
+leftover sum of squares when it is added to a model holding every other term except the
+interactions it is part of. In a balanced design with -1/+1 coding the terms are uncorrelated, so each effect is
 twice its coefficient and is the same whichever other terms are fitted. A yes/no Target is
 fitted by a Logit; each effect is the chance at the Factor's high setting less at its low one,
 at the design's centre, with its interval by the delta method (the Logit's interval carried
@@ -77,11 +78,24 @@ over to the chance through the curve's slope there).
 
 ## Sources
 
-- NIST/SEMATECH e-Handbook of Statistical Methods, 5.3.3 How do you select an experimental
-  design?, www.itl.nist.gov/div898/handbook/pri/section3/pri33.htm. Full and fractional
-  factorial designs, blocking, and the -1/+1 coding.
-- Montgomery, D. C., Design and Analysis of Experiments. Factorial designs, effects as twice
-  the coefficients, and blocking.
-- statsmodels' documentation of `statsmodels.stats.anova.anova_lm`,
-  www.statsmodels.org/stable/generated/statsmodels.stats.anova.anova_lm.html. Type II sums of
-  squares.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 5.3.3.3.1 Two-level full factorial designs,
+  www.itl.nist.gov/div898/handbook/pri/section3/pri3331.htm. The -1/+1 coding, and that it leaves
+  the estimates uncorrelated.
+- NIST/SEMATECH e-Handbook, 5.3.3.4 Fractional factorial designs,
+  www.itl.nist.gov/div898/handbook/pri/section3/pri334.htm. Running a balanced half or quarter of
+  the combinations.
+- NIST/SEMATECH e-Handbook, 5.3.3.2 Randomized block designs,
+  www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm. A block takes a nuisance condition's
+  spread out of the comparison.
+- NIST/SEMATECH e-Handbook, 5.5.9.4 Interaction effects matrix plot,
+  www.itl.nist.gov/div898/handbook/pri/section5/pri594.htm. An effect, an interaction's too, as the
+  mean at +1 less the mean at -1, and as twice its coefficient.
+- statsmodels' code of `anova_lm`, version 0.15.0,
+  raw.githubusercontent.com/statsmodels/statsmodels/v0.15.0/statsmodels/stats/anova.py. Type II:
+  each term tested after every other term except the interactions that contain it.
+- Cameron, A. C. and Miller, D. L. (2015), "A Practitioner's Guide to Cluster-Robust Inference",
+  Journal of Human Resources 50(2), 317-372. Freely readable at
+  cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf. Clustering the standard
+  errors where rows of one unit move together, since plain ones are then too small.
+- Wikipedia, "Delta method", en.wikipedia.org/wiki/Delta_method. Carrying an estimate's spread
+  through a curve by its slope.

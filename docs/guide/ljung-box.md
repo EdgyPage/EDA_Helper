@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `forecasting.forecast_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,11 +47,19 @@ weeks already seen.
 
 The statistic is n (n + 2) times the sum, over lags k from 1 to h, of the squared
 autocorrelation at lag k over (n less k), for n weeks. Where the weeks hold no pattern it
-follows a chi-square distribution on h degrees of freedom, which gives the p-value.
+follows, closely, a chi-square distribution on h degrees of freedom, which gives the p-value. A
+common rule of thumb reads fewer lags, at most a fifth of the weeks; the Toolbox reads up to a
+year so that a yearly pattern is in reach.
 statsmodels' `acorr_ljungbox` computes it.
 
 ## Sources
 
-- Ljung, G. M. and Box, G. E. P. (1978), "On a Measure of Lack of Fit in Time Series Models",
-  Biometrika 65(2), pages 297 to 303: the statistic and its chi-square reading.
-- statsmodels' documentation of `statsmodels.stats.diagnostic.acorr_ljungbox`.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 6.4.4.8.1 Box-Ljung Test,
+  www.itl.nist.gov/div898/handbook/pmc/section4/pmc4481.htm. Ljung and Box's (1978) statistic and
+  its chi-square reading.
+- Hyndman, R. J. and Athanasopoulos, G., Forecasting: Principles and Practice, 3rd edition,
+  section 5.4, otexts.com/fpp3/diagnostics.html. The same statistic on as many degrees of freedom as
+  lags, what a small p-value says, and the rule of thumb for how many lags to read.
+- statsmodels' documentation of `acorr_ljungbox`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.diagnostic.acorr_ljungbox.html. The
+  function the Toolbox calls, and how it gets the p-value.

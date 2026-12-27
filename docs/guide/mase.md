@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `forecasting.forecast_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -41,14 +41,20 @@ of the direction of the misses: a method that forecasts too high every week can 
 ## Going further
 
 MASE = MAE / Q, with Q the mean of |y(t) - y(t - 52)| over the weeks before Confirmation.
-Scaling by a method fitted to nothing, within the weeks already seen, rather than by the values themselves as a percentage
+Scaling by a method fitted to nothing, rather than by the values themselves as a percentage
 error does, keeps MASE defined when a week's value is zero and keeps a week's miss weighed
-the same whether that week was high or low.
+the same whether that week was high or low. The textbook form takes Q from the Training weeks
+alone. The Toolbox takes it from Training and Validation, so one Q serves both held-out parts,
+and its MASE can differ a little from another tool's.
 
 ## Sources
 
-- Hyndman, R. J. and Koehler, A. B. (2006), "Another look at measures of forecast accuracy",
-  International Journal of Forecasting 22(4): MASE defined, scaled by the in-sample naive
-  forecast's MAE, and why percentage errors fail near zero.
-- Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition, section
-  5.8, otexts.com/fpp3/accuracy.html: the seasonal form, scaled by seasonal naive.
+- Hyndman, R. J., & Koehler, A. B. (2006). Another look at measures of forecast accuracy.
+  International Journal of Forecasting, 22(4), 679-688. Freely readable at
+  robjhyndman.com/papers/mase.pdf. Section 3: MASE, an error scaled by the naive forecast's MAE
+  within the weeks fitted on. Section 2.2: percentage errors have no value where an actual value
+  is zero.
+- Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition, section 5.8,
+  otexts.com/fpp3/accuracy.html: the seasonal form, scaled by seasonal naive's MAE on the
+  training data, and comparing series in different units. Scaling by every week before
+  Confirmation, the Validation weeks included, is the Toolbox's choice.

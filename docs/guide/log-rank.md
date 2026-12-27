@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `survival.log_rank_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -45,14 +45,22 @@ one group may differ from another's in ways the Predictor doesn't name.
 
 With k groups, the test adds up each group's observed less expected events over the days, and
 weighs the k less 1 of them by their covariance. The statistic is read on a chi-square scale
-with k less 1 degrees of freedom. With two groups, it is the score test of a Cox model with that
-one group as its Predictor.
+with k less 1 degrees of freedom. With two groups and no two events on one day, it is the score
+test of a Cox model with that one group as its Predictor. Where several events share a day, the
+two differ, by more the more events share one.
 
 ## Sources
 
-- Mantel, N. (1966), "Evaluation of survival data and two new rank order statistics arising in
-  its consideration", Cancer Chemotherapy Reports 50: the test.
-- Klein, J. P. and Moeschberger, M. L. (2003), Survival Analysis, 2nd ed., section 7.3: the
-  k-group statistic and its covariance.
-- statsmodels' documentation, "survdiff", www.statsmodels.org/stable/duration.html: the
-  reference the Toolbox's statistic is tested against.
+- Wikipedia, "Logrank test", en.wikipedia.org/wiki/Logrank_test: observed less expected events
+  added up over the event times, the test's assumptions about censoring, every time weighing
+  alike, Mantel (1966) as its origin, and the test as the score test of a two-group Cox model.
+- SAS/STAT User's Guide, "The LIFETEST Procedure",
+  support.sas.com/documentation/cdl/en/statug/68162/HTML/default/statug_lifetest_details16.htm:
+  the statistic for several groups, its covariance with several events at one time, and the
+  chi-square scale.
+- Ditzhaus, M., & Friedrich, S. (2018). More powerful logrank permutation tests for two-sample
+  survival data. Freely readable at arxiv.org/abs/1807.05504. That the test is at its best under
+  proportional hazards, and can have no power where the hazards cross.
+- statsmodels' documentation of `survdiff`,
+  www.statsmodels.org/stable/generated/statsmodels.duration.survfunc.survdiff.html: the log-rank
+  test, with late entry, that the Toolbox's statistic is tested against.

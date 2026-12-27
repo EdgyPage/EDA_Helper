@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `charts_place.hexbin_chart`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -22,9 +22,10 @@ latitude up the side, longitude across the bottom.
 - **No row's place is shown.** A hexagon of fewer than 10 rows isn't drawn, so no one row's
   place can be read off the graph; the Source line counts the rows left out. With no hexagon
   of 10 rows, the graph is blank.
-- **One scale both ways.** Longitude is scaled by the cosine of the mean latitude, so a
-  distance across looks as long as the same distance up. Once scaled it is no longer in
-  degrees, so the scale across carries no numbers.
+- **One scale both ways.** Longitude is scaled by the cosine of the mean latitude, so a distance
+  across looks as long as the same distance up. That is exact at the mean latitude and drifts away
+  from it, so shapes stretch where the places span many degrees north to south. Once scaled it is
+  no longer in degrees, so the scale across carries no numbers.
 - **No map.** Nothing is drawn under the hexagons: no coastline, road or border. Read the
   places from the data table, not from a map.
 - **Shades in steps.** By rows, the shades start at counts evenly spaced on a log scale, so a
@@ -44,6 +45,11 @@ the places with fewer than 10 rows.
 
 ## Sources
 
-- Carr, D. B., Littlefield, R. J., Nicholson, W. L. and Littlefield, J. S. (1987), "Scatterplot
-  Matrix Techniques for Large N", Journal of the American Statistical Association 82(398),
-  pages 424 to 436: binning points in hexagons and shading each by its count.
+- Lewin-Koh, N., "Hexagon Binning: an Overview", the R package hexbin's guide,
+  cran.r-project.org/web/packages/hexbin/vignettes/hexagon_binning.pdf: points gathered in a grid
+  of hexagons, each shaded by its count, and why hexagons rather than squares.
+- Matplotlib's documentation of `matplotlib.pyplot.hexbin`,
+  matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.hexbin.html: shading by the mean of a
+  third measure, a log scale of the counts, and leaving out hexagons under a least count.
+- Wikipedia, "Equirectangular projection", en.wikipedia.org/wiki/Equirectangular_projection:
+  longitude times the cosine of one latitude, which makes the two scales equal at that latitude.

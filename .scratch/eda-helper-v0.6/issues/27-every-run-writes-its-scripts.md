@@ -162,3 +162,6 @@ scripts. The Toolbox starts no process.
   - The near run (base 5c12b631) failed five timing tests, on a machine that other sessions were loading: the units of copies, the previews' bytes, reading a link, a link's
     evidence and the search for a near copy. This ticket touches none of what they time, so they are taken as noise, and no bound was changed. Three more read the
     guide's own "has no Replay script" as a model's: they now look for "no Replay script, because", which only a model's reason says.
+
+- 2026-12-27, maintainer. The [byte check](../../byte-check/fd83cc58-b8f7e5fb.md) finds 9 of 3,773 files different: the packet's README, the
+  Leaderboard's column and links, and words. No number or script moved. **The ticket is done.**

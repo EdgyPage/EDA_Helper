@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `reduction.fit_neighbour_space`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -38,11 +38,20 @@ grows with the number of rows, so don't compare it between samples of different 
 ## Going further
 
 As columns that vary on their own are added, every distance grows and the differences between them
-matter less, so the contrast shrinks toward 0. Columns that repeat each other don't do this: the
-intrinsic dimension counts, not the number of columns.
+matter less, so the contrast shrinks toward 0. Columns that only repeat or mix a few others don't
+do this: what counts is the intrinsic dimension, how many directions the rows really spread in,
+not the number of columns. Columns that are merely correlated, each still adding something of its
+own, do shrink it.
 
 ## Sources
 
-- Beyer, Goldstein, Ramakrishnan and Shaft (1999), "When Is 'Nearest Neighbor' Meaningful?", ICDT,
-  LNCS 1540, pages 217 to 235, doi:10.1007/3-540-49257-7_15: the farthest distance approaching the
-  nearest as the columns grow.
+- Aggarwal, C. C., Hinneburg, A., & Keim, D. A. (2001). On the Surprising Behavior of Distance
+  Metrics in High Dimensional Space. ICDT, LNCS 1973. Freely readable at
+  bib.dbvis.de/uploadedFiles/155.pdf. The relative contrast, the farthest distance less the
+  nearest over the nearest, that it shrinks as columns are added, and that it is larger with more
+  rows (Figure 2).
+- Beyer, K., Goldstein, J., Ramakrishnan, R., & Shaft, U. (1999). When Is "Nearest Neighbor"
+  Meaningful? ICDT, LNCS 1540, 217-235, doi:10.1007/3-540-49257-7_15. Freely readable at
+  members.loria.fr/MOBerger/Enseignement/AVR/Exposes/beyer.pdf. The nearest distance approaching
+  the farthest as columns are added, even where the columns are correlated, and that it doesn't
+  where the rows spread in only a few directions (sections 4.2 and 5).

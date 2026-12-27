@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `forecasting.forecast_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,15 +48,27 @@ ARIMA(p, d, q) models the series differenced d times as p of its past values and
 past misses: with d = 1, the weekly change is forecast, so a level that wanders is carried.
 With calendar terms, it is a regression on them whose leftover follows the ARIMA (statsmodels'
 `SARIMAX`). The Fourier pairs sin(2 pi k t / 52.18) and cos(2 pi k t / 52.18), k = 1 to 4,
-carry a smooth yearly shape in 8 parameters, where a seasonal ARIMA at a 52-week period would
-need far more history. AIC between fits with different d compares likelihoods of differently
-differenced series, so it is a rough guide there.
+carry a smooth yearly shape in 8 parameters; a seasonal ARIMA is made for shorter seasons, such
+as 12 months. The waves assume the yearly shape stays the same from year to year.
+
+The AICs of fits with different d can't properly be compared, since differencing changes the
+values the fit is scored on. The Toolbox compares them all the same, so read its d as a rough
+choice: a series with a steady level may be differenced once, and the choice can change with the
+measure's units. AIC only picks which ARIMA is tried. Whether ARIMA is kept rests on its
+Validation misses.
 
 ## Sources
 
-- Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition, chapter 9
-  and section 12.1, otexts.com/fpp3/arima.html and otexts.com/fpp3/weekly.html: ARIMA
-  orders, regression with ARIMA errors, and Fourier terms for weekly data's yearly season.
-- statsmodels, `statsmodels.tsa.statespace.sarimax.SARIMAX`,
-  statsmodels.org/stable/generated/statsmodels.tsa.statespace.sarimax.SARIMAX.html: the fit
-  with calendar terms, its forecast standard error, and applying fitted parameters to new weeks.
+- Hyndman, R. J. and Athanasopoulos, G., Forecasting: Principles and Practice, 3rd edition,
+  section 9.5, otexts.com/fpp3/non-seasonal-arima.html. What p, d and q count.
+- The same book, section 9.6, otexts.com/fpp3/arima-estimation.html. Choosing p and q by an
+  information criterion such as AIC, and why it can't choose d.
+- The same book, chapter 10, otexts.com/fpp3/regarima.html. A regression whose leftover follows
+  an ARIMA, and forecasting with calendar terms known ahead.
+- The same book, section 10.5, otexts.com/fpp3/dhr.html. Sine and cosine pairs for a long season,
+  that they hold the shape fixed, and that a seasonal ARIMA suits shorter seasons.
+- The same book, section 13.1, otexts.com/fpp3/weekly.html. The 52.18 weeks in a year, and the
+  sine and cosine pairs on weekly data.
+- statsmodels' documentation of `SARIMAX`,
+  www.statsmodels.org/stable/generated/statsmodels.tsa.statespace.sarimax.SARIMAX.html. The
+  orders, and that with outside terms it fits a regression whose leftover follows the ARIMA.
