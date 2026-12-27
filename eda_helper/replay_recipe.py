@@ -13,12 +13,16 @@ summary read from another dataset (`_linked_steps_of`), each feature of explore'
 (`_FEATURE_STEPS`), each fill and each interaction (`_INTERACTION_STEPS`). Where a model needs
 anything else, `reason_without_script_of` says so, and it gets no recipe: a script that skipped
 a step would score another model.
+
+A run of effects or of experiment leaves recipes of its estimates instead, from the same log:
+`replay_estimates` gives what each is made from, and the steps that read the data are the ones a
+model's recipe has.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -35,8 +39,10 @@ from .model_cards import script_choices_of
 from .page import escaped_text
 from .paths import CLEANING_FOLDER, PACKET_FOLDER
 from .records import LogRow, StepInputs
-from .refusals import refuse
-from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, write_script
+from .refusals import Refused, refuse
+from .replay_estimates import (WORKFLOWS_ESTIMATING, DatasetNeeded, Estimates, _step,
+                               estimates_in)
+from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, listed, write_script
 from .report import ReportLinks, guide_link
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .run_log import follow_model
@@ -555,11 +561,6 @@ def _change_no_script_makes(dataset: _DatasetRead, name: str, *, is_predictor: b
 # --- The steps --------------------------------------------------------------------------------
 
 
-def _step(function: str, **parameters: object) -> dict[str, object]:
-    """One step of a recipe."""
-    return {"function": function, "parameters": parameters}
-
-
 def _sample_of(model: ReplayedModel) -> dict[str, object]:
     """The stated sample a fit that can't stream reads."""
     return {"sample_rows": model.constants["sample_rows"], "seed": model.constants["seed"]}
@@ -765,7 +766,11 @@ def _fit_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
 
 
 def recipe_from_log(rows: list[LogRow], model: str) -> dict[str, object]:
-    """The recipe of the model `model`, by its identifier, from the run log's `rows` alone."""
+    """The recipe of the model `model`, by its identifier, from the run log's `rows` alone; or,
+    for a run of effects or experiment, that of the script `model` of its estimates."""
+    recipes, _ = estimates_recipes_in(rows)
+    if model in recipes:
+        return recipes[model]
     return recipe_of(replayed_model_of(rows, model))
 
 
@@ -990,28 +995,127 @@ def _row_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     return steps
 
 
+# --- The estimates of effects and experiment --------------------------------------------------
+
+
+def estimates_recipes_in(rows: list[LogRow]) -> tuple[dict[str, dict[str, object]],
+                                                      dict[str, str]]:
+    """The recipe of each script of the estimates in the run log's `rows`, by the script's name,
+    and why each of the others can't be made, as the end of a sentence. Both are empty for a run
+    of a Workflow that estimates nothing."""
+    recipes, reasons = {}, {}
+    for name, estimates in estimates_in(rows).items():
+        if isinstance(estimates, str):
+            reasons[name] = estimates
+            continue
+        try:
+            reason = _reason_against(estimates)
+            if reason is None:
+                recipes[name] = _estimates_recipe_of(estimates)
+            else:
+                reasons[name] = reason
+        except Refused as refusal:
+            # A value the log lacks costs this script alone.
+            reasons[name] = str(refusal).removesuffix(".")
+    return recipes, reasons
+
+
+def _read_of(estimates: Estimates, dataset: DatasetNeeded) -> _DatasetRead:
+    """What the script of `estimates` reads of `dataset`."""
+    return _DatasetRead(model=estimates.name, name=dataset.name, used=dataset.used,
+                        columns=dataset.columns, wanted=dataset.wanted)
+
+
+def _reason_against(estimates: Estimates) -> str | None:
+    """Why `estimates` can't have a script, as the end of a sentence, or None where they can."""
+    if not estimates.published:
+        return "the run gives it no number to check"
+    for dataset in estimates.datasets:
+        if not dataset.used["sources"]:
+            # With no Raw data to start from, the Clean dataset holds each column as it is.
+            continue
+        for name in dataset.wanted:
+            change = _change_no_script_makes(_read_of(estimates, dataset), name,
+                                             is_predictor=False)
+            if change is not None:
+                return f"it needs {name}, which a script can't make yet: {change}"
+    return None
+
+
+def _where_it_starts(steps: Sequence[dict[str, object]]) -> str:
+    """Where a script of these `steps` starts, in words: from the Raw data, or from each Clean
+    dataset whose Raw data rows the run doesn't name, and why."""
+    unknown = sorted({step["parameters"]["clean_dataset"] for step in steps
+                      if step["function"] == "read_clean_rows"})
+    if not unknown:
+        return "It starts from the Raw data, and cleans it again."
+    named, datasets, they, them = joined_as_list(unknown), "Clean dataset", "it", "it"
+    if len(unknown) > 1:
+        datasets, they, them = "Clean datasets", "they", "them"
+    why = f"the run doesn't say which Raw data rows {they} came from"
+    if any(step["function"] == "read_dataset_rows" for step in steps):
+        return (f"It starts from the Raw data, except for {named}: {why}, so the script reads "
+                f"{them} as prepare left {them} and doesn't check that cleaning.")
+    return (f"It starts from the {datasets} {named}, since {why}. So it doesn't check how "
+            "prepare cleaned the data.")
+
+
+def _estimates_recipe_of(estimates: Estimates) -> dict[str, object]:
+    """The recipe of `estimates`, one `_reason_against` finds nothing against."""
+    steps = [*estimates.before]
+    for dataset in estimates.datasets:
+        used = dataset.used
+        if used["sources"]:
+            steps += [_step("read_dataset_rows", sources=list(used["sources"]),
+                            clean_dataset=dataset.name if used["is_one_of_several"] else None,
+                            left_out=used["has_left_out"]),
+                      *_column_steps_of(_read_of(estimates, dataset))]
+        else:
+            steps += [_step("read_clean_rows", clean_dataset=dataset.name,
+                            left_out=used["has_left_out"]),
+                      _step("read_clean_columns", clean_dataset=dataset.name,
+                            columns=dataset.wanted)]
+        steps += dataset.steps
+    about = estimates.about | {"starts": _where_it_starts(steps)}
+    return {"version": RECIPE_VERSION, "model": estimates.name, "about": about,
+            "steps": [*steps, *estimates.after], "published": estimates.published,
+            "versions": estimates.versions}
+
+
+# --- The files and what is said of them -------------------------------------------------------
+
+
+def _write_recipes(packet: Path, recipes: dict[str, dict[str, object]]) -> list[str]:
+    """Write to `packet` each of `recipes`, by its script's name, and the two files built from
+    it. Return the scripts' file names."""
+    folder = packet / REPLAY_FOLDER
+    scripts = []
+    for name, content in recipes.items():
+        folder.mkdir(exist_ok=True)
+        recipe = folder / f"{name}.json"
+        recipe.write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8",
+                          newline="\n")
+        script, _ = write_script(recipe)
+        scripts.append(script.name)
+    return scripts
+
+
 def _write_replay_files(packet: Path, models: dict[str, ReplayedModel], about_log: str = ""
                         ) -> dict[str, str]:
     """Write to `packet` the recipe and the two files of the Replay script of each of
     `models`, by name, that can have one, and a README that says what the run log is
     (`about_log`), how to run the scripts and why each of the other models has none. Return
     those reasons."""
-    folder = packet / REPLAY_FOLDER
     reasons = {}
-    scripts = []
+    recipes = {}
     for name, model in models.items():
         reason = reason_without_script_of(model)
-        if reason is not None:
+        if reason is None:
+            recipes[name] = recipe_of(model)
+        else:
             reasons[name] = reason
-            continue
-        folder.mkdir(exist_ok=True)
-        recipe = folder / f"{name}.json"
-        recipe.write_text(json.dumps(recipe_of(model), ensure_ascii=False, indent=1),
-                          encoding="utf-8", newline="\n")
-        script, _ = write_script(recipe)
-        scripts.append(script)
     (packet / README_FILE).write_text(
-        _readme_of([script.name for script in scripts], reasons, about_log),
+        _readme_of(_write_recipes(packet, recipes), reasons, about_log),
         encoding="utf-8", newline="\n")
     return reasons
 
@@ -1073,6 +1177,120 @@ _README_WAITING = """
 A Replay script makes a model and its scores again without EDA Helper. These models have none:
 
 """
+# The same for a run's estimates: how to run a script, but for the commands and what each script
+# makes (`_WHAT_EACH_MAKES`), and what comes before those that have none.
+_README_ESTIMATES = """
+## Check the estimates with a Replay script
+
+{what_each_makes}
+
+It doesn't need EDA Helper. The Toolbox hasn't run it.
+
+1. Open a terminal in this folder, with Python 3.12 or newer, numpy, pandas, SciPy, scikit-learn
+   and statsmodels installed. `requirements.txt` lists the versions the run used. The script
+   also runs on others, and names each one it needs that differs.
+2. Run the script. It is two files: the script, which has every step in order, and the file it
+   takes its functions from, whose name ends in `_functions.py`. Keep the two together.
+
+{commands}
+{others}
+   If you copied this folder out of its Study, add the Study's folder at the end, in quotes,
+   such as `python {folder}/{first} "C:/work/my study"`.
+3. Read the last line. "matches" alone means that every number is within 1 part in 1,000,000 of
+   the published one, on the same Raw data and the same versions of Python and the packages it
+   needs. "Not reproduced" means that the script couldn't go on, and the line says what is
+   missing. Otherwise the line says what differs. The table above it gives each number both
+   ways, under its name in the run log: `run-log-actions.csv` says what each name means.
+
+The script opens by naming what it doesn't make again. It writes the same result to a
+`-result.json` file beside itself, and never changes your data. If a Raw data file or a Cleaning
+script isn't found or can't be used, it starts from the Clean dataset that prepare made with it
+and says so. Python also makes a `__pycache__` folder there. Delete it before you share this
+folder, since it can hold the name of the folder you ran the script in.
+
+The `.json` file of the script's name is its recipe: the list of steps both files were built
+from.
+"""
+_WHAT_EACH_MAKES = {
+    "effects": """\
+Each Target has a Replay script, `effects-` and the Target's name.
+{starts}
+
+It builds the row for each Unit again, holds fixed what each graph says to, makes each estimate
+listed below again, and compares it with the one the Report gives:
+
+{covered}
+
+It doesn't make these again:
+
+{not_covered}
+
+It lists the columns held fixed for each exposure, with the run log's reason for each. A test of
+whether an effect depends on another column names the columns it holds fixed, which are its own
+estimate's, and the log gives no reasons there. An estimate is an effect only if the graph is
+right, and a script can't check that.""",
+    "experiment": """\
+The run has one Replay script.
+{starts}
+
+It checks the groups, fits each Target's model, makes each estimate listed below again, and
+compares it with the one the Report gives:
+
+{covered}
+
+It doesn't make these again:
+
+{not_covered}"""}
+_README_NO_ESTIMATES = """
+## Estimates with no Replay script yet
+
+A Replay script makes estimates again without EDA Helper. These have none:
+
+"""
+
+
+def _what_each_makes(recipes: dict[str, dict[str, object]], workflow: str) -> str:
+    """What the scripts of `recipes` start from, make again and leave out, for a README."""
+    covered, not_covered, steps = {}, {}, []
+    for recipe in recipes.values():
+        covered |= dict.fromkeys(recipe["about"]["covered"])
+        not_covered |= dict.fromkeys(recipe["about"]["not_covered"])
+        steps += recipe["steps"]
+    return _WHAT_EACH_MAKES[workflow].format(
+        starts=_where_it_starts(steps), covered=listed(covered),
+        not_covered=listed(not_covered))
+
+
+def _readme_of_estimates(scripts: list[str], recipes: dict[str, dict[str, object]],
+                         reasons: dict[str, str], workflow: str) -> str:
+    """The packet's README for a run of `workflow`, effects or experiment: what the run log is,
+    what each of `scripts` makes, by its recipe in `recipes`, how to run it, and why each name
+    in `reasons` has none."""
+    text = _README_OPENING + about_the_log(workflow)
+    if scripts:
+        commands, others = _commands_of(scripts, "each Target")
+        text += _README_ESTIMATES.format(
+            what_each_makes=_what_each_makes(recipes, workflow),
+            commands=commands, others=others, folder=REPLAY_FOLDER, first=scripts[0])
+    if reasons:
+        text += _README_NO_ESTIMATES + _reason_lines_of(reasons)
+    return text
+
+
+def _reason_lines_of(reasons: dict[str, str]) -> str:
+    """Why each name in `reasons` has no script, a line of a list each."""
+    return "".join(f"- `{name}` {_NONE_YET} {reason}.\n" for name, reason in reasons.items())
+
+
+def _commands_of(scripts: list[str], what_each_is: str) -> tuple[str, str]:
+    """The commands that run the first of `scripts`, and what is said of the rest, one for
+    `what_each_is`."""
+    commands = "\n".join(f"       python {REPLAY_FOLDER}/{script}"
+                         for script in scripts[:_MOST_NAMED])
+    if len(scripts) <= _MOST_NAMED:
+        return commands, ""
+    return commands, (f"\n   The `{REPLAY_FOLDER}` folder holds {len(scripts)} scripts, one "
+                      f"for {what_each_is}. Run any of them the same way.\n")
 
 
 def _readme_of(scripts: list[str], reasons: dict[str, str], about_log: str) -> str:
@@ -1082,19 +1300,13 @@ def _readme_of(scripts: list[str], reasons: dict[str, str], about_log: str) -> s
     if scripts:
         text += _readme_scripts_of(scripts)
     if reasons:
-        lines = [f"- `{name}` {_NONE_YET} {reason}.\n" for name, reason in reasons.items()]
-        text += _README_WAITING + "".join(lines)
+        text += _README_WAITING + _reason_lines_of(reasons)
     return text
 
 
 def _readme_scripts_of(scripts: list[str]) -> str:
     """The README's section on running each of `scripts`."""
-    commands = "\n".join(f"       python {REPLAY_FOLDER}/{script}"
-                         for script in scripts[:_MOST_NAMED])
-    others = ""
-    if len(scripts) > _MOST_NAMED:
-        others = (f"\n   The `{REPLAY_FOLDER}` folder holds {len(scripts)} scripts, one for "
-                  "each model. Run any of them the same way.\n")
+    commands, others = _commands_of(scripts, "each model")
     return _README_SCRIPTS.format(commands=commands, others=others, folder=REPLAY_FOLDER,
                                   first=scripts[0])
 
@@ -1137,6 +1349,45 @@ def _replay_html(models: dict[str, ReplayedModel], reasons: dict[str, str],
             f"{guide_link(GUIDE_ENTRY, links, fallback='')}</p>")
 
 
+def script_text_of(log: list[LogRow] | None, name: str) -> str:
+    """What the Report says of the script `name` where it shows the estimates it makes, from the
+    run's `log`: how to run it, or why there is none. No text for a run with no log, whose
+    opening says so."""
+    if log is None:
+        return ""
+    recipes, reasons = estimates_recipes_in(log)
+    if name in recipes:
+        return (f"To check these numbers, run {PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py, a "
+                "Replay script that makes them again without EDA Helper. "
+                f"{recipes[name]['about']['starts']} It opens by listing what it makes again "
+                f"and what it doesn't. The packet's {README_FILE} says how to run it. The "
+                "Toolbox hasn't run it.")
+    if name in reasons:
+        return f"{name} {_NONE_YET} {reasons[name]}."
+    return ""
+
+
+def scripts_text_of(log: list[LogRow]) -> list[str]:
+    """What the Report says of the scripts of a run's estimates, from its `log`: which there are
+    and how to run one, then why each of the others can't be made. None for a run of a Workflow
+    that estimates nothing."""
+    recipes, reasons = estimates_recipes_in(log)
+    paragraphs = []
+    if recipes:
+        named = [f"{PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py" for name in recipes]
+        one, each, any_run = "one", "Each", "any"
+        if len(named) == 1:
+            one, each, any_run = "it", "It", "it"
+        paragraphs.append(
+            "A Replay script makes estimates again without EDA Helper, and compares them with "
+            "this Report's. It opens by listing which it makes again, and what it doesn't. The "
+            "Data packet has "
+            f"{joined_as_list(named)}. The packet's {README_FILE} says how to run {one}. "
+            f"{each} is two files: the script, which is the one to read, and the functions it "
+            f"calls. The Toolbox hasn't run {any_run}.")
+    return paragraphs + [f"{name} {_NONE_YET} {reason}." for name, reason in reasons.items()]
+
+
 def _artifact_data_of(inputs: StepInputs) -> dict[str, object]:
     """Each Artifact's data from every step so far, by its id."""
     data_by_id = {}
@@ -1175,7 +1426,17 @@ def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks, *
                          workflow: str) -> str:
     """Write to `packet` its README, for a run of `workflow`, and the Replay script of each
     model the run log's `rows` hold that can have one, with its recipe. Return the Report's
-    paragraph on the scripts, or no text where the run fitted no model."""
+    paragraph on the scripts, or no text where the run fitted no model. A run of effects or
+    experiment gets a script for its estimates instead."""
+    if workflow in WORKFLOWS_ESTIMATING:
+        recipes, reasons = estimates_recipes_in(rows)
+        (packet / README_FILE).write_text(
+            _readme_of_estimates(_write_recipes(packet, recipes), recipes, reasons, workflow),
+            encoding="utf-8", newline="\n")
+        text = " ".join(scripts_text_of(rows))
+        if not text:
+            return ""
+        return (f"<p>{escaped_text(text)} {guide_link(GUIDE_ENTRY, links, fallback='')}</p>")
     models = {}
     older = []
     # By name, since a models step that ran again logs only the fits that changed.

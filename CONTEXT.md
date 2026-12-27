@@ -51,7 +51,8 @@ _Avoid_: prediction (a model's word for one row)
 A column the person assigned at random in an experiment, such as which page each visitor saw.
 A claim about a Factor says the change in the Target goes with it, and opens with "Since
 <factor> was assigned at random": that is the one setting where the assignment, not something
-unmeasured, is what differs between the groups.
+unmeasured, is what differs between the groups. Where the groups' sizes don't fit the plan, the
+claim says so instead and gives only a difference between the groups.
 _Avoid_: treatment variable, independent variable
 
 **Sitting**:
@@ -452,10 +453,12 @@ _Avoid_: output, result file
 
 **Replay script**:
 A Python file in the Data packet that makes one model and its scores again without the Toolbox,
-from the Raw data and the run's choices, and compares them with what the run published. It
-holds the steps in order, and calls the functions in its Functions file. Its verdict is one of
-three: matches, doesn't match, or not reproduced, where it couldn't go on. It carries on past
-anything that differs. The Toolbox writes it and never runs it.
+from the Raw data and the run's choices, and compares them with what the run published. A
+script of an effects run makes one Target's estimates again, and a script of an experiment makes
+its estimates, each script listing which. Where the run doesn't say which Raw data rows a Clean
+dataset came from, these start from that Clean dataset. It holds the steps in order, and calls the functions in its Functions
+file. Its verdict is one of three: matches, doesn't match, or not reproduced, where it couldn't
+go on. It carries on past anything that differs. The Toolbox writes it and never runs it.
 _Avoid_: export script, verification script
 
 **Predicting script**:
@@ -466,13 +469,14 @@ _Avoid_: scoring script
 
 **Functions file**:
 The Python file beside a Replay script or a predicting script that holds the functions it calls.
-A Replay script's also holds the published scores and the comparison with them. The script can't run without it, and a reader can skip it.
+A Replay script's also holds the published numbers and the comparison with them. The script can't
+run without it, and a reader can skip it.
 
 **Recipe**:
 The JSON file a Replay script or a predicting script, with its Functions file, is built from: the
-model's steps in order and the versions the run used. A Replay script's also holds the published
-scores, and a predicting script's what each step learned on Training rows. It holds no row of the
-data, and the same recipe always gives the same two files.
+steps in order and the versions the run used. A Replay script's also holds the published numbers,
+and a predicting script's what each step learned on Training rows. It holds no row of the data, and
+the same recipe always gives the same two files.
 
 **Report**:
 The findings of one run, organized into Topics. Every claim cites an Artifact.
@@ -628,15 +632,24 @@ _Avoid_: provenance, audit trail, manifest
 The Data packet's `run-log.csv`: one row for each decision a run logs, step after step, with who
 decided it (the person, wherever their answer or the Run file settled it; the Toolbox, where it
 chose without asking), why, and for a model what a script needs to make it again. In every Workflow it holds
-the Proposals and the person's Decisions. In explore it also holds what the models read, the
-search's choices and what became of each model. In prepare it also holds each column's type, what
-each Cleaning script changed, each column made or left out, how many rows were left out for each
-cause, and how the Split was drawn. In effects it also holds each Causal graph read, what each
-estimate holds fixed, and each estimate and test, or why there is none. In experiment it also holds
-the design, the randomization checks, each Target's model with its effects and tests, and each
-Factor's levels compared. Describe,
-periods and forecast don't log the choices inside their steps yet. It holds no row of the data, but it can hold levels of a category, where a script needs
-them. The run only adds rows, and a new row can replace an earlier one. A Recipe is made from it.
+the Proposals and the person's Decisions. The rest goes by the Workflow:
+- explore: what the models read, the search's choices and what became of each model.
+- prepare: each column's type, what each Cleaning script changed, each column made or left out, how
+  many rows were left out for each cause, and how the Split was drawn.
+- effects: each Causal graph read, what each estimate holds fixed, and each estimate and test, or
+  why there is none.
+- experiment: the design, the randomization checks, each Target's model with its effects and tests,
+  and each Factor's levels compared.
+- forecast: each weekly series, the weeks held out, each method's score with the one kept, and its
+  score and first week ahead.
+- periods: each search, the Periods found and whether a test kept them, each change between
+  Periods, and each Lead or why a group isn't one.
+- describe: the columns read, each measure's distribution, how the pairs were ranked, each pair the
+  Report leads with, and what was left out.
+
+It holds no row of the data,
+but it can hold levels of a category, where a script needs them. The run only adds rows, and a new
+row can replace an earlier one. A Recipe is made from it.
 _Avoid_: history, audit log, run journal
 
 **Logged action**:

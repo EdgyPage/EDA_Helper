@@ -23,6 +23,8 @@ from .designs import Design, aliased_terms, factors_of, is_interaction, read_at_
 from .intervals import confidence_of
 from .paths import PACKET_FOLDER
 from .records import Claim, LedgerEntry, StepInputs
+from .replay_estimates import EXPERIMENT
+from .replay_recipe import script_text_of
 from .report_claims import MOST_FINDINGS, Pointer
 from .report_experiment_checks import (
     checks_html, checks_opening_html, design_html, folded_checks, hypotheses_html, rows_figure,
@@ -192,6 +194,10 @@ def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Secti
         parts.append(Part(key="best-levels",
                           heading="Exploratory: each level against a reference",
                           body=_best_html(targets, design, claims, links)))
+    script = script_text_of(links.log, EXPERIMENT)
+    if script:
+        parts.append(Part(key="replay-script", heading="Check these numbers",
+                          body=f"<p>{page.escaped_text(script)}</p>"))
     return report_shared_topics.effect_estimation(parts)
 
 

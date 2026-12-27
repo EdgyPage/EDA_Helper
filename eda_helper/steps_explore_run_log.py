@@ -18,7 +18,7 @@ from . import features, text_features
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import _WORKING_BYTES as BALANCE_BYTES
 from .cache import read_column_index
-from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, CleanOrigin,
+from .clean_dataset import (LEFT_OUT_COLUMN, PARTS, SPLIT_COLUMNS, WEIGHT_COLUMN, CleanOrigin,
                             open_clean_dataset, read_clean_origin, read_split_units)
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
@@ -34,7 +34,7 @@ from .run_log.actions import CUTOFF_RULE, PERSON, TOOLBOX
 from .run_log.lineage import decision_in
 from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_behind,
                           settled_text, sources_of_link)
-from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
+from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID, column_types_of
 from .run_summary import software_versions
 from .search import (AS_IS, EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE,
                      budget_minutes_of, budget_text)
@@ -46,9 +46,7 @@ from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
     cards_of, list_name_of, log_judged_models, log_search, settings_of,
 )
-from .steps_prepare import (
-    WEIGHT_COLUMN, PreparedChange, _changes_made_of, _kind_and_settings_of,
-)
+from .steps_prepare import PreparedChange, _changes_made_of, _kind_and_settings_of
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
     TREE_LEAF_SHARE, ModelRows,
@@ -74,8 +72,6 @@ _ASKED_FOR = ("days between dates", "holidays", "lags and rolling windows", feat
 # were learned on Training rows, which a script learns again.
 _GIVEN_SETTINGS = ("threshold", "length", "dates", "pairs", "stop_words", "radius_km", "sites",
                    "cuts")
-# The columns prepare adds to a Clean dataset to say how the Split was drawn.
-_SPLIT_COLUMNS = (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
 # The scores a leaderboard ranks by, in words: the first, then the one that breaks its ties.
 # Each has whether a larger one is better; None where the nearest to 0 is.
 RANKED_BY = (("harrell_c", "Harrell's C", True), ("median_error", "median error", False),
@@ -161,6 +157,27 @@ def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -
                     "is_one_of_several": is_one_of_several})
 
 
+def log_columns_read(rows: list[LogRow], folder: Path, targets: list[str],
+                     reasons: dict[str, str]) -> None:
+    """Add a row for each of `targets` and each column of the Clean dataset in `folder` that
+    `reasons` says why it is read, and for each that prepare made one of those from: what a
+    Replay script of effects or experiment reads again."""
+    prepared = _prepared_columns_of(folder)
+    types = column_types_of(read_column_index(folder))
+    for target in targets:
+        _log_columns_of(rows, prepared, {"target": target, "types": types}, reasons, {})
+
+
+def log_versions(rows: list[LogRow], targets: list[str]) -> None:
+    """Add a row for each of `targets` with the software versions of a run of effects or
+    experiment, whose fits use no other number that their own rows don't give."""
+    for target in targets:
+        record_action(rows, "constants_used", target=target,
+                      reason="The run used these software versions. Each number a fit used is "
+                             "in its own row.",
+                      parameters={"constants": {}, "versions": dict(software_versions())})
+
+
 def _scripts_by_source_of(origin: CleanOrigin) -> dict[str, dict[str, str]]:
     """The Cleaning script prepare ran on each Raw data source of `origin` that had one, by the
     source's path in the Study. One script cleans the source it names in every Batch folder."""
@@ -206,18 +223,15 @@ def _link_parameters_of(link: dict[str, object], record: dict[str, object]
 
 
 def log_link(rows: list[LogRow], link: Mapping[str, object], *, is_named: bool, evidence: str,
-             how: str, when: str, parameters: dict[str, object] | None = None) -> None:
-    """Add a row for one `link`, its `dataset`, `keys`, `columns` and `known_at`, the person's
-    where the Run file names it (`is_named`): `how` its rows are matched, and `when` its values
-    count, where `known_at` says when each was known. `parameters` are the row's, where they
-    are more than its keys, columns and `known_at`."""
+             how: str, when: str, parameters: dict[str, object]) -> None:
+    """Add a row for one `link`, by its `dataset` and `known_at`, the person's where the Run
+    file names it (`is_named`), with its `parameters`: `how` its rows are matched, and `when`
+    its values count, where `known_at` says when each was known."""
     if link["known_at"] is None:
         when = "The Run file says that its values never change."
     by, whose = TOOLBOX, ""
     if is_named:
         by, whose = PERSON, " The Run file names this link."
-    if parameters is None:
-        parameters = {name: link[name] for name in ("keys", "columns", "known_at")}
     record_action(rows, "link_used", by=by, dataset=link["dataset"], evidence=evidence,
                   parameters=parameters,
                   reason=f"{how} {when}{whose}")
@@ -248,7 +262,7 @@ def _log_not_offered(rows: list[LogRow], inputs: StepInputs, read: dict[str, obj
     its explore profile `read`."""
     target = read["target"]
     needed = {target, read["unit_key"], *(read["time_to_event"] or {}).values(),
-              *_SPLIT_COLUMNS, *read["predictors"]}
+              *SPLIT_COLUMNS, *read["predictors"]}
     for named in inputs.run_file["objective"]["targets"]:
         if named.get("target") == target:
             needed.update(named.get("predictors", []))

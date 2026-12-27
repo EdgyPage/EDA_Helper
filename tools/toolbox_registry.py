@@ -183,7 +183,10 @@ FILES: tuple[str, ...] = (
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
     "run_log/__init__.py", "run_log/actions.py", "run_log/lineage.py", "run_log/log.py",
     "run_log/trace.py", "steps_explore_run_log.py", "steps_explore_run_log_search.py",
-    "steps_effects_run_log.py",                         # 34 effects' rows of the run log
+    # 34 effects' rows of the run log, and the Replay scripts of effects and experiment
+    "steps_effects_run_log.py", "replay_estimates.py", "replay_effects.py",
+    "replay_experiment.py",
+    "steps_periods_run_log.py", "steps_describe_run_log.py",  # 35 periods' and describe's
     "report_decided.py",                                # 45 the Topic "How this run decided"
     "search_comparisons.py",                            # 42 why the search took an option
 )
@@ -212,8 +215,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
-        "model_weights", "replay_script", "replay_functions", "predict_functions",
-        "predict_linked", "predict_notes")),
+        "model_weights", "replay_functions")),
     ("L3 pages and graphs", (
         "page", "notes", "reader_notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",
@@ -223,7 +225,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "charts_time", "charts_place", "charts_experiment")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
-        "steps_effects_run_log", "steps_describe", "steps_explore_confirmation",
+        "steps_effects_run_log", "steps_periods_run_log", "steps_describe_run_log",
+        "steps_describe", "steps_explore_confirmation",
         "steps_explore_control_charts",
         "steps_explore_dataset", "steps_explore_distributions", "steps_explore_drift",
         "steps_explore_features", "steps_explore_grid", "steps_explore_interactions",
@@ -242,9 +245,10 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_segments", "steps_experiment",
         "steps_forecast")),
     ("L5 Workflow Reports", (
-        "replay_recipe", "predict_script", "predict_recipe", "predict_learned",
-        "predict_script_text", "report_prepare", "report_explore",
-        "report_periods", "report_effects",
+        "replay_recipe", "replay_script", "replay_estimates", "replay_effects",
+        "replay_experiment", "predict_functions", "predict_linked", "predict_notes",
+        "predict_script", "predict_recipe", "predict_learned", "predict_script_text",
+        "report_prepare", "report_explore", "report_periods", "report_effects",
         "report_describe", "report_describe_shared", "report_describe_distributions",
         "report_describe_relationships", "report_describe_process",
         "report_explore_cards", "report_explore_confirmation",

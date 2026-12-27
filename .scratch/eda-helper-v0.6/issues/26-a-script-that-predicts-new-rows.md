@@ -426,3 +426,7 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
   - `outside_training` is yes too for a row that got nothing from another dataset. `check_this_row` names what was filled.
   - Where every row gets the same prediction, compare how the two files write the key. The script's first line shows one of each.
   - A dataset is named in full in the command, `clean-bakes-1=newer.csv`. A wrong name or path stops the script.
+
+- 2026-12-27, maintainer. The [byte check](../../byte-check/74f6b4fc-44af6535.md) of part 2 finds 314 of 3,751 files different: the predicting
+  scripts and the packet's README. No score, interval or table moved. **The ticket is done.** For 0.7: a new row with no date has no
+  history where a model reads a Unit's earlier rows.

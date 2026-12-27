@@ -372,9 +372,10 @@ def add_unusual_row_findings(
     result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
     training: np.ndarray, method: str, *, dataset: str = "", part: np.ndarray | None = None,
     positions: np.ndarray | None = None, whole_population: bool = False,
-) -> None:
+) -> UnusualRows:
     """Save original Clean dataset row numbers and comparisons with other scored rows, of the
-    whole eligible population where `whole_population`, else of the eligible Training rows."""
+    whole eligible population where `whole_population`, else of the eligible Training rows, and
+    return what was found."""
     population = population_text(whole_population)
     table = pd.DataFrame({name: columns[name] for name in predictors},
                          index=pd.RangeIndex(len(training)), copy=False)
@@ -403,6 +404,7 @@ def add_unusual_row_findings(
                                 robust_covariance_predictors=len(found.predictors))
         else:
             result.sizes["m_isolation_tree"] = draw_rows
+    return found
 
 
 def _unusual_rows_artifact(found: UnusualRows, method: str, dataset: str,

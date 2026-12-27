@@ -613,10 +613,13 @@ def test_the_log_says_whether_joined_categories_are_a_mean_and_names_every_slope
                         "km by site=north": {}, "km by site_other": {}}
 
 
-def test_any_steps_can_share_one_functions_file() -> None:
+@pytest.mark.parametrize("never_beside", ["replay_effects", "replay_experiment"])
+def test_any_steps_can_share_one_functions_file(never_beside: str) -> None:
     """A file holds one thing under each name, and is refused where two of its steps read
-    different things of one name, such as a balanced fit's and a bag of words'."""
-    called = [step.function for step in replay_script.STEPS.values()]
+    different things of one name, such as a balanced fit's and a bag of words'. Effects' steps
+    and experiment's are never in one script."""
+    called = [step.function for step in replay_script.STEPS.values()
+              if step.function.__module__ != f"eda_helper.{never_beside}"]
     copied = {each.name for each in replay_script._copied_for(called)}
     assert {function.__name__ for function in called} <= copied
 

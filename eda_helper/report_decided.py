@@ -23,8 +23,10 @@ import pandas as pd
 
 from . import page, report
 from .artifacts import artifact_id_of
+from .charts_findings import CONTROL_CHART_WORDS
 from .predict_script import scripts_html
 from .records import LogRow, StepInputs
+from .replay_recipe import scripts_text_of
 from .report_pages import Section, page_pattern
 from .report_topics import Contribution
 from .run_log import ACTIONS
@@ -57,10 +59,16 @@ _OUTCOMES = ("model_picked", "model_dropped", "model_refused", "model_not_scored
 # The parameters that name the columns a row about several is about.
 _SEVERAL_COLUMNS = ("columns", "columns_dropped", "columns_left_out")
 # The parameters that tell two rows of one action, Target and column apart, such as an
-# exposure's estimates in each Segment, with how the table says each.
-_TOLD_APART_BY = {"contrast_text": "{}", "term": "term {}",
+# exposure's estimates in each Segment, with how the table says each. One that holds several
+# names, such as a measure's weekly series, says them all.
+_TOLD_APART_BY = {"contrast_text": "{}", "term": "term {}", "series": "for the series {}",
                   "factor": "between the groups of {}", "modifier": "by {}",
-                  "node": "at the Node {}", "segment": "for {}", "graph": "under {}"}
+                  "node": "at the Node {}", "segment": "for {}", "graph": "under {}",
+                  "search": "in the search {}", "grouping_column": "by {}"}
+# What each kind of test of Periods tested, as the table says it.
+_PERIODS_TESTED = {"timeline": "Periods along the timeline",
+                   "recurring": "Periods that recur each year",
+                   "day_group": "groups of days of the week"}
 # How the id of a Proposal to leave columns out starts, and the answers that let it go ahead.
 _LEAVES_COLUMNS_OUT = ("drop:", "prune:", LEAVE_OUT_PREFIX)
 _WENT_AHEAD = ("proposal_accepted", "proposal_changed")
@@ -122,7 +130,7 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
     standing = standing_rows(links.log)
     sections = [_picked_section(standing, links), _linked_section(standing, links),
-                _left_out_section(standing, links),
+                _left_out_section(standing, links), _scripts_section(standing),
                 _contents_section(links.workflow), _log_section(links.log, links),
                 *_lives_sections(links.log, links), _actions_section(links.log)]
     return [section for section in sections if section is not None]
@@ -175,6 +183,15 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
                    finding="".join(parts))
 
 
+def _scripts_section(standing: list[LogRow]) -> Section | None:
+    """The Replay scripts of a run's estimates; None for a run of another Workflow."""
+    paragraphs = scripts_text_of(standing)
+    if not paragraphs:
+        return None
+    return Section(key="scripts", label="Make the estimates again",
+                   finding="".join(f"<p>{page.escaped_text(each)}</p>" for each in paragraphs))
+
+
 def _rows_cleaned_out_of(row: LogRow) -> int:
     """How many rows the Cleaning script that `row` is about dropped; 0 for any other row."""
     if row.action != "cleaning_script_run":
@@ -220,13 +237,29 @@ def _details_of(row: LogRow) -> str:
     say: "site north rather than site south, at the Node orders, for every Unit, under
     causal-graph-1". Empty for any other row."""
     said = []
-    if "first_node" in row.parameters:
-        said.append(f"{row.parameters['first_node']} and {row.parameters['second_node']}")
-    said += [words.format(row.parameters[name]) for name, words in _TOLD_APART_BY.items()
-             if row.parameters.get(name)]
+    for first, second in (("first_node", "second_node"), ("first", "second")):
+        if first in row.parameters:
+            said.append(f"{row.parameters[first]} and {row.parameters[second]}")
+    if row.action == "periods_tested":
+        said.append(_PERIODS_TESTED[row.parameters["kind"]])
+    if row.action == "column_charted":
+        said.append(f"on the {CONTROL_CHART_WORDS[row.parameters['chart']]} along "
+                    f"{row.parameters['date_column']}")
+    if "earlier" in row.parameters:
+        said.append(f"{row.parameters['measure']}, Period {row.parameters['earlier']} to "
+                    f"Period {row.parameters['later']}")
+    # A Segment's name says its Grouping column too.
+    said += [words.format(_names_text(row.parameters[name]))
+             for name, words in _TOLD_APART_BY.items() if row.parameters.get(name)
+             and not (name == "grouping_column" and row.parameters.get("segment"))]
     if "groups" in row.parameters:
         said.append(f"comparing {' with '.join(row.parameters['groups'])}")
     return ", ".join(said)
+
+
+def _names_text(value: object) -> str:
+    """The text of one name, or of a list of them as a sentence lists them."""
+    return joined_as_list(value) if isinstance(value, list) else str(value)
 
 
 def _proposal_of(row: LogRow) -> str:

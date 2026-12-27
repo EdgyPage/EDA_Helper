@@ -445,6 +445,17 @@ def test_each_week_s_mean_of_many_rows_is_one_value_on_the_i_mr_chart() -> None:
     within = charts.xbar_s_chart(values, weeks, rules=[])
     assert (within.panels[0].upper - within.panels[0].lower).max() < (
         chart.panels[0].upper - chart.panels[0].lower).min()
+    mean = within.panels[0]
+    assert chart.outside_within_limits == int(np.sum((mean.points < mean.lower)
+                                                     | (mean.points > mean.upper))) > 0
+
+
+@pytest.mark.parametrize("values", [[1.0, 2.0, 4.0], [1.0, 1.0, 2.0, 2.0, 3.0, 3.0]], ids=len)
+def test_with_no_spread_within_the_weeks_no_count_falls_outside_its_limits(values: list[float]
+                                                                         ) -> None:
+    weeks = np.arange(len(values)) // (len(values) // 3)
+    chart = charts.i_mr_chart_of_means(np.array(values), weeks, rules=[])
+    assert chart.outside_within_limits is None
 
 
 def test_the_centre_line_of_means_says_it_is_their_mean_not_every_row_s() -> None:

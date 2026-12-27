@@ -30,8 +30,9 @@ from .report_figures import register_drawing
 from .report_results import RUN_RECORD, claims_of, ledger_entries_of, proposals_of
 from .artifacts import artifact_id_of, artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index
-from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION,
-                            CleanOrigin, open_clean_dataset, read_clean_origin)
+from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, SPLIT_COLUMNS,
+                            VALIDATION, WEIGHT_COLUMN, CleanOrigin, open_clean_dataset,
+                            read_clean_origin)
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
@@ -69,7 +70,6 @@ from .steps_explore_model_replay import _model_rows_again_of, _network_curve_row
 from .steps_explore_model_rows import _shared_scoring_rows
 from .steps_explore_model_time_to_event import followed_rows_mark_of
 from .steps_explore_run_log import CONFIRMED_SCORES, units_with_copies_of
-from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text
 
@@ -208,7 +208,7 @@ def _row_places_of(origin: CleanOrigin, inputs: StepInputs,
     codes, rows = sources_and_rows(places_read)
     columns_there = {entry["name"] for entry in read_column_index(origin.folder)["columns"]}
     split = open_clean_dataset(origin.folder, [
-        name for name in (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
+        name for name in SPLIT_COLUMNS
         if name in columns_there])
     places = pd.DataFrame({
         "source": pd.Categorical.from_codes(

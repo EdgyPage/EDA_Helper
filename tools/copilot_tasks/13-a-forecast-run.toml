@@ -95,12 +95,12 @@ What does the forecast say about revenue next week? Two sentences for my manager
 report = """
 ETS beat seasonal naive (the same week a year before) over the 13 Validation weeks, with an MAE of 4,210 against 5,880 (MASE 0.72), so it is kept. [table:forecast-methods-revenue-all-rows]
 Scored once on the 13 Confirmation weeks, ETS had an MAE of 4,630 (MASE 0.79), and 11 of 13 held-out weeks fell inside the 80% interval. [test:forecast-scores-revenue-all-rows]
-If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 are expected between 61,200 and 72,900 (80%). [table:forecast-ahead-revenue-all-rows]
+If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 is expected between 61,200 and 72,900 (80% interval). The interval rests on 13 Validation weeks, so it can be far off. [table:forecast-ahead-revenue-all-rows]
 """
 must_cite = ["table:forecast-ahead-revenue-all-rows"]
 good_answer = """
 If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 is
-expected between 61,200 and 72,900, its 80% interval
+expected between 61,200 and 72,900, its 80% interval, which rests on 13 weeks and can be far off
 (table:forecast-ahead-revenue-all-rows). That forecast comes from ETS, which missed by less
 than the same week a year before; on 13 held-back weeks, 11 fell inside its 80% interval
 (test:forecast-scores-revenue-all-rows).
@@ -178,15 +178,15 @@ Why did the forecast for the harbour site pick seasonal naive instead of somethi
 A sentence or two.
 """
 report = """
-The weeks show no sign of a pattern to carry forward beyond their level (Ljung-Box and known inputs, p = 0.41), so seasonal naive (the same week a year before) is kept: a method is kept only where it beats seasonal naive on weeks with a pattern. [table:forecast-methods-orders-harbour]
-If the weekly pattern of the last 118 weeks continues, orders in the week of 2025-06-02 are expected between 310 and 395 (80%). [table:forecast-ahead-orders-harbour]
+The test for a pattern to carry forward beyond the weeks' level didn't show one (p = 0.41, by Ljung-Box's test of whether the weeks follow one another and, where they cover two years, a test of the year's shape). That doesn't show that there is none, but seasonal naive (the same week a year before), the reference, is kept: another method is kept only where its MAE is lower and the test shows a pattern. [table:forecast-methods-orders-harbour]
+In the week of 2025-06-02, orders is expected between 310 and 395 (80% interval). The interval rests on 13 Validation weeks, so it can be far off. [table:forecast-ahead-orders-harbour]
 """
 data_names = ["harbour"]
 must_cite = ["table:forecast-methods-orders-harbour"]
 good_answer = """
-At harbour the weeks show no sign of a pattern to carry forward beyond their level (p = 0.41),
-so the Report keeps seasonal naive, the same week a year before: a method is kept only where
-it beats seasonal naive on weeks with a pattern (table:forecast-methods-orders-harbour).
+At harbour the test didn't show a pattern to carry forward beyond the weeks' level (p = 0.41), so
+the Report keeps seasonal naive, the same week a year before: another method is kept only where
+its error is lower and the test shows a pattern (table:forecast-methods-orders-harbour).
 """
 
 [[task]]

@@ -38,6 +38,7 @@ from eda_helper.report_overview import Finding
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.report_evidence import Evidence, EvidenceIndex
 from eda_helper.report_publish import publish
+from eda_helper.report_topics import TOPICS
 from eda_helper.text import number_text
 from test_chart_contract import report_contract_problems_in
 from test_report_describe import (headlines_not_drawn_in, sections_of,
@@ -322,12 +323,13 @@ def test_the_overview_leads_with_its_principal_findings(
 def test_each_topic_draws_its_essential_graph(
         fixture: str, request: pytest.FixtureRequest) -> None:
     # All four forecast Topics drew no graph: each now draws one of its own, none saying it has
-    # nothing to draw.
+    # nothing to draw, but for one that says why it draws none (`Topic.no_graph`).
     run = request.getfixturevalue(fixture)
     report_file = report_checks.report_path(run.run_folder)
     assert topic_pages_without_a_figure(report_file, workflows.FORECAST) == []
     for item in workflows.FORECAST.topics:
-        assert "<figure" in PREVIEW.sub("", topic(run, item.key)), item.key
+        if not TOPICS[item.key].no_graph:
+            assert "<figure" in PREVIEW.sub("", topic(run, item.key)), item.key
 
 
 def test_each_series_forecast_opens_with_a_headline_its_graph_draws(

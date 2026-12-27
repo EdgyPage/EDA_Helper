@@ -8,7 +8,6 @@ from .report_shared_topics import Part
 from .steps_describe import PROFILE
 
 MISSING_IDS = ("table:missing-by-column", "table:missing-patterns")
-ROW_GROUPS_ID = "table:row-groups"
 # The page's bounds. Full results remain in the Data packet.
 CHARTS_DRAWN = 20
 

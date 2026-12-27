@@ -69,6 +69,7 @@ from statsmodels.duration.hazard_regression import PHReg
 
 from .augmentation import Oversampling, _extra_by_class, _increased_fit_of
 from .cache import (COORDINATE_LIMITS, _date_values, exact_quantiles, stated_sample)
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN
 from .cleaning import clean_function_of
 from .encodings import (identifier_length_of, identifier_prefix_of, target_encoding_of)
 from .features import (CLIPPING_QUANTILES, _SPLINE_KNOT_COUNT, _bin_numbers, _spline_basis,
@@ -307,6 +308,58 @@ def read_split(path: Path, *, sources: list[str], clean_dataset: str | None, lef
     return split
 
 
+def read_dataset_rows(path: Path, *, sources: list[str], clean_dataset: str | None,
+                      left_out: bool) -> dict[str, np.ndarray]:
+    """Each row of a Clean dataset as its place in the Raw data (`source`, `row`), its `part` of
+    the Split and whether the Split left it out (`left_out`), from the Data packet's file at
+    `path`. `clean_dataset` picks one dataset's rows where the file holds several."""
+    split = rows_file_columns_of(path, sources, clean_dataset, ["left_out"] if left_out else [],
+                                 {})
+    split.setdefault("left_out", np.zeros(len(split["row"]), dtype=bool))
+    return split
+
+
+def read_clean_rows(study: Path, *, clean_dataset: str, left_out: bool
+                    ) -> dict[str, np.ndarray]:
+    """Each row's `part` of the Split and whether the Split left it out (`left_out`), from the
+    Clean dataset itself, where the run kept no list of its Raw data rows. `row` numbers
+    them."""
+    folder = study / clean_dataset
+    rows = clean_index_of(folder)["rows"]
+    names = {PART_COLUMN: {"type": "categorical"}}
+    if left_out:
+        names[LEFT_OUT_COLUMN] = {"type": "boolean"}
+    held = clean_dataset_columns(folder, names, rows)
+    is_left_out = np.zeros(rows, dtype=bool)
+    if left_out:
+        is_left_out = held[LEFT_OUT_COLUMN].isin([True]).to_numpy()
+    return {"row": np.arange(rows), "part": held[PART_COLUMN].cat.codes.to_numpy(),
+            "left_out": is_left_out}
+
+
+def read_clean_columns(study: Path, split: dict[str, object], differences: list[str], *,
+                       clean_dataset: str, columns: list[str]) -> dict[str, pd.Series]:
+    """Each of `columns` as the Clean dataset holds it, already cleaned, where the run kept no
+    list of the Raw data files it came from."""
+    tell(differences, f"The run doesn't say which Raw data rows {clean_dataset} came from. So "
+                      "this starts from that Clean dataset, and the cleaning wasn't checked, "
+                      "since it wasn't made again.")
+    folder = study / clean_dataset
+    listed = clean_index_of(folder)["columns"]
+    types = {entry["name"]: {"type": entry["type"]} for entry in listed
+             if entry["name"] in columns}
+    return clean_dataset_columns(folder, types, len(split["row"]))
+
+
+def clean_index_of(folder: Path) -> dict[str, object]:
+    """The list of columns and the count of rows of the Clean dataset in `folder`."""
+    if not (folder / "columns.json").is_file():
+        raise ValueError(f"The Clean dataset {folder.name} was not found in the folder "
+                         f"{folder.parent.resolve()}. If the Study is somewhere else, run the "
+                         "script again with the Study's folder after its name, in quotes.")
+    return json.loads((folder / "columns.json").read_text(encoding="utf-8"))
+
+
 def typed_values_of(text: np.ndarray, column: dict[str, object], codes: dict[str, int]
                     ) -> np.ndarray:
     """A column's text cleaned as the run cleaned it: a number, a date, or its level's place in
@@ -405,7 +458,7 @@ def clean_dataset_columns(folder: Path, columns: dict[str, dict[str, object]], r
     its `rows` rows."""
     found = {}
     try:
-        listed = json.loads((folder / "columns.json").read_text(encoding="utf-8"))["columns"]
+        listed = clean_index_of(folder)["columns"]
         files = {entry["name"]: entry["file"] for entry in listed}
         for name, column in columns.items():
             values = np.load(folder / f"{files[name]}.npy", allow_pickle=False)
@@ -2167,11 +2220,13 @@ def score_differences_of(compared: list[dict[str, object]], tolerance: float) ->
     return sentences
 
 
-def replay_verdict_of(differences: list[str], apart: list[str], count: int) -> str:
+def replay_verdict_of(differences: list[str], apart: list[str], count: int,
+                      noun: str = "scores") -> str:
     """The verdict in a few words, from what `differences` the data and software have, and the
-    sentences of the scores that are `apart`, of `count` in all."""
+    sentences of the scores that are `apart`, of `count` in all. `noun` is what they are
+    called."""
     if apart:
-        verdict = (f"doesn't match: {len(apart)} of {count} scores differ, counting each end "
+        verdict = (f"doesn't match: {len(apart)} of {count} {noun} differ, counting each end "
                    f"of an interval as one. {apart[0]}")
         if len(apart) > 1:
             verdict += " The table shows how far off each one is."
@@ -2185,12 +2240,13 @@ def replay_verdict_of(differences: list[str], apart: list[str], count: int) -> s
 
 
 def report_result(path: Path, model: str, compared: list[dict[str, object]], verdict: str,
-                  differences: list[str]) -> None:
+                  differences: list[str], noun: str = "scores") -> None:
     """Print each published score beside the one made again, the largest difference and the
-    verdict, and write the same to the file at `path`."""
-    print("\nEach difference is a share of the published score: 0.01 is 1% of it. A gap so "
+    verdict, and write the same to the file at `path`. `noun` is what the scores are called."""
+    score = noun.removesuffix("s")
+    print(f"\nEach difference is a share of the published {score}: 0.01 is 1% of it. A gap so "
           "small that it is only rounding counts as 0.")
-    print(f"\n{'part':<13}{'score':<30}{'published':>16}{'made again':>16}{'difference':>12}")
+    print(f"\n{'part':<13}{score:<30}{'published':>16}{'made again':>16}{'difference':>12}")
     # A Target of several classes has the scores of all of them first, under a heading too.
     named_class = None if any(row["class"] for row in compared) else ""
     for row in compared:
@@ -2210,7 +2266,8 @@ def report_result(path: Path, model: str, compared: list[dict[str, object]], ver
         named = ""
         if largest > 0:
             named = f" ({score_name_of(furthest)})"
-        print(f"\nLargest difference, as a share of the published score: {largest:.1e}{named}")
+        print(f"\nLargest difference, as a share of the published {score}: {largest:.1e}"
+              f"{named}")
     scores = []
     for row in compared:
         scores.append({name: row[name] for name in ("part", "class", "measure", "published",

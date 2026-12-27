@@ -125,3 +125,123 @@ Close behind: `copilot/28`'s R10 leaves out actions the log does hold (stop 13),
 - The Holm and Benjamini-Hochberg reasons say which one applied and why.
 - `graph_checked` reasons give strength, interval, threshold and days in one sentence.
 - The README says plainly what the log doesn't hold and where to look.
+
+---
+
+# Beginner reader: ticket 34, part 2 (Replay scripts of effects and experiment)
+
+**What I read:** the ticket's diff (CHANGES, CONTEXT, guide entry, Report sentences, packet README, `run-log-actions.csv`, step comments, new docstrings). I read two generated scripts in full: `effects-order_value.py` and `experiment.py`, both from the small example. I read parts of seven others. I ran four scripts on scratch copies. All four ended in "matches", two of them with "but not everything is as it was in the run".
+
+**What I didn't read:** the whole cheat sheet, every public docstring, a Workflow notebook, or the Statistics guide entries other than "The Replay script". The ticket changes none of those.
+
+I changed nothing in the worktree. Paths are under `<user folder>/Code and Repos/EDA_Helper/.claude/worktrees/v06-34/`. A quoted script line is given with the source line that writes it, where I found it.
+
+## Stops
+
+**1. Two different numbers for what looks like the same comparison. Stuck.**
+- Where: `experiment.py`'s printed table, small example. Steps 5 and 7 are written by `eda_helper/replay_script.py:563-577`.
+- Quoted: "order_value: channel: web less phone: effect 17.343988", then "order_value: level phone of channel: difference -23.007316".
+- Expected: the same size with the sign turned.
+- Confused by: 17.3 against 23.0, with nothing in the script on why.
+- Answer found: the Report says the first is read "with priority at Low" (the other Factor's first level). Step 5 never says that. I take the second to be over all the rows, but step 7 doesn't say so.
+
+**2. Which level is the reference isn't named. A reread.**
+- Where: the same table.
+- Quoted: "level web of channel: difference 0, low 0, high 0".
+- Expected: a named reference. I worked out from the three zeros that web is it.
+- Confused by: step 7 says "the best one, or ... the one with the most rows", and `better=None` is the only clue to which. The effects above it use phone as their base, which adds to stop 1.
+
+**3. The effects script never says what unit a yes/no estimate is in. Stuck.**
+- Where: `effects-late.py`'s table, "staff, causal-graph-1, every Unit: estimate -11.617488". The opening is `eda_helper/replay_estimates.py:63-70`: "The model is least squares for a number Target and a Logit for yes or no."
+- Expected: a Logit coefficient (log-odds), since the script names a Logit.
+- Answer found: `run-log-actions.csv` says percentage points. The experiment script says so in its step ("whose effects are in percentage points"), and the effects script doesn't.
+
+**4. A test holds columns fixed with no reason listed. Stuck.**
+- Where: `effects-scrap.py` (the `dependences` test Study), step 9: `exposure="wrap", modifier="temperature", held_fixed=["grade", "moisture", "temperature"]`. Another test adds `"speed"`.
+- Expected: a reason for each. The guide, `docs/guide/replay-script.md:29-30`, says "An effects script lists what each graph says to hold fixed, with the reason for each column", and the README says "each with the graph's reason".
+- Confused by: only temperature's own list (grade, moisture) is given. `wrap` has no list, and it isn't estimated anywhere else in the script. That run's log has no `adjustment_set_chosen` row for `wrap` either.
+
+**5. "from the Raw data" when the script can't start there. A reread.**
+- Where: `eda_helper/replay_recipe.py:1308-1309`: "a Replay script that makes them again from the Raw data without EDA Helper". The README says the same (lines 1198 and 1203).
+- Confused by: in the `dependences` run the Report says this. The script's first message is "The run doesn't say which Raw data rows clean-orders-1 came from. So this starts from that Clean dataset, and the cleaning wasn't checked".
+- I thought I had broken something. The Report and README could tell from the log which case it is.
+
+**6. "Estimate it with `held_fixed` held fixed" when nothing is. A reread.**
+- Where: `eda_helper/replay_script.py:534`. In `effects-order_value.py`, step 9 reads "so nothing is held fixed. ... Estimate it with `held_fixed` held fixed, and again with only `fewest_held_fixed`", above `held_fixed=[]` and `fewest_held_fixed=[]`.
+- Expected: one estimate. The sentence contradicts the one before it, and the table then shows `minimal_estimate` equal to `estimate`.
+- Also: `fewest_held_fixed` in the script is `minimal_...` in the table. Nothing joins the two names.
+
+**7. "It is an effect only if the graph is right". A reread.**
+- Where: `eda_helper/replay_estimates.py:61-62`.
+- Confused by: "It" opens the two sentences before, where it means the script. Here it means an estimate. The README's "An estimate is an effect only if..." is clear.
+
+**8. "but for a category's". A reread.**
+- Where: `eda_helper/replay_estimates.py:69-70`: "so the standard errors are clustered by it, but for a category's."
+- Confused by: "a category's" what? I read it three times. It means that a category exposure's standard errors aren't clustered. A call for a category still passes `shares_values_at="readings"` (`effects-value.py`, step 12), which looks as if they were.
+
+**9. The Node arrows. A reread.**
+- Where: `eda_helper/replay_script.py:514-516`: "An arrow is read here only to say when a Node with no Unit key is read: on the day a Unit was at the Node it points into."
+- Confused by: "read" is used for the arrow and for the Node, and "it" could be the Unit or the arrow. In the small example every Node has a Unit key, so the sentence applies to nothing there.
+
+**10. "`known_at` ... where that is another column", then the same column. A moment.**
+- Where: `eda_helper/replay_script.py:518-519`. `effects-order_value.py`, step 4, has `time="date"` and `known_at="date"`.
+- Also there, `start_and_end`, `known_no_earlier_than` and `never_changes` are passed as empty and not explained. In `build_units`, `days_earlier=0` isn't explained either.
+
+**11. "the columns this model needs". A moment.**
+- Where: `eda_helper/replay_script.py:182`, shown in every effects and experiment script that starts from the Raw data.
+- Confused by: these scripts make estimates of several models, and no model has been named yet. The new Clean dataset step says "this script needs", which is right.
+
+**12. "no Split is cut" after a step that reads the Split. A reread.**
+- Where: `eda_helper/replay_script.py:555-556`, against step 1 of `experiment.py`: "each one's part of the Split".
+- Also `eda_helper/replay_estimates.py:80`: "\"every row\" is each row with the values a number needs: none is split." I first read this as rows being cut in pieces.
+
+**13. `sensitivity` and `interval_sensitivity`. A reread and a lookup.**
+- Where: both effects tables: 0.156 for order_value, 19.19 for late.
+- Expected: one scale. They are two measures (robustness value and E-value), and only `run-log-actions.csv` says so. That entry is good, but the words are inside one very long cell with some 40 others.
+
+**14. `effect`, `lower` and `upper` beside `estimate`, `low` and `high`. A moment and a lookup.**
+- Where: the experiment table. The README (step 3) and the functions file say `run-log-actions.csv` "says what each name means".
+- Confused by: for `design_fitted` it lists only `effects`, "each effect with its interval's ends". `lower` and `upper` aren't named there. For levels, `spread_low` and `spread_high` aren't either.
+
+**15. "group sizes: p_value 0". A moment.**
+- Where: `experiment.py`'s table.
+- Confused by: no p-value is exactly 0. The Report writes "p < 0.001, n = 4,973".
+
+**16. Every step names both kinds of Target. A moment.**
+- Where: `eda_helper/replay_script.py:565-567`. A script with one number Target still explains the Logit, and one with a yes/no Target still says "A number's ANOVA table is printed beside the published one" (`late`, the `troubled` test Study), though none is printed.
+- With one Factor it says "the terms are variant" and "each pair of them" (`eda_helper/replay_estimates.py:703`).
+
+**17. One script, told in the plural. A moment.**
+- Where: `eda_helper/replay_recipe.py:1327-1329`, in an experiment's Report: "The Data packet has packet/replay/experiment.py. ... how to run one. Each is two files ... The Toolbox hasn't run any."
+
+**18. `effects-reached-the-end.py`. A reread.**
+- Where: the script's name and its first line, "Make each estimate of an effect on reached the end again".
+- Confused by: I named no such Target, and the sentence doesn't parse without quotes. Nothing in the script says that the run adds this Target itself, or that it means whether a Unit got to the last Node.
+
+**19. The guide's order. A moment.**
+- Where: `docs/guide/replay-script.md:35-36`: "After a run of effects or experiment, the script is in the same place as a model's".
+- Confused by: the place, the packet's `replay` folder, is named only in the next sentence.
+- Line 10 still says the script "makes one model and its scores again" before effects are mentioned.
+
+**20. CONTEXT.md's Replay script entry. A reread.**
+- Where: "One of effects makes a Target's estimates again, and one of experiment all of its estimates."
+- Confused by: I read "One of effects" as "one of the effects".
+
+**What worked:** the list of held columns with reasons, the "It doesn't make these again" list, the three verdicts, and the message that the Unit count is "as many as in the run".
+
+## Sentences that claim more than their numbers show
+
+- `eda_helper/replay_script.py:555`, in every experiment script: "The Factors were assigned at random, so every row is read". The small example's own group-size check gives p = 0, and its Report says "check how rows were assigned before reading any effect". The script knows only that the Run file says so.
+- `CHANGES.md:309`: "makes every published estimate again with its interval and p-value". The script's own list leaves out a category's other levels. The guide's "make the published estimates again" and the README's "each published estimate" say the same.
+- `eda_helper/replay_recipe.py:1308-1309`: "makes them again from the Raw data". Untrue where the run kept no list of Raw data rows (stop 5).
+- `docs/guide/replay-script.md:29-30` and the README: "with the reason for each column". Untrue for the tests of whether an effect depends on another column (stop 4).
+- `eda_helper/replay_script.py:558`: "Check that the groups' sizes are as planned", and `:561`, "Check that the groups were alike before treatment". Both read as if the check passes. "Check whether" would claim nothing.
+- Experiment's Report: "Since channel was assigned at random, moving channel from phone to store, with priority at Low, changed order_value by 31.29 (95% interval 6.616 to 55.96)". This is a cause stated as a fact, on the same page set that says the assignment looks wrong. The diff doesn't show this sentence as changed, and it now sits above "Check these numbers".
+
+I found no "significant" without a size. The effects scripts are careful: "if the graph is right" is in the opening and at each effect's first estimate.
+
+## The three stops that cost the most
+
+1. **Stop 1**, with stop 2: 17.3 and 23.0 for web against phone, with neither the first effect's fixed level nor the second's reference level named in the script.
+2. **Stop 4**: a test holds columns fixed with no reason, though the guide and README promise one for each.
+3. **Stop 3**: a yes/no estimate of -11.6 beside the word "Logit", with no unit.

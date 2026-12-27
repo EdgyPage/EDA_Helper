@@ -81,7 +81,8 @@ explain its Report. Load this file alone, in a new chat.
   weeks show a pattern and it beats seasonal naive's MAE. STL is left out unless Training
   spans 2 years. The kept method is scored once on Confirmation.
 - **R14** Say a forecast as what is expected if the weekly pattern continues, never as
-  certain, with its 80% interval as the Report gives it.
+  certain, with its 80% interval as the Report gives it. Where the Report says that the interval
+  can be far off, since it rests on few weeks, say so with the number of weeks.
 - **R15** Give only numbers the Report gives, and cite the Artifact id beside each.
 
 ## Always

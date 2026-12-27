@@ -28,11 +28,13 @@ from scipy import stats
 import eda_helper as eh
 import report_checks
 from eda_helper import (
-    associations, cache, clean_dataset, intervals, report, run_file, steps_describe, workflows,
+    associations, cache, clean_dataset, intervals, report, run_file, run_summary,
+    steps_describe, steps_forecast, workflows,
 )
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.checkpoints import CHECKPOINTS_FOLDER
-from eda_helper.clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
+from eda_helper.clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, WEIGHT_COLUMN,
+                                      open_clean_dataset)
 from eda_helper.collinearity import vif_table
 from eda_helper.missing_data import MOST_PATTERNS, missing_patterns
 from eda_helper.records import ArtifactData, StepInputs, StepResult
@@ -51,8 +53,9 @@ LEVEL = 0.9
 # The example's columns describe must describe, by what they hold.
 MEASURES = ["items", "distance_km", "travel_minutes", "fuel_cost", "order_value"]
 CATEGORIES = ["site", "channel", "priority", "supplier", "late"]
-# Columns no association is measured on: the identifier, the dates and the Split's part.
-NOT_PAIRED = {"order_id", "order_date", "billing_date", PART_COLUMN, LEFT_OUT_COLUMN}
+# Columns no association is measured on: the identifier, the dates and the Split's own.
+NOT_PAIRED = {"order_id", "order_date", "billing_date", PART_COLUMN, LEFT_OUT_COLUMN,
+              WEIGHT_COLUMN}
 # The pairs ranked first, measured with intervals.
 TOP_PAIRS = 30
 # The most rows the intervals of the strongest pairs are made on.
@@ -162,10 +165,10 @@ def training_rows(described: Described) -> int:
 
 
 def described_names(described: Described) -> list[str]:
-    """Every column except Split assignment and exclusion markers, in dataset order."""
+    """Every column but those that say how the Split drew the rows, in dataset order."""
     index = cache.read_column_index(described.clean_folder)
     return [entry["name"] for entry in index["columns"]
-            if entry["name"] not in (PART_COLUMN, LEFT_OUT_COLUMN)]
+            if entry["name"] not in (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)]
 
 
 def pair_of(row: pd.Series) -> frozenset[str]:
@@ -720,6 +723,73 @@ def test_whole_population_pairs_use_all_eligible_rows_at_the_run_s_level(
         assert not claim.checked_on_confirmation and not claim.primary
         assert claim.citations == ["table:associations"]
         assert "whole eligible population" in claim.text
+
+
+# --- The Split's own columns --------------------------------------------------------------
+
+
+def write_uneven_strata(folder: Path, *, uneven: bool) -> StepInputs:
+    """Write a Clean dataset of 600 rows whose `size` is larger at the north site than at the
+    south one. With `uneven`, it holds the columns the Split adds where it drew the two strata
+    unevenly: a stratum weight that says the site again, and a mark on no row. Return a describe
+    run's inputs, of the whole population."""
+    generator = np.random.default_rng(1)
+    big = generator.random(600) < 0.5
+    cached = pd.DataFrame({
+        "ordered": (np.datetime64("2024-01-01") + np.arange(600)).astype(str),
+        "size": np.round(np.where(big, 20, 10) + generator.normal(0, 1, 600), 2),
+        "cost": np.round(generator.normal(50, 5, 600), 2),
+        "site": np.where(big, "north", "south")})
+    types = {"ordered": {"type": "date", "format": "%Y-%m-%d"}, "size": {"type": "numeric"},
+             "cost": {"type": "numeric"}, "site": {"type": "categorical"}}
+    folder.mkdir()
+    cache.write_column_cache([cached.astype("string")], types, folder / "typed-columns")
+    prepare_path = folder / "prepare.json"
+    run_file.write_run_file(run_file.starting_run_file("prepare"), prepare_path)
+    of_the_split = {}
+    if uneven:
+        of_the_split = {LEFT_OUT_COLUMN: pd.Series(np.zeros(600, dtype=bool)),
+                        WEIGHT_COLUMN: pd.Series(np.where(big, 0.5, 1.5))}
+    clean_dataset.write_clean_dataset(
+        folder / "clean-sizes-1", cache_folder=folder / "typed-columns",
+        cached_columns=list(cached), new_columns=of_the_split,
+        part=pd.Series(np.where(np.arange(600) % 5 == 4, "validation", "training")),
+        lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
+    content = run_file.starting_run_file("describe")
+    content["inputs"]["clean_datasets"] = ["clean-sizes-1"]
+    content["columns"]["period_columns"] = ["ordered"]
+    content["analysis"]["describe"] = "whole_population"
+    return StepInputs(run_file=content, study_folder=folder)
+
+
+@pytest.mark.parametrize("step", [
+    item.function for item in workflows.WORKFLOWS["describe"].steps],
+    ids=lambda step: step.__name__)
+def test_the_split_s_own_columns_change_nothing_describe_finds(
+        step: Callable[[StepInputs], StepResult], tmp_path: Path) -> None:
+    """How prepare divided the rows says nothing of the data."""
+    with fewer_resamples():
+        found = [step(write_uneven_strata(tmp_path / str(uneven), uneven=uneven))
+                 for uneven in (False, True)]
+    # The row of the Clean dataset itself says whether it holds the Split's weights.
+    even, uneven = (dataclasses.replace(result, log_rows=[
+        row for row in result.log_rows if row.action != "dataset_used"]) for result in found)
+    assert uneven.artifacts
+    assert repr(uneven) == repr(even)
+
+
+def test_no_count_of_a_dataset_s_columns_holds_the_split_s_own(tmp_path: Path) -> None:
+    """The run summary's rows by columns, whichever Workflow reads the Clean dataset, and the
+    size a forecast gives of it."""
+    inputs = write_uneven_strata(tmp_path / "study", uneven=True)
+    held = {"n": 600, "c": 4}
+    assert run_summary.dataset_dimensions_of(inputs.run_file, inputs.study_folder) == held
+    content = run_file.starting_run_file("forecast")
+    content["inputs"]["clean_datasets"] = ["clean-sizes-1"]
+    content["forecast"] |= {"date": "ordered", "measures": [{"measure": "cost", "how": "mean"}]}
+    forecast = steps_forecast.dated_clean_dataset(
+        StepInputs(run_file=content, study_folder=inputs.study_folder))
+    assert forecast.sizes == held
 
 
 # --- The pairs step on Clean datasets the tests write -------------------------------------

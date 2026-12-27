@@ -129,6 +129,11 @@ def aliased(tmp_path_factory: pytest.TempPathFactory) -> Experimented:
                           report_experiment.experiment_report)
 
 
+def unplanned_clause(factor: str) -> str:
+    """How a claim about `factor` opens where the groups' sizes don't fit the plan."""
+    return wording.UNPLANNED_CLAUSE.format(factor=factor)
+
+
 def report_text(experimented: Experimented) -> str:
     return report_checks.published_text(experimented.run_folder)
 
@@ -428,7 +433,20 @@ def test_a_sample_ratio_mismatch_warns_and_the_run_reads_on(troubled: Experiment
     shown = topic(troubled, "effect_estimation")
     assert SRM_WARNING in shown
     assert "check how rows were assigned before reading any effect" in shown
-    assert shown.find(SRM_WARNING) < shown.find(factor_clause("variant"))
+    assert -1 < shown.find(SRM_WARNING) < shown.find(unplanned_clause("variant"))
+
+
+def test_groups_of_the_wrong_sizes_are_never_said_to_be_assigned_at_random(
+        troubled: Experimented) -> None:
+    """The small example's page said "Since channel was assigned at random" beside a check that
+    says how the rows were assigned must be looked at first."""
+    shown = shown_text(report_text(troubled))
+    assert factor_clause("variant") not in shown
+    assert not re.search(r"\bchanged late\b", shown)
+    said = [sentence for sentence in sentences_of(report_text(troubled))
+            if sentence.startswith(unplanned_clause("variant"))]
+    assert any("late differs by" in each for each in said)
+    assert any("best level of variant" in each for each in said)
 
 
 def test_design_warnings_reach_the_declared_test_and_estimate(troubled: Experimented) -> None:
@@ -459,14 +477,15 @@ def test_groups_unlike_before_treatment_are_warned_of(troubled: Experimented) ->
 def test_rows_that_missed_their_assignment_make_the_claim_intent_to_treat(
         troubled: Experimented) -> None:
     sentences = sentences_of(report_text(troubled))
-    assert any(sentence.startswith(factor_clause("variant")) and "intent to treat" in sentence
+    clause = unplanned_clause("variant")
+    assert any(sentence.startswith(clause) and "intent to treat" in sentence
                for sentence in sentences)
 
 
 def test_a_yes_no_target_s_effect_is_given_in_points(troubled: Experimented) -> None:
     sentences = sentences_of(report_text(troubled))
-    assert any(sentence.startswith(factor_clause("variant")) and re.search(r"\bpoints?\b",
-                                                                          sentence)
+    assert any(sentence.startswith(unplanned_clause("variant")) and re.search(r"\bpoints?\b",
+                                                                             sentence)
                for sentence in sentences)
 
 

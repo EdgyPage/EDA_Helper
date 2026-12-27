@@ -37,3 +37,210 @@ guide, `CHANGES.md`.
   Record each with `run_log.record_action(result.log_rows, "<action>", ...)` in the step that makes it, with a new action in
   `run_log/actions.py` where none fits. A script's recipe is then made from those rows. Take what is logged out of `_NOT_LOGGED`
   there, which the packet's README prints, and out of **Run log** in `CONTEXT.md` and "A log of decisions" in `CHANGES.md`.
+
+- 2026-12-26, maintainer. **Built in two parts, each through every phase,** as 34 is.
+  - **Part 1, the log, is the build now under way.** 34's part 1 is the pattern: `steps_effects_run_log.py`, its tests, and its answers to the
+    beginner reader in 34's Comments, which hold here too.
+    - **Forecast:** the series and its dates, what was held out, each method tried with its score, the one kept and by what rule, the
+      interval's way, and what was refused or warned of.
+    - **Periods:** the changes looked for and by which test, the Periods kept or merged with the rule, the Leads offered and left out, and
+      the Period column's Proposal.
+    - **Describe:** the columns and the sample read, each distribution fitted with the one kept, the tests and associations run with their
+      corrections, the Headlines chosen and by what rule, and what was left out.
+    - Where a step tries many of one kind, one row holds the choice and names the table that holds the tries. A row holds what a script
+      needs to do the same again, and `by` follows the rule in the docstring of `run_log/actions.py`.
+    - The packet's `README.md`, the glossary, 45's page and `copilot/29-what-a-log-holds.md` say what these logs now hold. You may edit
+      `copilot/29`. If it passes 9,000 characters, split it by Workflow: teaching is never cut to fit.
+    - **Then say in the Comments, as a table, which published numbers of each Workflow a script can cover from the log,** which it can't
+      and why. That is part 2's plan.
+    - No number, Report sentence or Artifact of the three changes but for the page of the log. If reading a step shows a fault in a
+      published number, as 34 did, say so in the Comments with a small Study that shows it, and don't mend it unasked.
+  - **Part 1 finishes with the Status still `open`.** Part 2, the scripts, waits for 27 and 34.
+- Keep out of `replay_*.py` and `predict_*.py`, where 25 and 26 are at work, and make edits to `run_log/actions.py` additions only.
+- 2026-12-26. **Tests phase, part 1.** `test_forecast_run_log.py`, `test_periods_run_log.py` and `test_describe_run_log.py` (new, with `run_log_checks.py`, what every log is held to)
+  test the seam `packet/run-log.csv` and `StepResult.log_rows`, held to the Artifacts the same steps publish; each docstring names the actions and parameters it sets.
+  `test_run_log.py` (the README's words) and `test_copilot_run_log_file.py` (`copilot/29` or the files it is split into, `CONTEXT.md`, `CHANGES.md`, a dev and a held-out task for each of the three) no longer
+  count any Workflow among those that don't log their steps.
+  - For the builder: `log._WHICH_CHOICE` and the page's `report_decided._TOLD_APART_BY` can't yet tell apart two series, searches, kinds of test, changes between Periods (a category has one for each level, told by `measure`) or Headline pairs. Tests hold both.
+  - `report_decided` reads a parameter named `groups` as the two groups of a dependence, so the rows of alike rows and of days are `group_rows` and `day_groups`.
+  - A forecast's measure stands in the log's `target`. `forecasting.Forecast` doesn't yet give the shape, the Fourier pairs, the pattern's p-value or the intervals' multiples that a row needs.
+  - The Report chooses describe's Headlines (`report_describe_relationships.leading_pairs`), after the step has run: the rule must move where the step can read it, with the Report's findings as they are.
+  - No test asks for rows of describe's missing values, levels or quantiles, nor of each distance or band of periods: they are counts and not choices, and the README should name what isn't logged.
+  - Outside Files: `tests/repo/test_copilot_run_log_file.py`, as part 1's entry asks. The three new files need their time measured for CI's shards once they pass.
+- 2026-12-26. **Implement phase, part 1.** describe's rows are written by `steps_describe_run_log.py` and periods' by `steps_periods_run_log.py` (both new, as effects' are), and forecast's by
+  `steps_forecast.py`; each action and parameter is in `run_log/actions.py`, where `_NOT_LOGGED` and the text for Workflows that log only part are gone, since none does. Choices the ticket left open:
+  - The rule for describe's Headline pairs moved from the Report to `steps_describe._headline_pairs`, which both read. A pair is `headline_left_out` only where it is stronger than one that leads, or where none leads.
+  - `Forecast.choice` holds what the row needs of the method; it is None for a forecast the Report reads back. `refits_failed` says where the published forecast rests on an earlier fit.
+  - `row_groups_found` has a row with no group where too few rows are complete. A column too short to chart, and a dataset with no Grouping column to find Leads by, have none.
+  - `copilot/29` is split: `30-more-on-what-a-log-holds.md` holds forecast, periods and describe, with 6 tasks and 2 routing tasks. `00` and `24` were at 9,000 characters, so their bullets are on one line each and a few words of `00` are tighter; no rule is cut.
+  - Outside Files, each needed by the above: `forecasting.py`, `leads.py` (`is_measurably_worse` is public, for a group's reason), `steps_explore.py` (`add_unusual_row_findings` returns what it found), `run_log/log.py` (`_WHICH_CHOICE`),
+    `report_decided.py` (the details), `tools/toolbox_registry.py`, `tools/test_registry.py`, `CONTEXT.md`, `copilot/`, `tools/copilot_tasks/`, `docs/copilot-eval.md` (counts), `tests/repo/test_copilot_content_complete.py` (it counts up to thirty-one files), `tests/file_seconds.json` (the three new files' times).
+- **Two faults in describe's published numbers, found by reading its steps and not mended.**
+  - *The stratum weight is described as if it were a column of the data.* Where the Split drew strata unevenly, the Clean dataset has `split_stratum_weight`. `distributions`, `associations`, `collinearity`, `row_groups` and `weekly_charts` read it; only `unusual_rows_and_drift` leaves it out.
+    A small Study: 600 rows, `size` about 20 at north and 10 at south, `cost` unrelated, weight 0.5 at north and 1.5 at south. Without the weight, site's VIF is 23.8 and the strongest pair is size and site. With it, site's VIF is infinite, and the strongest pair, so the first Headline, is size and `split_stratum_weight` (Pearson r -0.979).
+  - *A perfect association never leads.* Two categories that name the same places have a bias-corrected Cramér's V of 1.0000000000000002 with an interval of 1.0000000000000002 to 1.0, so rounding leaves the estimate outside its interval and the Report doesn't lead with the pair. `site` and `area` of `test_describe_run_log.py`'s orders show it; the row's reason names rounding as a cause.
+- **What a script can cover from the log, part 2's plan.** "Yes" means the log holds the choices and the published value to check against.
+
+  | Published | From the log | Why |
+  |---|---|---|
+  | forecast: the kept method's weeks ahead and its intervals | Yes, the first week checked | `series_built`, and `shape`, `fourier_pairs` and `interval_multiples`; the later weeks are made again with no value to check against. Not where `refits_failed` isn't empty, unless the script repeats the earlier fit |
+  | forecast: its score on the Confirmation weeks, and the weeks inside each interval | Yes | `forecast_scored` |
+  | forecast: each method's Validation score | Yes for the kept one | a method not kept has its score logged and not its shape, so the search by AIC would have to be copied |
+  | forecast: the test for a pattern | Yes | `pattern_p_value`; the test itself is copied |
+  | forecast: each week's value | Made again, not checked | only the dates and counts of the parts are logged |
+  | periods: where each Period begins, and a Period column | Yes | `first_steps`, `first_weeks` and `day_groups`; the script labels the dates and doesn't search again |
+  | periods: each change between Periods, with its interval | Yes | `period_change_measured`; `interval_method` gives the blocks, resamples and seed in words, which part 2 may want as numbers |
+  | periods: how clear the Periods are | Yes | `share_removed`, once the distances are copied |
+  | periods: the tests' p-values | Partly | the seed, shuffles and block length are logged, but the timeline's test re-runs the whole search 199 times, which would have to be copied |
+  | periods: the control charts | Made again, not checked | the row names the chart and not its limits |
+  | periods: the Leads | No | they rest on six models whose fits aren't logged |
+  | describe: each distribution kept, its parameters, AIC and skew | Yes | `distribution_chosen` |
+  | describe: each Headline pair with its interval | Yes | `headline_chosen`, with `interval_rows` and `seed` of `pairs_ranked` |
+  | describe: the other pairs | Made again, not checked | only their count is logged |
+  | describe: capability | Yes | `capability_read` holds every reading |
+  | describe: the clusters that overlap | Yes, once the grouping is copied | the VIFs themselves aren't logged |
+  | describe: the adjusted graph, groups of rows, unusual rows | Partly | the penalty and the counts are logged, not each link, median or row |
+  | describe: quantiles, levels, missing values, drift, weekly charts, top terms | No value to check | no row holds their numbers, and a term is a word of the data |
+
+- Fix phase: `test_copilot_run_log_file.py`'s two tests of the rows a file teaches had one body
+  once both read every file 29 is split into, which `test_no_copied_tests.py` refuses. They are
+  one parametrized test now, with every case of both.
+
+- **Review fixes, part 1.** Every finding is fixed but the ones answered here.
+  - `drift_compared` now holds `confidence`, its meaning names PSI and adversarial validation, and its test asks for the seed and the level.
+  - `steps_describe_run_log.log_chart` owns the `column_charted` row and its I-MR sentence, which now says "many weeks" in both logs;
+    periods' `log_search_chart` only adds why the chart suits the column's type.
+  - `log_test` still looks up by `kind` the name its Artifact gives to "kept": the three Artifacts are published under three names, and no Artifact changes here. Its two `if`s on `kind` are gone.
+  - `run_log/actions.py` isn't additions only. With `_NOT_LOGGED` empty, `_HELD_BY_OTHERS` and the `strong` parameter had no reader left, and `warning_given` needs `may_fill` for what only a
+    forecast's warnings hold. Whoever merges this with 25 and 26 checks that file by hand.
+
+- 2026-12-26. **Wording phase, part 1.** The beginner reader's report is [reports/35-beginner-reader.md](../reports/35-beginner-reader.md), verbatim but for its
+  absolute path, written as `<user folder>`.
+  - Fixed in the dictionary and the README: stops 1, 4 to 6, 9, 13 to 15, 19, 21, 22 and 27, and why a change's p-values are empty (part of 17).
+  - Fixed in a row's reason: 3 (such a pair "isn't led with", rather than "states no finding"), 7 (the penalty's value) and 12, with task T3003's copy of it.
+  - Fixed in `copilot/30`: 1, 9 to 11, 15 and 19, "Headline pair" for the pair (2), and an interval's confidence level. In `copilot/28`: 29.
+  - Fixed elsewhere: 8 (`report_decided.py` names the chart in words), 25 (`CHANGES.md` lists the logs by Workflow), and 2 in `CONTEXT.md`.
+  - Left: 16, 20, 23 and 24 quote sentences the Report or its tables publish, which part 1 doesn't change. 17's repeated label is the published one. 18's search name
+    tells two searches apart. 26 and 28 are the glossary's and the Copilot files' own forms.
+  - Left for the user, since each changes what a sentence claims: the report's list of sentences that claim too much, but for the two of `copilot/30` fixed above
+    ("the rows are one Period", and the interval's level).
+
+- 2026-12-26. **Finish phase, part 1.** The suite passed and every review finding is fixed or answered above. The Status stays `open`, as the
+  maintainer's entry on the two parts asks: part 2, the scripts, waits for 27 and 34.
+
+- 2026-12-27. **Part 1's faults and wording mended, by the maintainer's answers.** The Status stays `open` for part 2.
+  - **The Split's own columns are no data.** `clean_dataset.SPLIT_COLUMNS` names `part`, `split_left_out` and `split_stratum_weight`, and `data_columns_of` leaves
+    all three out: the one rule. The small Study (600 rows, `size` about 20 at north and 10 at south, `cost` unrelated, weight 0.5 and 1.5), before and after:
+
+    | | 0.5 and before | now |
+    |---|---|---|
+    | first pair | `size` and `split_stratum_weight`, Pearson r -0.979 | `size` and `site`, bias-corrected eta 0.979 |
+    | `site`'s VIF | infinite | 23.8 |
+    | `size`'s VIF | 23.8 | 23.8 |
+    | columns with a VIF | 4 | 3 |
+
+    The example Study's Clean dataset holds the weight too, so describe's numbers on it change: it now describes 23 columns, not 24.
+
+    | Where | Verdict |
+    |---|---|
+    | describe: distributions, missing values, pairs, overlap, groups of rows, weekly charts, count of columns, log | Read the weight as data. Mended |
+    | describe: adjusted graph, unusual rows, drift | Left it out by a rule of its own. Now by the shared one |
+    | Run summary: a dataset's columns, "except the Split's" | Counted the mark and the weight. Mended, for every Workflow |
+    | forecast: its first step's count of columns | Counted all three. Mended. Its series are of columns the Run file names |
+    | explore: drift and unusual rows; the evidence for a link | Left all three out already. Now by the shared rule |
+    | explore: distributions, collinearity, the test grid, screens | Read only the Target and the Predictors a person offers. Nothing to mend |
+    | periods | Reads the Predictors, dates and Grouping columns the Run file names. Nothing to mend |
+    | effects | Reads the columns a drawn Node attaches. Nothing to mend |
+    | experiment: `c` in four steps' sizes, `len(columns)` | Not mended: 34 is at work in `steps_experiment.py`. For its builder to check |
+    | a column a person offers by name | Refused or warned of as before. A `capability:` request for the weight is now refused, as one for the mark was |
+
+  - **A perfect association can lead.** `effect_sizes.bias_corrected_v_of` and epsilon squared are held to 0 to 1, and their bootstrap intervals hold the estimate. In
+    `test_describe_run_log.py`'s orders, `site` and `area` were 1.0000000000000002 with an interval of 1.0000000000000002 to 1, and left out; they are now 1, 1 to 1, and first.
+    Each other measure, on up to 60 synthetic Studies of 8 to 3,000 rows with a perfect or near-perfect pattern:
+
+    | Measure | Verdict |
+    |---|---|
+    | Pearson r, Spearman rho, point-biserial r | In range and inside their intervals, each time |
+    | correlation ratio eta, omega squared | The same, where the number varies within a level |
+    | epsilon squared | Over 1 in 8 of 25, outside its interval in 15. Mended |
+    | Mood's median V | Outside its interval in 8 of 27. Mended |
+    | rank-biserial r | In range. A perfect one has no interval, as its guide entry says |
+    | partial correlations (graph checks) | Already held to 1 |
+
+    `steps_describe._headline_pairs` compares to within 1e-12, since over 200,000 rows the interval is made on a sample and rounds in its own way.
+  - **Two faults found here and not mended, for the maintainer.**
+    - *A number that never varies within a category's levels*, such as a site's code, has no eta: the guide says "eta would be 1 but no interval can be made". So that perfect pair is not
+      measured and can't lead. Giving it 1 with an interval of 1 to 1 would also let a pair lead on very few rows.
+    - *Eta's interval all but stops where the number is made from the category to within about 1 part in 10,000,000*: SciPy's noncentral F takes time in line with the ratio. A gap of 10
+      with noise of 0.001 took 0.1 to 0.3 s, and with 0.000001 it hadn't finished in 12 s.
+  - **Not of this ticket.** `test_report_forecast.py::test_each_topic_draws_its_essential_graph` fails at 7e5b6254 too: it asks the page of the log, which 44 added, for a figure.
+  - **For the merge of `run_log/actions.py`,** what this ticket took out and what took its place:
+
+    | Taken out | In its place |
+    |---|---|
+    | `_NOT_LOGGED`, three texts on what describe, periods and forecast don't log | `_HELD_BY_DESCRIBE`, `_HELD_BY_PERIODS` and `_HELD_BY_FORECAST`, each saying what is held and what isn't |
+    | `_HELD_BY_OTHERS`, the README's text for a Workflow that logs only part | nothing: no Workflow is left that it is true of |
+    | the parameter `strong` of `log_contents_text`, which made that text bold | nothing: `about_the_log` calls it with the Workflow alone |
+    | `log_contents_text`'s four `if`s | the dict `_HELD_BY`, by Workflow |
+    | `warning_given` with no `may_fill` | `may_fill` holds `series` |
+
+    A trial merge with dev conflicts in one place: dev put `CUTOFF_RULE` right under `_NOT_LOGGED`. Keep `CUTOFF_RULE` and drop `_NOT_LOGGED`. dev's `link_used` and `column_read` aren't touched here.
+    34 and 26 may still call `log_contents_text(..., strong=...)` or add to `_NOT_LOGGED`: neither exists after this.
+  - **`copilot/28`, `29` and `30`, line by line against 1616af67.**
+
+    | File | Verdict |
+    |---|---|
+    | 28, Objective | Had lost that file 29 explains an effects or an experiment run's rows. Put back, with what 30 explains |
+    | 28, R10 | Only added to |
+    | 29, R1 | The one line changed. Its "the log doesn't hold what their steps chose" is no longer true; what those logs still leave out is in 30's R1, R11 and R15 |
+    | 30, R1, R11, R15 | Lacked three things the README says a log leaves out: the numbers fitted inside a method, the Leads' models and the adjusted graph's links. Added |
+
+    They are 8,619, 8,655 and 8,458 characters, so none is split.
+  - **Growth of the log's rows,** a `scaling` test each, timed in turn (`turns=20`, bound 2.5 times): describe 1.44 and 1.54 times, in two runs, for 40 to 80 columns (780 to 3,160 pairs, which share their rows),
+    forecast 1.96 and 1.97 times for 8 to 16 series, periods 0.97 and 0.94 times for 104 to 208 weeks.
+  - **Each sentence a reader sees that changed.**
+
+    | Where | Before | After |
+    |---|---|---|
+    | describe, each of the strongest pairs, its finding and its log row | (nothing on how strong) | "It is strong: all of its interval is 0.5 or more from 0.", or "It is among the strongest found, though weak: all of its interval is within 0.3 of 0.", or "It is among the strongest found, and isn't shown to be strong: its interval comes within 0.5 of 0." Then, where so, "Its interval reaches 0, so the two may not go together at all." |
+    | the same, for a perfect pair | left out of the first findings | "The two go together perfectly, which often means that one column is made from the other or says the same thing." |
+    | describe, above the pairs | (no rule) | "A pair is called strong only where all of its interval is 0.5 or more from 0, and weak where all of it is within 0.3 of 0." |
+    | describe, the pairs left out | "Among the pairs strong enough to lead" | "Among the pairs ranked high enough to lead" |
+    | log, a pair left out for its interval | "however strong it is ... or where the measure is at its largest and the two differ by rounding" | "however large it is. That can happen where the interval is made on a sample of the rows and the estimate on all of them." |
+    | forecast, the first week ahead | "... (80% interval)." | "... (80% interval). The interval rests on 4 Validation weeks, so it can be far off." The last words only under 20 weeks |
+    | forecast, seasonal naive kept | "The weeks show no sign of a pattern to carry forward beyond their level (Ljung-Box and known inputs, p = 0.365)" | "The test for a pattern to carry forward beyond the weeks' level didn't show one (p = 0.365, by Ljung-Box's test of whether the weeks follow one another and, where they cover two years, a test of the year's shape). That doesn't show that there is none, but seasonal naive ... is kept" |
+    | log, a forecast's score | the 80% count alone | adds "The 95% interval held 3 of them. With only 4 weeks, these counts can't show whether either interval holds its share." |
+    | log, a weekly chart | "limits from the spread within weeks would be so narrow that many weeks fall outside them" | "Limits from the spread within weeks get narrower the more rows a week has. For minutes, they would leave 0 of its 60 weeks (0.0%) outside.", by the column's own count. So on that Study the old words were untrue: the other columns had 0 to 4 of 60 |
+    | periods, a chart's caption | "weeks that differ from one another would fall outside them" | "... can fall outside them" |
+    | periods, a Lead | "every model misses by more", with two errors | adds "By the model shown, 28.3% of its rows are missed by more than that overall error (95% interval 22.1% to 34.5%), against 10.0% of all rows. The largest of the models' adjusted p-values for that is 0.012." |
+    | log, a group too small (stop 16) | "... under the floor of 100 rows, so it uses the model chosen best overall." | "... under the floor of 100 rows." |
+    | log, a change between Periods (17) | the label, again on each row | "Period 2 is compared with the one before it, Period 1. Its label says which weeks the change was measured on, and so whether it was tested." |
+    | page of the log, a Segment's search (18) | "for site = north, in the search ..., by site" | without "by site" |
+    | dictionary, `left_out` of a forecast (23) | (nothing) | "The Report warns of each too, so a warning_given row says it again" |
+    | `CONTEXT.md`, Run log (26) | one paragraph | a list by Workflow |
+
+    Stop 28 stays: a rule of `copilot/30` opens with the action's name, which is what a pasted row shows. explore's Leads give no interval yet: their sentence is explore's own.
+  - Routine edits outside Files: `test_steps_describe.py` (the columns it expects described), `test_forecasting.py`, `test_steps_periods.py`, the Copilot tasks and files 13 and 30 that quote the sentences,
+    `docs/guide/ljung-box.md` with `guide.html`, `run_summary.py`, `suite_control_charts.py`, `effect_sizes.py`, `associations.py`, explore's three step files and `report_publish.py`
+    (the shared rule for the Split's columns), and `segments.py` (the start of its sentence on the floors, now also the log's).
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| The pairs describe leads with, and the stronger ones it leaves out | `steps_describe._headline_pairs` (0.6's 35) |
+| A run log's row for a weekly control chart | `steps_describe_run_log.log_chart` (0.6's 35) |
+| Whether the models miss a group measurably more than overall | `leads.is_measurably_worse` (0.6's 35) |
+| A measure's weekly series with the levels merged into "Other" | `forecasting.weekly_series_and_merged_levels` (0.6's 35) |
+| A Clean dataset's columns that hold the data | `clean_dataset.data_columns_of` (0.6's 35) |
+| How strong a pair is, in words | `associations.strength_sentence_of` (0.6's 35) |
+
+- 2026-12-27, maintainer. The cut-offs for a pair's words (0.5, 0.3) and for few weeks (20) are accepted. Of the two faults left: eta's
+  interval that all but hung is mended in `effect_sizes.py`, by the normal limit of the noncentral F above a noncentrality of a
+  million, and agrees with SciPy to 8 digits where both run. A number that never varies within a category's levels keeps no
+  eta, as the guide says. `test_report_forecast.py`'s check of each Topic's graph passes over a Topic that says it draws none.
+  For 34's builder: `steps_experiment.py` counts the Split's own columns in four places (`clean_dataset.data_columns_of`).
+
+- 2026-12-27, maintainer. The [byte check](../../byte-check/1616af67-41741793.md) of part 1 finds 130 of 3,457 files different: the logs and their
+  page, counts of columns, words, and describe without `split_stratum_weight`. Its 141 other pairs are the same; the overlap, the
+  row groups and the condition indices read one column fewer. No forecast, Period or estimate moved.

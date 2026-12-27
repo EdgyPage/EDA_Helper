@@ -93,6 +93,10 @@ OPENS_WITH_THE_CONDITIONAL = re.compile(r"\s*if\s+the\s+drawn\s+graph\s+is\s+rig
                                         re.IGNORECASE)
 # How an experiment run's claim about one of its Factors opens; the Factor fills the slot.
 FACTOR_CLAUSE = "Since {factor} was assigned at random"
+# How the same claim opens where the groups' sizes don't fit the plan, which is no sign of the
+# assignment the Run file gives.
+UNPLANNED_CLAUSE = ("The groups' sizes don't look like the planned assignment, so this may not "
+                    "be {factor}'s doing")
 # What a claim of being assigned adds, where some rows didn't get their assignment.
 INTENT_TO_TREAT_WORDS = ("what is read is being assigned (intent to treat), not getting "
                          "the treatment, since some rows didn't get their assignment")
@@ -306,13 +310,17 @@ def graph_conditional_sentence(claim: str) -> str:
     return f"{GRAPH_CONDITIONAL}, {claim}."
 
 
-def factor_clause_sentence(factor: str, claim: str, *, intent_to_treat: bool = False) -> str:
+def factor_clause_sentence(factor: str, claim: str, *, intent_to_treat: bool = False,
+                           looks_as_planned: bool = True) -> str:
     """`claim`, about the experiment's Factor `factor`, given without its closing full stop,
     opened by the clause every such claim sits inside: "Since <factor> was assigned at
     random, …". With `intent_to_treat`, where some rows didn't get their assignment, the
     sentence says the claim is of being assigned. Only a Factor, a column the experiment set at
-    random, opens this clause."""
+    random, opens this clause. Unless the assignment `looks_as_planned`, the sentence says so in
+    the clause's place, and `claim` uses no causal word."""
     sentence = f"{FACTOR_CLAUSE.format(factor=factor)}, {claim}"
+    if not looks_as_planned:
+        sentence = f"{UNPLANNED_CLAUSE.format(factor=factor)}: {claim}"
     if intent_to_treat:
         sentence += f": {INTENT_TO_TREAT_WORDS}"
     return f"{sentence}."

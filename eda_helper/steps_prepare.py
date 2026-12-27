@@ -57,7 +57,7 @@ from .cache import (
     typed_column,
 )
 from .checkpoints import fingerprint_of
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, WEIGHT_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, UNIT_KEY_PREFIX, ColumnProfile, column_profiles
 from .features import FEATURE_CATALOG, TEXT_TYPE
@@ -126,7 +126,6 @@ SPLIT_PROPOSAL_ID = "split"
 # The key of the Split Proposal's change that holds what its Confirmation score will mean.
 CONFIRMATION_SENTENCE_KEY = "confirmation_sentence"
 # The Split's column for the weight of each row in its stratum.
-WEIGHT_COLUMN = "split_stratum_weight"
 # A column with at least this share of its rows missing, once read, is offered a "was
 # missing" column beside it.
 WAS_MISSING_SHARE = 0.01

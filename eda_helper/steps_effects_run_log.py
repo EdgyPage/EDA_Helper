@@ -7,17 +7,22 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict
+from itertools import chain
+from pathlib import Path
 
 from .artifacts import json_number_of
 from .best_level import BestLevelComparison
+from .cache import read_column_index
 from .effects_models import CONSISTENT, LOGIT, OLS, EffectDependence, NodeEffect
-from .graph import (AdjustmentSet, CausalGraph, ImpliedIndependence, Node, columns_of,
-                    comes_before, is_searched, node_named, reaches_target_without)
+from .graph import (AdjustmentSet, AttachedDataset, CausalGraph, ImpliedIndependence, Node,
+                    columns_of, comes_before, event_columns_among, is_searched, node_named,
+                    reaches_target_without)
 from .graph_data import CheckedIndependence, GraphSearch
 from .records import ArtifactData, LogRow
 from .run_log import record_action
 from .run_log.actions import PERSON
-from .steps_explore_run_log import log_link
+from .run_plan import column_types_of
+from .steps_explore_run_log import log_columns_read, log_link, log_versions
 from .text import number_text
 from .wording import as_sentence, count_of, joined_as_list
 
@@ -26,6 +31,7 @@ from .wording import as_sentence, count_of, joined_as_list
 WHY_MODEL = {OLS: "The Target is a number, so it is fitted by least squares (OLS).",
              LOGIT: "The Target is yes or no, so it is fitted by a Logit."}
 _CLUSTERED = "clustered"
+_MATCHING = "It says which rows are of the same Unit, or go together by a link."
 
 
 # --- What was read ----------------------------------------------------------------------------
@@ -58,6 +64,51 @@ def _node_as_logged(node: Node) -> dict[str, object]:
     return drawn
 
 
+def log_columns(log: list[LogRow], study_folder: Path, record: dict[str, object],
+                graphs: list[CausalGraph]) -> None:
+    """Add a row for each column the Unit table is built from, and what prepare did to it, for
+    each Target of the step's `record`, with the software versions: what a Replay script needs
+    to read the data again. A dataset the links leave out isn't read, so it has no row."""
+    links = record["links"]
+    reasons: dict[str, dict[str, str]] = {}
+    for node in chain.from_iterable(graph.nodes for graph in graphs):
+        for dataset in node.datasets:
+            read = links["datasets"].get(dataset.dataset, {})
+            if node.name == graphs[0].nodes[-1].name or not read.get("is_left_out"):
+                why = _why_read_at(node, dataset, read)
+                reasons[dataset.dataset] = why | reasons.get(dataset.dataset, {})
+    keys_named = {}
+    for read in links["datasets"].values():
+        if read["keys"] is not None:
+            keys_named |= dict.fromkeys(read["keys"], _MATCHING)
+    cutoffs = dict.fromkeys((links["outcome"], links["cutoff_column"]),
+                            "It gives each Unit's cutoff: only what was known by then is read.")
+    for dataset in graphs[0].nodes[-1].datasets:
+        held = column_types_of(read_column_index(study_folder / dataset.dataset))
+        for column, reason in (cutoffs | keys_named).items():
+            if column in held:
+                reasons[dataset.dataset].setdefault(column, reason)
+    for name, why in reasons.items():
+        log_columns_read(log, study_folder / name, record["targets"], why)
+    log_versions(log, record["targets"])
+
+
+def _why_read_at(node: Node, dataset: AttachedDataset, read: dict[str, object]
+                 ) -> dict[str, str]:
+    """Why each column of `dataset` that `node` needs is read, by how its link is `read`."""
+    made = event_columns_among(node.name, columns_of(node))
+    why = {column: f"The graph attaches it to the Node {node.name}."
+           for column in dataset.columns if column not in made}
+    keys = [] if dataset.unit_key is None else [dataset.unit_key]
+    if read.get("keys") is not None:
+        keys += read["keys"]
+    for key in keys:
+        why.setdefault(key, _MATCHING)
+    if read.get("known_at") is not None:
+        why.setdefault(read["known_at"], "It says when each row was known.")
+    return why
+
+
 def log_links(log: list[LogRow], record: dict[str, object], modelled: list[CausalGraph],
               named: list[str], evidence: str) -> None:
     """Add a row for each dataset read onto the Target's Units, by the links in the step's
@@ -81,9 +132,11 @@ def log_links(log: list[LogRow], record: dict[str, object], modelled: list[Causa
         how = "It has no Unit key, so each Unit takes the values of one day."
         if keys:
             how = f"Its rows are matched to the Units by {joined_as_list(keys)}."
-        log_link(log, {"dataset": name, "keys": keys, "columns": list(read_columns),
-                       "known_at": read["known_at"]}, is_named=name in named,
+        log_link(log, {"dataset": name, "known_at": read["known_at"]}, is_named=name in named,
                  evidence=evidence, how=how,
+                 parameters={"keys": keys, "columns": list(read_columns),
+                             "known_at": read["known_at"],
+                             "is_known_at_named": read["is_known_at_named"]},
                  when=f"Only values known by a Unit's cutoff are read, by {read['known_at']}.")
 
 
