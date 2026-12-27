@@ -1,5 +1,6 @@
 """Copilot file 28, `copilot/28-the-run-log.md`, teaches how to read the run log
-(0.6 build ticket 45).
+(0.6 build ticket 45), and file 29, `copilot/29-what-a-log-holds.md`, loaded with it, what each
+kind of run logs and how to read an effects or an experiment run's rows (ticket 34).
 
 A person pastes rows of `packet/run-log.csv`, or names a model or a column, and Copilot follows
 the run, says why a model was dropped or a column left out and by whom, or says that the log
@@ -27,6 +28,7 @@ from test_copilot_files_for_0_5 import has_passage, text_of
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN_LOG = "28-the-run-log.md"
+HOLDS = "29-what-a-log-holds.md"
 # An action written in backticks, by the words the log's actions start with.
 ACTION_NAMED = re.compile(r"`((?:choice|cleaning|column|confirmation|constants|dataset|"
                           r"feature|fill|interactions|leakage|link|model|node|predictor|"
@@ -53,12 +55,15 @@ def test_the_file_names_the_log_its_dictionary_and_the_report_s_page() -> None:
         assert name in text_of(RUN_LOG), name
 
 
-def test_the_file_names_only_actions_and_names_the_log_holds() -> None:
+@pytest.mark.parametrize("name", [RUN_LOG, HOLDS])
+def test_the_file_names_only_actions_and_names_the_log_holds(name: str) -> None:
     held = {*run_log.ACTIONS, *COLUMNS, "model_id"}
     for action in run_log.ACTIONS.values():
         held |= {*action.parameters, *action.may_fill}
-    named = set(ACTION_NAMED.findall(text_of(RUN_LOG)))
-    assert {"model_fitted", "model_dropped", "model_picked", "predictor_removed"} <= named
+    named = set(ACTION_NAMED.findall(text_of(name)))
+    needed = {RUN_LOG: {"model_fitted", "model_dropped", "model_picked", "predictor_removed"},
+              HOLDS: {"fill_chosen", "type_chosen", "effect_estimated", "levels_compared"}}
+    assert needed[name] <= named
     assert named <= held, named - held
 
 
@@ -83,18 +88,29 @@ def test_the_file_teaches_each_way_of_reading_the_log(words: tuple[str, ...]) ->
 @pytest.mark.parametrize("workflow", ["describe", "periods", "forecast"])
 def test_the_file_says_whose_log_doesn_t_hold_its_steps_choices(workflow: str) -> None:
     """These three don't log the choices inside their steps: the Report has them."""
-    assert has_passage(RUN_LOG, workflow, "doesn't hold", "Report")
+    assert has_passage(HOLDS, workflow, "doesn't hold", "Report")
 
 
-@pytest.mark.parametrize(("workflow", "actions"), [
-    ("effects", ("`graph_read`", "`adjustment_set_chosen`", "`effect_estimated`",
-                 "`effect_not_estimated`", "`dependence_tested`")),
-    ("experiment", ("`design_read`", "`randomization_checked`", "`design_fitted`",
-                    "`term_tested`"))])
-def test_the_file_says_which_rows_hold_what_effects_and_experiment_chose(
-        workflow: str, actions: tuple[str, ...]) -> None:
-    assert has_passage(RUN_LOG, workflow, *actions)
-    assert not has_passage(RUN_LOG, workflow, "describe", "periods", "doesn't hold")
+@pytest.mark.parametrize("words", [
+    ("`graph_read`", "only if the graph is right"),
+    ("`adjustment_set_chosen`", "`held_fixed`", "`reasons`", "bias"),
+    ("`effect_estimated`", "`estimate`", "`low`", "`high`", "`contrast_text`"),
+    ("`levels_compared`", "`better`", "most Units", "furthest"),
+    ("`effect_not_estimated`", "`reason`"),
+    ("consistent", "`change_low`", "`change_high`", "holds 0"),
+    ("`graph_checked`", "`contradicted`"),
+    ("`dependence_tested`", "`found`", "`modifier`"),
+    ("`design_read`", "`randomization_checked`", "`design_fitted`", "`terms_left_out`"),
+    ("`term_tested`", "`adjusted_p_value`", "size"),
+    ("`levels_compared`", "`best`", "`tied_for_best`", "worse")])
+def test_the_file_teaches_the_rows_of_effects_and_of_experiment(words: tuple[str, ...]
+                                                               ) -> None:
+    assert has_passage(HOLDS, *words)
+
+
+def test_each_of_the_two_files_sends_its_reader_to_the_other() -> None:
+    assert HOLDS in text_of(RUN_LOG)
+    assert RUN_LOG in text_of(HOLDS)
 
 
 @pytest.mark.parametrize("name", ["CONTEXT.md", "CHANGES.md"])
@@ -107,9 +123,9 @@ def test_no_note_says_that_effects_or_experiment_don_t_log_their_steps(name: str
 
 
 def test_the_file_says_which_rows_hold_prepare_s_choices() -> None:
-    assert has_passage(RUN_LOG, "prepare", "`type_chosen`", "`split_drawn`", "`rows_removed`",
+    assert has_passage(HOLDS, "prepare", "`type_chosen`", "`split_drawn`", "`rows_removed`",
                        "`column_left_out`", "`cleaning_script_run`")
-    assert not has_passage(RUN_LOG, "prepare", "doesn't hold", "how the data was split")
+    assert not has_passage(HOLDS, "prepare", "doesn't hold", "how the data was split")
 
 
 # --- The way there ----------------------------------------------------------------------------
@@ -118,7 +134,8 @@ def test_the_file_says_which_rows_hold_prepare_s_choices() -> None:
 @pytest.mark.parametrize("typed", ["run-log.csv", "run log"])
 def test_start_here_s_index_sends_the_run_log_to_the_file(typed: str) -> None:
     lines = [line for line in start_here_text().splitlines() if INDEX_ROW.match(line)]
-    assert any(typed in line and "28" in INDEX_ROW.match(line).group(2) for line in lines)
+    assert any(typed in line and INDEX_ROW.match(line).group(2).split(",") == [" 28", " 29 "]
+               for line in lines)
 
 
 def test_what_explore_left_out_sends_a_reader_of_the_log_to_the_file() -> None:
@@ -129,8 +146,9 @@ def test_what_explore_left_out_sends_a_reader_of_the_log_to_the_file() -> None:
 
 
 def shown_log_of(*words: str) -> Callable[[copilot_eval.Task], bool]:
-    """A task of this file whose shown log holds each of `words`."""
-    return lambda task: (task.kind == "report_explanation" and task.file.startswith("28")
+    """A task of these files whose shown log holds each of `words`."""
+    return lambda task: (task.kind == "report_explanation"
+                         and task.file in (RUN_LOG, HOLDS)
                          and all(word in task.report for word in words))
 
 
@@ -140,6 +158,11 @@ TASKS_NEEDED = {
     "why a model was dropped": shown_log_of("model_dropped"),
     "who left a column out": lambda task: (shown_log_of("predictor_removed")(task)
                                            or shown_log_of("drop:")(task)),
+    "an effect of a category": shown_log_of("effect_estimated", "levels_compared"),
+    "an effects run's other rows": lambda task: (
+        shown_log_of("effect_not_estimated")(task)
+        or shown_log_of("change_from_earlier")(task)),
+    "an experiment": shown_log_of("design_fitted"),
     "the log doesn't hold it": lambda task: (shown_log_of()(task)
                                              and "doesn't hold" in task.good_answer),
 }
@@ -152,8 +175,11 @@ def test_each_way_of_reading_has_a_dev_task_and_a_held_out_one(
 
 
 def test_every_action_a_task_shows_is_one_the_log_holds() -> None:
-    mine = [task for task in tasks() if task.file.startswith("28")]
-    assert mine
+    mine = [task for task in tasks() if task.file in (RUN_LOG, HOLDS)]
+    assert {task.file for task in mine} == {RUN_LOG, HOLDS}
+    # Each file is loaded with the other.
+    assert all(task.loads_with == [HOLDS[:2] if task.file == RUN_LOG else RUN_LOG[:2]]
+               for task in mine)
     for task in mine:
         named = set(ACTION_NAMED.findall(task.good_answer)) - {"model_id"}
         held = set(run_log.ACTIONS).union(*(action.parameters | action.may_fill
@@ -162,4 +188,6 @@ def test_every_action_a_task_shows_is_one_the_log_holds() -> None:
 
 
 def test_start_here_has_a_routing_task_to_the_file() -> None:
-    assert [task.id for task in tasks() if task.kind == "routing" and "28" in task.routes_to]
+    routed = [task.routes_to for task in tasks() if task.kind == "routing"
+              and {"28", "29"} & set(task.routes_to)]
+    assert routed and all(each == ["28", "29"] for each in routed)

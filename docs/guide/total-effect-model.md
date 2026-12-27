@@ -31,7 +31,8 @@ the Run file names.
   on that contrast), and each Segment's estimate uses the same two values, so the Segments'
   estimates compare like with like; a yes/no exposure moves from no to yes. On the
   Confirmation part, each estimate moves the exposure between the same two values as its
-  estimate on the Training and Validation parts did, so the two measure the same step, and
+  estimate on the Training and Validation parts did, or compares the same two levels of a category,
+  whichever are best there, so the two measure the same step, and
   the Report says whether it is consistent with the earlier estimate there (below).
 - A Segment is estimated only where the graph allows it. If the exposure comes before the
   Segment's column in the graph, it may change that column, and comparing only Units alike in it
@@ -151,7 +152,9 @@ the Run file names.
 
 Where a Node that can't be measured, such as market conditions, leaves no valid set, the
 estimate isn't made, and the Report says which Node to measure. A category exposure
-has no single change to report: each of its levels is compared with the best level instead.
+has no single change to report: each of its levels is compared with the best level instead, or, where
+the Run file names no direction as better, with the level with the most Units. That comparison takes
+every Unit as independent, even where Units share a day's values, so its interval can then be too narrow.
 
 ## Its effect size, and how to read it
 
@@ -199,7 +202,8 @@ ledger) is noted as a check of the graph.
 
 **Is it consistent on the Confirmation part?** Each estimate made on the Training and
 Validation parts is made again on the Confirmation part, over the same step of the exposure,
-and the two are compared. An estimate is consistent with the earlier estimate where the 95%
+and the two are compared. Where the Confirmation part has no Unit at one of a category's two levels,
+the Report says so and gives no estimate. An estimate is consistent with the earlier estimate where the 95%
 interval of the difference (the Confirmation estimate less the earlier one) holds 0: the two
 differ by no more than chance alone gives with this many Units in each part. For example: "It
 is consistent with the earlier estimate on the Confirmation part: the two differ by 0.03 (95%

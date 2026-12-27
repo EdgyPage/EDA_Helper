@@ -54,6 +54,11 @@ _OUTCOMES = ("model_picked", "model_dropped", "model_refused", "model_not_scored
              "model_unranked", "model_kept")
 # The parameters that name the columns a row about several is about.
 _SEVERAL_COLUMNS = ("columns", "columns_dropped", "columns_left_out")
+# The parameters that tell two rows of one action, Target and column apart, such as an
+# exposure's estimates in each Segment, with how the table says each.
+_TOLD_APART_BY = {"contrast_text": "{}", "term": "term {}",
+                  "factor": "between the groups of {}", "modifier": "by {}",
+                  "node": "at the Node {}", "segment": "for {}", "graph": "under {}"}
 # How the id of a Proposal to leave columns out starts, and the answers that let it go ahead.
 _LEAVES_COLUMNS_OUT = ("drop:", "prune:", LEAVE_OUT_PREFIX)
 _WENT_AHEAD = ("proposal_accepted", "proposal_changed")
@@ -193,6 +198,20 @@ def _columns_of(row: LogRow) -> list[str]:
     return list(chain.from_iterable(row.parameters.get(name, []) for name in _SEVERAL_COLUMNS))
 
 
+def _details_of(row: LogRow) -> str:
+    """Which estimate, test or check `row` is about, in words, where its Target and column don't
+    say: "site north rather than site south, at the Node orders, for every Unit, under
+    causal-graph-1". Empty for any other row."""
+    said = []
+    if "first_node" in row.parameters:
+        said.append(f"{row.parameters['first_node']} and {row.parameters['second_node']}")
+    said += [words.format(row.parameters[name]) for name, words in _TOLD_APART_BY.items()
+             if row.parameters.get(name)]
+    if "groups" in row.parameters:
+        said.append(f"comparing {' with '.join(row.parameters['groups'])}")
+    return ", ".join(said)
+
+
 def _proposal_of(row: LogRow) -> str:
     """The id of the Proposal `row` is about; empty for any other row."""
     return str(row.parameters.get("proposal", ""))
@@ -301,6 +320,12 @@ def _log_section(rows: list[LogRow], links: report.ReportLinks) -> Section:
     # Object cells, so a row number stays whole beside the rows that have none.
     table = pd.DataFrame([_cells_of(row, replaced_by.get(row.number), links) for row in rows],
                          dtype=object)
+    details = ""
+    if not table["details"].any():
+        table = table.drop(columns="details")
+    else:
+        details = (" The details say which estimate, test or check a row is about, where the "
+                   "Target and the column don't.")
     row_data = [_row_data_of(row) for row in rows]
     count = number_text(len(rows))
     finding = (f'<p class="log-filters">{"".join(_filter_html(name, rows) for name in FILTERS)}'
@@ -310,7 +335,7 @@ def _log_section(rows: list[LogRow], links: report.ReportLinks) -> Section:
            "the rows that match them all. A row is never changed: one that a later row "
            "replaced no longer holds, and its last cell gives the later row's number. The "
            "column filter also finds the rows about several columns, such as a choice that "
-           "left some out. What an answer such as yes or no means "
+           f"left some out.{details} What an answer such as yes or no means "
            "depends on the action: read it under What each action means. The Data packet's "
            "run-log.csv holds the same rows, with every parameter of each.</p>")
     return Section(key="log", label="The whole log", finding=finding, how_we_know=how)
@@ -324,7 +349,8 @@ def _cells_of(row: LogRow, replaced_by: int | None, links: report.ReportLinks
     if not columns and _columns_of(row):
         columns = joined_as_list(_columns_of(row))
     return {"row": row.number, "step": row.step, "Target": row.target, "model": model,
-            "column": columns, "dataset": row.dataset, "Proposal": _proposal_of(row),
+            "column": columns, "details": _details_of(row), "dataset": row.dataset,
+            "Proposal": _proposal_of(row),
             "action": _in_words(row.action), "who decided": row.by, "answer": row.answer,
             "reason": row.reason, "evidence": page.HtmlCell(html=_evidence_html(row, links)),
             "replaced by row": replaced_by}

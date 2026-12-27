@@ -24,6 +24,7 @@ A published number is in its row at every digit, and is None where the table has
 
 from __future__ import annotations
 
+import itertools
 import re
 from pathlib import Path
 
@@ -256,6 +257,28 @@ def test_each_factor_s_comparison_of_its_levels_has_a_row(factorial: Experimente
         assert row.parameters["rows_read"] == fit_of(factorial, TARGET)["n"]
 
 
+def test_the_best_level_s_row_says_which_others_aren_t_shown_to_be_worse(
+        experiment: Experimented) -> None:
+    rows = rows_of(experiment, "levels_compared")
+    assert rows
+    for row in rows:
+        best, tied = row.parameters["best"], row.parameters["tied_for_best"]
+        levels = row.parameters["levels"]
+        if best is None:
+            assert tied == [] and "none is called best" in row.reason, row
+            continue
+        assert tied == [name for name, level in levels.items()
+                        if name != str(best) and level["low"] <= 0 <= level["high"]], row
+        said = f"shown to be worse than {best}"
+        assert said in row.reason, row
+        assert ("Every other level is" in row.reason) == (tied == []), row
+
+
+def test_the_checks_of_the_randomization_allow_for_chance(experiment: Experimented) -> None:
+    rows = rows_of(experiment, "randomization_checked")
+    assert rows and all("but for chance" in row.reason.lower() for row in rows)
+
+
 def test_a_comparison_s_row_holds_its_warnings_and_the_levels_read_as_other(
         tmp_path: Path) -> None:
     """Ten pages with no better direction: two warnings, and the levels past the most shown."""
@@ -291,3 +314,34 @@ def test_the_log_holds_no_row_of_the_data(experiment: Experimented) -> None:
     # A column of the data would be as long as the experiment, of hundreds of rows.
     assert max(len(held) for row in run_log.read_log(packet)
                for held in lists_in(row.parameters)) < 100
+
+
+# --- At size ----------------------------------------------------------------------------------
+
+
+def _run_of_factors(folder: Path, count: int) -> Experimented:
+    """An experiment of `count` Factors of two levels each, every combination run 12 times."""
+    eh.new_study(folder)
+    factors = [f"factor_{place}" for place in range(count)]
+    levels = np.array(list(itertools.product(["high", "low"], repeat=count)) * 12)
+    table = pd.DataFrame(levels, columns=factors)
+    table["order_id"] = [f"o{number:04d}" for number in range(len(table))]
+    table["minutes"] = np.random.default_rng(8).normal(10, 1, len(table))
+    write_clean(folder, "clean-orders-1", table,
+                {**dict.fromkeys(factors, CATEGORY), "order_id": LABEL, "minutes": NUMBER},
+                unit_key="order_id", date_column=None)
+    return experiment_run(folder, "factors", {
+        "targets": [{"target": "minutes", "predictors": factors, "notes": ""}],
+        "hypotheses": []}, {"factors": factors})
+
+
+def test_the_rows_grow_with_the_factors_and_their_pairs(tmp_path: Path) -> None:
+    """Each Factor has one comparison of its levels, and each term one test: the Factors and
+    their pairs, as the published table has. Every other row is one for each run or Target."""
+    for count in (2, 4):
+        run = _run_of_factors(tmp_path / f"study-{count}", count)
+        pairs = count * (count - 1) // 2
+        assert len(rows_of(run, "levels_compared")) == count
+        assert len(rows_of(run, "term_tested")) == count + pairs
+        for action in ("design_read", "design_fitted", "randomization_checked"):
+            assert len(rows_of(run, action)) == 1, action

@@ -76,7 +76,8 @@ _HOW_ESTIMATED = {
     "standard_errors": "the kind of standard errors: HC3 or HC0, which allow a spread that "
                        "differs between Units; clustered, for Units that share values; or "
                        "classical, for a category exposure, which take the spread to be the "
-                       "same for every Unit",
+                       "same for every Unit and every Unit as independent, even where Units "
+                       "share values",
     "clusters": "how many groups they are clustered on; empty where they aren't",
     "held_fixed": "the columns its model holds fixed",
     "rows_read": "how many Units its model read",
@@ -89,8 +90,13 @@ _MADE_AGAIN = {
                     "times, that gave a Node with no Unit key its values. The Node is the "
                     "exposure's. Where the exposure's Node has a Unit key, it is the first "
                     "Node held fixed that has none",
-    "verdict": "on the Confirmation part, whether it is consistent with the earlier one; empty "
-               "where there is no earlier one"}
+    "verdict": "on the Confirmation part, whether it is consistent with the earlier one: "
+               "whether the interval of change_from_earlier holds 0, which doesn't show that "
+               "the two are the same; empty where there is no earlier one",
+    "change_from_earlier": "on the Confirmation part, this estimate less the earlier one; "
+                           "empty where there is no earlier one",
+    "change_low": "the lower end of that change's interval",
+    "change_high": "the upper end of that change's interval"}
 
 # What each Workflow's log leaves out: the choices its steps make and don't log.
 _NOT_LOGGED = {
@@ -140,8 +146,10 @@ _HELD_BY_EXPERIMENT = """\
 It holds the Proposals and your answers, the Clean dataset read, the design and its Factors,
 each check of the randomization, and for each Target the model fitted, the terms it kept, the
 terms it left out and why, each effect with its interval, each term's test, each warning, and
-each Factor's levels compared to find the best level. It doesn't hold the ANOVA table's sums of
-squares, or how many rows ran each combination of the Factors' levels: the Report does."""
+each Factor's levels compared: with the best level, and which others aren't shown to be worse,
+or, where the Run file doesn't say which way is better, with the one with the most rows. It
+doesn't hold the ANOVA table's sums of squares, or how many rows ran each combination of the
+Factors' levels: the Report does."""
 _HELD_BY_OTHERS = """\
 {strong}It isn't the whole list of what this run decided.{strong} It holds the
 Proposals and your answers, the columns a Proposal changed, the Cleaning scripts run, and that
@@ -202,13 +210,15 @@ ACTIONS: dict[str, Action] = {
                                 "the script's file name and SHA-256 hash",
             "is_one_of_several": "whether the Run file names more than one Clean dataset"}),
     "dataset_left_out": Action(
-        meaning="The run goes on without some Predictors, since their dataset can't be linked.",
+        meaning="The run goes on without a dataset it can't link: for explore, without its "
+                "Predictors, and for effects, without what it measures.",
         parameters={"left_out": "what the run left out, and why"}),
     "link_used": Action(
-        meaning="Predictors were read from another dataset onto the Target's rows.",
+        meaning="Columns were read from another dataset: for explore, Predictors, onto the "
+                "Target's rows; for effects, columns that measure a Node, onto the Units.",
         by=(TOOLBOX, PERSON), columns=("dataset", "evidence"), parameters={
             "keys": "the columns its rows are matched by",
-            "columns": "the Predictors read from it"},
+            "columns": "the columns read from it"},
         may_fill={"known_at": "the column that says when a value was known; empty where the "
                               "Run file says that its values never change"}),
     "target_read": Action(
@@ -467,7 +477,8 @@ ACTIONS: dict[str, Action] = {
         may_fill={"class": "the class whose leaderboard it is, where a Target of several has "
                            "one for each"}),
     "warning_given": Action(
-        meaning="The run warned about a Target's models.", columns=("target", "evidence")),
+        meaning="The run warned about something that a Target's results rest on: its data or "
+                "its models.", columns=("target", "evidence")),
     "node_compared": Action(
         meaning="A dataset got its place in the order that shows what each one adds.",
         columns=("target", "dataset", "evidence"), parameters={
@@ -478,8 +489,9 @@ ACTIONS: dict[str, Action] = {
         columns=("target",)),
     # What effects read and chose.
     "graph_read": Action(
-        meaning="Effects read a Causal graph the Run file names. What it draws holds for every "
-                "estimate under it.",
+        meaning="Effects read a Causal graph the Run file names. The graph is assumed, not "
+                "shown: each estimate under it is the exposure's effect only if the graph is "
+                "right.",
         by=(PERSON,), columns=("evidence",), parameters=_GRAPH | {
             "nodes": "each Node in time order, the Target's last: whether it can be measured, "
                      "its datasets with their columns and Unit key, its exposures, and the "
@@ -536,7 +548,8 @@ ACTIONS: dict[str, Action] = {
     "adjustment_set_chosen": Action(
         meaning="The graph says what the estimate of an exposure's effect holds fixed. A route "
                 "is a chain of arrows that joins two Nodes, whichever way each arrow points. "
-                "It is open where it can make the two look related.",
+                "It is open where it can make the two look related. What it says holds only "
+                "if the graph is right.",
         columns=("column", "evidence"), parameters=_ESTIMATED_FOR | {
             "held_fixed": "the columns its model holds fixed; empty for none. Within a "
                           "Segment, one that takes a single value there is left out",
@@ -548,16 +561,17 @@ ACTIONS: dict[str, Action] = {
         may_fill={"reaches_target": "whether the graph draws a path from its Node to the "
                                     "Target. Where not, the estimate checks the graph"}),
     "effect_estimated": Action(
-        meaning="An exposure's effect was estimated for a Target under a graph. It keeps every "
-                "digit, for a script to be checked against.",
+        meaning="An exposure's effect was estimated for a Target under a graph. It is the "
+                "effect only if the graph is right. The row keeps every digit, for a script to "
+                "be checked against.",
         columns=("target", "column", "evidence"),
         parameters=_ESTIMATED_FOR | _PARTS_READ | _HOW_ESTIMATED | {
             "segment": "the Segment it is for, or every Unit",
-            "model": "OLS for a number Target, Logit for a yes/no one, or MCB, each level "
-                     "against the best, for a category exposure",
+            "model": "OLS for a number Target, Logit for a yes/no one, or MCB for a category "
+                     "exposure, whose levels are each compared with one of them",
             "contrast": "the two values the exposure moves between; empty for a category",
-            "estimate": "the change in the Target, in the Target's own units, or in "
-                        "percentage points for a yes/no one",
+            "estimate": "the change in the Target across that contrast, in the Target's own "
+                        "units, or in percentage points for a yes/no one",
             "low": "the lower end of its interval", "high": "the upper end of its interval"},
         may_fill=_P_VALUES | _MADE_AGAIN | {
             "p_value": "the test's p-value; empty where there is none. For a category "
@@ -566,9 +580,13 @@ ACTIONS: dict[str, Action] = {
                        "disagree",
             "contrast_text": "what was compared, in words: for a category, the two levels, "
                              "the estimate being the first's less the second's",
-            "better": "the direction the Run file says is better; empty where it names none, "
-                      "and a category's levels are then compared with the one with the most "
-                      "rows",
+            "levels_compared": "for a category, those two levels: the one the estimate is of, "
+                               "then the one it is compared with. They are the best level, or "
+                               "the one with the most Units where the Run file says neither "
+                               "way is better, and the level furthest from it, never Other. "
+                               "On the Confirmation part they are the earlier estimate's two. "
+                               "Empty for any other exposure",
+            "better": "the direction the Run file says is better; empty where it names none",
             "units": "the units of the estimate; empty where the Run file names none",
             "rows_left_out": "how many Units lack a value it needs",
             "reaches_target": "whether the graph draws a path from the exposure's Node to the "
@@ -691,15 +709,19 @@ ACTIONS: dict[str, Action] = {
             "declared": "whether a hypothesis in the Run file names it. A declared term is "
                         "adjusted by Holm, and any other by Benjamini-Hochberg"}),
     "levels_compared": Action(
-        meaning="A Factor's levels were each compared with the best one.",
+        meaning="A Factor's levels were each compared with the best one, or, where the Run "
+                "file doesn't say which way is better, with the one with the most rows.",
         columns=("target", "column", "evidence"), parameters={
             "better": "the direction the Run file says is better; empty where it names none",
-            "best": "the best level; empty where no direction is better",
+            "best": "the level that did best here; empty where no direction is better. "
+                    "Another level can be as good: read tied_for_best",
             "held_fixed": "the other Factors, which adjusted_spread takes out; empty for a "
                           "yes/no Target",
             "rows_read": "how many rows it read"},
         may_fill={
             "reference": "the level each is compared with",
+            "tied_for_best": "the other levels not shown to be worse than the best; empty for "
+                             "none, or where no direction is better",
             "folded_into_other": "the levels read together as one level, Other, most rows "
                                  "first; empty where each level was read by itself",
             "warnings": "what it warned of; empty for nothing",

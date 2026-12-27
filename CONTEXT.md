@@ -626,7 +626,8 @@ search's choices and what became of each model. In prepare it also holds each co
 each Cleaning script changed, each column made or left out, how many rows were left out for each
 cause, and how the Split was drawn. In effects it also holds each Causal graph read, what each
 estimate holds fixed, and each estimate and test, or why there is none. In experiment it also holds
-the design, the randomization checks, and each Target's model with its effects and tests. Describe,
+the design, the randomization checks, each Target's model with its effects and tests, and each
+Factor's levels compared. Describe,
 periods and forecast don't log the choices inside their steps yet. It holds no row of the data, but it can hold levels of a category, where a script needs
 them. The run only adds rows, and a new row can replace an earlier one. A Recipe is made from it.
 _Avoid_: history, audit log, run journal

@@ -56,12 +56,11 @@ from .refusals import refuse
 from .run_file import better_of, is_time_to_event, one_clean_dataset, target_units_of
 from .run_log import record_action
 from .run_log.actions import PERSON
-from .steps_effects_run_log import WHY_MODEL
+from .steps_effects_run_log import WHY_MODEL, best_level_text
 from .steps_explore_run_log import log_clean_datasets
-from .steps_explore_run_log_search import as_sentence
 from .suite_tests import ledger_id_of
 from .text import number_text
-from .wording import factor_clause_sentence, joined_as_list, level_words
+from .wording import as_sentence, factor_clause_sentence, joined_as_list, level_words
 
 READ_ID = "test:experiment-read"
 CELLS_ID = "table:experiment-cells"
@@ -315,8 +314,8 @@ def _log_sample_ratio(log: list[LogRow], ratio: SampleRatio, design: Design,
                               "rows": {str(group): int(rows)
                                        for group, rows in ratio.counts.items()},
                               "warnings": [] if ratio.warning is None else [ratio.warning]},
-                  reason="Random assignment should give each group its share of the rows: "
-                         f"{plan}.")
+                  reason="But for chance, random assignment gives each group its share of the "
+                         f"rows: {plan}.")
 
 
 def _log_balance(log: list[LogRow], factor: str, column: str, check: Balance) -> None:
@@ -325,8 +324,9 @@ def _log_balance(log: list[LogRow], factor: str, column: str, check: Balance) ->
     record_action(log, "randomization_checked", column=column, evidence=BALANCE_ID,
                   parameters={"check": "balance", "factor": factor,
                               "differences": compared.to_dict(), "warnings": check.warnings},
-                  reason=f"The Run file says {column} was measured before treatment, so random "
-                         f"assignment of {factor} should leave its groups alike on it.")
+                  reason=f"The Run file says {column} was measured before treatment, so "
+                         f"random assignment of {factor} leaves its groups alike on it, but "
+                         "for chance.")
 
 
 def _log_fit(log: list[LogRow], result: DesignEffects, design: Design,
@@ -397,10 +397,12 @@ def _log_levels(log: list[LogRow], table: ArtifactData, comparison: BestLevelCom
                 factor: str, target: str, better: str | None, held_fixed: list[str]) -> None:
     """Add a row for one Factor's levels compared with the best, as the published `table`
     holds them; `held_fixed` are the other Factors each level's adjusted spread takes out."""
-    why = f"The Run file says {better} is better, so each level is compared with the best."
     if better is None:
         why = ("The Run file doesn't say which way is better, so each level is compared with "
-               "the one with the most rows.")
+               f"the one with the most rows, {comparison.reference}, and none is called best.")
+    else:
+        why = (f"The Run file says {better} is better, so each level is compared with the best "
+               f"one here, {comparison.best}. {best_level_text(comparison)}")
     levels = table.data.set_index("level")[["estimate", "difference", "low", "high", "spread",
                                             "adjusted_spread"]]
     record_action(log, "levels_compared", target=target, column=factor, evidence=table.id,
@@ -409,6 +411,7 @@ def _log_levels(log: list[LogRow], table: ArtifactData, comparison: BestLevelCom
                               "reference": comparison.reference, "held_fixed": held_fixed,
                               "rows_read": table.n, "levels": levels.to_dict("index"),
                               "folded_into_other": comparison.folded,
+                              "tied_for_best": comparison.others_tied_for_best,
                               "warnings": comparison.warnings})
 
 

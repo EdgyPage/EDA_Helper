@@ -33,19 +33,28 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
 import eda_helper as eh
+import scaling
 import test_steps_effects as effects_study
 import test_steps_effects_dependence as dependence_study
 import test_steps_effects_links as links_study
 import test_steps_effects_questions as questions_study
-from eda_helper import run_file, run_log, steps_effects
-from eda_helper.records import StepInputs, StepResult
+from eda_helper import effects_models, report, run_file, run_log, steps_effects
+from eda_helper.effects_models import EVERY_UNIT, NodeEffect
+from eda_helper.graph import AttachedDataset, CausalGraph, Node, adjustment_set
+from eda_helper.records import ArtifactData, StepInputs, StepResult
+from eda_helper.report_decided import how_this_run_decided
 from eda_helper.run_log.log import LOG_FILE, standing_rows, with_step_rows
+from eda_helper.steps_effects_run_log import log_adjustment_set, log_effects
+from report_checks import elements_of, text_of, tree_of
 from test_replay_script import lists_in
 from test_steps_effects_links import study as shipped_study  # noqa: F401 (a fixture)
 from test_steps_effects_segments import results_through_node_effects
@@ -54,6 +63,10 @@ EARLIER_PARTS, CONFIRMATION_PART = ["training", "validation"], ["confirmation"]
 # Each step that estimates, with the start of its tables' ids and the parts it reads.
 ESTIMATING = {"node_effects": (steps_effects.NODE_EFFECTS_ID, EARLIER_PARTS),
               "confirmation": (steps_effects.CONFIRMATION_ID, CONFIRMATION_PART)}
+# How far an estimate made again is from the earlier one: each parameter, and the column of
+# confirmation's table that holds it.
+CHANGE_COLUMNS = {"change_from_earlier": "difference", "change_low": "difference_low",
+                  "change_high": "difference_high"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -266,8 +279,96 @@ def test_each_estimate_published_has_one_row_with_how_it_was_made(logged: Logged
         assert held["contrast"] == (None if ends == [None, None] else ends), key
         for name in ("estimate", "low", "high"):
             assert held[name] == as_logged(each[name]), (key, name)
+        levels = [each["contrast_level"], each["contrast_reference"]]
+        assert held["levels_compared"] == (None if levels == ["", ""] else levels), key
         if step == "confirmation":
             assert held["verdict"] == each["verdict"], key
+            for name, column in CHANGE_COLUMNS.items():
+                assert held[name] == as_logged(each[column]), (key, name)
+
+
+def test_confirmation_s_rows_compare_the_levels_the_earlier_rows_did(logged: Logged) -> None:
+    before, again = ({(row.target, row.parameters["graph"]): row.parameters["levels_compared"]
+                      for row in logged.of("effect_estimated", step) if row.column == "site"
+                      and row.parameters["segment"] == EVERY_UNIT} for step in ESTIMATING)
+    assert before and again == before
+
+
+def test_an_estimate_made_again_says_what_its_verdict_rests_on(logged: Logged) -> None:
+    for row in logged.of("effect_estimated", "confirmation"):
+        low, high = row.parameters["change_low"], row.parameters["change_high"]
+        holds = "leaves out 0"
+        if low <= 0 <= high:
+            holds = "holds 0"
+            assert "doesn't show that the two are the same" in row.reason
+        assert ("since the interval of its change from the earlier estimate "
+                f"{holds}") in row.reason
+
+
+def test_a_category_s_estimate_says_which_level_it_is_against_and_why(logged: Logged) -> None:
+    """No Target of the run has a direction that is better, so no level is the best."""
+    rows = [row for row in logged.of("effect_estimated") if row.parameters["model"] == "MCB"]
+    assert rows
+    for row in rows:
+        level, reference = row.parameters["levels_compared"]
+        assert "the best one" not in row.reason
+        assert f"site {level}" in row.reason and f"site {reference}" in row.reason
+        if row.step == "confirmation":
+            assert "so those two are compared again" in row.reason
+        else:
+            assert f"the one with the most Units, site {reference}" in row.reason
+            assert f"The estimate is of site {level}, the level furthest from it." in row.reason
+        # Only the true graph holds the staff of the day fixed.
+        shares = "share a day share values the model reads, and this comparison can't" in (
+            row.reason)
+        assert "takes every Unit as independent" in row.reason
+        assert shares == ("staff" in row.parameters["held_fixed"])
+
+
+def test_a_category_s_estimate_names_the_best_level_and_those_not_shown_to_be_worse() -> None:
+    rng = np.random.default_rng(4)
+    site = np.repeat(["north", "south", "east"], 400)
+    shift = {"north": 0.0, "south": 2.0, "east": 0.0}
+    table = pd.DataFrame({"site": site, "days": rng.normal(5.0, 1.0, len(site))
+                          + np.array([shift[name] for name in site])})
+    graph = CausalGraph(version="causal-graph-1", nodes=[
+        Node(name="orders", datasets=[AttachedDataset(
+            dataset="clean-orders-1", columns=["site"], unit_key="id")], exposures=["site"]),
+        Node(name="deliveries", datasets=[AttachedDataset(
+            dataset="clean-deliveries-1", columns=["days"], unit_key="id")])],
+        edges=[("orders", "deliveries")])
+    [effect] = effects_models.node_effects_of(
+        table, [graph], targets=["days"], day_columns={}, dropped_out_share=0.0, segments={},
+        level=0.95, better_of={"days": "lower"})
+    log: list[run_log.LogRow] = []
+    log_effects(log, ArtifactData(id="table:node-effects-days", kind="table", title="",
+                                  caption="", n=len(table), data=pd.DataFrame()), [effect],
+                parts=EARLIER_PARTS, level=0.95, better={"days": "lower"})
+    best = effect.comparison.best
+    [other] = {"north", "east"} - {best}
+    assert (f"best one here, site {best}. {other} isn't shown to be worse than {best}"
+            ) in log[0].reason
+    assert "share values" not in log[0].reason
+
+
+def test_the_page_tells_every_estimate_s_row_from_every_other(logged: Logged) -> None:
+    inputs = StepInputs(run_file=run_file.starting_run_file("effects"), earlier={},
+                        study_folder=logged.run_folder.parent)
+    links = dataclasses.replace(report.links_of(inputs, []), workflow="effects",
+                                log=logged.rows)
+    page = " ".join(section.finding for section in how_this_run_decided(inputs, links)
+                    if section.key == "log")
+    [table] = [element for element in elements_of(tree_of(page)) if element.tag == "table"]
+    header, *shown = ([text_of(cell) for cell in elements_of(row) if cell.tag in ("th", "td")]
+                      for row in elements_of(table) if row.tag == "tr")
+    table = pd.DataFrame(shown, columns=header)
+    about = table[table["action"].isin(["effect estimated", "effect not estimated",
+                                        "graph checked", "adjustment set chosen"])]
+    assert len(about) > 50
+    names = ["step", "Target", "column", "details", "action"]
+    assert not about.duplicated(names).any(), about[about.duplicated(names, keep=False)][names]
+    assert about["details"].str.contains("site north rather than site south, at the Node "
+                                         "orders, for every Unit").any()
 
 
 @pytest.mark.parametrize("step", ESTIMATING)
@@ -350,6 +451,10 @@ def test_each_adjustment_set_is_logged_with_why_each_column_is_held(
         assert ", ".join(held["left_out"]) == each["same_node_columns_left_out"], key
         assert set(held["reasons"]) == set(held["held_fixed"]), key
         assert all(why.strip() for why in held["reasons"].values()), key
+        assert rows[key].reason.startswith("If the graph is right, "), key
+        for column, why in held["reasons"].items():
+            if column not in held["minimal_held_fixed"]:
+                assert "isn't needed to remove bias if the graph is right" in why, (key, column)
 
 
 @pytest.mark.parametrize(("step", "start", "parts"), [
@@ -389,6 +494,9 @@ def test_each_pair_tried_has_one_row_that_says_what_was_compared_or_why_it_was_n
             assert held[name] == as_logged(each[name]), (key, name)
         if step == "node_effects":
             assert held["found"] == each["found"], key
+        else:
+            for name in CHANGE_COLUMNS:
+                assert held[name] == as_logged(each[name]), (key, name)
 
 
 # --- Where the data and a graph disagree ------------------------------------------------------
@@ -426,3 +534,61 @@ def test_each_question_a_graph_raises_has_a_row_with_its_second_estimate(
         assert ", ".join(held["held_fixed_with_column"]) == each["held_fixed_with_column"], key
         for name in ("estimate_with_column", "low_with_column", "high_with_column"):
             assert held[name] == as_logged(each[name]), (key, name)
+
+
+# --- At size ----------------------------------------------------------------------------------
+
+
+def _estimated(nodes: int, segments: int) -> tuple[pd.DataFrame, CausalGraph, list[NodeEffect]]:
+    """Each effect of `nodes` Nodes of one exposure each, unjoined to one another, for every
+    Unit and for each of `segments` Segments."""
+    rng = np.random.default_rng(6)
+    names = [f"n{place:02d}" for place in range(nodes)]
+    table = pd.DataFrame({name: rng.normal(size=800) for name in names})
+    table["days"] = table.sum(axis=1) + rng.normal(size=800)
+    measured = [Node(name=f"at {name}", exposures=[name] if name != "days" else [],
+                     datasets=[AttachedDataset(dataset=f"clean-{name}-1", columns=[name],
+                                               unit_key="id")]) for name in table]
+    graph = CausalGraph(version="causal-graph-1", nodes=measured,
+                        edges=[(node.name, "at days") for node in measured[:-1]])
+    places = np.arange(len(table)) % segments
+    effects = effects_models.node_effects_of(
+        table, [graph], targets=["days"], day_columns={}, dropped_out_share=0.0,
+        segments={f"group = {place}": places == place for place in range(segments)},
+        level=0.95)
+    return table, graph, effects
+
+
+def _logged_at(nodes: int, segments: int) -> Callable[[], list[run_log.LogRow]]:
+    """The job that logs the adjustment sets and effects of `_estimated`, made beforehand."""
+    table, graph, effects = _estimated(nodes, segments)
+    published = ArtifactData(id="table:node-effects-days", kind="table", title="", caption="",
+                             n=len(table), data=pd.DataFrame(index=range(len(effects))))
+    found = [adjustment_set(graph, node.name, exposure)
+             for node in graph.nodes for exposure in node.exposures]
+
+    def job() -> list[run_log.LogRow]:
+        log: list[run_log.LogRow] = []
+        for each in found:
+            log_adjustment_set(log, graph, each, "table:adjustment-sets")
+        log_effects(log, published, effects, parts=EARLIER_PARTS, level=0.95, better={})
+        return log
+    return job
+
+
+def test_the_rows_double_with_the_nodes_and_with_the_segments() -> None:
+    """One adjustment set for each exposure, and one estimate for each and each Segment."""
+    for nodes, segments in ((4, 3), (8, 3), (4, 6)):
+        rows = Counter(row.action for row in _logged_at(nodes, segments)())
+        assert rows == {"adjustment_set_chosen": nodes,
+                        "effect_estimated": nodes * (1 + segments)}
+
+
+@pytest.mark.scaling
+def test_logging_the_effects_takes_as_long_again_for_twice_the_nodes() -> None:
+    scaling.check_time_scales(lambda nodes: _logged_at(nodes, 3), (4, 8), turns=20)
+
+
+@pytest.mark.scaling
+def test_logging_the_effects_takes_as_long_again_for_twice_the_segments() -> None:
+    scaling.check_time_scales(lambda segments: _logged_at(6, segments), (4, 8), turns=20)

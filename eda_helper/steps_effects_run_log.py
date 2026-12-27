@@ -9,21 +9,22 @@ import math
 from dataclasses import asdict
 
 from .artifacts import json_number_of
-from .effects_models import LOGIT, MCB, OLS, EffectDependence, NodeEffect
+from .best_level import BestLevelComparison
+from .effects_models import CONSISTENT, LOGIT, OLS, EffectDependence, NodeEffect
 from .graph import (AdjustmentSet, CausalGraph, ImpliedIndependence, Node, columns_of,
                     comes_before, is_searched, node_named, reaches_target_without)
 from .graph_data import CheckedIndependence, GraphSearch
 from .records import ArtifactData, LogRow
 from .run_log import record_action
-from .run_log.actions import PERSON, TOOLBOX
-from .steps_explore_run_log_search import as_sentence
-from .wording import count_of, joined_as_list
+from .run_log.actions import PERSON
+from .steps_explore_run_log import log_link
+from .text import number_text
+from .wording import as_sentence, count_of, joined_as_list
 
-# Why each model was the one fitted, in effects and in experiment.
+# Why each model was the one fitted, in effects and in experiment. A category exposure, whose
+# levels are compared instead, has `_why_levels_compared`.
 WHY_MODEL = {OLS: "The Target is a number, so it is fitted by least squares (OLS).",
-             LOGIT: "The Target is yes or no, so it is fitted by a Logit.",
-             MCB: "The exposure is a category, so each of its levels is compared with the "
-                  "best one (MCB)."}
+             LOGIT: "The Target is yes or no, so it is fitted by a Logit."}
 _CLUSTERED = "clustered"
 
 
@@ -80,16 +81,10 @@ def log_links(log: list[LogRow], record: dict[str, object], modelled: list[Causa
         how = "It has no Unit key, so each Unit takes the values of one day."
         if keys:
             how = f"Its rows are matched to the Units by {joined_as_list(keys)}."
-        when = "The Run file says that its values never change."
-        if read["known_at"] is not None:
-            when = f"Only values known by a Unit's cutoff are read, by {read['known_at']}."
-        by, whose = TOOLBOX, ""
-        if name in named:
-            by, whose = PERSON, " The Run file names this link."
-        record_action(log, "link_used", by=by, dataset=name, evidence=evidence,
-                      parameters={"keys": keys, "columns": list(read_columns),
-                                  "known_at": read["known_at"]},
-                      reason=f"{how} {when}{whose}")
+        log_link(log, {"dataset": name, "keys": keys, "columns": list(read_columns),
+                       "known_at": read["known_at"]}, is_named=name in named,
+                 evidence=evidence, how=how,
+                 when=f"Only values known by a Unit's cutoff are read, by {read['known_at']}.")
 
 
 def log_units(log: list[LogRow], record: dict[str, object], evidence: str) -> None:
@@ -179,11 +174,13 @@ def log_adjustment_set(log: list[LogRow], graph: CausalGraph, found: AdjustmentS
     reasons |= dict.fromkeys(own, "The graph marks it as recorded before "
                                   f"{found.exposure_column} in the same Node, "
                                   f"{found.exposure_node}.")
-    why = ("With these columns held fixed, the graph leaves no route open between the exposure "
-           "and the Target but the exposure's own.")
+    why = ("If the graph is right, no route between the exposure and the Target but the "
+           "exposure's own is open once these columns are held fixed.")
     if not found.columns:
-        why = ("The graph leaves no route open between the exposure and the Target but the "
-               "exposure's own, so nothing is held fixed.")
+        why = ("If the graph is right, no route between the exposure and the Target but the "
+               "exposure's own is open, so nothing is held fixed.")
+    why += (" Something that moves both and isn't in the graph could still make them look "
+            "related.")
     record_action(log, "adjustment_set_chosen", column=found.exposure_column, evidence=evidence,
                   reason=" ".join([why, *found.notes]),
                   parameters={"graph": graph.version, "node": found.exposure_node,
@@ -196,10 +193,14 @@ def log_adjustment_set(log: list[LogRow], graph: CausalGraph, found: AdjustmentS
 def _why_node_held(graph: CausalGraph, found: AdjustmentSet, name: str) -> str:
     """Why the columns of the Node `name` are held fixed, from where `graph` draws it."""
     exposure, target = found.exposure_node, found.target_node
+    if not set(columns_of(node_named(graph, name))) & set(found.minimal_columns):
+        return (f"It measures {name}, which the graph draws before {target}. It isn't needed "
+                "to remove bias if the graph is right. It is held since it can make the "
+                "interval narrower.")
     if not comes_before(graph, name, exposure):
         return (f"It measures {name}, which the graph draws before {target} and not before "
-                f"{exposure}. Holding it fixed takes out change in the Target that isn't the "
-                "exposure's.")
+                f"{exposure}. It helps to close the routes to the Target other than the "
+                "exposure's own.")
     if reaches_target_without(graph, name, exposure):
         return (f"It measures {name}, which the graph draws before {exposure} and, by another "
                 f"route, before {target}, so it could make the two look related.")
@@ -223,6 +224,7 @@ def log_effects(log: list[LogRow], table: ArtifactData, effects: list[NodeEffect
             continue
         parameters = about | _fit_parameters_of(effect, level) | {
             "contrast": _ends_of(effect.contrast_values), "contrast_text": effect.contrast,
+            "levels_compared": effect.levels_compared,
             "better": better.get(effect.target), "rows_left_out": effect.rows_left_out,
             "reaches_target": effect.reaches_target, "units": effect.units,
             "estimate": effect.estimate, "low": effect.interval[0], "high": effect.interval[1],
@@ -235,16 +237,38 @@ def log_effects(log: list[LogRow], table: ArtifactData, effects: list[NodeEffect
             "minimal_high": effect.minimal_interval[1],
             "sensitivity": effect.sensitivity,
             "interval_sensitivity": effect.interval_sensitivity}
+        reason = _why_estimated(effect, better.get(effect.target))
         if verdicts is not None:
-            parameters["verdict"] = verdicts[place]
+            change = table.data.iloc[place][["difference", "difference_low",
+                                             "difference_high"]]
+            parameters |= {"verdict": verdicts[place]} | _change_of(change.tolist())
+            reason = " ".join([reason, *_what_verdict_says(verdicts[place])])
         record_action(log, "effect_estimated", target=effect.target, column=effect.exposure,
-                      evidence=table.id, parameters=parameters,
-                      reason=_why_estimated(effect))
+                      evidence=table.id, parameters=parameters, reason=reason)
 
 
 def _verdicts_of(table: ArtifactData) -> list[str] | None:
     """The verdict on each row of a table of estimates made again, None for any other table."""
     return table.data["verdict"].tolist() if "verdict" in table.data else None
+
+
+def _change_of(change: list[float]) -> dict[str, float | None]:
+    """How far an estimate made again is from the earlier one, with its interval's two ends."""
+    names = ("change_from_earlier", "change_low", "change_high")
+    return {name: json_number_of(value) for name, value in zip(names, change, strict=True)}
+
+
+def _what_verdict_says(verdict: str) -> list[str]:
+    """What the `verdict` on an estimate made again rests on, as a sentence; none where there is
+    no earlier estimate."""
+    if not verdict:
+        return []
+    if verdict == CONSISTENT:
+        return ["It is called consistent since the interval of its change from the earlier "
+                "estimate holds 0. A wide interval holds 0 easily, so that doesn't show that "
+                "the two are the same."]
+    return ["It is called not consistent since the interval of its change from the earlier "
+            "estimate leaves out 0."]
 
 
 def _ends_of(contrast: tuple[float, float]) -> list[float] | None:
@@ -266,8 +290,9 @@ def _fit_parameters_of(effect: NodeEffect | EffectDependence, level: float
     return parameters
 
 
-def _why_estimated(effect: NodeEffect) -> str:
-    """Why an effect was estimated, by this model and with these standard errors."""
+def _why_estimated(effect: NodeEffect, better: str | None) -> str:
+    """Why an effect was estimated, by this model and with these standard errors; `better` is
+    the direction the Run file says is better for its Target."""
     why = f"The graph names {effect.exposure} as an exposure of {effect.node}."
     if not effect.reaches_target:
         why += (" It draws no path from there to the Target, so the estimate checks the graph "
@@ -275,7 +300,55 @@ def _why_estimated(effect: NodeEffect) -> str:
     if effect.standard_error_kind == _CLUSTERED:
         why += (f" Units that share a {effect.clustered_by.noun} share values the model reads, "
                 "so its standard errors are clustered by it.")
-    return f"{why} {WHY_MODEL[effect.model]}"
+    if effect.comparison is not None:
+        return f"{why} {_why_levels_compared(effect, better)}"
+    why += f" {WHY_MODEL[effect.model]}"
+    if effect.minimal_adjustment != effect.adjustment:
+        width, minimal = (number_text(high - low) for low, high in (
+            effect.interval, effect.minimal_interval))
+        fewest = "nothing"
+        if effect.minimal_adjustment:
+            fewest = joined_as_list(effect.minimal_adjustment)
+        why += f" Its interval is {width} wide. With {fewest} held fixed, it is {minimal} wide."
+    return why
+
+
+def _why_levels_compared(effect: NodeEffect, better: str | None) -> str:
+    """Which level of a category exposure each other one was compared with and why, which two
+    the estimate is of, and why its standard errors aren't clustered."""
+    comparison = effect.comparison
+    level, reference = (f"{effect.exposure} {name}" for name in effect.levels_compared)
+    if effect.is_made_again:
+        why = (f"The exposure is a category, and the earlier estimate compared {level} with "
+               f"{reference}, so those two are compared again, whichever levels are furthest "
+               "apart here.")
+    elif comparison.best is not None:
+        why = (f"The exposure is a category and the Run file says {better} is better, so each "
+               f"level is compared with the best one here, {reference}. "
+               f"{best_level_text(comparison)} The estimate is of {level}, the level furthest "
+               "from it.")
+    else:
+        why = ("The exposure is a category and the Run file doesn't say which way is better, "
+               f"so each level is compared with the one with the most Units, {reference}, and "
+               f"none is called best. The estimate is of {level}, the level furthest from it.")
+    why += (" The comparison (Dunnett's method) takes every Unit as independent, so its "
+            "standard errors are classical and not clustered.")
+    if effect.shares_values_by is not None:
+        why += (f" Units that share a {effect.shares_values_by.noun} share values the model "
+                "reads, and this comparison can't allow for that, so its interval can be too "
+                "narrow.")
+    return why
+
+
+def best_level_text(comparison: BestLevelComparison) -> str:
+    """Whether the best level of `comparison` is shown to be better than each other one, as a
+    sentence for the log of effects and of experiment."""
+    tied = comparison.others_tied_for_best
+    if not tied:
+        return f"Every other level is shown to be worse than {comparison.best}."
+    are = "isn't" if len(tied) == 1 else "aren't"
+    return (f"{joined_as_list(tied)} {are} shown to be worse than {comparison.best}, since the "
+            "interval of the difference holds 0.")
 
 
 def log_dependences(log: list[LogRow], table: ArtifactData, tried: list[EffectDependence], *,
@@ -302,8 +375,12 @@ def log_dependences(log: list[LogRow], table: ArtifactData, tried: list[EffectDe
                "depend on it.")
         if verdicts is not None:
             parameters["verdict"] = verdicts[place]
-            why = ("The earlier parts found that the effect depends on "
-                   f"{each.modifier}, so the same two groups are compared again.")
+            change = table.data.iloc[place][["change_from_earlier", "change_low",
+                                             "change_high"]]
+            parameters |= _change_of(change.tolist())
+            why = " ".join(["The earlier parts found that the effect depends on "
+                            f"{each.modifier}, so the same two groups are compared again.",
+                            *_what_verdict_says(verdicts[place])])
         record_action(log, "dependence_tested", target=each.target, column=each.exposure,
                       evidence=table.id, parameters=parameters, reason=why)
 

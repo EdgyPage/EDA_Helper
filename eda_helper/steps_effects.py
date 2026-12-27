@@ -87,6 +87,7 @@ from .effects_models import (
     NOT_CONSISTENT,
     SENSITIVITY_FORMULAS_CHECKED,
     TIMES_AGAINST_ARROW,
+    Contrast,
     EffectDependence,
     NodeEffect,
     change_from_earlier_of,
@@ -947,8 +948,7 @@ def confirmation(inputs: StepInputs) -> StepResult:
     rows = built.parts == CONFIRMATION
     targets = _targets_estimated(inputs, target, built, rows)
     earlier = _earlier_estimates_of(inputs.earlier, targets)
-    contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
-                 for key, row in earlier.items() if row["note"] == ""}
+    contrasts = {key: _contrast_in(row) for key, row in earlier.items() if row["note"] == ""}
     effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs, read.links),
                           targets, rows, [], inputs.run_file["objective"], level,
                           contrasts)
@@ -960,7 +960,9 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "beside its estimate on the Training and Validation parts (earlier_estimate, "
                "earlier_low and earlier_high, on earlier_n Units; 0 where a graph the search "
                "found has no earlier estimate). Each moves the exposure between the same two "
-               "values as its earlier estimate did. The Confirmation part is opened once, so "
+               "values as its earlier estimate did, or, for a category exposure, compares the "
+               "same two levels, and says so where the Confirmation part lacks one of them. "
+               "The Confirmation part is opened once, so "
                "it is a fair check of the estimates made before it. Its verdict says whether "
                f"each is {CONSISTENT}: \"{CONSISTENT}\" where the "
                f"{intervals.level_text(level)} interval of the "
@@ -2561,7 +2563,7 @@ def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
 def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
                 rows: np.ndarray, segment_columns: list[str], objective: dict[str, object],
                 level: float,
-                earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
+                earlier_contrasts: dict[tuple[str, str, str, str], Contrast]
                 | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
     `rows` marks, for every Unit and each level of `segment_columns`, in the units
@@ -2628,12 +2630,16 @@ def _with_reached_note(effect: NodeEffect, unreached: pd.DataFrame,
 
 
 def _effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
-    """`effects_models.effects_table_of`, with each effect's model, its contrast's two ends,
-    its claim and the sentences a Report shows after it."""
+    """`effects_models.effects_table_of`, with each effect's model, its contrast's two ends or,
+    for a category exposure, the level it is of and the one that is compared with, its claim
+    and the sentences a Report shows after it."""
     table = effects_table_of(effects)
     table["model"] = [effect.model for effect in effects]
     table["contrast_low"] = [effect.contrast_values[0] for effect in effects]
     table["contrast_high"] = [effect.contrast_values[1] for effect in effects]
+    levels = [effect.levels_compared or ("", "") for effect in effects]
+    table["contrast_level"] = [level for level, _ in levels]
+    table["contrast_reference"] = [reference for _, reference in levels]
     table["claim"] = [_claim_text(effect) for effect in effects]
     table["sentences"] = [_effect_notes(effect) for effect in effects]
     return table
@@ -2733,6 +2739,14 @@ def _earlier_estimates_of(earlier: dict[str, StepResult],
     return found
 
 
+def _contrast_in(row: dict[str, object]) -> Contrast:
+    """What an estimate of node_effects' table compared: a category's two levels, or the two
+    values a number moved between."""
+    if row["contrast_level"] != "":
+        return row["contrast_level"], row["contrast_reference"]
+    return float(row["contrast_low"]), float(row["contrast_high"])
+
+
 def _earlier_value(earlier: EarlierEstimates, effect: NodeEffect, column: str,
                    missing: float) -> float:
     """`effect`'s value of `column` in node_effects' table, or `missing` where it has
@@ -2764,8 +2778,12 @@ def _confirmation_sentence(effect: NodeEffect, earlier: EarlierEstimates,
                            level=level, units=effect.units)
     consistency = _consistency_sentence(effect, earlier_interval,
                                         _difference_of(effect, earlier, level), level)
-    step = "the same change" if effect.is_from_events else f"the same step of {effect.exposure}"
-    return (f"Estimated again on the Confirmation part, over {step} as before "
+    step = f"over the same step of {effect.exposure}"
+    if effect.is_from_events:
+        step = "over the same change"
+    elif effect.levels_compared is not None:
+        step = f"comparing the same two levels of {effect.exposure}"
+    return (f"Estimated again on the Confirmation part, {step} as before "
             f"({row['contrast']}, on the Training and Validation "
             f"parts): {here}, against {before} there. {consistency}")
 

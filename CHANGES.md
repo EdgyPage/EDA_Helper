@@ -109,6 +109,16 @@ comes first. The version is the one `eda_helper/version.txt` names.
   model that reads such a column, give the new data a column of the name the Report gives it,
   holding the last value known before each new row's cutoff. Where one dataset holds everything,
   nothing changes.
+- **Confirmation now checks a category's estimate on the same two levels.** In 0.4 and 0.5, an
+  estimate for a category, such as `site`, could be made again on the Confirmation part for two other
+  levels than before. The run picked the reference level and the one furthest from it anew on those
+  rows, subtracted the two numbers, and called the result consistent or not. So north against south
+  could be set beside east against south, or south against north, which turns the sign around. It
+  is now the two levels of the earlier estimate, whichever do best there. Where the Confirmation part
+  has no Unit at one of them, the Report says so and gives no estimate. The Confirmation part's
+  estimate, interval, difference and verdict for a category can differ from 0.5's, so read those of an
+  older run again. Numbers, yes/no columns and the estimates on the Training and Validation parts are
+  as they were. The Report also says now that these comparisons take every Unit as independent.
 - **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
   day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
   reads its own site's row. `links` can also name the column that says when each row was known, and an
@@ -234,8 +244,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   the Split was drawn. In effects it holds each Causal graph read and how it fits the data, what
   each estimate holds fixed and why, each estimate with its model and interval or why there is none,
   and each test of whether an effect depends on another column. In experiment it holds the design,
-  the randomization checks, each Target's model with its effects, each term left out and why, and
-  each term's test. The other Workflows, describe, periods and forecast, don't log the choices
+  the randomization checks, each Target's model with its effects, each term left out and why,
+  each term's test, and each Factor's levels compared, with which aren't shown to be worse than the best. The other Workflows, describe, periods and forecast, don't log the choices
   inside their own steps yet. The log holds no row of your data,
   but it can hold levels of a category, such as the order of an ordinal's levels, so read it
   before you share it.
@@ -246,14 +256,16 @@ comes first. The version is the one `eda_helper/version.txt` names.
   leaderboard's table now give each model's `model_id`, the name the log uses.
 - **How this run decided, a page in every Report.** It shows the run's log: first the model picked
   for each Target and what was left out, with who decided and why, then the whole log, which you can
-  filter by action, Target, model, column and who decided. A column left out is listed whether a
+  filter by action, Target, model, column and who decided. For effects and experiment, each row says
+  which estimate, test or check it is about, such as the levels compared and the Segment. A column left out is listed whether a
   person dropped it, the Run file never offered it, or a choice of the search left it out for some
   models. A dropped column has the Toolbox's reason beside yours, and the rows that each Cleaning
   script dropped are counted. Under it is each model's life: its settings and its score, then every decision on that
   model, in order, from its first fit to what became of it, each with its reason and a link to its
   evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
   open its life. The page also says what the log doesn't hold. A new Copilot file,
-  `28-the-run-log.md`, explains rows of the log you paste.
+  `28-the-run-log.md`, explains rows of the log you paste, and another, `29-what-a-log-holds.md`,
+  loaded with it, says what each kind of run logs and explains an effects or an experiment run's rows.
 - **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights
   yet. The Dashboard's help says so too.
 - **Explore goes on where you offer a column with gaps and its `_was_missing` column.** Prepare
