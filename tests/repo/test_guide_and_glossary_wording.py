@@ -274,6 +274,18 @@ def test_the_glossary_says_what_held_up_needs_that_measured_doesn_t() -> None:
     ("robust-regression", "where they differ, some rows pull"),
     ("relieff", "More noise helped because"),
     ("one-se-rule", "held each time"),
+    # What these entries said of 0.5's numbers, which 0.6's ticket 46 mended.
+    ("cox", "The sum stops just before the last day"),
+    ("arima", "The Toolbox compares them all the same"),
+    ("arima", "the choice can change with the measure's units"),
+    ("concordance", "Two Units with the same time are never a pair"),
+    ("concordance", "C doesn't read late entry"),
+    ("kaplan-meier", "it repeats the curve's last value"),
+    ("seasonal-naive", "The 5% is rough"),
+    ("seasonal-naive", "at lags up to a year"),
+    ("ljung-box", "It reads lags up to a year"),
+    ("ljung-box", "the Toolbox reads up to a year"),
+    ("top-terms", "count the rows for that"),
 ])
 def test_an_entry_no_longer_claims_more_than_its_evidence(name: str, claimed: str) -> None:
     assert claimed not in entry_text(name)

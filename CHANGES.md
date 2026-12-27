@@ -61,6 +61,34 @@ comes first. The version is the one `eda_helper/version.txt` names.
   held only rounding noise, which models then read as a Predictor. The Toolbox now leaves out
   any component under a billionth of the first component's size, where size is how far a
   component's values lie from 0 overall. A model that read one can change.
+- **A result change: the Cox model's predicted shares.** The share of Units still without the event
+  by a day left out the events of that day, or of the last day before it that had any, so it ran
+  too high. It now counts them. On 4,000 made Units, the mean share predicted at 30 days fell from 84.6% to 84.0% where the
+  days were whole days, from 88.6% to 85.5% where they were whole weeks, and from 100% to 85.5%
+  where they were months of 30 days, against 84% to 85% seen. The calibration, the Model card, the
+  weights, `predict` and the scripts change with it. The hazard ratios don't.
+- **A result change: Harrell's C.** It now counts a pair where one Unit had the event on the day the
+  other was last seen without it, which 0.5 left out. Where Units entered late, it compares an
+  event only with the Units being followed that day. On the same made Units, C moved by 0.0001 or
+  less. It can move more where many Units share a day.
+- **A result change: no share past the last day followed.** Where a group was followed for fewer
+  than 30, 90 or 365 days, 0.5 repeated the Kaplan-Meier curve's last value as its share at that
+  day. The Report now gives no share there and says why, and so does a model's calibration. A
+  curve that has fallen to 0 stays at 0.
+- **A result change: a forecast's test for a pattern.** It is meant to find a pattern in 5% of weeks
+  that hold none. In 0.5 it found one in 10% to 17% of made series of 78 to 260 weeks, and now in
+  4% to 5%. It reads at most a fifth as many lags as there are weeks, and compares its statistic
+  with that of made noise. Seasonal naive can now be kept where another method was.
+- **A result change: how a forecast's ARIMA is chosen.** In 0.5 the choice compared fits that can't
+  be compared, so it differenced every series tried, and the same weeks in dollars or in thousands
+  of dollars could give different models. A test (KPSS) now says first whether to difference, and
+  the units no longer matter. On 146 made series the model changed in 90, and its misses on the next
+  13 weeks were about the same: from 11% smaller to 5% larger, by the kind of series.
+  The 5% is on 91 weeks with a yearly shape, the 11% on 91 weeks that each kept half of the last
+  one's miss.
+- **Top terms show the plain ratio too.** Beside the log-odds ratio, which is pulled toward no
+  difference, each word now has `share_ratio`: how many times as large a share of the level's
+  words it is as of the other levels'. The words and their order don't change.
 - **A model beats the baseline by its average miss.** Explore drops a model that isn't shown to beat
   the baseline, which reads no Predictor. For a number Target, that is now judged by the mean
   absolute miss (the mean absolute error), where 0.5 read the median miss. The leaderboard still

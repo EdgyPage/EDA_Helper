@@ -143,7 +143,8 @@ from .run_file import (ALWAYS_RUN, LATER_KEYS, MODEL_DATA, OUT, SAMPLE_ROWS_SETT
 from .segments import (MISS_ROUNDING, error_statistics_of, ranking_measures_of,
                        ranking_values_of)
 from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
-from .survival import HORIZON_DAYS, Durations, calibration_of, concordance_of, kaplan_meier_of
+from .survival import (Durations, calibration_of, concordance_of, kaplan_meier_of,
+                       reference_shares_of)
 from .suite_transforms import (PowerLambda, residual_box_cox_lambda, smeared_means,
                                straightened_values_of)
 from .text import number_text, percent_text
@@ -3756,13 +3757,9 @@ def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str
                            ).fit(maxiter=COX_ITERATIONS)
         except (np.linalg.LinAlgError, ValueError) as failure:
             return None, [_failed_fit_sentence(model_row("cox"), set_name, f"{failure}.")]
-    days, hazard, _ = result.baseline_cumulative_hazard[0]
-    baseline = {}
-    for day in HORIZON_DAYS:
-        before = np.searchsorted(days, day, side="right")
-        baseline[day] = math.exp(-(hazard[before - 1] if before else 0.0))
-    model = CoxModel(terms=terms, coefficients=np.asarray(result.params, dtype=float),
-                     baseline=baseline)
+    log_ratios = np.asarray(result.params, dtype=float)
+    model = CoxModel(terms=terms, coefficients=log_ratios, baseline=reference_shares_of(
+        training_units, design[training_units.rows] @ log_ratios))
     intervals = np.asarray(result.conf_int(alpha=1 - level), dtype=float).reshape(-1, 2)
     coefficients = pd.DataFrame({
         "term": [f"{predictor}={level_name}" if level_name else predictor

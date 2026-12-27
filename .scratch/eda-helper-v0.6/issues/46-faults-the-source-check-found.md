@@ -1,7 +1,7 @@
 # 46: Faults that checking the guide's sources found
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: none
 
 ## What to build
@@ -46,3 +46,54 @@ that copy them, the Reports that show them, tests, the guide's entries, `CHANGES
 
 - 2026-12-27, maintainer. 35 and 27 are being built beside this: 35 copies `forecasting.py`'s functions into its scripts by the builder, which
   reads them as they are, so change what they do and not their names or places.
+- 2026-12-27, tests phase. Each number is tested at the seam that makes it: `test_suite_models.py` (`time_to_event_fits_of`'s shares against
+  Breslow's sum by hand, and against the Kaplan-Meier baseline), `test_survival.py` (`harrell_c`, `concordance_of`, `at_horizons`, `calibration_of`,
+  `share_at_horizon_sentence`; the published 6-MP curve), `test_forecasting.py` (`_pattern_p` and `_chosen` called straight, since 2,000 whole
+  forecasts would take hours, and `forecast_of` in two units), `test_text_features.py` and `test_steps_describe.py` (`top_terms_of`'s new column
+  `share_ratio`), and `test_guide_and_glossary_wording.py` (0.5's sentences are gone).
+- For the maintainer: with 80 of 200 Units' events on day 30, Kaplan-Meier gives 0.60 but Breslow's sum gives e^-0.4 = 0.67, not 0.60 as item 1 says. The
+  tests hold what item 1 asks for, Breslow's sum; the two agree only where a day's events are few against the Units followed.
+- For the build: a cap of a fifth of the weeks alone still finds a pattern in 7% to 13% of noise (1,000 series), and a tenth in 5% to 12%, so the rest is
+  the known inputs taken out before the Ljung-Box test or its small-sample reading. In item 6 "the counts say 4.3" is the odds ratio; the
+  ratio of the shares, which it asks for, is 4.0. Not tested: item 7's docstring, the caption in `steps_explore_features._add_top_terms`,
+  Cox's own share past Training's last day (item 3 names only Kaplan-Meier's), and a curve that ended at 0.
+- 2026-12-27, implement phase. All 7 items are built. What the ticket left open: the Ljung-Box statistic is read against 1,999 seeded series of
+  normal noise with the same known inputs taken out, not its chi-square curve (at a fifth of the weeks alone the curve still found 7% to 13%);
+  ARIMA's d is KPSS's test at 5% on the weeks left after the known inputs, with the lags of R's `forecast::ndiffs` (statsmodels' own choice
+  missed a quarter of the wandering series and made their held-out misses 30% larger at 156 weeks), and ARIMA is fitted on standardized
+  weeks, so units can't matter; a Kaplan-Meier curve that has fallen to 0 keeps its 0 past the last day; Cox's own share past Training's
+  last day still repeats its last value, as the ticket names only Kaplan-Meier's, and `cox.md` says so. `model_weights.py` and the scripts
+  needed no edit: they read the saved shares and copy `_harrell_c`.
+- How far the numbers moved, old to new (made Studies). Cox's mean predicted share at 30 / 90 / 365 days on 1,500 of 4,000 Units: whole
+  days 0.846 to 0.840 / 0.610 to 0.608 / 0.204 to 0.202 (seen 0.843 / 0.622 / 0.211); weeks 0.886 to 0.855 / 0.662 to 0.637 / 0.204 to 0.198
+  (seen 0.851 / 0.627 / 0.202); 30-day months 1.000 to 0.855 / 0.730 to 0.630 / 0.246 to 0.211 (seen 0.851 / 0.624 / 0.196). C: 0.6597 to 0.6597,
+  0.6648 to 0.6647, 0.6799 to 0.6798. Patterns found in 2,000 series of noise of 78, 117, 156 and 260 weeks: 9.6%, 16.7%, 16.2%, 10.1% to 5.0%,
+  4.5%, 4.3%, 4.6% (156 with holidays 4.6%). ARIMA on 20 series of each kind, mean miss over the 13 held-out weeks, and how many changed model:
+  91 weeks: noise 37.7 to 37.5 (20), each week keeping half the last miss 56.0 to 49.6 (10), wandering 111.4 to 113.4 (5), yearly 91.2 to 95.8
+  (14); 156 weeks: noise 40.5 to 40.5 (16), half kept 53.4 to 52.2 (17), wandering 124.1 to 121.2 (3), yearly, 6 series only, 39.9 to 40.2 (5). In
+  units a thousandth the size the old choice changed in 113 of the 146 series, and the new in none.
+- Outside Files, implement phase: the captions and sentences in `steps_describe.py`, `steps_explore_features.py`, `steps_explore_grid.py` and
+  `steps_explore_model_time_to_event.py` (what each ratio is, why a share is blank), and `guide.html` built again.
+- 2026-12-27, fix phase. `test_forecast_run_log.py`'s `forecast_again` refitted ARIMA on the raw weeks; it now standardizes them by Training's
+  mean and standard deviation, as the Toolbox does since this ticket, at the same 1e-6 tolerance. For 35: a script that refits ARIMA needs the same.
+- 2026-12-27, review fixes. Mended: the `or 1.0` default, `_share_at`'s negated comparison, `_horizons_sentence`'s overwritten values and
+  `TOP_TERM_RATIOS`' dense sentence; `_left_after` is now `_residuals_of`, `_standardized` is `_standard_weeks_of` and `_ordered_pairs` is
+  `_pair_counts_of` (all three new in this ticket; 35 takes note). New tests: a curve that ended at 0, and
+  `test_harrell_s_c_with_late_entries_scales_along_rows` (`scaling.ROWS`, 250,000 to 500,000 rows, half entering late).
+- Declined, `centre` and `scale` as one method of `_Fitted`: `_chosen` standardizes the weeks before there is a `_Fitted` to ask.
+- Declined, `Curve.last_day` nan by default: a curve read back from its table holds no last day, so a blank share is the honest answer, and
+  its docstring and `_share_at` say so; a repeated last value is the fault item 3 mends.
+- Answered, Cox's share past Training's last day: left as it is, since item 3 names Kaplan-Meier's share only and `cox.md` says what the number
+  is there. `predict` and both scripts read the same shares, so they would change with it. For the maintainer to decide.
+- Answered, a curve that fell to 0 keeps its 0: no Unit was left without the event, so later days can't raise the share, and the blank is for
+  shares that later days could still lower. Now tested. For the maintainer to confirm, as item 3 states no exception.
+- 2026-12-27, wording phase. The beginner reader's report is [reports/46-beginner-reader.md](../reports/46-beginner-reader.md), verbatim but for
+  its absolute path, written as `<user folder>`.
+  - Fixed, wording only: stops 1 to 5 (the order of the top terms, `log_odds` named and its limit given in odds, the working of 4.3, "endless"), 6 to 10
+    (which share is blank and past whose last day; one short clause where neither part was followed that long, now tested), 11 and 12 (Breslow's
+    sum in steps, with the working of 67% and 60%), 13 to 15, 17, 19 to 21, 22 and 23 (which series the 5% and the 11% are, from the numbers above).
+  - Left for the user, since each changes what a sentence claims: a warning in the Report that Cox's predicted share may be past Training's last
+    day (7), which of Breslow's and Kaplan-Meier's shares to trust (11), the 7 to 16 in 100 of `ljung-box.md` (18), what a wrong d costs (20), and the
+    four sentences the reader finds claim too much, but for the band's, which now says "where a band is given".
+  - No change: 16 is Going further, which a reader may skip; 24, since `comparison-with-the-best.md` already says how uneven rows differ from Hsu's rule.
+  - `guide.html` built again.

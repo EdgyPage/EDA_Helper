@@ -50,8 +50,9 @@ from statsmodels.tools.numdiff import approx_fprime
 from statsmodels.tools.sm_exceptions import ConvergenceWarning as StatsmodelsConvergenceWarning
 
 from eda_helper import cache as column_cache
-from eda_helper import (costs, halving, intervals, missing_data, predictions, rules, run_file,
-                        segments, steps_explore_model_rows, suite_models, suite_tests, survival,
+from eda_helper import (costs, halving, intervals, missing_data, predictions,
+                        report_explore_models, rules, run_file, segments,
+                        steps_explore_model_rows, suite_models, suite_tests, survival,
                         understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
@@ -392,6 +393,100 @@ def test_the_baseline_of_a_time_to_event_target_is_kaplan_meier_overall() -> Non
     row = suite_models.model_row("baseline")
     assert "time_to_event" in row.target_types
     assert "Kaplan-Meier" in row.purpose
+
+
+def cox_and_baseline_of(durations: survival.Durations, group: np.ndarray
+                        ) -> tuple[suite_models.TimeToEventFit, suite_models.TimeToEventFit]:
+    """The Cox model of the one number Predictor `group`, and the Kaplan-Meier baseline,
+    fitted on every Unit of `durations`."""
+    fits, _ = suite_models.time_to_event_fits_of(
+        durations, {"group": pd.Series(group)}, {"full": ["group"]}, {"group": "numeric"},
+        np.ones(len(durations.rows), dtype=bool), level=0.95)
+    (baseline,) = [fit for fit in fits if fit.row == "baseline"]
+    (cox,) = [fit for fit in fits if fit.row == "cox"]
+    return cox, baseline
+
+
+def breslow_share_of(durations: survival.Durations, risk: np.ndarray, day: float) -> float:
+    """The reference Unit's share without the event by `day`, worked out event day by event day:
+    e to minus the sum, over the days up to it with the day itself among them, of the day's
+    events over the hazard ratios of the Units followed that day (Breslow 1974)."""
+    hazard = 0.0
+    for event_day in np.unique(durations.time[durations.event]):
+        if event_day <= day:
+            events = (durations.event & (durations.time == event_day)).sum()
+            followed = (durations.entry < event_day) & (event_day <= durations.time)
+            hazard += events / np.exp(risk[followed]).sum()
+    return math.exp(-hazard)
+
+
+def test_cox_s_shares_count_the_events_of_the_day_itself() -> None:
+    """200 Units, 80 with the event on day 30 whatever their group, so the hazard ratio is 1 and
+    every Unit's share by day 30 is e to minus 80/200."""
+    group = np.tile([0.0, 1.0], 100)
+    ended = np.arange(200) < 80
+    durations = survival.durations_of(
+        pd.DataFrame({"days": np.where(ended, 30.0, 400.0), "ended": ended}),
+        {"duration": "days", "event": "ended"})
+    cox, _ = cox_and_baseline_of(durations, group)
+    assert cox.risk == pytest.approx(np.zeros(200), abs=1e-9)
+    assert cox.shares[30] == pytest.approx(np.full(200, math.exp(-80 / 200)))
+    assert cox.shares[90] == pytest.approx(cox.shares[30])
+
+
+def test_cox_s_shares_with_no_effect_are_kaplan_meier_s() -> None:
+    """Each time is held by one Unit of each group, so the Predictor says nothing. With few
+    events a day against the Units followed, Breslow's estimate is Kaplan-Meier's to within
+    0.002."""
+    rng = np.random.default_rng(46)
+    days = np.ceil(np.minimum(rng.exponential(200, 3_000), 400))
+    table = pd.DataFrame({"days": np.repeat(days, 2), "ended": np.repeat(days < 400, 2)})
+    cox, baseline = cox_and_baseline_of(
+        survival.durations_of(table, {"duration": "days", "event": "ended"}),
+        np.tile([0.0, 1.0], len(days)))
+    for day in survival.HORIZON_DAYS:
+        assert cox.shares[day] == pytest.approx(baseline.shares[day], abs=0.002), day
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_cox_s_shares_are_breslow_s_by_hand(late: bool) -> None:
+    """With a Predictor that matters and few event days, each holding many events."""
+    rng = np.random.default_rng(47)
+    group = rng.integers(0, 2, 600).astype(float)
+    lasted = np.ceil(rng.exponential(150 / np.exp(0.8 * group)) / 30) * 30
+    first = pd.Timestamp("2024-01-01")
+    before = 30 * rng.integers(0, 4, 600) if late else np.zeros(600, dtype=int)
+    ends = pd.Series(first + pd.to_timedelta(lasted - before, unit="D"))
+    table = pd.DataFrame({"opened": first - pd.to_timedelta(before, unit="D"),
+                          "closed": ends.where(ends <= first + pd.Timedelta(days=390))})
+    durations = survival.durations_of(table, {"start": "opened", "end": "closed"},
+                                      first_date="2024-01-01")
+    assert (durations.delayed > 0) == late
+    cox, _ = cox_and_baseline_of(durations, group)
+    assert np.ptp(cox.risk) > 0.4
+    for day in survival.HORIZON_DAYS:
+        reference = breslow_share_of(durations, cox.risk[durations.rows], day)
+        assert cox.shares[day] == pytest.approx(reference ** np.exp(cox.risk)), day
+
+
+def test_the_report_says_why_a_calibration_has_no_share_at_a_horizon() -> None:
+    calibration = pd.DataFrame({
+        "model": "cox (full)", "horizon": [30, 365], "predicted": [0.9, 0.4],
+        "observed": [0.88, np.nan], "lower": [0.85, np.nan], "upper": [0.91, np.nan]})
+    sentence = report_explore_models._horizons_sentence(calibration, "cox (full)", 0.95)
+    assert "88" in sentence and "365 days" in sentence, sentence
+    assert "past the last day" in sentence, sentence
+    assert "nan" not in sentence.lower(), sentence
+
+
+def test_the_report_says_once_that_neither_part_was_followed_to_a_horizon() -> None:
+    calibration = pd.DataFrame({
+        "model": "baseline (full)", "horizon": [365], "predicted": [np.nan],
+        "observed": [np.nan], "lower": [np.nan], "upper": [np.nan]})
+    sentence = report_explore_models._horizons_sentence(calibration, "baseline (full)", 0.95)
+    assert ("at 365 days, no share, as neither the Training nor the Validation Units were "
+            "followed that long") in sentence, sentence
+    assert "against no share" not in sentence, sentence
 
 
 def test_cox_is_stated_with_a_cost_on_its_newton_steps_and_training_rows() -> None:

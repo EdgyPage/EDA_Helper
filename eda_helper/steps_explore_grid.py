@@ -812,7 +812,9 @@ def _follow_up_artifacts_of(durations: survival.Durations,
                          caption=("Each curve's Units, events and censored Units, its median "
                                   "days to the event, its share without the event at each "
                                   "horizon, and its restricted mean days without the event, "
-                                  f"each with its {intervals.level_text(level)} interval."),
+                                  f"each with its {intervals.level_text(level)} interval. A "
+                                  "share is blank past the last day any of the curve's Units "
+                                  "was followed, unless the curve has fallen to 0."),
                          n=len(durations.time), data=pd.DataFrame(rows))])
     result.artifacts.insert(0, ArtifactData(
         id=artifact_id_of(FOLLOW_UP, target), kind="test result",

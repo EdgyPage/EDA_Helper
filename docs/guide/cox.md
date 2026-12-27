@@ -87,10 +87,15 @@ With several Predictors, a Unit's risk is the sum of each term times its b, each
 from its centre. Its share without the event by a day is the reference Unit's share by that day
 raised to the power of its hazard ratio, the exponential of its risk. The reference Unit's share
 is e to the power of minus its cumulative hazard by that day, from Breslow's estimate, made once
-b is fitted, summed on the Training Units. The sum stops just before the last day, up to that
-one, on which an event was seen, so the predicted shares run a little high, and clearly high
-where many Units share the same few event days. It is not the Kaplan-Meier curve the
-models step's baseline model gives every Unit.
+b is fitted. That is a sum with one term for each day, up to and including the day asked for, on
+which a Training Unit had the event. The term is that day's events, divided by the total of the
+hazard ratios of the Units followed that day. With no Predictor that matters, every hazard ratio is
+1, and the share is close to the Kaplan-Meier curve, and a little above it on a day when a large
+part of the Units followed have the event: where 80 of 200 do, Breslow's share is e to the power of
+-80/200, 67%, and Kaplan-Meier's is 1 less 80/200, 60%. The reference Unit's curve is not the models
+step's baseline model, which gives every Unit the Kaplan-Meier curve.
+Past the last day a Training Unit was followed, the sum can't grow, so a predicted share there is
+too high if more events would have come.
 
 A Schoenfeld residual, one for each event, is the event's Predictor value less the mean value of
 the Units still being followed that day, weighted by their fitted hazards. With proportional
@@ -117,4 +122,5 @@ at a rate that depends on the Predictor, so look at the Kaplan-Meier curves too.
   the Toolbox uses, with censored Units, late entry and Breslow's way with tied days.
 - statsmodels' code of `PHReg`, version 0.15.0,
   raw.githubusercontent.com/statsmodels/statsmodels/v0.15.0/statsmodels/duration/hazard_regression.py.
-  That its cumulative hazard at an event day leaves out that day's own events.
+  That its own cumulative hazard at an event day leaves out that day's events, so the Toolbox works
+  out Breslow's sum itself.

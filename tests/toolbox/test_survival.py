@@ -230,6 +230,52 @@ def test_with_no_groups_one_curve_reads_every_unit(grouped: pd.DataFrame) -> Non
     assert np.all(np.diff(curve.share) <= 0)
 
 
+# The weeks of 21 patients' remissions on 6-MP and whether each ended in a relapse, from
+# Freireich and others' trial (1963), and the curve that textbooks print for them (Kalbfleisch
+# and Prentice 2002, sec. 1.1; Klein and Moeschberger 2003, table 4.1).
+REMISSION_WEEKS = (6, 6, 6, 7, 10, 13, 16, 22, 23, 6, 9, 10, 11, 17, 19, 20, 25, 32, 32, 34, 35)
+RELAPSES = 9
+PUBLISHED_CURVE = {6: 0.857, 7: 0.807, 10: 0.753, 13: 0.690, 16: 0.627, 22: 0.538, 23: 0.448}
+# The 21 patients on a placebo, every one of whom relapsed.
+PLACEBO_WEEKS = (1, 1, 2, 2, 3, 4, 4, 5, 5, 8, 8, 8, 8, 11, 11, 12, 12, 15, 17, 22, 23)
+
+
+def test_the_curve_is_the_published_one_of_the_remissions_on_6_mp() -> None:
+    table = pd.DataFrame({"days": np.asarray(REMISSION_WEEKS, dtype=float),
+                          "ended": np.arange(len(REMISSION_WEEKS)) < RELAPSES})
+    (curve,) = survival.kaplan_meier_of(durations_of_table(table))
+    shown = dict(zip(curve.time[1:].astype(int), curve.share[1:], strict=True))
+    assert shown == pytest.approx(PUBLISHED_CURVE, abs=0.0006)
+
+
+def followed_to(last_day: float, count: int = 200) -> survival.Durations:
+    """`count` Units with a tenth of the events on each of days 10 to 40, the rest censored on
+    `last_day`, the last day any was followed."""
+    days = np.full(count, last_day)
+    days[:count * 4 // 10] = np.repeat([10.0, 20.0, 30.0, 40.0], count // 10)
+    return durations_of_table(pd.DataFrame({"days": days, "ended": days <= 40}))
+
+
+def test_a_horizon_past_the_last_day_followed_has_no_share() -> None:
+    """The curve says nothing past the last day any Unit was followed, so nor does a share or a
+    band. The last day itself is still read."""
+    (short,) = survival.kaplan_meier_of(followed_to(100))
+    assert short.at_horizons[30][0] == pytest.approx(0.7)
+    assert short.at_horizons[90][0] == pytest.approx(0.6)
+    assert np.isnan(short.at_horizons[365]).all(), short.at_horizons[365]
+    (just,) = survival.kaplan_meier_of(followed_to(365))
+    assert just.at_horizons[365][0] == pytest.approx(0.6)
+
+
+def test_a_curve_that_fell_to_0_stays_there_past_the_last_day_followed() -> None:
+    """Every Unit had the event by day 40, so none is without it on any later day."""
+    days = np.repeat([10.0, 20.0, 30.0, 40.0], 5)
+    (curve,) = survival.kaplan_meier_of(
+        durations_of_table(pd.DataFrame({"days": days, "ended": True})))
+    assert curve.at_horizons[30][0] == pytest.approx(0.25)
+    assert curve.at_horizons[90] == curve.at_horizons[365] == (0.0, 0.0, 0.0)
+
+
 def test_at_most_eight_levels_are_drawn_the_largest_kept() -> None:
     sizes = np.arange(12, 0, -1) * 40
     rng = np.random.default_rng(SEED)
@@ -326,14 +372,19 @@ def test_the_restricted_mean_difference_holds_theory(grouped: pd.DataFrame) -> N
 # --- Concordance, calibration and the proportional-hazards check --------------------------
 
 
-def pairwise_c(time: np.ndarray, event: np.ndarray, risk: np.ndarray) -> float:
-    """Harrell's C counted pair by pair: of the pairs whose shorter time ended in the event,
-    the share in which the shorter time had the higher risk, a tie in risk counting half."""
+def pairwise_c(time: np.ndarray, event: np.ndarray, risk: np.ndarray,
+               entry: np.ndarray | None = None) -> float:
+    """Harrell's C counted pair by pair, by the rule of R's survival package: each event is
+    compared with each Unit being followed that day (entered before it, at `entry`) that is
+    known to have lasted longer, a Unit censored that same day among them. The share in which
+    the event's Unit had the higher risk, a tie in risk counting half."""
+    entered = np.zeros(len(time)) if entry is None else entry
     concordant = comparable = 0.0
     for first in range(len(time)):
         if not event[first]:
             continue
-        later = time > time[first]
+        later = (time > time[first]) | ((time == time[first]) & ~event)
+        later &= entered < time[first]
         comparable += later.sum()
         concordant += ((risk[first] > risk[later]).sum()
                        + 0.5 * (risk[first] == risk[later]).sum())
@@ -347,6 +398,75 @@ def test_harrell_s_c_by_ranks_matches_the_pair_by_pair_count_with_ties_in_risk()
     table = pd.DataFrame({"days": days, "ended": ended.astype(int)})
     c = survival.harrell_c(durations_of_table(table), risk)
     assert c == pytest.approx(pairwise_c(days, ended, risk), rel=1e-12)
+
+
+def test_an_event_is_compared_with_a_unit_censored_the_same_day() -> None:
+    """The first Unit's event is on day 5, and the second was last seen without it that day, so
+    it lasted longer. Two events on one day are still no pair."""
+    table = pd.DataFrame({"days": [5.0, 5.0], "ended": [1, 0]})
+    assert survival.harrell_c(durations_of_table(table), np.array([1.0, 0.0])) == 1.0
+    assert survival.harrell_c(durations_of_table(table), np.array([0.0, 1.0])) == 0.0
+    both = durations_of_table(table.assign(ended=1))
+    assert math.isnan(survival.harrell_c(both, np.array([1.0, 0.0])))
+
+
+def test_harrell_s_c_matches_the_pair_by_pair_count_with_many_equal_days() -> None:
+    rng = np.random.default_rng(SEED)
+    risk = np.round(rng.normal(0, 1, 400), 1)
+    days, ended = lifetimes(np.exp(risk) / 150, rng)
+    days = np.ceil(days / 50) * 50
+    table = pd.DataFrame({"days": days, "ended": ended.astype(int)})
+    c = survival.harrell_c(durations_of_table(table), risk)
+    assert c == pytest.approx(pairwise_c(days, ended, risk), rel=1e-12)
+
+
+def test_harrell_s_c_of_the_6_mp_trial_is_the_one_r_prints() -> None:
+    """R's `coxph(Surv(time, cens) ~ treat, data = MASS::gehan)` prints a concordance of
+    0.69."""
+    days = np.asarray([*REMISSION_WEEKS, *PLACEBO_WEEKS], dtype=float)
+    ended = np.r_[np.arange(len(REMISSION_WEEKS)) < RELAPSES, np.ones(len(PLACEBO_WEEKS), bool)]
+    placebo = np.repeat([0.0, 1.0], [len(REMISSION_WEEKS), len(PLACEBO_WEEKS)])
+    c = survival.harrell_c(durations_of_table(pd.DataFrame({"days": days, "ended": ended})),
+                           placebo)
+    assert c == pytest.approx(pairwise_c(days, ended, placebo), rel=1e-12)
+    assert round(c, 2) == 0.69
+
+
+def late_entries(count: int = 400) -> tuple[survival.Durations, np.ndarray]:
+    """The follow-up of about `count` Units, half of which started before the data's first date
+    and so entered late, in whole weeks so that days tie, with each table row's risk."""
+    rng = np.random.default_rng(SEED)
+    risk = np.round(rng.normal(0, 1, count), 1)
+    starts = 7 * rng.integers(-60, 60, count)
+    lasted = 7 * np.ceil(rng.exponential(200 / np.exp(risk)) / 7)
+    first = pd.Timestamp("2024-01-01")
+    ends = pd.Series(first + pd.to_timedelta(starts + lasted, unit="D"))
+    table = pd.DataFrame({"opened": first + pd.to_timedelta(starts, unit="D"),
+                          "closed": ends.where(ends <= first + pd.Timedelta(days=420))})
+    return survival.durations_of(table, {"start": "opened", "end": "closed"},
+                                 first_date="2024-01-01"), risk
+
+
+def test_harrell_s_c_compares_an_event_only_with_units_followed_that_day() -> None:
+    durations, risk = late_entries()
+    assert durations.delayed > 50
+    assert durations.censored > 50
+    kept = risk[durations.rows]
+    expected = pairwise_c(durations.time, durations.event, kept, durations.entry)
+    unaware = pairwise_c(durations.time, durations.event, kept)
+    assert expected != pytest.approx(unaware, abs=0.002)
+    assert survival.harrell_c(durations, risk) == pytest.approx(expected, rel=1e-12)
+
+
+def test_harrell_s_c_s_interval_reads_the_late_entries_too() -> None:
+    """A resample counts each Unit as often as it was drawn, by the estimate's rule."""
+    durations, risk = late_entries()
+    result = survival.concordance_of(durations, risk, units=np.arange(len(risk)), level=LEVEL,
+                                     seed=SEED)
+    expected = pairwise_c(durations.time, durations.event, risk[durations.rows],
+                          durations.entry)
+    assert result.estimate == pytest.approx(expected, rel=1e-12)
+    assert inside(expected, result.interval)
 
 
 def test_a_perfect_risk_scores_one_and_its_reverse_zero() -> None:
@@ -391,6 +511,16 @@ def test_calibration_at_each_horizon_holds_a_right_prediction_and_misses_a_wrong
     assert not ((missed["lower"] <= 0.99) & (0.99 <= missed["upper"])).any()
 
 
+def test_calibration_past_the_last_day_followed_keeps_the_prediction_alone() -> None:
+    durations = followed_to(100)
+    predicted = {day: np.full(len(durations.time), 0.5) for day in survival.HORIZON_DAYS}
+    table = survival.calibration_of(durations, predicted).set_index("horizon")
+    assert table["predicted"].tolist() == [0.5, 0.5, 0.5]
+    seen = table[["observed", "lower", "upper"]]
+    assert seen.loc[[30, 90]].notna().all(axis=None)
+    assert seen.loc[365].isna().all(), seen
+
+
 def test_proportional_hazards_raise_no_warning() -> None:
     table = grouped_table(2000, seed=2)
     north = (table["region"] == "north").astype(float)
@@ -428,6 +558,19 @@ def test_the_share_at_a_horizon_is_stated_for_two_groups_with_intervals() -> Non
 # --- Scaling -------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("groups", [
+    [("north", 0.61, (0.58, 0.64)), ("south", math.nan, (math.nan, math.nan))],
+    [("south", math.nan, (math.nan, math.nan)), ("north", 0.61, (0.58, 0.64))],
+    [("south", math.nan, (math.nan, math.nan))]])
+def test_a_group_with_no_share_at_a_horizon_is_said_to_be_followed_for_less(
+        groups: list[tuple[str, float, tuple[float, float]]]) -> None:
+    sentence = survival.share_at_horizon_sentence(365, groups, noun="customers",
+                                                  event="churned")
+    assert "nan" not in sentence.lower(), sentence
+    assert "south" in sentence and "past the last day" in sentence, sentence
+    assert ("61%" in sentence) == (len(groups) == 2), sentence
+
+
 def rows_table(rows: int, groups: int = 4) -> pd.DataFrame:
     rng = np.random.default_rng(SEED)
     region = rng.integers(0, groups, rows)
@@ -456,10 +599,22 @@ def concordance_job(rows: int) -> Callable[[], object]:
     return lambda: survival.harrell_c(durations, risk)
 
 
+def late_concordance_job(rows: int) -> Callable[[], object]:
+    """Harrell's C on about `rows` rows, half of them late entries, which it reads twice."""
+    durations, risk = late_entries(rows)
+    return lambda: survival.harrell_c(durations, risk)
+
+
 @pytest.mark.slow
 @pytest.mark.scaling
 def test_harrell_s_c_scales_along_rows() -> None:
     scaling.check_time_scales(concordance_job, scaling.ROWS)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_harrell_s_c_with_late_entries_scales_along_rows() -> None:
+    scaling.check_time_scales(late_concordance_job, scaling.ROWS)
 
 
 @pytest.mark.slow

@@ -25,13 +25,12 @@ The weeks show a pattern to carry forward where either of two tests finds one at
 p-value multiplied by the number of tests run (Bonferroni): an F test of whether the
 calendar terms (the year's waves and the holidays) explain some of the weeks, where there
 are any, and a Ljung-Box test of whether the weeks left after them still follow each other,
-at lags up to a year. Both read the weeks before Confirmation. A p-value at or above 5% means no
-evidence of a pattern was found, not that there is none.
+reading at most a fifth as many lags as there are weeks. Both read the weeks before Confirmation.
+A p-value at or above 5% means no evidence of a pattern was found, not that there is none.
 
-The 5% is rough. The textbook advises at most a fifth as many lags as weeks, and a year of lags is
-more than that on a series under 5 years. In the Toolbox's own trials on made-up weeks with no
-pattern, the tests found one 10 to 16 times in 100, not 5. So a pattern found is a weak sign, and
-the lower MAE on the Validation weeks is the other half of the rule.
+In the Toolbox's own trials, 2,000 made-up series of each length from 78 to 260 weeks with no
+pattern, the tests found one about 5 times in 100, as meant. So a pattern found can still be
+chance, and the lower MAE on the Validation weeks is the other half of the rule.
 
 ## What it assumes, and how the Toolbox checks
 

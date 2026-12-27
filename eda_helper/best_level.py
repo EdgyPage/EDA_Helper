@@ -255,8 +255,10 @@ def _mcb_intervals(samples: list[np.ndarray], estimates: np.ndarray, reference: 
     """Each level's interval for its estimate less the reference's, at the confidence `level`,
     the reference's own being 0 to 0. With a `better` direction this is Hsu's MCB: scipy's
     one-sided Dunnett critical value, with the best level as the control, set on both sides of
-    each difference, so a level whose interval reaches 0 could be the best. With none, it is
-    the two-sided Dunnett interval against the reference."""
+    each difference, so a level whose interval reaches 0 could be the best. The rule is Hsu's
+    exactly only where the levels have equal rows: with unequal rows, his critical value differs
+    from level to level, and this takes the one with the best level as the control. With none,
+    it is the two-sided Dunnett interval against the reference."""
     low, high = np.zeros(len(samples)), np.zeros(len(samples))
     others = [place for place in range(len(samples)) if place != reference]
     if not others:

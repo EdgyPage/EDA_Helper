@@ -458,7 +458,10 @@ def test_the_top_terms_are_found_for_each_grouping_column_s_levels(
     assert len(made) == 2
     assert all("notes" in item.title for item in made)
     by_site = top_terms_by(results, "site")
-    assert {"group", "term", "log_odds"} <= set(by_site.data.columns)
+    assert {"group", "term", "share_ratio", "log_odds"} <= set(by_site.data.columns)
+    # The caption says what each of the two ratios is.
+    assert "log-odds ratio" in by_site.caption, by_site.caption
+    assert re.search(r"\bshare\b", by_site.caption), by_site.caption
     assert set(by_site.data["group"].astype(str)) == set(TEXT_BY_SITE)
     for site, words in TEXT_BY_SITE.items():
         terms = set(by_site.data.loc[by_site.data["group"].astype(str) == site, "term"])

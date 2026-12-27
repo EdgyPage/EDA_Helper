@@ -9,7 +9,8 @@ level of an optional Grouping column (past 8 levels, the top 7 by rows and the r
 `forecast_of` forecasts one weekly series on the forecast's own Split
 (`split.week_split`): the last `horizon` weeks the Confirmation part, the `horizon` before
 them the Validation part, the rest Training. Each method's shape is chosen on Training (ETS's
-trend and ARIMA's orders by AIC), then rolling-origin forecasts from every Validation week, its
+trend by AIC; ARIMA's differencing by a test for a level that wanders, then its other orders by
+AIC), then rolling-origin forecasts from every Validation week, its
 parameters held, are scored by MAE and MASE. Seasonal naive, the same week a year before, is
 the reference: another method is kept only where the weeks show a pattern to carry forward
 (the known inputs explain some of them, or the weeks left after them still follow each
@@ -31,11 +32,11 @@ from itertools import product
 import numpy as np
 import pandas as pd
 from scipy import stats
-from statsmodels.stats.diagnostic import acorr_ljungbox
-from statsmodels.tools.sm_exceptions import ConvergenceWarning
+from statsmodels.tools.sm_exceptions import ConvergenceWarning, InterpolationWarning
 from statsmodels.tsa.exponential_smoothing.ets import ETSModel, ETSResults
 from statsmodels.tsa.forecasting.stl import STLForecast, STLForecastResults
 from statsmodels.tsa.statespace.sarimax import SARIMAX, SARIMAXResults
+from statsmodels.tsa.stattools import kpss
 
 from .intervals import normal_reach_of
 from .period_search import MISSING_DAY, days_of, mondays_of
@@ -75,6 +76,14 @@ LEVELS = (80, 95)
 FEW_WEEKS = 20
 # The chance of finding a pattern in weeks that hold none, shared by the two tests for one.
 PATTERN_ALPHA = 0.05
+# The Ljung-Box test reads the weeks before by up to a year's lags, and at most one lag for this
+# many weeks (Hyndman and Athanasopoulos, Forecasting: Principles and Practice, sec. 5.4).
+WEEKS_PER_LAG = 5
+# The series of pure noise the Ljung-Box statistic is compared with, and their seed.
+NOISE_SERIES = 1_999
+NOISE_SEED = 0
+# ARIMA is differenced where KPSS's test rejects a steady level at this chance of being wrong.
+WANDERING_ALPHA = 0.05
 
 SEASONAL_NAIVE, ETS, ARIMA, STL = "seasonal naive", "ETS", "ARIMA", "STL"
 METHODS = (SEASONAL_NAIVE, ETS, ARIMA, STL)
@@ -218,10 +227,13 @@ class _Ahead:
 @dataclass(frozen=True, kw_only=True)
 class _Fitted:
     """A method with its chosen shape, and its fit where it holds parameters (ETS and
-    ARIMA); seasonal naive has none, and STL's fit is the decomposition of each history."""
+    ARIMA); seasonal naive has none, and STL's fit is the decomposition of each history. ARIMA
+    reads each week less `centre`, over `scale`, so its fit is the same in any units."""
     method: str
     shape: Shape
     model: ETSResults | SARIMAXResults | None
+    centre: float = 0.0
+    scale: float = 1.0
 
     def ahead(self, history: np.ndarray, inputs: np.ndarray, future: np.ndarray,
               steps: int) -> _Ahead | None:
@@ -237,39 +249,72 @@ class _Fitted:
                                                 end=len(history) + steps - 1)
             return _Ahead(mean=prediction.predicted_mean.to_numpy(),
                           spread=np.sqrt(np.asarray(prediction.forecast_variance, dtype=float)))
-        results = self.model.apply(history, exog=_exog(inputs))
+        results = self.model.apply(_standard_weeks_of(history, self.centre, self.scale),
+                                   exog=_exog(inputs))
         prediction = results.get_forecast(steps, exog=_exog(future[:steps]))
-        return _Ahead(mean=np.asarray(prediction.predicted_mean),
-                      spread=np.asarray(prediction.se_mean))
+        return _Ahead(mean=self.centre + self.scale * np.asarray(prediction.predicted_mean),
+                      spread=self.scale * np.asarray(prediction.se_mean))
 
     def refit(self, history: np.ndarray, inputs: np.ndarray) -> _Fitted:
         """The same shape's parameters fitted on `history`; unchanged for a method that holds
         none, as it reads each history afresh, or where the new fit doesn't converge."""
         if self.model is None:
             return self
-        model = _quiet_fit(_model_of(self.method, self.shape, history, inputs), disp=False)
+        standard = _standard_weeks_of(history, self.centre, self.scale)
+        model = _quiet_fit(_model_of(self.method, self.shape, standard, inputs), disp=False)
         if model is None:
             return self
         return replace(self, model=model)
 
 
 def _chosen(method: str, history: np.ndarray, inputs: np.ndarray) -> _Fitted | None:
-    """`method` fitted on `history`: ETS's trend and ARIMA's orders chosen by AIC, None where
-    no shape converges."""
+    """`method` fitted on `history`, None where no shape converges: ETS's trend chosen by AIC,
+    and ARIMA's p and q too, once `_differences_of` has chosen its d, as the AICs of fits with
+    different d can't be compared."""
     if method == SEASONAL_NAIVE:
         return _Fitted(method=method, shape=None, model=None)
     if method == STL:
         return _Fitted(method=method, shape=STL_TREND, model=None)
-    shapes = ETS_TRENDS if method == ETS else tuple(
-        product(range(MOST_P + 1), range(MOST_D + 1), range(MOST_Q + 1)))
-    fits = {shape: _quiet_fit(_model_of(method, shape, history, inputs), disp=False)
+    shapes, centre, scale = ETS_TRENDS, 0.0, 1.0
+    if method == ARIMA:
+        shapes = tuple(product(range(MOST_P + 1), [_differences_of(history, inputs)],
+                               range(MOST_Q + 1)))
+        centre, scale = float(history.mean()), float(history.std())
+        if scale == 0:
+            scale = 1.0
+    standard = _standard_weeks_of(history, centre, scale)
+    fits = {shape: _quiet_fit(_model_of(method, shape, standard, inputs), disp=False)
             for shape in shapes}
     usable = {shape: fit for shape, fit in fits.items()
               if fit is not None and np.isfinite(fit.aic)}
     if not usable:
         return None
     shape = min(usable, key=lambda each: usable[each].aic)
-    return _Fitted(method=method, shape=shape, model=usable[shape])
+    return _Fitted(method=method, shape=shape, model=usable[shape], centre=centre, scale=scale)
+
+
+def _standard_weeks_of(history: np.ndarray, centre: float, scale: float) -> np.ndarray:
+    """Each week less `centre`, over `scale`; for ARIMA, to 10 decimals, so that rounding in
+    other units doesn't send the fit another way."""
+    if (centre, scale) == (0.0, 1.0):
+        return history
+    return np.round((history - centre) / scale, 10)
+
+
+def _differences_of(history: np.ndarray, inputs: np.ndarray) -> int:
+    """ARIMA's d, 0 or `MOST_D`: how many times to difference `history`. It is differenced where
+    KPSS's test rejects a steady level in the weeks left after the known inputs, reading as many
+    lags as R's `forecast::ndiffs`, which finds more wandering levels in few weeks than
+    statsmodels' own choice of lags."""
+    left = _residuals_of(inputs, history)
+    if np.ptp(left) == 0:
+        return 0
+    with warnings.catch_warnings():
+        # Its table of p-values stops at 0.01 and 0.1, on either side of the bar.
+        warnings.simplefilter("ignore", InterpolationWarning)
+        _, p_value, *_ = kpss(left, regression="c",
+                             nlags=int(3 * np.sqrt(len(left)) / 13))
+    return MOST_D if p_value < WANDERING_ALPHA else 0
 
 
 def _model_of(method: str, shape: Shape, history: np.ndarray,
@@ -346,22 +391,50 @@ def _known_inputs(weeks: pd.DatetimeIndex, *, seasonal: bool, holidays: Iterable
     return np.column_stack(columns) if columns else np.empty((len(weeks), 0))
 
 
+def _residuals_of(inputs: np.ndarray, series: np.ndarray) -> np.ndarray:
+    """What is left of `series` (one value a week, or a column for each of several series) once
+    its mean and what the known inputs explain are taken out."""
+    design = np.column_stack([np.ones(len(inputs)), inputs])
+    return series - design @ (np.linalg.pinv(design) @ series)
+
+
 def _pattern_p(history: np.ndarray, inputs: np.ndarray) -> float:
     """The smaller p-value, by Bonferroni over its two tests, that the weeks hold a pattern:
     the known inputs' F test, and a Ljung-Box test of the weeks left after them."""
-    design = np.column_stack([np.ones(len(history)), inputs])
-    coefficients, *_ = np.linalg.lstsq(design, history, rcond=None)
-    left = history - design @ coefficients
+    left = _residuals_of(inputs, history)
     p_values = []
     if inputs.shape[1]:
         explained = np.sum((history - history.mean()) ** 2) - np.sum(left ** 2)
-        freedom = len(history) - design.shape[1]
+        freedom = len(history) - inputs.shape[1] - 1
         f_ratio = (explained / inputs.shape[1]) / (np.sum(left ** 2) / freedom)
         p_values.append(float(stats.f.sf(f_ratio, inputs.shape[1], freedom)))
-    lag = min(SEASON_WEEKS, len(history) // 2 - 1)
     if np.ptp(left) > 0:
-        p_values.append(float(acorr_ljungbox(left, lags=[lag])["lb_pvalue"].iloc[0]))
+        p_values.append(_ljung_box_p(left, inputs))
     return min(1.0, min(p_values, default=1.0) * len(p_values))
+
+
+def _ljung_box_p(left: np.ndarray, inputs: np.ndarray) -> float:
+    """The Ljung-Box test's p-value that the weeks `left` after the known inputs follow one
+    another: the share of `NOISE_SERIES` series of normal noise, with the same inputs taken
+    out, whose statistic is as large, this series counted among them. Read on its chi-square
+    curve instead, the test finds a pattern in noise too often: the curve is only near for
+    many weeks, and taking inputs out makes the weeks left go together a little."""
+    lags = min(SEASON_WEEKS, len(left) // WEEKS_PER_LAG)
+    noise = np.random.default_rng(NOISE_SEED).standard_normal((len(left), NOISE_SERIES))
+    of_noise = _ljung_box_statistics(_residuals_of(inputs, noise), lags)
+    as_large = np.sum(of_noise >= _ljung_box_statistics(left[:, None], lags))
+    return float((1 + as_large) / (1 + NOISE_SERIES))
+
+
+def _ljung_box_statistics(left: np.ndarray, lags: int) -> np.ndarray:
+    """Ljung and Box's statistic of each column of `left` over lags of 1 week to `lags`."""
+    weeks = len(left)
+    total = np.einsum("ij,ij->j", left, left)
+    summed = np.zeros(left.shape[1])
+    for lag in range(1, lags + 1):
+        correlation = np.einsum("ij,ij->j", left[lag:], left[:-lag]) / total
+        summed += correlation ** 2 / (weeks - lag)
+    return weeks * (weeks + 2) * summed
 
 
 # The forecast.

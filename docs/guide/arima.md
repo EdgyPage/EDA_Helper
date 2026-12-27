@@ -16,12 +16,13 @@ holiday weeks did.
 
 ## When the Toolbox runs or proposes it
 
-The forecast Workflow fits it on every weekly series, on the Training weeks of the
-forecast's own Split, beside seasonal naive, ETS and STL. It searches the orders p and q up
-to 2 and d up to 1 and keeps the fit with the lowest AIC, then scores it by rolling-origin
-forecasts over the Validation weeks with those parameters held. It is kept only where it
-beats seasonal naive there and the weeks show a pattern to carry forward
-(the test is in the seasonal naive entry).
+The forecast Workflow fits it on every weekly series, on the Training weeks of the forecast's own
+Split, beside seasonal naive, ETS and STL. A test first chooses d, how many times to difference
+the weeks (read each as its change from the week before): 0 or 1 (see Going further). It
+then searches the orders p and q up to 2 at that d and keeps the fit with the lowest AIC, then
+scores it by rolling-origin forecasts over the Validation weeks with those parameters held. It is
+kept only where it beats seasonal naive there and the weeks show a pattern to carry forward (the
+test is in the seasonal naive entry).
 
 ## What it assumes, and how the Toolbox checks
 
@@ -51,18 +52,30 @@ With calendar terms, it is a regression on them whose leftover follows the ARIMA
 carry a smooth yearly shape in 8 parameters; a seasonal ARIMA is made for shorter seasons, such
 as 12 months. The waves assume the yearly shape stays the same from year to year.
 
-The AICs of fits with different d can't properly be compared, since differencing changes the
-values the fit is scored on. The Toolbox compares them all the same, so read its d as a rough
-choice: a series with a steady level may be differenced once, and the choice can change with the
-measure's units. AIC only picks which ARIMA is tried. Whether ARIMA is kept rests on its
-Validation misses.
+The AICs of fits with different d can't be compared, since differencing changes the values the fit
+is scored on. So d is chosen first, by the KPSS test (named for Kwiatkowski, Phillips, Schmidt and
+Shin) on the weeks left once the calendar terms are taken out. Its null hypothesis is a steady
+level, one the weeks keep coming back to. A p-value under 5% says that the level wanders, with
+none to come back to: d is then 1, and otherwise 0.
+
+The test is wrong now and then. On made-up series of 65 to 234 weeks, it differenced some whose
+level was steady: 5 to 7 in 100 where the weeks were noise around it, and 13 to 21 in 100 where
+each week also kept half of the last one's distance from it. Of the series whose level wanders, it
+left 1 to 7 in 100 undifferenced. ARIMA is fitted on the weeks less their
+mean, over their standard deviation, so the same weeks in other units give the same model. AIC only
+picks which ARIMA is tried. Whether ARIMA is kept rests on its Validation misses.
 
 ## Sources
 
 - Hyndman, R. J. and Athanasopoulos, G., Forecasting: Principles and Practice, 3rd edition,
   section 9.5, otexts.com/fpp3/non-seasonal-arima.html. What p, d and q count.
-- The same book, section 9.6, otexts.com/fpp3/arima-estimation.html. Choosing p and q by an
-  information criterion such as AIC, and why it can't choose d.
+- The same book, section 9.1, otexts.com/fpp3/stationarity.html. The KPSS test to choose d, and
+  that a p-value under 0.05 suggests differencing.
+- The code of `ndiffs` in R's forecast package,
+  raw.githubusercontent.com/robjhyndman/forecast/master/R/unitRoot.R. How many lags the KPSS test
+  reads, 3 times the square root of the weeks over 13, rounded down.
+- Forecasting: Principles and Practice, section 9.6, otexts.com/fpp3/arima-estimation.html. Choosing
+  p and q by an information criterion such as AIC, and why it can't choose d.
 - The same book, chapter 10, otexts.com/fpp3/regarima.html. A regression whose leftover follows
   an ARIMA, and forecasting with calendar terms known ahead.
 - The same book, section 10.5, otexts.com/fpp3/dhr.html. Sine and cosine pairs for a long season,
