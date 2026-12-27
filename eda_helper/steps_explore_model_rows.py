@@ -167,6 +167,8 @@ class TargetFits:
         fitted = {"model": row.name, "settings": settings}
         if candidate is not None:
             fitted["class_balance"] = candidate["class_balance"]
+            if candidate.get("straightened"):
+                fitted["straightened"] = candidate["straightened"]
         kept = ModelsCheckpoints(run_folder=self.saved.run_folder, scope=("fits", rows.target))
         return kept, self.designs.of(rows, rows.predictor_sets[set_name], fitted)
 

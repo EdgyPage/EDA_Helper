@@ -58,7 +58,6 @@ from eda_helper.steps_explore_run_log_search import (
     _log_stage, _settings_reason_of, log_judged_models,
 )
 from eda_helper.text import number_text
-from eda_helper.workflows import WORKFLOWS
 from explore_walks import (Stopped, decide_warned, edit_run_file, fewer_resamples,
                            go_to_the_end, narrowed_run_file, new_explore_run, opened_run,
                            prepared_study, printed_by, read_content,
@@ -275,8 +274,22 @@ def test_the_packet_s_readme_points_to_the_log_and_says_what_it_leaves_out(
     assert "how the Split was drawn" not in readme
 
 
-@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS
-                                      if name not in ("prepare", "explore")])
+@pytest.mark.parametrize(("workflow", "held"), [
+    ("effects", ("holds fixed", "no estimate", "Confirmation", "network")),
+    ("experiment", ("design", "terms", "randomization", "best level"))])
+def test_the_readme_says_what_effects_and_experiment_log_of_their_steps(
+        workflow: str, held: tuple[str, ...]) -> None:
+    """Ticket 34: their steps' choices are in the log now, and what still isn't is named, such
+    as what effects' Bayesian network worked out."""
+    said = " ".join(about_the_log(workflow).split())
+    assert "isn't the whole list" not in said
+    assert f"the choices inside {workflow}" not in said
+    assert "It doesn't hold" in said
+    for words in held:
+        assert words in said, words
+
+
+@pytest.mark.parametrize("workflow", ["describe", "periods", "forecast"])
 def test_each_workflow_that_logs_only_part_says_so(workflow: str) -> None:
     said = about_the_log(workflow)
     assert "isn't the whole list" in said
@@ -537,7 +550,8 @@ def test_a_search_choice_gives_its_loss_the_best_other_one_and_the_rule(walk: Lo
         assert f"was {number_text(loss[~chosen].min())}, with" in row.reason
         assert "the median miss" in row.reason
         rule = "unless another is shown better"
-        if row.action == "search_option_chosen":
+        if (row.action == "search_option_chosen"
+                and row.parameters["stage"] != "preparation"):
             rule = "takes the smallest loss"
         assert rule in row.reason
 
@@ -1128,7 +1142,7 @@ def changed_again(count: int) -> Callable[[], None]:
 
 @pytest.mark.scaling
 def test_the_log_s_time_follows_the_rows_a_step_adds() -> None:
-    check_time_scales(changed_again, (1_000, 2_000))
+    check_time_scales(changed_again, (1_000, 2_000), turns=12)
 
 
 # --- A Study from before the log --------------------------------------------------------------
@@ -1260,3 +1274,16 @@ def test_the_lineage_and_the_trace_moved_beside_the_log() -> None:
         assert find_spec(f"eda_helper.run_log.{name}") is not None, name
     assert {"record_action", "read_log", "follow_model", "follow_column", "follow_file"} <= set(
         run_log.__all__)
+
+
+def test_the_preparation_a_model_chose_has_a_row_with_its_rule_and_the_other_s_loss() -> None:
+    for chosen in ("as_is", "straightened"):
+        tried = [{"option": name, "validation_score": loss, "chosen": name == chosen}
+                 for name, loss in (("as_is", 0.5), ("straightened", 0.4))]
+        (row,) = stage_rows(tried, "preparation")
+        assert (row.action, row.answer) == ("search_option_chosen", chosen)
+        assert row.parameters["losses"] == {"as_is": 0.5, "straightened": 0.4}
+        assert "0.5" in row.reason and "0.4" in row.reason
+        assert "unless" in row.reason and "shown better" in row.reason
+        assert "takes the smallest loss" not in row.reason
+        assert "straighten" in row.reason, "what the choice is, in words"

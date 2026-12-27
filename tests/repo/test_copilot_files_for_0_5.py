@@ -108,6 +108,22 @@ def test_the_guided_search_shows_rounds_in_each_json_block_the_check_takes() -> 
         assert problems_in_run_file({**starting_run_file("explore"), **sections}) == []
 
 
+def test_the_guided_search_never_says_the_gate_stops_a_search() -> None:
+    # The gate has only warned since 0.6 (`target_gate.py`), so a person's words in a worked
+    # pattern don't say that a search stopped.
+    assert has_passage(GUIDED_SEARCH, '"gate"', "only warns")
+    assert not re.search(r"(?i)search stopped|stops the search", text_of(GUIDED_SEARCH))
+
+
+def test_a_preparation_s_two_options_are_told_with_the_models_that_choose() -> None:
+    by_model = ALLOWED_VALUES["pin_by_model"]
+    able = [f"`{model}`" for model, stages in by_model.items() if "preparation" in stages]
+    assert has_passage(GUIDED_SEARCH, '`"as_is"`', "mean and spread", '`"straightened"`',
+                       "never a tree", *able)
+    assert has_passage("17-what-a-word-means.md", "`as_is`", "mean and spread",
+                       "`straightened`", "A tree has no such choice")
+
+
 @pytest.mark.parametrize("listed", LISTS)
 def test_the_guided_search_says_what_each_predictor_list_holds(listed: str) -> None:
     text = " ".join(text_of(GUIDED_SEARCH).split())

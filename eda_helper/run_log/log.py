@@ -39,7 +39,9 @@ _SETTLED = {"accept": "accepted {what}{in_bulk} as it was made",
             "change": "accepted {what}{in_bulk} with another value",
             "reject": "rejected {what}"}
 # The parameters that say, with a row's columns, which choice it is about.
-_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family")
+_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family", "graph",
+                 "node", "segment", "modifier_node", "modifier", "first_node", "second_node",
+                 "factor", "term")
 WITHDRAWN = "choice_withdrawn"
 
 
@@ -338,8 +340,11 @@ def _columns_behind(rows: list[LogRow], columns: list[str]) -> set[str]:
 def sources_of_link(link: dict[str, object]) -> dict[str, str | None]:
     """The linked dataset's column that each column read by `link`, the parameters of a
     `link_used` row, comes from, by the name it has on the Target's rows; None for a summary of
-    the rows themselves."""
-    sources = {name: source for source, name in link["columns"].items()}
+    the rows themselves. effects lists its columns, which keep their own names."""
+    columns = link["columns"]
+    if not isinstance(columns, dict):
+        return {name: name for name in columns}
+    sources = {name: source for source, name in columns.items()}
     return sources | {name: made["column"]
                       for name, made in link.get("summaries", {}).items()}
 

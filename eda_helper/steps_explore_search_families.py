@@ -11,9 +11,12 @@ from . import search
 from .records import SearchStageResult, StageTrial
 from .reduction import NEIGHBOUR_LISTS_CHANGE
 from .steps_explore import SEED
-from .steps_explore_search_fits import _SearchRows, _held_stage_fit, _loss_of
+from .steps_explore_search_fits import (
+    _SearchRows, _held_stage_fit, _loss_of, _stand_in_settings,
+)
 from .steps_explore_search_lists import list_changes_text
 from .suite_models import FittedModel, ScoreRefusal, model_row
+from .text import number_text
 
 
 # How a searched model's card opens on the rote features its choices turned off.
@@ -64,6 +67,7 @@ def _family_gain(found: _SearchRows, _family: str, full: StageTrial, alternative
         choices = _choices_before_lists(found.stages, trial.stand_in)
         choices[search.PREDICTORS_STAGE] = trial.option
         fits.append(_held_stage_fit(found, trial.stand_in, choices,
+                                    _stand_in_settings(trial.stand_in),
                                     search.stage_rows_of(found.training, SEED),
                                     found.validation))
     return None if None in fits else _loss_of(found.rows, found.validation, fits)
@@ -140,12 +144,18 @@ def _columns_left_out_by(option: str, lists: dict[str, list[str]]) -> list[str]:
     return [name for name in full if name not in kept]
 
 
-def _add_list_choices(record: dict[str, object], found: _SearchRows,
-                      stages: list[SearchStageResult],
-                      pinned: dict[str, dict[str, str]]) -> None:
+def _add_choice_reasons(record: dict[str, object], found: _SearchRows,
+                        stages: list[SearchStageResult],
+                        pinned: dict[str, dict[str, str]]) -> None:
     """Save in the search's `record` how each searched candidate's list was chosen, for its
-    Model card, where the search compared any: its Family's choice, or kNN's own. A pinned
-    model skips the stages."""
+    Model card, where the search compared any: its Family's choice, or kNN's own; and how its
+    preparation was, where it compared two. A pinned model skips the stages."""
+    preparation_reasons = _preparation_reasons_of(stages)
+    for candidate in record["candidates"]:
+        model = candidate["model"]
+        if model in preparation_reasons and model not in pinned:
+            candidate["preparation_choice"] = (
+                f"{preparation_reasons[model]} {search.PREPARATION_RULE}")
     reasons = _comparison_reasons_of(stages)
     if not reasons:
         return
@@ -208,5 +218,33 @@ def _comparison_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
     name, where two lists were compared."""
     reasons = {}
     for stage in stages:
+        if stage.stage == search.PREPARATION_STAGE:
+            continue
         reasons |= {comparison.stand_in: comparison.reason for comparison in stage.comparisons}
     return reasons
+
+
+def _preparation_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
+    """Why each model that tried its skewed columns straightened took the preparation it did."""
+    reasons = {}
+    for stage in stages:
+        if stage.stage != search.PREPARATION_STAGE:
+            continue
+        reasons = {model: (f"For {model}, {search.STRAIGHTENED} (each skewed number column "
+                           "straightened first) had no smaller Validation loss than "
+                           f"{search.AS_IS} (every number column as it is), so the search "
+                           f"kept {search.AS_IS}. {_losses_text_of(stage, model)}".rstrip())
+                   for model in stage.choices}
+        reasons |= {made.stand_in: made.reason for made in stage.comparisons}
+    return reasons
+
+
+def _losses_text_of(stage: SearchStageResult, model: str) -> str:
+    """The Validation loss `model` had with each option of `stage`, as a sentence; "" where it
+    lacks one's."""
+    losses = {trial.option: number_text(trial.validation_score) for trial in stage.trials
+              if trial.stand_in == model}
+    if len(losses) < len(stage.options):
+        return ""
+    return (f"The losses were {losses[search.AS_IS]} for {search.AS_IS} and "
+            f"{losses[search.STRAIGHTENED]} for {search.STRAIGHTENED}.")

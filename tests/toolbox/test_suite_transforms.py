@@ -335,7 +335,7 @@ def test_the_table_states_its_seeded_sample_and_draws_the_same_one_each_time() -
     first = suite_transforms.power_transform_table(columns, ["revenue"], seed=3, level=0.95)
     again = suite_transforms.power_transform_table(columns, ["revenue"], seed=3, level=0.95)
     assert first.loc[0, "rows"] == 250_000
-    assert first.loc[0, "rows_sampled"] == suite_transforms.MOST_ROWS
+    assert first.loc[0, "rows_sampled"] == suite_transforms.TRANSFORM_SAMPLE_ROWS
     assert first.loc[0, "seed"] == 3
     pd.testing.assert_frame_equal(first, again)
 

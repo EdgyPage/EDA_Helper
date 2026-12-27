@@ -18,15 +18,15 @@ from .reduction import CONTRAST_ROWS
 from .replay_recipe import no_script_text_of
 from .report_decided import life_link
 from .report_explore_leaderboards import _poor_chances_text
-from .report_explore_shared import MODELS, _artifacts_from
+from .report_explore_shared import MODELS, YES_NO_TYPES, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
 from .run_summary import NOT_KNOWN
 from .steps_explore import WITH_INTERACTIONS
 from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
                            NUMBER_TYPES, TUNING_FOLDS, model_row)
-from .suite_transforms import transform_row
-from .text import number_text
+from .suite_transforms import power_by_hand_text_of, power_text_of, transform_row
+from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list, sample_size_text
 
 
@@ -88,11 +88,11 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, its Target, its identifier, which links
-    its life in the run log, why the search refused it or ruled it
-    out where it did, the warning where it is the chosen model and its chances scored no better
-    than the baseline's, whether `suite.only` chose it (or, for the baseline, what it predicts),
-    its Predictors, how the search chose their list where it
-    compared lists, what kNN reads of them, its settings, seed and sample, any fit that
+    its life in the run log, why the search refused it or ruled it out where it did, the warning
+    where it is the chosen model and its chances scored no better than the baseline's, whether
+    `suite.only` chose it (or, for the baseline, what it predicts), its Predictors, how the
+    search chose their list and their preparation where it compared any, what each one
+    straightened does, what kNN reads of them, its settings, seed and sample, any fit that
     stopped without converging, the decision from your stated costs where it uses this model,
     then its formula or rules and its permutation importances, and why it has no Replay script
     where the card says."""
@@ -122,8 +122,7 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
                      f"{report.guide_links(('baseline-model',), links)}</p>")
     compact = data["predictor_set"] == WITH_INTERACTIONS
     parts.append(_card_predictors_html(data["predictors"], links, compact=compact))
-    if "list_choice" in data:
-        parts.append(f"<p>{page.escaped_text(data['list_choice'])}</p>")
+    parts.append(_search_choices_html(data, links, target_type))
     if "neighbour_space" in data:
         balance = data.get("weights", {}).get("class_balance", "none")
         parts.append(_neighbour_space_html(data["neighbour_space"], links,
@@ -210,6 +209,74 @@ def _neighbour_space_html(space: dict[str, object], links: report.ReportLinks, *
                         "leave the model out.")
     return (f"<p>{page.escaped_text(' '.join([read, *measures]))} "
             f"{report.guide_links(NEIGHBOUR_ENTRIES, links)}</p>")
+
+
+def _search_choices_html(data: dict[str, object], links: report.ReportLinks,
+                         target_type: str | None) -> str:
+    """How the search chose the model's Predictor list and its preparation, where it compared
+    any, what each column it straightens does, and which of its interactions were made from
+    straightened columns."""
+    reasons = [data[name] for name in ("list_choice", "preparation_choice") if name in data]
+    shown = "".join(f"<p>{page.escaped_text(reason)}</p>" for reason in reasons)
+    if "straightened" in data:
+        shown += _straightened_html(data["straightened"], links, str(data["target"]),
+                                    target_type)
+    return shown + _straightened_pairs_html(data.get("interactions", []), links)
+
+
+def _straightened_html(entries: list[dict[str, object]], links: report.ReportLinks,
+                       target: str, target_type: str | None) -> str:
+    """Sentences for each column the model straightens first: by which power, how to work it
+    by hand, and how the prediction differs along the column in its own units, in the unit
+    `target`, of `target_type`, is predicted in."""
+    sentences = []
+    for entry in entries:
+        name = entry["predictor"]
+        effect = entry["effect"]
+        if isinstance(effect, dict):
+            changes = [f"{signed_number_text(change)} for {label}"
+                       for label, change in effect.items()]
+            changed = f"each class's chance changes by {joined_as_list(changes)}"
+        elif target_type in YES_NO_TYPES:
+            changed = (f"the predicted chance of a yes changes by {signed_number_text(effect)} "
+                       "(a chance runs from 0 to 1)")
+        else:
+            unit = " in the Target's own units" if target_type in NUMBER_TYPES else ""
+            changed = f"the prediction changes by {signed_number_text(effect)}{unit}"
+        sentences.append(
+            f"The column {name} was straightened first, {power_text_of(entry['power'])}. "
+            f"{power_by_hand_text_of(name, entry['power'])} "
+            f"When {name} goes from {number_text(entry['low'])} to "
+            f"{number_text(entry['high'])} in its own units (its lower and upper Training "
+            f"quartiles), {changed} on average, the model's other Predictors, any "
+            f"interaction made from {name} among them, held as they are.")
+    # Every entry's effect is averaged over the same rows.
+    sample = sample_size_text(_sample_of(entries[0]["sample"]))
+    sentences.append(f"Each of these changes is a mean over Training rows, {sample}. It is "
+                     "how the model's predictions differ, not what changing the column would "
+                     f"do to {target}.")
+    return (f"<p>{page.escaped_text(' '.join(sentences))} "
+            f"{report.guide_links(('box-cox', 'yeo-johnson'), links)}</p>")
+
+
+def _straightened_pairs_html(interactions: list[dict[str, object]], links: report.ReportLinks
+                             ) -> str:
+    """A sentence for each interaction the model reads that was made from straightened columns,
+    with each one's power; empty where none was."""
+    sentences = []
+    for item in interactions:
+        powers = item.get("parameters", {}).get("straightened")
+        if powers:
+            columns = joined_as_list([f"{name} ({power_text_of(power)})"
+                                      for name, power in powers.items()])
+            by_hand = " ".join(power_by_hand_text_of(name, power)
+                               for name, power in powers.items())
+            sentences.append(f"The interaction {item['name']} was made from its skewed columns "
+                             f"straightened first: {columns}. {by_hand}")
+    if not sentences:
+        return ""
+    return (f"<p>{page.escaped_text(' '.join(sentences))} "
+            f"{report.guide_links(('box-cox', 'yeo-johnson'), links)}</p>")
 
 
 def _training_rows_html(data: dict[str, object]) -> str:

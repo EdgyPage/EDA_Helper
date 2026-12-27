@@ -66,6 +66,21 @@ comes first. The version is the one `eda_helper/version.txt` names.
   categories, and a pair with filled missing values. In 0.5 it left out both kinds of pair,
   even after a pair passed on Validation. If it can't fit a model with a pair that passed, the
   Report names the pair and says why.
+- **Models can straighten a skewed column first.** Order values often have a long tail: many small,
+  a few very large. A straight line can fit such a column badly. The guided search now lets seven
+  models (OLS, Logit, the median regression, elastic net, the linear SVM and SVR, and kNN) try
+  each skewed number column straightened by a power, such as a log, which draws in its long tail.
+  A model keeps its columns as they are unless the straightened ones are shown better on
+  Validation. The Report shows both scores and the reason, and the Model card gives the column's
+  effect in its own units and how to work the power by hand. Fix the choice with `preparation` in
+  `suite.pin`: `"as_is"`, the columns as they are (scaled by their mean and spread in a model that
+  scales), or `"straightened"`. A pinned model skips the search, so it takes the plain fit's
+  choice for everything else you don't pin. Each such model costs at least one more fit, and none
+  where no number column is skewed.
+- **Pairs of skewed columns come in two forms.** A product, a slope for each level and a distance
+  from the group's mean are now also made from the straightened column, and tested beside the raw
+  one. Its Proposal gives the power, how the raw pair did, and whether to accept one or both. So
+  the interactions kept, and the picks, can differ from 0.5's.
 - **Accepted interactions with filled values.** Accepting a pair whose missing values were
   filled no longer drops those rows from the models.
 - **Different results.** The interactions found, picks and scores can differ from 0.5's.
@@ -94,6 +109,16 @@ comes first. The version is the one `eda_helper/version.txt` names.
   model that reads such a column, give the new data a column of the name the Report gives it,
   holding the last value known before each new row's cutoff. Where one dataset holds everything,
   nothing changes.
+- **Confirmation now checks a category's estimate on the same two levels.** In 0.4 and 0.5, an
+  estimate for a category, such as `site`, could be made again on the Confirmation part for two other
+  levels than before. The run picked the reference level and the one furthest from it anew on those
+  rows, subtracted the two numbers, and called the result consistent or not. So north against south
+  could be set beside east against south, or south against north, which turns the sign around. It
+  is now the two levels of the earlier estimate, whichever do best there. Where the Confirmation part
+  has no Unit at one of them, the Report says so and gives no estimate. The Confirmation part's
+  estimate, interval, difference and verdict for a category can differ from 0.5's, so read those of an
+  older run again. Numbers, yes/no columns and the estimates on the Training and Validation parts are
+  as they were. The Report also says now that these comparisons take every Unit as independent.
 - **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
   day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
   reads its own site's row. `links` can also name the column that says when each row was known, and an
@@ -216,8 +241,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   explore the search's choices, each model fitted, kept or dropped, and each warning. A model's row
   names the files that hold its weights. In prepare it holds each column's type, what each Cleaning
   script changed, each column made or left out, how many rows were left out for each cause, and how
-  the Split was drawn. The other Workflows, effects, experiment, describe, periods and
-  forecast, don't log the choices inside their own steps yet. The log holds no row of your data,
+  the Split was drawn. In effects it holds each Causal graph read and how it fits the data, what
+  each estimate holds fixed and why, each estimate with its model and interval or why there is none,
+  and each test of whether an effect depends on another column. In experiment it holds the design,
+  the randomization checks, each Target's model with its effects, each term left out and why,
+  each term's test, and each Factor's levels compared, with which aren't shown to be worse than the best. The other Workflows, describe, periods and forecast, don't log the choices
+  inside their own steps yet. The log holds no row of your data,
   but it can hold levels of a category, such as the order of an ordinal's levels, so read it
   before you share it.
   `run-log-actions.csv` beside it says what each kind of row means and what its parameters hold, and
@@ -227,7 +256,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   leaderboard's table now give each model's `model_id`, the name the log uses.
 - **How this run decided, a page in every Report.** It shows the run's log: first the model picked
   for each Target and what was left out, with who decided and why, then the whole log, which you can
-  filter by action, Target, model, column and who decided. A column left out is listed whether a
+  filter by action, Target, model, column and who decided. For effects and experiment, each row says
+  which estimate, test or check it is about, such as the levels compared and the Segment. A column left out is listed whether a
   person dropped it, the Run file never offered it, or a choice of the search left it out for some
   models. A dropped column has the Toolbox's reason beside yours, and the rows that each Cleaning
   script dropped are counted. Under it is each model's life: its settings and its score, then every decision on that
@@ -236,6 +266,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   open its life. The page lists each other dataset that Predictors were read from, and how its rows were
   matched. The page also says what the log doesn't hold. A new Copilot file,
   `28-the-run-log.md`, explains rows of the log you paste.
+  open its life. The page also says what the log doesn't hold. A new Copilot file,
+  `28-the-run-log.md`, explains rows of the log you paste, and another, `29-what-a-log-holds.md`,
+  loaded with it, says what each kind of run logs and explains an effects or an experiment run's rows.
 - **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights
   yet. The Dashboard's help says so too.
 - **Explore goes on where you offer a column with gaps and its `_was_missing` column.** Prepare

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable
 from itertools import product
@@ -17,6 +18,8 @@ from eda_helper import (clean_dataset, interactions, intervals, steps_explore_mo
                         steps_explore_model_rows, suite_models, suite_transforms)
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import Proposal
+from eda_helper.search_comparisons import interval_end_text
+from eda_helper.text import number_text
 from scaling import (
     ROWS, allowed_growth, check_peak_flat, check_peak_grows_at_most, check_time_scales,
     peak_bytes_of,
@@ -910,3 +913,180 @@ def test_paired_results_agree_across_chunk_sizes(monkeypatch: pytest.MonkeyPatch
     actual = interactions.test_interactions_of(columns, "target", "numeric",
                                                candidates, **options)
     pd.testing.assert_frame_equal(actual.table, expected.table, atol=1e-12, rtol=0)
+
+
+# --- Pairs made from a straightened column too (0.6 build ticket 42) --------------------------
+
+
+def _skewed_columns(rows: int = 600, *, zeros: bool = False) -> tuple[dict[str, pd.Series],
+                                                                    np.ndarray]:
+    """Two numbers with a long right tail, a bell curve, a rare 0/1 number and a category, with
+    which of the `rows` are Training: the first two thirds. With `zeros`, `price` has some."""
+    rng = np.random.default_rng(42)
+    price, weight = np.exp(1.2 * rng.normal(size=(2, rows)))
+    if zeros:
+        price[::9] = 0
+    columns = {"price": pd.Series(price), "weight": pd.Series(weight),
+               "height": pd.Series(rng.normal(50, 9, rows)),
+               "is_rush": pd.Series((rng.random(rows) < 0.05).astype(float)),
+               "site": pd.Series(pd.Categorical(rng.choice(["north", "south"], rows)))}
+    return columns, np.arange(rows) < 2 * rows // 3
+
+
+def _both_forms_of(columns: dict[str, pd.Series], training: np.ndarray, *names: str
+                   ) -> dict[str, list[interactions.InteractionFeature]]:
+    """The features of a pair by operation: of the raw columns, then of the straightened."""
+    made: dict[str, list[interactions.InteractionFeature]] = {}
+    for feature in interactions.interaction_features_of(columns, _candidate(*names),
+                                                        training_rows=training):
+        made.setdefault(feature.operation, []).append(feature)
+    for found in made.values():
+        found.sort(key=lambda feature: bool(feature.change.get("straightened")))
+    return made
+
+
+def test_a_pair_of_skewed_numbers_offers_its_product_in_both_forms_and_one_ratio() -> None:
+    columns, training = _skewed_columns()
+    made = _both_forms_of(columns, training, "price", "weight")
+    assert {operation: len(found) for operation, found in made.items()} == {
+        "product": 2, "ratio": 1}
+    raw, straightened = made["product"]
+    assert not raw.change.get("straightened")
+    assert set(straightened.change["straightened"]) == {"price", "weight"}
+    assert raw.change["name"] != straightened.change["name"]
+    values, = raw.columns.values()
+    middles = [np.median(columns[name][training]) for name in ("price", "weight")]
+    np.testing.assert_allclose(values, (columns["price"] - middles[0])
+                               * (columns["weight"] - middles[1]))
+    values, = straightened.columns.values()
+    logs = [np.log(columns[name]) for name in ("price", "weight")]
+    middles = [np.median(log[training]) for log in logs]
+    assert np.corrcoef(values, (logs[0] - middles[0]) * (logs[1] - middles[1]))[0, 1] > 0.98
+
+
+def test_a_slope_and_a_deviation_of_a_skewed_number_come_in_both_forms() -> None:
+    columns, training = _skewed_columns()
+    made = _both_forms_of(columns, training, "price", "site")
+    assert {operation: len(found) for operation, found in made.items()} == {
+        "slope by level": 2, "deviation from group": 2}
+    log = np.log(columns["price"].to_numpy())
+    north = columns["site"].eq("north").to_numpy()
+    _, slopes = made["slope by level"]
+    (values,) = [each for name, each in slopes.columns.items() if name.endswith("=north")]
+    assert np.corrcoef(values[north], log[north])[0, 1] > 0.99
+    assert not values[~north].any()
+    _, deviation = made["deviation from group"]
+    values, = deviation.columns.values()
+    means = np.where(north, log[training & north].mean(), log[training & ~north].mean())
+    assert np.corrcoef(values, log - means)[0, 1] > 0.99
+
+
+def test_only_a_skewed_number_is_straightened_in_a_pair() -> None:
+    columns, training = _skewed_columns()
+    _, mixed = _both_forms_of(columns, training, "price", "height")["product"]
+    assert set(mixed.change["straightened"]) == {"price"}
+    # Neither a bell curve nor a rare 0/1 number gives a second form: no power changes them.
+    assert len(_both_forms_of(columns, training, "height", "is_rush")["product"]) == 1
+    assert len(_both_forms_of(columns, training, "height", "site")["slope by level"]) == 1
+
+
+def test_a_number_with_zeros_is_straightened_too() -> None:
+    columns, training = _skewed_columns(zeros=True)
+    _, product_ = _both_forms_of(columns, training, "price", "weight")["product"]
+    assert set(product_.change["straightened"]) == {"price", "weight"}
+    values, = product_.columns.values()
+    assert np.isfinite(values).all()
+
+
+@pytest.mark.parametrize("pair", [("price", "weight"), ("price", "site")])
+def test_a_straightened_pair_learns_from_training_and_is_made_again_from_its_change(
+        pair: tuple[str, str]) -> None:
+    columns, training = _skewed_columns()
+    changed = columns | {"price": columns["price"].where(training, columns["price"] ** 3 + 9)}
+    made = _both_forms_of(columns, training, *pair)
+    later = _both_forms_of(changed, training, *pair)
+    checked = 0
+    for operation, found in made.items():
+        for feature, other in zip(found, later[operation], strict=True):
+            assert feature.change == other.change, "nothing is learned past Training"
+            for name, values in feature.columns.items():
+                np.testing.assert_array_equal(values[training], other.columns[name][training])
+            if not feature.change.get("straightened"):
+                continue
+            change = json.loads(json.dumps(feature.change))
+            proposal = Proposal(id="interaction:again", step="models",
+                                columns=list(feature.predictors), change=change, evidence="")
+            again = interactions.replay_interaction_of(changed, proposal, change,
+                                                       training_rows=training)
+            assert set(again) == set(other.columns)
+            for name, values in again.items():
+                np.testing.assert_allclose(values, other.columns[name], rtol=1e-12)
+            checked += 1
+    assert checked, "a straightened form was made"
+
+
+def _skewed_product_tests(raw_share: float) -> tuple[interactions.InteractionTests,
+                                                     dict[str, dict[str, object]]]:
+    """The tests of the pair `price` and `weight` on a Target that is the product of their logs
+    and `raw_share` times their own, with the straightened form's powers."""
+    columns, training = _skewed_columns(2_400)
+    logs = [np.log(columns[name]) for name in ("price", "weight")]
+    noise = np.random.default_rng(7).normal(size=len(training))
+    columns["target"] = (logs[0] * logs[1] + raw_share * columns["price"] * columns["weight"]
+                         + noise)
+    columns["part"] = pd.Series(pd.Categorical(np.where(training, "training", "validation")))
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [_candidate("price", "weight")], seed=7, level=_LEVEL,
+        artifact_id=_CANDIDATE_ARTIFACT)
+    (kept,) = [item for item in result.proposals if item.change.get("straightened")]
+    return result, kept.change["straightened"]
+
+
+@pytest.mark.parametrize("raw_share", [-0.07, 0.2])
+def test_a_straightened_pair_s_proposal_gives_its_powers_and_how_the_raw_pair_did(
+        raw_share: float) -> None:
+    result, powers = _skewed_product_tests(raw_share)
+    products = {bool(item.change.get("straightened")): item for item in result.proposals
+                if item.change["operation"] == "product"}
+    said = products[True].evidence
+    for name, power in powers.items():
+        assert f"{name} by Box–Cox with λ {number_text(power['lambda'], pastable=True)}" in said
+    table = result.table[result.table["operation"] == "product"]
+    raw = table[~table["name"].str.contains("straightened")].iloc[0]
+    for name in ("gain", "interval_low", "interval_high"):
+        assert interval_end_text(raw[name]) in said, "what the raw pair did"
+    assert (False in products) == (raw_share > 0), "both were tried, and one or both kept"
+    if raw_share > 0:
+        assert products[False].change["name"] in said
+        assert "Accept one of the two" in said
+    else:
+        assert "didn't pass" in said and "Accept one of the two" not in said
+    assert "straightened" not in raw["name"]
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_making_a_pair_in_both_forms_scales_with_rows() -> None:
+    def job_at(rows: int) -> Callable[[], object]:
+        columns, training = _skewed_columns(rows)
+        assert len(_both_forms_of(columns, training, "price", "weight")["product"]) == 2
+        return lambda: interactions.interaction_features_of(
+            columns, _candidate("price", "weight"), training_rows=training)
+
+    def with_powers_at(rows: int) -> Callable[[], object]:
+        columns, training = _skewed_columns(rows)
+        powers = interactions.TrainingPowers(columns, training, seed=0)
+        assert len(powers.pair_powers_of("product", ("price", "weight"))) == 2
+        return lambda: interactions.interaction_features_of(
+            columns, _candidate("price", "weight"), training_rows=training, powers=powers)
+
+    check_time_scales(job_at, ROWS)
+    # With the powers known, 40 bytes a row, five numbers of 8: the raw product, already made,
+    # one column straightened, and the other as it is worked out (its logs, those times lambda,
+    # and the result). The two straightened columns are made twice, for their centers and for
+    # the product, but never held twice. The features kept, both products and the ratio, are 24.
+    check_peak_grows_at_most(with_powers_at, ROWS, 41)
+    # At these sizes learning a power peaks higher than that. It holds about 152 bytes for each
+    # value of its sample, at most 200,000, so 33,333 more here: 20 bytes a row. Drawing the
+    # sample holds three numbers of 8 for each Training value, two rows in three: 16 a row.
+    check_peak_grows_at_most(job_at, ROWS, 37)

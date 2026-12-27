@@ -28,6 +28,16 @@ long tail pulls on a straight-line model, or the raw one where you want an effec
 Offering both is seldom useful: they say nearly the same thing, so a straight-line model can't
 tell their effects apart, and neither coefficient can be read by itself (see the VIF entry).
 
+explore straightens a skewed number column itself in two places, with no Proposal and no new
+column in the dataset: for a model that tries its columns straightened (OLS, Logit, the median
+regression, elastic net, the linear SVM and SVR, and kNN; see "Guided search"), and for a pair of
+columns (see "Interaction Feature"). It uses Box–Cox where every Training value is above zero, at
+the λ that fits them best, never rounded to a standard value. It does so only where the skew is
+beyond ±1 and the transform brings it nearer 0. Any later value below the smallest Training value
+is raised to it first, a positive one too: where the smallest is 1, a later 0.5 is read as 1. The
+Model card names each column straightened, with its λ, that smallest value and the formula to work
+it by hand.
+
 ## What it assumes, and how the Toolbox checks
 
 Every value is above zero: a column with a zero or a negative gets Yeo–Johnson instead (see that

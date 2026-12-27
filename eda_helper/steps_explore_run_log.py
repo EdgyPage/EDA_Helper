@@ -6,6 +6,7 @@ the values a Replay script needs to make a model again (`replay_recipe.recipe_fr
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -35,14 +36,15 @@ from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_b
                           settled_text, sources_of_link)
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
-from .search import EVERY_PREDICTOR, PREDICTORS_STAGE, budget_minutes_of, budget_text
+from .search import (AS_IS, EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE,
+                     budget_minutes_of, budget_text)
 from .segments import ranked_rows_of
 from .split import unit_codes_for
 from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED, STEP_TWO
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
-    as_sentence, cards_of, list_name_of, log_judged_models, log_search, settings_of,
+    cards_of, list_name_of, log_judged_models, log_search, settings_of,
 )
 from .steps_prepare import (
     WEIGHT_COLUMN, PreparedChange, _changes_made_of, _kind_and_settings_of,
@@ -52,7 +54,7 @@ from .suite_models import (
     TREE_LEAF_SHARE, ModelRows,
 )
 from .text import number_text, signed_number_text
-from .wording import count_of, joined_as_list
+from .wording import as_sentence, count_of, joined_as_list
 
 # How the id of the record of the links onto a Clean dataset starts, before its name.
 LINKS_RECORD = "record:links"
@@ -115,9 +117,7 @@ def log_datasets(inputs: StepInputs, result: StepResult,
     link used, each dataset left out, each Target and each category read by its top levels, and
     each of a Target's `repeated_marks` (`run_plan.without_repeated_marks`)."""
     rows = result.log_rows
-    names = inputs.run_file["inputs"]["clean_datasets"]
-    for name in names:
-        _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
+    log_clean_datasets(rows, inputs)
     for artifact in result.artifacts:
         if artifact.id.startswith(f"{LINKS_RECORD}-"):
             _log_links(rows, artifact, inputs.run_file)
@@ -132,6 +132,13 @@ def log_datasets(inputs: StepInputs, result: StepResult,
                           reason=f"Prepare made it to mark the rows where {column} is missing, "
                                  f"and {column} is offered too, which says the same. Explore "
                                  f"marks those rows itself where it fills {column}.")
+
+
+def log_clean_datasets(rows: list[LogRow], inputs: StepInputs) -> None:
+    """Add a row for each Clean dataset the Run file names, for any Workflow that reads them."""
+    names = inputs.run_file["inputs"]["clean_datasets"]
+    for name in names:
+        _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
 
 
 def _log_dataset(rows: list[LogRow], folder: Path, *, is_one_of_several: bool) -> None:
@@ -174,19 +181,15 @@ def _log_links(rows: list[LogRow], record: ArtifactData, run_file: dict[str, obj
     named = [entry["dataset"] for entry in run_file["links"]["datasets"]]
     for link in record.data["links"]:
         keys = joined_as_list(link["keys"])
-        when = "The Run file says that its values never change."
-        if link["known_at"] is not None:
-            cutoff = record.data["outcome_column"]
-            if record.data["cutoff_column"] is not None:
-                cutoff = f"{cutoff}, or {record.data['cutoff_column']} where that is earlier"
-            when = (f"{CUTOFF_RULE[0].upper()}{CUTOFF_RULE[1:]}. {link['known_at']} says when "
-                    f"a row was known, and the cutoff is the Target row's {cutoff}.")
-        by, whose = TOOLBOX, ""
-        if link["dataset"] in named:
-            by, whose = PERSON, " The Run file names this link."
-        record_action(rows, "link_used", by=by, dataset=link["dataset"], evidence=record.id,
-                      parameters=_link_parameters_of(link, record.data),
-                      reason=f"Its rows are matched to the Target's by {keys}. {when}{whose}")
+        cutoff = record.data["outcome_column"]
+        if record.data["cutoff_column"] is not None:
+            cutoff = f"{cutoff}, or {record.data['cutoff_column']} where that is earlier"
+        log_link(rows, link, is_named=link["dataset"] in named, evidence=record.id,
+                 how=f"Its rows are matched to the Target's by {keys}.",
+                 when=(f"{CUTOFF_RULE[0].upper()}{CUTOFF_RULE[1:]}. {link['known_at']} says "
+                       "when a row was known, and the cutoff is the Target row's "
+                       f"{cutoff}."),
+                 parameters=_link_parameters_of(link, record.data))
     for warning in record.data["left_out"]:
         record_action(rows, "dataset_left_out", evidence=record.id,
                       parameters={"left_out": warning}, reason=as_sentence(warning))
@@ -200,6 +203,24 @@ def _link_parameters_of(link: dict[str, object], record: dict[str, object]
             "rows_that_read": link["rows_that_read"], "rows_on_a_date": link["rows_on_a_date"],
             "known_at": link["known_at"], "outcome_time": record["outcome_column"],
             "earlier_cutoff": record["cutoff_column"]}
+
+
+def log_link(rows: list[LogRow], link: Mapping[str, object], *, is_named: bool, evidence: str,
+             how: str, when: str, parameters: dict[str, object] | None = None) -> None:
+    """Add a row for one `link`, its `dataset`, `keys`, `columns` and `known_at`, the person's
+    where the Run file names it (`is_named`): `how` its rows are matched, and `when` its values
+    count, where `known_at` says when each was known. `parameters` are the row's, where they
+    are more than its keys, columns and `known_at`."""
+    if link["known_at"] is None:
+        when = "The Run file says that its values never change."
+    by, whose = TOOLBOX, ""
+    if is_named:
+        by, whose = PERSON, " The Run file names this link."
+    if parameters is None:
+        parameters = {name: link[name] for name in ("keys", "columns", "known_at")}
+    record_action(rows, "link_used", by=by, dataset=link["dataset"], evidence=evidence,
+                  parameters=parameters,
+                  reason=f"{how} {when}{whose}")
 
 
 def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:
@@ -608,10 +629,13 @@ def _log_interactions(log: list[LogRow], rows: ModelRows, setup: dict[str, objec
         if is_searched and setup.get("interaction_names"):
             had_features = True
         settings = {key: value for key, value in item.get("parameters", {}).items()
-                    if key in ("centers", "conditions", "use_prepared_inputs")}
+                    if key in ("centers", "conditions", "use_prepared_inputs",
+                               "straightened")}
         if is_searched and "centers" in settings:
             # The search learned them on Training rows, so a script does too.
             settings["centers"] = None
+        if is_searched and "straightened" in settings:
+            settings["straightened"] = dict.fromkeys(settings["straightened"])
         if item["operation"] == COMBINED:
             # A category's levels are in `rows`, and a mean of the Target has none.
             settings["is_target_mean"] = name not in rows.levels
@@ -704,6 +728,7 @@ def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object
             "predictors": predictors, "settings": settings_of(card),
             "rows_read": {part: count for part, count in rows_read.items() if count},
             **script_choices_of(card),
+            "preparation": card.get("choices", {}).get(PREPARATION_STAGE, AS_IS),
             "filled": [name for name in predictors if name in fills],
             "run_made_predictors": bool(setup.get("features")
                                         or setup.get("interaction_names")),

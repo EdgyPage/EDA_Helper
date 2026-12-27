@@ -21,7 +21,9 @@ Then predict without it, `facts` read the same way:
 The rows are prepared first as the model's were: filled, pooled and transformed as its Model
 card lists for each Predictor. Coefficients in the .npz file follow the order
 `design_columns_of` gives: the Predictors in turn, a category as one column for each level but
-its first. Under `settings`, kNN's `rows` is the most rows it may keep.
+its first. A column the model straightens is given as the dataset holds it: `straightened` in
+the JSON file has its power, and the code applies it. Under `settings`, kNN's `rows` is the most
+rows it may keep.
 
 `facts["form"]` in the JSON file says which way of predicting the model takes.
 `predicting_code_of` picks the code by it, so a reader who only wants predictions can skip this
@@ -65,6 +67,7 @@ from .reduction import NeighbourSpace, _NumberScale
 from .run_file import hash_of_file
 from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_SVM, NUMBER_TYPES, TIME_TO_EVENT,
                            FittedModel, ModelRows, _terms_of, settings_of)
+from .suite_transforms import straightened_values_of
 
 # The files beside a saved model file, by what follows its name.
 ARRAYS_ENDING = ".npz"
@@ -111,8 +114,8 @@ def level_codes_of(name: str, facts: dict[str, object], columns: dict[str, np.nd
 
 
 def design_columns_of(facts: dict[str, object], columns: dict[str, np.ndarray]) -> np.ndarray:
-    """One column for each measure, and one 0/1 column for each level of a category but its
-    first."""
+    """One column for each measure, straightened first where the model reads it so, and one 0/1
+    column for each level of a category but its first."""
     design = []
     for name in facts["predictors"]:
         if name in facts["levels"]:
@@ -120,7 +123,10 @@ def design_columns_of(facts: dict[str, object], columns: dict[str, np.ndarray]) 
             for code in range(1, len(facts["levels"][name])):
                 design.append((codes == code).astype(np.float64))
         else:
-            design.append(measure_values_of(name, columns))
+            values = measure_values_of(name, columns)
+            if name in facts.get("straightened", {}):
+                values = straightened_values_of(values, facts["straightened"][name])
+            design.append(values)
     return np.column_stack(design)
 
 
@@ -541,7 +547,7 @@ def predict_cox(arrays: dict[str, np.ndarray], facts: dict[str, object],
 
 
 # The functions each form's text holds, in order, the one that predicts last.
-_DESIGN = (measure_values_of, level_codes_of, design_columns_of)
+_DESIGN = (measure_values_of, level_codes_of, straightened_values_of, design_columns_of)
 _MATRIX = (measure_values_of, level_codes_of, matrix_of)
 _NEIGHBOURS = (*_DESIGN, class_chances_of, neighbour_points_of, neighbours_answer_of,
                keep_if_nearer, offer_in_order)
@@ -600,6 +606,8 @@ def write_weights(path: Path, fit: FittedModel, rows: ModelRows | None) -> dict[
                 rows = rows.graph_rows
         facts["levels"] = {name: list(rows.levels[name]) for name in fit.predictors
                            if name in rows.levels}
+    if fit.straightened:
+        facts["straightened"] = fit.straightened
     arrays, form_facts = WEIGHTS_OF[fit.row](fit, rows)
     facts |= form_facts
     path.parent.mkdir(parents=True, exist_ok=True)

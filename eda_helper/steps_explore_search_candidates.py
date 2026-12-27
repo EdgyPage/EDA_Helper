@@ -15,7 +15,7 @@ from .steps_explore_model_rows import FitCheckpoints
 from .steps_explore_search_families import _family_fits, _family_gain
 from .steps_explore_search_fits import (
     CLASS_BALANCE, _SearchRows, _choice_key, _fitted_choice, _list_gain, _loss_of,
-    _search_settings, _stage_loss,
+    _preparation_fits_of, _search_settings, _stage_loss,
 )
 from .steps_explore_search_halving import _halve
 from .steps_explore_search_neighbours import _neighbour_lists_of
@@ -41,6 +41,9 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
     Checkpoints are under the Target's name and the search's design (`_SearchRows.design`)."""
     if search.NEIGHBOUR_MODEL in models and search.NEIGHBOUR_MODEL not in pinned:
         found.lines.add_stage(search.NEIGHBOUR_STAGE)
+    if found.powers and any(search.can_straighten(model) for model in models
+                            if model not in pinned):
+        found.lines.add_stage(search.PREPARATION_STAGE)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         stages, candidates = search.run_search(
@@ -55,6 +58,7 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
             distinct_lists=found.distinct_lists, keep_stages=found.stages.extend,
             family_fits=partial(_family_fits, found),
             compare_family=partial(_family_gain, found),
+            preparations=_preparation_fits_of(found),
             budget_minutes=search.budget_minutes_of(inputs.run_file["suite"]["budget"]))
     found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages,
                                                     found.distinct_lists)
@@ -137,8 +141,8 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
     """Each model's best candidate fitted on every Training row, its list of Predictors
     named "searched 1" and on, saved in the search's `record` for the later steps, with the loss
     it was taken by and the search's cycle; an unpinned
-    candidate the plain fit already is (its list, read column by column, default settings and
-    no class balance) adds nothing."""
+    candidate the plain fit already is (its list, read column by column as it is, default
+    settings and no class balance) adds nothing."""
     lists = record["lists"]
     warnings = []
     fitted = []
@@ -150,6 +154,7 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
         if (candidate.rung > 0 and (candidate.model, tuple(listed)) in plain_lists
                 and choices.get(CLASS_BALANCE, "none") == "none"
                 and not search.reads_reduced(choices)
+                and not found.straightening_powers(choices)
                 and _search_settings(found, candidate.model, candidate.settings)
                 == _search_settings(found, candidate.model, requested)):
             continue
@@ -172,6 +177,8 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
                  "settings": dict(candidate.settings)}
         if search.reads_reduced(choices):
             saved["reduced"] = True
+        if fit.straightened:
+            saved["straightened"] = fit.straightened
         if candidate.model in QUANTILE_ROWS:
             # A later step can rebuild a missing quantile model from its terms.
             saved["coefficients"] = {

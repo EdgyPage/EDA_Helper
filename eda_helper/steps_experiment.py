@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -42,21 +42,25 @@ from scipy import stats
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .best_level import BestLevelComparison, comparison_with_best
 from .clean_dataset import open_clean_dataset
-from .designs import (Design, DesignEffects, balance_of, design_of, effects_of, factors_of,
-                      read_at_text, sample_ratio_of, term_name)
-from .effects_models import YES_NO_UNITS
+from .designs import (Balance, Design, DesignEffects, SampleRatio, balance_of, design_of,
+                      effects_of, factors_of, read_at_text, sample_ratio_of, term_name)
+from .effects_models import LOGIT, OLS, YES_NO_UNITS
 from .intervals import (
     benjamini_hochberg_adjusted,
     confidence_of,
     holm_adjusted,
     normal_reach_of,
 )
-from .records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
+from .records import ArtifactData, Claim, LedgerEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
 from .run_file import better_of, is_time_to_event, one_clean_dataset, target_units_of
+from .run_log import record_action
+from .run_log.actions import PERSON
+from .steps_effects_run_log import WHY_MODEL, best_level_text
+from .steps_explore_run_log import log_clean_datasets
 from .suite_tests import ledger_id_of
 from .text import number_text
-from .wording import factor_clause_sentence, joined_as_list, level_words
+from .wording import as_sentence, factor_clause_sentence, joined_as_list, level_words
 
 READ_ID = "test:experiment-read"
 CELLS_ID = "table:experiment-cells"
@@ -121,7 +125,11 @@ def experiment_design(inputs: StepInputs) -> StepResult:
     cells = design.cells.copy()
     for factor in design.factors:
         cells[factor] = cells[factor].astype(str)
+    log: list[LogRow] = []
+    log_clean_datasets(log, inputs)
+    _log_design(log, design)
     return StepResult(
+        log_rows=log,
         artifacts=[
             ArtifactData(id=READ_ID, kind="test result", title="The experiment's design",
                          caption="The Clean dataset the experiment reads, every row of it, "
@@ -147,12 +155,13 @@ def experiment_checks(inputs: StepInputs) -> StepResult:
     ratio_table = pd.DataFrame({"group": [str(group) for group in ratio.counts.index],
                                 "rows": ratio.counts.to_numpy(dtype=np.int64),
                                 "planned_share": planned})
-    balances = [balance_of(columns, columns[factor], section["balance_columns"])
-                for factor in design.factors]
-    balance = pd.concat([check.table.assign(factor=factor)
-                         for factor, check in zip(design.factors, balances, strict=True)],
-                        ignore_index=True)
-    balance = balance[["factor", "column", "compared", "standardized_mean_difference"]]
+    balances = {}
+    for factor, column in itertools.product(design.factors, section["balance_columns"]):
+        balances[factor, column] = balance_of(columns, columns[factor], [column])
+    log: list[LogRow] = []
+    _log_sample_ratio(log, ratio, design, section["planned_shares"])
+    for (factor, column), check in balances.items():
+        _log_balance(log, factor, column, check)
     warning = ""
     if ratio.warning is not None:
         warning = ratio.warning
@@ -160,7 +169,7 @@ def experiment_checks(inputs: StepInputs) -> StepResult:
               "sample_ratio_warning": warning,
               "balance_columns": list(section["balance_columns"]),
               "balance_warnings": list(itertools.chain.from_iterable(
-                  check.warnings for check in balances)),
+                  check.warnings for check in balances.values())),
               "n": n}
     artifacts = [
         ArtifactData(id=CHECKS_ID, kind="test result", title="The experiment's checks",
@@ -171,18 +180,13 @@ def experiment_checks(inputs: StepInputs) -> StepResult:
                      caption="Each group's rows and its planned share (equal shares where the "
                              "Run file plans none), checked by a chi-square test.",
                      n=n, data=ratio_table)]
-    if len(balance):
-        artifacts.append(ArtifactData(
-            id=BALANCE_ID, kind="table",
-            title="Each balance column compared between each Factor's groups",
-            caption="Each column measured before treatment, its standardized mean difference "
-                    "between each level of each Factor and its first level.",
-            n=rows, data=balance))
+    if balances:
+        artifacts.append(_balance_artifact(balances, rows))
     ledger = [LedgerEntry(method=SAMPLE_RATIO_TEST, family=EXPLORATORY, shown=True,
                           columns=list(design.factors), n=n, p_value=ratio.p_value,
                           artifact_id=SAMPLE_RATIO_ID,
                           note="a check of the groups' sizes, not adjusted")]
-    return StepResult(artifacts=artifacts, ledger_entries=ledger,
+    return StepResult(artifacts=artifacts, ledger_entries=ledger, log_rows=log,
                       sizes={"n": rows, "c": len(columns), "factors": len(design.factors),
                              "balance_columns": len(section["balance_columns"])})
 
@@ -198,10 +202,12 @@ def experiment_effects(inputs: StepInputs) -> StepResult:
     design, columns = design_and_columns_of(inputs)
     hypotheses = objective["hypotheses"]
     artifacts, entries, effects = [], [], []
+    log: list[LogRow] = []
     for target in targets_of(objective):
         result = fitted_effects(columns, design, section, target, level)
         units = _units_of(objective, target, result.yes_no)
         artifacts += _effects_artifacts(result, units)
+        _log_fit(log, result, design, section, level)
         tests = _term_tests(result, design, level)
         declared = {_term_of(design, hypothesis): hypothesis for hypothesis in hypotheses
                     if hypothesis["target"] == target}
@@ -220,9 +226,10 @@ def experiment_effects(inputs: StepInputs) -> StepResult:
                                              primary=hypothesis is not None))
     _refuse_unanswered(hypotheses, entries)
     entries = _adjusted(entries)
+    _log_term_tests(log, entries)
     claims = [_effect_claim(effect, entries[effect.entry_index], design, level)
               for effect in effects]
-    return StepResult(artifacts=artifacts, ledger_entries=entries, claims=claims,
+    return StepResult(artifacts=artifacts, ledger_entries=entries, claims=claims, log_rows=log,
                       sizes={"n": _row_count(columns), "c": len(columns),
                              "q": _terms_count(design), "targets": len(targets_of(objective))})
 
@@ -235,6 +242,7 @@ def best_levels(inputs: StepInputs) -> StepResult:
     level = confidence_of(inputs.run_file)
     design, columns = design_and_columns_of(inputs)
     artifacts, claims = [], []
+    log: list[LogRow] = []
     for target in targets_of(objective):
         fit = artifact_of(inputs.earlier["experiment_effects"],
                           artifact_id_of(FIT_PREFIX, target)).data
@@ -249,15 +257,162 @@ def best_levels(inputs: StepInputs) -> StepResult:
             table_id = artifact_id_of(BEST_PREFIX, target, factor)
             artifacts.append(_best_level_artifact(comparison, table_id, factor, target,
                                                   int(present.sum())))
+            held_fixed = [] if fit["yes_no"] else [name for name in design.factors
+                                                   if name != factor]
+            _log_levels(log, artifacts[-1], comparison, factor, target, better, held_fixed)
             if comparison.best is not None:
                 claims.append(_best_level_claim(comparison, table_id, factor, target, better,
                                                 int(present.sum()), fit["intent_to_treat"]))
     # Each level's spread is read over its rows, not across periods: one period, in the costs.
-    return StepResult(artifacts=artifacts, claims=claims,
+    return StepResult(artifacts=artifacts, claims=claims, log_rows=log,
                       sizes={"n": _row_count(columns), "c": len(columns),
                              "mcb_calls": len(artifacts),
                              "k": max(len(levels) for levels in design.levels.values()),
                              "spread_periods": 1})
+
+
+def _balance_artifact(balances: Mapping[tuple[str, str], Balance], rows: int) -> ArtifactData:
+    """The table of every balance check, by its Factor and its column."""
+    balance = pd.concat([check.table.assign(factor=factor)
+                         for (factor, _), check in balances.items()], ignore_index=True)
+    balance = balance[["factor", "column", "compared", "standardized_mean_difference"]]
+    return ArtifactData(
+        id=BALANCE_ID, kind="table",
+        title="Each balance column compared between each Factor's groups",
+        caption="Each column measured before treatment, its standardized mean difference "
+                "between each level of each Factor and its first level.",
+        n=rows, data=balance)
+
+
+# --- The run log ------------------------------------------------------------------------------
+
+
+def _log_design(log: list[LogRow], design: Design) -> None:
+    """Add a row for the design read, whose Factors the Run file names."""
+    named, each = "these Factors", "combination of them"
+    if len(design.factors) == 1:
+        named, each = "this Factor", "level of it"
+    runs = f"ran some {each} more than once"
+    if not design.replicated:
+        runs = f"ran each {each} at most once"
+    record_action(log, "design_read", by=PERSON, evidence=READ_ID,
+                  parameters={"factors": design.factors, "levels": design.levels,
+                              "kind": design.kind, "replicated": design.replicated,
+                              "aliases": design.aliases, "empty_cells": design.empty_cells},
+                  reason=f"The Run file names {named}, and the rows {runs}.")
+
+
+def _log_sample_ratio(log: list[LogRow], ratio: SampleRatio, design: Design,
+                      planned: Mapping[str, float] | None) -> None:
+    """Add a row for the check of the groups' sizes against the `planned` shares."""
+    plan = "equal shares, since the Run file plans none"
+    if planned is not None:
+        plan = "the shares the Run file plans"
+    record_action(log, "randomization_checked", evidence=SAMPLE_RATIO_ID,
+                  parameters={"check": "sample_ratio", "factors": design.factors,
+                              "planned_shares": planned, "p_value": ratio.p_value,
+                              "rows": {str(group): int(rows)
+                                       for group, rows in ratio.counts.items()},
+                              "warnings": [] if ratio.warning is None else [ratio.warning]},
+                  reason="But for chance, random assignment gives each group its share of the "
+                         f"rows: {plan}.")
+
+
+def _log_balance(log: list[LogRow], factor: str, column: str, check: Balance) -> None:
+    """Add a row for one balance `column` compared between the groups of one `factor`."""
+    compared = check.table.set_index("compared")["standardized_mean_difference"]
+    record_action(log, "randomization_checked", column=column, evidence=BALANCE_ID,
+                  parameters={"check": "balance", "factor": factor,
+                              "differences": compared.to_dict(), "warnings": check.warnings},
+                  reason=f"The Run file says {column} was measured before treatment, so "
+                         f"random assignment of {factor} leaves its groups alike on it, but "
+                         "for chance.")
+
+
+def _log_fit(log: list[LogRow], result: DesignEffects, design: Design,
+             section: Mapping[str, object], level: float) -> None:
+    """Add a row for the one model a Target's effects are read from, with every effect and each
+    term left out, and a row for each of its warnings."""
+    effects = result.effects[["effect", "lower", "upper"]].to_dict("index")
+    terms = list(dict.fromkeys(term_name(factors_of(str(name), design.factors))
+                               for name in effects))
+    model = LOGIT if result.yes_no else OLS
+    why = WHY_MODEL[model]
+    if result.yes_no:
+        why += " Each effect is in percentage points."
+    if result.clustered_by is not None:
+        why += (f" {result.clustered_by} was assigned at random, not each row, so the standard "
+                "errors are clustered by it.")
+    if result.intent_to_treat:
+        why += " Some rows didn't get their assignment, so each effect is of being assigned."
+    lenth = result.lenth
+    evidence = artifact_id_of(EFFECTS_PREFIX, result.target)
+    record_action(log, "design_fitted", target=result.target, evidence=evidence, reason=why,
+                  parameters={
+                      "model": model, "terms": terms,
+                      "terms_left_out": _terms_left_out(design, section["three_way"], terms),
+                      "clustered_by": result.clustered_by,
+                      "intent_to_treat": result.intent_to_treat,
+                      "rows_read": len(result.fitted), "confidence": level,
+                      "effects": effects,
+                      "lenth_pse": None if lenth is None else lenth.pse,
+                      "lenth_margin": None if lenth is None else lenth.margin})
+    for warning in result.warnings:
+        record_action(log, "warning_given", target=result.target,
+                      evidence=artifact_id_of(FIT_PREFIX, result.target),
+                      reason=as_sentence(warning))
+
+
+def _terms_left_out(design: Design, three_way: Sequence[Sequence[str]], fitted: list[str]
+                    ) -> dict[str, str]:
+    """Why each term the model was to have isn't among those `fitted`, by its name: another
+    term the design can't tell it from is."""
+    wanted = [(factor,) for factor in design.factors]
+    wanted += itertools.combinations(design.factors, 2)
+    wanted += [tuple(sorted(named, key=design.factors.index)) for named in three_way]
+    why = {repeated: as_sentence(line) for (_, repeated), line in zip(
+        design.aliases, design.alias_lines, strict=True)}
+    return {name: why.get(name, "The rows can't tell it apart from the terms fitted.")
+            for name in map(term_name, wanted) if name not in fitted}
+
+
+def _log_term_tests(log: list[LogRow], entries: list[LedgerEntry]) -> None:
+    """Add a row for each term's one test, from its adjusted Test ledger entry."""
+    for entry in entries:
+        declared = entry.family == DECLARED
+        why = ("The Run file declares a hypothesis on this term, so its p-value is adjusted by "
+               "Holm over the declared hypotheses.")
+        if not declared:
+            why = ("No declared hypothesis names this term, so it is exploratory, and its "
+                   "p-value is adjusted by Benjamini-Hochberg over the Target's other such "
+                   "terms.")
+        record_action(log, "term_tested", target=str(entry.target),
+                      evidence=str(entry.artifact_id), reason=why,
+                      parameters={"term": entry.note, "method": entry.method,
+                                  "declared": declared, "p_value": entry.p_value,
+                                  "adjusted_p_value": entry.adjusted_p_value})
+
+
+def _log_levels(log: list[LogRow], table: ArtifactData, comparison: BestLevelComparison,
+                factor: str, target: str, better: str | None, held_fixed: list[str]) -> None:
+    """Add a row for one Factor's levels compared with the best, as the published `table`
+    holds them; `held_fixed` are the other Factors each level's adjusted spread takes out."""
+    if better is None:
+        why = ("The Run file doesn't say which way is better, so each level is compared with "
+               f"the one with the most rows, {comparison.reference}, and none is called best.")
+    else:
+        why = (f"The Run file says {better} is better, so each level is compared with the best "
+               f"one here, {comparison.best}. {best_level_text(comparison)}")
+    levels = table.data.set_index("level")[["estimate", "difference", "low", "high", "spread",
+                                            "adjusted_spread"]]
+    record_action(log, "levels_compared", target=target, column=factor, evidence=table.id,
+                  reason=why,
+                  parameters={"better": better, "best": comparison.best,
+                              "reference": comparison.reference, "held_fixed": held_fixed,
+                              "rows_read": table.n, "levels": levels.to_dict("index"),
+                              "folded_into_other": comparison.folded,
+                              "tied_for_best": comparison.others_tied_for_best,
+                              "warnings": comparison.warnings})
 
 
 # --- What the steps share ---------------------------------------------------------------------

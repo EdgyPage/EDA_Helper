@@ -992,3 +992,112 @@ def test_without_the_raw_data_each_target_type_starts_from_the_clean_dataset(
         for score in result["scores"]:
             assert score["reproduced"] == pytest.approx(score["published"], rel=TOLERANCE,
                                                         abs=1e-9), (model, score)
+
+
+# --- Models that straighten a skewed column, and pairs of straightened ones (ticket 42) -------
+
+
+# The models that choose a preparation, by the Target of the small Study below each reads.
+STRAIGHTENING = [(row, "cost") for row in ("ols", "quantile_median", "elastic_net",
+                                           "linear_svr", "knn")]
+STRAIGHTENING += [(row, "late") for row in ("logit", "linear_svm", "knn")]
+SKEWED = {"amount": {"transform": "box_cox", "lambda": 0.0},
+          "dose": {"transform": "yeo_johnson", "lambda": -0.25}}
+STRAIGHTENED_PAIRS = [
+    {"name": "amount times dose", "operation": "centered product",
+     "columns": ["amount", "dose"], "notes": "",
+     "parameters": {"centers": [3.0, 0.5], "straightened": SKEWED}},
+    *({"name": f"amount {word} site", "operation": operation, "columns": ["amount", "site"],
+       "notes": "", "parameters": {"straightened": {"amount": SKEWED["amount"]}}}
+      for word, operation in (("by", "slope by level"), ("less", "deviation from group")))]
+
+
+def skewed_orders() -> pd.DataFrame:
+    """Synthetic orders as Raw data: two numbers with a long right tail, one with zeros, a
+    site, and a number and a yes/no Target that rise with their logs."""
+    rng = np.random.default_rng(42)
+    rows = 900
+    size, share, noise = rng.normal(size=(3, rows))
+    site = rng.choice(["north", "south", "east"], rows)
+    linear = 3 * size + 2 * share + (site == "north") * size
+    dose = np.where(share < -1.5, 0, np.exp(share))
+    days = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, rows), "D")
+    return pd.DataFrame({
+        "order_id": [f"A{number:05d}" for number in range(rows)],
+        "order_date": days.strftime("%Y-%m-%d"),
+        "amount": np.char.mod("%.4f", np.exp(3 + size)), "dose": np.char.mod("%.4f", dose),
+        "site": site, "cost": np.char.mod("%.3f", 50 + linear + noise),
+        "late": np.where(linear + 2 * rng.logistic(size=rows) > 0, "yes", "no"),
+    }, dtype=object)
+
+
+def every_preparation(content: dict[str, object]) -> None:
+    """Pin each model that chooses a preparation to the straightened columns, and give the
+    plain fits each pair of them."""
+    models = list(dict.fromkeys(row for row, _ in STRAIGHTENING))
+    narrowed_run_file(content, models)
+    content["combinations"] = STRAIGHTENED_PAIRS
+    content["suite"] |= {
+        "search": "default", "rounds": "off", "budget": "2 minutes", "interactions": 0,
+        "pin": {row: {"preparation": "straightened", "interactions": 0} for row in models}}
+    # Bins and curves of the same numbers would leave Logit no fit.
+    content["decisions"] |= {f"feature:{target}:{kind}:{name}": decided("reject")
+                             for target in ("cost", "late") for name in ("amount", "dose")
+                             for kind in ("clipping", "quantile_bins", "splines")}
+
+
+@pytest.fixture(scope="module")
+def straightened(tmp_path_factory: pytest.TempPathFactory
+                 ) -> tuple[Explored, dict[str, Replayed]]:
+    """The skewed Study explored with each model straightened, and what every script left."""
+    folder = prepared_study(tmp_path_factory.mktemp("skewed") / "study",
+                            {RAW_FILE: skewed_orders()})
+    run = new_explore_run(folder, dict.fromkeys(["cost", "late"], ["amount", "dose", "site"]),
+                          slug="models")
+    edit_run_file(run._folder, every_preparation)
+    with fewer_resamples():
+        go_to_the_end(opened_run(folder, "models"), decide_warned)
+    explored = Explored(study_folder=folder, run_folder=run._folder)
+    return explored, ran_without_the_toolbox(explored.scripts.values(),
+                                             tmp_path_factory.mktemp("away"))
+
+
+@pytest.mark.parametrize(("row", "target"), STRAIGHTENING)
+def test_a_model_that_straightens_its_columns_replays(
+        straightened: tuple[Explored, dict[str, Replayed]], row: str, target: str) -> None:
+    explored, ran = straightened
+    models = [model for model, card in explored.cards().items()
+              if (card["model"], card["target"]) == (row, target)
+              and card.get("choices", {}).get("preparation") == "straightened"]
+    assert_each_replays(models, ran)
+    logged = [found for found in run_log.read_log(explored.packet)
+              if found.action == "model_fitted" and found.model in models]
+    assert logged and all("straightened" in json.dumps(found.parameters) for found in logged)
+
+
+@pytest.mark.parametrize("pair", [item["name"] for item in STRAIGHTENED_PAIRS])
+def test_a_model_that_reads_a_pair_of_straightened_columns_replays(
+        straightened: tuple[Explored, dict[str, Replayed]], pair: str) -> None:
+    explored, ran = straightened
+    assert_each_replays([model for model, card in explored.cards().items()
+                         if [item for item in card.get("interactions", [])
+                             if item["name"] == pair and item["parameters"]["straightened"]]],
+                        ran)
+
+
+def test_a_pair_the_search_straightened_is_logged_without_what_it_learned() -> None:
+    def product(name: str) -> dict[str, object]:
+        return {"name": name, "operation": "centered product", "columns": ["amount", "dose"],
+                "parameters": {"centers": [3.0, 0.5], "straightened": SKEWED}, "made": [name]}
+
+    rows = []
+    setup = {"target": "cost", "features": [], "interactions": [product("asked")],
+             "interaction_names": ["asked"], "search": {"interactions": [product("found")]}}
+    steps_explore_run_log._log_interactions(
+        rows, SimpleNamespace(levels={}), setup,
+        [{"interactions": [product("asked"), product("found")]}])
+    logged = {row.column: row.parameters["settings"] for row in rows}
+    assert logged["asked"]["straightened"] == SKEWED, "a person's own, as the Run file says"
+    # A script learns the power again, and must know which columns to straighten.
+    assert set(logged["found"]["straightened"]) == {"amount", "dose"}
+    assert "-0.25" not in json.dumps(logged["found"])

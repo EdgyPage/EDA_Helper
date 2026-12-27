@@ -86,8 +86,8 @@ from .records import (
 from .refusals import refuse
 from .run_file import combination_needs_training
 from .split import Split, codes_and_levels, method_text, split_of
-from .suite_transforms import MOST_ROWS as TRANSFORM_SAMPLE_ROWS
 from .suite_transforms import (
+    TRANSFORM_SAMPLE_ROWS,
     combination_proposals,
     date_proposals,
     power_transform_proposals,

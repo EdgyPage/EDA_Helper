@@ -858,3 +858,9 @@ examples, on its research branch.
     the same ones, and an unknown step costs one model its script and nothing else.
   - *The offline policy finds no process started in `eda_helper/`:* it finds none today, and its test holds that.
   - *Time and disk space on the example Study:* above, for this ticket's scripts. **Left:** 26's.
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/becad289-5d994a40.md) of 2c finds 356 of 3,439 files different: Replay scripts and
+  recipes, the log's dictionary, and the pages that show them. No fit, score or table moved, the faster join's included.
+- 2026-12-26, maintainer, merging with 34 and 42. `log_link` takes the parameters a script needs, so one function still writes every
+  `link_used` row. R1 of `copilot/28` has its full sentence. `test_replay_made_studies.py` runs in the nightly, not at each push.
+  **The ticket is done.**
