@@ -1,0 +1,126 @@
+# The Copilot evaluation's tasks for copilot/30-more-on-what-a-log-holds.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 35 of the 0.6 build wrote these. Each log is rows of one a run writes, on synthetic
+# data, some of their parameters left out.
+
+[[task]]
+id = "T3001"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+Why did my forecast keep seasonal naive for north when ETS has the lower error?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+6,forecasts,orders,,,,forecast_method_kept,toolbox,,"{""series"": ""north"", ""kept"": ""seasonal naive"", ""scores"": {""seasonal naive"": {""mae"": 2.1}, ""ETS"": {""mae"": 1.24}, ""ARIMA"": {""mae"": 1.26}}, ""left_out"": {""STL"": ""The series covers 100 weeks, under 2 years, so STL was left out.""}, ""pattern_p_value"": 0.365}","The test for a pattern to carry forward beyond the weeks' level didn't show one (p = 0.365, by Ljung-Box's test of whether the weeks follow one another and, where they cover two years, a test of the year's shape). That doesn't show that there is none, but seasonal naive (the same week a year before), the reference, is kept: another method is kept only where its MAE is lower and the test shows a pattern.",table:forecast-methods-orders-north,
+'''
+must_cite = ["table:forecast-methods-orders-north"]
+good_answer = '''
+ETS did miss by less over the Validation weeks, an error (MAE) of 1.24 against 2.1. But the test
+didn't show a pattern to carry forward (p = 0.365), which doesn't show that there is none. Another method is kept only
+where its error is lower and the test shows a pattern, so seasonal naive, the reference, is kept (row 6,
+table:forecast-methods-orders-north).
+'''
+
+[[task]]
+id = "T3002"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+Which weeks did my revenue forecast hold out, and how well did it do on them? Can I see each week's miss here?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+3,weekly_series,revenue,,,clean-orders-1,series_built,person,,"{""how"": ""sum"", ""series"": [""all rows""], ""horizon"": 6, ""parts"": {""training"": {""weeks"": 158, ""first_week"": ""2022-01-03"", ""last_week"": ""2025-01-06""}, ""validation"": {""weeks"": 6, ""first_week"": ""2025-01-13"", ""last_week"": ""2025-02-17""}, ""confirmation"": {""weeks"": 6, ""first_week"": ""2025-02-24"", ""last_week"": ""2025-03-31""}}}","The Run file names this measure, how a week totals it and 6 weeks to forecast. The last 6 weeks are held out as the Confirmation part, and the 6 before them as the Validation part.",table:weekly-series-revenue,
+4,forecasts,revenue,,,,forecast_method_kept,toolbox,,"{""series"": ""all rows"", ""kept"": ""ARIMA"", ""pattern_p_value"": 0.0001}","ARIMA had a lower MAE than seasonal naive (the same week a year before) over the 6 Validation weeks, an MAE of 6.53 against 8.72, so it is kept.",table:forecast-methods-revenue-all-rows,
+5,forecasts,revenue,,,,forecast_scored,toolbox,,"{""series"": ""all rows"", ""method"": ""ARIMA"", ""weeks"": 6, ""mae"": 7.14, ""inside_80"": 4, ""inside_95"": 5}","Scored once on the 6 Confirmation weeks, ARIMA had an MAE of 7.14, and 4 of 6 held-out weeks fell inside the 80% interval. The 95% interval held 5 of them. With only 6 weeks, these counts can't show whether either interval holds its share.",test:forecast-scores-revenue-all-rows,
+'''
+must_cite = ["table:weekly-series-revenue", "test:forecast-scores-revenue-all-rows"]
+good_answer = '''
+The run held out two groups of 6 weeks (row 3, table:weekly-series-revenue). The Validation weeks, from
+2025-01-13 to 2025-02-17, chose the method. The Confirmation weeks, from 2025-02-24 to 2025-03-31, checked
+it once: ARIMA missed them by 7.14 on average, and 4 of the 6 fell inside its 80% interval (row 5,
+test:forecast-scores-revenue-all-rows). The log doesn't hold each week's miss: look in the Report.
+'''
+
+[[task]]
+id = "T3003"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+My periods run found 4 Periods. So staffing has four seasons?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+9,found_periods,staffing,,,,period_count_chosen,toolbox,,"{""grain"": ""week"", ""count"": 4, ""first_steps"": [""2024-01-01"", ""2024-04-01"", ""2024-05-06"", ""2024-06-24""], ""uncertain_first_steps"": [""2024-05-06""]}","Past 4 Periods, one more makes the weeks inside each Period little more alike.",table:period-search-clean-shifts-1-shift_date-staffing,
+12,held_out_tests,staffing,,,,periods_tested,toolbox,,"{""kind"": ""timeline"", ""tested"": true, ""kept"": false, ""p_value"": 0.41, ""shuffles"": 199, ""confidence"": 0.95}","With the 4 Periods found, shuffled weeks showed Periods as clear more often than 1 in 20, so the data are taken as one Period, and the 4 Periods found are not kept.",test:timeline-clean-shifts-1-shift_date-staffing,
+'''
+must_cite = ["test:timeline-clean-shifts-1-shift_date-staffing"]
+good_answer = '''
+No. The search found 4 Periods (row 9), but the test didn't keep them: shuffled weeks showed Periods as
+clear more often than 1 in 20, with a p-value of 0.41. So these rows are taken as one Period (row 12,
+test:timeline-clean-shifts-1-shift_date-staffing).
+'''
+
+[[task]]
+id = "T3004"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+Did oven_temp change between the Periods, and can I count on that size next year?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+10,held_out_tests,scrap,,,,periods_tested,toolbox,,"{""kind"": ""timeline"", ""tested"": true, ""kept"": true, ""p_value"": 0.005, ""periods"": [""Period 1 (2024-01-01 to 2024-07-28)"", ""Period 2 (2024-07-29 to 2024-12-29)""]}","With the 2 Periods found, 0 of 199 shuffles had a pattern at least as strong as the observed one, so the 2 Periods are kept.",test:timeline-clean-batches-1-made_on-scrap,
+13,held_out_tests,scrap,,oven_temp,,period_change_measured,toolbox,,"{""earlier"": 1, ""later"": 2, ""measure"": ""difference in the median of the weekly medians"", ""estimate"": 4.5, ""low"": 3.8, ""high"": 5.1, ""weeks_or_days"": 52, ""label"": ""in-sample: the same data found the Periods and measured this, so it is optimistic: likely further from zero, and its interval narrower, than on new data""}","Period 2 is compared with the one before it, Period 1. Its label says which weeks the change was measured on, and so whether it was tested.",table:in-sample-effects-clean-batches-1-made_on-scrap,
+'''
+must_cite = ["table:in-sample-effects-clean-batches-1-made_on-scrap"]
+good_answer = '''
+Yes, it changed: oven_temp's weekly median is 4.5 higher in Period 2 than in Period 1, with an interval from
+3.8 to 5.1 (row 13, table:in-sample-effects-clean-batches-1-made_on-scrap). The test kept the 2 Periods
+(row 10). Don't count on that size. It is in-sample: the same weeks found the Periods and measured the
+change, so it is likely larger here than on new data.
+'''
+
+[[task]]
+id = "T3005"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+The log says weight is lognormal. So I can treat it as lognormal from now on?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+4,distributions,,,weight,,distribution_chosen,toolbox,,"{""kept"": {""lognormal"": {""parameters"": {""mean of the log"": 3.01, ""standard deviation of the log"": 0.5}, ""aic"": 6741.4}}, ""compared_with"": [""normal"", ""gamma"", ""weibull"", ""exponential""], ""rows_read"": 900}","lognormal had the lowest AIC of the 5 distributions fitted by maximum likelihood. The lowest AIC is the best of those tried, which can still fit badly.",table:fits-weight,
+'''
+must_cite = ["table:fits-weight"]
+good_answer = '''
+Not from this row alone. Of the 5 distributions fitted, lognormal had the lowest AIC, so it fits weight best
+of those tried (row 4, table:fits-weight). The best of them can still fit badly. Look at its graph in the
+Report first, and see whether the points follow the line.
+'''
+
+[[task]]
+id = "T3006"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+Why doesn't the Report lead with cost and cost_per_kg? They go together more than any other pair.
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+11,associations,,,,,headline_chosen,toolbox,,"{""place"": 1, ""first"": ""distance"", ""second"": ""minutes"", ""measure"": ""Spearman rho"", ""estimate"": 0.71, ""low"": 0.68, ""high"": 0.74}",It is number 1 of the strongest pairs whose interval holds their estimate and whose columns don't go together by how they were made, as far as the Lineage says. It is strong: all of its interval is 0.5 or more from 0.,table:associations,
+16,associations,,,,,headline_left_out,toolbox,,"{""first"": ""cost"", ""second"": ""cost_per_kg""}","Its columns go together by how they were made, such as a column and the one made from it, so its strength says little new.",table:associations,
+'''
+must_cite = ["table:associations"]
+good_answer = '''
+Those two columns go together by how they were made, such as one made from the other, so their strength says
+little new. The Report leaves the pair out for that (row 16, table:associations). It leads with distance and
+minutes instead, with a Spearman rho of 0.71 and an interval from 0.68 to 0.74 (row 11, table:associations).
+'''

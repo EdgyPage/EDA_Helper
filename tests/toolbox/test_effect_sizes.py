@@ -613,3 +613,37 @@ def test_the_difference_in_medians_is_its_resamples_percentiles_at_the_level(
 def test_a_bootstrap_interval_at_99_percent_states_its_5000_resamples() -> None:
     effect = effect_sizes.median_difference(TREATED, CONTROL, seed=3, level=0.99)
     assert effect.interval_method.startswith("percentile bootstrap, 5,000 resamples, seed 3")
+
+
+@pytest.mark.parametrize("sizes", [(246, 200), (117, 101, 109, 119), (1300, 1298)], ids=str)
+def test_groups_told_apart_perfectly_give_a_share_of_1_inside_its_interval(
+        sizes: tuple[int, ...]) -> None:
+    """Rounding put each a hair outside its range, or its own interval."""
+    groups = [np.full(size, float(number)) for number, size in enumerate(sizes)]
+    for effect in (effect_sizes.epsilon_squared(groups, seed=1, level=0.95),
+                   effect_sizes.moods_median_cramers_v(groups[:2], seed=1, level=0.95)):
+        low, high = effect.interval
+        assert effect.estimate == pytest.approx(1.0)
+        assert 0 <= low <= effect.estimate <= high <= 1
+
+
+# --- Eta squared where a number is all but made from the category -----------------------------
+
+
+@pytest.mark.parametrize("between_df,within_df", [(1, 30), (2, 597), (9, 990)])
+@pytest.mark.parametrize("share_below", [0.975, 0.025])
+def test_the_far_out_noncentral_f_gives_scipy_s_share(between_df: int, within_df: int,
+                                                      share_below: float) -> None:
+    rows = between_df + within_df + 1
+    f_value = 99 * within_df / between_df
+    where = effect_sizes._noncentrality_where(f_value, between_df, within_df, share_below)
+    far_out = effect_sizes._share_below_far_out(f_value, between_df, within_df, where)
+    assert far_out == pytest.approx(share_below, abs=1e-3 if rows < 100 else 1e-4)
+
+
+def test_a_number_made_from_the_category_with_a_little_noise_gets_an_interval() -> None:
+    """SciPy's own sum all but hangs at this noncentrality, near 10 to the 16th."""
+    rng = np.random.default_rng(3)
+    groups = [10.0 * level + rng.normal(0, 1e-6, 200) for level in range(3)]
+    low, high = effect_sizes._noncentral_f_interval(groups, 0.95)
+    assert 1 - 1e-12 < low <= high <= 1

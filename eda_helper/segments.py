@@ -878,6 +878,12 @@ def found_note_of(part: str) -> str:
 def under_floors_sentence(rows: int, units: int, *, part: str = "Validation") -> str:
     """Why a Segment under the floors isn't ranked: its rows of the `part` part and its Units,
     each floor it falls under, and that it uses the model chosen best overall."""
+    return (f"{floors_missed_text(rows, units, part=part)}, so it uses the model chosen best "
+            "overall.")
+
+
+def floors_missed_text(rows: int, units: int, *, part: str = "Validation") -> str:
+    """How a Segment under the floors falls short of them, as the start of a sentence."""
     under = []
     if rows < FLOOR_ROWS:
         under.append(f"{FLOOR_ROWS} rows")
@@ -887,8 +893,7 @@ def under_floors_sentence(rows: int, units: int, *, part: str = "Validation") ->
     if len(under) == 2:
         floors = f"the floors of {under[0]} and {under[1]}"
     return (f"Not ranked: {number_text(rows)} {part} rows from "
-            f"{count_of(units, 'Unit')}, under {floors}, so it uses the model chosen best "
-            f"overall.")
+            f"{count_of(units, 'Unit')}, under {floors}")
 
 
 def _add_gaps_and_ranks(table: pd.DataFrame, units: np.ndarray, actual: np.ndarray,

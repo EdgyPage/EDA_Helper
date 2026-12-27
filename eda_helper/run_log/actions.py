@@ -85,6 +85,26 @@ _HOW_ESTIMATED = {
 _P_VALUES = {
     "p_value": "the test's p-value; empty where there is none",
     "adjusted_p_value": "the p-value adjusted for the tests beside it"}
+_READING = {
+    "rows_read": "how many rows it read",
+    "confidence": "the confidence level of its intervals"}
+_SEED = {"seed": "the number that starts its random draws"}
+_ESTIMATE = {
+    "estimate": "the estimate; empty where there is none",
+    "low": "the lower end of its interval; empty where there is none",
+    "high": "the upper end of its interval; empty where there is none"}
+_SERIES = {"series": "the weekly series: a level of the Grouping column, Other for the levels "
+                     "read together, or all rows"}
+_SEARCH = {
+    "search": "the search's name, which the ids of its Artifacts hold",
+    "segment": "the Segment whose rows it reads, such as site = north; empty for every row"}
+_LEAD_FROM = {
+    "segment": "the group, such as site = north",
+    "models": "the models whose misses were compared, the baseline first",
+    "rows_read": "how many Validation rows the group has",
+    "confidence": "the confidence level it is judged at"}
+_CLEAN_LEFT_OUT = "each column of the Clean dataset it doesn't read, with why"
+_PAIR = {"first": "one column of the pair", "second": "the other"}
 _MADE_AGAIN = {
     "clustered_by": "what they are clustered by: the day, or the row of a dataset with no "
                     "times, that gave a Node with no Unit key its values. The Node is the "
@@ -98,12 +118,6 @@ _MADE_AGAIN = {
     "change_low": "the lower end of that change's interval",
     "change_high": "the upper end of that change's interval"}
 
-# What each Workflow's log leaves out: the choices its steps make and don't log.
-_NOT_LOGGED = {
-    "describe": "the choices inside describe's steps, such as the family of distributions it "
-                "fitted to a column",
-    "periods": "the choices inside periods' steps, such as which Periods it kept",
-    "forecast": "the choices inside forecast's steps, such as which method it kept"}
 # Which rows of another dataset a row of the Target's reads, by time.
 CUTOFF_RULE = ("only rows known before the cutoff are read, and rows dated the cutoff's own "
                "day where either has no hour, since the order can't be told")
@@ -153,31 +167,47 @@ each Factor's levels compared: with the best level, and which others aren't show
 or, where the Run file doesn't say which way is better, with the one with the most rows. It
 doesn't hold the ANOVA table's sums of squares, or how many rows ran each combination of the
 Factors' levels: the Report does."""
-_HELD_BY_OTHERS = """\
-{strong}It isn't the whole list of what this run decided.{strong} It holds the
-Proposals and your answers, the columns a Proposal changed, the Cleaning scripts run, and that
-Confirmation was opened, where the run had them. It doesn't hold {left_out}.
-The Report describes what came of those."""
+_HELD_BY_FORECAST = """\
+It holds the Proposals and your answers, the Clean dataset read, and for each measure its
+weekly series, the levels read together as Other, and the weeks held out to choose a method
+and to check it. For each series it holds each method tried with its score, the one kept and
+why, why another wasn't tried, the kept method's score on the Confirmation weeks, the first
+week ahead with its intervals and how they were made, and each warning. It doesn't hold each
+week's value, the later weeks ahead, or the numbers fitted inside a method: the Report has the
+weeks."""
+_HELD_BY_PERIODS = """\
+It holds the Proposals and your answers, the Clean dataset read, and each search for Periods,
+or why one wasn't searched. For each search it holds how many Periods it found and where each
+begins, each test of them with whether they were kept and why, and the changes in each
+Predictor from one kept Period to the next. It holds each group that is a Lead or isn't, with
+the reason, each control chart drawn, and each Period column a Proposal made. It doesn't hold
+how far apart each two weeks are, each week's values, or the models fitted to find the Leads:
+the Report has the first two."""
+_HELD_BY_DESCRIBE = """\
+It holds the Proposals and your answers, the Clean dataset, the columns and the rows read, the
+distribution kept for each measure with the others it was compared with, how the pairs of
+columns were ranked and which columns were left out, each Headline pair, which the Report
+leads with, and each stronger pair that isn't one, with the reason. It holds the columns that
+overlap, how the adjusted graph was fitted, how many rows each group of rows alike has, how
+many rows were marked as unusual, what drift compared, each weekly chart, each capability you
+asked for, and how many top terms (words that set a category's levels apart) a text column
+has. It doesn't hold the missing values, the quantiles, a category's levels, every pair's
+strength, the graph's links or any word of a text: the Report has those."""
+_HELD_BY = {"explore": _HELD_BY_EXPLORE, "prepare": _HELD_BY_PREPARE,
+            "effects": _HELD_BY_EFFECTS, "experiment": _HELD_BY_EXPERIMENT,
+            "forecast": _HELD_BY_FORECAST, "periods": _HELD_BY_PERIODS,
+            "describe": _HELD_BY_DESCRIBE}
 
 
-def log_contents_text(workflow: str, strong: str = "") -> str:
-    """What the log of a run of `workflow` holds and what it doesn't, with the mark `strong` on
-    each side of its warning."""
-    if workflow == "explore":
-        return _HELD_BY_EXPLORE
-    if workflow == "prepare":
-        return _HELD_BY_PREPARE
-    if workflow == "effects":
-        return _HELD_BY_EFFECTS
-    if workflow == "experiment":
-        return _HELD_BY_EXPERIMENT
-    return _HELD_BY_OTHERS.format(left_out=_NOT_LOGGED[workflow], strong=strong)
+def log_contents_text(workflow: str) -> str:
+    """What the log of a run of `workflow` holds and what it doesn't."""
+    return _HELD_BY[workflow]
 
 
 def about_the_log(workflow: str) -> str:
     """The README's section on the log of a run of `workflow`: how to read it, what is in it
     and what isn't."""
-    return _ABOUT_THE_LOG.format(held=log_contents_text(workflow, strong="**"))
+    return _ABOUT_THE_LOG.format(held=log_contents_text(workflow))
 
 
 ACTIONS: dict[str, Action] = {
@@ -501,7 +531,8 @@ ACTIONS: dict[str, Action] = {
                            "one for each"}),
     "warning_given": Action(
         meaning="The run warned about something that a Target's results rest on: its data or "
-                "its models.", columns=("target", "evidence")),
+                "its models.", columns=("target", "evidence"),
+        may_fill={"series": "the weekly series it is about, for a forecast"}),
     "node_compared": Action(
         meaning="A dataset got its place in the order that shows what each one adds.",
         columns=("target", "dataset", "evidence"), parameters={
@@ -753,4 +784,283 @@ ACTIONS: dict[str, Action] = {
                       "Factors held fixed. For a yes/no Target the estimate, the difference "
                       "and its interval are shares of 1, so 0.139 here is 13.9 percentage "
                       "points in design_fitted"}),
+    # What forecast read, chose and forecast.
+    "series_built": Action(
+        meaning="Forecast made a measure's weekly series and held out its last weeks.",
+        by=(PERSON,), columns=("target", "dataset", "evidence"), parameters={
+            "how": "how a week totals the measure: sum, mean or count",
+            "date_column": "the date whose weeks, starting on Monday, it goes by",
+            "grouping_column": "the column whose levels each get a series; empty for one "
+                               "series of all rows",
+            "series": "each series, in order",
+            "read_as_other": "the levels read together as one series, named Other with how "
+                             "many they are, most rows first; empty for none",
+            "horizon": "how many weeks ahead are forecast",
+            "parts": "how many weeks each part has, and its first and last week by its Monday: "
+                     "training, which the methods are fitted to; validation, which chooses the "
+                     "method; and confirmation, held out to check it once"}),
+    "forecast_method_kept": Action(
+        meaning="A method was kept for a series: the one with the lowest error over the "
+                "Validation weeks where it beats seasonal naive (the same week a year before) "
+                "and the weeks show a pattern, and seasonal naive otherwise.",
+        columns=("target", "evidence"), parameters=_SERIES | {
+            "kept": "the method kept",
+            "scores": "each method tried, by its name, with its error over the Validation "
+                      "weeks: mae, the mean absolute error in the measure's units, and mase, "
+                      "that error over the one seasonal naive makes across all the weeks "
+                      "before Confirmation, so seasonal naive's own mase need not be 1",
+            "left_out": "each method not tried or not fitted, with why; empty for none. The "
+                        "Report warns of each too, so a warning_given row says it again",
+            "pattern_p_value": "the p-value of the test for a pattern in the weeks before "
+                               "Confirmation. At 0.05 or more, seasonal naive is kept whatever "
+                               "the scores",
+            "shape": "the kept method's shape. For ETS, and for STL once its yearly shape is "
+                     "taken out: the trend, add for a straight one or empty for none, and "
+                     "whether it is damped. For ARIMA: how many earlier weeks it reads, how "
+                     "many times the weeks are differenced and how many earlier errors it "
+                     "reads. Empty for seasonal naive",
+            "fourier_pairs": "how many pairs of a sine and a cosine of the year ARIMA reads; 0 "
+                             "for none",
+            "refits_failed": "where the method couldn't be fitted again to the later weeks, so "
+                             "its earlier fit was used: confirmation, forecast or both; empty "
+                             "for neither"}),
+    "forecast_scored": Action(
+        meaning="The kept method was fitted again to the weeks before Confirmation and scored "
+                "once on the Confirmation weeks.",
+        columns=("target", "evidence"), parameters=_SERIES | {
+            "method": "the kept method", "weeks": "how many weeks it was scored on",
+            "mae": "its mean absolute error there, in the measure's units",
+            "mase": "that error over the one seasonal naive makes across all the weeks before "
+                    "Confirmation; empty where that is 0",
+            "inside_80": "how many of the weeks fell inside its 80% interval",
+            "inside_95": "how many of the weeks fell inside its 95% interval"}),
+    "forecast_made": Action(
+        meaning="The kept method was fitted again to every week and forecast the weeks ahead.",
+        columns=("target", "evidence"), parameters=_SERIES | {
+            "method": "the kept method", "horizon": "how many weeks ahead it forecast",
+            "interval_multiples": "how many of the method's standard errors its 80% and 95% "
+                                  "intervals reach each way: what held that share of its "
+                                  "misses over the Validation weeks. With few such weeks the "
+                                  "two can be nearly equal, and far from the 1.28 and 1.96 of "
+                                  "a normal curve",
+            "first_week_ahead": "the first week ahead, by its Monday, with its forecast, its "
+                                "intervals, and the model's own intervals (model_), which take "
+                                "its misses to follow a normal curve"}),
+    # What periods searched, tested and compared.
+    "periods_searched": Action(
+        meaning="Periods searched a Clean dataset along a date, from one Target's Predictors "
+                "and never from the Target.",
+        by=(PERSON,), columns=("target", "dataset", "evidence"), parameters=_SEARCH | {
+            "date_column": "the date it searches along",
+            "predictors": "the columns whose changes it looks for",
+            "grouping_column": "the column whose group it searches apart; empty for every row",
+            "derived_sets": "the Derived sets of the Clean dataset it reads too",
+            "rows": "how many rows it reads"}),
+    "periods_not_searched": Action(
+        meaning="A search had too few weeks (or days) to find Periods in, so its rows are "
+                "taken as one Period.",
+        columns=("target", "evidence"), parameters=_SEARCH | {
+            "grain": "whether it goes by week or by day",
+            "weeks": "how many weeks it has with rows, or days where grain is day"}),
+    "period_count_chosen": Action(
+        meaning="A search found how many Periods fit its dates best: where more Periods stop "
+                "making the weeks inside each much more alike. Whether they are real is the "
+                "test's to say (periods_tested).",
+        columns=("target", "evidence"), parameters=_SEARCH | {
+            "grain": "whether it goes by week or by day",
+            "count": "how many Periods it found",
+            "runner_up": "the next best count",
+            "marked_by_bic": "the count another score, a modified BIC, picks; for comparison "
+                             "only: where it differs, count is still the one tested",
+            "first_steps": "the first day of each Period",
+            "uncertain_first_steps": "those of them that a second way of searching puts more "
+                                     "than one week (or day) away; empty for none"}),
+    "periods_tested": Action(
+        meaning="What a search found was kept or not, by a test against shuffled weeks where "
+                "one could be made (tested).",
+        columns=("target", "evidence"), parameters=_SEARCH | _SEED | {
+            "kind": "what was tested: timeline, Periods one after another; recurring, Periods "
+                    "that come back each year; or day_group, days of the week that are alike",
+            "tested": "whether a test could be made; reason says why not",
+            "kept": "whether they were kept, so a Period column can be made of them. Recurring "
+                    "Periods seen in only two years are kept with no test (exploratory_only)",
+            "share_removed": "how much nearer the weeks are to those of their own Period than "
+                             "to all weeks, as a share; empty where there is no test",
+            "p_value": "the share of shuffles, the data's own order counted as one, that show "
+                       "Periods as clear; empty where there is no test",
+            "shuffles": "how many shuffles a test draws; none were drawn where tested is false",
+            "confidence": "the confidence level it is judged at: kept only where p_value is at "
+                          "most 1 less this"},
+        may_fill={
+            "block_length": "how many weeks (or days) in a row are shuffled together; empty "
+                            "where there is no test",
+            "periods": "for a timeline, the Periods kept, by their labels; empty for none",
+            "first_weeks": "for recurring Periods, the week of the year each begins; empty "
+                           "where none was found",
+            "years": "for recurring Periods, the full years of the data",
+            "held_out_year": "for recurring Periods, the year they were tested on and not "
+                             "found on; empty with fewer than three full years",
+            "exploratory_only": "for recurring Periods, whether they were seen in only two "
+                                "years and never tested",
+            "day_groups": "for days of the week, the days in each group"}),
+    "period_change_measured": Action(
+        meaning="A Predictor was compared between two Periods in a row.",
+        columns=("target", "column", "evidence"), parameters=_SEARCH | _ESTIMATE | _P_VALUES | {
+            "earlier": "the earlier Period's number, from 1",
+            "later": "the later Period's number",
+            "measure": "what the estimate is: the later Period less the earlier one, in the "
+                       "Predictor's own units",
+            "interval_method": "how its interval was made",
+            "rows_read": "how many rows the two Periods have",
+            "weeks_or_days": "how many weeks (or days) they have, which the interval rests on",
+            "label": "in-sample where the same weeks found the Periods, so it looks larger "
+                     "than on new data; held out where it was measured on another year",
+            "p_value": "the test's p-value; empty where label is in-sample, as the weeks that "
+                       "found the Periods can't test them",
+            "adjusted_p_value": "the p-value adjusted for the tests beside it; empty where "
+                                "p_value is",
+            "confidence": "the confidence level of its interval"}),
+    "lead_offered": Action(
+        meaning="A group is a Lead: every model misses it measurably more than the rows "
+                "overall (each model's adjusted p-value is below 1 less the confidence "
+                "level), so it is worth asking people about. It is no finding.",
+        columns=("target", "column", "evidence"), parameters=_LEAD_FROM | {
+            "error_here": "the miss, in the Target's units, that 90% of the group's rows are "
+                          "within",
+            "error_overall": "the same for every Validation row",
+            "large_miss_share": "the share of the group's rows missed by more than "
+                                "error_overall, by the model shown, which is what measurably "
+                                "more rests on",
+            "low": "the lower end of that share's interval",
+            "high": "the upper end of that share's interval",
+            "large_miss_share_overall": "the same share of every Validation row",
+            "largest_adjusted_p_value": "the largest, over the models, of the p-values that "
+                                        "the group's share is above the share overall, each "
+                                        "adjusted for the groups tested",
+            "gap_closed_by_columns": "the share of the gap between the two that the Predictors "
+                                     "explain. Below 0, they predict the misses worse than the "
+                                     "group's median miss does, so they explain none of it",
+            "not_passed": "the checks it didn't pass or that couldn't be made, for which "
+                          "reason calls it a Partial Lead; empty for none. columns: a column "
+                          "checked may explain the gap. not_persisted: the gap didn't last "
+                          "into later data. persistence_not_testable: under 3 years of data, "
+                          "too few to check that. data_checks: a problem was found in its data",
+            "data_problems": "what may be wrong with its data; empty for nothing"}),
+    "lead_left_out": Action(
+        meaning="A group isn't a Lead: too few rows to rank, or not missed measurably more by "
+                "every model.",
+        columns=("target", "column", "evidence"), parameters=_LEAD_FROM),
+    "leads_not_sought": Action(
+        meaning="No group of a Grouping column could be a Lead in this run.",
+        columns=("target", "column", "evidence")),
+    "column_charted": Action(
+        meaning="A column was drawn week by week on a control chart.",
+        columns=("column", "dataset", "evidence"), parameters={
+            "chart": "the chart's kind. i_mr is each week's mean, with limits from how far the "
+                     "means move from week to week",
+            "date_column": "the date whose weeks it goes by",
+            "rows_read": "how many rows it read",
+            "outside_within_limits": "for i_mr, how many weeks' means would fall outside "
+                                     "limits made from the spread within weeks instead; empty "
+                                     "where there are no such limits, or for another chart"}),
+    # What describe read and chose.
+    "columns_described": Action(
+        meaning="Describe read these columns of the Clean dataset, on the rows of these parts.",
+        by=(PERSON,), columns=("dataset", "evidence"), parameters=_PARTS_READ | {
+            "parts": "the parts of the Split whose rows it reads",
+            "rows": "how many rows that is",
+            "types": "each column's type, by its name"}),
+    "distribution_chosen": Action(
+        meaning="Distributions were fitted to a measure, and the one with the lowest AIC (a "
+                "score of the fit that counts its parameters against it) was ranked first.",
+        columns=("column", "evidence"), parameters=_SEED | {
+            "kept": "the distribution ranked first, which can still fit badly, by its name, "
+                    "with its parameters and its aic. Continuous distributions and those of "
+                    "counts are ranked apart, so a "
+                    "column of counts can have two; empty where none was fitted",
+            "compared_with": "the other distributions fitted",
+            "not_fitted": "each distribution not fitted, with why",
+            "rows_read": "how many rows with a value it was fitted to",
+            "sample_rows": "how many rows were drawn, those with no value among them",
+            "skew": "how lopsided the values are: 0 for even, above 0 for a long tail of large "
+                    "values; empty where none was fitted"}),
+    "pairs_ranked": Action(
+        meaning="Every pair of number and category columns was measured and ranked by how "
+                "strongly the two go together.",
+        columns=("evidence",), parameters=_SEED | {
+            "columns": "the columns paired", "left_out": _CLEAN_LEFT_OUT,
+            "pairs": "how many pairs were measured",
+            "with_intervals": "how many of the strongest have an interval",
+            "interval_rows": "how many rows were drawn to make the intervals",
+            "confidence": "the confidence level of the intervals"}),
+    "headline_chosen": Action(
+        meaning="The Report leads with this pair of columns, as one of the strongest found. A "
+                "pair can rank among them and still be weak: read its estimate and its "
+                "interval, which can reach 0.",
+        columns=("evidence",), parameters=_PAIR | _ESTIMATE | _READING | {
+            "place": "its place among the pairs the Report leads with, from 1. The reason says "
+                     "whether it is strong: only where all of its interval is 0.5 or more from "
+                     "0",
+            "measure": "how the two were measured, by their types"}),
+    "headline_left_out": Action(
+        meaning="A pair is stronger than one the Report leads with and isn't one of them. How "
+                "strong it is, with its interval, is in the table that evidence names.",
+        columns=("evidence",), parameters=_PAIR),
+    "collinearity_measured": Action(
+        meaning="How much the number and category columns overlap was measured by each one's "
+                "variance inflation factor (VIF): how many times larger the variance of its "
+                "effect in a linear model is for that overlap, 1 for none. The table that "
+                "evidence names has each one.",
+        columns=("evidence",), parameters={
+            "columns": "the columns measured", "left_out": _CLEAN_LEFT_OUT,
+            "clusters": "each cluster of columns that overlap; empty for none",
+            "rows_read": "how many rows it read: those with a value in every column"}),
+    "adjusted_graph_fitted": Action(
+        meaning="The graph of which number columns go together once the others are held fixed "
+                "was fitted, or couldn't be.",
+        columns=("evidence",), parameters=_SEED | {
+            "columns": "the columns it was fitted to",
+            "rows_read": "how many rows it read",
+            "sample_rows": "how many rows were drawn, those it couldn't read among them",
+            "penalty": "how hard weak links are pulled to 0, chosen by cross-validation; empty "
+                       "where it wasn't fitted",
+            "links": "how many links it has"}),
+    "row_groups_found": Action(
+        meaning="Rows alike in their measures were grouped by k-means.",
+        parameters=_SEED | {
+            "columns": "the measures it read",
+            "group_rows": "how many rows each group has; empty where none was made",
+            "sample_rows": "how many rows were drawn to find the groups"}),
+    "unusual_rows_marked": Action(
+        meaning="The 1% of rows that differ most from the others were marked. They stay in the "
+                "data.",
+        by=(TOOLBOX, PERSON), columns=("evidence",), parameters=_SEED | {
+            "method": "how a row was scored: isolation_forest or mahalanobis",
+            "columns": "the columns it read", "rows_scored": "how many rows it scored",
+            "rows_marked": "how many rows it marked"}),
+    "drift_compared": Action(
+        meaning="The parts of the Split, and the years where there is a date, were compared "
+                "for columns whose values moved: by PSI (how far a column's spread of values "
+                "has shifted), and the parts also by adversarial validation (how well a model "
+                "tells each part from Training).",
+        columns=("evidence",), parameters=_SEED | {
+            "confidence": "the confidence level of adversarial validation's intervals",
+            "columns": "the columns compared", "parts": "the parts compared",
+            "date_column": "the date the years are read from; empty for none"}),
+    "capability_read": Action(
+        meaning="A measure was compared with the spec limits the Run file gives.",
+        by=(PERSON,), columns=("column", "evidence"), parameters=_READING | _SEED | {
+            "lower": "the lower limit; empty for none", "upper": "the upper limit; empty for "
+                                                                 "none",
+            "target": "the value aimed for; empty for none",
+            "date_column": "the date whose weeks tell a short spread from a long one; empty "
+                           "for none",
+            "readings": "each measure of capability, in the Report's order, with its method, "
+                        "its estimate and its interval's low and high ends"}),
+    "top_terms_found": Action(
+        meaning="The words that set the levels of a category apart in a text column were "
+                "looked for. The log holds none of them.",
+        columns=("column", "evidence"), parameters=_READING | {
+            "grouping_column": "the category whose levels are compared",
+            "terms": "how many words were found"}),
 }

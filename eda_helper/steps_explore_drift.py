@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import intervals
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, SPLIT_COLUMNS, TRAINING
 from .records import StepInputs, StepResult
 from .run_plan import add_result
 from .run_summary import gathered_sizes
@@ -18,7 +18,6 @@ from .steps_explore import (
     PREDICTOR_TYPES, add_drift_findings, add_unusual_row_findings,
     _feature_origins, _opened_columns, _profile_of, _targets_of,
 )
-from .steps_prepare import WEIGHT_COLUMN
 
 
 def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
@@ -68,7 +67,7 @@ def _drift_predictors_of(study: Path, profiles: list[dict[str, object]], targets
     profile = profiles[0]
     top_levels = {}
     offered = set()
-    reserved = {PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN}
+    reserved = set(SPLIT_COLUMNS)
     for view in profiles:
         top_levels.update(view["top_levels"])
         offered.update(name for name in view["predictors"]

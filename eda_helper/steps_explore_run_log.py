@@ -18,7 +18,7 @@ from . import features, text_features
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import _WORKING_BYTES as BALANCE_BYTES
 from .cache import read_column_index
-from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, CleanOrigin,
+from .clean_dataset import (LEFT_OUT_COLUMN, PARTS, SPLIT_COLUMNS, WEIGHT_COLUMN, CleanOrigin,
                             open_clean_dataset, read_clean_origin, read_split_units)
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
@@ -46,9 +46,7 @@ from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
     cards_of, list_name_of, log_judged_models, log_search, settings_of,
 )
-from .steps_prepare import (
-    WEIGHT_COLUMN, PreparedChange, _changes_made_of, _kind_and_settings_of,
-)
+from .steps_prepare import PreparedChange, _changes_made_of, _kind_and_settings_of
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
     TREE_LEAF_SHARE, ModelRows,
@@ -74,8 +72,6 @@ _ASKED_FOR = ("days between dates", "holidays", "lags and rolling windows", feat
 # were learned on Training rows, which a script learns again.
 _GIVEN_SETTINGS = ("threshold", "length", "dates", "pairs", "stop_words", "radius_km", "sites",
                    "cuts")
-# The columns prepare adds to a Clean dataset to say how the Split was drawn.
-_SPLIT_COLUMNS = (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
 # The scores a leaderboard ranks by, in words: the first, then the one that breaks its ties.
 # Each has whether a larger one is better; None where the nearest to 0 is.
 RANKED_BY = (("harrell_c", "Harrell's C", True), ("median_error", "median error", False),
@@ -248,7 +244,7 @@ def _log_not_offered(rows: list[LogRow], inputs: StepInputs, read: dict[str, obj
     its explore profile `read`."""
     target = read["target"]
     needed = {target, read["unit_key"], *(read["time_to_event"] or {}).values(),
-              *_SPLIT_COLUMNS, *read["predictors"]}
+              *SPLIT_COLUMNS, *read["predictors"]}
     for named in inputs.run_file["objective"]["targets"]:
         if named.get("target") == target:
             needed.update(named.get("predictors", []))

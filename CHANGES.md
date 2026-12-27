@@ -25,6 +25,33 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Predictor that gives its Target away, the difference in a Target's mean that the data could show,
   and the counts of Validation rows and Units in each group. In 0.5 they read those rows too, so
   which Predictors the plan proposes leaving out, and those numbers, can change.
+- **Describe no longer reads the Split's own columns as data.** Where prepare took more rows from
+  some groups than their share, the Clean dataset holds each row's weight in
+  `split_stratum_weight`. In 0.5, describe measured that column like any other: it had a
+  distribution, a weekly chart and a VIF, it could be in the pair the Report leads with, and it
+  changed the overlap of other columns, the groups of rows and the count of columns. In a test of
+  600 rows, the first pair was `size` and the weight (Pearson r -0.979), and `site` had an infinite
+  VIF. Without the weight, the first pair is `size` and `site` (0.979), and `site` has a VIF of
+  23.8. Describe now leaves out `part`, `split_left_out` and `split_stratum_weight` everywhere. The
+  Run summary of every run, and a forecast's, no longer count them among the columns either.
+- **Eta's interval no longer hangs** where a number is made from a category with only a little
+  noise: past a point where SciPy's own sum grows too long, it is worked out by its normal
+  limit, which agrees with it to 8 digits there.
+- **Two columns that go together perfectly can now lead a describe Report.** Where two categories
+  name the same places, rounding put Cramér's V at 1.0000000000000002, outside its own interval of
+  1 to 1, and 0.5's Report left the pair out of its first findings. Cramér's V, and epsilon squared
+  in explore's tests, now stay within 0 to 1 and inside their intervals. The Report says that such a
+  pair often means that one column is made from the other or says the same thing.
+- **Describe says how strong a pair is.** A pair is called strong only where all of its interval is
+  0.5 or more from 0, and weak where all of it is within 0.3 of 0. The Report's first findings can
+  hold weak pairs, and now say so.
+- **A forecast says how little its interval may rest on.** The sentence on the first week ahead now
+  gives the number of Validation weeks behind its interval and, under 20 weeks, says that it can be
+  far off. Where the test for a pattern doesn't show one, the Report says that and gives the
+  p-value. It said that the weeks showed "no sign of a pattern".
+- **A Lead in a periods run gives what "measurably more" rests on.** Its sentence now has the share
+  of the group's rows that the model misses by a lot, with its interval, the share of all rows, and
+  the largest of the models' p-values.
 - **Prediction intervals.** Those of every skewed Target come from quantile regressions, so they
   can change too. A few of them had the same width at every row, because a fit didn't converge.
   Where that fit now converges, their width can differ from row to row. With a long Predictor
@@ -237,18 +264,30 @@ comes first. The version is the one `eda_helper/version.txt` names.
   such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
 - **A log of decisions.** Each run now writes `packet/run-log.csv`: one row for each decision it
   logs, with why. A row is yours wherever your answer to a Proposal or your Run file settled it, in
-  bulk or not, and the Toolbox's where it chose without asking. It holds each Proposal and your Decisions, and in
-  explore the search's choices, each model fitted, kept or dropped, and each warning. A model's row
-  names the files that hold its weights. In prepare it holds each column's type, what each Cleaning
-  script changed, each column made or left out, how many rows were left out for each cause, and how
-  the Split was drawn. In effects it holds each Causal graph read and how it fits the data, what
-  each estimate holds fixed and why, each estimate with its model and interval or why there is none,
-  and each test of whether an effect depends on another column. In experiment it holds the design,
-  the randomization checks, each Target's model with its effects, each term left out and why,
-  each term's test, and each Factor's levels compared, with which aren't shown to be worse than the best. The other Workflows, describe, periods and forecast, don't log the choices
-  inside their own steps yet. The log holds no row of your data,
-  but it can hold levels of a category, such as the order of an ordinal's levels, so read it
-  before you share it.
+  bulk or not, and the Toolbox's where it chose without asking. It holds each Proposal and your
+  Decisions. Each Workflow's log also holds:
+  - explore: the search's choices, each model fitted, kept or dropped, and each warning. A
+    model's row names the files that hold its weights.
+  - prepare: each column's type, what each Cleaning script changed, each column made or left
+    out, how many rows were left out for each cause, and how the Split was drawn.
+  - effects: each Causal graph read and how it fits the data, what each estimate holds fixed and
+    why, each estimate with its model and interval or why there is none, and each test of
+    whether an effect depends on another column.
+  - experiment: the design, the randomization checks, each Target's model with its effects, each
+    term left out and why, each term's test, and each Factor's levels compared, with which
+    aren't shown to be worse than the best.
+  - forecast: each weekly series and the weeks held out, each method tried with its score, the
+    one kept and why, its score on the held-out weeks, and the first week ahead with how its
+    intervals were made.
+  - periods: each search, how many Periods it found and where each begins, whether a test kept
+    them, each Predictor's change between Periods, and each group that is a Lead or isn't, with
+    why.
+  - describe: the columns read, the distribution kept for each measure, how the pairs were
+    ranked, each pair the Report leads with, each stronger pair it leaves out and why, and what
+    each other step read.
+
+  The log holds no row of your data, but it can hold levels of a category, such as the order of an
+  ordinal's levels, so read it before you share it.
   `run-log-actions.csv` beside it says what each kind of row means and what its parameters hold, and
   the packet's `README.md`, which every run now writes, says how to read the log. When you change an
   answer and go on, the log keeps the old row and adds a new one that names it. Runs before this
@@ -256,8 +295,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   leaderboard's table now give each model's `model_id`, the name the log uses.
 - **How this run decided, a page in every Report.** It shows the run's log: first the model picked
   for each Target and what was left out, with who decided and why, then the whole log, which you can
-  filter by action, Target, model, column and who decided. For effects and experiment, each row says
-  which estimate, test or check it is about, such as the levels compared and the Segment. A column left out is listed whether a
+  filter by action, Target, model, column and who decided. Outside explore and prepare, each row says
+  which estimate, test or check it is about, such as the levels compared, the Segment, the weekly
+  series or the two Periods. A column left out is listed whether a
   person dropped it, the Run file never offered it, or a choice of the search left it out for some
   models. A dropped column has the Toolbox's reason beside yours, and the rows that each Cleaning
   script dropped are counted. Under it is each model's life: its settings and its score, then every decision on that
@@ -269,6 +309,7 @@ comes first. The version is the one `eda_helper/version.txt` names.
   open its life. The page also says what the log doesn't hold. A new Copilot file,
   `28-the-run-log.md`, explains rows of the log you paste, and another, `29-what-a-log-holds.md`,
   loaded with it, says what each kind of run logs and explains an effects or an experiment run's rows.
+  A third, `30-more-on-what-a-log-holds.md`, does the same for a forecast, periods or describe run.
 - **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights
   yet. The Dashboard's help says so too.
 - **Explore goes on where you offer a column with gaps and its `_was_missing` column.** Prepare

@@ -50,6 +50,13 @@ SPEARMAN_VARIANCE = 1.06
 MATRIX_COLUMNS = ["first", "second", "measure", "estimate", "low", "high", "interval method",
                   "n", "note"]
 NO_INTERVAL = (math.nan, math.nan)
+# How far rounding alone can move a measure; a row that breaks a perfect pattern moves it more.
+ROUNDING = 1e-12
+# How far from 0 a measure is large, and how near it is small (Cohen 1988's sizes of r).
+STRONG_FROM = 0.5
+WEAK_UNDER = 0.3
+STRENGTH_RULE = (f"A pair is called strong only where all of its interval is {STRONG_FROM} or "
+                 f"more from 0, and weak where all of it is within {WEAK_UNDER} of 0.")
 # The correlation ratio's name in the matrix, corrected for chance as Cramér's V is.
 CORRELATION_RATIO = "correlation ratio eta, bias-corrected"
 
@@ -165,6 +172,38 @@ def cramers_v(first: pd.Series, second: pd.Series, seed: int,
                        measure="Cramér's V, bias-corrected",
                        estimate=bias_corrected_v_of(table), interval=interval,
                        interval_method=method, n=len(x))
+
+
+def is_perfect(estimate: float) -> bool:
+    """Whether an association's `estimate` is 1 or -1, to within rounding."""
+    return abs(estimate) >= 1 - ROUNDING
+
+
+def interval_holds(estimate: float, low: float, high: float) -> bool:
+    """Whether the interval `low` to `high` holds `estimate`, to within rounding; no interval
+    holds none."""
+    return low - ROUNDING <= estimate <= high + ROUNDING
+
+
+def strength_sentence_of(estimate: float, low: float, high: float) -> str:
+    """How strong one of the strongest pairs is, as its interval shows (`STRENGTH_RULE`), and,
+    where it is perfect, what that often means."""
+    if math.isnan(low):
+        sentence = "It has no interval, so how strong it is isn't known."
+    elif max(low, -high) >= STRONG_FROM:
+        sentence = f"It is strong: all of its interval is {STRONG_FROM} or more from 0."
+    elif max(-low, high) < WEAK_UNDER:
+        sentence = ("It is among the strongest found, though weak: all of its interval is "
+                    f"within {WEAK_UNDER} of 0.")
+    else:
+        sentence = ("It is among the strongest found, and isn't shown to be strong: its "
+                    f"interval comes within {STRONG_FROM} of 0.")
+    if low <= 0 <= high:
+        sentence += " Its interval reaches 0, so the two may not go together at all."
+    if is_perfect(estimate):
+        sentence += (" The two go together perfectly, which often means that one column is "
+                     "made from the other or says the same thing.")
+    return sentence
 
 
 def association_matrix(columns: dict[str, pd.Series], seed: int,
