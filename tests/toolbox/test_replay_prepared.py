@@ -323,7 +323,7 @@ def test_no_model_waits_for_what_prepare_did(walk: Explored) -> None:
     assert sorted(set(walk.cards()) - set(walk.scripts)) == []
     readme = (walk.packet / "README.md").read_text(encoding="utf-8")
     for text in (report_text_of(walk.run_folder), readme):
-        assert "no Replay script yet" not in text
+        assert "no Replay script, because" not in text
 
 
 def test_each_script_is_made_again_from_the_log_alone(walk: Explored, tmp_path: Path) -> None:

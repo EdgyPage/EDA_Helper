@@ -358,7 +358,7 @@ def test_a_log_that_lacks_what_every_script_reads_never_stops_the_report(
     said = text_of(tree_of(write_replay_scripts(tmp_path, rows, links(), workflow="effects")))
     assert not (tmp_path / "replay").exists()
     assert "has no Replay script" in said
-    assert f"doesn't hold {lost} in a row of {action}" in said
+    assert f"({lost}, in {action})" in said
 
 
 def test_a_dataset_or_column_with_no_row_in_the_log_never_stops_the_report(

@@ -38,7 +38,8 @@ from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
 from .model_cards import CARD_PREFIX
 from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
-from .predict_script import PREDICT_FOLDER, no_script_lines, write_predict_scripts
+from .predict_script import (PREDICT_FOLDER, no_script_lines, say_what_helps,
+                             write_predict_scripts)
 from .read import SOURCE_ROWS_FILE, sources_and_rows
 from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
@@ -164,7 +165,7 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
         scripts, predict_html = write_predict_scripts(
             packet, packet.parents[1], log, _artifact_data_of(inputs), origins, links)
         links = replace(links, scripts=scripts)
-        replay_html += predict_html
+        replay_html += predict_html + say_what_helps(packet, links)
     return origins, replace(plan, opening=f"{plan.opening}{replay_html}"), links
 
 

@@ -113,3 +113,52 @@ scripts. The Toolbox starts no process.
     models of one reason are named together.
   - `test_report_explore_narrowed.py`'s five errors aren't this ticket's: `walked_runs._remove_old` read the time of another session's `.part-` folder just as that session
     removed it. `walked_runs.py` is left as it was.
+- 2026-12-27. **The maintainer's answers, built.**
+  - **The example Study at its full size isn't measured here:** accepted, and the nightly runs it. The cost stands as given above: it grows with the models and
+    not with the rows, about 185 KB a model, 42% of the packet at 1,500 and at 3,000 rows.
+  - A refusal now gives the reason alone, and each place adds its own advice. After a run, `predict_script.what_helps_text` gives it to the print, the Report's
+    opening and the README. `build_scripts` alone speaks of versions and of restoring the packet. `refusals.RefusedPart` marks a reason the Toolbox is at fault for,
+    so a deleted dataset or data prepared before 0.6 is never called a fault of the Toolbox.
+  - The other model named is the best of the same Target by its Leaderboard that has each script the refused ones lack, never a baseline.
+  - The Leaderboard marks a model with no saved weights too. The print leaves such a model out, since the run chose that; the README and its card say it.
+  - `docs/adr/0004` has "A value the log doesn't hold". `walked_runs._remove_old` passes a folder that is already gone, with a test in `test_test_registry.py`.
+  - Changed expectations: `test_replay_effects.py` (the log's name is in brackets), and "yet" in `test_replay_joined.py`, `test_replay_models.py` and
+    `test_replay_prepared.py`.
+
+  | Where | Before | After |
+  |---|---|---|
+  | A step refused | the recipe, which lists the script's steps, has the step 'fit_generalized_line', which this Toolbox can't write in a Replay script. Build it with the version of EDA Helper that wrote the recipe, or make a new run | the Toolbox can't write one of the script's steps (fit_generalized_line) |
+  | A value the log lacks | the run log doesn't hold class_balance in a row of model_fitted. Restore the run's Data packet, or make a new run | the run log doesn't say how the classes were balanced for the fit (class_balance, in model_fitted) |
+  | A row the log lacks | the run log doesn't say anything of the action "target_read", so a recipe can't be made from it. Restore the run's Data packet, or make a new run | the run log doesn't say how the run read the Target (target_read) |
+  | Print, Report, README, after the reasons | (nothing) | Every number in the Report stands. Where a reason ends in a name in brackets, nothing you did caused it: the Toolbox is at fault. If you need that script, use another model that has one: late-shallow_tree-full. Or keep this run's Data packet, and tell whoever maintains the Toolbox that name. |
+  | The same, with no such model | (nothing) | ... To get the script, keep this run's Data packet, and tell whoever maintains the Toolbox that name. |
+  | `build_scripts`, at its end | the advice inside each reason | To build it, use the version of EDA Helper that wrote the recipe, or make a new run. If the recipe was changed or damaged, restore the run's Data packet from a copy first. |
+  | No script | has no Replay script yet, because | has no Replay script, because |
+  | A card and a life, one reason for both | It has no Replay script, because X. It has no script that predicts new rows, because X. | It has no Replay script and no script that predicts new rows, because X. |
+  | Leaderboard, a model with both | linked on its Model card | has both |
+  | Leaderboard, above the table | (nothing) | The scripts column marks each model that lacks a script in the Data packet, and each mark links to the reason. |
+  | A life's settings | the run log doesn't say how its classes were balanced | the run log doesn't say how its classes were balanced, but its other settings are known |
+  | Guide and `CHANGES.md` | What `run.go()` prints says which script is missing and why; the leaderboard marks each model that lacks one | The README lists each missing script. The print names up to three models for a reason, and up to three reasons, then points to that file. The leaderboard marks a model that lacks one for any reason, and the mark links to the reason. |
+
+  - **`copilot/01` against its base,** line by line:
+
+  | Line | Verdict |
+  |---|---|
+  | `study.open_run`: "where it goes on from" to "where it resumes" | nothing lost, kept |
+  | `run.go`: "the run ends" to "it ends" | "it" could be the Decision: put back |
+  | `run.export_topics`: "list of keys" to "keys" | lost that the setting is a list: put back |
+  | `run.export_topics`: "Open the returned `overview.html`" gone | lost which file the call returns: put back |
+  | `run.rebuild_report` | a line break only |
+  | `run.accept_all`: "that carries no warning" to "with no warning" | nothing lost, kept |
+  | `eh.to_csv`: "writes out as" to "writes as" | nothing lost, kept |
+  | `run.build_scripts` | moved: file 01 names it and points to file 25, whose new P8 and R10 say what it builds, the name it takes and what it writes over |
+
+  To fit, some of file 01's items are on one line each. No other word changed.
+  - **For ticket 30,** what the Copilot files should say:
+    - A script can be missing. The numbers stand, the packet's `README.md` lists each with its reason and what helps, and the Leaderboard's mark links to the reason.
+    - A reason that ends in a name in brackets is the Toolbox's fault: use the model it names, or pass that name on. Never tell the person to run again for it.
+    - A model with no saved weights has a Replay script and no predicting script.
+    - `run.build_scripts("late-logit-full")` is in file 25 (R10). Files 05, 07 and 19 don't mention missing scripts yet.
+  - The near run (base 5c12b631) failed five timing tests, on a machine that other sessions were loading: the units of copies, the previews' bytes, reading a link, a link's
+    evidence and the search for a near copy. This ticket touches none of what they time, so they are taken as noise, and no bound was changed. Three more read the
+    guide's own "has no Replay script" as a model's: they now look for "no Replay script, because", which only a model's reason says.

@@ -361,7 +361,7 @@ def test_every_script_of_a_run_over_linked_datasets_matches(
 def test_no_model_waits_for_a_joined_column(walk: Explored) -> None:
     readme = (walk.packet / "README.md").read_text(encoding="utf-8")
     for text in (report_text_of(walk.run_folder), readme):
-        assert "no Replay script yet" not in text
+        assert "no Replay script, because" not in text
 
 
 def test_each_script_of_joined_columns_is_made_again_from_the_log_alone(

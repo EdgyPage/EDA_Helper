@@ -54,9 +54,11 @@ models too. Data prepared before version 0.6 needs prepare run again, then explo
 one.
 
 Where the Toolbox can't write a script, only that script is missing, such as when the run log lacks a
-value it needs. The numbers stay in the Report. The Model card, the packet's `README.md` and what `run.go()`
-prints say why, and the leaderboard marks each model that lacks a script. You can't check a
-model's numbers by running a script where it has no Replay script.
+value it needs. Every number in the Report stands. The packet's `README.md` lists every missing script
+with the reason, and what helps. What `run.go()` prints names up to three models for a reason, and up
+to three reasons, then points to that file. The leaderboard marks each model that lacks a script for
+any reason, such as weights the run didn't save, and the mark links to the reason. You can't check a model's
+numbers by running a script where it has no Replay script.
 
 To build a model's scripts again, such as after you changed or deleted one, call
 `run.build_scripts("late-logit-full")`, with the identifier its Model card gives. For the estimates

@@ -43,9 +43,10 @@ from .missing_data import MISSING_LEVEL_FILL
 from .page import escaped_text
 from .paths import CLEANING_FOLDER, PACKET_FOLDER
 from .records import LogRow, StepInputs
-from .refusals import made_or_reason, refuse
+from .refusals import made_or_reason
 from .replay_estimates import (WORKFLOWS_ESTIMATING, DatasetNeeded, Estimates,
-                               _refuse_missing_value, _step, estimates_in)
+                               _refuse_short_log, _ROWS_NEEDED, _step, _words_for,
+                               estimates_in)
 from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, listed, write_script
 from .report import ReportLinks, guide_link
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
@@ -69,7 +70,7 @@ _READ_TYPES = ("numeric", "integer", "date", "timestamp", "boolean", "categorica
                "identifier")
 _SOURCE_TYPES = (*_READ_TYPES, TEXT_TYPE, *COORDINATE_LIMITS)
 # What the Report, its Model cards and the README say of a model with no script, before why.
-_NONE_YET = "has no Replay script yet, because"
+_HAS_NONE = "has no Replay script, because"
 # Why a model fitted on data prepared by an earlier version has none.
 PREPARED_BEFORE_SCRIPTS = ("its data was prepared before EDA Helper 0.6 and doesn't say which "
                            "Raw data rows it came from")
@@ -203,7 +204,8 @@ class _DatasetRead:
     def column(self, name: str) -> dict[str, object]:
         """What the log says of the column `name`, refused where it says nothing."""
         if name not in self.columns:
-            _refuse_short_log(f"how the column {name} of {self.name} is read or made")
+            _refuse_short_log(f"how the column {name} of {self.name} is read or made",
+                              "column_read")
         return self.columns[name]
 
     def raw_columns_of(self, name: str) -> list[str]:
@@ -229,7 +231,7 @@ class _Logged(dict[str, object]):
         self.action = action
 
     def __missing__(self, name: str) -> NoReturn:
-        _refuse_missing_value(name, self.action)
+        _refuse_short_log(_words_for(name, self.action), f"{name}, in {self.action}")
 
     def __or__(self, other: dict[str, object]) -> _Logged:
         return _Logged(self.action, {**self, **other})
@@ -415,7 +417,7 @@ class ReplayedModel:
         """The type explore read each of the columns `names` as."""
         for name in names:
             if name not in self.columns:
-                _refuse_short_log(f"how its column {name} is read or made")
+                _refuse_short_log(f"how its column {name} is read or made", "column_read")
         return {name: self.columns[name]["read_as"] for name in names}
 
     def categories_cut(self) -> list[str]:
@@ -427,13 +429,6 @@ class ReplayedModel:
         read = {*self.predictors(), *chain.from_iterable(
             made["sources"] for made in self.interactions_read().values())}
         return [name for name in self.levels_kept if name in read]
-
-
-def _refuse_short_log(what: str) -> NoReturn:
-    """Refuse a recipe whose run log doesn't say `what`. It doesn't name the model, so that the
-    models of one reason are named together."""
-    refuse(f"The run log doesn't say {what}, so a recipe can't be made from it. "
-           "Restore the run's Data packet, or make a new run.")
 
 
 def _dataset_used_in(followed: list[LogRow], dataset: str) -> dict[str, object]:
@@ -506,12 +501,12 @@ def _one_row(rows: list[LogRow], action: str) -> LogRow:
     """The row of `action` in `rows`, which made one model, refused where there is none."""
     found = [row for row in rows if row.action == action]
     if not found:
-        _refuse_short_log(f'anything of the action "{action}"')
+        _refuse_short_log(_ROWS_NEEDED[action], action)
     return found[-1]
 
 
 def reason_without_script_of(model: ReplayedModel) -> str | None:
-    """Why `model` can't have a Replay script yet, as the end of a sentence, or None where it
+    """Why `model` can't have a Replay script, as the end of a sentence, or None where it
     can."""
     reason = _reason_in_the_fit_of(model)
     if reason is not None:
@@ -1214,7 +1209,7 @@ The `.json` file of the script's name is its recipe: the list of steps both file
 from.
 """
 _README_WAITING = """
-## Models with no Replay script yet
+## Models with no Replay script
 
 A Replay script makes a model and its scores again without EDA Helper. These models have none:
 
@@ -1284,7 +1279,7 @@ It doesn't make these again:
 
 {not_covered}"""}
 _README_NO_ESTIMATES = """
-## Estimates with no Replay script yet
+## Estimates with no Replay script
 
 A Replay script makes estimates again without EDA Helper. These have none:
 
@@ -1321,7 +1316,7 @@ def _readme_of_estimates(scripts: list[str], recipes: dict[str, dict[str, object
 
 def _reason_lines_of(reasons: dict[str, str]) -> str:
     """Why each name in `reasons` has no script, a line of a list each."""
-    return "".join(f"- `{name}` {_NONE_YET} {reason}.\n" for name, reason in reasons.items())
+    return "".join(f"- `{name}` {_HAS_NONE} {reason}.\n" for name, reason in reasons.items())
 
 
 def _commands_of(scripts: list[str], what_each_is: str) -> tuple[str, str]:
@@ -1376,8 +1371,8 @@ def _replay_html(models: dict[str, ReplayedModel | str], reasons: dict[str, str]
     for name, reason in reasons.items():
         names_lacking.setdefault(reason, []).append(name)
     for reason, names in names_lacking.items():
-        none_yet = _NONE_YET if len(names) == 1 else _NONE_YET.replace("has", "have", 1)
-        sentences.append(f"{joined_as_list(names)} {none_yet} {reason}.")
+        has_none = _HAS_NONE if len(names) == 1 else _HAS_NONE.replace("has", "have", 1)
+        sentences.append(f"{joined_as_list(names)} {has_none} {reason}.")
     if older_datasets:
         named = joined_as_list(older_datasets)
         sentences.append(
@@ -1401,7 +1396,7 @@ def script_text_of(links: ReportLinks, name: str) -> str:
                 f"and what it doesn't. The packet's {README_FILE} says how to run it. The "
                 "Toolbox hasn't run it.")
     if name in reasons:
-        return f"{name} {_NONE_YET} {reasons[name]}."
+        return f"{name} {_HAS_NONE} {reasons[name]}."
     return ""
 
 
@@ -1440,7 +1435,7 @@ def _paragraphs_on_scripts(recipes: dict[str, dict[str, object]], reasons: dict[
             f"{joined_as_list(named)}. The packet's {README_FILE} says how to run {one}. "
             f"{each} is two files: the script, which is the one to read, and the functions it "
             f"calls. The Toolbox hasn't run {any_run}.")
-    return paragraphs + [f"{name} {_NONE_YET} {reason}." for name, reason in reasons.items()]
+    return paragraphs + [f"{name} {_HAS_NONE} {reason}." for name, reason in reasons.items()]
 
 
 def _artifact_data_of(inputs: StepInputs) -> dict[str, object]:

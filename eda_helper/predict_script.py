@@ -35,14 +35,15 @@ from .predict_linked import WITHOUT_STUDY_ROWS
 from .predict_recipe import SavedModel, is_measured_from_lines, predict_recipe_of
 from .predict_script_text import SCRIPT_ENDING, write_predict_script
 from .records import LogRow
-from .refusals import Refused, made_or_reason, refuse
+from .refusals import Refused, RefusedPart, made_or_reason, refuse
 from .replay_recipe import (PREPARED_BEFORE_SCRIPTS, README_FILE, REPLAY_FOLDER,
                             ReplayedModel, _data_steps_of, _MOST_NAMED, _replayed_models_in,
                             reason_without_script_of)
 from .replay_script import write_script
 from .report import ReportLinks
 from .run_log.log import columns_matched_by
-from .segments import BEST_MODELS_PREFIX
+from .run_plan import BASELINE_ROW, LEADERBOARD_PREFIX
+from .segments import BEST_MODELS_PREFIX, ranked_rows_of
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_model_intervals import NETWORK_ENDS, SHARED_ENDS
 from .wording import count_of, joined_as_list
@@ -51,6 +52,16 @@ from .wording import count_of, joined_as_list
 PREDICT_FOLDER = "predict"
 # What the script in each folder of the packet is called.
 _KINDS = {REPLAY_FOLDER: "Replay script", PREDICT_FOLDER: "script that predicts new rows"}
+# Why a model the run kept no weights for has no script that predicts. The run chose so, and
+# what it prints doesn't say it again.
+_NOT_SAVED = "the run didn't save it, so there are no weights to predict from"
+_ONLY_A_YARDSTICK = ("it is only the yardstick for the other models of a time until an event: "
+                     "it gives every row the same risk")
+# What the README puts before what to do about a script the Toolbox refused to write.
+_README_HELPS = """
+## Where the Toolbox couldn't write a script
+
+"""
 # The most names a refusal lists of the models that have a recipe.
 _MOST_LISTED = 20
 # The paragraph on a model's scripts, marked so that a shared copy can leave it out.
@@ -91,7 +102,7 @@ def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
     packet's README on them. `data_by_id` holds each Artifact's data, and `origins` what prepare
     saved with each Clean dataset. Return the files in the packet that make each model again or
     predict with it, and the Report's paragraph on these scripts, and leave in `links` why each
-    saved model that has none hasn't."""
+    model that has none hasn't."""
     cards = {data["model_id"]: data for key, data in data_by_id.items()
              if key.startswith("model-card:") and "model_id" in data}
     by_dataset = {origin.folder.name: origin for origin in origins}
@@ -129,9 +140,7 @@ def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
         scripts[name] = f"{PREDICT_FOLDER}/{written.name}"
         if saved.why_no_interval() is not None:
             without_interval[name] = saved.why_no_interval()
-    # The card of a model the run didn't save says that already.
-    links.no_script[PREDICT_FOLDER] = {name: reason for name, reason in reasons.items()
-                                       if "weight_files" in cards.get(name, {})}
+    links.no_script[PREDICT_FOLDER] = reasons
     examples = _examples_of(models, scripts, data_by_id)
     if names:
         with (packet / README_FILE).open("a", encoding="utf-8", newline="\n") as readme:
@@ -160,17 +169,20 @@ def _reason_of_the_run(model: ReplayedModel, card: dict[str, object] | None,
                        origins: dict[str, CleanOrigin]) -> str | None:
     """Why this run leaves no script that predicts with `model`, or None where it can."""
     if card is None or "weight_files" not in card:
-        if model.follow_up and model.row == "baseline":
-            return ("it is only the yardstick for the other models of a time until an event: "
-                    "it gives every row the same risk")
-        return "the run didn't save it, so there are no weights to predict from"
+        if model.follow_up and model.row == BASELINE_ROW:
+            return _ONLY_A_YARDSTICK
+        return _NOT_SAVED
     if not model.dataset_used["sources"]:
         return PREPARED_BEFORE_SCRIPTS
     for dataset in (model.dataset, *model.links_read()):
         if dataset not in origins:
             return f"its Clean dataset {dataset} isn't in the Study any more"
     # It makes the same columns as a Replay script, so it waits for the same.
-    return reason_without_script_of(model)
+    reason = reason_without_script_of(model)
+    if reason is None:
+        # A value these steps need and the log lacks is refused here, by its name.
+        _data_steps_of(model)
+    return reason
 
 
 def _training_rows_of(saved: SavedModel, packet: Path, trainings: dict[str, TrainingRows]
@@ -229,7 +241,10 @@ def build_scripts(run_folder: Path, model: str) -> list[Path]:
         else:
             built.append(written[0])
     if reasons:
-        refuse(" ".join([*(f"{path.name} was built." for path in built), *reasons]))
+        refuse(" ".join([*(f"{path.name} was built." for path in built), *reasons,
+                         "To build it, use the version of EDA Helper that wrote the recipe, or "
+                         "make a new run. If the recipe was changed or damaged, restore the "
+                         "run's Data packet from a copy first."]))
     return built
 
 
@@ -448,8 +463,8 @@ def _examples_of(models: dict[str, ReplayedModel], scripts: dict[str, str],
 
 def scripts_html(model: str, links: ReportLinks) -> str:
     """The paragraph on the Data packet's scripts of the model `model`, by its identifier, that
-    its card and its life in the run log hold: each script it has, and why it lacks one it
-    should have. No text for a model with neither."""
+    its card and its life in the run log hold: each script it has, and why it lacks any other,
+    a reason both share said once. No text for a model with neither."""
     said = {REPLAY_FOLDER: "makes it and its scores again", PREDICT_FOLDER: "predicts new rows"}
     named = []
     for file in links.scripts.get(model, []):
@@ -459,27 +474,34 @@ def scripts_html(model: str, links: ReportLinks) -> str:
     if named:
         sentences.append("Its scripts in the Data packet, which need no EDA Helper: "
                          f"{', and '.join(named)}.")
-    sentences += [escaped_text(f"It has no {_KINDS[folder]}, because {reasons[model]}.")
-                  for folder, reasons in links.no_script.items() if model in reasons]
+    kinds: dict[str, list[str]] = {}
+    for folder, reasons in links.no_script.items():
+        if model in reasons:
+            kinds.setdefault(reasons[model], []).append(_KINDS[folder])
+    sentences += [escaped_text(f"It has no {' and no '.join(lacked)}, because {reason}.")
+                  for reason, lacked in kinds.items()]
     if not sentences:
         return ""
     return f"<p {_SCRIPTS_MARK}>{' '.join(sentences)}</p>"
 
 
 def no_script_text(links: ReportLinks, model: str) -> str:
-    """Which scripts the model `model`, by its identifier, should have and lacks, for its
-    leaderboard row; no text where it lacks none. Its Model card says why."""
+    """Which scripts the model `model`, by its identifier, lacks for any reason, for its
+    leaderboard row; no text where it lacks none."""
     return " and ".join(f"no {_KINDS[folder]}" for folder, reasons in links.no_script.items()
                         if model in reasons)
 
 
 def no_script_lines(links: ReportLinks) -> list[str]:
     """What the run prints of the scripts in `links` it couldn't write: a line for each reason,
-    with the models or estimates it cost a script, and where that leaves any out, one that
-    says which file names them all."""
+    with the models or estimates it cost a script, where that leaves any out, one that says
+    which file names them all, and what helps. A model the run chose not to save isn't one of
+    them."""
     kinds_lacked: dict[tuple[str, str], list[str]] = {}
     for folder, reasons in links.no_script.items():
         for name, reason in reasons.items():
+            if reason in (_NOT_SAVED, _ONLY_A_YARDSTICK):
+                continue
             kinds_lacked.setdefault((name, reason), []).append(_KINDS[folder])
     names_lacking: dict[tuple[str, str], list[str]] = {}
     for (name, reason), kinds in kinds_lacked.items():
@@ -494,7 +516,66 @@ def no_script_lines(links: ReportLinks) -> list[str]:
                                                default=0) > _MOST_NAMED:
         lines.append(f"The Data packet's {README_FILE} names every script that couldn't be "
                      "written, and says why.")
-    return lines
+    helps = what_helps_text(links)
+    return [*lines, helps] if helps else lines
+
+
+def what_helps_text(links: ReportLinks) -> str:
+    """What stands and what to do where the Toolbox refused to write a script of `links`, said
+    right after a run; no text where it refused none."""
+    lacked: dict[str, set[str]] = {}
+    for folder, reasons in links.no_script.items():
+        for name, reason in reasons.items():
+            if isinstance(reason, RefusedPart):
+                lacked.setdefault(name, set()).add(folder)
+    if not lacked:
+        return ""
+    said = ("Every number in the Report stands. Where a reason ends in a name in brackets, "
+            "nothing you did caused it: the Toolbox is at fault.")
+    keep = "keep this run's Data packet, and tell whoever maintains the Toolbox that name."
+    others = _models_with_scripts(links, lacked)[:_MOST_NAMED]
+    if not others:
+        return f"{said} To get the script, {keep}"
+    return (f"{said} If you need that script, use another model that has one: "
+            f"{joined_as_list(others)}. Or {keep}")
+
+
+def _models_with_scripts(links: ReportLinks, lacked: dict[str, set[str]]) -> list[str]:
+    """For each Target with a model of `lacked`, the best model by its Leaderboard, or else the
+    first logged, that has every kind of script those lack. A baseline is none of them."""
+    models: dict[str, list[str]] = {}
+    folders: dict[str, set[str]] = {}
+    for row in links.log or ():
+        if row.action == "model_fitted":
+            if row.parameters.get("row") != BASELINE_ROW:
+                models.setdefault(row.target, []).append(row.model)
+            if row.model in lacked:
+                folders.setdefault(row.target, set()).update(lacked[row.model])
+    chosen = []
+    for target, needed in folders.items():
+        board = links.artifacts.get(artifact_id_of(LEADERBOARD_PREFIX, target))
+        fitted = models.get(target, [])
+        ranked = []
+        if board is not None and "model_id" in board.data:
+            ranked = [name for name in ranked_rows_of(board.data)["model_id"] if name in fitted]
+        for name in (*ranked, *fitted):
+            if needed <= {file.partition("/")[0] for file in links.scripts.get(name, [])}:
+                chosen.append(name)
+                break
+    return chosen
+
+
+def say_what_helps(packet: Path, links: ReportLinks) -> str:
+    """Add what helps where the Toolbox refused to write a script (`what_helps_text`) to the
+    README of `packet`; return the Report's paragraph of the same. Neither where it refused
+    none."""
+    helps = what_helps_text(links)
+    if not helps:
+        return ""
+    filled = textwrap.fill(helps, _README_WIDTH, break_long_words=False, break_on_hyphens=False)
+    with (packet / README_FILE).open("a", encoding="utf-8", newline="\n") as readme:
+        readme.write(f"{_README_HELPS}{filled}\n")
+    return f"<p>{escaped_text(helps)}</p>"
 
 
 def without_scripts(text: str) -> str:

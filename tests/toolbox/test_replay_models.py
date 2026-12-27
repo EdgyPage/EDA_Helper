@@ -17,7 +17,7 @@ card, and for the baseline of a time to event, which has none. `<model>` is the 
   Predictors) is made again by the script from the Training rows. What it learned there, such as
   a bin's edges or a fill's value, is in no recipe.
 - A model that needs a column no script can make, such as one of a Derived set, has no script,
-  and the Report says "<model> has no Replay script yet, because ...". No model of this run
+  and the Report says "<model> has no Replay script, because ...". No model of this run
   waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b), and
   `test_replay_joined.py` those read from another dataset (part 2c).
 
@@ -477,7 +477,7 @@ def test_each_model_shown_or_confirmed_has_a_script_and_none_is_said_to_wait(
     assert sorted((named | set(walk.cards())) - set(walk.scripts)) == []
     readme = (walk.packet / "README.md").read_text(encoding="utf-8")
     for text in (report_text_of(walk.run_folder), readme):
-        assert "no Replay script yet" not in text
+        assert "no Replay script, because" not in text
 
 
 def report_text_of(run_folder: Path) -> str:
@@ -623,7 +623,7 @@ def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(
     reason = replay_recipe.reason_without_script_of(model)
     replay_recipe._write_replay_files(tmp_path, {"order_value-ols-full": model})
     readme = " ".join((tmp_path / "README.md").read_text(encoding="utf-8").split())
-    assert f"`order_value-ols-full` has no Replay script yet, because {reason}." in readme
+    assert f"`order_value-ols-full` has no Replay script, because {reason}." in readme
     assert "python replay/" not in readme
 
 

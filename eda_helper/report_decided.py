@@ -536,13 +536,15 @@ def _settings_text(fitted: LogRow) -> str:
             changed.append(f"{vetted[name].shown_as(value)} (the default is "
                            f"{vetted[name].default_text})")
     balance = fitted.parameters.get("class_balance")
-    unknown = "the run log doesn't say how its classes were balanced" if balance is None else ""
+    unknown = "" if balance is not None else (
+        "the run log doesn't say how its classes were balanced, but its other settings are "
+        "known")
     if balance not in (None, "none"):
         changed.append(f"classes balanced by {balance}")
     if fitted.parameters["reads_interactions"]:
         changed.append("with interactions")
-    if not changed and not at_default and not unknown:
-        return "it has none to choose"
+    if not changed and not at_default:
+        return f"{unknown}: it has none to choose" if unknown else "it has none to choose"
     kept = f"at the default, {joined_as_list(at_default)}" if at_default else ""
     return "; ".join(filter(None, [joined_as_list(changed) if changed else "", kept,
                                    unknown]))

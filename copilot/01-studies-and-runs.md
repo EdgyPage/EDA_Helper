@@ -26,17 +26,15 @@ Write notebook cells. Load this file alone in a new chat.
 - `study.new_run(workflow, name)`: creates a run, Run file and Workflow notebook.
 - `study.open_run(name)`: reopens a run; prints its progress and where it resumes.
 - `run.apply_edit(path)`: applies the Dashboard edit `run.edit.json`.
-- `run.go()`: runs until a Decision is needed or it ends.
+- `run.go()`: runs until a Decision is needed or the run ends.
 - `run.snapshot_report(name)`: saves the published Report, notes and evidence.
-- `run.export_topics(destination)`: copies published Topics. Check the Run file's
-  `report.export_topics` keys (e.g. `["eda"]`). Use `null` only for all. Review notes and evidence before sharing the whole folder.
+- `run.export_topics(destination)`: copies published Topics. Check the Run file's `report.export_topics` list of keys (e.g. `["eda"]`). Use `null` only for all. Open the returned `overview.html`. Review notes and evidence before sharing the whole folder.
 - `run.copy_with_notes(destination)`: a copy; file 25.
 - `run.rebuild_report()`: writes a separate Report from compatible saved results and current notes.
-- `run.build_scripts(model)`: rebuilds the scripts of e.g. "late-logit-full".
+- `run.build_scripts(model)`: its scripts; file 25.
 - `run.decide(proposal_id, answer, *, reason="")`: gives one Decision.
 - `run.accept_all()`: accepts each open Proposal with no warning.
-- `run.model(target, model, predictors="full")`: loads a model the run fitted (file
-  `10-a-run-s-models-afterwards.md`).
+- `run.model(target, model, predictors="full")`: loads a model the run fitted (file `10-a-run-s-models-afterwards.md`).
 - `eh.to_csv(clean_folder, csv_path)`: writes a Clean dataset as one CSV file.
 - `eh.guide()`: prints where the Statistics guide is.
 
@@ -45,9 +43,7 @@ Write notebook cells. Load this file alone in a new chat.
 - `raw/`: the Raw data, copied in by the person.
 - `cleaning/`: Cleaning scripts, and the template, `cleaning_template.py`.
 - `dashboard.html`: the Dashboard. `overview.html`: every run and what it read.
-- `run-<workflow>-<name>-<n>/`: one run, such as `run-explore-first-look-1/`, holding
-  `run.json`, its Workflow notebook `<run folder>.ipynb`, its take-away Dashboard
-  `dashboard-<run folder>.html` (R11) and Report `overview.html` (older runs: `report.html`).
+- `run-<workflow>-<name>-<n>/`: one run, such as `run-explore-first-look-1/`, holding `run.json`, its Workflow notebook `<run folder>.ipynb`, its take-away Dashboard `dashboard-<run folder>.html` (R11) and Report `overview.html` (older runs: `report.html`).
 - `clean-<name>-<n>/`: a Clean dataset, such as `clean-orders-1/` from `orders.zip`.
 
 ## Patterns: when the person says X, do Y
@@ -70,16 +66,13 @@ Write notebook cells. Load this file alone in a new chat.
 ## Rules
 
 - **R1** Keep the person's notebook beside `eda_helper/` and the Studies. Start with
-  `import eda_helper as eh` before numpy or pandas. If Python cannot find `eda_helper`,
-  move the notebook there.
-- **R2** Use forward slashes from the notebook's folder, as in `"q3-review"` or
-  `"studies/q3-review"` (R6).
+  `import eda_helper as eh` before numpy or pandas. If Python cannot find `eda_helper`, move the notebook there.
+- **R2** Use forward slashes from the notebook's folder, as in `"q3-review"` or `"studies/q3-review"` (R6).
 - **R3** `workflow` is exactly `"prepare"`, `"explore"`, `"effects"`, `"periods"`,
   `"describe"`, `"experiment"` or `"forecast"`. `name` is the person's own: lowercase
   letters, digits and hyphens, ending in a letter, or in digits after letters (`"first-look"`, `"2025-review"`; `"review-2025"` is refused).
 - **R4** Repeating `study.new_run("explore", "first-look")` makes `run-explore-first-look-2/`.
-  `study.open_run("first-look")` opens the latest. For an earlier run or a name shared
-  across Workflows, use `study.open_run("run-explore-first-look-1")`.
+  `study.open_run("first-look")` opens the latest. For an earlier run or a name shared across Workflows, use `study.open_run("run-explore-first-look-1")`.
 - **R5** The order: a prepare run first, which reads the Raw data and writes a Clean dataset.
   An explore, effects or periods run then reads one, named in its Run file. Writing a Run
   file: `02-writing-a-run-file.md`; its models and search: `08-choosing-models.md`.
@@ -90,8 +83,7 @@ Write notebook cells. Load this file alone in a new chat.
   file `04-answering-proposals.md`), `The run is done`, `The Run plan was rejected`, or a
   `Refused` message (file `07-fixing-a-refusal.md`).
 - **R8** Move the downloaded `run.edit.json` into the run's folder. For `run.apply_edit(path)`,
-  use `"run.edit.json"` in the Workflow notebook. Include the path to the run's folder
-  in the person's notebook.
+  use `"run.edit.json"` in the Workflow notebook. Include the path to the run's folder in the person's notebook.
 - **R9** For `eh.to_csv`, also load `21-a-clean-dataset-as-a-csv-file.md`.
 - **R10** Ask for the names of folders, runs and Raw data files; never for rows of data.
 - **R11** Copy the take-away Dashboard (Run file, no data) to a computer whose browser

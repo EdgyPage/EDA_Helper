@@ -397,8 +397,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
   interactions weren't fitted. They were, and it now says so.
 - **Where a script can't be written, only that script is missing.** Where the run log lacks a value a
   script needs, or the Toolbox can't write one of its steps, the Report is still written with every
-  number in it. What `run.go()` prints, the Model card and the packet's `README.md` say which script
-  is missing and why, and the leaderboard marks each model that lacks one.
+  number in it. The packet's `README.md` lists each missing script, why, and what helps. What
+  `run.go()` prints names up to three models for a reason, and up to three reasons, then points to
+  that file. The leaderboard marks each model that lacks a script for any reason, such as weights the
+  run didn't save, and the mark links to the reason.
 - **`run.build_scripts(model)` builds a model's scripts again,** such as after you changed or deleted
   one: `run.build_scripts("late-logit-full")`, with the identifier its Model card gives. It reads the
   recipes in the run's Data packet and nothing else, so it needs neither the Study's data nor the

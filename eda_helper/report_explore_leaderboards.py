@@ -21,10 +21,11 @@ from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tabl
 from .collinearity import PRUNE_VIF
 from .halving import RUNG_TRAINING_ROWS
 from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
-from .model_cards import card_id_of
+from .model_cards import CARD_PREFIX, card_id_of
 from .paths import PACKET_FOLDER
 from .predict_script import no_script_text
 from .records import ArtifactData, SearchPath, StepInputs
+from .report_decided import life_link
 from .report_explore_settings import _with_model_links, identifiers_of
 from .report_explore_shared import (CLASS_TYPES, YES_NO_TYPES, _View, _escaped_with_code,
                                     _measure_words)
@@ -602,8 +603,11 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
     family_lists = _paragraphs([family_lists_sentence(board.data, searched)])
     named = identifiers_of(board.data)
-    texts = {name: no_script_text(links, identifier) for name, identifier in named.items()}
-    lacking = {name: text for name, text in texts.items() if text}
+    lacking = {name: _script_mark(identifier, links) for name, identifier in named.items()
+               if no_script_text(links, identifier)}
+    if lacking:
+        opening += (" The scripts column marks each model that lacks a script in the Data "
+                    "packet, and each mark links to the reason.")
     top_shown, bests_shown = (
         _with_model_links(_with_script_marks(_board_as_shown(rows, leading, searched),
                                              lacking), marks, named)
@@ -616,13 +620,23 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
             f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
 
 
-def _with_script_marks(shown: pd.DataFrame, lacking: dict[str, str]) -> pd.DataFrame:
-    """The rows `shown` of a leaderboard, each model of `lacking` marked with which scripts it
-    lacks. Its Model card says why. The same rows where none lacks one."""
+def _script_mark(identifier: str, links: report.ReportLinks) -> page.HtmlCell:
+    """Which scripts the model `identifier` lacks, linked to the reason: on its Model card, or
+    where it has none, in its life in the run log."""
+    text = no_script_text(links, identifier)
+    card = f"{CARD_PREFIX}:{identifier}"
+    if card in links.artifacts:
+        return page.HtmlCell(html=page.link_html(f"#card:{card}", text))
+    return page.HtmlCell(html=life_link(identifier, text))
+
+
+def _with_script_marks(shown: pd.DataFrame, lacking: dict[str, page.HtmlCell]) -> pd.DataFrame:
+    """The rows `shown` of a leaderboard, each model of `lacking` with its mark. The same rows
+    where none lacks a script."""
     if not shown["model"].isin(lacking).any():
         return shown
     return shown.assign(
-        scripts=shown["model"].map(lacking).fillna("linked on its Model card"))
+        scripts=shown["model"].map(lacking).fillna("has both"))
 
 
 def family_lists_sentence(board: pd.DataFrame, searched: bool) -> str:

@@ -12,8 +12,9 @@ that predicts new rows in `predict` (`test_predict_script.py`).
 - **A refusal costs one script.** Where the builder doesn't know a step, or the run log lacks
   what a recipe needs, that model or Target has no script of that kind. The Report, the Model
   card, the packet's README and what `run.go()` prints name the model and the reason, and the
-  Leaderboard's row says "no Replay script" beside the numbers, which stay. A fault in the code
-  still stops the run.
+  Leaderboard's row says "no Replay script" beside the numbers, which stay, and links to the
+  reason. Right after the run they say what helps, and what the log lacks in words. A fault in
+  the code still stops the run.
 
 The Study and its run are `test_predict_script.py`'s.
 """
@@ -30,10 +31,12 @@ from pathlib import Path
 
 import pytest
 
-from eda_helper import predict_script_text, replay_recipe, replay_script, steps_explore_models
+from eda_helper import (predict_script_text, replay_estimates, replay_recipe, replay_script,
+                        report_explore_leaderboards, steps_explore_models)
 from eda_helper.guide import entries_of
-from eda_helper.predict_script import no_script_lines
+from eda_helper.predict_script import no_script_lines, scripts_html
 from eda_helper.refusals import Refused
+from eda_helper.run_log.actions import ACTIONS
 from explore_walks import (decide_warned, fewer_resamples, go_to_the_end, opened_run,
                            printed_by)
 from report_checks import (Element, elements_of, links, published_text, text_of, topic_path,
@@ -292,6 +295,116 @@ def test_a_step_the_builder_does_not_know_costs_a_model_its_predicting_script_al
             assert NO_SCRIPT not in " ".join(row)
 
 
+def what_a_run_says(explored: Explored, printed: str) -> dict[str, str]:
+    """Each place that says what to do about a script a run couldn't write, as one line."""
+    return {name: " ".join(text.split()) for name, text in {
+        "print": printed, "README": readme_of(explored.run_folder),
+        "Report": text_of(tree_of(published_text(explored.run_folder)))}.items()}
+
+
+def test_right_after_a_run_a_refused_script_says_what_helps(
+        explored: Explored, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(replay_script.STEPS, LOGIT_STEP)
+    for place, said in what_a_run_says(explored, published_again(explored)).items():
+        assert f"one of the script's steps ({LOGIT_STEP})" in said, place
+        assert "Every number in the Report stands" in said, place
+        assert "nothing you did caused it" in said, place
+        # The one other model of its Target with both scripts that isn't the baseline.
+        assert "use another model that has one: late-shallow_tree-full." in said, place
+        assert "tell whoever maintains the Toolbox" in said, place
+        for advice in ("that wrote the recipe", "Restore the run", "make a new run"):
+            assert advice not in said, (place, advice)
+
+
+def test_a_script_built_again_says_what_builds_it(explored: Explored,
+                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(replay_script.STEPS, LOGIT_STEP)
+    with pytest.raises(Refused) as refused:
+        build_scripts(explored, LATE)
+    said = str(refused.value)
+    assert "the version of EDA Helper that wrote the recipe" in said
+    assert "restore the run's Data packet" in said
+    assert "maintains the Toolbox" not in said
+
+
+def test_what_the_log_can_lack_is_said_in_words() -> None:
+    for name, action in ACTIONS.items():
+        for value in (*action.parameters, *action.may_fill):
+            words = replay_estimates._words_for(value, name)
+            assert " " in words, (name, value)
+            assert not re.search(r"[;:]|\. ", words), words
+
+
+def scripts_cells_of(run_folder: Path) -> dict[str, set[tuple[str, str]]]:
+    """What each row of the Leaderboards marks of its model's scripts, by the model, with where
+    each mark links."""
+    cells: dict[str, set[tuple[str, str]]] = {}
+    page = tree_of(topic_path(run_folder, "model_selection").read_text(encoding="utf-8"))
+    for row in elements_of(page):
+        found = [(text_of(each), each.attributes.get("href") or "") for each in elements_of(row)
+                 if each.tag == "a"] if row.tag == "tr" else []
+        named = [href.partition("#life-")[2] for _, href in found if "#life-" in href]
+        if named:
+            cells.setdefault(named[0], set()).update(
+                each for each in found if each[0].startswith("no "))
+    return cells
+
+
+def without_the_tree_s_weights(value: object) -> object:
+    """`value` with no weights in the card of late's shallow tree, as of a fit not saved."""
+    if isinstance(value, dict):
+        return {name: without_the_tree_s_weights(held) for name, held in value.items()
+                if not (name == "weight_files"
+                        and value.get("model_id") == "late-shallow_tree-full")}
+    if isinstance(value, list):
+        return [without_the_tree_s_weights(held) for held in value]
+    return value
+
+
+def test_the_leaderboard_marks_a_model_whose_weights_were_not_saved(explored: Explored
+                                                                   ) -> None:
+    unsaved = "late-shallow_tree-full"
+    for path in sorted((explored.run_folder / "checkpoints").rglob("*.json")):
+        held = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(without_the_tree_s_weights(held), ensure_ascii=False),
+                        encoding="utf-8")
+    printed = published_again(explored)
+    cells = scripts_cells_of(explored.run_folder)
+    ((mark, _),) = cells.pop(unsaved)
+    assert mark == "no script that predicts new rows"
+    assert not any(cells.values())
+    assert "didn't save it" in card_of(explored.run_folder, unsaved)
+    # The run chose not to save it, so there is no fault to print.
+    assert unsaved not in printed
+
+
+def test_the_leaderboard_s_mark_links_to_the_reason(explored: Explored,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(replay_script.STEPS, LOGIT_STEP)
+    published_again(explored)
+    ((mark, href),) = scripts_cells_of(explored.run_folder)[LATE]
+    assert mark == NO_SCRIPT
+    name, _, anchor = href.partition("#")
+    (page,) = [path for path in explored.run_folder.rglob("*.html") if path.name == name]
+    (card,) = [each for each in elements_of(tree_of(page.read_text(encoding="utf-8")))
+               if each.attributes.get("id") == anchor]
+    assert LOGIT_STEP in text_of(card)
+
+
+def test_a_mark_links_to_the_life_of_a_model_with_no_card() -> None:
+    lacking = replace(links(), no_script={"replay": {"late-cox-full": "the log is short"}})
+    mark = report_explore_leaderboards._script_mark("late-cox-full", lacking)
+    assert 'href="#life-late-cox-full"' in mark.html
+
+
+def test_a_reason_both_scripts_share_is_said_once() -> None:
+    both = replace(links(), no_script={kind: {LATE: "the log is short"}
+                                       for kind in ("replay", "predict")})
+    said = text_of(tree_of(scripts_html(LATE, both)))
+    assert said == ("It has no Replay script and no script that predicts new rows, because "
+                    "the log is short.")
+
+
 def change_the_log(run_folder: Path, change: Callable[[dict[str, object]], bool]) -> None:
     """Change the run log the Checkpoints in `run_folder` hold: `change` edits a row, and says
     whether to keep it."""
@@ -334,8 +447,10 @@ def without_the_class_balance(row: dict[str, object]) -> bool:
 
 @pytest.mark.parametrize(("change", "lost", "named"), [
     (without_the_target_s_row, {LATE, "late-baseline-full", "late-shallow_tree-full"},
-     "target_read"),
-    (without_the_class_balance, {LATE}, "class_balance")], ids=["row", "value"])
+     "how the run read the Target (target_read)"),
+    (without_the_class_balance, {LATE},
+     "how the classes were balanced for the fit (class_balance, in model_fitted)")],
+    ids=["row", "value"])
 def test_a_log_that_lacks_a_value_costs_its_own_models_their_scripts_alone(
         explored: Explored, change: Callable[[dict[str, object]], bool], lost: set[str],
         named: str) -> None:
@@ -354,7 +469,11 @@ def test_a_log_that_lacks_a_value_costs_its_own_models_their_scripts_alone(
     # A balance the log lacks is never read as none.
     decided = published_text(explored.run_folder)
     assert ("say how its classes were balanced" in decided) == (
-        named == "class_balance")
+        "class_balance" in named)
+    assert ("but its other settings are known" in decided) == ("class_balance" in named)
+    # No other model of late has a script where the log lacks how the Target was read.
+    assert ("To get the script, keep this run's Data packet" in printed) == (
+        "target_read" in named)
 
 
 def test_a_script_that_can_not_be_built_again_stays_as_it_was_and_the_other_is_built(
