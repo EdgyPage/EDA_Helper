@@ -106,7 +106,7 @@ the Clean dataset where that isn't found. With neither, it counts those values a
 with no earlier row in the days a Predictor looks back over can leave its row with no prediction
 too.
 
-Where the model reads other datasets, such as a customer's visits, the script matches them to the
+Where the model reads other datasets, such as a customer's visits, the script joins them to the
 new rows as the run did. A new row reads the visits with the same keys, such as the customer's
 number, known before its cutoff. Most new rows have no outcome yet, so the time it is recorded, such
 as when an order shipped, isn't there. Leave it empty: the row then reads the visits known before
