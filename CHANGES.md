@@ -5,43 +5,378 @@ comes first. The version is the one `eda_helper/version.txt` names.
 
 ## 0.6.0
 
-- **Quantile regression.** When the fit converges, no other line now fits the rows it read (at
-  most 50,000) better, to within rounding. In 0.5 the fit could stop a little short of that line,
-  at a place that differed between computers by up to 9% of a prediction. A fit can still stop
-  early, and its Model card then says so. Where several lines fit equally well, a fixed rule
-  picks one; the Statistics guide's entry on quantile regression gives it. The numbers of the
-  median and 90th-percentile models can change. When most of a Target is 0, a coefficient that
-  had no standard error can now have one.
-- **Models of a time to event no longer read rows the Split left out.** The Split leaves out a row
-  that is too close to another part: by its date, or since its Unit has rows in another part too. In
-  0.5, the Cox model and its baseline were fitted on such rows and scored on them, though no other
-  model was. A Unit held out for Validation could so be learned from in Training, which can make a
-  Validation score too good. The models, and the table of how long until the event in each Segment,
-  now read only the rows the Split kept. A Unit with several rows is followed from the first of its
-  rows that was kept. So Harrell's C, the calibration, the hazard ratios and the Segments of a time
-  to event can differ from 0.5's, for better or worse. Where the Split left out no row, nothing
-  changes.
-- **The Run plan's checks no longer read rows the Split left out.** They are the check for a
-  Predictor that gives its Target away, the difference in a Target's mean that the data could show,
-  and the counts of Validation rows and Units in each group. In 0.5 they read those rows too, so
-  which Predictors the plan proposes leaving out, and those numbers, can change.
-- **Describe no longer reads the Split's own columns as data.** Where prepare took more rows from
-  some groups than their share, the Clean dataset holds each row's weight in
-  `split_stratum_weight`. In 0.5, describe measured that column like any other: it had a
-  distribution, a weekly chart and a VIF, it could be in the pair the Report leads with, and it
-  changed the overlap of other columns, the groups of rows and the count of columns. In a test of
-  600 rows, the first pair was `size` and the weight (Pearson r -0.979), and `site` had an infinite
-  VIF. Without the weight, the first pair is `size` and `site` (0.979), and `site` has a VIF of
-  23.8. Describe now leaves out `part`, `split_left_out` and `split_stratum_weight` everywhere. The
-  Run summary of every run, and a forecast's, no longer count them among the columns either.
-- **Eta's interval no longer hangs** where a number is made from a category with only a little
-  noise: past a point where SciPy's own sum grows too long, it is worked out by its normal
-  limit, which agrees with it to 8 digits there.
-- **Two columns that go together perfectly can now lead a describe Report.** Where two categories
-  name the same places, rounding put Cramér's V at 1.0000000000000002, outside its own interval of
-  1 to 1, and 0.5's Report left the pair out of its first findings. Cramér's V, and epsilon squared
-  in explore's tests, now stay within 0 to 1 and inside their intervals. The Report says that such a
-  pair often means that one column is made from the other or says the same thing.
+In this version: [when you upgrade](#when-you-upgrade),
+[numbers that were wrong in 0.5](#numbers-that-were-wrong-in-05),
+[other numbers that can differ](#other-numbers-that-can-differ), [explore](#explore-in-06),
+[effects](#effects-in-06),
+[experiment, describe, forecast and periods](#experiment-describe-forecast-and-periods-in-06),
+[scripts, weights and new rows](#scripts-weights-and-new-rows),
+[the log, the versions and the trace](#the-log-the-versions-and-the-trace), and
+[Reports and smaller mends](#reports-and-smaller-mends).
+
+### When you upgrade
+
+- **A Run file from 0.5 opens as it is.** Each setting it lacks is read at its default. Two mean
+  more than they did:
+  - `effects.outcome_time_column`, where it is empty: effects now reads events up to the date that
+    prepare split the Target's dataset on. In 0.5 every event counted. Check that this date is when
+    the outcome was recorded, or name the right column.
+  - `suite.rounds` at `"gate"`: the check now only warns, and the search runs.
+- **A dataset with no times, attached to a Causal graph, is now left out of effects,** with a
+  warning. If its values never change, list it in the Run file's `links` with `fixed` set to true.
+- **For Replay scripts, and to trace rows back to the Raw data, run prepare again,** then the run
+  that reads its Clean dataset. A Clean dataset made by 0.5 still works without that, but no model
+  fitted on it gets a script that checks it.
+- **A Report from 0.5 stays as it is.** To correct a number, start a new run. If you go
+  on with a run that 0.5 began, its steps run again from the first. A run made by 0.5 has no run
+  log.
+- **Three names changed, for code or a notebook that reads them:**
+  - `predict`'s last column was `uncertain_because` and is now `check_this_row`. It holds the same.
+    Its table also has two new columns, `outside_training` and `prediction_interval_level`.
+  - In the effects run's table of each Node's events, the column "events left out for ending after
+    the outcome" is now "events left out for coming too late".
+  - The Statistics guide's entry on weak heredity is gone, with the rule.
+
+### Numbers that were wrong in 0.5
+
+Each entry says what was wrong and how to tell whether a result of yours is touched. To correct
+one, start a new run with this version on the same Clean dataset, and don't use the old number
+until you have. Where something else is needed, the entry says so.
+
+- **The Cox model's predicted shares ran too high.** The share of Units still without the event by
+  a day left out the events of that day, or of the last day before it that had any. It now counts
+  them. Where 80 of 200 Units have the event on day 30 and no Predictor matters, 0.5 gave a share
+  of 1.00 at 30 days. It is now 0.60, as the Kaplan-Meier curve's is. The calibration, the Model
+  card and `predict` change with it.
+
+  *Touched:* every share of a Cox model. It matters most where many events share a day, as when
+  times were written in whole weeks or months. On made Studies, a share at 30 days moved from 0.77
+  to 0.76 where events came on any day, and from 1.00 to 0.76 where they came each 30th day.
+- **The Cox model's hazard ratios were pulled toward 1 where many events share a day.** The Cox
+  models, in the grid of tests and in the models step, took a day's events all at once (Breslow's
+  way). They now take them one after another (Efron's way), as they are fitted and in the shares.
+  On made Studies with a hazard ratio of 1.82, the model's was 1.83 before and after where times
+  were whole days. Where they were whole weeks it rose from 1.79 to 1.83, and where they were
+  months of 30 days, from 1.68 to 1.81.
+
+  *Touched:* any time-to-event run where many Units have the event on the same day. Count the
+  events on each day in your data: with one a day, nothing changes.
+- **A share was given past the last day anyone was followed.** Where a group was followed for fewer
+  than 30, 90 or 365 days, 0.5 repeated the last share, from the Cox model and the Kaplan-Meier
+  curve alike. The Report, the Model card, the calibration and `predict` now give no share there,
+  and say why. A Kaplan-Meier curve that has fallen to 0 stays at 0.
+
+  *Touched:* any share at a day past the longest time in your data. A sign of one is a share at 90
+  days equal to the one at 30, or at 365 equal to the one at 90.
+- **Models of a time to event read rows the Split left out.** The Split leaves out a row that is
+  too close to another part: by its date, or since its Unit has rows in another part too. The Cox
+  model and its baseline were fitted on such rows and scored on them, though no other model was. A
+  Unit held out for Validation could so be learned from in Training, which can make a Validation
+  score too good. The models, and the table of how long until the event in each Segment, now read
+  only the rows the Split kept. A Unit with several rows is followed from the first of its rows
+  that was kept. Harrell's C, the calibration, the hazard ratios and the Segments can differ, for
+  better or worse.
+
+  *Touched:* a time-to-event run whose Clean dataset has any row with `split_left_out` True. With
+  none, nothing changes.
+- **Effects could check a category again on two other levels.** In 0.4 and 0.5, an estimate for a
+  category, such as `site`, was made again on the Confirmation part between the reference level and
+  the level furthest from it on those rows. They could be other levels than before. The run
+  subtracted the two numbers and called the result consistent or not. So north against south could
+  be set beside east against south, or south against north, which turns the sign around. It is now
+  the two levels of the earlier estimate, whichever do best there. Where the Confirmation part has
+  no Unit at one of them, the Report says so and gives no estimate. The Report also says now that
+  these comparisons take every Unit as independent.
+
+  *Touched:* the Confirmation part's estimate, interval, difference and verdict for a category
+  exposure. In made examples with no direction named as better, 0.5 compared other levels, or the
+  same two the other way round, in at least half of the checks. Numbers, yes/no columns, and every
+  estimate on the Training and Validation parts are as they were.
+- **Describe read the Split's weight as data.** Where prepare took more rows from some groups than
+  their share, the Clean dataset holds each row's weight in `split_stratum_weight`. Describe
+  measured that column like any other: it had a distribution, a weekly chart and a VIF, it could be
+  in the pair the Report leads with, and it changed the overlap of other columns, the groups of
+  rows and the count of columns. In a test of 600 rows, the first pair was `size` and the weight
+  (Pearson r -0.979), and `site` had an infinite VIF. Without the weight, the first pair is `size`
+  and `site` (0.979), and `site` has a VIF of 23.8. Describe now leaves out `part`,
+  `split_left_out` and `split_stratum_weight` everywhere. The Run summary of every run, and a
+  forecast's or an experiment's count of columns, leave them out too.
+
+  *Touched:* a describe run whose Clean dataset has the column `split_stratum_weight`. Look for
+  that name in its Report. The other pairs' own numbers are the same.
+- **Describe left out pairs that go together perfectly.** Where two categories name the same
+  places, rounding put Cramér's V at 1.0000000000000002, outside its own interval of 1 to 1, and
+  the Report left the pair out of its first findings. Cramér's V, and epsilon squared in explore's
+  tests, now stay within 0 to 1 and inside their intervals. The Report says that such a pair often
+  means that one column is made from the other or says the same thing.
+
+  *Touched:* a describe run whose table of pairs has a Cramér's V of 1 that the first findings
+  don't name.
+- **A Bayesian network's prediction interval for a skewed Target had the wrong width.** Such an
+  interval is measured from two fitted lines, one low and one high. The run set the width on the
+  lines of the full list of Predictors, but `predict` added it to lines of the graph's own columns,
+  so the interval wasn't the one that had been checked. The run now sets the width on the network's
+  own two lines, for its published intervals and coverage and for `predict`. On 48 made Studies of
+  400 to 3,000 rows, with an aim of 90%, the old intervals from `predict` held 94.2% of fresh rows
+  on average, and the new ones hold 90.1%. They are 6% narrower in the middle Study.
+
+  *Touched:* only the intervals of a Bayesian network on a skewed number. Its predictions and
+  scores are the same.
+- **An experiment on a central composite design could give effects that its rows can't settle.** In
+  such a design some of one Factor's levels are only run along with another's. The run now stops
+  before any fit and says which runs to leave out with a Cleaning script. It also stops for centre
+  points, runs with every Factor midway at once. 0.5 stopped there too, but only after the fit,
+  with "A p-value must be between 0 and 1".
+
+  *Touched:* an experiment run that gave effects on a central composite design. Don't use them.
+  Leave those runs out, prepare again, and run the experiment on the new Clean dataset.
+- **A forecast's test for a pattern found one too often.** It is meant to find a pattern in 5% of
+  series that hold none. In 0.5 it found one in 10% to 17% of made series of 78 to 260 weeks, and
+  now in 4% to 5%. It reads at most a fifth as many lags as there are weeks, and compares its
+  statistic with that of made noise. Seasonal naive can now be kept where another method was.
+
+  *Touched:* a forecast that kept a method other than seasonal naive. Most at risk is one whose
+  pattern had a p-value not far under 0.05.
+- **A forecast's ARIMA was chosen by comparing fits that can't be compared.** So 0.5 differenced
+  every series tried, and the same weeks in dollars or in thousands of dollars could give different
+  models. A test (KPSS) now says first whether to difference, and the units no longer matter. That
+  is what changed, and not that forecasts got better. On 60 made series of each of 4 kinds, at 91
+  and at 156 weeks, the misses on the last 13 weeks were from 5% smaller to 3% larger by the kind
+  of series, and chance alone could give each of those differences.
+
+  *Touched:* the ARIMA row of each forecast's methods, and the forecast itself where ARIMA was
+  kept. An old forecast isn't shown to be worse, so there is no need to redo it for this alone.
+- **The Run plan's checks read rows the Split left out.** They are the check for a Predictor that
+  gives its Target away, the difference in a Target's mean that the data could show, and the counts
+  of Validation rows and Units in each group. Those numbers, and which Predictors the plan proposes
+  leaving out, can change.
+
+  *Touched:* any run whose Clean dataset has a row with `split_left_out` True. In our example, the
+  difference the data could show moved from 21.38 to 21.05. Read a new Run plan before you rely on
+  what the old one said was safe.
+- **A quantile regression could stop short of its best line.** It stopped at a place that differed
+  between computers by up to 9% of a prediction. When the fit converges, no other line now fits the
+  rows it read (at most 50,000) better, to within rounding. A fit can still stop early, and its
+  Model card then says so. Where several lines fit equally well, a fixed rule picks one; the
+  Statistics guide's entry on quantile regression gives it. When most of a Target is 0, a
+  coefficient that had no standard error can now have one. The prediction intervals of every skewed
+  Target come from quantile regressions, so they can change too. A few of them had the same width
+  at every row, because a fit didn't converge. Where that fit now converges, their width can differ
+  from row to row. With a long Predictor list, the interval's fits can read more Training rows than
+  before, since they need less memory, and that can change the interval too.
+
+  *Touched:* the median and 90th-percentile models, and the intervals of any skewed number. In our
+  example the move was small: coverage went from 89.1% to 88.9%, and no model picked changed.
+- **A group that holds one value looked certain.** Some of explore's tests change their result
+  where every value of a group is the same:
+  - The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
+    value. Before, the interval could have no width, which read as certainty. The gap itself is
+    still given, and the note names the groups.
+  - Welch's ANOVA gives no p-value where a group holds one value. Before, rounding could give it
+    one near 0, for a value such as 0.1. The note names the groups and says to read
+    Kruskal-Wallis's test, run beside it. The claim gives that note, and no longer says that the
+    two tests part.
+  - The F-test of two variances, and the test of one standard deviation against a standard, give no
+    p-value and no ratio where rounding once gave them. Two levels where every Unit moves by the
+    same amount but for rounding aren't tested, as where it is exactly the same.
+
+  *Touched:* a test on a group whose values are all the same, such as a site whose every row reads
+  0.
+
+### Other numbers that can differ
+
+Here a rule changed, or a rare case is now handled right. The chosen model, the interactions kept
+and the scores can differ from 0.5's.
+
+- **A model beats the baseline by its average miss.** Explore drops a model that isn't shown to
+  beat the baseline, which reads no Predictor. For a number Target, that is now judged by the mean
+  absolute miss (the mean absolute error), where 0.5 read the median miss. The leaderboard still
+  ranks by the median miss. A yes/no Target is still judged by AUC, but each fit compared is one
+  more chance to pass by luck, so its interval now allows for all of them. For a Target of several
+  classes, only a fit shown to beat the baseline by log loss can now be a class's chosen model. A
+  fit that predicts the same as the baseline for every row never beats it. The chosen model can
+  differ from 0.5's.
+- **The Target gate warns and stops nothing.** In 0.5, explore skipped a Target's search where two
+  simple models and the plain fits found no clear evidence. Now the search runs anyway, and the
+  Report says that the evidence was weak. So a Target that 0.5 left with its plain fits can have a
+  searched model, and a run can take longer. On a small example with two such Targets, fitting and
+  searching the models took about 2 to 3 times as long for one, and no longer for the other. Set
+  `suite.search` to `off` for the plain fits alone.
+- **More interactions between Predictors are tried.** Explore now tries a pair of Predictors even
+  if neither relates to the Target on its own. In 0.5 at least one had to. A pair must still
+  improve predictions on Validation. At most 10 candidates are tested by default, a limit the Run
+  file's `suite.interactions` sets.
+  - The guided search can now also use a pair of two categories, and a pair with filled missing
+    values. In 0.5 it left out both kinds, even after a pair passed on Validation. If it can't fit
+    a model with a pair that passed, the Report names the pair and says why.
+  - Accepting a pair whose missing values were filled no longer drops those rows from the models.
+- **Models can straighten a skewed column first.** Order values often have a long tail: many small,
+  a few very large. A straight line can fit such a column badly. The guided search now lets seven
+  models (OLS, Logit, the median regression, elastic net, the linear SVM and SVR, and kNN) try each
+  skewed number column straightened by a power, such as a log, which draws in its long tail. A
+  model keeps its columns as they are unless the straightened ones are shown better on Validation.
+  The Report shows both scores and the reason, and the Model card gives the column's effect in its
+  own units and how to work the power by hand.
+  - Fix the choice with `preparation` in `suite.pin`: `"as_is"`, the columns as they are (scaled by
+    their mean and spread in a model that scales), or `"straightened"`. A pinned model skips the
+    search, so it takes the plain fit's choice for everything else you don't pin.
+  - Each such model costs at least one more fit, and none where no number column is skewed.
+  - A pair of skewed columns comes in two forms. A product, a slope for each level and a distance
+    from the group's mean are also made from the straightened column, and tested beside the raw
+    one. The Proposal gives the power, how the raw pair did, and whether to accept one or both.
+- **Models that predict every row exactly now tie.** Where a Target is worked out exactly from its
+  Predictors, such as a total, several models can miss by nothing but rounding in the last digit.
+  In 0.5 that rounding could decide which of them was best. Such a miss now counts as 0 in the
+  median and 90th-percentile misses the leaderboard ranks by, and a tie on both goes to the model
+  listed first.
+- **Harrell's C counts a few more pairs.** It now counts a pair where one Unit had the event on the
+  day the other was last seen without it. Where Units entered late, it compares an event only with
+  the Units being followed that day. On 4,000 made Units, C moved by 0.0001 or less. It can move
+  more where many Units share a day.
+- **When explore proposes a log or Gamma model.** Explore reads from a model's misses which power
+  of the Target suits it (Box–Cox's λ). For a Target far from 0 for its spread, such as a mean of
+  250 with an SD of 16, rounding could give λ's interval a wrong end, or stop it from being worked
+  out. It is now right, so for such a Target the Proposals can differ.
+- **TF-IDF components.** Rows that hold only a few different texts could give a component that held
+  only rounding noise, which models then read as a Predictor. The Toolbox now leaves out any
+  component under a billionth of the first component's size, where size is how far a component's
+  values lie from 0 overall. A model that read one can change.
+- **Effects reads only what was known in time.** It reads its Nodes by the same links and time
+  rules as explore (see [explore](#explore-in-06)). Estimates can differ from 0.5's in these cases:
+  - An event at the very time of the outcome no longer counts, nor one at the end of the follow-up
+    days.
+  - Where the outcome has only a date, with no hour, an event with an hour on that day now counts.
+    In 0.5 it was left out, unless its dataset was read by day.
+  - Where the Run file names no outcome time, the date that prepare split the Target's dataset on
+    is used. With no such date, effects refuses a dataset that has times, as explore does, unless
+    `links` marks it `fixed`; both then read it whatever its times. `effects.follow_up_days` then
+    applies too, where 0.5 ignored it: a Unit that started too late to be followed for all those
+    days is left out.
+  - Where `links` names an earlier cutoff, a Unit whose outcome has no cutoff time is left out.
+  - A Node that attaches no date is read by a date of its dataset, the one prepare split it on
+    where there is one. In 0.5 every event counted. Where a Node attaches `picked_at` and prepare
+    split its dataset on `posted_at`, each event is read by the later of the two.
+  - A dataset with no times is left out with a warning, unless `links` says that its values never
+    change.
+- **How much memory is free no longer changes what a Cleaning script returns.** The Toolbox reads
+  Raw data in chunks, and cut them smaller where less memory was free, so a script that used its
+  chunk's mean, say, could give another answer. A source with a Cleaning script is now always cut
+  into the same chunks. Those can differ from the chunks 0.5 cut, so such a script may answer
+  differently than in 0.5. That mean is still of one chunk's rows, not of the whole source. A
+  script that draws random numbers can still differ from run to run, unless it sets its seed. A
+  script must be saved as UTF-8, so the run can keep a copy of it.
+
+### Explore in 0.6
+
+- **Explore reads Predictors from several Clean datasets.** In 0.5, explore refused a Target whose
+  Predictors weren't all in its own Clean dataset. Now name every dataset in
+  `inputs.clean_datasets` and offer the Predictors by their own names. Explore reads each missing
+  one onto the Target's rows from the dataset that holds it: the last value known before the row's
+  outcome. Where one dataset holds everything, nothing changes.
+  - The datasets are linked by the Unit key unless the Run file's `links` names other key columns.
+    `links` can also name the column that says when each row was known, and an earlier cutoff.
+  - A dataset with no dates is read only once `links` says that its values never change. Until then
+    the run goes on without its columns and warns you.
+  - Where a row shares its day with the outcome and one of them has only a date, with no hour,
+    explore reads the row and the Report warns how many Training rows rest on such a row: if it was
+    written after the outcome, the scores can look better than they would on new rows.
+  - The Run plan says which Predictors come from which dataset, and its leakage check measures them
+    as the run reads them. It warns where a value could be read before it was known, because
+    another date in its dataset is later.
+  - The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows
+    that read nothing and why, and shows what each link's evidence says.
+- **The search can use more than the last value of a linked dataset.** Where another dataset has
+  several rows for one row of the Target's, explore also works out their mean, lowest and highest
+  (of each number column), their count, and the time since the last. Each is a new Predictor list,
+  beside the last values: `mean`, `lowest`, `highest`, `count` and `time_since_last`. A Family
+  takes one where it is shown better than every Predictor together on the Validation rows. Where
+  the two can't be compared, it takes the list with the smallest loss and warns, as for every other
+  list. The summaries read the same rows that the last value is chosen from, those of the cutoff's
+  own day included, with the same warning. The new lists use some of the search's budget. The Run
+  plan says how many fits they take, and `suite.pin` can name them.
+- **Explore shows what each Node adds in turn.** Where a Target's Predictors are read from several
+  datasets, the Report now fits the chosen model again on the first dataset's columns, then on the
+  first two's, and so on. A figure and a table give each one's gain in the Validation score over
+  the step before, with its interval, and the Report names each that is not shown to add, or that
+  changes no prediction, as the model's settings can cause. The order is your graph's where the Run
+  file names one with a Node for every dataset the model reads, and otherwise the order in which
+  the values were known, with the times that set it. A gain depends on its place in that order, and
+  it is about prediction, not what a change would do. It chooses nothing. A Target takes at most
+  one more fit for each dataset after the first, which the Run plan counts. Three kinds of Target
+  get no such table and no added fit: a time to event, one whose chosen model is the baseline, and
+  one with a single Unit in its Validation part.
+- **The Run plan asks when each Predictor became known,** in explore and effects. A value recorded
+  after the outcome can give the answer away, and no score can tell it from a strong early reading.
+  The plan now lists every Predictor by what is known of its time. A column of the Target's own
+  dataset is listed as not known until you name it in the Run file's `columns.known_times`, with
+  its date column or, on your word alone, as known before the outcome. A column read from another
+  dataset is listed by its link. The plan refuses a column whose named date is later than the
+  outcome's. Where you name nothing and a date Predictor's own dates are later, explore warns you
+  and goes on, and effects refuses it as before. The plan also says which leakage checks ran for
+  each Target and which couldn't: a column with no warning isn't shown to be safe. A run that names
+  nothing gives the same numbers.
+- **A yes/no model can rank well and give poor chances.** The Report now warns where the chosen
+  model's predicted chances scored no better on Validation than the Target's own shares among the
+  Training rows. The warning is beside the leaderboard and on the Model card, and gives both log
+  losses. Use such a model to put rows in order, and don't read its chances as probabilities.
+- **Top terms show the plain ratio too,** in explore and describe. Beside the log-odds ratio, which
+  is pulled toward no difference, each word now has `share_ratio`: how many times as large a share
+  of the level's words it is as of the other levels'. The words and their order don't change.
+- **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
+  number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
+  Run plan's Search plan could promise more fits or fewer than that: it shared one budget between
+  all the Targets, and after a finished run it turned the minutes into work at that run's speed.
+  Now it counts the fits it expects by the search's own rules, and says why the search can make
+  more or fewer. After a finished run, it also gives a rough time for that work, read from that one
+  run, beside the minutes asked for over all the Targets. Where the two are far apart, it names the
+  setting to change. The search's own reading of the budget is the same as before, and the budget
+  still never stops it.
+- **Some settings do nothing yet, and 0.6 says so.** The Run plan warns where `suite.fit_weights`
+  is set, since no fit reads those weights. The guide's entries on balanced class weights and on
+  the rare-class sample said that the search can try them. No run fits a model with either, in 0.5
+  or now.
+- **Explore goes on where you offer a column with gaps and its `_was_missing` column.** Prepare
+  proposes `weight_kg_was_missing`, and explore refused a run that offered it beside `weight_kg`,
+  since it is always no in the rows that hold a weight. Explore now reads `weight_kg` alone, marks
+  the gaps itself where it fills them, and warns of it in the Run plan. This holds for numbers and
+  categories, but not for dates, for a time until an event, or for a `_was_missing` column that a
+  hypothesis names.
+
+### Effects in 0.6
+
+- **Effects tests whether an effect depends on another column.** Oven temperature may raise scrap
+  for one supplier grade only. For each exposure, effects now tests every other column that was
+  settled before it, by your graph's arrows, the Nodes' times or the graph's mark that the column
+  was recorded before the exposure. The Report gives the difference between two groups' effects
+  with its interval, the Confirmation part's figure first, and says whether it held up there. It
+  names the pairs with no find, how small a difference could have been missed, and why any pair
+  wasn't tried. The overview lists each find with the average effect it splits, up to 5 findings in
+  all. A find says that the groups differ, not that changing the other column would change
+  anything. An effects run takes longer, by one more model for each pair tried.
+- **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
+  between them, times can run against an arrow, or an effect can differ by a column with no path to
+  the Target. For each, the Report now asks one plain question beside the estimate it bears on.
+  Your graph's estimate comes first. Beside it, where the column was settled before the exposure,
+  is the estimate that also holds that column fixed. Until you answer, use your graph's estimate
+  and give the other beside it, unless the times leave neither usable, which the question then
+  says. The Toolbox never changes your graph. For a graph that is "not contradicted", the Report
+  now says what was looked for.
+- **A Node can be measured by a dataset with other keys.** For one kept by site and day, such as
+  staffing, name its keys in `links`, and each Unit reads its own site's row. Effects can't tell
+  whether the column you name as when a row was known is the right one, and it takes your word that
+  a dataset marked `fixed` never changes.
+- **Effects warns for every Node where the order within a day isn't known.** Where an event and the
+  outcome share a day and one of them has only a date, the event counts. The Report says how many
+  Units rest on such an event, what could be wrong with the estimate, and how to be surer. In 0.5
+  it warned only for a dataset read by day.
+
+### Experiment, describe, forecast and periods in 0.6
+
+- **An experiment whose groups have the wrong sizes no longer claims random assignment.** Where the
+  sample ratio check warns, each finding about a Factor opened "Since channel was assigned at
+  random" and said that it "changed" the Target. It now opens "The groups' sizes don't look like
+  the planned assignment, so this may not be channel's doing", and says by how much the Target
+  differs. The numbers are the same.
 - **Describe says how strong a pair is.** A pair is called strong only where all of its interval is
   0.5 or more from 0, and weak where all of it is within 0.3 of 0. The Report's first findings can
   hold weak pairs, and now say so.
@@ -52,466 +387,220 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **A Lead in a periods run gives what "measurably more" rests on.** Its sentence now has the share
   of the group's rows that the model misses by a lot, with its interval, the share of all rows, and
   the largest of the models' p-values.
-- **Prediction intervals.** Those of every skewed Target come from quantile regressions, so they
-  can change too. A few of them had the same width at every row, because a fit didn't converge.
-  Where that fit now converges, their width can differ from row to row. With a long Predictor
-  list, the interval's fits can read more Training rows than before, since they need less
-  memory, and that can change the interval too.
-- **TF-IDF components.** Rows that hold only a few different texts could give a component that
-  held only rounding noise, which models then read as a Predictor. The Toolbox now leaves out
-  any component under a billionth of the first component's size, where size is how far a
-  component's values lie from 0 overall. A model that read one can change.
-- **A result change: the Cox model's predicted shares.** The share of Units still without the event
-  by a day left out the events of that day, or of the last day before it that had any, so it ran
-  too high. It now counts them, a day's events one after another. Where 80 of 200 Units have the
-  event on day 30 and no Predictor matters, 0.5 gave a share of 1.00 at 30 days. It is now 0.60, as
-  the Kaplan-Meier curve's is. The calibration, the Model card, the weights, `predict` and the
-  scripts change with it.
-- **A result change: hazard ratios where many events share a day.** The Cox models, in the grid and
-  the models step, now also take a day's events one after another as they are fitted (Efron's way),
-  where 0.5 took them all at once (Breslow's), which pulls hazard ratios toward 1. On made Studies
-  with a hazard ratio of 1.82, the model's was 1.83 before and after where times were whole days.
-  Where they were whole weeks it rose from 1.79 to 1.83, and where they were months of 30 days, from
-  1.68 to 1.81.
-- **A result change: no Cox share past the last day followed.** Where no Training Unit was followed
-  for 30, 90 or 365 days, 0.5 repeated the last share. It is now blank in the Report, on the Model
-  card, in `predict` and in the script, which say why.
-- **A result change: Harrell's C.** It now counts a pair where one Unit had the event on the day the
-  other was last seen without it, which 0.5 left out. Where Units entered late, it compares an
-  event only with the Units being followed that day. On 4,000 made Units, C moved by 0.0001 or
-  less. It can move more where many Units share a day.
-- **A result change: no share past the last day followed.** Where a group was followed for fewer
-  than 30, 90 or 365 days, 0.5 repeated the Kaplan-Meier curve's last value as its share at that
-  day. The Report now gives no share there and says why, and so does a model's calibration. A
-  curve that has fallen to 0 stays at 0.
-- **A result change: a forecast's test for a pattern.** It is meant to find a pattern in 5% of weeks
-  that hold none. In 0.5 it found one in 10% to 17% of made series of 78 to 260 weeks, and now in
-  4% to 5%. It reads at most a fifth as many lags as there are weeks, and compares its statistic
-  with that of made noise. Seasonal naive can now be kept where another method was.
-- **A result change: how a forecast's ARIMA is chosen.** In 0.5 the choice compared fits that can't
-  be compared, so it differenced every series tried, and the same weeks in dollars or in thousands
-  of dollars could give different models. A test (KPSS) now says first whether to difference, and
-  the units no longer matter. That is what changed, and not that forecasts got better. On 60 made
-  series of each of 4 kinds, at 91 and at 156 weeks, the misses on the last 13 weeks were from 5%
-  smaller to 3% larger by the kind of series, and chance alone could give each of those differences.
-- **Top terms show the plain ratio too.** Beside the log-odds ratio, which is pulled toward no
-  difference, each word now has `share_ratio`: how many times as large a share of the level's
-  words it is as of the other levels'. The words and their order don't change.
-- **A model beats the baseline by its average miss.** Explore drops a model that isn't shown to beat
-  the baseline, which reads no Predictor. For a number Target, that is now judged by the mean
-  absolute miss (the mean absolute error), where 0.5 read the median miss. The leaderboard still
-  ranks by the median miss. A yes/no Target is still judged by AUC, but each fit compared is one
-  more chance to pass by luck, so its interval now allows for all of them. For a Target of several
-  classes, only a fit shown to beat the baseline by log loss can now be a class's chosen model. A
-  fit that predicts the same as the baseline for every row never beats it. The chosen model can
-  differ from 0.5's.
-- **Models that predict every row exactly now tie.** Where a Target is worked out exactly from its
-  Predictors, such as a total, several models can miss by nothing but rounding in the last digit.
-  In 0.5 that rounding could decide which of them was best. Such a miss now counts as 0 in the
-  median and 90th-percentile misses the leaderboard ranks by, and a tie on both goes to the model
-  listed first.
-- **A yes/no model can rank well and give poor chances.** The Report now warns where the chosen
-  model's predicted chances scored no better on Validation than the Target's own shares among the
-  Training rows. The warning is beside the leaderboard and on the Model card, and gives both log
-  losses. Use such a model to put rows in order, and don't read its chances as probabilities.
-- **The Target gate warns and stops nothing.** In 0.5, explore skipped a Target's search where two
-  simple models and the plain fits found no clear evidence. Now the search runs anyway, and the
-  Report says that the evidence was weak. A Target that nothing predicts is now searched too, so a
-  run can take longer. On a small example with two such Targets, fitting and searching the models
-  took about 2 to 3 times as long for one, and no longer for the other. Set `suite.search` to `off`
-  for the plain fits alone.
-- **Interactions between Predictors.** Explore now tries a pair of Predictors even if neither
-  relates to the Target on its own. In 0.5 at least one had to, a rule called weak heredity.
-  The rule is gone, and so is its entry in the Statistics guide. A pair must still improve
-  predictions on Validation. At most 10 candidates are tested by default, a limit the Run
-  file's `suite.interactions` sets.
-- **Interactions in the guided search.** The guided search can now also use a pair of two
-  categories, and a pair with filled missing values. In 0.5 it left out both kinds of pair,
-  even after a pair passed on Validation. If it can't fit a model with a pair that passed, the
-  Report names the pair and says why.
-- **Models can straighten a skewed column first.** Order values often have a long tail: many small,
-  a few very large. A straight line can fit such a column badly. The guided search now lets seven
-  models (OLS, Logit, the median regression, elastic net, the linear SVM and SVR, and kNN) try
-  each skewed number column straightened by a power, such as a log, which draws in its long tail.
-  A model keeps its columns as they are unless the straightened ones are shown better on
-  Validation. The Report shows both scores and the reason, and the Model card gives the column's
-  effect in its own units and how to work the power by hand. Fix the choice with `preparation` in
-  `suite.pin`: `"as_is"`, the columns as they are (scaled by their mean and spread in a model that
-  scales), or `"straightened"`. A pinned model skips the search, so it takes the plain fit's
-  choice for everything else you don't pin. Each such model costs at least one more fit, and none
-  where no number column is skewed.
-- **Pairs of skewed columns come in two forms.** A product, a slope for each level and a distance
-  from the group's mean are now also made from the straightened column, and tested beside the raw
-  one. Its Proposal gives the power, how the raw pair did, and whether to accept one or both. So
-  the interactions kept, and the picks, can differ from 0.5's.
-- **Accepted interactions with filled values.** Accepting a pair whose missing values were
-  filled no longer drops those rows from the models.
-- **Different results.** The interactions found, picks and scores can differ from 0.5's.
-- **Effects tests whether an effect depends on another column.** Oven temperature may raise scrap for
-  one supplier grade only. For each exposure, effects now tests every other column that was settled
-  before it, by your graph's arrows, the Nodes' times or the graph's mark that the column was recorded
-  before the exposure. The Report gives the difference between two groups' effects with its interval,
-  the Confirmation part's figure first, and says whether it held up there. It names the pairs with no
-  find, how small a difference could have been missed, and why any pair wasn't tried. The overview
-  lists each find with the average effect it splits, up to 5 findings in all. A find says that the
-  groups differ, not that changing the other column would change anything. An effects run
-  takes longer, by one more model for each pair tried.
-- **Explore reads Predictors from several Clean datasets.** In 0.5, explore refused a Target whose
-  Predictors weren't all in its own Clean dataset. Now name every dataset in `inputs.clean_datasets`
-  and offer the Predictors by their own names. Explore reads each missing one onto the Target's rows
-  from the dataset that holds it: the last value known before the row's outcome. The datasets are
-  linked by the Unit key unless the Run file's `links` names other key columns, and `links` can also
-  set an earlier cutoff. A dataset with no dates is read only once `links` says that its values never
-  change; until then the run goes on without its columns and warns you. Where a row shares its day with
-  the outcome and one of them has only a date, with no hour, explore reads the row and the Report warns
-  how many Training rows rest on such a row: if it was written after the outcome, the scores can look
-  better than they would on new rows. The Run plan says which Predictors come from which dataset, and
-  that the leakage check didn't measure them. It warns where a value could be read before it was known,
-  because another date in its dataset is later. The columns are saved as a Derived set, such as
-  `links-orders-1`. The Report counts the rows that read nothing and why, and shows what each link's evidence says. To predict new rows with a
-  model that reads such a column, give the new data a column of the name the Report gives it,
-  holding the last value known before each new row's cutoff. Where one dataset holds everything,
-  nothing changes.
-- **Confirmation now checks a category's estimate on the same two levels.** In 0.4 and 0.5, an
-  estimate for a category, such as `site`, could be made again on the Confirmation part for two other
-  levels than before. The run picked the reference level and the one furthest from it anew on those
-  rows, subtracted the two numbers, and called the result consistent or not. So north against south
-  could be set beside east against south, or south against north, which turns the sign around. It
-  is now the two levels of the earlier estimate, whichever do best there. Where the Confirmation part
-  has no Unit at one of them, the Report says so and gives no estimate. The Confirmation part's
-  estimate, interval, difference and verdict for a category can differ from 0.5's, so read those of an
-  older run again. Numbers, yes/no columns and the estimates on the Training and Validation parts are
-  as they were. The Report also says now that these comparisons take every Unit as independent.
-- **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
-  day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
-  reads its own site's row. `links` can also name the column that says when each row was known, and an
-  earlier cutoff than the outcome. Effects reads a row only where its time, in the column you name or
-  the default, is before the outcome, or may be, on a day it shares with it. It can't
-  tell whether that column is the right one, and it takes your word that a dataset marked `fixed` never changes. Estimates can differ from 0.5's in these cases:
-  - An event at the very time of the outcome no longer counts, nor one at the end of the follow-up days.
-  - Where the outcome has only a date, with no hour, an event with an hour on that day now counts. In
-    0.5 it was left out, unless its dataset was read by day.
-  - Where the Run file names no outcome time, the date that prepare split the Target's dataset on is
-    used, so check that it is when the outcome was recorded. In 0.5 every event counted. With
-    no such date, effects refuses a dataset that has times, as explore does, unless `links` marks it
-    `fixed`; both then read it whatever its times. `effects.follow_up_days` then applies too,
-    where 0.5 ignored it: a Unit that started too late to be followed for all those days is left out.
-  - Where `links` names an earlier cutoff, a Unit whose outcome has no cutoff time is left out.
-  - A Node that attaches no date is read by a date of its dataset, the one prepare split it on where
-    there is one. In 0.5 every event counted. Where a Node attaches `picked_at` and prepare split its
-    dataset on `posted_at`, each event is read by the later of the two.
-  - A dataset with no times is left out with a warning, unless `links` says that its values never
-    change.
+- **Eta's interval no longer hangs** where a number is made from a category with only a little
+  noise: past a point where SciPy's own sum grows too long, it is worked out by its normal limit,
+  which agrees with it to 8 digits there.
 
-  Where an event and the outcome share a day and one of them has only a date, their order isn't known.
-  The event counts, and the Report now warns of it for every Node: how many Units rest on such an event,
-  what could be wrong with the estimate, and how to be surer. In 0.5 it warned only for a dataset read by
-  day.
-  change; until then the run goes on without its columns and warns you. The Run plan says which
-  Predictors come from which dataset, and its leakage check measures them as the run reads them. It warns
-  where a value could be read before it was known, because another date in its dataset is later. The columns are saved as a Derived set, such as `links-orders-1`. The Report counts the rows
-  that read nothing and why, and shows what each link's evidence says. To predict new rows with a
-  model that reads such a column, give the new data a column of the name the Report gives it,
-  holding the last value known before each new row's cutoff. Where one dataset holds everything,
-  nothing changes.
-- **The Run plan asks when each Predictor became known.** A value recorded after the outcome can give
-  the answer away, and no score can tell it from a strong early reading. In explore and effects, the
-  Run plan now lists every Predictor by what is known of its time. A column of the Target's own
-  dataset is listed as not known until you name it in the Run file's `columns.known_times`, with its
-  date column or, on your word alone, as known before the outcome. A column read from another dataset
-  is listed by its link. The plan refuses a column whose named date is later than the outcome's. Where
-  you name nothing and a date Predictor's own dates are later, explore warns you and goes on, and
-  effects refuses it as before. It also says which leakage checks ran for each Target and which
-  couldn't: a column with no warning isn't shown to be safe. A run that names nothing gives the same
-  numbers as before.
-- **Explore shows what each Node adds in turn.** Where a Target's Predictors are read from several
-  datasets, the Report now fits the chosen model again on the first dataset's columns, then on the
-  first two's, and so on. A figure and a table give each one's gain in the Validation score over the
-  step before, with its interval, and the Report names each that is not shown to add, or that
-  changes no prediction, as the model's settings can cause. The order is your graph's where the Run
-  file names one with a Node for every dataset the model reads, and otherwise the order in which the
-  values were known, with the times that set it. A gain depends on its place in that order, and it
-  is about prediction, not what a change would do. It chooses nothing. A Target takes at most one
-  more fit for each dataset after the first, which the Run plan counts. Three kinds of Target get no
-  such table and no added fit: a time to event, one whose chosen model is the baseline, which reads
-  no Predictor, and one with a single Unit in its Validation part.
-- **When explore proposes a log or Gamma model.** Explore reads from a model's misses which power of
-  the Target suits it (Box–Cox's λ). For a Target far from 0 for its spread, such as a mean of 250
-  with an SD of 16, rounding could give λ's interval a wrong end, or stop it from being worked out.
-  It is now right, so for such a Target the Proposals can differ from 0.5's.
-- **Effects asks where the data and your graph disagree.** Two Nodes can stay related with no arrow
-  between them, times can run against an arrow, or an effect can differ by a column with no path to
-  the Target. For each, the Report now asks one plain question beside the estimate it bears on. Your
-  graph's estimate comes first. Beside it, where the column was settled before the exposure, is the
-  estimate that also holds that column fixed. Until you answer, use your graph's estimate and give the
-  other beside it, unless the times leave neither usable, which the question then says. The Effect
-  estimation page says the same beside each estimate. The Toolbox never changes your graph. For a
-  graph that is "not contradicted", the Report now says what was looked for.
-- **Every run saves the versions its last step ran on.** The Data packet now holds them in
-  `versions.json`: the Toolbox, Python, each library, the matrix library that does the
-  arithmetic, its processor code (which of its versions, each written for a type of processor,
-  it chose for yours), its threads and the system. `requirements.txt` beside it pins the five
-  libraries the Toolbox imports, so you can install those versions where packages can be
-  downloaded. Another version can change the last digits of a result. Where the installed
-  libraries can't open a saved model, the refusal names this `requirements.txt`. Every Model
-  card holds the versions its model was fitted on. If a run took several sittings, both files
-  hold the versions of the last sitting that ran a step, so for a model fitted in an earlier
-  one, go by its Model card. If the threadpoolctl package isn't installed, the matrix library,
-  its processor code and its threads read "not known", which changes no result. No user name,
-  path or computer name is saved.
-- **The Data packet shows which step made each file, and which Raw data that step could have read.**
-  Prepare saves the size and SHA-256 hash of each Raw data file. A hash is a fingerprint that changes
-  if one byte does, so you can check that a file is the one the run read. In the Data packet,
-  `trace.json` gives each file's hash, the step that made it and what that step was given, which can
-  be more than it used, back to those hashes. `rows.csv` gives each row's Raw data source, its number
-  there from 0 and its Split part. In explore, it has a `models_read:` column for each Target: True
-  means the Target's models were fitted on the row or scored on it, and False means the Split left
-  the row out, or the row lacks a value the models need. A Bayesian network can read other rows than
-  a Target's other models, so it has a column of its own, such as
-  `models_read:order_value:bayesian_network`. `cleaning/` holds each Cleaning script as prepare ran
-  it. `trace.json` and `rows.csv` hold no value from your data. To get all of this, run prepare again
-  with this version, then run explore on the Clean dataset it exports.
-- **Prepare warns when a Raw data file changes while the run is under way.** The run and its Report
-  name the file, since the Clean dataset may mix two versions of it: start a new prepare run. That
-  run now reads a file you edited under its old name again, where it could reuse the columns an
-  earlier run had read.
-- **How much memory is free no longer changes what a Cleaning script returns.** The Toolbox reads
-  Raw data in chunks, and cut them smaller where less memory was free, so a script that used its
-  chunk's mean, say, could give another answer. A source with a Cleaning script is now always cut
-  into the same chunks. Those can differ from the chunks 0.5 cut, so a script that uses its chunk's
-  mean may answer differently than in 0.5. That mean is still of one chunk's rows, not of the whole
-  source. A script that draws random numbers can still differ from run to run, unless it sets its
-  seed. A script must be saved as UTF-8, so the run can keep a copy of it.
-- **A model's weights open without the Toolbox.** Explore now writes two more files beside each
-  saved model in the run's `models/` folder. Together they are the model's weights, the numbers
-  it predicts from. The saved model itself, the `.pkl` file, still needs the Toolbox. The `.npz`
-  file holds the weights' numbers, which numpy opens with `allow_pickle=False`, so opening it runs
-  no code. The `.json` file holds the model's names, settings and category levels. From the two,
-  numpy alone can predict what the Toolbox's model predicts: in our tests, numbers agreed within
-  1 part in 1,000,000 and classes exactly. K-nearest neighbours can differ on another computer
-  when it reads more than 15 columns, counting a category as one for each level after the first:
-  where several rows are equally near, it could pick another of them. The rows you predict must
-  already be prepared as the model's were: missing numbers filled, rare levels pooled and
-  Predictors transformed, as the Model card lists for each Predictor. To get the code for it, call
-  `predicting_code_of` in `eda_helper/model_weights.py`. It returns the code as text, which you
-  can save and run where there is no Toolbox. An example is at the top of that file. The code
-  gives no interval and applies no decision rule. The two files' hashes are on the Model card,
-  under `weight_files`. The files stay out of the Data packet since they can hold Training values,
-  such as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
-- **A log of decisions.** Each run now writes `packet/run-log.csv`: one row for each decision it
-  logs, with why. A row is yours wherever your answer to a Proposal or your Run file settled it, in
-  bulk or not, and the Toolbox's where it chose without asking. It holds each Proposal and your
-  Decisions. Each Workflow's log also holds:
-  - explore: the search's choices, each model fitted, kept or dropped, and each warning. A
-    model's row names the files that hold its weights.
-  - prepare: each column's type, what each Cleaning script changed, each column made or left
-    out, how many rows were left out for each cause, and how the Split was drawn.
-  - effects: each Causal graph read and how it fits the data, what each estimate holds fixed and
-    why, each estimate with its model and interval or why there is none, and each test of
-    whether an effect depends on another column.
-  - experiment: the design, the randomization checks, each Target's model with its effects, each
-    term left out and why, each term's test, and each Factor's levels compared, with which
-    aren't shown to be worse than the best.
-  - forecast: each weekly series and the weeks held out, each method tried with its score, the
-    one kept and why, its score on the held-out weeks, and the first week ahead with how its
-    intervals were made.
-  - periods: each search, how many Periods it found and where each begins, whether a test kept
-    them, each Predictor's change between Periods, and each group that is a Lead or isn't, with
-    why.
-  - describe: the columns read, the distribution kept for each measure, how the pairs were
-    ranked, each pair the Report leads with, each stronger pair it leaves out and why, and what
-    each other step read.
+### Scripts, weights and new rows
 
-  The log holds no row of your data, but it can hold levels of a category, such as the order of an
-  ordinal's levels, so read it before you share it.
-  `run-log-actions.csv` beside it says what each kind of row means and what its parameters hold, and
-  the packet's `README.md`, which every run now writes, says how to read the log. When you change an
-  answer and go on, the log keeps the old row and adds a new one that names it. Runs before this
-  version wrote no log, and the Report of a run that holds none says so. Model cards and the
-  leaderboard's table now give each model's `model_id`, the name the log uses.
-- **How this run decided, a page in every Report.** It shows the run's log: first the model picked
-  for each Target and what was left out, with who decided and why, then the whole log, which you can
-  filter by action, Target, model, column and who decided. Outside explore and prepare, each row says
-  which estimate, test or check it is about, such as the levels compared, the Segment, the weekly
-  series or the two Periods. A column left out is listed whether a
-  person dropped it, the Run file never offered it, or a choice of the search left it out for some
-  models. A dropped column has the Toolbox's reason beside yours, and the rows that each Cleaning
-  script dropped are counted. Under it is each model's life: its settings and its score, then every decision on that
-  model, in order, from its first fit to what became of it, each with its reason and a link to its
-  evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
-  open its life. The page lists each other dataset that Predictors were read from, and how its rows were
-  matched. The page also says what the log doesn't hold. A new Copilot file,
-  `28-the-run-log.md`, explains rows of the log you paste.
-  open its life. The page also says what the log doesn't hold. A new Copilot file,
-  `28-the-run-log.md`, explains rows of the log you paste, and another, `29-what-a-log-holds.md`,
-  loaded with it, says what each kind of run logs and explains an effects or an experiment run's rows.
-  A third, `30-more-on-what-a-log-holds.md`, does the same for a forecast, periods or describe run.
-- **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights
-  yet. The Dashboard's help says so too.
-- **Explore goes on where you offer a column with gaps and its `_was_missing` column.** Prepare
-  proposes `weight_kg_was_missing`, and explore refused a run that offered it beside `weight_kg`,
-  since it is always no in the rows that hold a weight. Explore now reads `weight_kg` alone, marks
-  the gaps itself where it fills them, and warns of it in the Run plan. This holds for numbers and
-  categories, but not for dates, for a time until an event, or for a `_was_missing` column that a
-  hypothesis names.
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every
-  kind of model it fits, in the Data packet's `replay` folder. It is two files that belong together:
-  the script, which has each step in order and is the one to read, and a file of the functions it
-  calls, whose name ends in `_functions.py`. They need only Python, numpy, pandas and those of
-  SciPy, scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the
-  columns, makes the features, fits the model and scores it, then prints each published score beside
-  the one it made and says whether they match. A changed Raw data file or another version is a
-  warning, and the script carries on. If a Raw data file or a Cleaning script isn't found or can't
-  be used, it says so and starts from the Clean dataset. If that isn't
-  found either, the script says "Not reproduced", which folder it looked in
-  and how to name another. The packet's new `README.md` says how to run it. It makes the features,
-  the filled values and the interactions that explore made for the model again too. What they
-  learned from the Training rows, such as the value a gap is filled with, it learns again there.
-  What the run was given or its search found, such as a tree rule's thresholds and levels, it takes
-  as given, and the step of a rule says which of the two it was. It makes the columns prepare made
-  too, such as the log of a number, and first runs the packet's copy of each Cleaning script that
-  prepare ran. If that copy has changed since, the script warns and carries on. Where the model
-  reads columns or their summaries from another dataset, the script reads and cleans that one too,
-  and matches its rows as the run did. A model has none yet if it needs a column of a Derived set
-  that wasn't read from another dataset by a link: the Report and the packet's `README.md` then
-  say why. A model of the time until an event has no Confirmation score, so its script checks the
-  Validation score alone. In the
-  packet's `rows.csv`, each row now also has `left_out`, whether the Split left it out, and
-  `weight`, how much it counts in a score. Where prepare kept exact copies of a row and a feature is
-  learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
-  `split_unit:` and the Target's name, which the Replay script reads. For a Study from an earlier
-  version, run prepare again, then explore.
+  kind of model it fits, in the Data packet's `replay` folder. It is two files that belong
+  together: the script, which has each step in order and is the one to read, and a file of the
+  functions it calls, whose name ends in `_functions.py`. They need only Python, numpy, pandas and
+  those of SciPy, scikit-learn and statsmodels that the model uses. The packet's `README.md` says
+  how to run it.
+  - From the Raw data the script cleans the columns, makes the features, fits the model and scores
+    it, then prints each published score beside the one it made and says whether they match. It
+    first runs the packet's copy of each Cleaning script that prepare ran, and makes the columns
+    that prepare and explore made, such as the log of a number, the filled values and the
+    interactions. Where the model reads columns or their summaries from another dataset, it reads
+    and cleans that one too, and matches its rows as the run did.
+  - What was learned from the Training rows, such as the value a gap is filled with, it learns
+    again there. What the run was given or its search found, such as a tree rule's thresholds and
+    levels, it takes as given, and the step of a rule says which of the two it was.
+  - A changed Raw data file, a changed copy of a Cleaning script or another version is a warning,
+    and the script carries on. If a Raw data file or a Cleaning script isn't found or can't be
+    used, it says so and starts from the Clean dataset. If that isn't found either, the script says
+    "Not reproduced", which folder it looked in and how to name another.
+  - A model has none if it needs a column of a Derived set that wasn't read from another dataset by
+    a link: the Report and the packet's `README.md` then say why. A model of the time until an
+    event has no Confirmation score, so its script checks the Validation score alone.
+- **Effects and experiment get Replay scripts too.** An effects run writes one for each Target,
+  `effects-` and the Target's name, and an experiment writes one, `experiment.py`. Each builds the
+  rows again, from the Raw data where the run says which rows it read and otherwise from the Clean
+  dataset, which the script and the Report then say. It makes each estimate it lists where it opens
+  again, with its interval and p-value, and says whether they match. Beside that list is what it
+  leaves out, such as the graph search and the Bayesian network. An effects script lists what each
+  graph says to hold fixed for each exposure, with the reason for each column. The estimates are
+  effects only if the graph is right, and the script can't check that. The Report names the script
+  beside the estimates.
 - **A script predicts new rows without EDA Helper.** An explore run now writes one for every model
   whose weights it saves, in the Data packet's `predict` folder, under the model's name with
   `-predict.py` at the end. Give it a CSV file of new rows with the Raw data's column names. It
   writes your rows again, in their order, with the prediction, its interval and the interval's
-  level, or the chance of each class. It never fits the model: it opens the saved weights, and
-  what the run learned from the Training rows is written in the script's own files.
-- **A predicting script says which rows not to trust.** `outside_training` is yes where a number
-  or a level is outside what the Training rows held. The interval is no wider there, and
-  the run never checked it on such rows. `check_this_row` names the columns and how far the
-  furthest is outside, or why a row has no prediction, such as a customer with no order in the 7
-  days before. It looks at one column at a time, so it misses an unusual mix of ordinary values.
-  How many rows are later than Training's last date is printed once, and marks no row.
-- **A predicting script carries on where it can.** A new level, a missing value or column, and
-  another version are counted, and it carries on, though that can end with no row predicted. Where
-  a Predictor comes from a Unit's earlier rows, or compares a row with its group, the script reads
-  those rows from the Study, and says so where they can't be found. Each Model card, and each model's life in "How
-  this run decided", names the model's two scripts.
-- **A predicting script reads the other datasets its model reads.** It matches their rows to the
-  new ones as the run did. Give it a file of a dataset's newer rows with `<dataset>=<file>`, and it
-  reads them with the Study's, or alone with `--without-study-rows`. With no file it reads the
-  Study's rows, and says so. A row with nothing to read there is marked in `outside_training`, and
-  `check_this_row` names the dataset and each value that was filled, up to five by name. A new row
-  most often has no outcome time yet, such as an order that hasn't shipped. It then reads every
-  row known by now, or by the time you write after `AS_OF` at the script's top. A dataset's name
-  or a file in the command that it can't find stops it, and nothing is predicted.
+  level, or the chance of each class. It never fits the model: it opens the saved weights, and what
+  the run learned from the Training rows is written in the script's own files.
+  - It says which rows not to trust. `outside_training` is yes where a number or a level is outside
+    what the Training rows held. The interval is no wider there, and the run never checked it on
+    such rows. `check_this_row` names the columns and how far the furthest is outside, or why a row
+    has no prediction, such as a customer with no order in the 7 days before. It looks at one
+    column at a time, so it misses an unusual mix of ordinary values. How many rows are later than
+    Training's last date is printed once, and marks no row.
+  - It carries on where it can. A new level, a missing value or column, and another version are
+    counted, though that can end with no row predicted. Where a Predictor comes from a Unit's
+    earlier rows, or compares a row with its group, the script reads those rows from the Study, and
+    says so where they can't be found.
+  - It reads the other datasets its model reads, and matches their rows to the new ones as the run
+    did. Give it a file of a dataset's newer rows with `<dataset>=<file>`, and it reads them with
+    the Study's, or alone with `--without-study-rows`. With no file it reads the Study's rows, and
+    says so. A row with nothing to read there is marked in `outside_training`, and `check_this_row`
+    names the dataset and each value that was filled, up to five by name. A new row most often has
+    no outcome time yet, such as an order that hasn't shipped. It then reads every row known by
+    now, or by the time you write after `AS_OF` at the script's top. A dataset's name or a file in
+    the command that it can't find stops it, and nothing is predicted.
 - **`predict` says which rows are outside Training too.** Its table has `outside_training`, except
-  for a time until an event, and `prediction_interval_level` after an interval, as a predicting
-  script's file has.
-- **A result change: a Bayesian network's prediction interval for a skewed Target.** For a skewed
-  Target the interval is measured from two fitted lines, one low and one high. The run set the
-  width on the lines of the full list of Predictors, but `predict` added it to lines of the
-  graph's own columns, so the interval wasn't the one that had been checked. The run now sets the
-  width on the network's own two lines, for its published intervals and coverage, for `predict`
-  and for the predicting script. On 48 made Studies of 400 to 3,000 rows, with an aim of 90%, the
-  old intervals from `predict` held 94.2% of fresh rows on average, and the new ones hold 90.1%.
-  They are 6% narrower in the middle Study. No other model's interval changes. Run explore again
-  to have it.
-- **`predict`'s last column is now `check_this_row`.** It was `uncertain_because`, and holds the
-  same. A notebook that reads the old name needs the new one.
-- **Effects and experiment get Replay scripts too.** An effects run writes one for each Target,
-  `effects-` and the Target's name, and an experiment writes one, `experiment.py`. Each
-  builds the rows again, from the Raw data where the run says which rows it read and otherwise from
-  the Clean dataset, which the script and the Report then say. It makes each estimate it lists where
-  it opens again, with its interval and p-value, and says whether they match. Beside that list is
-  what it leaves out, such as the graph search and the Bayesian network. An effects script lists what
-  each graph says to hold fixed for each exposure, with the reason for each column. The estimates are
-  effects only if the graph is right, and the script can't check that. The Report names the script beside the estimates. The run logs of the two now also hold how
-  each column was read and the software versions, and the log of an experiment holds the interval of
-  each level's spread. With a Factor of three levels or more, the log said that the design's
-  interactions weren't fitted. They were, and it now says so.
-- **Where a script can't be written, only that script is missing.** Where the run log lacks a value a
-  script needs, or the Toolbox can't write one of its steps, the Report is still written with every
-  number in it. The packet's `README.md` lists each missing script, why, and what helps. What
-  `run.go()` prints names up to three models for a reason, and up to three reasons, then points to
-  that file. The leaderboard marks each model that lacks a script for any reason, such as weights the
-  run didn't save, and the mark links to the reason.
-- **`run.build_scripts(model)` builds a model's scripts again,** such as after you changed or deleted
-  one: `run.build_scripts("late-logit-full")`, with the identifier its Model card gives. It reads the
-  recipes in the run's Data packet and nothing else, so it needs neither the Study's data nor the
-  model's saved weights. For effects or an experiment, give the script's name without `.py`.
-- **An experiment whose groups have the wrong sizes no longer claims random assignment.** Where the
-  sample ratio check warns, each finding about a Factor opened "Since channel was assigned at random"
-  and said that it "changed" the Target. It now opens "The groups' sizes don't look like the planned
-  assignment, so this may not be channel's doing", and says by how much the Target differs. The
-  numbers are the same.
-- **An experiment with centre points says why it can't be read.** Runs with every Factor midway at
-  once stopped the run after its fit, with "A p-value must be between 0 and 1". It now stops before
-  any fit, names the runs, and says to leave them out with a Cleaning script. A central composite
-  design stops too. In 0.5 one could give effects that its rows can't settle.
-- **The Run summary of an experiment no longer counts the Split's own columns** (`part`,
-  `split_left_out` and `split_stratum_weight`) among the data's columns.
+  for a time until an event, and `prediction_interval_level` after an interval. To use `predict`
+  with a model that reads a column from another dataset, give the new data a column of the name the
+  Report gives it, holding the last value known before each new row's cutoff. The model's
+  predicting script reads the other dataset itself.
+- **A model's weights open without the Toolbox.** Explore now writes two more files beside each
+  saved model in the run's `models/` folder. Together they are the model's weights, the numbers it
+  predicts from. The saved model itself, the `.pkl` file, still needs the Toolbox. The `.npz` file
+  holds the weights' numbers, which numpy opens with `allow_pickle=False`, so opening it runs no
+  code. The `.json` file holds the model's names, settings and category levels. From the two, numpy
+  alone can predict what the Toolbox's model predicts: in our tests, numbers agreed within 1 part
+  in 1,000,000 and classes exactly. K-nearest neighbours can differ on another computer when it
+  reads more than 15 columns, counting a category as one for each level after the first: where
+  several rows are equally near, it could pick another of them. The rows you predict must already
+  be prepared as the model's were: missing numbers filled, rare levels pooled and Predictors
+  transformed, as the Model card lists for each Predictor. To get the code for it, call
+  `predicting_code_of` in `eda_helper/model_weights.py`. It returns the code as text, which you can
+  save and run where there is no Toolbox. An example is at the top of that file. The code gives no
+  interval and applies no decision rule. The two files' hashes are on the Model card, under
+  `weight_files`. The files stay out of the Data packet since they can hold Training values, such
+  as the rows k-nearest neighbours keeps. Keep the `models/` folder out of anything you share.
+- **Where a script can't be written, only that script is missing.** The Report is still written
+  with every number in it. This can happen where the run log lacks a value a script needs, or the
+  Toolbox can't write one of its steps. The packet's `README.md` lists each missing script, why,
+  and what helps. What `run.go()` prints names up to three models for a reason, and up to three
+  reasons, then points to that file. The leaderboard marks each model that lacks a script for any
+  reason, such as weights the run didn't save, and the mark links to the reason. Each Model card
+  names the model's scripts.
+- **`run.build_scripts(model)` builds a model's scripts again,** such as after you changed or
+  deleted one: `run.build_scripts("late-logit-full")`, with the identifier its Model card gives. It
+  reads the recipes in the run's Data packet and nothing else, so it needs neither the Study's data
+  nor the model's saved weights. For effects or an experiment, give the script's name without
+  `.py`.
+
+### The log, the versions and the trace
+
+- **A log of decisions.** Each run now writes `packet/run-log.csv`: one row for each decision it
+  logs, with why. A row is yours wherever your answer to a Proposal or your Run file settled it, in
+  bulk or not, and the Toolbox's where it chose without asking. It holds each Proposal and your
+  Decisions. Each Workflow's log also holds:
+  - explore: the search's choices, each model fitted, kept or dropped, and each warning. A model's
+    row names the files that hold its weights.
+  - prepare: each column's type, what each Cleaning script changed, each column made or left out,
+    how many rows were left out for each cause, and how the Split was drawn.
+  - effects: each Causal graph read and how it fits the data, what each estimate holds fixed and
+    why, each estimate with its model and interval or why there is none, and each test of whether
+    an effect depends on another column.
+  - experiment: the design, the randomization checks, each Target's model with its effects, each
+    term left out and why, each term's test, the interval of each level's spread, and each Factor's
+    levels compared, with which aren't shown to be worse than the best.
+  - forecast: each weekly series and the weeks held out, each method tried with its score, the one
+    kept and why, its score on the held-out weeks, and the first week ahead with how its intervals
+    were made.
+  - periods: each search, how many Periods it found and where each begins, whether a test kept
+    them, each Predictor's change between Periods, and each group that is a Lead or isn't, with
+    why.
+  - describe: the columns read, the distribution kept for each measure, how the pairs were ranked,
+    each pair the Report leads with, each stronger pair it leaves out and why, and what each other
+    step read.
+
+  The log holds no row of your data, but it can hold levels of a category, such as the order of an
+  ordinal's levels, so read it before you share it. `run-log-actions.csv` beside it says what each
+  kind of row means and what its parameters hold, and the packet's `README.md`, which every run now
+  writes, says how to read the log. When you change an answer and go on, the log keeps the old row
+  and adds a new one that names it. Model cards and the leaderboard's table now give each model's
+  `model_id`, the name the log uses.
+- **How this run decided, a page in every Report.** It shows the run's log: first the model picked
+  for each Target and what was left out, with who decided and why, then the whole log, which you
+  can filter by action, Target, model, column and who decided. The page also says what the log
+  doesn't hold. The Report of a run with no log says so.
+  - Outside explore and prepare, each row says which estimate, test or check it is about, such as
+    the levels compared, the Segment, the weekly series or the two Periods.
+  - A column left out is listed whether a person dropped it, the Run file never offered it, or a
+    choice of the search left it out for some models. A dropped column has the Toolbox's reason
+    beside yours, and the rows that each Cleaning script dropped are counted.
+  - Under it is each model's life: its settings and its score, then every decision on that model,
+    in order, from its first fit to what became of it, each with its reason and a link to its
+    evidence. The model picked is given with its score, the next model's and how far apart they
+    are. A model's name on a leaderboard, and its identifier on its Model card, open its life.
+  - The page lists each other dataset that Predictors were read from, and how its rows were
+    matched.
+- **Three new Copilot files read the log with you.** `28-the-run-log.md` explains rows of the log
+  you paste. `29-what-a-log-holds.md`, loaded with it, says what each kind of run logs and explains
+  an effects or an experiment run's rows. `30-more-on-what-a-log-holds.md` does the same for a
+  forecast, periods or describe run.
+- **Every run saves the versions its last step ran on.** The Data packet now holds them in
+  `versions.json`: the Toolbox, Python, each library, the matrix library that does the arithmetic,
+  its processor code (which of its versions, each written for a type of processor, it chose for
+  yours), its threads and the system. `requirements.txt` beside it pins the five libraries the
+  Toolbox imports, so you can install those versions where packages can be downloaded. Another
+  version can change the last digits of a result. Where the installed libraries can't open a saved
+  model, the refusal names this `requirements.txt`. Every Model card holds the versions its model
+  was fitted on. If a run took several sittings, both files hold the versions of the last sitting
+  that ran a step, so for a model fitted in an earlier one, go by its Model card. If the
+  threadpoolctl package isn't installed, the matrix library, its processor code and its threads
+  read "not known", which changes no result. No user name, path or computer name is saved.
+- **The Data packet shows which step made each file, and which Raw data that step could have
+  read.** Prepare saves the size and SHA-256 hash of each Raw data file. A hash is a fingerprint
+  that changes if one byte does, so you can check that a file is the one the run read.
+  - `trace.json` gives each file's hash, the step that made it and what that step was given, which
+    can be more than it used, back to those hashes.
+  - `rows.csv` gives each row's Raw data source, its number there from 0 and its Split part;
+    `left_out`, whether the Split left it out; and `weight`, how much it counts in a score. In
+    explore, it has a `models_read:` column for each Target: True means the Target's models were
+    fitted on the row or scored on it, and False means the Split left the row out, or the row lacks
+    a value the models need. A Bayesian network can read other rows than a Target's other models,
+    so it has a column of its own, such as `models_read:order_value:bayesian_network`. Where
+    prepare kept exact copies of a row and a feature is learned from other Units' rows, such as a
+    category's mean Target, it also has the row's Unit as `split_unit:` and the Target's name,
+    which the Replay script reads.
+  - `cleaning/` holds each Cleaning script as prepare ran it. `trace.json` and `rows.csv` hold no
+    value from your data but those Units.
+- **Prepare warns when a Raw data file changes while the run is under way.** The run and its Report
+  name the file, since the Clean dataset may mix two versions of it: start a new prepare run. That
+  run now reads a file you edited under its old name again, where it could reuse the columns an
+  earlier run had read.
+
+### Reports and smaller mends
+
+- **Write notes on a Report as you read it.** Each page of a Report now has a small Notes button.
+  Choose it, then select text or pick a heading, graph, table or Model card, and write a Reader
+  note. You can edit, delete and list a page's notes, save them to a file, one for each page, and
+  open that file on another computer. The notes are kept in your browser and in the file you save.
+  The Report's own files never change. Clearing the browser's data deletes any note you haven't
+  saved to a file. When the run publishes its Report again your notes still show, and each says if
+  the text or part it was on is gone. Where a file you open holds a later wording of a note, the
+  note keeps both.
+  - A Report you share with `run.export_topics` has the button if the published Report does. For a
+    Report already published, `run.copy_with_notes("report-with-notes")` makes a copy that has it,
+    in a new folder: in the run's folder, when you call it from the run's notebook. It can't copy a
+    run that has only `report.html`, which an earlier version wrote.
+  - To publish without it, set `report.reader_notes` to `false` in the Run file, or untick it in
+    the Dashboard. It adds about 30 KB to each page.
 - **Column names that stopped explore's Report no longer do.** A name with a backslash stopped it,
   and so did two names with no Latin letter, such as "名前" and "π²", since their graphs shared an
   id, the name each is found by. The id of a name with a letter that isn't one of A to Z, such as
   "π" or "ß", now ends in eight digits and letters made from the name. An accented letter, such as
-  "é", counts as the one under its accent. The packet also no longer keeps the Model card of a model
-  that explore dropped when it ran the models again.
-- **A group that holds one value no longer looks certain.** Some tests in explore change their
-  result where every value of a group is the same:
-  - The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
-    value. Before, the interval could have no width, which read as certainty. The gap itself is
-    still given, and the note names the groups.
-  - Welch's ANOVA gives no p-value where a group holds one value. Before, rounding could give it one
-    near 0, for a value such as 0.1. The note names the groups and says to read Kruskal-Wallis's
-    test, run beside it. The claim gives that note, and no longer says that the two tests part.
-  - The F-test of two variances, and the test of one standard deviation against a standard, give no
-    p-value and no ratio where rounding once gave them. Two levels where every Unit moves by the
-    same amount but for rounding aren't tested, as where it is exactly the same.
-- **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
-  number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
-  Run plan's Search plan could promise more fits or fewer than that: it shared one budget between
-  all the Targets, and after a finished run it turned the minutes into work at that run's speed. Now
-  it counts the fits it expects by the search's own rules, and says why the search can make more or
-  fewer. After a finished run, it also gives a rough time for that work, read from that one run,
-  beside the minutes asked for over all the Targets. Where the two are far apart, it names the
-  setting to change. The search itself tries the same settings as before, and the budget still never
-  stops it.
-- **Plainer facts in the Reports and the guide.** Explore's list of the Predictors each model read
-  said that no transform was offered for a column such as `distance_km`, though prepare had made
-  `distance_km_log` from it. Its line now names that column and says whether the model reads it
-  too. Where a test of groups' means and a rank test beside it part, the claim now always gives
-  the groups' spreads. The caution beside the worst-looking Segment now says how many rows and
-  Units the Confirmation part needs for its score there to be the fairer size. The Proposal to
-  group by a column now says that the Split will try to balance its parts by that column. The
-  README's Step 11 now says which steps run again after a Decision, and seven Statistics guide
-  entries are corrected. No number changes.
-- **Write notes on a Report as you read it.** Each page of a Report now has a small Notes button.
-  Choose it, then select text or pick a heading, graph, table or Model card, and write a Reader
-  note. You can edit, delete and list a page's notes, save them to a file, one for each page, and
-  open that file on another computer. The notes are kept in your browser and in the file you
-  save. The Report's own files never change. Clearing the browser's data deletes any note you
-  haven't saved to a file. When the run publishes its Report again your notes still show, and
-  each says if the text or part it was on is gone. Where a file you open holds a later wording
-  of a note, the note keeps both. A Report you share with `run.export_topics` has the button if
-  the published Report does. For a Report already published,
-  `run.copy_with_notes("report-with-notes")` makes a copy that has it, in a new folder: in the
-  run's folder, when you call it from the run's notebook. It can't copy a run that has only
-  `report.html`, which an earlier version wrote. To
-  publish without it, set `report.reader_notes` to `false` in the Run file, or untick it in the
-  Dashboard. It adds about 30 KB to each page.
-- **The search can use more than the last value of a linked dataset.** Where another dataset has
-  several rows for one row of the Target's, explore also works out their mean, lowest and highest
-  (of each number column), their count, and the time since the last. Each is a new Predictor list,
-  beside the last values: `mean`, `lowest`, `highest`, `count` and `time_since_last`. A Family takes
-  one where it is shown better than every Predictor together on the Validation rows. Where the two
-  can't be compared, it takes the list with the smallest loss and warns, as for every other list.
-  The summaries read the rows that the last value is chosen from, those known before the cutoff.
-  A row dated the cutoff's own day, where one of the two has no hour, is read with a warning, and
-  the summaries read it too. The new lists use some of the search's budget, so a run with such a
-  dataset can choose different settings or another model than before. The Run plan says how many
-  fits they take, and `suite.pin` can name them.
+  "é", counts as the one under its accent.
+- **The packet no longer keeps the Model card of a model that explore dropped** when it ran the
+  models again.
+- **Plainer facts in the Reports, the README and the guide.** No number changes.
+  - Explore's list of the Predictors each model read said that no transform was offered for a
+    column such as `distance_km`, though prepare had made `distance_km_log` from it. Its line now
+    names that column and says whether the model reads it too.
+  - Where a test of groups' means and a rank test beside it part, the claim now always gives the
+    groups' spreads.
+  - The caution beside the worst-looking Segment now says how many rows and Units the Confirmation
+    part needs for its score there to be the fairer size.
+  - The Proposal to group by a column now says that the Split will try to balance its parts by that
+    column.
+  - The README now says which steps run again after a Decision.
+  - Every entry of the Statistics guide was checked against its sources, and those that claimed too
+    much are corrected.
 
 ## 0.5.0
 
