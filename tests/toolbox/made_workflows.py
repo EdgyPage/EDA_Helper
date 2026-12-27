@@ -248,9 +248,13 @@ def forecast_table(study: MadeForecast, *, more_weeks: int = 0
                            study)
 
 
-def forecast_study(study: MadeForecast, folder: Path) -> Walked:
-    """`study` in the new `folder`, prepared, and its forecast run gone to its end."""
+def forecast_study(study: MadeForecast, folder: Path, *, last_weekday: int = 6) -> Walked:
+    """`study` in the new `folder`, prepared, and its forecast run gone to its end. Its last
+    week ends on `last_weekday`, 0 for Monday."""
     table, names = forecast_table(study)
+    days = pd.to_datetime(table["day"])
+    last_monday = days.max() - pd.Timedelta(days=days.max().dayofweek)
+    table = table[days <= last_monday + pd.Timedelta(days=last_weekday)].reset_index(drop=True)
 
     def forecast_the_rows(content: dict[str, object]) -> None:
         content["forecast"].update(

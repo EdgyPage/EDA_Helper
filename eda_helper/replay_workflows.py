@@ -153,9 +153,10 @@ def _forecast_of(rows: list[LogRow]) -> Estimates:
     wanted: list[str | None] = []
     horizon = 0
     for row in built:
-        how, date, grouping, horizon = _required_of(row, "how", "date_column",
-                                                    "grouping_column", "horizon")
-        wanted += [date, row.target, grouping]
+        how, date, grouping, horizon, unit_key = _required_of(
+            row, "how", "date_column", "grouping_column", "horizon", "unit_key")
+        # The Unit key only tells which newer rows the run has.
+        wanted += [date, row.target, grouping, unit_key]
         after.append(_step("build_weekly_series", measure=row.target, how=how, date=date,
                            grouping=grouping, horizon=horizon, table=_table_of(row)))
         steps, numbers = _series_steps_and_numbers_of(rows, row.target)
@@ -179,14 +180,16 @@ def _forecast_of(rows: list[LogRow]) -> Estimates:
                 "with the columns that `types` lists in the steps below, written as the Raw "
                 "data has them:",
                 f"    python {FORECAST}.py newer.csv",
-                "Rows in weeks the run already read aren't read again. So if the run's last "
-                "week wasn't over, the rest of that week is left out: make a new run instead. "
-                "The script says how many weeks came in, warns of a week "
-                "with no row, in the file or in one series, fits each "
+                "If the run's last week wasn't over, it is made again from the Study's rows "
+                "and the newer ones, and a row that is in both counts once. A week whose rows "
+                "don't make it whole, such as the file's newest one before it is over, is "
+                "left out: the script names it first, with how many rows that leaves out. "
+                "Newer rows in earlier weeks aren't read. The script says how many weeks came "
+                "in, warns of a week with no row, in the file or in one series, fits each "
                 "method to every week in the shape it had, and writes the weeks ahead to "
                 f"{NEWER_FILE}. The method isn't chosen again, so make a new run once much has "
-                "come in. The last line is about the run's numbers alone. Whether there is a "
-                "forecast from newer weeks is printed above it."]))
+                "come in. After the verdict, the last line says whether the newer weeks were "
+                "used, and if not, why."]))
 
 
 def _series_steps_and_numbers_of(rows: list[LogRow], measure: str) -> _StepsAndNumbers:
@@ -356,10 +359,27 @@ def _lead_steps_numbers_and_columns_of(
             continue
         read += [row.target, *predictors[row.target], row.column, unit_key, *dates]
         steps[row.evidence] = _step(
-            "find_leads", target=row.target, target_type=types[row.target]["read_as"],
+            "find_leads", note=_sizes_of_leads_of(rows, row.evidence), target=row.target,
+            target_type=types[row.target]["read_as"],
             predictors=predictors[row.target], grouping=row.column, unit_key=unit_key,
             dates=dates, models=models, seed=seed, confidence=confidence, table=_table_of(row))
     return list(steps.values()), published, read
+
+
+def _sizes_of_leads_of(rows: list[LogRow], evidence: str) -> str:
+    """How far the models miss each Lead of the table `evidence`, with its interval."""
+    sentences = []
+    for row in _rows_of(rows, "lead_offered"):
+        if row.evidence != evidence:
+            continue
+        segment, share, low, high, overall, confidence = _required_of(
+            row, "segment", "large_miss_share", "low", "high", "large_miss_share_overall",
+            "confidence")
+        sentences.append(
+            f"{share:.1%} of the rows of {segment} were large misses ({confidence:.0%} "
+            f"interval {low:.1%} to {high:.1%}), and {overall:.1%} of all rows.")
+    return (f"In the run, {' '.join(sentences)} A large miss is one past the error that 90% of "
+            "all rows stay under. These are for the model the Report shows.")
 
 
 # --- describe ---------------------------------------------------------------------------------

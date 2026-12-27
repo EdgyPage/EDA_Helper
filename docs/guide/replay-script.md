@@ -41,7 +41,11 @@ those tables to a folder beside itself, such as `describe-tables`.
   their intervals. It also forecasts on from newer weeks: name a CSV file of the newer rows after the
   script, as the packet's `README.md` shows. It says how many weeks came in, warns of a week with
   no row, in the file or in one series, fits the same method to every week, and writes the weeks
-  ahead to a file of its own.
+  ahead to a file of its own. If the run ended midweek, it makes that week again from the Study's
+  rows and the newer ones, and a row that is in both counts once. It leaves out a week whose rows
+  don't make it whole, such as the file's newest one before it is over, and says so first. A week
+  is whole if at least 1 in 10 of the run's own weeks also have no row on the days it lacks, as
+  where a shop is closed on Sundays.
 - `periods.py` is given where each Period along the timeline begins. It makes how clear the Periods
   are (how much nearer the weeks are to those of their own Period than to all weeks), the changes
   between them, the Periods that recur each year, the groups of days of the week, the tests of
@@ -86,8 +90,9 @@ which the script's table calls `median_error`:
 
 - "matches": the script made 11.94 again, and every other score, within 1 part in 1,000,000, from
   the same data and versions.
-- "matches, but not everything is as it was in the run", then what differs, such as another
-  version of numpy: the scores still agree.
+- "matches, but not everything could be checked or is as it was in the run", then which, such as
+  another version of numpy, or a run that doesn't say which Raw data rows it read: the scores still
+  agree.
 - "doesn't match": at least one score differs by more. The line names one, and the table above it
   shows how far off each is. If a Raw data file has changed too, the line says so, but the script
   can't say which difference moved the score.
@@ -103,7 +108,8 @@ part, so its script checks the Validation score alone and says so.
 For every Workflow but explore, each number goes by its name in the run log, such as `estimate`,
 `low` and `high`, or `p_value`. The Data packet's `run-log-actions.csv` says what each name means.
 For forecast, periods and describe, "matches" is said of the tables too. Where a table differs, the
-line names its file and column.
+line names its file and column. Where you gave `forecast.py` newer weeks, the line goes on to say
+whether they were used, and if not, why.
 
 ## What it can't tell you
 

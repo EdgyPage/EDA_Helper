@@ -13,9 +13,12 @@ columns the run read, as the Raw data has them. Its rows in weeks after the run'
 added to each series, the weeks between included, and the kept method, in its shape, is fitted
 again to them all. The script writes `NEWER_FILE` beside itself, a row for each measure,
 series and week ahead, says how many weeks came in, and names each week between with no row by
-its Monday. Its rows in the run's own weeks aren't read. Where there is nothing to forecast
-from it says why and writes no file. Either way what the run published is made again and
-compared as before.
+its Monday. Of its rows in the run's own weeks, only those of the last are read: where the run
+ended midweek and the Study's rows and the newer ones make that week whole, it is made from
+both, a row that is in both counted once. A week that isn't whole is left out, and named first.
+Where there is nothing to forecast from it says why and writes no file. The last line says
+whether the newer weeks were used, after the verdict. Either way what the run published is made
+again and compared as before.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ import test_steps_periods as periods_study
 from eda_helper import forecasting, replay_script, report_forecast, run_file, suite_models
 from eda_helper.guide import entries_of
 from eda_helper.records import LogRow
+from eda_helper.replay_forecast import is_often_without, weekdays_with_rows_of
 from eda_helper.replay_periods import LEADS_MODELS
 from eda_helper.replay_recipe import write_replay_scripts
 from eda_helper.run_plan import LEADS_MODEL_TYPES
@@ -456,6 +460,10 @@ class Newer:
         self.left.unlink(missing_ok=True)
         left = self.ran.finished(away, str(source))
         assert left.result["verdict"] == "matches", left.result["differences"]
+        said = left.result["newer_weeks"]
+        assert left.printed.splitlines()[-1] == f"matches. {said}"
+        was_used = "were used" if self.left.exists() else "weren't used"
+        assert said.startswith(f"The newer weeks in {source.name} {was_used}")
         return " ".join(left.printed.split())
 
 
@@ -497,9 +505,12 @@ def expected_ahead(history: np.ndarray, steps: int, held: dict[str, object]) -> 
     return forecast_again(history, steps, held)
 
 
-def assert_forecast_on(newer: Newer, rows: pd.DataFrame, weeks: int) -> None:
+def assert_forecast_on(newer: Newer, rows: pd.DataFrame, weeks: int, *,
+                       is_last_made_again: bool = False,
+                       left_out: tuple[pd.Timestamp, ...] = ()) -> None:
     """The file the script left forecasts on from the run's weeks and `weeks` more, by `rows`,
-    those after the run's last week alone."""
+    those after the run's last week alone, or those of that week too where it
+    `is_last_made_again`. The weeks `left_out` are filled in from those on each side."""
     ahead = pd.DataFrame(table_at(newer.left))
     assert list(ahead) == AHEAD
     [built] = [row for row in newer.ran.rows if row.action == "series_built"]
@@ -510,6 +521,9 @@ def assert_forecast_on(newer: Newer, rows: pd.DataFrame, weeks: int) -> None:
     before = pd.DataFrame(table_at(published))
     monday = weeks_of_rows(rows["day"])
     after = pd.date_range(newer.last_week + pd.Timedelta(weeks=1), periods=weeks, freq="7D")
+    if is_last_made_again:
+        after = after.insert(0, newer.last_week)
+        before = before[before["week"] != f"{newer.last_week:%Y-%m-%d}"]
     assert list(dict.fromkeys(ahead["series"])) == built.parameters["series"]
     grouping = built.parameters["grouping_column"]
     for name, own in ahead.groupby("series"):
@@ -520,6 +534,8 @@ def assert_forecast_on(newer: Newer, rows: pd.DataFrame, weeks: int) -> None:
         totals = values.groupby(monday[here]).agg(built.parameters["how"]).reindex(after)
         if built.parameters["how"] != "mean":
             totals = totals.fillna(0)
+        totals = totals.astype(float)
+        totals[totals.index.isin(left_out)] = np.nan
         history = pd.concat([pd.to_numeric(before.loc[before["series"] == name, "value"],
                                            errors="coerce"), totals], ignore_index=True)
         steps = built.parameters["horizon"]
@@ -646,7 +662,8 @@ def test_a_level_the_run_never_saw_is_named_and_the_merged_ones_stay_together(
     [built] = [row.parameters for row in ran.rows if row.action == "series_built"]
     monday = pd.Timestamp(built["parts"]["confirmation"]["last_week"]) + pd.Timedelta(weeks=1)
     sites = [*built["read_as_other"], "atlantis"]
-    newer = pd.DataFrame({"order_id": ["n1", "n2", "n3"], "order_date": f"{monday:%Y-%m-%d}",
+    days = [f"{monday + pd.Timedelta(days=day):%Y-%m-%d}" for day in (0, 3, 6)]
+    newer = pd.DataFrame({"order_id": ["n1", "n2", "n3"], "order_date": days,
                           "site": sites, "order_value": [10, 20, 30]})
     source = tmp_path / "newer.csv"
     newer.to_csv(source, index=False)
@@ -655,3 +672,163 @@ def test_a_level_the_run_never_saw_is_named_and_the_merged_ones_stay_together(
     ahead = pd.DataFrame(table_at(ran.script.with_name(NEWER_FILE)))
     assert list(dict.fromkeys(ahead["series"])) == built["series"]
     assert built["series"][-1] == "Other (2 levels)"
+
+
+# --- Weeks that aren't whole ------------------------------------------------------------------
+
+WEDNESDAY = 2
+
+
+@pytest.fixture(scope="module")
+def midweek(tmp_path_factory: pytest.TempPathFactory) -> Newer:
+    """The made forecast Study of BY_SITE, whose rows end on a Wednesday. Its `rows` are the
+    rest of that week and four weeks more."""
+    study = made_forecast(BY_SITE)
+    walked = forecast_study(study, tmp_path_factory.mktemp("midweek") / "study",
+                            last_weekday=WEDNESDAY)
+    longer, names = forecast_table(study, more_weeks=4)
+    rows = longer[~longer["row_id"].isin(walked.table["row_id"])].rename(columns=names)
+    return Newer(ran=Ran(study_folder=walked.study_folder, run_folder=walked.run_folder,
+                         workflow="forecast", has_raw_data=True), walked=walked, rows=rows)
+
+
+def own_rows_of(study: Newer) -> pd.DataFrame:
+    """The Study's own Raw rows."""
+    return study.walked.table.rename(columns=study.walked.names)
+
+
+def last_rows_of(study: Newer) -> pd.DataFrame:
+    """The Study's own rows of the run's last week."""
+    own = own_rows_of(study)
+    return own[weeks_of_rows(own["day"]) == study.last_week]
+
+
+def test_a_week_the_run_ended_in_is_made_from_the_study_s_rows_and_the_newer_ones(
+        midweek: Newer, tmp_path: Path) -> None:
+    own = last_rows_of(midweek)
+    rest = midweek.rows[weeks_of_rows(midweek.rows["day"]) == midweek.last_week]
+    assert len(own) and len(rest)
+    printed = midweek.forecast_on(midweek.rows, tmp_path / "away")
+    assert (f"that of {midweek.last_week:%Y-%m-%d}, is made again from both: {len(own)} rows "
+            f"of the Study and {len(rest)} more") in printed
+    assert "4 weeks" in printed
+    assert_forecast_on(midweek, pd.concat([own, midweek.rows]), 4, is_last_made_again=True)
+
+
+def test_a_row_in_both_the_study_and_the_file_counts_once_and_one_alike_counts_too(
+        midweek: Newer, tmp_path: Path) -> None:
+    """The Unit key tells a row that is in both from another with the same values."""
+    alike = last_rows_of(midweek).iloc[[0]].assign(row_id="another")
+    whole = pd.concat([own_rows_of(midweek), alike, midweek.rows])
+    printed = midweek.forecast_on(whole, tmp_path / "away")
+    assert f"{len(last_rows_of(midweek))} rows are in both the Study" in printed
+    assert_forecast_on(midweek, pd.concat([last_rows_of(midweek), alike, midweek.rows]), 4,
+                       is_last_made_again=True)
+
+
+def test_a_week_made_from_both_is_the_same_from_the_clean_dataset(
+        midweek: Newer, tmp_path: Path) -> None:
+    ran = copy_of(midweek.ran, tmp_path / "copy")
+    (ran.study_folder / "raw" / "rows.csv").unlink()
+    without = dataclasses.replace(midweek, ran=ran)
+    source = tmp_path / "newer.csv"
+    pd.concat([own_rows_of(midweek), midweek.rows]).to_csv(source, index=False)
+    left = ran.finished(tmp_path / "away", str(source))
+    assert left.result["newer_weeks"].startswith("The newer weeks in newer.csv were used")
+    assert_forecast_on(without, pd.concat([last_rows_of(midweek), midweek.rows]), 4,
+                       is_last_made_again=True)
+
+
+@pytest.mark.parametrize("days_that_came", [(), (5, 6)])
+def test_a_week_the_run_ended_in_that_stays_part_empty_is_left_out_and_named_first(
+        days_that_came: tuple[int, ...], midweek: Newer, tmp_path: Path) -> None:
+    """With none of the rest of the week, and with its Thursday and Friday missing."""
+    is_rest = weeks_of_rows(midweek.rows["day"]) == midweek.last_week
+    weekday = pd.to_datetime(midweek.rows["day"]).dt.dayofweek
+    rows = midweek.rows[~is_rest | weekday.isin(days_that_came)]
+    left_out = len(last_rows_of(midweek)) + int((is_rest & weekday.isin(days_that_came)).sum())
+    printed = midweek.forecast_on(rows, tmp_path / "away")
+    said = f"The week of {midweek.last_week:%Y-%m-%d} isn't whole"
+    assert said in printed and f"with its {left_out} rows" in printed
+    first = midweek.last_week + pd.Timedelta(weeks=5)
+    assert f"the first week forecast, that of {first:%Y-%m-%d}, rests partly on" in printed
+    assert printed.index(said) < printed.index("4 weeks")
+    assert_forecast_on(midweek, rows, 4, is_last_made_again=True,
+                       left_out=(midweek.last_week,))
+
+
+def test_the_newest_week_of_the_file_is_left_out_where_it_isn_t_over(
+        newer: Callable[[int], Newer], tmp_path: Path) -> None:
+    study = newer(BY_SITE)
+    newest = study.last_week + pd.Timedelta(weeks=4)
+    rows = study.rows[pd.to_datetime(study.rows["day"]) <= newest + pd.Timedelta(days=2)]
+    left_out = int((weeks_of_rows(rows["day"]) == newest).sum())
+    printed = study.forecast_on(rows, tmp_path / "away")
+    assert f"The week of {newest:%Y-%m-%d} isn't whole" in printed
+    assert f"with its {left_out} rows" in printed
+    assert f"the first week forecast is that of {newest:%Y-%m-%d}" in printed
+    assert "3 weeks" in printed
+    assert_forecast_on(study, rows, 3)
+
+
+def test_a_file_that_starts_midweek_has_that_week_left_out_and_filled_in(
+        newer: Callable[[int], Newer], tmp_path: Path) -> None:
+    study = newer(BY_SITE)
+    first = study.last_week + pd.Timedelta(weeks=1)
+    rows = study.rows[pd.to_datetime(study.rows["day"]) >= first + pd.Timedelta(days=3)]
+    printed = study.forecast_on(rows, tmp_path / "away")
+    assert f"The week of {first:%Y-%m-%d} isn't whole" in printed
+    assert "Of those, 1 week left out above is filled in." in printed
+    assert_forecast_on(study, rows, 4, left_out=(first,))
+
+
+def test_a_file_whose_only_newer_week_isn_t_over_gives_no_forecast(
+        newer: Callable[[int], Newer], tmp_path: Path) -> None:
+    study = newer(BY_SITE)
+    first = study.last_week + pd.Timedelta(weeks=1)
+    printed = study.forecast_on(
+        study.rows[pd.to_datetime(study.rows["day"]) <= first + pd.Timedelta(days=1)],
+        tmp_path / "away")
+    assert f"The week of {first:%Y-%m-%d} isn't whole" in printed
+    assert not study.left.exists()
+
+
+def test_a_run_whose_last_week_the_file_only_completes_is_forecast_on_from_it(
+        midweek: Newer, tmp_path: Path) -> None:
+    rest = midweek.rows[weeks_of_rows(midweek.rows["day"]) == midweek.last_week]
+    midweek.forecast_on(rest, tmp_path / "away")
+    assert_forecast_on(midweek, pd.concat([last_rows_of(midweek), rest]), 0,
+                       is_last_made_again=True)
+
+
+def test_a_study_whose_rows_can_t_be_read_says_the_newer_weeks_weren_t_used(
+        midweek: Newer, tmp_path: Path) -> None:
+    ran = copy_of(midweek.ran, tmp_path / "copy")
+    (ran.study_folder / "raw" / "rows.csv").unlink()
+    shutil.rmtree(next(ran.study_folder.glob("clean-*")))
+    source = tmp_path / "newer.csv"
+    midweek.rows.to_csv(source, index=False)
+    left = ran.finished(tmp_path / "away", str(source))
+    assert left.result["verdict"].startswith("Not reproduced")
+    assert "The newer weeks in newer.csv weren't used" in left.printed.splitlines()[-1]
+
+
+def test_the_intervals_on_newer_weeks_say_how_few_validation_weeks_they_rest_on(
+        newer: Callable[[int], Newer], tmp_path: Path) -> None:
+    study = newer(BY_SITE)
+    [built] = [row.parameters for row in study.ran.rows if row.action == "series_built"]
+    printed = study.forecast_on(study.rows, tmp_path / "away")
+    assert (f"rest on {built['parts']['validation']['weeks']} Validation weeks, so they can be "
+            "far off") in printed
+
+
+@pytest.mark.parametrize(("open_days", "lacking", "is_whole"), [
+    (range(5), (5, 6), True), (range(5), (4, 5, 6), False), (range(7), (6,), False),
+    (range(7), (), True)])
+def test_a_week_is_whole_by_the_days_the_run_s_own_weeks_have_rows_on(
+        open_days: range, lacking: tuple[int, ...], is_whole: bool) -> None:
+    """A business closed at weekends has whole weeks that end on a Friday."""
+    days = np.array([7 * week + day for week in range(40) for day in open_days])
+    monday = np.flatnonzero((np.arange(7) + 3) % 7 == 0)[0]
+    lacks = np.isin(np.arange(7), lacking)
+    assert is_often_without(weekdays_with_rows_of(days + monday), lacks) == is_whole

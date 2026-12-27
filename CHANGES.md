@@ -361,7 +361,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   the Report, writes those tables to a folder beside itself, and compares both with the Data
   packet's. `forecast.py` also forecasts on from newer weeks: name a CSV file of the newer rows after
   it, and it says how many weeks came in, warns of a week with no row, in the file or in one series,
-  and writes the weeks ahead.
+  and writes the weeks ahead. If the run ended midweek, it makes that week again from the Study's rows
+  and the newer ones. It leaves out a week whose rows don't make it whole, and says so. Its last line
+  says whether the newer weeks were used, and if not, why.
   Each script lists what it leaves out, such as the search along the timeline or the unusual rows.
   The run logs of the three now also hold how each column was read and the software versions. Where a
   describe run read a capability, the packet's `rows.csv` numbers each row's Unit in a column named

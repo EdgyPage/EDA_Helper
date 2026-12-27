@@ -1268,7 +1268,8 @@ It doesn't make these again:
 The run has one Replay script.
 {{starts}}
 
-It makes each number and table listed below again, and compares it with the Report's:
+It makes the numbers and tables listed below again, and compares each with the Report's. It
+doesn't make every number of the Report: what it leaves out is listed after them.
 
 {{covered}}
 
@@ -1287,10 +1288,12 @@ the columns that `types` lists in the script, written as the Raw data has them:
 
 The script adds each week after the run's last one to the series, says how many came in and
 names any with no row, fits each method the run kept to every week, and writes the weeks ahead
-to `{REPLAY_FOLDER}/{NEWER_FILE}`. The newer weeks aren't used to choose the
-method again or to check it, so make a new run once much has come in. Make one too if the run's
-last week wasn't over: the rest of that week is left out. The last line is about the run's
-numbers alone. Whether there is a forecast from newer weeks is printed above it.
+to `{REPLAY_FOLDER}/{NEWER_FILE}`. If the run's last week wasn't over, the
+script makes it again from the Study's rows and the newer ones, and a row that is in both counts
+once. A week whose rows don't make it whole, such as the file's newest one before it is over, is
+left out, and the script says so first. The newer weeks aren't used to choose the method again
+or to check it, so make a new run once much has come in. After the verdict, the last line says
+whether the newer weeks were used, and if not, why.
 
 """}
 _README_NO_ESTIMATES = """
@@ -1417,11 +1420,12 @@ def script_text_of(log: list[LogRow] | None, name: str) -> str:
         return ""
     recipes, reasons = estimates_recipes_in(log)
     if name in recipes:
-        return (f"To check these numbers, run {PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py, a "
-                "Replay script that makes them again without EDA Helper. "
-                f"{recipes[name]['about']['starts']} It opens by listing what it makes again "
-                f"and what it doesn't. The packet's {README_FILE} says how to run it. The "
-                "Toolbox hasn't run it.")
+        return ("To check the numbers it covers, run "
+                f"{PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py, a Replay script that makes them "
+                "again without EDA Helper. It doesn't make "
+                "every number of this Report: it opens by listing those it makes and those it "
+                f"doesn't. {recipes[name]['about']['starts']} The packet's {README_FILE} says "
+                "how to run it. The Toolbox hasn't run it.")
     if name in reasons:
         return f"{name} {_NONE_YET} {reasons[name]}."
     return ""

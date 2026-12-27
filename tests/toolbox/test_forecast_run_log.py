@@ -379,7 +379,7 @@ def _logged_at(series: int) -> Callable[[], list[LogRow]]:
     def job() -> list[LogRow]:
         log: list[LogRow] = []
         steps_forecast._log_series(log, "clean-orders-1", section,
-                                   {"measure": "cost", "how": "mean"}, table, [])
+                                   {"measure": "cost", "how": "mean"}, table, [], "order_id")
         for name in names:
             steps_forecast._log_forecast(log, "cost", name, forecast)
         return log

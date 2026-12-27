@@ -810,7 +810,10 @@ ACTIONS: dict[str, Action] = {
             "horizon": "how many weeks ahead are forecast",
             "parts": "how many weeks each part has, and its first and last week by its Monday: "
                      "training, which the methods are fitted to; validation, which chooses the "
-                     "method; and confirmation, held out to check it once"}),
+                     "method; and confirmation, held out to check it once",
+            "unit_key": "the column that says which Unit each row is of, by which the Replay "
+                        "script tells a newer row from one the run already counted; empty for "
+                        "none"}),
     "forecast_method_kept": Action(
         meaning="A method was kept for a series: the one with the lowest error over the "
                 "Validation weeks where it beats seasonal naive (the same week a year before) "

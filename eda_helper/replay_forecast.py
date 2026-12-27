@@ -9,7 +9,9 @@ measure's weekly series (`MeasureWeeks`); `kept`, each series' method as fitted
 
 The person can name a CSV file of newer rows after the script's name. `add_newer_rows` puts them
 under the run's own, marked in `split`, so that what prepare made is made of them too. Every
-step before `forecast_from_newer_weeks` leaves them out.
+step before `forecast_from_newer_weeks` leaves them out. That step makes the run's last week
+again where the run ended midweek and the newer rows complete it, and leaves out a week that
+isn't whole. What the last line of the run says of the newer weeks is in `NEWER_WEEKS_SAID`.
 """
 
 from __future__ import annotations
@@ -22,12 +24,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .forecasting import (INTERVAL_COLUMNS, LEVELS, SEASONAL_NAIVE, STL, Shape, _chunk_weeks,
-                          _Fitted, _forward_frame, _held_out_and_forward, _known_inputs, _mase,
-                          _model_of, _naive_scale, _pattern_p, _quiet_fit, _rolling_errors,
-                          _se_multiples, _week_values_of,
+from .forecasting import (FEW_WEEKS, INTERVAL_COLUMNS, LEVELS, SEASONAL_NAIVE, STL, Shape,
+                          _chunk_weeks, _Fitted, _forward_frame, _held_out_and_forward,
+                          _known_inputs, _mase, _model_of, _naive_scale, _pattern_p, _quiet_fit,
+                          _rolling_errors, _se_multiples, _week_values_of,
                           weekly_series_and_merged_levels)
-from .period_search import days_of, mondays_of
+from .period_search import DAYS_IN_WEEK, MISSING_DAY, days_of, mondays_of, weekday_of
 from .replay_functions import (finished_column_of, raw_blocks_of, starting_codes_of,
                                typed_values_of)
 from .replay_tables import SCRIPT_FOLDER, add_numbers
@@ -41,6 +43,14 @@ BEFORE, HELD_OUT_WEEKS, EVERY_WEEK = "earlier", "confirmation", "every week"
 NEWER_FILE = "forecast-from-newer-weeks.csv"
 # The most weeks with no row that are named one by one.
 MOST_WEEKS_NAMED = 20
+# A week with no row on some of its days is whole where at least this share of the run's own
+# weeks have none on those days either.
+OFTEN_WITHOUT = 0.1
+# Whether the newer weeks were used, and if not, why: one sentence or more, once it is known.
+NEWER_WEEKS_SAID: list[str] = []
+# What a week with no row can do to the forecast.
+IF_ONLY_MISSING = ("If there were rows and the file lacks them, that moves the forecast. By "
+                   "how much isn't known.")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -99,12 +109,31 @@ def add_newer_rows(columns: dict[str, pd.Series], split: dict[str, object], *,
     try:
         newer = newer_columns_of(path, columns, types, cleaning_of_newer_rows(split))
     except ValueError as error:
-        print(f"{error} So there is no forecast from newer weeks.")
+        say_newer_weeks_unused(path, str(error))
         return
     for name, (own, added) in newer.items():
         columns[name] = pd.concat([own, added], ignore_index=True)
     split["is_of_the_run"] = np.arange(len(columns[name])) < rows
     split["newer_file"] = path
+
+
+def say_newer_weeks_unused(path: Path, why: str) -> None:
+    """Say that the newer weeks of the file at `path` aren't used, and `why`, a sentence, now
+    and in the last line."""
+    print(f"{why} So there is no forecast from newer weeks.")
+    NEWER_WEEKS_SAID.append(f"The newer weeks in {path.name} weren't used. {why}")
+
+
+def newer_weeks_said() -> str:
+    """What the last line says of the newer weeks, after the verdict; nothing where no file of
+    them is named."""
+    path = newer_file_named()
+    if path is None:
+        return ""
+    if not NEWER_WEEKS_SAID:
+        return (f"The newer weeks in {path.name} weren't used, since this stopped before it "
+                "came to them.")
+    return NEWER_WEEKS_SAID[-1]
 
 
 def cleaning_of_newer_rows(split: dict[str, object]
@@ -246,67 +275,225 @@ def interval_name_of(measure: str, series: str, level: int | str) -> str:
 # --- On from newer weeks ----------------------------------------------------------------------
 
 
+@dataclass(frozen=True, kw_only=True)
+class NewerWeeks:
+    """What a file of newer rows changes: the `weeks` to add to each series, in place of the
+    run's last one where they start with it; those of them with rows (`came_in`), and those that
+    aren't whole (`left_out`); and the rows they are made from (`is_counted`)."""
+
+    weeks: pd.DatetimeIndex
+    came_in: pd.DatetimeIndex
+    left_out: pd.DatetimeIndex
+    is_counted: np.ndarray
+
+
 def forecast_from_newer_weeks(packet: Path, columns: dict[str, pd.Series],
                               split: dict[str, object], weekly: dict[str, MeasureWeeks],
                               kept: dict[tuple[str, str], KeptMethod]) -> None:
-    """Where newer rows were added, add those of the weeks after the run's last one to each
-    series, fit the method kept to them all, in the shape it had, and write the weeks ahead to
-    `NEWER_FILE` beside this script. A newer row in the run's own weeks isn't read, since the
-    run counted those weeks already."""
+    """Where newer rows were added, add the weeks they make to each series, fit the method kept
+    to them all, in the shape it had, and write the weeks ahead to `NEWER_FILE` beside this
+    script. The run's last week is made again where the newer rows complete it, and a week that
+    isn't whole is left out. No newer row of an earlier week is read, since the run counted
+    those weeks already."""
     if newer_file_named() is None:
         return
     left = packet / SCRIPT_FOLDER / NEWER_FILE
     left.unlink(missing_ok=True)
-    if split["newer_file"] is None:
+    path = split["newer_file"]
+    if path is None:
         return
     first = next(iter(weekly.values()))
-    last_week = next(iter(first.series.values())).index[-1]
-    days = pd.Series(columns[first.date][~split["is_of_the_run"]].to_numpy())
-    dated = days.dropna()
-    mondays = mondays_of(days_of(dated, first.date)).astype("datetime64[D]")
-    came_in = pd.DatetimeIndex(np.unique(mondays)).astype(week_dtype_of(first))
-    came_in = came_in[came_in > last_week]
-    if not len(came_in):
-        print(f"{split['newer_file'].name} has no row after the run's last week, which starts "
-              f"on {last_week:%Y-%m-%d}, so there is nothing newer to forecast from.")
+    run_weeks = next(iter(first.series.values())).index
+    last_week = run_weeks[-1]
+    added = newer_weeks_of(columns, split, first.date, run_weeks)
+    if added is None:
+        say_newer_weeks_unused(path, f"{path.name} has no whole week after the run's last "
+                                     f"one, which starts on {last_week:%Y-%m-%d}, and no "
+                                     "rows that complete that one.")
         return
-    weeks = pd.date_range(last_week + pd.Timedelta(weeks=1), came_in[-1], freq="7D")
-    say_which_weeks_came_in(weeks, came_in, last_week)
-    newer = {measure: newer_values_of(columns, split, read, measure, came_in, weeks)
+    say_which_weeks_came_in(added, last_week)
+    newer = {measure: newer_values_of(columns, read, measure, added)
              for measure, read in weekly.items()}
     ahead = []
     for (measure, series), method in kept.items():
         found = weeks_ahead_of(weekly[measure].series[series], newer[measure][series], method,
                                measure, series)
         if found is None:
-            print(f"{method.fitted.method} couldn't forecast {measure}, {series} from the "
-                  "newer weeks, so there is no forecast from them.")
+            say_newer_weeks_unused(path, f"{method.fitted.method} couldn't forecast {measure}, "
+                                         f"{series} from them.")
             return
         ahead.append(found)
     pd.concat(ahead, ignore_index=True).to_csv(left, index=False, encoding="utf-8",
                                                lineterminator="\n")
-    print(f"The forecast from these weeks is in {NEWER_FILE}, beside this script. Each "
-          "interval reaches as many standard errors as in the run. The newer weeks weren't "
-          "used to choose the method again or to check it.")
+    # Each series holds out as many Validation weeks as it forecasts.
+    behind = next(iter(kept.values())).horizon
+    caution = ", so they can be far off" if behind < FEW_WEEKS else ""
+    print(f"The forecast from these weeks is in {NEWER_FILE}, beside this script. Its "
+          "intervals reach as many standard errors as in the run. Those widths rest on "
+          f"{count_of(behind, 'Validation week')}{caution}. The newer weeks weren't used to "
+          "choose the method again or to check it.")
+    said = (f"The newer weeks in {path.name} were used, up to the week of "
+            f"{added.weeks[-1]:%Y-%m-%d}. The forecast from them is in {NEWER_FILE}.")
+    if len(added.left_out):
+        said += (f" Left out, since not whole: {weeks_named(added.left_out)}, each named by "
+                 "its Monday.")
+    NEWER_WEEKS_SAID.append(said)
 
 
-def week_dtype_of(measure: MeasureWeeks) -> np.dtype:
-    """How the weeks of `measure` are held."""
-    return next(iter(measure.series.values())).index.dtype
+def newer_weeks_of(columns: dict[str, pd.Series], split: dict[str, object], date: str,
+                   run_weeks: pd.DatetimeIndex) -> NewerWeeks | None:
+    """The weeks the newer rows add after the run's own, `run_weeks`, by the column `date`, and
+    the last of those where they complete it; None where they do neither. Say first which weeks
+    aren't whole, and which newer rows aren't read."""
+    is_own = split["is_of_the_run"]
+    days = days_of(columns[date], date)
+    is_dated = days != MISSING_DAY
+    mondays = np.full(len(days), MISSING_DAY)
+    mondays[is_dated] = mondays_of(days[is_dated])
+    last = int(run_weeks[-1].to_datetime64().astype("datetime64[D]").astype(np.int64))
+    is_last = mondays == last
+    is_repeat = np.zeros(len(days), dtype=bool)
+    is_repeat[is_last] = are_repeats(
+        {name: values[is_last] for name, values in columns.items()}, is_own[is_last])
+    is_newer = ~is_own & (mondays >= last) & ~is_repeat
+    is_own_last = is_own & is_last
+    say_which_rows_are_not_read(
+        split["newer_file"].name, without_a_date=int(np.sum(~is_own & ~is_dated)),
+        in_earlier_weeks=int(np.sum(~is_own & is_dated & (mondays < last))),
+        in_both=int(np.sum(is_repeat)))
+    present = weekdays_with_rows_of(days[is_own & is_dated & (mondays < last)])
+    is_counted = is_own_last | is_newer
+    lacking = {int(week): days_unknown_in(week, days[is_own_last], days[is_newer])
+               for week in np.unique(mondays[is_counted])}
+    whole = [week for week, unknown in lacking.items()
+             if is_often_without(present, np.isin(np.arange(DAYS_IN_WEEK),
+                                                  weekday_of(unknown)))]
+    left_out = [week for week in lacking if week not in whole]
+    completes = bool(np.any(is_newer & is_last))
+    end = max((week for week in whole if week > last or completes), default=None)
+    for week in left_out:
+        rows = np.sum(is_own_last & (mondays == week)), np.sum(is_newer & (mondays == week))
+        say_week_is_left_out(week, lacking[week], *map(int, rows), end)
+    if end is None:
+        return None
+    for week in whole:
+        if len(lacking[week]) and week <= end:
+            print(f"The week of {date_text_of(week)} is read as whole, though no row is known "
+                  f"for {dates_named(lacking[week])}: at least 1 in {1 / OFTEN_WITHOUT:.0f} of "
+                  "the run's own weeks have none on those days of the week either.")
+    start = last
+    if completes and last in whole:
+        print(f"The run's last week, that of {date_text_of(last)}, is made again from both: "
+              f"{count_of(int(np.sum(is_own_last)), 'row')} of the Study and "
+              f"{int(np.sum(is_newer & is_last)):,} more. The run counted it without those.")
+    elif last in whole:
+        start = last + DAYS_IN_WEEK
+    read = [week for week in whole if start <= week <= end]
+    weeks, came_in, not_whole = (
+        pd.DatetimeIndex(np.array(each, dtype=np.int64).astype("datetime64[D]")
+                         ).astype(run_weeks.dtype)
+        for each in (range(start, end + 1, DAYS_IN_WEEK), read, left_out))
+    return NewerWeeks(weeks=weeks, came_in=came_in, left_out=not_whole, is_counted=is_counted)
 
 
-def say_which_weeks_came_in(weeks: pd.DatetimeIndex, came_in: pd.DatetimeIndex,
-                            last_week: pd.Timestamp) -> None:
-    """Say how many `weeks` were added after the run's `last_week`, and which have no row."""
-    print(f"This adds {count_of(len(weeks), 'week')} after the run's last one, which starts "
-          f"on {last_week:%Y-%m-%d}: from {weeks[0]:%Y-%m-%d} to {weeks[-1]:%Y-%m-%d}, each "
-          "named by its Monday. The last is read as a whole week, so leave out a week that "
-          "isn't over.")
-    empty = weeks.difference(came_in)
+def are_repeats(columns: dict[str, pd.Series], is_own: np.ndarray) -> np.ndarray:
+    """Which rows are a newer one's copy of a row of the run, the same in each of `columns`,
+    given which rows are the run's (`is_own`), which come first. Of three newer rows alike, with
+    two such in the run, two are copies."""
+    rows = pd.DataFrame({place: values.reset_index(drop=True)
+                         for place, values in enumerate(columns.values())})
+    rows["copy"] = rows.groupby([*rows.columns, is_own], dropna=False, observed=True).cumcount()
+    return rows.duplicated().to_numpy()
+
+
+def weekdays_with_rows_of(days: np.ndarray) -> np.ndarray:
+    """For each week with any of `days`, whether each of its days, Monday to Sunday, has one."""
+    weeks, places = np.unique(mondays_of(days), return_inverse=True)
+    present = np.zeros((len(weeks), DAYS_IN_WEEK), dtype=bool)
+    present[places, weekday_of(days)] = True
+    return present
+
+
+def is_often_without(present: np.ndarray, is_lacking: np.ndarray) -> bool:
+    """Whether at least `OFTEN_WITHOUT` of the weeks of `present` have no row on any of the days
+    of the week that `is_lacking` marks."""
+    return bool(np.mean(~present[:, is_lacking].any(axis=1)) >= OFTEN_WITHOUT)
+
+
+def days_unknown_in(week: int, own: np.ndarray, newer: np.ndarray) -> np.ndarray:
+    """The days of the `week` that start on that Monday which neither the run's rows, up to the
+    last of the days `own`, nor the newer ones, from the first of the days `newer` after that to
+    their last, can say anything of."""
+    days = np.arange(week, week + DAYS_IN_WEEK)
+    unknown = days > own.max()
+    after = newer[newer > own.max()]
+    if len(after):
+        unknown &= (days < after.min()) | (days > after.max())
+    return days[unknown]
+
+
+def date_text_of(day: int) -> str:
+    """The date of a day number."""
+    return str(np.datetime64(int(day), "D"))
+
+
+def dates_named(days: np.ndarray) -> str:
+    """The dates of the day numbers `days`."""
+    return ", ".join(date_text_of(day) for day in days)
+
+
+def say_which_rows_are_not_read(name: str, *, without_a_date: int, in_earlier_weeks: int,
+                                in_both: int) -> None:
+    """Say how many rows of the file `name` aren't read, and why."""
+    if without_a_date:
+        print(f"{count_of(without_a_date, 'row')} of {name} with no date this can read are in "
+              "no week.")
+    if in_earlier_weeks:
+        print(f"{count_of(in_earlier_weeks, 'row')} of {name} in weeks before the run's last "
+              "one aren't read, since the run counted those weeks.")
+    if in_both:
+        print(f"Of the run's last week, {count_of(in_both, 'row')} are in both the Study and "
+              f"{name}, the same in every column read, and count once.")
+
+
+def say_week_is_left_out(week: int, unknown: np.ndarray, own: int, newer: int,
+                         end: int | None) -> None:
+    """Say that the `week` that starts on that Monday isn't whole, with no row on its `unknown`
+    days, how many rows of the run (`own`) and `newer` ones that leaves out, and what it does to
+    the forecast from the weeks up to `end`."""
+    print(f"Warning: The week of {date_text_of(week)} isn't whole. No row is known for "
+          f"{dates_named(unknown)}, and fewer than 1 in {1 / OFTEN_WITHOUT:.0f} of the run's "
+          f"own weeks have none on those days of the week. So it is left out, with its "
+          f"{count_of(own + newer, 'row')} ({own:,} of the Study and {newer:,} newer).")
+    if own:
+        print("The run counted that week by the rows it had, so its own forecast rests on "
+              "them.")
+    if end is None:
+        return
+    first = date_text_of(end + DAYS_IN_WEEK)
+    if week > end:
+        print(f"So the first week forecast is that of {first}.")
+    else:
+        print("That week's value is filled in from the weeks on each side, so the first "
+              f"week forecast, that of {first}, rests partly on that guess.")
+
+
+def say_which_weeks_came_in(added: NewerWeeks, last_week: pd.Timestamp) -> None:
+    """Say how many weeks were `added` after the run's `last_week`, and which have no row."""
+    after = added.weeks[added.weeks > last_week]
+    if len(after):
+        print(f"This adds {count_of(len(after), 'week')} after the run's last one, which "
+              f"starts on {last_week:%Y-%m-%d}: from {after[0]:%Y-%m-%d} to "
+              f"{after[-1]:%Y-%m-%d}, each named by its Monday.")
+        filled_in = len(after.intersection(added.left_out))
+        if filled_in:
+            print(f"Of those, {count_of(filled_in, 'week')} left out above "
+                  f"{'is' if filled_in == 1 else 'are'} filled in.")
+    empty = after.difference(added.came_in).difference(added.left_out)
     if len(empty):
         print(f"Warning: no newer row falls in the weeks of {weeks_named(empty)}. As in "
               "the run, such a week's sum or count is 0, and its mean is filled in from the "
-              "weeks on each side. If the rows are only missing, the forecast is wrong.")
+              f"weeks on each side. {IF_ONLY_MISSING}")
 
 
 def weeks_named(weeks: pd.DatetimeIndex) -> str:
@@ -317,15 +504,14 @@ def weeks_named(weeks: pd.DatetimeIndex) -> str:
     return named
 
 
-def newer_values_of(columns: dict[str, pd.Series], split: dict[str, object],
-                    read: MeasureWeeks, measure: str, came_in: pd.DatetimeIndex,
-                    weeks: pd.DatetimeIndex) -> dict[str, pd.Series]:
-    """The value of each of the newer `weeks` in each series of `measure`, totalled as the run
-    did. A level the run never saw is in no series, and is named. So is each series with no
-    value in a week that `came_in`, where the file has rows."""
-    is_newer = ~split["is_of_the_run"]
-    group = None if read.grouping is None else columns[read.grouping][is_newer]
-    totals = _chunk_weeks(columns[read.date][is_newer], columns[measure][is_newer], read.how,
+def newer_values_of(columns: dict[str, pd.Series], read: MeasureWeeks, measure: str,
+                    added: NewerWeeks) -> dict[str, pd.Series]:
+    """The value of each week `added` in each series of `measure`, totalled as the run did, and
+    missing where the week is left out. A level the run never saw is in no series, and is named.
+    So is each series with no value in a week that came in."""
+    weeks, counted = added.weeks, added.is_counted
+    group = None if read.grouping is None else columns[read.grouping][counted]
+    totals = _chunk_weeks(columns[read.date][counted], columns[measure][counted], read.how,
                           group)
     days = pd.Series(weeks).to_numpy().astype("datetime64[D]").astype(np.int64)
     totals = totals[totals.index.get_level_values("monday").isin(days)]
@@ -343,21 +529,24 @@ def newer_values_of(columns: dict[str, pd.Series], split: dict[str, object],
         own = pd.DataFrame({"total": 0.0, "rows": 0}, index=days)
         if name in named.index.get_level_values("level"):
             own = named.loc[name].reindex(days, fill_value=0)
-        lacking = weeks[own["rows"].to_numpy() == 0].intersection(came_in)
+        lacking = weeks[own["rows"].to_numpy() == 0].intersection(added.came_in)
         if len(lacking):
             print(f"Warning: {series_name_of(measure, name)} has no newer value in the weeks "
                   f"of {weeks_named(lacking)}, though the file has rows then. As in the run, "
                   "such a week's sum or count is 0, and its mean is filled in from the weeks "
-                  "on each side.")
-        values[name] = pd.Series(_week_values_of(own, read.how).to_numpy(dtype=float),
-                                 index=weeks)
+                  f"on each side. {IF_ONLY_MISSING}")
+        week_values = _week_values_of(own, read.how).to_numpy(dtype=float)
+        week_values = np.where(weeks.isin(added.left_out), np.nan, week_values)
+        values[name] = pd.Series(week_values, index=weeks)
     return values
 
 
 def weeks_ahead_of(own: pd.Series, newer: pd.Series, method: KeptMethod, measure: str,
                    series: str) -> pd.DataFrame | None:
-    """The weeks ahead of one series once the `newer` weeks are added to the run's `own`, with
-    its 80% and 95% intervals; None where the method can't forecast them."""
+    """The weeks ahead of one series once the `newer` weeks are added to the run's `own`, in
+    place of any they share, with its 80% and 95% intervals; None where the method can't
+    forecast them."""
+    own = own[own.index < newer.index[0]]
     history = pd.concat([own, newer]).interpolate(limit_direction="both").to_numpy(dtype=float)
     ahead_weeks = pd.date_range(newer.index[-1] + pd.Timedelta(weeks=1), periods=method.horizon,
                                 freq="7D")

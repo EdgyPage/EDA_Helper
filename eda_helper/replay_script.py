@@ -631,7 +631,9 @@ STEPS |= {step.function.__name__: step for step in (
     _Step(function=forecast.forecast_from_newer_weeks,
           reads="packet, columns, split, weekly, kept", gives="",
           why="If you named a file of newer rows, forecast on from them: add the weeks after "
-              "the run's last one, and fit each method to them all."),
+              "the run's last one, and fit each method to them all. If the run ended midweek, "
+              "its last week is made again from the Study's rows and the newer ones. A week "
+              "that isn't whole is left out, and named."),
     _Step(function=periods.start_searches, reads="", gives="searched, numbers, tables",
           why="Start with no search, no number and no table. The steps below add each one they "
               "make."),
@@ -656,17 +658,19 @@ STEPS |= {step.function.__name__: step for step in (
               "groups on the later half."),
     _Step(function=periods.find_leads, reads="columns, split, numbers, tables", gives="",
           why="Find the Leads: fit each of the `models` on the Training rows, and look on the "
-              "Validation rows for the groups that every one of them misses measurably more "
-              "than overall. `gap_closed_by_columns` is the share of the gap between the two "
-              "that the Predictors explain. Below 0, they explain none of it. A Lead says "
-              "where to ask people, and is no finding."),
+              "Validation rows for the groups that every one of them misses by more than "
+              "overall, and by more than chance alone often brings. `gap_closed_by_columns` is "
+              "the share of the gap between the two that the Predictors explain. Below 0, they "
+              "explain none of it. A Lead says where to ask people, and is no finding."),
     _Step(function=describe.keep_rows_described, reads="columns, split", gives="rows",
           why="Keep only the rows the run described: those of `parts`, without any that the "
               "Split left out."),
     _Step(function=describe.describe_distributions, reads="columns, numbers, tables", gives="",
           why="Distributions: each measure's quantiles, the distributions fitted to it, and "
-              "each category's levels. Of the distributions, the one with the lowest AIC fits "
-              "best."),
+              "each category's levels. The distribution kept is the one of those tried with "
+              "the lowest AIC, which can still fit badly. A measure of whole numbers can keep "
+              "two, since the AIC of a continuous distribution and that of one for counts "
+              "can't be compared, so the best of each kind is kept."),
     _Step(function=describe.count_missing, reads="columns, rows, tables", gives="",
           why="Missing values: how many each column has, and which go missing together."),
     _Step(function=describe.measure_pairs, reads="columns, rows, numbers, tables", gives="",
@@ -702,6 +706,7 @@ _ALWAYS = (functions.tell, functions.version_differences_of, functions.compared_
            functions.score_differences_of, functions.replay_verdict_of, functions.report_result)
 # What a script that makes tables again needs too.
 _FOR_TABLES = (replay_tables.table_differences_of, replay_tables.verdict_with_tables)
+_FOR_NEWER_WEEKS = (forecast.newer_weeks_said,)
 
 _SCRIPT = '''{opening}
 
@@ -783,7 +788,7 @@ def run_and_compare(make_again: Callable[[Path, Path, list[str]],
         apart = score_differences_of(compared, TOLERANCE)
         verdict = replay_verdict_of(differences, apart, len(compared){noun}){tables}
     report_result(here.with_name(f"{{MODEL}}-result.json"), MODEL, compared, verdict,
-                  [*differences, *apart]{noun})
+                  [*differences, *apart]{noun}{newer_weeks})
 
 
 {definitions}
@@ -840,6 +845,8 @@ def write_script(recipe: Path) -> tuple[Path, Path]:
     needed = [*_functions_called_by(content), *_ALWAYS]
     if "tables_folder" in content.get("about", {}):
         needed += _FOR_TABLES
+    if content.get("about", {}).get("reads_newer_rows"):
+        needed += _FOR_NEWER_WEEKS
     copied = _copied_for(needed)
     texts = _script_text_of(content, module, copied), _functions_text_of(content, copied)
     for path, text in zip(paths, texts, strict=True):
@@ -946,9 +953,11 @@ def _functions_text_of(recipe: dict[str, object], copied: list[_Copied]) -> str:
     if "about" not in recipe:
         about_published = _ABOUT_SCORES.format(score_functions=joined_as_list(says_what))
         noun = ""
+    reads_newer_rows = about.get("reads_newer_rows", False)
     return _FUNCTIONS.format(
+        newer_weeks=", newer_weeks=newer_weeks_said()" if reads_newer_rows else "",
         about_published=about_published, noun=noun, tables=tables,
-        study_named=_STUDY_AMONG_FILES if about.get("reads_newer_rows") else _STUDY_NAMED,
+        study_named=_STUDY_AMONG_FILES if reads_newer_rows else _STUDY_NAMED,
         opening=opening, name=_literal_of(recipe["model"], 0),
         imports=_imports_text_of(imports), stops=stops,
         packages=_literal_of(_packages_of(imports), 0),

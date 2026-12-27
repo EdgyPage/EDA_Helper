@@ -2212,16 +2212,18 @@ def replay_verdict_of(differences: list[str], apart: list[str], count: int,
         if differences:
             verdict += " What else differs from the run:"
     elif differences:
-        verdict = "matches, but not everything is as it was in the run."
+        verdict = "matches, but not everything could be checked or is as it was in the run."
     else:
         return "matches"
     return " ".join([verdict, *differences])
 
 
 def report_result(path: Path, model: str, compared: list[dict[str, object]], verdict: str,
-                  differences: list[str], noun: str = "scores") -> None:
+                  differences: list[str], noun: str = "scores", newer_weeks: str = "") -> None:
     """Print each published score beside the one made again, the largest difference and the
-    verdict, and write the same to the file at `path`. `noun` is what the scores are called."""
+    verdict, and write the same to the file at `path`. `noun` is what the scores are called.
+    `newer_weeks` is what a script that can forecast on from newer weeks says of those it was
+    given, which the last line says after the verdict."""
     score = noun.removesuffix("s")
     print(f"\nEach difference is a share of the published {score}: 0.01 is 1% of it. A gap so "
           "small that it is only rounding counts as 0.")
@@ -2251,7 +2253,12 @@ def report_result(path: Path, model: str, compared: list[dict[str, object]], ver
     for row in compared:
         scores.append({name: row[name] for name in ("part", "class", "measure", "published",
                                                     "reproduced")})
-    path.write_text(json.dumps({"model": model, "verdict": verdict, "differences": differences,
-                                "largest_difference": largest, "scores": scores},
-                               ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
-    print(f"This result is also in {path.name}.\n{verdict}")
+    result = {"model": model, "verdict": verdict, "differences": differences,
+              "largest_difference": largest, "scores": scores}
+    last_line = verdict
+    if newer_weeks:
+        result["newer_weeks"] = newer_weeks
+        last_line = f"{verdict.removesuffix('.')}. {newer_weeks}"
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8",
+                    newline="\n")
+    print(f"This result is also in {path.name}.\n{last_line}")
