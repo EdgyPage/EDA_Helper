@@ -18,15 +18,17 @@ import pandas as pd
 from . import predict_functions as functions
 from . import replay_functions
 from .artifacts import json_number_of
-from .cache import exact_quantiles
+from .cache import exact_quantiles, read_column_index
 from .features import CLIPPING_QUANTILES, _SPLINE_KNOT_COUNT
+from .links import any_holds_only_dates
 from .locations import fit_location_clusters
-from .missing_data import MISSING_LEVEL, MISSING_LEVEL_FILL, _fill_value_of, indicator_name
+from .missing_data import MISSING_LEVEL, MISSING_LEVEL_FILL, _fill_value_of
 from .model_cards import target_signal
 from .replay_recipe import _step
 from .replay_script import STEPS as REPLAY_STEPS
 from .suite_models import CHANCE_TYPES, _cox_category_of, _pooled_predictors_of
-from .suite_transforms import (numbers_of, ranked_training_levels_of, training_centers_of)
+from .suite_transforms import (lowest_above_zero_of, numbers_of, ranked_training_levels_of,
+                               training_centers_of)
 from .text_features import fit_bag_of_words, fit_tfidf
 
 # --- What each step learned from the Training rows --------------------------------------------
@@ -39,21 +41,46 @@ class TrainingRows:
     by each step of a Replay script, the steps of a predicting script in its place, so nothing
     is learned twice for a Target's models. `made` holds what a step gave: its columns, and what
     it noted in `split`. These are as long as the data, so only one model's are held at a time
-    (`let_go_of_all_but`)."""
+    (`let_go_of_all_but`). `linked` holds the cleaned columns of each other dataset they read,
+    by its folder."""
 
     folder: Path
     split: dict[str, object]
     cleaned: dict[str, pd.Series] = field(default_factory=dict)
+    linked: dict[Path, dict[str, pd.Series]] = field(default_factory=dict)
     learned: dict[str, list[dict[str, object]]] = field(default_factory=dict)
     made: dict[str, tuple[dict[str, pd.Series], dict[str, object]]] = field(
         default_factory=dict)
 
     def columns_of(self, columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
         """The cleaned `columns`, each given with its type."""
-        unread = {name: column for name, column in columns.items() if name not in self.cleaned}
-        self.cleaned.update(replay_functions.clean_dataset_columns(
-            self.folder, unread, len(self.split["row"])))
-        return {name: self.cleaned[name] for name in columns}
+        return _read_once(self.cleaned, self.folder, columns, len(self.split["row"]))
+
+    def join(self, folder: Path, linked: dict[str, dict[str, object]],
+             prepared: list[dict[str, object]], step: dict[str, object],
+             columns: dict[str, pd.Series]) -> list[str]:
+        """Add to `columns` what the Replay script's `step` reads from the Clean dataset in
+        `folder`: its columns `linked`, each given with its type, with what the steps `prepared`
+        make of them. Return which of the times that match the rows, by the parameter that names
+        each, hold dates with no hour."""
+        given = step["parameters"]
+        linked_columns = _read_once(self.linked.setdefault(folder, {}), folder, linked,
+                                    read_column_index(folder)["rows"])
+        for each in prepared:
+            REPLAY_STEPS[each["function"]].function(linked_columns, **each["parameters"])
+        key = _key_of(step)
+        if key not in self.made:
+            before = dict(columns)
+            optional = {name: given.get(name) for name in ("outcome_time", "earlier_cutoff")}
+            replay_functions.join_linked_columns(
+                columns, linked_columns, keys=given["keys"], known_at=given["known_at"],
+                **optional, **{name: given.get(name, {})
+                               for name in ("last_values", "levels_kept", "summaries")})
+            self.made[key] = _changed_in(columns, before), {}
+        columns |= self.made[key][0]
+        times = {"known_at": linked_columns, "outcome_time": columns, "earlier_cutoff": columns}
+        return [name for name, table in times.items() if given.get(name) is not None
+                and any_holds_only_dates([table[given[name]]])]
 
     def let_go_of_all_but(self, steps: list[dict[str, object]]) -> None:
         """Let go of what every step but `steps`, those of the next model, gave."""
@@ -80,6 +107,15 @@ class TrainingRows:
         columns |= made
         split |= noted
         return self.learned[key]
+
+
+def _read_once(already_read: dict[str, pd.Series], folder: Path,
+               columns: dict[str, dict[str, object]], rows: int) -> dict[str, pd.Series]:
+    """The cleaned `columns` of the `rows` rows of the Clean dataset in `folder`, with those
+    not `already_read` read and added to it."""
+    unread = {name: column for name, column in columns.items() if name not in already_read}
+    already_read.update(replay_functions.clean_dataset_columns(folder, unread, rows))
+    return {name: already_read[name] for name in columns}
 
 
 def _key_of(step: dict[str, object]) -> str:
@@ -271,21 +307,47 @@ def _fill_step_learned(columns: dict[str, pd.Series], split: dict[str, object],
     return [_step("fill_with_level", name=name, level=MISSING_LEVEL)]
 
 
+def _powers_learned(columns: dict[str, pd.Series], split: dict[str, object],
+                    given: dict[str, object]) -> dict[str, dict[str, object]]:
+    """The power of each number that a pair reads through one, with the smallest Training value
+    a Box-Cox raises any lower one to; none where it reads its numbers as they are."""
+    if given.get("straightened") is None:
+        return {}
+    training = replay_functions.interaction_rows_of(split)
+    powers = {}
+    for number, power in replay_functions.pair_powers_of(
+            columns, training, given["straightened"], given["seed"]).items():
+        powers[number] = {"transform": power["transform"], "lambda": float(power["lambda"])}
+        if power["transform"] == "box_cox":
+            lowest = lowest_above_zero_of(numbers_of(columns[number])[training])
+            if np.isnan(lowest):
+                raise ValueError(f"{number} has no value above 0 on any Training row, which "
+                                 "its Box-Cox transform needs.")
+            powers[number]["lowest"] = lowest
+    return powers
+
+
+def _through_powers(columns: dict[str, pd.Series], powers: dict[str, dict[str, object]]
+                    ) -> dict[str, pd.Series]:
+    """`columns` with each number of `powers` read through its power, as the script reads it."""
+    return columns | {number: pd.Series(functions.numbers_through(columns, number, powers))
+                      for number in powers}
+
+
 def _product_learned(columns: dict[str, pd.Series], split: dict[str, object],
                      given: dict[str, object]) -> list[dict[str, object]]:
     """The middle value taken from each number: the Run file's, or its Training median over the
     rows that weren't filled."""
-    centers = given["centers"]
+    centers, powers = given["centers"], _powers_learned(columns, split, given)
     if centers is None:
-        known = {}
-        for number in given["numbers"]:
-            known[number] = columns[number]
-            if indicator_name(number) in columns:
-                known[number] = known[number].mask(columns[indicator_name(number)] == 1)
+        read = _through_powers(columns, powers)
+        known = {number: replay_functions.known_numbers_of(read, number)
+                 for number in given["numbers"]}
         centers = training_centers_of(known, tuple(given["numbers"]),
                                       replay_functions.interaction_rows_of(split))
     return [_step("add_product_about", name=given["name"], numbers=given["numbers"],
-                  centers=[float(center) for center in centers])]
+                  centers=[float(center) for center in centers],
+                  **({"powers": powers} if powers else {}))]
 
 
 def _slopes_learned(columns: dict[str, pd.Series], split: dict[str, object],
@@ -299,18 +361,23 @@ def _slopes_learned(columns: dict[str, pd.Series], split: dict[str, object],
     codes, count = pd.factorize(category)[0], len(category.cat.categories)
     ranked = ranked_training_levels_of(codes, count,
                                        replay_functions.interaction_rows_of(split))
+    powers = _powers_learned(columns, split, given)
     return [_step("add_slopes_at_levels", name=name, number=given["number"],
-                  category=given["category"], levels=levels, others=len(ranked) > len(levels))]
+                  category=given["category"], levels=levels, others=len(ranked) > len(levels),
+                  **({"powers": powers} if powers else {}))]
 
 
 def _deviation_learned(columns: dict[str, pd.Series], split: dict[str, object],
                        given: dict[str, object]) -> list[dict[str, object]]:
     """The mean of a number at each level."""
-    rows = replay_functions.interaction_rows_of(split)
-    numbers = pd.Series(numbers_of(columns[given["number"]])[rows])
+    rows, powers = replay_functions.interaction_rows_of(split), _powers_learned(columns, split,
+                                                                               given)
+    numbers = pd.Series(functions.numbers_through(columns, given["number"], powers)[rows])
     levels = training_levels_of(columns, given["category"], rows)
-    return [_step("add_deviation_from_mean", **given,
-                  means=_numbers_by_level(numbers.groupby(levels).mean()))]
+    return [_step("add_deviation_from_mean", name=given["name"], number=given["number"],
+                  category=given["category"],
+                  means=_numbers_by_level(numbers.groupby(levels).mean()),
+                  **({"powers": powers} if powers else {}))]
 
 
 def _joined_texts_of(columns: dict[str, pd.Series], categories: list[str]) -> pd.DataFrame:
@@ -433,6 +500,8 @@ _LEARNED: dict[str, Callable[[dict[str, pd.Series], dict[str, object], dict[str,
     "add_rule": _rule_learned,
     "add_rule_on_pooled_levels": _pooled_rule_learned,
 }
+
+
 def categories_read(columns: dict[str, pd.Series], split: dict[str, object],
                      given: dict[str, object]
                      ) -> tuple[dict[str, dict[str, object]], np.ndarray]:

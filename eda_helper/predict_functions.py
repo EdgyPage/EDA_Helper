@@ -1,7 +1,8 @@
 """The functions a script that predicts new rows is built from, kept here as ordinary code so
 they can be read and tested. `predict_script_text.write_predict_script` copies the text of
 those a script needs into the functions file beside it, with all they read in turn, as
-`replay_functions` says of its own. What a script says of each row is in `predict_notes`. Where
+`replay_functions` says of its own. What a script says of each row is in `predict_notes`, and
+how it reads another dataset in `predict_linked`. Where
 a step is the same for a new row as for the run's, such as the month of a date, the script calls
 `replay_functions` itself.
 
@@ -27,7 +28,7 @@ import csv
 import hashlib
 import json
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import islice
 from pathlib import Path
 
@@ -43,7 +44,8 @@ from .model_cards import _placed_values_filled_in, target_signal
 from .model_weights import predict_linear
 from .predict_notes import (ASIDE, CHECK_COLUMN, GAP, LEVEL_COLUMN, NO_PREDICTION, OUTSIDE,
                             OUTSIDE_COLUMN, TAKEN_OUT, Note, is_outside_of, note_unusual,
-                            reasons_of, settle_notes, tell_what_was_unusual,
+                            reasons_of, settle_notes, tell_later_rows,
+                            tell_what_was_unusual,
                             without_rows_taken_out)
 from .read import (ASSUMED_FREE_BYTES, _average_line_bytes, _chunks_of_one_csv,
                    _mark_missing_values, rows_per_chunk)
@@ -56,13 +58,17 @@ from .replay_functions import (add_nearest_site, add_sites_within, added_files_o
                                starting_codes_of, targets_and_units_of, typed_values_of,
                                version_differences_of)
 from .replay_script import REPORT_PREFIX, ROWS_FILE
-from .suite_transforms import _arithmetic_combination_of, _slope_of, numbers_of
+from .suite_transforms import (_arithmetic_combination_of, _slope_of, numbers_of,
+                               straightened_values_of)
 from .text_features import _vectorizer, masked_text_of
 from .wording import count_of, joined_as_list
 
 # What to do about predictions with no interval.
 NO_INTERVAL_ADVICE = ("Use another model of the Target that has one, or read this one's "
                       "median error on its Model card.")
+# What a value that can't be read as its column's type isn't, where that isn't a number.
+NOT_A_NUMBER_WORDS = {"date": "a date", "timestamp": "a time", "boolean": "yes or no",
+              "ordinal": "one of its levels"}
 # How many rows are predicted, and how many are written, at a time.
 PREDICTED_AT_ONCE = 100_000
 WRITTEN_AT_ONCE = 20_000
@@ -72,15 +78,16 @@ WRITTEN_AT_ONCE = 20_000
 
 def predict_file(predict: Callable[[Path, dict[str, Path], list[Note]],
                                    dict[str, np.ndarray]],
-                 script: str, new_rows: str, predictions: str, run: dict[str, object]) -> None:
+                 script: str, new_rows: str, predictions: str, run: dict[str, object],
+                 arguments: list[str] | None = None) -> None:
     """Predict each row of a file with the `predict` of the file `script`, and write the file
     again with the predictions beside each row. `new_rows` and `predictions` name the two files,
-    unless the command line does. `run` holds the `model`, the `versions` of the run's software
-    and the `packages` to compare with yours."""
+    unless the command line does, or its `arguments` where those are given. `run` holds the
+    `model`, the `versions` of the run's software and the `packages` to compare with yours."""
     if hasattr(sys.stdout, "reconfigure"):
         # A name this screen has no letters for is printed as its code, never an error.
         sys.stdout.reconfigure(errors="backslashreplace")
-    asked = dict(enumerate(sys.argv))
+    asked = dict(enumerate(sys.argv[1:] if arguments is None else arguments, start=1))
     source, written = Path(asked.get(1, new_rows)), Path(asked.get(2, predictions))
     folders = folders_of(Path(script).resolve(), asked.get(3))
     print(f"Predicting with {run['model']}.")
@@ -197,12 +204,36 @@ def read_new_rows(path: Path, folders: dict[str, Path], unusual: list[Note], *,
     which rows the Cleaning script kept. `known` are the columns the run saw, `sources` its Raw
     data, and `scripts` the Cleaning script of each source that had one. A column the file
     doesn't have is missing throughout."""
+    read = rows_of_file(path, folders, columns, known, sources, scripts)
+    header, script, why_not = read["header"], read["script"], read["why_not_cleaned"]
+    never_seen = [name for name in header if name not in known]
+    if never_seen:
+        print("The run never saw these columns of the new file. They are kept, and no "
+              f"prediction reads them: {', '.join(never_seen)}")
+    kept = read["kept"]
+    if not len(kept):
+        raise ValueError(f"{path.name} has no rows under its header, so there is nothing to "
+                         "predict.")
+    if why_not:
+        note_unusual(unusual, ASIDE, f"no Cleaning script cleaned the row, since {why_not}",
+                     np.ones(len(kept), dtype=bool))
+    if script is not None:
+        note_unusual(unusual, NO_PREDICTION, TAKEN_OUT, ~kept, np.full(
+            len(kept), f"no prediction, since the Cleaning script {Path(script[0]).name} takes "
+                       "this row out", dtype=object))
+    note_missing_values(path, read, columns, unusual)
+    return read["columns"], kept
+
+
+def rows_of_file(path: Path, folders: dict[str, Path], columns: dict[str, dict[str, object]],
+                 known: list[str], sources: list[str], scripts: dict[str, dict[str, str]]
+                 ) -> dict[str, object]:
+    """What `typed_rows_of` reads of the `columns` of the CSV file at `path`, once the Cleaning
+    script of the run's source it is like has run on it, with the names in its `header`. Where
+    that `script` can't be used, it is None, the rows are read as they are, and
+    `why_not_cleaned` says why. The others are as `read_new_rows` takes them."""
     try:
         header = header_of(path)
-        never_seen = [name for name in header if name not in known]
-        if never_seen:
-            print("The run never saw these columns of the new file. They are kept, and no "
-                  f"prediction reads them: {', '.join(never_seen)}")
         script, why_not = cleaning_of(path, folders, sources, scripts)
         stopped = []
         try:
@@ -217,19 +248,7 @@ def read_new_rows(path: Path, folders: dict[str, Path], unusual: list[Note], *,
     except (UnicodeDecodeError, csv.Error):
         raise ValueError(f"{path.name} can't be read as CSV text. Save it as a CSV file in "
                          "UTF-8, then run this again.")
-    kept = read["kept"]
-    if not len(kept):
-        raise ValueError(f"{path.name} has no rows under its header, so there is nothing to "
-                         "predict.")
-    if why_not:
-        note_unusual(unusual, ASIDE, f"no Cleaning script cleaned the row, since {why_not}",
-                     np.ones(len(kept), dtype=bool))
-    if script is not None:
-        note_unusual(unusual, NO_PREDICTION, TAKEN_OUT, ~kept, np.full(
-            len(kept), f"no prediction, since the Cleaning script {Path(script[0]).name} takes "
-                       "this row out", dtype=object))
-    note_missing_values(path, read, columns, header, unusual)
-    return read["columns"], kept
+    return read | {"header": header, "script": script, "why_not_cleaned": why_not}
 
 
 def header_of(path: Path) -> list[str]:
@@ -331,13 +350,17 @@ def typed_rows_of(tables: Iterator[tuple[pd.DataFrame, np.ndarray]],
             "unread": {name: pd.concat(texts) for name, texts in unread.items()}}
 
 
+def absent_columns_of(read: dict[str, object], names: Iterable[str]) -> list[str]:
+    """Which of the columns `names` neither the file `read` nor its Cleaning script gives."""
+    return [name for name in names
+            if name not in read["header"] and read["columns"][name].isna().all()]
+
+
 def note_missing_values(path: Path, read: dict[str, object],
-                        columns: dict[str, dict[str, object]], header: list[str],
-                        unusual: list[Note]) -> None:
+                        columns: dict[str, dict[str, object]], unusual: list[Note]) -> None:
     """Note each value of the new rows that is missing or can't be read, by its column, and each
     column that isn't in the file. A file with no column the model reads is refused."""
-    absent = [name for name in columns
-              if name not in header and read["columns"][name].isna().all()]
+    absent = absent_columns_of(read, columns)
     if columns and len(absent) == len(columns):
         raise ValueError(f"{path.name} has none of the columns the model reads: "
                          f"{', '.join(absent)}.")
@@ -351,8 +374,7 @@ def note_missing_values(path: Path, read: dict[str, object],
         is_missing[texts.index] = False
         note_unusual(unusual, GAP, f"{name} is missing", is_missing, about=(name,))
         if len(texts):
-            what = {"date": "a date", "timestamp": "a time", "boolean": "yes or no",
-                    "ordinal": "one of its levels"}.get(column["type"], "a number")
+            what = NOT_A_NUMBER_WORDS.get(column["type"], "a number")
             shown = f"{name} '" + texts.astype("string") + f"' can't be read as {what}"
             unusual.append(Note(kind=GAP, words=f"{name} can't be read as {what}",
                                 rows=texts.index.to_numpy(), about=(name,),
@@ -374,30 +396,36 @@ def read_earlier_rows(folders: dict[str, Path], *, sources: dict[str, dict[str, 
     study = folders["study"]
     try:
         places = read_split(folders["data_packet"] / ROWS_FILE, **split)
-        found = earlier_columns_of(study, folders["data_packet"], places, sources,
-                                   clean_dataset, columns, scripts)
+        found = study_columns_of(study, folders["data_packet"], places, sources, clean_dataset,
+                                 columns, scripts, what="earlier rows")
     except (ValueError, Refused) as error:
         print(f"The Study's earlier rows weren't read. {error} What a row's earlier rows held "
               "is missing.")
         none = np.zeros(0, dtype=bool)
-        empty = {name: finished_column_of(
-                     typed_values_of(np.zeros(0, dtype=object), column, {}), column, [])
-                 for name, column in columns.items()}
-        return {"columns": empty, "is_eligible": none, "is_training": none, "is_read": False}
+        return {"columns": columns_with_no_row(columns), "is_eligible": none,
+                "is_training": none, "is_read": False}
     is_eligible = (places["part"] >= 0) & ~places["left_out"]
     return {"columns": found, "is_eligible": is_eligible,
             "is_training": is_eligible & (places["part"] == 0), "is_read": True}
 
 
-def earlier_columns_of(study: Path, packet: Path, places: dict[str, object],
-                       sources: dict[str, dict[str, str]], clean_dataset: str,
-                       columns: dict[str, dict[str, object]],
-                       scripts: dict[str, dict[str, str]]) -> dict[str, pd.Series]:
+def columns_with_no_row(columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
+    """Each of `columns`, given with its type, with no row."""
+    return {name: finished_column_of(
+                typed_values_of(np.zeros(0, dtype=object), column, {}), column,
+                list(starting_codes_of(column)))
+            for name, column in columns.items()}
+
+
+def study_columns_of(study: Path, packet: Path, places: dict[str, object],
+                     sources: dict[str, dict[str, str]], clean_dataset: str,
+                     columns: dict[str, dict[str, object]], scripts: dict[str, dict[str, str]],
+                     *, what: str) -> dict[str, pd.Series]:
     """The `columns` of the Study's rows at `places`, from the Raw data, or from the Clean
-    dataset where the Raw data can't be read as the run read it."""
+    dataset where the Raw data can't be read as the run read it. `what` names the rows."""
     for file in changed_files_of(study, sources):
-        print(f"Differs from the run: {file} has changed since the run read it. The earlier "
-              "rows are read as they are now.")
+        print(f"Differs from the run: {file} has changed since the run read it. The {what} "
+              "are read as they are now.")
     for file in added_files_of(study, sources):
         print(f"Differs from the run: {file} wasn't there when the run read its folder, so "
               "this script leaves it out.")
@@ -417,7 +445,7 @@ def earlier_columns_of(study: Path, packet: Path, places: dict[str, object],
         raise ValueError(f"{'. '.join(stopped)}. The Clean dataset {clean_dataset} was not "
                          f"found in {study} either. If the Study is somewhere else, give its "
                          "folder after the two files' names.")
-    print(f"{'. '.join(stopped)}. The earlier rows come from the Clean dataset {clean_dataset} "
+    print(f"{'. '.join(stopped)}. The {what} come from the Clean dataset {clean_dataset} "
           "instead.")
     return clean_dataset_columns(study / clean_dataset, columns, len(places["row"]))
 
@@ -735,22 +763,36 @@ def fill_with_level(columns: dict[str, pd.Series], *, name: str, level: str) -> 
 # --- Making the interactions from what Training gave ------------------------------------------
 
 
+def numbers_through(columns: dict[str, pd.Series], number: str,
+                    powers: dict[str, dict[str, object]] | None) -> np.ndarray:
+    """The column `number`, through its power where `powers` gives it one: a `transform` and its
+    `lambda`, and the `lowest` Training value that a Box-Cox raises any lower one to."""
+    values = numbers_of(columns[number])
+    if powers is None or number not in powers:
+        return values
+    return straightened_values_of(values, powers[number])
+
+
 def add_product_about(columns: dict[str, pd.Series], *, name: str, numbers: list[str],
-                      centers: list[float]) -> None:
-    """Add the product of the columns `numbers`, once each has its own of `centers` taken from
-    it."""
-    centered = [numbers_of(columns[number]) - center
+                      centers: list[float],
+                      powers: dict[str, dict[str, object]] | None = None) -> None:
+    """Add the product of the columns `numbers`, each through its own of `powers`
+    (`numbers_through`), once each has its own of `centers` taken from it."""
+    centered = [numbers_through(columns, number, powers) - center
                 for number, center in zip(numbers, centers, strict=True)]
     with np.errstate(over="ignore", invalid="ignore"):
         columns[name] = pd.Series(_arithmetic_combination_of("product", centered))
 
 
 def add_slopes_at_levels(columns: dict[str, pd.Series], *, name: str, number: str,
-                         category: str, levels: dict[str, str], others: bool) -> None:
-    """Add a column for each of `levels`, by its name: the column `number` on the rows of that
-    level of `category`, and 0 on the others. Where `others`, a last one, `<name>_other`, is for
-    every other level; else a row of another level is missing."""
-    numbers, texts = numbers_of(columns[number]), level_texts_of(columns[category])
+                         category: str, levels: dict[str, str], others: bool,
+                         powers: dict[str, dict[str, object]] | None = None) -> None:
+    """Add a column for each of `levels`, by its name: the column `number`, through its own of
+    `powers` (`numbers_through`), on the rows of that level of `category`, and 0 on the others.
+    Where `others`, a last one, `<name>_other`, is for every other level; else a row of another
+    level is missing."""
+    numbers = numbers_through(columns, number, powers)
+    texts = level_texts_of(columns[category])
     is_named = pd.Series(texts, dtype=object).isin(list(levels.values())).to_numpy()
     present = np.isfinite(numbers) & pd.notna(texts)
     if not others:
@@ -762,11 +804,13 @@ def add_slopes_at_levels(columns: dict[str, pd.Series], *, name: str, number: st
 
 
 def add_deviation_from_mean(columns: dict[str, pd.Series], *, name: str, number: str,
-                            category: str, means: dict[str, float]) -> None:
-    """Add how far the column `number` is above the one of `means` for the row's level of
-    `category`, missing for a level with none."""
-    columns[name] = numbers_of(columns[number]) - values_at_levels(columns[category], means,
-                                                                   None, None)
+                            category: str, means: dict[str, float],
+                            powers: dict[str, dict[str, object]] | None = None) -> None:
+    """Add how far the column `number`, through its own of `powers` (`numbers_through`), is
+    above the one of `means` for the row's level of `category`, missing for a level with
+    none."""
+    columns[name] = numbers_through(columns, number, powers) - values_at_levels(
+        columns[category], means, None, None)
 
 
 def values_at_joined_levels(columns: dict[str, pd.Series], categories: list[str],
@@ -859,6 +903,7 @@ def rows_as_read(columns: dict[str, pd.Series], kept: np.ndarray,
     why a row has no prediction and which of its columns are outside `ranges`, the lowest and
     highest Training value of each number and date. `made_from` gives the columns behind each
     one that a step made, so that one cause is told once (`settle_notes`)."""
+    tell_later_rows(columns, kept, ranges)
     values, lacking, is_whole = {}, {}, kept.copy()
     for name in predictors:
         if name in categories:

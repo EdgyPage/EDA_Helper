@@ -12,7 +12,7 @@ card, not by a rule.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from operator import eq, ge, gt, le, lt, ne
 from typing import NoReturn
@@ -32,7 +32,7 @@ GRAMMAR = ('A rule compares a column with a number or with another column by <, 
            "letters, digits and _, and a number in digits, such as 3, -2 or 0.5.")
 
 # Each comparison a rule may make, by its operator.
-COMPARED_BY: dict[str, Callable[[object, object], object]] = {
+COMPARED_BY = {
     "<": lt, "<=": le, ">": gt, ">=": ge, "==": eq, "!=": ne}
 
 # What every refusal of a rule asks the person to do.

@@ -10,7 +10,9 @@ built from.
 - The **script** opens with `NEW_ROWS`, the file to read, and `PREDICTIONS`, the file to write,
   each taken from the folder it is run in. `python <script> <new rows> <predictions> <study>`
   names them, and the Study's folder, in their place; each argument may be left out from the
-  end. `predict` is its first function. The one module it imports whose name ends in
+  end. The script of a model that reads other datasets opens with two more names, and takes two
+  more arguments in any place, which `test_replay_joined.py` describes. `predict` is its first
+  function. The one module it imports whose name ends in
   `_functions` is its functions file.
 - The **weights** are the saved model's `.npz` and `.json` files, found beside the script or in
   the run's `models` folder.
@@ -19,7 +21,9 @@ built from.
   each class, or `share_without_event_<days>_days`, as `FittedModel.predict` names them. An
   interval's level follows it, as `prediction_interval_level`. Then `outside_training`, yes
   where a column is outside what the Training rows held, and `check_this_row`, what to know
-  about the row, empty where there is nothing.
+  about the row, empty where there is nothing. A date is never outside by itself: what the model
+  reads of it is, such as its week. How many rows are later than Training's last date, and by
+  how much, is printed once.
 - What is unusual is printed too, with its number of rows. Where nothing can be predicted, the
   script says why in plain words and writes no file.
 
@@ -47,11 +51,14 @@ import scaling
 
 import eda_helper as eh
 from eda_helper import comparing, predictions, suite_models
-from eda_helper.clean_dataset import CleanOrigin
+from eda_helper.artifacts import artifact_id_of
+from eda_helper.clean_dataset import CleanOrigin, open_clean_dataset
+from eda_helper.conformal import QuantileEnds
 from eda_helper.guide import entries_of
 from eda_helper.model_cards import model_id_of
 from eda_helper.replay_recipe import ReplayedModel
 from eda_helper.report_history import published_generation
+from eda_helper.steps_explore import MODELS_PROFILE
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, printed_by)
 from replayed_visits import decided
@@ -74,8 +81,8 @@ ADDED_FOR = {"order_value": ["prediction", "prediction_interval_low",
              "fuel_cost": ["prediction", "prediction_interval_low",
                            "prediction_interval_high"]}
 UNUSUAL, OUTSIDE = "check_this_row", "outside_training"
-# How far a prediction may be from the run's, relative to it.
-TOLERANCE = 1e-6
+# How far a prediction, or an interval's end, may be from the run's, relative to it.
+TOLERANCE = 1e-9
 WEIGHTS = (".npz", ".json")
 
 # Runs each script of the jobs file it is given as `python <script> <arguments>` does, in a
@@ -176,10 +183,14 @@ class Explored:
 
     def weights(self, model: str) -> list[Path]:
         """The two files of the weights of `model`."""
-        card = self.card(model)
-        saved = self.run_folder / "models" / predictions.model_path_of(
-            card["target"], card["model"], card["predictor_set"])
-        return [saved.with_suffix(ending) for ending in WEIGHTS]
+        return weights_of(self.run_folder, self.card(model))
+
+
+def weights_of(run_folder: Path, card: dict[str, object]) -> list[Path]:
+    """The two files of the weights of the model of `card`."""
+    saved = run_folder / "models" / predictions.model_path_of(
+        card["target"], card["model"], card["predictor_set"])
+    return [saved.with_suffix(ending) for ending in WEIGHTS]
 
 
 @pytest.fixture(scope="module")
@@ -247,9 +258,9 @@ def table_at(path: Path) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=header, dtype=object)
 
 
-def predicted_by_each(jobs: list[list[Path]], folder: Path) -> list[Predicted]:
-    """What each of `jobs`, a script, its new rows and its predictions, left, run one after
-    another in a Python that starts in `folder` with no Toolbox."""
+def predicted_by_each(jobs: list[list[Path | str]], folder: Path) -> list[Predicted]:
+    """What each of `jobs`, a script, its new rows, its predictions and any more arguments,
+    left, run one after another in a Python that starts in `folder` with no Toolbox."""
     for script, *_ in jobs:
         assert script.is_file(), f"The packet has no script {script.name}."
     folder.mkdir(exist_ok=True)
@@ -267,9 +278,10 @@ def predicted_by_each(jobs: list[list[Path]], folder: Path) -> list[Predicted]:
     return left
 
 
-def predicted(script: Path, new: pd.DataFrame | bytes, folder: Path, *more: Path) -> Predicted:
+def predicted(script: Path, new: pd.DataFrame | bytes, folder: Path, *more: Path | str
+              ) -> Predicted:
     """What the script at `script` left of the `new` rows, a table or a file's bytes, written to
-    `new.csv` in the new folder `folder`; `more` can name the Study's folder."""
+    `new.csv` in the new folder `folder`; `more` are the arguments after the two files."""
     folder.mkdir()
     source = folder / "new.csv"
     if isinstance(new, bytes):
@@ -280,7 +292,7 @@ def predicted(script: Path, new: pd.DataFrame | bytes, folder: Path, *more: Path
     return left
 
 
-def finished(script: Path, new: pd.DataFrame, folder: Path, *more: Path) -> Predicted:
+def finished(script: Path, new: pd.DataFrame, folder: Path, *more: Path | str) -> Predicted:
     """`predicted`, for a script that must write its predictions, with each row and column of
     the `new` file as it was, in its order."""
     left = predicted(script, new, folder, *more)
@@ -304,19 +316,73 @@ def says(text: str, *parts: str) -> bool:
 
 def published_predictions_of(run_folder: Path, card: dict[str, object]) -> pd.DataFrame:
     """What the run predicted for each row it held back from the model of `card`, by the row's
-    place in the Clean dataset: a number, or the chance of each class."""
-    rows = predictions.read_model_rows(run_folder, card)
-    positions = np.flatnonzero(np.isin(rows.part, [suite_models.VALIDATION,
-                                                   suite_models.CONFIRMATION]))
+    place in the Clean dataset: a number, with its interval's two ends where the run calibrated
+    one, or the chance of each class."""
     # `Run.model` opens no model that reads a lag, or a list the search chose.
     _, fit = predictions._card_and_fit_of(run_folder, card["target"], card["model"],
                                           card["predictor_set"])
+    rows = predictions.read_model_rows(run_folder, card)
+    positions = np.flatnonzero(np.isin(rows.part, [suite_models.VALIDATION,
+                                                   suite_models.CONFIRMATION]))
     expected = suite_models.predictions_of(fit, rows, positions)
     if rows.target_type == "boolean":
         expected = np.column_stack((1 - expected, expected))
     names = predictions._prediction_columns(rows)
-    return pd.DataFrame(np.reshape(expected, (len(positions), len(names))), index=positions,
-                        columns=names)
+    table = pd.DataFrame(np.reshape(expected, (len(positions), len(names))), index=positions,
+                         columns=names)
+    calibrated = predictions._calibrated_of(card)
+    if names != ["prediction"] or calibrated is None:
+        return table
+    ends = grouping = None
+    if calibrated.known:
+        # A category with widths of its own gives each row that of its level.
+        held = open_clean_dataset(run_folder.parent / str(card["dataset"]),
+                                  list(calibrated.known))
+        grouping = pd.DataFrame({
+            name: predictions._level_labels_of(column.iloc[positions]).to_numpy()
+            for name, column in held.items()})
+    if predictions._uses_quantile_ends(card):
+        ends = kept_quantile_ends_of(run_folder, card, rows).predict(rows, positions)
+    found = calibrated.calibration.intervals(table["prediction"].to_numpy(), grouping=grouping,
+                                             quantile_ends=ends)
+    return table.assign(prediction_interval_low=found["lower"].to_numpy(),
+                        prediction_interval_high=found["upper"].to_numpy())
+
+
+def raw_rows_of(run_folder: Path, card: dict[str, object], places: Iterable[int]) -> np.ndarray:
+    """The Raw data row of each of `places` in the Clean dataset of the model of `card`."""
+    rows = table_at(run_folder / "packet" / "rows.csv")
+    if "clean_dataset" in rows:
+        rows = rows[rows["clean_dataset"] == card["dataset"]]
+    return rows["row"].astype(int).to_numpy()[list(places)]
+
+
+def with_joined_columns(run_folder: Path, card: dict[str, object], new: pd.DataFrame
+                        ) -> pd.DataFrame:
+    """`new`, the Raw data of the dataset of the model of `card`, with each column the run
+    joined to its rows, under the names `FittedModel.predict` asks for."""
+    joined = {}
+    start = str(card["dataset"]).removeprefix("clean-").rpartition("-")[0]
+    for derived in run_folder.parent.glob(f"links-{start}-*"):
+        for name, column in open_clean_dataset(derived).items():
+            places = raw_rows_of(run_folder, card, range(len(column)))
+            text = column.astype(object).where(column.notna(), "")
+            joined[name] = pd.Series(text.to_numpy(), index=places).reindex(
+                new.index, fill_value="")
+    return new.assign(**joined)
+
+
+def kept_quantile_ends_of(run_folder: Path, card: dict[str, object],
+                          rows: suite_models.ModelRows) -> QuantileEnds:
+    """The two lines the run kept of a skewed Target, which the interval of the model of `card`
+    is measured from: the network's are its own. `rows` are the model's."""
+    setup = predictions._read_packet_json(run_folder,
+                                          artifact_id_of(MODELS_PROFILE, card["target"]))
+    saved = setup["network_quantile_ends" if card["model"] == "bayesian_network"
+                  else "quantile_ends"]
+    return QuantileEnds(**{end: suite_models.quantile_model_of(
+        f"quantile_{end}", rows, "full", pd.DataFrame({"coefficient": saved[end]}))
+        for end in ("lower", "upper")})
 
 
 def assert_it_predicts(table: pd.DataFrame, expected: pd.DataFrame, said: str = "") -> None:
@@ -396,28 +462,39 @@ def test_the_published_report_s_packet_predicts_too(small_walk: Explored, tmp_pa
 @pytest.mark.parametrize("model", [VALUE_TREE, LATE])
 def test_it_predicts_in_a_folder_that_holds_only_its_files_the_weights_and_the_rows(
         small_walk: Explored, tmp_path: Path, model: str) -> None:
-    script = small_walk.script(model)
-    assert script.is_file(), f"The packet has no script {script.name}."
-    alone = tmp_path / "alone"
-    alone.mkdir()
-    files = [script, functions_file_of(script), *small_walk.weights(model)]
-    for path in files:
-        shutil.copy(path, alone)
-        if path.suffix != ".npz":
+    new = new_orders()
+    table = predicted_alone(small_walk.script(model), small_walk.weights(model), new,
+                            tmp_path / "alone")
+    for path in (tmp_path / "alone").iterdir():
+        if path.suffix in (".py", ".json") and path.name not in ("jobs.json", "printed.json"):
             text = path.read_text(encoding="utf-8")
             assert small_walk.study_folder.parent.name not in text, path.name
-    # The files it names at its top, in the folder it is run in.
+    assert_as_the_toolbox_predicts(small_walk, model, table, new, tmp_path / "toolbox")
+
+
+def predicted_alone(script: Path, weights: list[Path], new: pd.DataFrame, folder: Path
+                    ) -> pd.DataFrame:
+    """What the script at `script` predicts of the `new` rows in the new folder `folder`, which
+    holds its two files, the `weights` and those rows alone, under the names at its top."""
     settings = top_level_texts_of(script)
-    new = new_orders()
-    new.to_csv(alone / settings["NEW_ROWS"], index=False)
-    jobs = alone / "jobs.json"
-    jobs.write_text(json.dumps([[str(alone / script.name)]]), encoding="utf-8")
-    ran = fresh_python(PREDICT_EACH, [str(jobs)], alone)
+    folder.mkdir()
+    for path in (script, functions_file_of(script), *weights):
+        shutil.copy(path, folder)
+    new.to_csv(folder / settings["NEW_ROWS"], index=False)
+    printed = printed_by_its_top(folder / script.name, folder)
+    assert (folder / settings["PREDICTIONS"]).is_file(), printed
+    return table_at(folder / settings["PREDICTIONS"])
+
+
+def printed_by_its_top(script: Path, folder: Path) -> str:
+    """What the script at `script` printed, run in `folder` with no argument, so that it reads
+    and writes the files named at its top."""
+    jobs = folder / "jobs.json"
+    jobs.write_text(json.dumps([[str(script)]]), encoding="utf-8")
+    ran = fresh_python(PREDICT_EACH, [str(jobs)], folder)
     assert ran.returncode == 0, ran.stderr
-    (printed,) = json.loads((alone / "printed.json").read_text(encoding="utf-8"))
-    assert (alone / settings["PREDICTIONS"]).is_file(), printed
-    assert_as_the_toolbox_predicts(small_walk, model, table_at(alone / settings["PREDICTIONS"]),
-                                   new, tmp_path / "toolbox")
+    (printed,) = json.loads((folder / "printed.json").read_text(encoding="utf-8"))
+    return " ".join(printed.split())
 
 
 # --- The script as it is read -----------------------------------------------------------------
@@ -594,6 +671,7 @@ def test_a_row_far_outside_training_says_so_and_by_how_much(small_walk: Explored
     new = later_orders()
     new.loc[1, "distance_km"] = "900"
     new.loc[2, ["distance_km", "weight_kg"]] = ["200", "90"]
+    # A day of week 53, which Training held no row of.
     new.loc[3, "order_date"] = "2027-01-01"
     left = finished(small_walk.script(model), new, tmp_path / "away")
     assert left.table[OUTSIDE].tolist() == ["no", "yes", "yes", "yes", "no", "no"]
@@ -601,13 +679,53 @@ def test_a_row_far_outside_training_says_so_and_by_how_much(small_walk: Explored
     assert [reasons[place] for place in (0, 4, 5)] == ["", "", ""]
     assert re.search(r"distance_km 900, 8\d\d\S* above the highest there", reasons[1])
     assert re.search(r"distance_km, weight_kg; the furthest is weight_kg 90, ", reasons[2])
-    assert re.search(r"order_date 2027-01-01, \d+ days after the last there", reasons[3])
-    # What is made from a column outside is told with it, never again.
-    assert "week" not in reasons[3] and " | " not in reasons[3]
+    assert reasons[3] == ("outside Training: order_date_week_of_year 53, 1 above the highest "
+                          "there (52)")
     assert says(left.printed, "3 of 6 rows", OUTSIDE), left.printed
     assert says(left.printed, "only checked an interval", "don't trust one there")
     text = small_walk.script(model).read_text(encoding="utf-8").replace("#", "")
     assert says(" ".join(text.split()), "don't trust one where `outside_training` is yes")
+
+
+@pytest.mark.parametrize("model", [VALUE_TREE, VALUE_LINE, FUEL])
+def test_later_rows_are_counted_once_on_the_screen_and_not_marked(
+        small_walk: Explored, tmp_path: Path, model: str) -> None:
+    """New rows are nearly always later than Training's, so a mark on each would say nothing.
+    The model reads the month and the week, and never the date itself."""
+    places = table_at(small_walk.run_folder / "packet" / "rows.csv")
+    used = places[(places["part"] == "training")
+                  & (places[f"models_read:{small_walk.card(model)['target']}"] == "True")]
+    last = pd.to_datetime(orders()["order_date"].iloc[used["row"].astype(int)]).max()
+    new = later_orders()
+    plain = finished(small_walk.script(model), new, tmp_path / "plain")
+    assert "later than" not in plain.printed
+    new.loc[[1, 4], "order_date"] = ["2026-03-04", "2027-03-03"]
+    left = finished(small_walk.script(model), new, tmp_path / "away")
+    # A lag is missing there where the customer has no order in the days before.
+    assert left.table[OUTSIDE].tolist() == plain.table[OUTSIDE].tolist()
+    assert not [text for text in left.table[UNUSUAL] if "outside Training" in text]
+    assert says(left.printed, "2 of 6 rows", "later than", f"{last:%Y-%m-%d}",
+                f"{(pd.Timestamp('2027-03-03') - last).days} days"), left.printed
+    assert left.printed.count("later than") == 1
+    assert left.printed.index("later than") < left.printed.index("got a prediction")
+
+
+@pytest.mark.parametrize("model", [VALUE_TREE, LATE])
+def test_the_toolbox_says_which_rows_are_outside_training_as_the_script_does(
+        small_walk: Explored, tmp_path: Path, model: str) -> None:
+    """`FittedModel.predict` gives the script's `outside_training`, and an interval's level."""
+    new = later_orders()
+    new.loc[1, "distance_km"] = "900"
+    new.loc[2, "site"] = "Kraków"
+    new.loc[3, "weight_kg"] = ""
+    new.loc[4, "order_date"] = "2027-03-03"
+    left = finished(small_walk.script(model), new, tmp_path / "away")
+    own = by_the_toolbox(small_walk, model, new, tmp_path / "toolbox")
+    level = "prediction_interval_level"
+    assert (level in own) == (level in left.table) == (model == VALUE_TREE)
+    names = [name for name in (level, OUTSIDE) if name in left.table]
+    assert own[names].to_numpy().tolist() == left.table[names].to_numpy().tolist()
+    assert left.table[OUTSIDE].tolist()[:2] == ["no", "yes"]
 
 
 def test_the_file_gives_the_interval_s_level_as_a_number(small_walk: Explored, tmp_path: Path

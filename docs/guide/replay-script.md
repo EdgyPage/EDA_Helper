@@ -73,17 +73,36 @@ many were. It counts each of these on the screen, and says it in the last column
   the Training median;
 - a level that no Training row held. Where the run pooled its rare levels into one, the script
   reads a new level as that one;
-- a number or a date outside the range of the Training rows. `outside_training` is then yes, as it
-  is for a new level, and `check_this_row` names each such column and how far the furthest is
-  outside. The script looks at one column at a time, so it misses an unusual mix of values that
-  are each ordinary.
+- a number outside the range of the Training rows. `outside_training` is then yes, as it is for a
+  new level, and `check_this_row` names each such column and how far the furthest is outside. The
+  script looks at one column at a time, so it misses an unusual mix of values that are each
+  ordinary;
+- where the model reads another dataset, nothing there that matches the new row.
+
+New rows are nearly always later than Training's, so a date isn't marked for that. The screen says
+once how many rows are later than Training's last date, and by how many days. What the model reads
+of a date, such as its week, is checked as any number is.
 
 A row that still lacks something the model needs, or has a level it has no way to read, has no
 prediction, and `check_this_row` says why. Where a Predictor comes from a Unit's earlier rows, or
 compares a row with its group, the script reads the Study's own rows: from the Raw data, or from
 the Clean dataset where that isn't found. With neither, it counts those values as missing. A Unit
 with no earlier row in the days a Predictor looks back over can leave its row with no prediction
-too. The script's opening says whether it needs the Study's data. It stops only where it can't read
+too.
+
+Where the model reads other datasets, such as a customer's visits, the script matches them to the
+new rows as the run did. A new row reads the visits with the same keys, such as the customer's
+number, known before its cutoff. A visit dated the cutoff's own day counts too, where the visit or
+the cutoff has no hour, and the screen says for how many new rows the last one read was such. The
+script's top names a file for the newer rows of each dataset. With no such file, it reads the rows
+the Study holds, and says so. With one, it reads both. A row of your file that is the same as one
+of the Study's in every column the model reads is taken as that row, and counts once, even where
+the two differ in another column. The screen says how many did. With `--without-study-rows` it
+reads your file without the Study's rows of that dataset, and still reads the Study for a dataset
+you give no file for. A dataset whose values never change is different: a row of your file takes the place of the
+Study's of the same key.
+
+The script's opening says whether it needs the Study's data. It stops only where it can't read
 the new file or the weights, or where the file has none of the columns the model needs.
 
 ## Its effect size, and how to read it

@@ -310,17 +310,25 @@ comes first. The version is the one `eda_helper/version.txt` names.
   writes your rows again, in their order, with the prediction, its interval and the interval's
   level, or the chance of each class. It never fits the model: it opens the saved weights, and
   what the run learned from the Training rows is written in the script's own files.
-- **A predicting script says which rows not to trust.** `outside_training` is yes where a number,
-  a date or a level is outside what the Training rows held. The interval is no wider there, and
+- **A predicting script says which rows not to trust.** `outside_training` is yes where a number
+  or a level is outside what the Training rows held. The interval is no wider there, and
   the run never checked it on such rows. `check_this_row` names the columns and how far the
   furthest is outside, or why a row has no prediction, such as a customer with no order in the 7
   days before. It looks at one column at a time, so it misses an unusual mix of ordinary values.
+  How many rows are later than Training's last date is printed once, and marks no row.
 - **A predicting script carries on where it can.** A new level, a missing value or column, and
   another version are counted, and it carries on, though that can end with no row predicted. Where
   a Predictor comes from a Unit's earlier rows, or compares a row with its group, the script reads
   those rows from the Study, and says so where they can't be found. Each Model card, and each model's life in "How
-  this run decided", names the model's two scripts. A model that needs a column joined from another
-  dataset has none yet, and the packet's `README.md` says so.
+  this run decided", names the model's two scripts.
+- **A predicting script reads the other datasets its model reads.** It matches their rows to the
+  new ones as the run did. Give it a file of a dataset's newer rows with `<dataset>=<file>`, and it
+  reads them with the Study's, or alone with `--without-study-rows`. With no file it reads the
+  Study's rows, and says so. A row with nothing to read there names the dataset in
+  `check_this_row`.
+- **`predict` says which rows are outside Training too.** Its table has `outside_training`, except
+  for a time until an event, and `prediction_interval_level` after an interval, as a predicting
+  script's file has.
 - **A result change: a Bayesian network's prediction interval for a skewed Target.** For a skewed
   Target the interval is measured from two fitted lines, one low and one high. The run set the
   width on the lines of the full list of Predictors, but `predict` added it to lines of the

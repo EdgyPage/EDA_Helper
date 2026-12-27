@@ -94,8 +94,12 @@ def settle_notes(unusual: list[Note], columns: dict[str, pd.Series],
     is_blocked = _blocked_by(causes, behind, lacking, made_from, told)
     is_filled, endings = _filled_after(causes, behind, fills, told)
     outside = _Outside(max([len(column) for column in columns.values()], default=0))
+    # New rows are nearly always later than Training's, so a date is never outside by itself:
+    # `tell_later_rows` counts those. What is made of one, such as its week, can be.
+    numbers = [name for name in ranges
+               if not pd.api.types.is_datetime64_any_dtype(columns[name])]
     # A column that was made comes after those behind it, which can account for it.
-    for name in sorted(ranges, key=lambda each: each in made_from):
+    for name in sorted(numbers, key=lambda each: each in made_from):
         is_explained = np.zeros(len(columns[name]), dtype=bool)
         for source in made_from.get(name, []):
             is_explained |= outside.of_column.get(source, False)
@@ -189,7 +193,7 @@ def _used_for(cause: Note, predictors: Iterable[str], made_from: dict[str, list[
 class _Outside:
     """What of each row is outside Training's (`is_outside`): the names of the columns, and what
     to say of the one that is furthest, by the width of Training's range. `of_column` holds the
-    rows where each number or date is."""
+    rows where each number is."""
 
     def __init__(self, count: int) -> None:
         """Nothing yet, for `count` rows."""
@@ -201,33 +205,24 @@ class _Outside:
 
     def add_range(self, told: list[Note], name: str, column: pd.Series, ends: list[object],
                   is_explained: np.ndarray) -> None:
-        """Add the rows where `column` is under or over `ends`, Training's lowest and highest,
-        but those where something said already accounts for it (`is_explained`)."""
-        is_date = pd.api.types.is_datetime64_any_dtype(column)
-        values, (low, high) = column, ends
-        one, shown, unit = 1.0, "{:.6g}".format, ""
-        under_words, over_words = "below the lowest", "above the highest"
-        if is_date:
-            low, high = pd.Timestamp(low), pd.Timestamp(high)
-            one, shown, unit = pd.Timedelta(days=1), "{:%Y-%m-%d}".format, " days"
-            under_words, over_words = "before the first", "after the last"
-            texts = values.dt.strftime("%Y-%m-%d").to_numpy(dtype=object)
-        else:
-            values = pd.Series(numbers_of(column))
-            texts = np.char.mod("%.6g", values.to_numpy()).astype(object)
-        under = ((low - values) / one).to_numpy(dtype=np.float64)
-        beyond = np.fmax(under, ((values - high) / one).to_numpy(dtype=np.float64))
+        """Add the rows where the number `column` is under or over `ends`, Training's lowest
+        and highest, but those where something said already accounts for it
+        (`is_explained`)."""
+        values, (low, high) = numbers_of(column), ends
+        under = low - values
+        beyond = np.fmax(under, values - high)
         self.of_column[name] = np.isfinite(beyond) & (beyond > 0)
         at = np.flatnonzero(self.of_column[name] & ~is_explained)
         if not len(at):
             return
         told.append(Note(kind=OUTSIDE, rows=at, texts=None, words=f"{name} is outside "
-                         f"Training's range, {shown(low)} to {shown(high)}"))
+                         f"Training's range, {low:.6g} to {high:.6g}"))
         amounts = np.char.mod("%.6g", beyond[at]).astype(object)
-        sides = np.where(under[at] > 0, f"{under_words} there ({shown(low)})",
-                         f"{over_words} there ({shown(high)})")
-        texts = f"{name} " + texts[at] + ", " + amounts + f"{unit} " + sides
-        width = (high - low) / one
+        sides = np.where(under[at] > 0, f"below the lowest there ({low:.6g})",
+                         f"above the highest there ({high:.6g})")
+        texts = (f"{name} " + np.char.mod("%.6g", values[at]).astype(object) + ", " + amounts
+                 + " " + sides)
+        width = high - low
         far = beyond[at] / width if width else np.full(len(at), np.inf)
         self._add(at, np.full(len(at), name, dtype=object), texts, far)
 
@@ -303,6 +298,22 @@ def is_outside_of(unusual: list[Note], count: int) -> np.ndarray:
         if note.kind == OUTSIDE:
             is_outside[note.rows] = True
     return is_outside
+
+
+def tell_later_rows(columns: dict[str, pd.Series], kept: np.ndarray,
+                    ranges: dict[str, list[object]]) -> None:
+    """Print, for each date `ranges` gives the first and last of on Training rows, how many of
+    the `kept` rows are later than the last, and by how much."""
+    for name, (_, last) in ranges.items():
+        if not pd.api.types.is_datetime64_any_dtype(columns[name]):
+            continue
+        beyond = (columns[name] - pd.Timestamp(last))[kept]
+        later = int((beyond > pd.Timedelta(0)).sum())
+        if later:
+            print(f"{name} is later than Training's last, {pd.Timestamp(last):%Y-%m-%d}, on "
+                  f"{later:,} of {count_of(int(kept.sum()), 'row')}, by up to "
+                  f"{count_of(max(beyond.max().days, 1), 'day')}. The later a row is, "
+                  "the less the run's scores may say of it.")
 
 
 def tell_what_was_unusual(written: str, predictions: dict[str, np.ndarray],

@@ -63,8 +63,9 @@ from eda_helper.steps_explore_model_replay import _network_curve_rows_of
 from eda_helper.steps_explore_model_time_to_event import followed_rows_mark_of
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, prepared_study)
-from test_predict_script import (Predicted, assert_it_predicts, predicted_by_each,
-                                 published_predictions_of)
+from test_predict_script import (Predicted, assert_it_predicts, numbers_of, predicted_alone,
+                                 predicted_by_each, published_predictions_of, raw_rows_of,
+                                 weights_of)
 from replayed_visits import (FILLS, VISIT_COST, VISITS_FILE, decided, explore_the_visits,
                              prepare_visits, visits, write_side_files)
 from test_replay_script import (RAW_FILE, TOLERANCE, Replayed, fresh_python,
@@ -766,16 +767,6 @@ def test_a_model_with_no_predicting_script_is_named_with_the_reason(walk: Explor
     assert unnamed == set()
 
 
-def test_a_model_that_reads_a_joined_column_gets_no_predicting_script(orders_dataset: Path
-                                                                      ) -> None:
-    from eda_helper import predict_script
-
-    joined = waiting_model(orders_dataset, name="visits_last")
-    assert "visits_last" in predict_script.reason_without_script_of(joined)
-    plain = waiting_model(orders_dataset, types={"distance_km": "numeric"})
-    assert predict_script.reason_without_script_of(plain) is None
-
-
 # --- Cox, which has no Confirmation score -----------------------------------------------------
 
 
@@ -1217,9 +1208,7 @@ def straightened(tmp_path_factory: pytest.TempPathFactory
 def test_a_model_that_straightens_its_columns_replays(
         straightened: tuple[Explored, dict[str, Replayed]], row: str, target: str) -> None:
     explored, ran = straightened
-    models = [model for model, card in explored.cards().items()
-              if (card["model"], card["target"]) == (row, target)
-              and card.get("choices", {}).get("preparation") == "straightened"]
+    models = straightened_models_of(explored, row, target)
     assert_each_replays(models, ran)
     logged = [found for found in run_log.read_log(explored.packet)
               if found.action == "model_fitted" and found.model in models]
@@ -1234,6 +1223,86 @@ def test_a_model_that_reads_a_pair_of_straightened_columns_replays(
                          if [item for item in card.get("interactions", [])
                              if item["name"] == pair and item["parameters"]["straightened"]]],
                         ran)
+
+
+def straightened_models_of(explored: Explored, row: str, target: str) -> list[str]:
+    """Each model of the kind `row` of `target` that reads its columns through a power."""
+    models = [model for model, card in explored.cards().items()
+              if (card["model"], card["target"]) == (row, target)
+              and card.get("choices", {}).get("preparation") == "straightened"]
+    assert models, "The study's own check: the run fitted none."
+    return models
+
+
+@pytest.fixture(scope="module")
+def predicted_straightened(straightened: tuple[Explored, dict[str, Replayed]],
+                           tmp_path_factory: pytest.TempPathFactory) -> dict[str, Predicted]:
+    """What every predicting script of the skewed Study gave of all its orders, by model."""
+    explored, _ = straightened
+    folder = tmp_path_factory.mktemp("predicted")
+    skewed_orders().drop(columns=["cost", "late"]).to_csv(folder / "new.csv", index=False)
+    scripts = predicting_scripts_of(explored)
+    left = predicted_by_each([[script, folder / "new.csv", folder / f"{model}.csv"]
+                              for model, script in scripts.items()], folder)
+    return dict(zip(scripts, left, strict=True))
+
+
+def assert_predicts_as_the_run_did(explored: Explored, models: list[str],
+                                   predicted: dict[str, Predicted]) -> None:
+    """The script of each of `models` gives the rows held back what the run published."""
+    assert models, "The study's own check: no model of the run reads it."
+    assert_each_predicts(models, predicted)
+    for model in models:
+        card = explored.cards()[model]
+        expected = published_predictions_of(explored.run_folder, card)
+        rows = raw_rows_of(explored.run_folder, card, expected.index)
+        assert_it_predicts(predicted[model].table.iloc[rows], expected, model)
+
+
+@pytest.mark.parametrize(("row", "target"), STRAIGHTENING)
+def test_a_model_that_straightens_its_columns_predicts_as_the_run_did(
+        straightened: tuple[Explored, dict[str, Replayed]],
+        predicted_straightened: dict[str, Predicted], row: str, target: str) -> None:
+    explored, _ = straightened
+    assert_predicts_as_the_run_did(explored, straightened_models_of(explored, row, target),
+                                   predicted_straightened)
+
+
+@pytest.mark.parametrize("pair", [item["name"] for item in STRAIGHTENED_PAIRS])
+def test_a_model_that_reads_a_pair_of_straightened_columns_predicts_as_the_run_did(
+        straightened: tuple[Explored, dict[str, Replayed]],
+        predicted_straightened: dict[str, Predicted], pair: str) -> None:
+    explored, _ = straightened
+    assert_predicts_as_the_run_did(explored, [
+        model for model, card in explored.cards().items()
+        if [item for item in card.get("interactions", [])
+            if item["name"] == pair and item["parameters"]["straightened"]]],
+        predicted_straightened)
+
+
+@pytest.mark.parametrize(("row", "target"), STRAIGHTENING)
+def test_a_straightened_model_predicts_with_no_study_and_reads_a_number_too_low_for_its_power(
+        straightened: tuple[Explored, dict[str, Replayed]], tmp_path: Path, row: str,
+        target: str) -> None:
+    """Box-Cox takes no number at or below 0. The run reads one below the smallest of Training
+    as that smallest, which the script has to hold, with the power."""
+    explored, _ = straightened
+    model = straightened_models_of(explored, row, target)[0]
+    card = explored.cards()[model]
+    assert "box_cox" in json.dumps(card), "The study's own check: amount is read by its log."
+    places = table_at(explored.packet / "rows.csv")
+    used = places[(places["part"] == "training") & (places[f"models_read:{target}"] == "True")]
+    raw = skewed_orders().drop(columns=["cost", "late"])
+    lowest = min(raw["amount"].iloc[used["row"].astype(int)], key=float)
+    new = raw.iloc[[3] * 4].reset_index(drop=True).assign(amount=["-5", "0", lowest, "60"])
+    script = predicting_scripts_of(explored).get(model)
+    assert script is not None, f"The packet has no script that predicts with {model}."
+    table = predicted_alone(script, weights_of(explored.run_folder, card), new,
+                            tmp_path / "alone")
+    values = numbers_of(table, ["prediction" if target == "cost" else "chance_yes"]).ravel()
+    np.testing.assert_allclose(values[:2], values[2], rtol=1e-9)
+    assert abs(values[3] - values[2]) > 1e-3 * abs(values[2])
+    assert table["outside_training"].tolist() == ["yes", "yes", "no", "no"]
 
 
 def test_a_pair_the_search_straightened_is_logged_without_what_it_learned() -> None:

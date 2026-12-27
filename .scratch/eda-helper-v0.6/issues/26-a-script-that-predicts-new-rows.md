@@ -1,7 +1,7 @@
 # 26: A script that predicts new rows
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 23, 24, 44 (joined columns wait for 25)
 
 ## What to build
@@ -115,7 +115,7 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
     weights for it, and it gives every row the same risk. The README says so. Say if it should have one.
 
 - 2026-12-26. **Wording phase.** The beginner reader's report is
-  [reports/26-beginner-reader.md](../reports/26-beginner-reader.md), as given but for one path, written with `<user folder>`.
+  [reports/26-beginner-reader-first.md](../reports/26-beginner-reader-first.md), as given but for one path, written with `<user folder>`.
   - Reworded, with the same claims: stops 8 and 9, 11 to 14, 17 to 19 and 21, and the wording in stops 1 to 3, 7, 10, 16 and 20.
     A row with no prediction is now told apart: the row has no number for a Predictor, or the model has no way to read its level.
   - A script that reads the Study's rows takes `rows.csv` from the packet it is in, so its opening and the README now say to leave it
@@ -136,6 +136,13 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
 | Each row's level of a category as text, None where missing | `predict_functions.level_texts_of` (0.6's 26) |
 | One reason for each cause of what is unusual about a new row | `predict_notes.settle_notes` (0.6's 26) |
 | A skewed Target's quantile fits, shared and the network's own | `steps_explore_model_intervals._ends_fitted_on` (0.6's 26) |
+| Another dataset's rows read onto the rows by the one rule, with nothing printed | `replay_functions.join_linked_columns` (0.6's 26, from 25's `add_linked_columns`) |
+| Another dataset's rows for a predicting script, from a file, the Study or both | `predict_linked.read_linked_dataset` (0.6's 26) |
+| A file's rows that the Study doesn't have, added to its own | `predict_linked.with_given_rows` (0.6's 26) |
+| The power of each number a pair is made from | `replay_functions.pair_powers_of` (0.6's 26) |
+| A new row's number read through the power a pair's step gives it | `predict_functions.numbers_through` (0.6's 26) |
+| The smallest value above zero, which Box-Cox raises a lower one to | `suite_transforms.lowest_above_zero_of` (0.6's 26) |
+| Which rows of a given file prepare would leave out | `predict_linked.left_out_rows_of` (0.6's 26) |
 
 - 2026-12-26. **Test fixes.** Outside Files: `test_report_explore.py`'s byte-for-byte rebuild now copies the run's `models` folder beside
   its log. The predicting scripts read the weights there, so without them the rebuilt cards named no predicting script. No assertion changed.
@@ -266,3 +273,74 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
   added Raw data files by `changed_files_of` and `added_files_of`, as 25 left them. A model with a link gets no predicting script for
   now (`_reason_of_the_run`). `test_predict_script.py` and `test_predict_notes.py` pass; the wider tests weren't run on the merge.
   `test_replay_models.py`'s five tests of predicting scripts may fail for a model that took `straightened`: that is this part's work.
+
+- 2026-12-26. **Tests phase, part 2.** At part 1's seam, what a run leaves in `packet/predict`, run in a Python with no Toolbox:
+  joined columns in `test_replay_joined.py` (its docstring states the new names), straightened columns and pairs in `test_replay_models.py`,
+  every saved model of the made Studies in `test_replay_made_studies.py`, dates and `FittedModel.predict`'s two new columns in
+  `test_predict_script.py`, and one date in `test_predict_notes.py`. Every comparison with the run now covers the interval's two ends, to 1e-9.
+  - **Names these tests chose:** `LINKED_ROWS` (a file for each linked dataset, by its name) and `ADD_STUDY_ROWS` at the script's top, and the
+    arguments `clean-bakes-1=<file>` and `--without-study-rows`. The screen says "wasn't given", "own day" (D33), "later than" and, as a Replay
+    script does, "N of M rows read at least one row of clean-bakes-1".
+  - **What they found.** A model that straightens its own columns predicts right already, since its weights hold the power, so those tests
+    pass and only guard it. A pair of straightened columns doesn't: a deviation stops the script with a TypeError. Two made Studies' models
+    with interactions predict wrong numbers without a word (`elastic_net`, seed 0; `approximate_kernel_svm`, seed 1): the likely cause is the
+    same, but it wasn't traced. The other scripts of the kept
+    made Studies match to 1e-9 where no dataset is linked.
+  - **For the builder.** A given row counts once with the Study's only where every value is the same: nine bakes share an order and a time and
+    differ. A category no Training row lacked gives no prediction where its dataset has no row, as `FittedModel.predict` does. No test of
+    how a given file's join grows was written, as its function has no name yet: add one (`tests/toolbox/performance.md`).
+  - Part 1's `test_a_model_that_reads_a_joined_column_gets_no_predicting_script` is gone, and its test of a date outside Training is
+    rewritten, both by the maintainer's note on part 2. `tests/file_seconds.json` needs the new times once the scripts are built.
+
+- 2026-12-27. **Implement phase, part 2.** A pair's steps are given each number's power and its smallest Training value, which was the silent
+  fault in the two made Studies too. A new module, `predict_linked.py`, reads another dataset's rows from a file, the Study or both, and joins
+  them by 25's rule. A date is only counted. `FittedModel.predict` gives `outside_training` and the interval's level.
+  - Run: every test the tests phase wrote, but for the made Studies' under pytest: their predicting test was called directly on the 10 kept
+    and on 16 more with a link, and all match to 1e-9. Reading a file with the Study's rows takes 2.19 times as long at 500,000 new rows as at
+    250,000, and its peak grows from 191 to 351 MiB: `tools/run_tests.py scaling -n 0 -rP -k given_file`.
+  - **Choices.** Whether a row of a file is the Study's too is judged on the columns the model reads: two that differ only in another column
+    count once. A file's rows that prepare would leave out (copies, a repeated key, a failed rule) are left out. Whether a time has no hour is
+    the run's answer, never that of the few new rows, so a cutoff given as a date alone is read as midnight where the run's had hours, and
+    the screen says so. A dataset with no usable file is read from the Study even with `--without-study-rows`.
+  - **Left as it is.** A level of another dataset's category that the run read as its rest ("other") isn't told apart from a new one, so a new
+    one is read as "other" with no note. A time until an event's `FittedModel.predict` has no `outside_training`: its card holds no ranges.
+  - **Two edits to the tests phase's tests, neither to an expected value.** `published_predictions_of` stopped at a card with a width for each
+    level, which 16 models of the walk have: it now gives each row its level's. The test with none of the Study's data read what the run
+    published from the copy it had just emptied: it reads it from the walk.
+  - Outside Files: `replay_functions.py` (`join_linked_columns` and `pair_powers_of` taken out of two functions), `suite_transforms.py`
+    (`lowest_above_zero_of`, likewise), `data_quality.py` (a hint taken off `COMPARED_BY`, so a script can copy it), `predictions.py`,
+    `tools/toolbox_registry.py`, and `guide.html` built again. `tests/file_seconds.json` still needs the new times.
+
+- 2026-12-27. **Review fixes, part 2.** Fixed: Standards 1, 3 and 4, the table's missing rows (2), and the judgement calls but one.
+  `linked_rows` is now a record, `LinkedFiles`, called `linked_files` in the script too. The script's `LINKED_ROWS` keeps its name.
+  - Spec c1: the comparison stays on the columns the model reads, since a person's file may lack the others, and then no row would match and
+    every shared one would count twice. The screen now says how many rows counted once and by what, or how many of a fixed dataset gave
+    way (`tell_rows_in_both`, with a test), and the README and the guide say it too.
+  - Standards 2, not done: one function for `left_out_rows_of` and prepare's `data_quality` step would change `steps_prepare.py`, which is outside
+    Files and which this ticket works without. **For the maintainer:** a function in `data_quality.py` that gives the failing rows, the copies
+    and each key's repeats among the rest would serve both.
+  - Declined, `add_linked_rows` printing beside `say_rows_matched`: that one compares each count with the run's own, and new rows have none.
+  - Declined, Spec a1: `predict` marks a row as it reads each column, and `settle_notes` needs a
+    recipe's `made_from` and fills, so sharing it isn't small. `test_the_toolbox_says_which_rows_are_outside_training_as_the_script_does`
+    holds the two together.
+  - Spec a2 is the finish phase's. Spec a3: the made Studies' test is marked slow, and this phase may not use `--full`, so it was called directly
+    again after these fixes: the 10 kept seeds and 4 more with a link (6 to 9) all match to 1e-9. It still has to pass under pytest, in the nightly.
+  - Outside Files: `guide.html` was built again.
+
+- 2026-12-27. **Wording phase, part 2.** The beginner reader's report is
+  [reports/26-beginner-reader.md](../reports/26-beginner-reader.md), as given. Part 1's was at that path, and is now
+  [reports/26-beginner-reader-first.md](../reports/26-beginner-reader-first.md).
+  - Reworded, with the same claims: stops 4, 6, 7 and 10 to 13. In stop 8, only what `only_dates` says. For stop 9, `predict`'s
+    docstring now points to the predicting script. For stop 14, the README's linked command is the picked model's, where that reads
+    other datasets.
+  - Left for the user, since each changes what is said or done: a missing outcome time (stop 1 and claim A, and step 9's comment in 8);
+    what `outside_training` = no covers (2 and B); a mistyped dataset name (3); one fill named of several (5); the same prediction on
+    every row (15 and D); and the interval's width on filled rows (C).
+  - Left as it is: the comment repeated for each dataset (8), since each step has its own.
+  - Not done, outside Files: `copilot/10-a-run-s-models-afterwards.md` (16).
+  - Outside Files: `predictions.py` (the docstring), and `guide.html` was built again.
+
+- 2026-12-27. **Finish phase, part 2.** The Status is `resolved`. Outside Files: `tests/file_seconds.json` has the time of
+  `test_predict_linked.py`. Those of the files that only grew (`test_replay_joined.py`, `test_replay_models.py`,
+  `test_replay_made_studies.py`, `test_predict_script.py`) weren't measured again: a nightly's logs give them.
+  The made Studies' predicting test is still to pass under pytest, in the nightly.

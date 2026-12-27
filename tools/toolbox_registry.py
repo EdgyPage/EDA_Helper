@@ -177,7 +177,7 @@ FILES: tuple[str, ...] = (
     # 26 new rows predicted without it: the scripts of a run, a recipe, what its steps learned,
     # the two files built from it, and the code they copy
     "predict_script.py", "predict_recipe.py", "predict_learned.py", "predict_script_text.py",
-    "predict_functions.py", "predict_notes.py",
+    "predict_functions.py", "predict_linked.py", "predict_notes.py",
     "reader_notes.py", "reader_notes.html",             # 40 a reader's notes on a Report
     # 44 the run log, in a folder of its own: the log, the actions it can hold, each column's
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
@@ -213,7 +213,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
         "model_weights", "replay_script", "replay_functions", "predict_functions",
-        "predict_notes")),
+        "predict_linked", "predict_notes")),
     ("L3 pages and graphs", (
         "page", "notes", "reader_notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",

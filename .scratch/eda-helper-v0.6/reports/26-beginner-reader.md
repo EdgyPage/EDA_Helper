@@ -1,123 +1,109 @@
-# Beginner reader: ticket 26, a script that predicts new rows
+# Beginner reader: ticket 26, the joined-columns part
 
-**What I read.** The diff's user-facing text: the `CHANGES.md` entry, `CONTEXT.md`, the guide entry `docs/guide/replay-script.md`, the packet's `README.md`, the Report's sentences, the generated scripts, their printouts and refusals.
+**What I read.** The user-facing text in the diff against 74f6b4fc: `CHANGES.md`, `docs/guide/replay-script.md`, the README text, script text, printouts and refusals, and the `predict` docstring. I also read the earlier reader report and don't repeat its stops.
 
-**What I ran.** I ran the ticket's own small test Study (1,500 synthetic orders, 9 models) in a scratch folder. I then ran 5 of its predicting scripts on ordinary and odd new files. I did not run a Workflow notebook by hand. I also did not see a printout for a Cleaning script, a skewed Target, a time until an event, or interval widths by group; for those I read only the source text. I edited nothing in the repo.
+**What I ran.** I built the ticket's synthetic linked Study (900 orders; bakes, staffing and sites linked) in the scratchpad. I ran three of its predicting scripts on small new files. I edited nothing in the repo.
 
-Paths are relative to `<user folder>/Code and Repos/EDA_Helper/.claude/worktrees/v06-26`. "Printout" means what a script put on the screen or in `uncertain_because`.
+**What I did not see.** I read no Workflow notebook start to finish and did not open the Report. I also saw no printout for a class Target, a time until an event, or a Cleaning script on the new rows.
+
+Paths are relative to `<user folder>/Code and Repos/EDA_Helper/.claude/worktrees/v06-26`.
 
 ## What worked without a stop
 
-- The README's three steps got me from nothing to a predictions file on the first try.
-- These refusals were clear at once: an empty file, a file not found, writing over the new rows, and weights not found (it names the file and where to copy it from).
-- "weight_kg 'heavy', which can't be read as a number" was clear at once.
+- The README command with `clean-bakes-1=newer.csv` worked first time. The new order's bake was used and its note went away.
+- These messages were clear at once:
+  - "4 rows of newer.csv counted once with the Study's of clean-bakes-1, being the same in every column the model reads."
+  - "1 row of clean-sites-1 in the Study gave way to those of sites.csv with the same site."
+  - "The file nofile.csv, given for clean-bakes-1, was not found, so the rows of clean-bakes-1 in the Study are read."
+  - The refusal of `--no-study`, which lists what the script does take.
+- Later dates are now counted once on the screen and no longer mark every row.
 
 ## Stops
 
 ### Stuck
 
-**1. A new level: am I getting a prediction or not?**
-- `docs/guide/replay-script.md:65`: "a level that no Training row held, which it reads as the run's pooled level, where there is one". Also README (`eda_helper/predict_script.py:1226`): "A new level, a missing value, a column that isn't there or another version is counted on the screen, and the script carries on."
-- I expected a prediction with a warning. The row with site "south" got none, in both the straight-line model and the tree.
-- The cell said: "level 'south' of site, which no Training row held | no prediction, since site has no value the model can read". But site has a value, "south", so the second half reads as false.
-- "Pooled level" is explained nowhere on this page, and nothing says how to tell whether my model has one. The script's step 10 explains it better ("the one the run pooled its rare levels into").
-- Suggestion: "no prediction, since the model has no way to read the level 'south' of site". In the README, say that a new level often means no prediction.
+**1. An order that hasn't shipped yet reads nothing, and the reason given is false.**
+- `eda_helper/predict_linked.py:355`: "{dataset} has no row of the same {keys}". Two rows had a blank `shipped`, at sites York and Hull. Their cells said "clean-sites-1 has no row of the same site". Both sites are in `sites.csv`.
+- One of the two had `promised` filled in. I expected that to serve as the cutoff, since the message says "known before the earlier of its shipped and promised". It didn't: the row read nothing from any dataset.
+- With no `shipped` column at all, all 4 rows got the same prediction, 649.424, with the normal interval and `outside_training` = no. The first line still says "4 of 4 got a prediction".
+- `shipped` is the outcome time. A person predicting new orders often won't have it yet. The README says "The Target isn't needed" but never says this time is needed, or what to put there (a planned date?).
+- Suggestion: say "shipped is missing, so no row of clean-sites-1 could be matched". In the README and the script's opening, name the time columns each new row must have.
 
-**2. "with its interval": an interval at what level?**
-- README (`predict_script.py:1222`): "then `prediction` with the two ends of its interval". Script step 12 (`predict_script.py:164`): "Its half width is the one that held the share of the Validation rows the run was asked for."
-- I expected "90% interval". I searched the script, printout and README and found no number. It was in `run.json`, as `"coverage": 0.9`.
-- I reread step 12 three times. "Held the share ... the run was asked for" doesn't say what held what.
-- Suggestion: put the number in the printout, the README and step 12, such as "wide enough to hold 90% of the Validation rows".
+**2. `outside_training` says no for a site the run never saw.**
+- `docs/guide/replay-script.md:76-77`: "`outside_training` is then yes, as it is for a new level". README: "`yes` where a number or a level the model reads is outside what the Training rows held".
+- I gave site "Leeds", in no Training row. The cell said two datasets had no row for it, and `outside_training` was "no". Here site is only a key for matching, not something "the model reads". I worked that out from the script, not the text.
+- The README tells me to "Filter on `outside_training` first". Doing that keeps this row, though its staffing and site values are all fills.
+- Suggestion: say in the README that a new key, or a row with no linked rows, isn't marked there, so filter on `check_this_row` too.
 
-**3. Five of six ordinary rows got no prediction from the model that reads earlier orders.**
-- Printout, `fuel_cost-ols-full`: "5 rows with no prediction, since amount_rolling_7d has no value the model can read."
-- I expected the script to find the earlier orders, or to say it couldn't. It did read the Study. These customers simply had no order in the 7 days before.
-- The message doesn't say that, and "can't read" sent me looking for a broken file. The clue was another line, "amount_rolling_7d_count 0.0, below every Training row's (1)".
-- The same row says "amount_lag filled with 302.05", so one gap is filled and the next is fatal, with no reason given.
-- Suggestion: "no prediction, since customer_id C085 has no earlier amount in the 7 days before". In the README, say that such a model predicts only rows with recent history.
+**3. A mistyped dataset name is taken as the Study's folder.**
+- I typed `bakes=newer.csv` instead of `clean-bakes-1=newer.csv`. I expected the clear refusal that `--no-study` gets.
+- I got: "The Clean dataset clean-bakes-1 was not found in bakes=C:\...\newer.csv either. If the Study is somewhere else, give its folder after the two files' names." It then read no linked rows and still predicted 5 of 6.
+- Cause: `eda_helper/predict_linked.py:64` treats a name as a dataset only if it is known or starts with `clean-`.
+- Suggestion: where an argument has `=` and isn't an existing folder, refuse it with the same message.
 
 ### A reread
 
-**4. Names I never typed, in the column meant to explain my row.**
-- Printout: "priority_at_or_above", "priority_ordered_code -1.0, below every Training row's (0)", "site_frequency 0.0, below every Training row's (109)", "weight_kg_quantile_bins has no value the model can read".
-- One cause produced many reasons. Dropping `priority` gave five separate reasons on every row, and I had to work out that they were all the same missing column. "-1.0" looks like a real measurement but is a code for "missing".
-- Suggestion: give only the reason about my own column, and leave out what follows from it.
+**4. "The cutoff" is never explained where I need it.**
+- README (`eda_helper/predict_script.py:243-244`): "matched to each new row by its keys, and known before its cutoff, as the run did". Neither "keys" nor "cutoff" is explained there, or in the script's opening.
+- I found it at `docs/guide/replay-script.md:14-15`, in the part about the other script, and in `CONTEXT.md` under **Known-at**. That counts as a lookup.
+- Suggestion: "known before the row's cutoff, here the earlier of its shipped and promised".
 
-**5. Reasons in no useful order.**
-- In the same cells, "no prediction" can come third or last, after notes that don't matter. I wanted it first, since it decides whether I can use the row.
+**5. The reason in the cell is very long, and names one fill of several.**
+- "clean-bakes-1 has no row of the same order_id known before the earlier of its shipped and promised (used for bakes_oven_temp_last_by_order_id, bakes_volume_log_last_by_order_id, bakes_trays_last_by_order_id and 4 more), so bakes_oven_temp_last_by_order_id is filled with 200.353, the Training median".
+- I read it three times. It names one filled column, so I took the others as not filled. The script's step 13 shows volume and trays are filled too.
+- One row in my test had four of these joined by " | ".
+- Suggestion: "clean-bakes-1 has no row for this order_id before its cutoff, so all 7 values from it are filled or marked missing".
 
-**6. "What was unusual" on rows that aren't unusual.**
-- Printout: "6 rows with order_date_week_of_year below every Training row's."
-- These are the Study's own first orders, from 1 to 3 January. I checked `rows.csv`: Training happens to start on 6 January, so week 1 was never in it. I couldn't have learned that from the message.
-- It also made `uncertain_because` non-empty on every row, so I couldn't filter for the rows that matter.
+**6. "To read your files alone" still reads the Study.**
+- README (`predict_script.py:255`) and `docs/guide/replay-script.md:99`: "`--without-study-rows` reads your files alone."
+- I used it with a file for bakes only. The printout then said "A file of newer rows of clean-staffing-1 wasn't given, so its rows in the Study are read."
+- The script's opening does say "A dataset you give no file for is read from the Study". The README and guide don't say it beside the option.
+- Nothing on the screen confirmed that the bakes were read from my file alone.
 
-**7. `uncertain_because`, or "what was unusual"?**
-- `docs/guide/replay-script.md:61`: "in the last column, `uncertain_because`"; everywhere else the text says "what was unusual about the row".
-- The name promises a reason the prediction is less certain. But the cell also holds "no prediction", and the interval doesn't widen when the cell is filled (see claim A).
+**7. "The last row of clean-staffing-1 that 3 rows read is dated the cutoff's own day, where either has no hour, so nothing shows it came first."** (`predict_linked.py:305`)
+- "The last row that 3 rows read" sounds like one row. "Either" of what? "It came first" before what?
+- Suggestion: "For 3 rows, the newest clean-staffing-1 row they read has the same date as their cutoff. With no hour on it, it may have come after the cutoff."
 
-**8. "distance_km missing | distance_km filled with 51.017, its Training median".**
-- I read this twice to see whether it was one event or two, and the screen counts it as two lines. One phrase would do: "distance_km missing, so filled with 51.017, the Training median".
+**8. Script steps 3 to 9** (`eda_helper/predict_script_text.py:54-75`)
+- The long "Read the rows of another dataset" comment repeats almost word for word three times. I compared the copies to find what differed.
+- "`only_dates` says which of these had none in the run", beside `only_dates=["known_at"]`: "none" means "no hour". I had to go back a sentence.
+- Step 9 passes `outcome_time` and `earlier_cutoff` with `known_at=None`, and its comment doesn't say they still matter. They do: see stop 1.
 
-**9. Order and grammar of the counts.**
-- "1 row with no prediction, since site has no value the model can read" sits under the heading "What was unusual (the column uncertain_because says it of each row)". "Says it of each row" took a second read.
-- "8 rows with distance_km filled ..." and "8 rows with no prediction ..." list causes and results together. I first tried to add them up to the number of rows with no prediction.
+**9. `predict` and the predicting script want different files.**
+- `eda_helper/predictions.py:114-116`: "A Predictor that explore read from another dataset must be a column of the new data, under the name the Report gives it". The predicting script finds those values itself.
+- The two tools now share column names and `CHANGES.md:329-331` compares them, but neither text mentions this difference or points to the easier one.
 
-**10. Which of the scripts do I run?**
-- README: "run the script of the model you want", followed by three commands. The first is `fuel_cost-baseline-full-predict.py`.
-- The Report's example is also a baseline: "for 9 of 9 models, such as predict/fuel_cost-baseline-full-predict.py".
-- A baseline gives every row the same number (mine was 358.915 throughout), so it's the least useful one to copy. The printout doesn't say so either.
-- Suggestion: name the model the Report picked, or say where the Report names it.
+**10. A time until an event: has `outside_training` or not?**
+- `CHANGES.md:329`: "Its table has `outside_training`, but for a time until an event". I read "but for" as "but it is for".
+- The README's table gives the script's file that column for every Target, while `predict` leaves it out for this one. No reason is given in either place.
+- Suggestion: "except for a time until an event".
 
-**11. "copy the two weights files its first step names".**
-- README (`predict_script.py:1231`) and the script's opening. The first step reads `files=SAVED["files"]` and names no files. They are listed in the functions file, the one I'm told I can skip.
-- The refusal names one of the two: "The file ols-full.npz ... was not found". The other, `ols-full.json`, I had to guess.
-
-**12. Moving the script when it needs the Study.**
-- README: "the script needs this packet and the Study too." The script's opening: "If it needs the Study's own rows and you moved it, name the Study's folder too, last."
-- The opening leaves out the packet, and there's no example command. The Replay script's README part has one.
-- I copied the script and weights alone and got: "rows.csv isn't in the Data packet, so this script can't tell which rows the model was fitted on. What a row's earlier rows held is missing." There was no Data packet there, and it didn't say what to do.
-- All 6 rows then had no prediction. README line 1233, "Without them those values are missing, and it says so", didn't prepare me for that.
-
-**13. "a missing value ... Where the run filled that column's gaps, it fills them with the same value".**
-- `docs/guide/replay-script.md:63-64`. "The same value" as what? I took it as the previous row's value at first. Suggestion: "the value the run used, such as the Training median".
-
-**14. "It stops only where it can't read the new file, any column the model needs, or the weights."**
-- `docs/guide/replay-script.md:71`. I read this as "stops if any one needed column can't be read", which contradicts the list above it. It means "none of the columns the model needs".
-
-**15. "-predict.py" twice over.**
-- The script is `order_value-ols-full-predict.py`; its partner is `order_value__ols__full__predict_functions.py`. The change from hyphens to double underscores made me check that they belonged together.
-
-**16. The guide entry covers two scripts under one title.**
-- `docs/guide/replay-script.md:1`: "The Replay script". From line 74 on, "the script" means the Replay script only, unsaid: "Read the last line, the verdict".
-- "What it can't tell you" ends "It leaves out the prediction interval", just after I had read that the script writes one.
-- The entry never says how to read a predictions file or what the interval doesn't promise.
+**11. "a row that is in both counts once: one that is the same in every column the model reads."** (`docs/guide/replay-script.md:97-98`)
+- The part after the colon took a second read. It also doesn't warn that two real events differing only in another column count as one. The code's own docstring says so (`predict_linked.py:249`), but I wouldn't see that.
 
 ### A moment
 
-**17.** `CHANGES.md:271-281` is one 11-line paragraph. The sentence I needed, "Where a Predictor needs a Unit's earlier rows or its group's", stopped me at "its group's".
+**12.** Two near-identical lines, for `shipped` and for `promised`: "The shipped of 6 of 6 rows is later than Training's last". "The shipped of" reads oddly; "`shipped` is later than ... on 6 of 6 rows" is easier.
 
-**18.** Script steps, `leave_own_unit_out` (`predict_script.py:108`): "Take the rows of the row's own Unit, such as its customer, out of that mean Target where the run's Training rows hold the Unit". "Rows of the row's own" needed a slow second pass.
+**13.** `docs/guide/replay-script.md:80`: "another dataset that has no row for the new row". Three meanings of "row" in one sentence, and again at 93-94, "finds each new row's rows of them".
 
-**19.** Script step 10: "A number outside the range of the Training rows' (`ranges`) is noted". The apostrophe after "rows" has nothing following it.
+**14.** README's linked example uses `value-elastic_net-full`, but the model the run picked, shown above it, is `value-elastic_net-searched-2`. I wasn't sure which one to run.
 
-**20.** `predict_script.py:869`, the Report and README reason "its skewed Target needs two fitted lines, which the run doesn't have". I couldn't tell whether something went wrong or what I could do about it.
+**15.** `value-linear_svr-full` gave 441 for every row, and even for amount 900. The other two models gave about 640 to 690 for ordinary rows. The printout said "The predictions run from 441 to 441, and half are at or below 441." The packet's own scores show this model misses by about 222, so it is a poor model, not a script fault. "Every row got the same prediction" would have told me sooner.
 
-**21.** `predict_script.py:1275`, on each Model card: "replay/X.py makes it and its scores again and predict/X-predict.py predicts new rows". Two "and"s in one run; a comma or two sentences would fix it.
-
-**22.** Predictions print to 14 decimals: "375.77679694533003". It looks far more exact than an interval 40 wide.
+**16.** `copilot/10-a-run-s-models-afterwards.md` (R8 and R12) lists the columns of `predict`'s table without the new `outside_training` and `prediction_interval_level`. Someone asking Copilot about them would get no help.
 
 ## Sentences that claim more than their numbers show
 
-- **A. An interval on a row far outside the data.** With `distance_km` 900 (Training's highest is 85.457), the script wrote prediction 2413.5, interval 2393.6 to 2433.5. That is the same width, 19.9 either side, as any ordinary row. The cell says only "above every Training row's (85.457)". Nothing says that the interval can't be trusted there. This is the one most likely to mislead someone.
-- **B.** `predict_script.py:164`: "Its half width is the one that held the share of the Validation rows the run was asked for." This is true of the Validation rows. No text says that new rows may fall outside more often.
-- **C.** README: "A new level, a missing value, a column that isn't there ... is counted on the screen, and the script carries on." In my runs, "carries on" included 0 of 8 rows predicted.
-- **D.** `predict_script.py:159`: "the model never saw its like". The script checks only whether each number is inside the lowest and highest Training value. A value inside the range, or an unusual mix of values, can be just as new and gets no note.
-- **E.** Script opening: "It needs Python, numpy and pandas, and no EDA Helper." The opening of the `fuel_cost` script doesn't say that this one also needs the Study; it leaves it at "If it needs the Study's own rows".
+- **A.** `predict_linked.py:355`: "clean-sites-1 has no row of the same site". False when the real cause is a missing `shipped` (stop 1). This one matters most.
+- **B.** README (`predict_script.py:217`): "Filter on `outside_training` first", with "`yes` where a number or a level the model reads is outside". A "no" reads as "safe". In my runs it covered a never-seen site, rows with every linked value filled, and an order 163 days after Training's last date.
+- **C.** "Each interval is at the 90% level: it was made wide enough to hold 90% of the Validation rows' actual values." True of the Validation rows. But rows whose linked values are all fills get the same width (18.3 either side) as complete rows, and no text says so.
+- **D.** "4 of 4 got a prediction", when all four were the same number because nothing could be matched. The count is right, but it reads as success.
 
-I found no causal claim and no bare "significant" in the new text.
+"The later a row is, the less the run's scores may say of it" is fairly hedged. I found no causal claim and no bare "significant" in the new text.
 
 ## The three stops that cost the most
 
-1. **Stop 3:** five of six ordinary rows with no prediction, blamed on a column "the model can't read" when the customer just had no order in the last 7 days.
-2. **Stop 1:** a new level is said to be read as a pooled level and "carried on" from, but the row gets no prediction and a message that its site "has no value".
-3. **Stop 2:** no text says what level the interval is at (90% here). Claim A makes it worse, since the interval is just as narrow where the model is guessing.
+1. **Stop 1:** a new order with no `shipped` reads no linked data, is told a dataset has no row for its site when it does, and still gets a confident-looking prediction.
+2. **Stop 2:** `outside_training` is "no" for a site the run never saw, and the README says to filter on that column first.
+3. **Stop 3:** a mistyped dataset name is taken as the Study's folder, and the script predicts without the linked data.

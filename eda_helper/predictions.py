@@ -41,6 +41,7 @@ from .model_cards import (
     pointwise_feature_columns, refit_of, replay_fits_of, with_top_levels,
 )
 from .paths import CLEANING_FOLDER, PACKET_FOLDER, RUN_FILE
+from .predict_notes import CHECK_COLUMN, LEVEL_COLUMN, OUTSIDE_COLUMN
 from .period_search import OUTSIDE, period_column_from_labels
 from .read import free_memory_bytes, rows_per_chunk
 from .records import CleaningScriptRecord, LineageEntry, Proposal
@@ -112,8 +113,9 @@ class FittedModel:
         without group ranks or lag and rolling features for a new Raw file. Those features
         need reference rows. A Predictor that explore read from another dataset must be a
         column of the new data, under the name the Report gives it, holding the last value
-        known before each new row's cutoff. When the Toolbox rebuilds a saved fit, it uses the
-        original Clean dataset.
+        known before each new row's cutoff. The model's predicting script, where the Data
+        packet's `predict` folder has one, reads the other dataset itself. When the Toolbox
+        rebuilds a saved fit, it uses the original Clean dataset.
 
         Each chunk's columns get the types, transforms, pooled levels and fills the run gave
         its own, and are then predicted. The predictions are written as they are made, never
@@ -133,7 +135,7 @@ class FittedModel:
         - for a number Target, `prediction_interval_low` and `prediction_interval_high`: the
           prediction interval, calibrated on the Validation part so that, across many rows,
           it aims to include the share of outcomes the run asked for (its coverage, on the
-          Model card in `card["conformal"]`);
+          Model card in `card["conformal"]`), and `prediction_interval_level`, that share;
         - for a Target of classes, `prediction_set`: the classes, joined by "; ", that across
           many rows aim to include that share of outcomes; one row's set may still miss its
           actual class. The cell is empty when no class made the set, and also on a row
@@ -146,6 +148,10 @@ class FittedModel:
           costs, not from the larger chance, so a decision can differ from the more likely
           class and from the prediction set. For a Target of classes, the class with the
           least expected cost: each possible miss's cost weighted by the row's chances;
+        - `outside_training`: "yes" where a number the model reads is below or above every
+          Training row's, or a level is one no Training row held, else "no". The run checked
+          the model only on rows like Training's, so don't trust an interval there. A
+          time-to-event Target's table has no such column;
         - `check_this_row`, explaining a blank prediction or flagging an input, such as
           "level 'X' of site not seen in Training", "price 9,400 above the Training range"
           or "price missing, filled with 12.4"; empty when nothing applies. A level of a
@@ -662,13 +668,15 @@ class _Replay:
     """The small saved settings and Training summaries each new chunk reads beside how it is
     read (`reading`): `predictors`, the columns each row is encoded for (the model's, and the
     quantile fits' where its interval reads them); `calibrated`, the interval or set its card
-    calibrated, or None; `ends`, the quantile fits it widens, or None; and `decision`, the
+    calibrated, or None, and its `level`; `ends`, the quantile fits it widens, or None; and
+    `decision`, the
     card's rule from the stated costs, with `costs` for a cost-weighted rule, or None."""
 
     reading: _Reading
     rows: ModelRows
     predictors: list[str]
     calibrated: _CardCalibration | None
+    level: float
     ends: QuantileEnds | None
     decision: dict[str, object] | None
     costs: _Costs | None
@@ -680,10 +688,13 @@ class _Replay:
 
 @dataclass(frozen=True, kw_only=True)
 class _Reasons:
-    """The reasons present in one chunk and the table's bounded counts by reason."""
+    """The reasons present in one chunk, the table's bounded counts by reason, and which rows
+    of the chunk are outside what the Training rows held (`is_outside`), None for a
+    time-to-event Target, whose card holds no Training range."""
 
     counts: Counter[str]
     pieces: list[pd.Series]
+    is_outside: np.ndarray | None = None
 
 
 def _target_profile_of(model: FittedModel) -> dict[str, object]:
@@ -734,6 +745,9 @@ def _replay_of(model: FittedModel) -> _Replay:
     else:
         fitted_features, sources = _pointwise_recipes(_feature_record_of(model), needed)
     decision, costs = _decision_rule_of(folder, card, trained)
+    level = np.nan
+    if calibrated is not None:
+        level = float(card["conformal"]["coverage"])
     extra: list[str] = []
     if calibrated is not None:
         extra.extend(calibrated.known)
@@ -747,6 +761,7 @@ def _replay_of(model: FittedModel) -> _Replay:
                    units=None, weights=None, counts=pd.DataFrame(), pooled=pd.DataFrame(),
                    sample=replace(trained.sample, rows=empty))
     return _Replay(reading=reading, rows=rows, predictors=predictors, calibrated=calibrated,
+                   level=level,
                    ends=ends, decision=decision, costs=costs, held_only_levels=held_only,
                    seen_levels=seen, pooled_levels=pooled, bounds=bounds)
 
@@ -1018,6 +1033,7 @@ def _prepared_chunk(raw: pd.DataFrame, replay: _Reading,
         if method == "box_cox":
             source = proposal.columns[0]
             good = columns[source].isna() | (columns[source] > 0)
+            reasons.is_outside[~good.to_numpy()] = True
             _note_reason(reasons, (~good).to_numpy(), f"{source} outside Box–Cox's "
                          "positive range")
             transform_inputs = columns | {source: columns[source].where(good)}
@@ -1116,6 +1132,8 @@ def _category_of(name: str, series: pd.Series, raw: pd.DataFrame, replay: _Repla
         text = text.mask(text.isin(replay.held_only_levels[name]), levels[0])
     text = text.where(text.isin(levels))
     if unseen.any():
+        # Text that can't be read as the column's type is missing, not a new level.
+        reasons.is_outside[(unseen & ~missing).to_numpy()] = True
         detail = "level '" + shown[unseen] + f"' of {name} not seen in Training"
         assigned = text[unseen]
         detail = detail + (", read as '" + assigned + "'").fillna("")
@@ -1133,6 +1151,7 @@ def _number_of(name: str, series: pd.Series, bounds: tuple[float, float],
     low, high = bounds
     below = (values < low) & ~missing
     above = (values > high) & ~missing
+    reasons.is_outside[below | above] = True
     if below.any():
         _note_reason(reasons, below, f"{name} below the Training range",
                      name + " " + series[below].astype("string")
@@ -1186,7 +1205,7 @@ def _predicted_chunk(fit: ModelFit, raw: pd.DataFrame, replay: _Replay,
     """A chunk's predictions and row-by-row uncertainty, in the output table's order."""
     original_rows = raw.index.to_numpy() + 1
     raw = raw.reset_index(drop=True)
-    reasons = _Reasons(counts=counts, pieces=[])
+    reasons = _Reasons(counts=counts, pieces=[], is_outside=np.zeros(len(raw), dtype=bool))
     columns = _prepared_chunk(raw, replay.reading, reasons)
     rows, valid = _new_model_rows(fit, columns, raw, replay, reasons)
     names = _prediction_columns(rows)
@@ -1202,7 +1221,9 @@ def _predicted_chunk(fit: ModelFit, raw: pd.DataFrame, replay: _Replay,
         table |= _calibrated_columns(replay, rows, columns, predicted, valid, reasons)
     if replay.decision is not None:
         table["decision"] = _decisions_of(replay, columns, predicted, valid, reasons)
-    return pd.DataFrame(table | {"check_this_row": _reasons_text(reasons, raw.index)})
+    return pd.DataFrame(table | {
+        OUTSIDE_COLUMN: np.where(reasons.is_outside, "yes", "no"),
+        CHECK_COLUMN: _reasons_text(reasons, raw.index)})
 
 
 def _calibrated_columns(replay: _Replay, rows: ModelRows, columns: dict[str, pd.Series],
@@ -1232,7 +1253,9 @@ def _calibrated_columns(replay: _Replay, rows: ModelRows, columns: dict[str, pd.
         bounds = calibration.intervals(predicted[valid, 0], grouping=grouping,
                                        quantile_ends=ends)
         low[valid], high[valid] = bounds["lower"].to_numpy(), bounds["upper"].to_numpy()
-    return {"prediction_interval_low": low, "prediction_interval_high": high}
+    level = np.where(np.isnan(low), np.nan, replay.level)
+    return {"prediction_interval_low": low, "prediction_interval_high": high,
+            LEVEL_COLUMN: level}
 
 
 def _note_pooled_levels(calibrated: _CardCalibration, grouping: pd.DataFrame, valid: np.ndarray,
@@ -1353,10 +1376,11 @@ def _chunks_within(model: FittedModel, source: Path, reading: _Reading,
 
 def _added_width(replay: _Replay) -> int:
     """How many columns `_calibrated_columns` and `_decisions_of` add to each predicted row:
-    an interval's two ends or a set's one, and a decision where the card has a rule."""
+    an interval's two ends and its level or a set's one, and a decision where the card has a
+    rule."""
     width = 0
     if replay.calibrated is not None:
-        width = 1 if isinstance(replay.calibrated.calibration, ConformalSets) else 2
+        width = 1 if isinstance(replay.calibrated.calibration, ConformalSets) else 3
     if replay.decision is not None:
         width += 1
     return width
@@ -1390,7 +1414,7 @@ def _shares_table_of(cox: CoxModel, raw: pd.DataFrame, *, reading: _Reading,
               cox.shares_of(cox.risk_of(cox.terms.design_of(columns))).items()}
     table = _row_index_of(raw, original_rows, reading) | {
         f"share_without_event_{day}_days": values for day, values in shares.items()}
-    return pd.DataFrame(table | {"check_this_row": _reasons_text(reasons, raw.index)})
+    return pd.DataFrame(table | {CHECK_COLUMN: _reasons_text(reasons, raw.index)})
 
 
 def _note_unread_terms(terms: CoxTerms, columns: dict[str, pd.Series],

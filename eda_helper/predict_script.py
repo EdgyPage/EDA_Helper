@@ -4,12 +4,12 @@ model whose weights an explore run saved (`write_predict_scripts`), in the Data 
 
 Like a Replay script each is two files: the script to read, and a functions file beside it. It
 never fits a model: it opens the weights, and what the steps before them learned from the
-Training rows is written in its two files. Four modules make one:
+Training rows is written in its two files. These modules make one:
 
 - `predict_recipe`, the recipe, a JSON file of the steps in order;
 - `predict_learned`, what each step learned from the Training rows, for the recipe;
 - `predict_script_text`, the two files, from the recipe alone (`write_predict_script`);
-- `predict_functions` and `predict_notes`, the functions those files copy.
+- `predict_functions`, `predict_linked` and `predict_notes`, the functions those files copy.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from .model_cards import model_id_of
 from .page import escaped_text, link_html, packet_href
 from .paths import PACKET_FOLDER
 from .predict_learned import TrainingRows
+from .predict_linked import WITHOUT_STUDY_ROWS
 from .predict_recipe import SavedModel, is_measured_from_lines, predict_recipe_of
 from .predict_script_text import SCRIPT_ENDING, write_predict_script
 from .records import LogRow
@@ -37,7 +38,7 @@ from .report import ReportLinks
 from .segments import BEST_MODELS_PREFIX
 from .steps_explore import MODELS_PROFILE
 from .steps_explore_model_intervals import NETWORK_ENDS, SHARED_ENDS
-from .wording import count_of
+from .wording import count_of, joined_as_list
 
 # In the Data packet, the folder of the scripts.
 PREDICT_FOLDER = "predict"
@@ -49,24 +50,26 @@ _SCRIPTS_PARAGRAPH = re.compile(rf"<p {_SCRIPTS_MARK}>.*?</p>", re.DOTALL)
 
 
 def _saved_model_of(model: ReplayedModel, models: dict[str, ReplayedModel],
-                    card: dict[str, object], setup: dict[str, object], origin: CleanOrigin
-                    ) -> SavedModel:
+                    card: dict[str, object], setup: dict[str, object],
+                    origins: dict[str, CleanOrigin]) -> SavedModel:
     """What the recipe of `model` is made from. Where its interval is measured from two lines,
     it takes the Predictors of those too, whose rows of the log the other `models` of its Target
-    hold."""
+    hold. `origins` holds what prepare saved with each Clean dataset, by name."""
+    origin = origins[model.dataset]
     key = NETWORK_ENDS if model.is_network else SHARED_ENDS
     ends = setup.get(key)
     if not is_measured_from_lines(card) or ends is None or "predictors" not in ends:
-        return SavedModel(model=model, card=card, ends=None, origin=origin)
+        return SavedModel(model=model, card=card, ends=None, origin=origin, origins=origins)
     logged = {part: dict(getattr(model, part)) for part in (
-        "columns", "features", "fills", "interactions", "levels_kept")}
+        "columns", "features", "fills", "interactions", "levels_kept", "links", "linked_used",
+        "linked_columns")}
     for other in models.values():
         if other.target == model.target and not other.is_network:
             for part, own in logged.items():
                 logged[part] = getattr(other, part) | own
     predictors = list(dict.fromkeys([*model.predictors(), *ends["predictors"]]))
     model = replace(model, fitted=model.fitted | {"predictors": predictors}, **logged)
-    return SavedModel(model=model, card=card, ends=ends, origin=origin)
+    return SavedModel(model=model, card=card, ends=ends, origin=origin, origins=origins)
 
 
 def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
@@ -93,7 +96,7 @@ def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
             reasons[name] = reason
             continue
         setup = data_by_id.get(artifact_id_of(MODELS_PROFILE, target), {})
-        saved = _saved_model_of(model, models, cards[name], setup, by_dataset[model.dataset])
+        saved = _saved_model_of(model, models, cards[name], setup, by_dataset)
         try:
             training = _training_rows_of(saved, packet, trainings)
             recipe = predict_recipe_of(saved, training, run_folder)
@@ -107,8 +110,10 @@ def write_predict_scripts(packet: Path, run_folder: Path, rows: list[LogRow],
     examples = _examples_of(models, scripts, data_by_id)
     if models:
         with (packet / README_FILE).open("a", encoding="utf-8", newline="\n") as readme:
+            linked = {scripts[name]: list(models[name].links_read()) for name in scripts
+                      if models[name].links_read()}
             readme.write(_readme_of(list(scripts.values()), examples, reasons,
-                                    without_interval))
+                                    without_interval, linked))
     return (_files_of_each(packet, list(models), scripts),
             _predict_html(examples, len(scripts), reasons, without_interval))
 
@@ -137,11 +142,10 @@ def _reason_of_the_run(model: ReplayedModel, card: dict[str, object] | None,
     if not model.dataset_used["sources"]:
         return ("its data was prepared before EDA Helper 0.6 and doesn't say which Raw data "
                 "rows it came from")
-    if model.dataset not in origins:
-        return f"its Clean dataset {model.dataset} isn't in the Study any more"
+    for dataset in (model.dataset, *model.links_read()):
+        if dataset not in origins:
+            return f"its Clean dataset {dataset} isn't in the Study any more"
     # It makes the same columns as a Replay script, so it waits for the same.
-    if model.links_read():
-        return "it reads columns from another dataset, which no predicting script does yet"
     return reason_without_script_of(model)
 
 
@@ -182,8 +186,10 @@ _COLUMNS_ADDED = {
     "`share_without_event_` and a number of days": "For the time until an event, in place of "
                                                    "those four: the share of rows like this "
                                                    "one still without the event by then.",
-    f"`{functions.OUTSIDE_COLUMN}`": "`yes` where a number, a date or a level the model reads "
-                                     "is outside what the Training rows held, else `no`.",
+    f"`{functions.OUTSIDE_COLUMN}`": "`yes` where a number or a level the model reads "
+                                     "is outside what the Training rows held, else `no`. A "
+                                     "date later than Training's last isn't marked, only "
+                                     "counted on the screen.",
     f"`{functions.CHECK_COLUMN}`": "What to know about the row, the most serious first, such "
                                    "as why it has no prediction. Empty where there is nothing."}
 _README = """
@@ -231,6 +237,31 @@ the Study's folder last:
 
 Without the Study's rows those values are missing, and it says so.
 """
+_README_LINKED = """
+## Predictions that read other datasets
+
+Some scripts also read rows of other datasets, matched to each new row by its keys, and known
+before its cutoff, as the run did. The keys are the columns the two share, such as a customer's
+number. The cutoff is the time the row's outcome was recorded, or an earlier one the Run file
+names. These are the scripts:
+
+{columns}
+
+With no more than the new rows, a script reads the Study's rows of each. If you have newer ones,
+save them as a CSV file with the column names of that dataset's Raw data, and add it to the
+command after the dataset's name and `=`, one for each dataset:
+
+       {command}
+
+- The rows of a file are read with the Study's. A row of the file that is the same as one of the
+  Study's in every column the model reads is taken as that row, and counts once. To read a file
+  without the Study's rows of its dataset, add `{argument}`. A dataset you give no file for is
+  still read from the Study.
+- Where a dataset has no row for a new row, the values it would give are missing there, and
+  `check_this_row` names the dataset. A Predictor with no fill leaves the row with no
+  prediction.
+
+"""
 _README_NO_INTERVAL = """
 ## Predictions with no interval
 
@@ -246,10 +277,10 @@ _README_WITHOUT = """
 
 
 def _readme_of(scripts: list[str], examples: list[str], reasons: dict[str, str],
-               without_interval: dict[str, str]) -> str:
-    """The README's part on the `scripts` that predict, with the commands of `examples`, why the
-    predictions of each model in `without_interval` have no interval, and why each model in
-    `reasons` has no script."""
+               without_interval: dict[str, str], linked: dict[str, list[str]]) -> str:
+    """The README's part on the `scripts` that predict, with the commands of `examples`, the
+    other datasets that each script of `linked` reads, why the predictions of each model in
+    `without_interval` have no interval, and why each model in `reasons` has no script."""
     text = ""
     if scripts:
         text = _README.format(
@@ -258,6 +289,15 @@ def _readme_of(scripts: list[str], examples: list[str], reasons: dict[str, str],
             else "For the models the run picked, one for each Target:",
             commands="\n".join(f"       python {script} new_rows.csv predictions.csv"
                                for script in examples))
+    if linked:
+        shown = [each for each in examples if each in linked] or list(linked)
+        script = shown[0]
+        example = f"{linked[script][0]}=newer.csv"
+        text += _README_LINKED.format(
+            columns="\n".join(f"- `{each}` reads {joined_as_list(names)}."
+                              for each, names in linked.items()),
+            command=f"python {script} new_rows.csv predictions.csv {example}",
+            argument=WITHOUT_STUDY_ROWS)
     if without_interval:
         text += _README_NO_INTERVAL + "".join(
             f"- `{name}` predicts a number with no interval, because {reason}.\n"

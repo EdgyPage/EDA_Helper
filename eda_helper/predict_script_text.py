@@ -12,7 +12,7 @@ from itertools import groupby
 from pathlib import Path
 
 from . import predict_functions as functions
-from . import predict_notes, replay_functions
+from . import predict_linked, predict_notes, replay_functions
 from .model_weights import FORM_CODE
 from .refusals import refuse
 from .replay_script import STEPS as REPLAY_STEPS
@@ -24,7 +24,7 @@ from .replay_script import (_LONGEST_MODULE, _call_lines_of, _columns_step,
 from .wording import joined_as_list
 
 # The recipe's shape, raised by one when a script built from an older recipe would differ.
-RECIPE_VERSION = 1
+RECIPE_VERSION = 2
 # What follows a model's name in its script's name.
 SCRIPT_ENDING = "-predict"
 # The steps that read the Study's own rows, by the parameters that name the columns they read.
@@ -49,6 +49,30 @@ STEPS = {step.function.__name__: step for step in (
           why="Read the Study's own rows, since a Predictor says what a row's customer, "
               "machine or other group held in them. They come from the Raw data, or from the "
               "Clean dataset where that isn't found. With neither, that Predictor is missing."),
+    _Step(function=predict_linked.read_linked_dataset, reads="folders, linked_files",
+          gives="linked",
+          why="Read the rows of another dataset, `dataset`, which the run linked to these: "
+              "those of the file you give, cleaned as the run cleaned its own, and the "
+              "Study's. A row that both have counts once. With no file, they are the Study's "
+              "alone. With neither, what the model reads of it is missing.",
+          cases={"fixed_by": "Its values never change, so a row of your file takes the place "
+                             "of the Study's of the same key.",
+                 "left_out": "`left_out` says which rows prepare left out of it: copies of a "
+                             "row, a key given again (`repeated`), or a rule not kept "
+                             "(`failing`). The same are left out of your file.",
+                 "others": "`others` are the columns that this alone reads."}),
+    _columns_step(predict_linked.add_linked_rows,
+                "Add to each new row what the other dataset says of it, by the names the run "
+                "gave, from its rows with the same `keys`.", "columns, linked, unusual", {
+                    "known_at": "Only rows known before the cutoff are read. `known_at` says "
+                                "when a row of the other dataset was known, and the cutoff is "
+                                "the new row's `outcome_time`, or its `earlier_cutoff` where "
+                                "that is given and earlier.",
+                    "only_dates": "A row dated the cutoff's own day is read too, where either "
+                                  "has no hour, since the order can't be told. `only_dates` "
+                                  "says which of these times had no hour in the run.",
+                    "summaries": "`last_values` are read from the last of those rows, and "
+                                 "`summaries` sum up all of them."}),
     _Step(function=functions.group_labels_of, reads="columns", gives="groups",
           why="Note each row's level of the categories with interval widths of their own."),
     _columns_step(functions.add_history_with_earlier,
@@ -115,8 +139,9 @@ STEPS = {step.function.__name__: step for step in (
     _Step(function=functions.rows_as_read, reads="columns, kept, unusual", gives="rows",
           why="Read each category's levels as the model does: a rare or new level as the one "
               "the run pooled its rare levels into, where it has one. A row that still lacks a "
-              "value gets no prediction. A number or a date outside Training's (`ranges`) is "
-              "noted. That looks at one column at a time, so it misses an unusual mix."),
+              "value gets no prediction. A number outside Training's (`ranges`) is noted. That "
+              "looks at one column at a time, so it misses an unusual mix. The rows with a "
+              "date later than Training's last are only counted."),
     _Step(function=functions.predict_rows, reads="weights, rows", gives="predictions",
           why="Predict each row from the weights."),
     _Step(function=functions.add_intervals, reads="predictions, rows, groups, unusual",
@@ -144,9 +169,9 @@ import numpy as np
 # The file to read, and the file to write. Each is looked for in the folder you run this in.
 NEW_ROWS = "new_rows.csv"
 PREDICTIONS = "predictions.csv"
+{linked_names}
 
-
-def predict(new_rows: Path, folders: dict[str, Path], unusual: list
+def predict(new_rows: Path, folders: dict[str, Path], unusual: list{linked_parameter}
             ) -> dict[str, np.ndarray]:
     """Predict each row of the file `new_rows`, and add to `unusual` what was unusual."""
 {steps}
@@ -154,8 +179,23 @@ def predict(new_rows: Path, folders: dict[str, Path], unusual: list
 
 
 if __name__ == "__main__":
-    predict_file(predict, __file__, NEW_ROWS, PREDICTIONS, RUN)
+    {start}
 '''
+
+# What the script of a model that reads other datasets has more, by the script's own fields.
+_NO_LINKED = {"linked_names": "", "linked_parameter": "",
+              "start": "predict_file(predict, __file__, NEW_ROWS, PREDICTIONS, RUN)"}
+_LINKED = {
+    "linked_names": """
+# The file of each other dataset's newer rows, looked for there too. Where one isn't there,
+# the Study's rows of that dataset are read.
+LINKED_ROWS = {files}
+# Whether to read the Study's rows with those of a file, or the file's alone.
+ADD_STUDY_ROWS = True
+""",
+    "linked_parameter": ",\n            linked_files: LinkedFiles",
+    "start": "predict_with_linked(predict, __file__, NEW_ROWS, PREDICTIONS, RUN, LINKED_ROWS,\n"
+             "                        ADD_STUDY_ROWS)"}
 
 _FUNCTIONS = '''{opening}
 
@@ -191,7 +231,15 @@ def write_predict_script(recipe: Path) -> tuple[Path, Path]:
     _refuse_unknown(content)
     saved: dict[str, object] = {}
     lines = _steps_text_of(content["steps"], saved)
-    called: list[Callable[..., object]] = [functions.predict_file]
+    linked = linked_datasets_of(content["steps"])
+    called: list[Callable[..., object]] = [
+        predict_linked.predict_with_linked if linked else functions.predict_file]
+    fields = _NO_LINKED
+    if linked:
+        called.append(predict_linked.LinkedFiles)
+        files = {dataset: linked_file_of(dataset) for dataset in linked}
+        fields = _LINKED | {"linked_names": _LINKED["linked_names"].replace(
+            "{files}", _literal_of(files, 0, len("LINKED_ROWS = ")))}
     for step in content["steps"]:
         called.append(written_as(step["function"]).function)
         if "by" in step["parameters"]:
@@ -205,7 +253,7 @@ def write_predict_script(recipe: Path) -> tuple[Path, Path]:
     texts = (
         _SCRIPT.format(opening=_opening_of(content, name, module, packages),
                        functions_import=_import_text_of(module, ["RUN", "SAVED", *names]),
-                       steps=lines),
+                       steps=lines, **fields),
         _FUNCTIONS.format(
             opening=_docstring_of(
                 f"Keep this file beside {name}.py, which calls the functions in it.",
@@ -214,7 +262,8 @@ def write_predict_script(recipe: Path) -> tuple[Path, Path]:
             imports=_imports_text_of(_imports_in(copied)), run=_literal_of(run, 0),
             saved=_literal_of(saved, 0),
             definitions=_definitions_text_of(copied, (
-                replay_functions.__name__, functions.__name__, predict_notes.__name__))))
+                replay_functions.__name__, functions.__name__, predict_linked.__name__,
+                predict_notes.__name__))))
     paths = recipe.with_suffix(".py"), recipe.with_name(f"{module}.py")
     for path, text in zip(paths, texts, strict=True):
         path.write_text(text, encoding="utf-8", newline="\n")
@@ -230,15 +279,37 @@ def predict_module_of(model: str) -> str:
             else functions_module_of(f"{model}{SCRIPT_ENDING}"))
 
 
+def linked_datasets_of(steps: list[dict[str, object]]) -> list[str]:
+    """Each other dataset that a script of `steps` reads, by its name."""
+    return [step["parameters"]["dataset"] for step in steps
+            if step["function"] == "read_linked_dataset"]
+
+
+def linked_file_of(dataset: str) -> str:
+    """The name a script looks for a file of the newer rows of `dataset` under."""
+    return f"new_rows_of_{dataset}.csv"
+
+
 def _opening_of(recipe: dict[str, object], name: str, module: str, packages: list[str]) -> str:
     """The docstring that opens the script `name` of `recipe`."""
+    linked, on_linked = linked_datasets_of(recipe["steps"]), []
+    if linked:
+        on_linked = [
+            f"The model also reads {joined_as_list(linked)}, whose rows it matches to yours. "
+            "If you have newer rows of one than the Study holds, save them as a CSV file with "
+            "that Raw data's column names. Name it in LINKED_ROWS below, or at the end of that "
+            "command:",
+            f"    {linked[0]}=newer.csv",
+            "They are read with the Study's rows. A row in both counts once. To read your "
+            f"files alone, add {predict_linked.WITHOUT_STUDY_ROWS}. A dataset you give no file "
+            "for is read from the Study."]
     return _docstring_of(
         "Predict new rows with one saved model:\n" + recipe["model"],
         f"It needs {joined_as_list(['Python', *packages])}, and no EDA Helper. Keep it beside "
         f"{module}.py, which holds the functions it calls. {_needed_text_of(recipe['steps'])}",
         "Give the new rows as a CSV file with the Raw data's column names. Open a terminal in "
         "its folder, and set NEW_ROWS and PREDICTIONS below or name the two files:",
-        f"    python {name}.py new_rows.csv predictions.csv",
+        f"    python {name}.py new_rows.csv predictions.csv", *on_linked,
         "The file it writes has your rows in order, each with its prediction. Its columns "
         "`outside_training` and `check_this_row` say what was unusual about a row.")
 
@@ -259,6 +330,11 @@ def _needed_text_of(steps: list[dict[str, object]]) -> str:
                 f"{joined_as_list(named)} from the Study's own rows. So keep it in its Data "
                 "packet, where it finds the weights too. If you moved the packet, name the "
                 "Study's folder last.")
+    linked = linked_datasets_of(steps)
+    if linked:
+        return (f"It needs the Study's data for the rows of {joined_as_list(linked)} that you "
+                "give no file of. So keep it in its Data packet, where it finds the weights "
+                "too. If you moved the packet, name the Study's folder last.")
     if any(step["parameters"].get("scripts") for step in steps):
         return ("It never needs the Study's data. It runs a Cleaning script that is in its "
                 f"Data packet, so keep it there, or the new rows aren't cleaned. {weights}")
@@ -299,11 +375,10 @@ def _steps_text_of(steps: list[dict[str, object]], saved: dict[str, object]) -> 
     under one number and reason. A value too long for a step is added to `saved`."""
     lines = []
     alike = groupby(steps, key=lambda step: (step["function"], step.get("reads", ""),
-                                             step.get("note", "")))
-    for number, ((function, reads, note), calls) in enumerate(alike, start=1):
+                                             step.get("gives", ""), step.get("note", "")))
+    for number, ((function, reads, gives, note), calls) in enumerate(alike, start=1):
         written = written_as(function)
-        if reads:
-            written = replace(written, reads=reads)
+        written = replace(written, reads=reads or written.reads, gives=gives or written.gives)
         given = [step["parameters"] for step in calls]
         why = f"{note} {written.comment_on(given)}".strip()
         lines += ["", *_comment_lines_of(f"{number}. {why}")]
@@ -322,7 +397,8 @@ def _move_long_values(function: str, parameters: dict[str, object], saved: dict[
         if name == "by":
             value = _Code(text=value)
         elif len(_flat_literal_of(value)) > _LONGEST_IN_A_STEP:
-            about = parameters.get("name", parameters.get("source", ""))
+            about = parameters.get("name", parameters.get("source",
+                                                          parameters.get("dataset", "")))
             key = f"{about}: {name}" if about else name
             if saved.get(key, value) != value:
                 key = f"{function}: {key}"

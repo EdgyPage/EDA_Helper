@@ -86,16 +86,14 @@ def test_a_row_outside_names_each_column_and_how_far_the_furthest_is() -> None:
     assert is_outside == [False, True, True, False]
 
 
-def test_a_date_outside_counts_and_what_is_made_from_it_doesn_t() -> None:
+def test_what_is_made_from_a_date_counts_and_the_date_itself_doesn_t() -> None:
     days = pd.to_datetime(["2025-01-02", "2025-02-01", "2025-03-05", None])
     reasons, is_outside = settled(
         [], {"day": days, "week": [1.0, 5.0, 10.0, np.nan]},
         ranges={"week": [2.0, 9.0], "day": ["2025-01-06T00:00:00", "2025-03-01T00:00:00"]},
         made_from={"week": ["day"]})
-    assert reasons[0] == ("outside Training: day 2025-01-02, 4 days before the first there "
-                          "(2025-01-06)")
-    assert reasons[2] == ("outside Training: day 2025-03-05, 4 days after the last there "
-                          "(2025-03-01)")
+    assert reasons == ["outside Training: week 1, 1 below the lowest there (2)", "",
+                       "outside Training: week 10, 1 above the highest there (9)", ""]
     assert is_outside == [True, False, True, False]
 
 
