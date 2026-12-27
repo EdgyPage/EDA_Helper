@@ -28,7 +28,7 @@ import pandas as pd
 import pytest
 import scaling
 import statsmodels.api as sm
-from scipy import special
+from scipy import special, stats
 from scipy.optimize import linprog
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
@@ -407,37 +407,110 @@ def cox_and_baseline_of(durations: survival.Durations, group: np.ndarray
     return cox, baseline
 
 
-def breslow_share_of(durations: survival.Durations, risk: np.ndarray, day: float) -> float:
-    """The reference Unit's share without the event by `day`, worked out event day by event day:
-    e to minus the sum, over the days up to it with the day itself among them, of the day's
-    events over the hazard ratios of the Units followed that day (Breslow 1974)."""
+def efron_share_of(durations: survival.Durations, risk: np.ndarray, day: float) -> float:
+    """The reference Unit's share without the event by `day`, worked out event by event: e to
+    minus the sum, over the days up to it with the day itself among them, of a step for each of
+    a day's d events, 1 over the hazard ratios of the Units followed that day less k/d of those
+    of the Units that had the event, k from 0 to d - 1 (Efron 1977)."""
     hazard = 0.0
     for event_day in np.unique(durations.time[durations.event]):
         if event_day <= day:
-            events = (durations.event & (durations.time == event_day)).sum()
+            ended = durations.event & (durations.time == event_day)
             followed = (durations.entry < event_day) & (event_day <= durations.time)
-            hazard += events / np.exp(risk[followed]).sum()
+            at_risk, leaving = np.exp(risk[followed]).sum(), np.exp(risk[ended]).sum()
+            for gone in range(ended.sum()):
+                hazard += 1 / (at_risk - gone / ended.sum() * leaving)
     return math.exp(-hazard)
 
 
-def test_cox_s_shares_count_the_events_of_the_day_itself() -> None:
-    """200 Units, 80 with the event on day 30 whatever their group, so the hazard ratio is 1 and
-    every Unit's share by day 30 is e to minus 80/200."""
+def test_cox_s_shares_with_many_events_on_a_day_are_near_kaplan_meier_s() -> None:
+    """200 Units, 80 with the event on day 30 whatever their group, so the hazard ratio is 1.
+    Kaplan-Meier's share is 0.60. Counting the day's events as one step would give e to minus
+    80/200, 0.67."""
     group = np.tile([0.0, 1.0], 100)
     ended = np.arange(200) < 80
     durations = survival.durations_of(
         pd.DataFrame({"days": np.where(ended, 30.0, 400.0), "ended": ended}),
         {"duration": "days", "event": "ended"})
-    cox, _ = cox_and_baseline_of(durations, group)
+    cox, baseline = cox_and_baseline_of(durations, group)
     assert cox.risk == pytest.approx(np.zeros(200), abs=1e-9)
-    assert cox.shares[30] == pytest.approx(np.full(200, math.exp(-80 / 200)))
+    assert baseline.shares[30] == pytest.approx(np.full(200, 0.6))
+    assert cox.shares[30] == pytest.approx(
+        np.full(200, math.exp(-sum(1 / left for left in range(121, 201)))))
+    assert cox.shares[30] == pytest.approx(baseline.shares[30], abs=0.005)
     assert cox.shares[90] == pytest.approx(cox.shares[30])
 
 
+def test_cox_s_shares_with_one_event_a_day_are_breslow_s_sum() -> None:
+    """With no two events on a day there is nothing to correct for."""
+    rng = np.random.default_rng(48)
+    group = rng.integers(0, 2, 400).astype(float)
+    days = rng.permutation(np.arange(1.0, 401.0))
+    ended = rng.random(400) < 0.6
+    durations = survival.durations_of(pd.DataFrame({"days": days, "ended": ended}),
+                                      {"duration": "days", "event": "ended"})
+    cox, _ = cox_and_baseline_of(durations, group)
+    for day in survival.HORIZON_DAYS:
+        breslow = sum(1 / np.exp(cox.risk[days >= event_day]).sum()
+                      for event_day in days[ended] if event_day <= day)
+        assert cox.shares[day] == pytest.approx(math.exp(-breslow) ** np.exp(cox.risk)), day
+
+
+# The 20 rows of statsmodels' test file survival_data_20_1.csv, whose times are rounded so that
+# events tie: each one's time, whether the event was seen, and its one Predictor. R's survival
+# package gave the coefficient and its standard error below for them, by Efron's way with ties
+# (survival_r_results.py). The cumulative hazard that file holds beside them is Breslow's sum
+# at that coefficient, so it can't check the shares.
+R_TIMES = (0.7, 0.6, 1.4, 0.8, 0.4, 0.7, 0.4, 1.2, 1.2, 0.3, 0.5, 0.4, 0.3, 1.1, 0.5, 1.5, 0.1,
+           0.2, 1.3, 0.7)
+R_EVENTS = (1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 0)
+R_PREDICTOR = (-0.80807, -0.10099, -0.34916, 1.32464, -1.51983, 0.75329, 0.13835, 0.97574,
+               1.15109, -0.07403, -1.10065, -0.64876, 0.76335, 0.86522, -0.27593, 0.24884,
+               0.33618, 0.39894, 0.19641, 0.70037)
+R_COEFFICIENT, R_ERROR = -0.9975319, 0.4792421
+
+
+def test_cox_with_tied_events_is_the_one_r_gives() -> None:
+    table = pd.DataFrame({"days": R_TIMES, "ended": R_EVENTS})
+    durations = survival.durations_of(table, {"duration": "days", "event": "ended"})
+    cox, _ = cox_and_baseline_of(durations, np.array(R_PREDICTOR))
+    (term,) = cox.saved.coefficients.to_dict("records")
+    assert term["coefficient"] == pytest.approx(R_COEFFICIENT, rel=1e-5)
+    error = (term["interval_high"] - term["interval_low"]) / (2 * stats.norm.ppf(0.975))
+    assert error == pytest.approx(R_ERROR, rel=1e-5)
+    # Explore's grid fits the same model of one term.
+    one_term = survival.cox_of(durations, np.array(R_PREDICTOR))
+    assert math.log(one_term.estimate) == pytest.approx(R_COEFFICIENT, rel=1e-5)
+
+
+@pytest.mark.parametrize("last_day", [100.0, 365.0])
+def test_cox_has_no_share_past_the_last_day_a_training_unit_was_followed(last_day: float
+                                                                         ) -> None:
+    """Validation's Units, followed longer, don't count. The last day itself is still read."""
+    rng = np.random.default_rng(49)
+    group = rng.integers(0, 2, 600).astype(float)
+    training = np.arange(600) < 400
+    days = np.ceil(rng.exponential(120, 600))
+    longest = np.where(training, last_day, 700.0)
+    durations = survival.durations_of(
+        pd.DataFrame({"days": np.minimum(days, longest), "ended": days < longest}),
+        {"duration": "days", "event": "ended"})
+    fits, _ = suite_models.time_to_event_fits_of(
+        durations, {"group": pd.Series(group)}, {"full": ["group"]}, {"group": "numeric"},
+        training, level=0.95)
+    (cox,) = [fit for fit in fits if fit.row == "cox"]
+    assert np.isfinite(cox.shares[90]).all()
+    assert np.isfinite(cox.shares[365]).all() == (last_day == 365)
+    assert np.isnan(cox.shares[365]).all() == (last_day == 100)
+    scores = suite_models.time_to_event_scores_of(fits, durations.at(~training),
+                                                  np.arange(600), level=0.95, seed=0)
+    predicted = scores.calibration.query("model == 'cox (full)'").set_index("horizon")
+    assert np.isnan(predicted["predicted"][365]) == (last_day == 100)
+    assert np.isfinite(predicted["observed"][365])
+
+
 def test_cox_s_shares_with_no_effect_are_kaplan_meier_s() -> None:
-    """Each time is held by one Unit of each group, so the Predictor says nothing. With few
-    events a day against the Units followed, Breslow's estimate is Kaplan-Meier's to within
-    0.002."""
+    """Each time is held by one Unit of each group, so the Predictor says nothing."""
     rng = np.random.default_rng(46)
     days = np.ceil(np.minimum(rng.exponential(200, 3_000), 400))
     table = pd.DataFrame({"days": np.repeat(days, 2), "ended": np.repeat(days < 400, 2)})
@@ -449,7 +522,7 @@ def test_cox_s_shares_with_no_effect_are_kaplan_meier_s() -> None:
 
 
 @pytest.mark.parametrize("late", [False, True])
-def test_cox_s_shares_are_breslow_s_by_hand(late: bool) -> None:
+def test_cox_s_shares_are_efron_s_by_hand(late: bool) -> None:
     """With a Predictor that matters and few event days, each holding many events."""
     rng = np.random.default_rng(47)
     group = rng.integers(0, 2, 600).astype(float)
@@ -465,7 +538,7 @@ def test_cox_s_shares_are_breslow_s_by_hand(late: bool) -> None:
     cox, _ = cox_and_baseline_of(durations, group)
     assert np.ptp(cox.risk) > 0.4
     for day in survival.HORIZON_DAYS:
-        reference = breslow_share_of(durations, cox.risk[durations.rows], day)
+        reference = efron_share_of(durations, cox.risk[durations.rows], day)
         assert cox.shares[day] == pytest.approx(reference ** np.exp(cox.risk)), day
 
 

@@ -31,6 +31,9 @@ DAY = pd.Timedelta(days=1)
 # The largest log a float's e to the power of can hold, about 709.8: past it, a hazard ratio
 # is endless.
 LARGEST_LOG_RATIO = math.log(sys.float_info.max)
+# How every Cox fit, and the shares read from it, takes several events on one day: Efron's way,
+# as if they came one after another. Follow-up is in whole days, so days share events.
+COX_TIES = "efron"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -333,7 +336,7 @@ def log_rank_of(durations: Durations, groups: pd.Series | np.ndarray) -> LogRank
 def _cox_fit(follow_up: _FollowUp, values: np.ndarray) -> PHRegResults:
     """The Cox model (statsmodels `PHReg`) of the one term `values` on these rows."""
     return PHReg(follow_up.time, values.astype(float)[:, None],
-                 status=follow_up.event.astype(float),
+                 status=follow_up.event.astype(float), ties=COX_TIES,
                  entry=follow_up.entry if follow_up.entry.any() else None).fit()
 
 
@@ -366,8 +369,8 @@ def hazard_ratio_of(durations: Durations, groups: pd.Series | np.ndarray, of: ob
 def cox_of(durations: Durations, values: pd.Series | np.ndarray, *,
            level: float = 0.95) -> Estimate:
     """The hazard ratio per one more of the number Predictor `values`, from a one-term Cox
-    model (statsmodels `PHReg`) of the rows that have a value, with its interval at
-    confidence `level`."""
+    model (statsmodels `PHReg`, Efron's ties) of the rows that have a value, with its
+    interval at confidence `level`."""
     kept = _kept_values_of(durations, values).astype(float)
     has_value = ~np.isnan(kept)
     return _one_term_cox(durations._follow_up.at(has_value), kept[has_value], level)
@@ -375,17 +378,29 @@ def cox_of(durations: Durations, values: pd.Series | np.ndarray, *,
 
 def reference_shares_of(durations: Durations, risk: np.ndarray) -> dict[int, float]:
     """The share without the event at each of `HORIZON_DAYS` of a Unit whose risk is 0, where
-    `risk` is each kept Unit's log hazard ratio against it: e to minus Breslow's (1974)
-    cumulative hazard, the sum over the event days up to that day, itself among them, of the
-    day's events over the hazard ratios of the Units followed that day."""
+    `risk` is each kept Unit's log hazard ratio against it: e to minus the cumulative hazard,
+    summed over the event days up to that day, itself among them. nan past the last day any of
+    the Units was followed, where the sum can't grow.
+
+    A day's d events leave the Units at risk one after another (Efron 1977): the day adds, for k
+    from 0 to d - 1, 1 over the hazard ratios of all followed that day less k/d of those of the
+    Units with an event. With one event a day this is Breslow's sum."""
     follow_up = durations._follow_up
     days, _, events = _risk_table(follow_up)
     ratios = np.exp(risk)
     followed = (_total_from(follow_up.time, ratios, days)
                 - _total_from(follow_up.entry, ratios, days))
-    hazard = np.r_[0.0, np.cumsum(events / followed)]
-    return {day: math.exp(-hazard[np.searchsorted(days, day, side="right")])
-            for day in HORIZON_DAYS}
+    leaving = np.bincount(np.searchsorted(days, follow_up.time[follow_up.event]),
+                          weights=ratios[follow_up.event], minlength=len(days))
+    # One place for each event, a day's side by side: the share of that day's gone before it.
+    first = np.cumsum(events) - events
+    gone = (np.arange(events.sum()) - np.repeat(first, events)) / np.repeat(events, events)
+    steps = 1 / (np.repeat(followed, events) - gone * np.repeat(leaving, events))
+    hazard = np.r_[0.0, np.cumsum(steps)]
+    through = np.r_[0, np.cumsum(events)]
+    last_day = follow_up.time.max(initial=0.0)
+    return {day: math.exp(-hazard[through[np.searchsorted(days, day, side="right")]])
+            if day <= last_day else math.nan for day in HORIZON_DAYS}
 
 
 def _total_from(values: np.ndarray, weights: np.ndarray, days: np.ndarray) -> np.ndarray:

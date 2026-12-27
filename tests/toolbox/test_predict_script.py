@@ -1011,6 +1011,38 @@ def test_a_model_of_a_number_with_no_interval_is_said_to_have_none(
             and "no interval, because its skewed Target" in line]
 
 
+@pytest.mark.parametrize(("share", "is_said"), [(None, True), (0.2, False)])
+def test_a_card_with_no_share_at_a_day_gives_the_script_that_says_so(
+        made_by_hand: Callable[[int, int], MadeByHand], share: float | None, is_said: bool
+        ) -> None:
+    run = made_by_hand(60, 1)
+    (card,) = run.data_by_id.values()
+    card["baseline"] = [{"horizon": 90, "share": 0.6}, {"horizon": 365, "share": share}]
+    files, said = run.write()
+    assert files["cost-ols-0"], said
+    text = (run.packet / files["cost-ols-0"][0]).read_text(encoding="utf-8")
+    assert ("note_no_share(rows, unusual, days=[365])" in text) == is_said, text
+    assert ("note_no_share" in text) == is_said
+
+
+def test_a_day_past_the_last_one_followed_is_said_of_each_row_with_other_shares(
+        capsys: pytest.CaptureFixture[str]) -> None:
+    from eda_helper import predict_functions, predict_notes
+
+    unusual: list[predict_notes.Note] = []
+    is_whole = np.array([True, True, False])
+    predict_functions.note_no_share({"is_whole": is_whole}, unusual, days=[365])
+    why = "no share at 365 days, which is past the last day a Training Unit was followed"
+    assert predict_notes.reasons_of(unusual, 3).tolist() == [why, why, ""]
+    shares = {"share_without_event_90_days": np.array([0.9, 0.8, np.nan]),
+              "share_without_event_365_days": np.full(3, np.nan)}
+    predict_notes.tell_what_was_unusual("predictions.csv", shares, unusual)
+    printed = capsys.readouterr().out
+    assert "2 of 3 got a prediction" in printed
+    assert f"2 rows with {why}." in printed
+    assert "same prediction" not in printed
+
+
 def test_the_script_prints_why_there_is_no_interval(capsys: pytest.CaptureFixture[str]) -> None:
     from eda_helper import predict_functions
 

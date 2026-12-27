@@ -190,9 +190,8 @@ def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
                      "Validation Units without the event by then, against the share the "
                      "Kaplan-Meier curve of those Units observed, with its "
                      f"{intervals.level_text(level)} band. The observed share is blank past "
-                     "the last day a Validation Unit was followed, and the Kaplan-Meier "
-                     "baseline's predicted share past the last day a Training Unit was. A Cox "
-                     f"model's predicted share is still given there. {fitting}"),
+                     "the last day a Validation Unit was followed, and every model's predicted "
+                     f"share past the last day a Training Unit was. {fitting}"),
             n=validation, data=scores.calibration)]
 
 

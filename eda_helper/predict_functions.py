@@ -43,9 +43,9 @@ from .missing_data import indicator_name
 from .model_cards import _placed_values_filled_in, target_signal
 from .model_weights import predict_linear
 from .predict_notes import (ASIDE, CHECK_COLUMN, GAP, LEVEL_COLUMN, NO_PREDICTION, OUTSIDE,
-                            OUTSIDE_COLUMN, TAKEN_OUT, Note, is_outside_of, note_unusual,
-                            note_width_unmeasured, reasons_of, settle_notes, tell_later_rows,
-                            tell_what_was_unusual, without_rows_taken_out)
+                            OUTSIDE_COLUMN, TAKEN_OUT, Note, is_outside_of, no_share_words_of,
+                            note_unusual, note_width_unmeasured, reasons_of, settle_notes,
+                            tell_later_rows, tell_what_was_unusual, without_rows_taken_out)
 from .read import (ASSUMED_FREE_BYTES, _average_line_bytes, _chunks_of_one_csv,
                    _mark_missing_values, rows_per_chunk)
 from .refusals import Refused
@@ -965,6 +965,13 @@ def predict_rows(weights: dict[str, dict[str, object]], rows: dict[str, object],
             answers = np.column_stack([1 - answers, answers])
         predictions[at] = answers.reshape(len(at), len(names))
     return {name: predictions[:, place] for place, name in enumerate(names) if name != "risk"}
+
+
+def note_no_share(rows: dict[str, object], unusual: list[Note], *, days: list[int]) -> None:
+    """Note in `unusual`, for each row the model can read, that it has no share at `days`, past
+    the last day a Training Unit was followed."""
+    for day in days:
+        note_unusual(unusual, NO_PREDICTION, no_share_words_of(day), rows["is_whole"])
 
 
 def tell_no_interval(predictions: dict[str, np.ndarray], *, why: str) -> None:

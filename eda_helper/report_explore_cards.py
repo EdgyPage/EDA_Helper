@@ -558,7 +558,7 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
         "Training Units: for a number, its Training mean; for a term in brackets, the share "
         "of Training Units at that level, so the reference Unit is a blend of the Training "
         "Units, not a real one. A Unit's share without the event at a horizon is the "
-        "reference Unit's share there (Breslow's estimate, in the last table) raised to e to "
+        "reference Unit's share there (in the last table) raised to e to "
         "the power of its log hazard ratio, so the formula alone doesn't give it. This "
         "reference Unit's share is not the baseline model's Kaplan-Meier curve of the Models "
         "part. The numbers shown are rounded; the card's JSON copy holds them in full.",
@@ -581,12 +581,14 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
                          "consider leaving it out of the Predictors.")
     reference = pd.DataFrame(data["baseline"]).rename(columns={
         "horizon": "horizon (days)", "share": "reference Unit's share without the event"})
+    blank = (" A share is blank past the last day a Training Unit was followed, as nothing "
+             "was seen there." if reference.iloc[:, 1].isna().any() else "")
     return (f"<p>Its formula, which gives each Unit's log hazard ratio: "
             f"<code>{page.escaped_text(str(data['formula']))}</code>. "
             f"{page.escaped_text(' '.join(sentences))} "
             f"{report.guide_links(('cox',), links)}</p>"
             f'<div class="table-scroll">{page.data_table(shown)}</div>'
-            f"<p>The reference Unit's share without the event at each horizon:</p>"
+            f"<p>The reference Unit's share without the event at each horizon:{blank}</p>"
             f"{page.data_table(reference)}")
 
 

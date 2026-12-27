@@ -22,8 +22,9 @@ them, and its limit. Beyond that:
 
 A time-to-event Target's cox fit has its own card (`cox_card_of`): its log hazard ratio's
 formula, each coefficient with its interval and the Training mean its term is centred on, and
-the reference Unit's share without the event at each horizon (a Unit at every centre, read
-from Breslow's estimate); `cox_fit_of` rebuilds the fit from it.
+the reference Unit's share without the event at each horizon (a Unit at every centre,
+`survival.reference_shares_of`), none past the last day followed; `cox_fit_of` rebuilds the
+fit from it.
 
 Every other card gives permutation importances on a stated Validation sample
 (`understanding.permutation_importances_of`), or an empty table and why they weren't measured
@@ -569,7 +570,8 @@ def cox_card_of(fit: FittedModel, *, target: str, dataset: str, seed: int, level
     number) with its interval at confidence `level` and its centre (the Training mean it is
     centred on), each category's first level and the levels it keeps (`levels`, any other
     read as its `other`), and the reference Unit's share without the event at each horizon
-    (`baseline`, a Unit at every centre; not the Kaplan-Meier baseline model's), so a Unit's
+    (`baseline`, a Unit at every centre, None past the last day a Training Unit was
+    followed; not the Kaplan-Meier baseline model's), so a Unit's
     share is worked by hand as the reference Unit's share raised to e to the power of its
     log hazard ratio. `cox_fit_of` rebuilds the fit from it."""
     model = fit.estimator
@@ -654,7 +656,8 @@ def cox_fit_of(card: dict[str, object]) -> FittedModel:
                             for entry in card["coefficients"]],
                      centres=table["centre"].to_numpy(dtype=float))
     model = CoxModel(terms=terms, coefficients=table["coefficient"].to_numpy(dtype=float),
-                     baseline={int(entry["horizon"]): float(entry["share"])
+                     baseline={int(entry["horizon"]): (
+                         np.nan if entry["share"] is None else float(entry["share"]))
                                for entry in card["baseline"]})
     set_name = str(card["predictor_set"])
     return FittedModel(name=model_name_of(str(card["model"]), set_name), row=str(card["model"]),

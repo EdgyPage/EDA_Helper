@@ -294,7 +294,7 @@ def _horizons_sentence(calibration: pd.DataFrame, model: str, level: float) -> s
         said.append(f"{day}, {predicted} against {observed}")
     return (f"How many of the Validation Units {model} predicts are still without the event, "
             f"against the Kaplan-Meier share they showed: {'; '.join(said)}. Where a "
-            "band is given, a prediction inside it is as near as these Units can show.")
+            "band is given, these Units don't show a prediction inside it to be wrong.")
 
 
 def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) -> str:

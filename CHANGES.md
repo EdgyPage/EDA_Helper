@@ -63,13 +63,22 @@ comes first. The version is the one `eda_helper/version.txt` names.
   component's values lie from 0 overall. A model that read one can change.
 - **A result change: the Cox model's predicted shares.** The share of Units still without the event
   by a day left out the events of that day, or of the last day before it that had any, so it ran
-  too high. It now counts them. On 4,000 made Units, the mean share predicted at 30 days fell from 84.6% to 84.0% where the
-  days were whole days, from 88.6% to 85.5% where they were whole weeks, and from 100% to 85.5%
-  where they were months of 30 days, against 84% to 85% seen. The calibration, the Model card, the
-  weights, `predict` and the scripts change with it. The hazard ratios don't.
+  too high. It now counts them, a day's events one after another. Where 80 of 200 Units have the
+  event on day 30 and no Predictor matters, 0.5 gave a share of 1.00 at 30 days. It is now 0.60, as
+  the Kaplan-Meier curve's is. The calibration, the Model card, the weights, `predict` and the
+  scripts change with it.
+- **A result change: hazard ratios where many events share a day.** The Cox models, in the grid and
+  the models step, now also take a day's events one after another as they are fitted (Efron's way),
+  where 0.5 took them all at once (Breslow's), which pulls hazard ratios toward 1. On made Studies
+  with a hazard ratio of 1.82, the model's was 1.83 before and after where times were whole days.
+  Where they were whole weeks it rose from 1.79 to 1.83, and where they were months of 30 days, from
+  1.68 to 1.81.
+- **A result change: no Cox share past the last day followed.** Where no Training Unit was followed
+  for 30, 90 or 365 days, 0.5 repeated the last share. It is now blank in the Report, on the Model
+  card, in `predict` and in the script, which say why.
 - **A result change: Harrell's C.** It now counts a pair where one Unit had the event on the day the
   other was last seen without it, which 0.5 left out. Where Units entered late, it compares an
-  event only with the Units being followed that day. On the same made Units, C moved by 0.0001 or
+  event only with the Units being followed that day. On 4,000 made Units, C moved by 0.0001 or
   less. It can move more where many Units share a day.
 - **A result change: no share past the last day followed.** Where a group was followed for fewer
   than 30, 90 or 365 days, 0.5 repeated the Kaplan-Meier curve's last value as its share at that
@@ -82,10 +91,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **A result change: how a forecast's ARIMA is chosen.** In 0.5 the choice compared fits that can't
   be compared, so it differenced every series tried, and the same weeks in dollars or in thousands
   of dollars could give different models. A test (KPSS) now says first whether to difference, and
-  the units no longer matter. On 146 made series the model changed in 90, and its misses on the next
-  13 weeks were about the same: from 11% smaller to 5% larger, by the kind of series.
-  The 5% is on 91 weeks with a yearly shape, the 11% on 91 weeks that each kept half of the last
-  one's miss.
+  the units no longer matter. That is what changed, and not that forecasts got better. On 60 made
+  series of each of 4 kinds, at 91 and at 156 weeks, the misses on the last 13 weeks were from 5%
+  smaller to 3% larger by the kind of series, and chance alone could give each of those differences.
 - **Top terms show the plain ratio too.** Beside the log-odds ratio, which is pulled toward no
   difference, each word now has `share_ratio`: how many times as large a share of the level's
   words it is as of the other levels'. The words and their order don't change.

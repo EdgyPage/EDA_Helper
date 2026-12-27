@@ -55,15 +55,25 @@ as 12 months. The waves assume the yearly shape stays the same from year to year
 The AICs of fits with different d can't be compared, since differencing changes the values the fit
 is scored on. So d is chosen first, by the KPSS test (named for Kwiatkowski, Phillips, Schmidt and
 Shin) on the weeks left once the calendar terms are taken out. Its null hypothesis is a steady
-level, one the weeks keep coming back to. A p-value under 5% says that the level wanders, with
+level, one the weeks keep coming back to. A p-value under 5% is read as a level that wanders, with
 none to come back to: d is then 1, and otherwise 0.
 
-The test is wrong now and then. On made-up series of 65 to 234 weeks, it differenced some whose
-level was steady: 5 to 7 in 100 where the weeks were noise around it, and 13 to 21 in 100 where
-each week also kept half of the last one's distance from it. Of the series whose level wanders, it
-left 1 to 7 in 100 undifferenced. ARIMA is fitted on the weeks less their
-mean, over their standard deviation, so the same weeks in other units give the same model. AIC only
-picks which ARIMA is tried. Whether ARIMA is kept rests on its Validation misses.
+The test is wrong now and then. In the Toolbox's own trials, on made series of 65 to 234 weeks, it
+differenced some whose level was steady: 5 to 7 in 100 where the weeks were noise around it, and 13
+to 21 in 100 where each week also kept half of the last one's distance from it. Of the series whose
+level wanders, it left 1 to 7 in 100 undifferenced.
+
+What a wrong d costs is mixed. We fitted 60 made series of each kind on 78 weeks and on 143, once
+with each d, and forecast the next 13 weeks. Differencing a steady level cost little: the misses were
+at most 2% larger, but for 78 weeks that each kept half of the last one's distance, 8% larger (95%
+interval 1% to 19%). Not differencing a level that wanders cost 7% on 78 weeks (1% smaller to 16%
+larger, so it may be chance). On 143 weeks the misses were twice as large (55% to 156% larger), and
+2 of the 60 forecasts, left out of that figure, ran away to absurd numbers. The Validation weeks
+are there to catch such a fit.
+
+ARIMA is fitted on the weeks less their mean, over their standard deviation, so the same weeks in
+other units give the same model. AIC only picks which ARIMA is tried. Whether ARIMA is kept rests on
+its Validation misses.
 
 ## Sources
 

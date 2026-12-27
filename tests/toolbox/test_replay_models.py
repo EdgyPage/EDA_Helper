@@ -56,6 +56,7 @@ from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_da
 from eda_helper.clean_dataset import write_clean_dataset as write_dataset_folder
 from eda_helper.clean_dataset import write_derived_set
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
+from eda_helper.predict_script import write_predict_script
 from eda_helper.records import ArtifactData, LineageEntry, LogRow, StepInputs
 from eda_helper.report_history import published_generation
 from eda_helper.run_file import starting_run_file, target_name
@@ -708,6 +709,29 @@ def test_cox_predicts_the_shares_the_toolbox_does(
     assert_each_predicts([model], predicted)
     assert_it_predicts(predicted[model].table,
                        expected[shares].replace("", "nan").astype(float), model)
+
+
+def test_cox_s_script_says_which_day_no_training_unit_was_followed_to(
+        walk: Explored, new_files: dict[str, Path], tmp_path: Path) -> None:
+    """The walk's recipe, with the step a card with no share at 365 days gives."""
+    folder = tmp_path / "study"
+    shutil.copytree(walk.study_folder, folder)
+    model = model_of(UNTIL_CLOSED, "cox (full)")
+    copied = Explored(study_folder=folder, run_folder=folder / walk.run_folder.name)
+    recipe = predicting_scripts_of(copied)[model].with_suffix(".json")
+    content = json.loads(recipe.read_text(encoding="utf-8"))
+    assert "note_no_share" not in {step["function"] for step in content["steps"]}
+    content["steps"].append({"function": "note_no_share", "parameters": {"days": [365]}})
+    recipe.write_text(json.dumps(content), encoding="utf-8")
+    script, _ = write_predict_script(recipe)
+    new = new_files[dataset_of(walk, walk.cards()[model])]
+    (left,) = predicted_by_each([[script, new, tmp_path / "written.csv"]], tmp_path / "away")
+    assert left.table is not None, left.printed
+    has_shares = left.table["share_without_event_30_days"] != ""
+    assert has_shares.any()
+    said = left.table["check_this_row"].str.contains(
+        "no share at 365 days, which is past the last day a Training Unit was followed")
+    assert (said == has_shares).all()
 
 
 @pytest.mark.parametrize("target", ["order_value", "items"])

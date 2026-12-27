@@ -10,8 +10,8 @@ Source checked: yes
 A test of whether a week's value in a series goes with the values of the weeks before it, at
 any of the lags it reads. It adds up the squared
 correlations of the series with itself at each lag, weighted for how many weeks each rests on.
-A small p-value says the weeks hold a pattern a forecast can carry forward; a large one says no
-such pattern was shown.
+A small p-value is evidence of a pattern a forecast can carry forward, though about 5 in 100 series
+with none get one under 5% by chance. A large one says no such pattern was shown.
 
 ## When the Toolbox runs or proposes it
 
@@ -48,8 +48,9 @@ weeks already seen.
 The statistic is n (n + 2) times the sum, over lags k from 1 to h, of the squared
 autocorrelation at lag k over (n less k), for n weeks. Textbooks read it on a chi-square curve
 with h degrees of freedom, which is close where the weeks are many and nothing was taken out of
-them first. On the weeks a forecast has, that curve finds a pattern in noise too often: 7 to 16
-times in 100, not 5.
+them first. On the weeks a forecast has, that curve finds a pattern in noise too often, not 5 times
+in 100. In the Toolbox's own trials, 20,000 made series of noise of each length, it found one in 7
+of 100 at 78 weeks, 16 at 117, 13 at 156 and 11 at 260.
 
 So the Toolbox makes its own yardstick. It draws 1,999 series of random noise as long as the
 weeks, takes the same known inputs out of each, and works out the statistic of each. The p-value

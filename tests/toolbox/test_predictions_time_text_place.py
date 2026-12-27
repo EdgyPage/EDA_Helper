@@ -25,17 +25,19 @@ import math
 import shutil
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import features, model_cards, paths, predictions, suite_models, survival
+from eda_helper import (features, model_cards, paths, predictions, report_explore_cards,
+                        suite_models, survival)
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
 from eda_helper.read import raw_chunks
 from eda_helper.run import Run
+import report_checks
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            new_explore_run, opened_run, prepared_study, printed_by,
                            stub_report_in_place)
@@ -320,6 +322,23 @@ def test_cox_reads_an_unseen_level_as_other_and_a_missing_one_as_its_level_where
     assert because[2] == "plan missing, filled with (missing)"
 
 
+def test_a_day_past_the_last_one_training_followed_has_blank_shares_and_a_reason(
+        churn: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(churn, NAME, "cox")
+    cox = fitted._fit.estimator
+    short = replace(fitted, _fit=replace(fitted._fit, estimator=replace(
+        cox, baseline=cox.baseline | {365: math.nan})))
+    raw = new_customers(10)
+    raw.loc[raw.index[3], "monthly_spend"] = np.nan
+    table = predicted(short, raw, tmp_path)
+    assert table[SHARES[2]].isna().all()
+    readable = table.index != 3
+    assert np.isfinite(numbers(table.loc[readable, SHARES[1]])).all()
+    why = "no share at 365 days, which is past the last day a Training Unit was followed"
+    assert (table.loc[readable, "check_this_row"] == why).all(), table["check_this_row"]
+    assert "365" not in table.loc[3, "check_this_row"]
+
+
 def test_a_cox_file_the_libraries_can_t_read_is_fitted_again_and_predicts_the_same(
         churn: FinishedRun, tmp_path: Path) -> None:
     loaded, _ = model_of(churn, NAME, "cox")
@@ -346,6 +365,27 @@ def test_a_cox_file_the_libraries_can_t_read_is_fitted_again_and_predicts_the_sa
     for column in SHARES:
         np.testing.assert_allclose(numbers(table[column]), numbers(expected[column]),
                                    rtol=1e-9)
+
+
+def test_a_cox_card_holds_no_share_past_the_last_day_followed_and_is_rebuilt() -> None:
+    rng = np.random.default_rng(30)
+    group = pd.Series(rng.normal(size=300))
+    days = np.ceil(rng.exponential(100, 300))
+    durations = survival.durations_of(
+        pd.DataFrame({"days": np.minimum(days, 120), "ended": days <= 120}),
+        {"duration": "days", "event": "ended"})
+    fits, _ = suite_models.time_to_event_fits_of(
+        durations, {"group": group}, {"full": ["group"]}, {"group": "numeric"},
+        np.ones(300, dtype=bool), level=0.95)
+    (fit,) = [each.saved for each in fits if each.saved is not None]
+    card = json.loads(json.dumps(model_cards.cox_card_of(
+        fit, target="days", dataset="clean", seed=1, level=0.95, chosen_by_only=False,
+        lineage={}, transforms={}).data, allow_nan=False))
+    assert [entry["share"] is None for entry in card["baseline"]] == [False, False, True]
+    assert math.isnan(model_cards.cox_fit_of(card).estimator.baseline[365])
+    shown = report_explore_cards._cox_formula_html(card, report_checks.links())
+    assert "past the last day a Training Unit was followed" in shown
+    assert "nan" not in shown.lower().replace("nance", "")
 
 
 def test_a_cox_card_rebuilds_terms_whose_predictor_names_hold_an_equals_sign() -> None:

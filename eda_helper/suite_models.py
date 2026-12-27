@@ -143,7 +143,7 @@ from .run_file import (ALWAYS_RUN, LATER_KEYS, MODEL_DATA, OUT, SAMPLE_ROWS_SETT
 from .segments import (MISS_ROUNDING, error_statistics_of, ranking_measures_of,
                        ranking_values_of)
 from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
-from .survival import (Durations, calibration_of, concordance_of, kaplan_meier_of,
+from .survival import (COX_TIES, Durations, calibration_of, concordance_of, kaplan_meier_of,
                        reference_shares_of)
 from .suite_transforms import (PowerLambda, residual_box_cox_lambda, smeared_means,
                                straightened_values_of)
@@ -3609,7 +3609,8 @@ def cox_pooled_levels_of(categories: Mapping[str, CoxCategory]) -> pd.DataFrame:
 class CoxModel:
     """What a cox fit predicts from: its `terms`, each term's log hazard ratio
     (`coefficients`), and `baseline`, the reference Unit's share without the event at each
-    of `HORIZON_DAYS` (Breslow's estimate): the share of a Unit at every term's centre,
+    of `HORIZON_DAYS`, nan past the last day a Training Unit was followed
+    (`survival.reference_shares_of`): the share of a Unit at every term's centre,
     which, a category's centre being the share of Training Units at its level, is a blend
     of the Training Units, not a real one; not the Kaplan-Meier baseline model's. A Unit's
     risk is its log hazard ratio against the reference Unit."""
@@ -3680,7 +3681,7 @@ def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series]
     Training Units of `durations` (`training`, a mask over the Units it kept), with the
     warnings for the person their fits gave: the baseline, Kaplan-Meier over every Training
     Unit, which gives each Unit the same risk and share; and, where `cox`, the Cox
-    proportional hazards model (statsmodels `PHReg`, Breslow's ties) of the list's terms
+    proportional hazards model (statsmodels `PHReg`, Efron's ties) of the list's terms
     (`CoxTerms`), each Unit's risk its terms times the hazard's coefficients, each with its
     interval at confidence `level`, and its share at a horizon the reference Unit's share
     (`CoxModel`) raised to e to the power of its risk. A cox fit that fails is left out
@@ -3752,7 +3753,7 @@ def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str
         warnings.simplefilter("always")
         try:
             result = PHReg(training_units.time, design[training_units.rows],
-                           status=training_units.event.astype(float),
+                           status=training_units.event.astype(float), ties=COX_TIES,
                            entry=training_units.entry if training_units.entry.any() else None
                            ).fit(maxiter=COX_ITERATIONS)
         except (np.linalg.LinAlgError, ValueError) as failure:

@@ -617,6 +617,18 @@ def test_harrell_s_c_with_late_entries_scales_along_rows() -> None:
     scaling.check_time_scales(late_concordance_job, scaling.ROWS)
 
 
+def shares_job(rows: int) -> Callable[[], object]:
+    """Cox's reference shares on about `rows` rows, many events a week, half entering late."""
+    durations, risk = late_entries(rows)
+    return lambda: survival.reference_shares_of(durations, risk[durations.rows])
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_cox_s_shares_scale_along_rows() -> None:
+    scaling.check_time_scales(shares_job, scaling.ROWS)
+
+
 @pytest.mark.slow
 @pytest.mark.scaling
 def test_the_curves_and_log_rank_scale_along_rows() -> None:
