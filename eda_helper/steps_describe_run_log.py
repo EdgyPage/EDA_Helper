@@ -48,8 +48,8 @@ class HeadlinePairs:
 # --- What was read ----------------------------------------------------------------------------
 
 
-def log_columns_read(log: list[LogRow], dataset: str, parts: list[str], rows: int,
-                     types: dict[str, str], evidence: str) -> None:
+def log_columns_described(log: list[LogRow], dataset: str, parts: list[str], rows: int,
+                          types: dict[str, str], evidence: str) -> None:
     """Add a row for the columns of the Clean dataset, by their `types`, and the `rows` of the
     Split's `parts` describe reads."""
     reason = ("The Run file names this Clean dataset, and describe reads its Training rows "
@@ -242,9 +242,10 @@ def log_chart(log: list[LogRow], dataset: str, column: str, chart: ControlChart,
 
 
 def log_capability(log: list[LogRow], table: ArtifactData, request: dict[str, object],
-                   level: float, seed: int) -> None:
+                   level: float, seed: int, *, has_split_units: bool) -> None:
     """Add a row for the capability of the measure a `request` names, from its published
-    `table`, with each interval at confidence `level`."""
+    `table`, with each interval at confidence `level`, and whether one resamples the Split's
+    Units (`has_split_units`)."""
     readings = table.data[["measure", "method", "estimate", "low", "high"]].to_dict("records")
     record_action(log, "capability_read", by=PERSON, column=str(request["column"]),
                   evidence=table.id,
@@ -252,4 +253,4 @@ def log_capability(log: list[LogRow], table: ArtifactData, request: dict[str, ob
                   parameters={"lower": request["lower"], "upper": request["upper"],
                               "target": request["target"], "date_column": request["date"],
                               "rows_read": table.n, "readings": readings, "confidence": level,
-                              "seed": seed})
+                              "seed": seed, "has_split_units": has_split_units})

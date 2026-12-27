@@ -302,8 +302,10 @@ ACTIONS: dict[str, Action] = {
         meaning="A column of the Clean dataset is read for a Target's models: as a Predictor, "
                 "to make one, to match it to another dataset's rows, or as the Target or the "
                 "Unit key. For effects it can also measure a Node, and for experiment it can "
-                "be a Factor or a column the groups are compared on.",
-        columns=("target", "column"),
+                "be a Factor or a column the groups are compared on. For forecast the Target "
+                "is the measure forecast, and for periods it can be a date or a Grouping "
+                "column. describe has no Target, and reads every column.",
+        columns=("column",),
         parameters={
             "type": "its type as prepare kept it, with the order of an ordinal's levels or a "
                     "date's format",
@@ -426,8 +428,8 @@ ACTIONS: dict[str, Action] = {
             "kept": "the interactions kept", "tried": "how many were tried"}),
     "constants_used": Action(
         meaning="The numbers and software versions that every fit of a Target used.",
-        columns=("target",), parameters={
-            "constants": f"{_CONSTANTS}. Empty for effects and experiment, whose own rows give "
+        parameters={
+            "constants": f"{_CONSTANTS}. Empty for any run but explore's, whose own rows give "
                          "each number their fits used",
             "versions": "the version of each piece of software the run used"}),
     # The search.
@@ -808,7 +810,10 @@ ACTIONS: dict[str, Action] = {
             "horizon": "how many weeks ahead are forecast",
             "parts": "how many weeks each part has, and its first and last week by its Monday: "
                      "training, which the methods are fitted to; validation, which chooses the "
-                     "method; and confirmation, held out to check it once"}),
+                     "method; and confirmation, held out to check it once",
+            "unit_key": "the column that says which Unit each row is of, by which the Replay "
+                        "script tells a newer row from one the run already counted; empty for "
+                        "none"}),
     "forecast_method_kept": Action(
         meaning="A method was kept for a series: the one with the lowest error over the "
                 "Validation weeks where it beats seasonal naive (the same week a year before) "
@@ -934,7 +939,8 @@ ACTIONS: dict[str, Action] = {
         meaning="A group is a Lead: every model misses it measurably more than the rows "
                 "overall (each model's adjusted p-value is below 1 less the confidence "
                 "level), so it is worth asking people about. It is no finding.",
-        columns=("target", "column", "evidence"), parameters=_LEAD_FROM | {
+        columns=("target", "column", "evidence"), parameters=_LEAD_FROM | _SEED | {
+            "unit_key": "the column that says which rows are of one Unit; empty for none",
             "error_here": "the miss, in the Target's units, that 90% of the group's rows are "
                           "within",
             "error_overall": "the same for every Validation row",
@@ -1066,7 +1072,9 @@ ACTIONS: dict[str, Action] = {
             "date_column": "the date whose weeks tell a short spread from a long one; empty "
                            "for none",
             "readings": "each measure of capability, in the Report's order, with its method, "
-                        "its estimate and its interval's low and high ends"}),
+                        "its estimate and its interval's low and high ends",
+            "has_split_units": "whether the interval of the share outside the limits draws "
+                               "whole Units, those the Split kept in one part, and not rows"}),
     "top_terms_found": Action(
         meaning="The words that set the levels of a category apart in a text column were "
                 "looked for. The log holds none of them.",

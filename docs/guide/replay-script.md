@@ -7,8 +7,8 @@ Source checked: yes
 
 ## What it is
 
-A Python script that makes one model and its scores again without the Toolbox, or the estimates of
-an effects or experiment run, as told below. It starts from the Raw data, runs your Cleaning
+A Python script that makes one model and its scores again without the Toolbox, or the numbers of a
+run of another Workflow, as told below. It starts from the Raw data, runs your Cleaning
 scripts on it where prepare did, and cleans it. Where the model reads columns from another
 dataset, it does the same for that one and matches the rows of the two as the run did: only rows
 known before the cutoff are read, and rows dated the cutoff's own day where either has no hour,
@@ -41,11 +41,31 @@ another column names the columns it holds fixed. Those are its own estimate's, a
 reasons for them. The script doesn't choose either list, and an estimate is an effect only if the
 graph is right.
 
+A run of forecast, periods or describe gets one script, `forecast.py`, `periods.py` or
+`describe.py`. It makes the numbers of the run log again and the Report's tables too, and writes
+those tables to a folder beside itself, such as `describe-tables`.
+
+- `forecast.py` makes each weekly series, the scores of the method kept, and the weeks ahead with
+  their intervals. It also forecasts on from newer weeks: name a CSV file of the newer rows after the
+  script, as the packet's `README.md` shows. It says how many weeks came in, warns of a week with
+  no row, in the file or in one series, fits the same method to every week, and writes the weeks
+  ahead to a file of its own. If the run ended midweek, it makes that week again from the Study's
+  rows and the newer ones, and a row that is in both counts once. It leaves out a week whose rows
+  don't make it whole, such as the file's newest one before it is over, and says so first. A week
+  is whole if at least 1 in 10 of the run's own weeks also have no row on the days it lacks, as
+  where a shop is closed on Sundays.
+- `periods.py` is given where each Period along the timeline begins. It makes how clear the Periods
+  are (how much nearer the weeks are to those of their own Period than to all weeks), the changes
+  between them, the Periods that recur each year, the groups of days of the week, the tests of
+  these two, and the Leads.
+- `describe.py` makes the tables a section at a time: distributions, missing values, pairs, overlap,
+  groups of rows, drift, weekly charts and capability.
+
 ## When the Toolbox runs or proposes it
 
-The Toolbox writes it and never runs it. After a run of effects or experiment, the script is in
-the Data packet's `replay` folder, and the Report names it beside the estimates. After an explore
-run, that folder holds the two files for each model that has a Model card, and for the baseline of
+The Toolbox writes it and never runs it. After any run but
+prepare's and explore's, the script is in the Data packet's `replay` folder, and the Report names
+it beside the numbers it makes. After an explore run, that folder holds the two files for each model that has a Model card, and for the baseline of
 a time until an event, which has no card. Beside them is the recipe, the list of steps they were
 built from. The packet's `README.md` says how to run the script. Where a model has no script, the
 Report says why, such as when it needs a column of a Derived set that wasn't read from another
@@ -61,8 +81,8 @@ any reason, such as weights the run didn't save, and the mark links to the reaso
 numbers by running a script where it has no Replay script.
 
 To build a model's scripts again, such as after you changed or deleted one, call
-`run.build_scripts("late-logit-full")`, with the identifier its Model card gives. For the estimates
-of effects or an experiment, give the script's name without `.py`. It builds them from the recipes
+`run.build_scripts("late-logit-full")`, with the identifier its Model card gives. For a run
+of any other Workflow, give the script's name without `.py`. It builds them from the recipes
 in the packet, and needs neither the Study's data nor the model's saved weights. It writes over a script you
 edited, so copy that one to another name first.
 
@@ -151,8 +171,9 @@ of 11.94 dollars, which the script's table calls `median_error`:
 
 - "matches": the script made 11.94 again, and every other score, within 1 part in 1,000,000, from
   the same data and versions.
-- "matches, but not everything is as it was in the run", then what differs, such as another
-  version of numpy: the scores still agree.
+- "matches, but not everything could be checked or is as it was in the run", then which, such as
+  another version of numpy, or a run that doesn't say which Raw data rows it read: the scores still
+  agree.
 - "doesn't match": at least one score differs by more. The line names one, and the table above it
   shows how far off each is. If a Raw data file has changed too, the line says so, but the script
   can't say which difference moved the score.
@@ -165,8 +186,11 @@ In the functions file, the function that works a score out says what it is: `num
 `every_class_scores_of`. A model of the time until an event is never scored on the Confirmation
 part, so its script checks the Validation score alone and says so.
 
-For effects and experiment, each number goes by its name in the run log, such as `estimate`,
+For every Workflow but explore, each number goes by its name in the run log, such as `estimate`,
 `low` and `high`, or `p_value`. The Data packet's `run-log-actions.csv` says what each name means.
+For forecast, periods and describe, "matches" is said of the tables too. Where a table differs, the
+line names its file and column. Where you gave `forecast.py` newer weeks, the line goes on to say
+whether they were used, and if not, why.
 
 ## What it can't tell you
 
@@ -187,7 +211,10 @@ prediction interval and the search that chose among models.
 
 A script of effects can't say whether the graph is right. It leaves out how the graph was checked
 against the data, the graph search, the Bayesian network with its what-if answers, and the Markov
-blankets. A script of an experiment prints the ANOVA table's sums of squares and F beside the
+blankets. A forecast from newer weeks doesn't choose the method again, so make a new run once much
+has come in. A script of periods doesn't search the timeline again, so it leaves out that test's
+p-value. One of describe leaves out the unusual rows, the adjusted graph, adversarial validation and
+the top terms. A script of an experiment prints the ANOVA table's sums of squares and F beside the
 published ones and doesn't compare them. Each script names what it leaves out where it opens.
 
 ## Sources

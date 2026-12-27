@@ -17,6 +17,8 @@ from .report_describe_relationships import (
     adjusted_graph_html, clusters_html, leading_pairs, pair_findings, pairs_part,
     questions_html,
 )
+from .replay_recipe import script_parts
+from .replay_workflows import DESCRIBE
 from .report_describe_shared import MISSING_IDS, clean_dataset_of, part_of
 from .report_explore_drift import drift_html, unusual_rows_html
 from .report_figures import requested_graphs
@@ -128,6 +130,7 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         key = key if key in links.artifacts else None
         parts.append(Part(key="preparation_comparison", heading="Before and after preparation",
                           body=impact_html(links, key), graph=impact_graph(links, key)))
+    parts += script_parts(links, DESCRIBE)
     return report_shared_topics.eda(parts)
 
 

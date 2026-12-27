@@ -85,6 +85,7 @@ from .locations import (SITE_COLUMNS, fit_location_clusters, grid_cells, haversi
 from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, _fill_value_of,
                            indicator_name)
 from .model_cards import _placed_values_filled_in, target_signal, with_top_levels
+from .paths import SPLIT_UNITS_FILE
 from .read import (ASSUMED_FREE_BYTES, _average_line_bytes, _chunks_of_one_csv,
                    _mark_missing_values, rows_per_chunk)
 from .reduction import (NEIGHBOUR_SAMPLE_ROWS, _batch_rows_of, _Blocks, _design_block,
@@ -95,7 +96,7 @@ from .run_log.lineage import script_hash_of
 from .segments import _resampled_aucs_of, p90_miss_of
 from .split import unit_codes_for
 from .streamed_fits import (_chunk_rows_of, _irls_solution, _least_squares_triangle,
-                            _merged_triangle, _solution_of, _terms_of,
+                            _merged_triangle, _solution_of, _terms_in,
                             independent_generated_terms)
 from .suite_models import (COX_ITERATIONS, ELASTIC_NET_ITERATIONS, KNN_WORKING_MEGABYTES,
                            MOST_ITERATIONS, ORDERED_LOGIT_ITERATIONS, _calibrated_linear_svm,
@@ -309,21 +310,22 @@ def read_split(path: Path, *, sources: list[str], clean_dataset: str | None, lef
 
 
 def read_dataset_rows(path: Path, *, sources: list[str], clean_dataset: str | None,
-                      left_out: bool) -> dict[str, np.ndarray]:
+                      left_out: bool, split_units: bool = False) -> dict[str, np.ndarray]:
     """Each row of a Clean dataset as its place in the Raw data (`source`, `row`), its `part` of
     the Split and whether the Split left it out (`left_out`), from the Data packet's file at
-    `path`. `clean_dataset` picks one dataset's rows where the file holds several."""
+    `path`. `clean_dataset` picks one dataset's rows where the file holds several. With
+    `split_units`, the Unit the Split kept each row with is there too, by number."""
     split = rows_file_columns_of(path, sources, clean_dataset, ["left_out"] if left_out else [],
-                                 {})
+                                 {"split_units": np.int64} if split_units else {})
     split.setdefault("left_out", np.zeros(len(split["row"]), dtype=bool))
     return split
 
 
-def read_clean_rows(study: Path, *, clean_dataset: str, left_out: bool
-                    ) -> dict[str, np.ndarray]:
+def read_clean_rows(study: Path, *, clean_dataset: str, left_out: bool,
+                    split_units: bool = False) -> dict[str, np.ndarray]:
     """Each row's `part` of the Split and whether the Split left it out (`left_out`), from the
     Clean dataset itself, where the run kept no list of its Raw data rows. `row` numbers
-    them."""
+    them. With `split_units`, the Unit the Split kept each row with is there too."""
     folder = study / clean_dataset
     rows = clean_index_of(folder)["rows"]
     names = {PART_COLUMN: {"type": "categorical"}}
@@ -333,8 +335,11 @@ def read_clean_rows(study: Path, *, clean_dataset: str, left_out: bool
     is_left_out = np.zeros(rows, dtype=bool)
     if left_out:
         is_left_out = held[LEFT_OUT_COLUMN].isin([True]).to_numpy()
-    return {"row": np.arange(rows), "part": held[PART_COLUMN].cat.codes.to_numpy(),
-            "left_out": is_left_out}
+    split = {"row": np.arange(rows), "part": held[PART_COLUMN].cat.codes.to_numpy(),
+             "left_out": is_left_out}
+    if split_units:
+        split["split_units"] = np.load(folder / SPLIT_UNITS_FILE, allow_pickle=False)
+    return split
 
 
 def read_clean_columns(study: Path, split: dict[str, object], differences: list[str], *,
@@ -1468,7 +1473,7 @@ def fit_least_squares(rows: dict[str, object], *, predictors: list[str],
     target = np.where(rows["part"] == 0, rows["target"], np.nan)
     columns = {name: rows["predictors"][name] for name in predictors}
     levels = {name: rows["levels"][name] for name in predictors if name in rows["levels"]}
-    terms = _terms_of(columns, levels)
+    terms = _terms_in(columns, levels)
     triangle, _, _ = _least_squares_triangle(target, columns, levels, None,
                                              _chunk_rows_of(len(terms), None))
     kept = independent_generated_terms(triangle[:, :-1], predictors, levels,
@@ -1503,7 +1508,7 @@ def fit_generalized_line(rows: dict[str, object], *, family: str, predictors: li
     target = np.where(rows["part"] == 0, rows["target"], np.nan)
     columns = {name: rows["predictors"][name] for name in predictors}
     levels = {name: rows["levels"][name] for name in predictors if name in rows["levels"]}
-    terms = _terms_of(columns, levels)
+    terms = _terms_in(columns, levels)
     chunk_rows = _chunk_rows_of(len(terms), None)
     kept = None
     if made_predictors:
@@ -2234,20 +2239,22 @@ def replay_verdict_of(differences: list[str], apart: list[str], count: int,
         if differences:
             verdict += " What else differs from the run:"
     elif differences:
-        verdict = "matches, but not everything is as it was in the run."
+        verdict = "matches, but not everything could be checked or is as it was in the run."
     else:
         return "matches"
     return " ".join([verdict, *differences])
 
 
 def report_result(path: Path, model: str, compared: list[dict[str, object]], verdict: str,
-                  differences: list[str], noun: str = "scores") -> None:
+                  differences: list[str], noun: str = "scores", newer_weeks: str = "") -> None:
     """Print each published score beside the one made again, the largest difference and the
-    verdict, and write the same to the file at `path`. `noun` is what the scores are called."""
+    verdict, and write the same to the file at `path`. `noun` is what the scores are called.
+    `newer_weeks` is what a script that can forecast on from newer weeks says of those it was
+    given, which the last line says after the verdict."""
     score = noun.removesuffix("s")
     print(f"\nEach difference is a share of the published {score}: 0.01 is 1% of it. A gap so "
           "small that it is only rounding counts as 0.")
-    print(f"\n{'part':<13}{score:<30}{'published':>16}{'made again':>16}{'difference':>12}")
+    print(f"\n{'part':<16}{score:<30}{'published':>16}{'made again':>16}{'difference':>12}")
     # A Target of several classes has the scores of all of them first, under a heading too.
     named_class = None if any(row["class"] for row in compared) else ""
     for row in compared:
@@ -2257,7 +2264,7 @@ def report_result(path: Path, model: str, compared: list[dict[str, object]], ver
         again, apart = "-", "-"
         if row["reproduced"] is not None:
             again, apart = f"{row['reproduced']:.8g}", f"{row['difference']:.1e}"
-        print(f"{row['part']:<13}{row['measure']:<30}{row['published']:>16.8g}{again:>16}"
+        print(f"{row['part']:<16}{row['measure']:<30}{row['published']:>16.8g}{again:>16}"
               f"{apart:>12}")
     found = [row for row in compared if row["difference"] is not None]
     largest = None
@@ -2273,7 +2280,12 @@ def report_result(path: Path, model: str, compared: list[dict[str, object]], ver
     for row in compared:
         scores.append({name: row[name] for name in ("part", "class", "measure", "published",
                                                     "reproduced")})
-    path.write_text(json.dumps({"model": model, "verdict": verdict, "differences": differences,
-                                "largest_difference": largest, "scores": scores},
-                               ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
-    print(f"This result is also in {path.name}.\n{verdict}")
+    result = {"model": model, "verdict": verdict, "differences": differences,
+              "largest_difference": largest, "scores": scores}
+    last_line = verdict
+    if newer_weeks:
+        result["newer_weeks"] = newer_weeks
+        last_line = f"{verdict.removesuffix('.')}. {newer_weeks}"
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8",
+                    newline="\n")
+    print(f"This result is also in {path.name}.\n{last_line}")

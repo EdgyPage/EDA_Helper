@@ -523,4 +523,4 @@ measures, and why no mean for skewed data. All of the entries now name the sourc
 - **Guide:** columns from linked datasets, whether an effect depends on another column, what each Node adds, the
   Replay script, and Reader notes.
 - **Packet:** `README.md`, the run log and its dictionary, `trace.json`, `rows.csv`, `versions.json`,
-  `requirements.txt`, and the scripts in `replay/` and `predict/`.
+  `requirements.txt`, and the scripts in `replay/` (of every Workflow but prepare) and `predict/`.

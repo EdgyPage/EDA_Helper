@@ -186,6 +186,9 @@ FILES: tuple[str, ...] = (
     # 34 effects' rows of the run log, and the Replay scripts of effects and experiment
     "steps_effects_run_log.py", "replay_estimates.py", "replay_effects.py",
     "replay_experiment.py",
+    # 35 the Replay scripts of forecast, periods and describe
+    "replay_workflows.py", "replay_forecast.py", "replay_periods.py", "replay_describe.py",
+    "replay_tables.py",
     "steps_periods_run_log.py", "steps_describe_run_log.py",  # 35 periods' and describe's
     "report_decided.py",                                # 45 the Topic "How this run decided"
     "search_comparisons.py",                            # 42 why the search took an option
@@ -246,9 +249,11 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_forecast")),
     ("L5 Workflow Reports", (
         "replay_recipe", "replay_script", "replay_estimates", "replay_effects",
-        "replay_experiment", "predict_functions", "predict_linked", "predict_notes",
-        "predict_script", "predict_recipe", "predict_learned", "predict_script_text",
-        "report_prepare", "report_explore", "report_periods", "report_effects",
+        "replay_experiment", "replay_workflows", "replay_forecast", "replay_periods",
+        "replay_describe", "replay_tables", "predict_functions", "predict_linked",
+        "predict_notes", "predict_script", "predict_recipe", "predict_learned",
+        "predict_script_text", "report_prepare", "report_explore", "report_periods",
+        "report_effects",
         "report_describe", "report_describe_shared", "report_describe_distributions",
         "report_describe_relationships", "report_describe_process",
         "report_explore_cards", "report_explore_confirmation",

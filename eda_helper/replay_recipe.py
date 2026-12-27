@@ -20,7 +20,8 @@ in the Report's links, for its Model card, its leaderboard and what the run prin
 
 A run of effects or of experiment leaves recipes of its estimates instead, from the same log:
 `replay_estimates` gives what each is made from, and the steps that read the data are the ones a
-model's recipe has.
+model's recipe has. A run of forecast, periods or describe leaves one recipe, the same way, from
+`replay_workflows`.
 """
 
 from __future__ import annotations
@@ -47,8 +48,11 @@ from .refusals import made_or_reason
 from .replay_estimates import (WORKFLOWS_ESTIMATING, DatasetNeeded, Estimates,
                                _refuse_short_log, _ROWS_NEEDED, _step, _words_for,
                                estimates_in)
+from .replay_forecast import NEWER_FILE
 from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, listed, write_script
+from .replay_workflows import FORECAST, WORKFLOWS_TABULATING, workflow_estimates_in
 from .report import ReportLinks, guide_link
+from .report_shared_topics import Part
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .run_log import follow_model
 from .run_log.actions import PERSON, TOOLBOX, about_the_log
@@ -1023,16 +1027,16 @@ def _row_steps_of(model: ReplayedModel) -> list[dict[str, object]]:
     return steps
 
 
-# --- The estimates of effects and experiment --------------------------------------------------
+# --- The numbers of every Workflow but explore ------------------------------------------------
 
 
 def estimates_recipes_in(rows: list[LogRow]) -> tuple[dict[str, dict[str, object]],
                                                       dict[str, str]]:
     """The recipe of each script of the estimates in the run log's `rows`, by the script's name,
     and why each of the others can't be made, as the end of a sentence. Both are empty for a run
-    of a Workflow that estimates nothing."""
+    of prepare or explore."""
     recipes, reasons = {}, {}
-    for name, estimates in estimates_in(rows).items():
+    for name, estimates in (estimates_in(rows) | workflow_estimates_in(rows)).items():
         made = estimates
         if isinstance(estimates, Estimates):
             made = made_or_reason(_estimates_recipe_or_reason_of, estimates)
@@ -1093,22 +1097,40 @@ def _estimates_recipe_of(estimates: Estimates) -> dict[str, object]:
     """The recipe of `estimates`, one `_reason_against` finds nothing against."""
     steps = [*estimates.before]
     for dataset in estimates.datasets:
-        used = dataset.used
-        if used["sources"]:
-            steps += [_step("read_dataset_rows", sources=list(used["sources"]),
-                            clean_dataset=dataset.name if used["is_one_of_several"] else None,
-                            left_out=used["has_left_out"]),
-                      *_column_steps_of(_read_of(estimates, dataset))]
-        else:
-            steps += [_step("read_clean_rows", clean_dataset=dataset.name,
-                            left_out=used["has_left_out"]),
-                      _step("read_clean_columns", clean_dataset=dataset.name,
-                            columns=dataset.wanted)]
-        steps += dataset.steps
+        steps += [*_reading_steps_of(_read_of(estimates, dataset), dataset), *dataset.steps]
     about = estimates.about | {"starts": _where_it_starts(steps)}
     return {"version": RECIPE_VERSION, "model": estimates.name, "about": about,
             "steps": [*steps, *estimates.after], "published": estimates.published,
             "versions": estimates.versions}
+
+
+def _reading_steps_of(read: _DatasetRead, dataset: DatasetNeeded) -> list[dict[str, object]]:
+    """The steps that read the rows and columns a script needs of `dataset`, as `read` says it:
+    from its Raw data, or from the Clean dataset where the run doesn't say which rows it came
+    from."""
+    used = dataset.used
+    rows_read: dict[str, object] = {"left_out": used["has_left_out"]}
+    if dataset.has_split_units:
+        rows_read["split_units"] = True
+    if used["sources"]:
+        types = {name: read.column(name)["type"] for name in read.raw_columns()}
+        steps = [_step("read_dataset_rows", sources=list(used["sources"]),
+                       clean_dataset=dataset.name if used["is_one_of_several"] else None,
+                       **rows_read), *_column_steps_of(read)]
+    else:
+        # Such a Clean dataset can say only how the run read a column.
+        types = {name: read.column(name)["type"] or {"type": read.column(name)["read_as"]}
+                 for name in dataset.wanted}
+        steps = [_step("read_clean_rows", clean_dataset=dataset.name, **rows_read),
+                 _step("read_clean_columns", clean_dataset=dataset.name,
+                       columns=dataset.wanted)]
+    if dataset.takes_newer_rows:
+        # Before the steps that make prepare's columns, so that they make the newer rows' too.
+        functions = [step["function"] for step in steps]
+        place = 1 + max(functions.index(name) for name in ("read_columns", "read_clean_columns")
+                        if name in functions)
+        steps.insert(place, _step("add_newer_rows", types=types))
+    return steps
 
 
 # --- The files and what is said of them -------------------------------------------------------
@@ -1214,10 +1236,11 @@ _README_WAITING = """
 A Replay script makes a model and its scores again without EDA Helper. These models have none:
 
 """
-# The same for a run's estimates: how to run a script, but for the commands and what each script
-# makes (`_WHAT_EACH_MAKES`), and what comes before those that have none.
+# The same for a run of any other Workflow: how to run a script, but for the commands, what each
+# script makes (`_WHAT_EACH_MAKES`), what those numbers are called (`_noun_of`) and what else
+# the script can do (`_ALSO`), and what comes before those that have none.
 _README_ESTIMATES = """
-## Check the estimates with a Replay script
+## Check the {noun} with a Replay script
 
 {what_each_makes}
 
@@ -1236,10 +1259,11 @@ It doesn't need EDA Helper. The Toolbox hasn't run it.
 3. Read the last line. "matches" alone means that every number is within 1 part in 1,000,000 of
    the published one, on the same Raw data and the same versions of Python and the packages it
    needs. "Not reproduced" means that the script couldn't go on, and the line says what is
-   missing. Otherwise the line says what differs. The table above it gives each number both
-   ways, under its name in the run log: `run-log-actions.csv` says what each name means.
+   missing. Otherwise the line says what differs, or what the run didn't record, such as which
+   Raw data rows a Clean dataset came from. The table above it gives each number both ways,
+   under its name in the run log: `run-log-actions.csv` says what each name means.
 
-The script opens by naming what it doesn't make again. It writes the same result to a
+{also}The script opens by naming what it doesn't make again. It writes the same result to a
 `-result.json` file beside itself, and never changes your data. If a Raw data file or a Cleaning
 script isn't found or can't be used, it starts from the Clean dataset that prepare made with it
 and says so. Python also makes a `__pycache__` folder there. Delete it before you share this
@@ -1277,13 +1301,49 @@ compares it with the one the Report gives:
 
 It doesn't make these again:
 
-{not_covered}"""}
-_README_NO_ESTIMATES = """
-## Estimates with no Replay script
+{not_covered}"""} | {workflow: f"""\
+The run has one Replay script.
+{{starts}}
 
-A Replay script makes estimates again without EDA Helper. These have none:
+It makes the numbers and tables listed below again, and compares each with the Report's. It
+doesn't make every number of the Report: what it leaves out is listed after them.
+
+{{covered}}
+
+It doesn't make these again:
+
+{{not_covered}}
+
+The tables it makes again are in `{REPLAY_FOLDER}/{workflow}-tables`, each under the name of the
+one in this packet's `table` folder. "matches" is said of each of their cells too."""
+                    for workflow in WORKFLOWS_TABULATING}
+_ALSO = {FORECAST: f"""\
+**To forecast on from newer weeks,** name a CSV file of the newer rows after the script, with
+the columns that `types` lists in the script, written as the Raw data has them:
+
+       python {REPLAY_FOLDER}/{FORECAST}.py newer.csv
+
+The script adds each week after the run's last one to the series, says how many came in and
+names any with no row, fits each method the run kept to every week, and writes the weeks ahead
+to `{REPLAY_FOLDER}/{NEWER_FILE}`. If the run's last week wasn't over, the
+script makes it again from the Study's rows and the newer ones, and a row that is in both counts
+once. A week whose rows don't make it whole, such as the file's newest one before it is over, is
+left out, and the script says so first. The newer weeks aren't used to choose the method again
+or to check it, so make a new run once much has come in. After the verdict, the last line says
+whether the newer weeks were used, and if not, why.
+
+"""}
+_README_NO_ESTIMATES = """
+## {title} with no Replay script
+
+A Replay script makes {noun} again without EDA Helper. These have none:
 
 """
+
+
+def _noun_of(workflow: str) -> str:
+    """What the numbers a script of `workflow` makes again are called."""
+    return "numbers" if workflow in WORKFLOWS_TABULATING else "estimates"
 
 
 def _what_each_makes(recipes: dict[str, dict[str, object]], workflow: str) -> str:
@@ -1300,17 +1360,20 @@ def _what_each_makes(recipes: dict[str, dict[str, object]], workflow: str) -> st
 
 def _readme_of_estimates(scripts: list[str], recipes: dict[str, dict[str, object]],
                          reasons: dict[str, str], workflow: str) -> str:
-    """The packet's README for a run of `workflow`, effects or experiment: what the run log is,
-    what each of `scripts` makes, by its recipe in `recipes`, how to run it, and why each name
-    in `reasons` has none."""
+    """The packet's README for a run of `workflow`, any but prepare or explore: what the run log
+    is, what each of `scripts` makes, by its recipe in `recipes`, how to run it, and why each
+    name in `reasons` has none."""
     text = _README_OPENING + about_the_log(workflow)
     if scripts:
         commands, others = _commands_of(scripts, "each Target")
         text += _README_ESTIMATES.format(
             what_each_makes=_what_each_makes(recipes, workflow),
-            commands=commands, others=others, folder=REPLAY_FOLDER, first=scripts[0])
+            commands=commands, others=others, folder=REPLAY_FOLDER, first=scripts[0],
+            noun=_noun_of(workflow), also=_ALSO.get(workflow, ""))
     if reasons:
-        text += _README_NO_ESTIMATES + _reason_lines_of(reasons)
+        noun = _noun_of(workflow)
+        text += (_README_NO_ESTIMATES.format(noun=noun, title=noun.capitalize())
+                 + _reason_lines_of(reasons))
     return text
 
 
@@ -1390,14 +1453,25 @@ def script_text_of(links: ReportLinks, name: str) -> str:
         return ""
     recipes, reasons = _estimates_scripts_of(links)
     if name in recipes:
-        return (f"To check these numbers, run {PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py, a "
-                "Replay script that makes them again without EDA Helper. "
-                f"{recipes[name]['about']['starts']} It opens by listing what it makes again "
-                f"and what it doesn't. The packet's {README_FILE} says how to run it. The "
-                "Toolbox hasn't run it.")
+        return ("To check the numbers it covers, run "
+                f"{PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py, a Replay script that makes them "
+                "again without EDA Helper. It doesn't make "
+                "every number of this Report: it opens by listing those it makes and those it "
+                f"doesn't. {recipes[name]['about']['starts']} The packet's {README_FILE} says "
+                "how to run it. The Toolbox hasn't run it.")
     if name in reasons:
         return f"{name} {_HAS_NONE} {reasons[name]}."
     return ""
+
+
+def script_parts(links: ReportLinks, name: str) -> list[Part]:
+    """The section on how to check a run's numbers by its Replay script `name`, or why it has
+    none; no section for a run with no log."""
+    script = script_text_of(links, name)
+    if not script:
+        return []
+    return [Part(key="replay-script", heading="Check these numbers",
+                 body=f"<p>{escaped_text(script)}</p>")]
 
 
 def _estimates_scripts_of(links: ReportLinks) -> tuple[dict[str, dict[str, object]],
@@ -1413,7 +1487,7 @@ def scripts_text_of(links: ReportLinks) -> list[str]:
     """What the Report says of the scripts of a run's estimates: which there are and how to run
     one, then why each of the others can't be made. None for a run of a Workflow that estimates
     nothing."""
-    if links.workflow not in WORKFLOWS_ESTIMATING:
+    if links.workflow not in (*WORKFLOWS_ESTIMATING, *WORKFLOWS_TABULATING):
         return []
     return _paragraphs_on_scripts(*_estimates_scripts_of(links))
 
@@ -1424,12 +1498,13 @@ def _paragraphs_on_scripts(recipes: dict[str, dict[str, object]], reasons: dict[
     others."""
     paragraphs = []
     if recipes:
+        noun = _noun_of(next(iter(recipes)))
         named = [f"{PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py" for name in recipes]
         one, each, any_run = "one", "Each", "any"
         if len(named) == 1:
             one, each, any_run = "it", "It", "it"
         paragraphs.append(
-            "A Replay script makes estimates again without EDA Helper, and compares them with "
+            f"A Replay script makes {noun} again without EDA Helper, and compares them with "
             "this Report's. It opens by listing which it makes again, and what it doesn't. The "
             "Data packet has "
             f"{joined_as_list(named)}. The packet's {README_FILE} says how to run {one}. "
@@ -1477,9 +1552,9 @@ def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks, *
     """Write to `packet` its README, for a run of `workflow`, and the Replay script of each
     model the run log's `rows` hold that can have one, with its recipe. Return the Report's
     paragraph on the scripts, or no text where the run fitted no model, and leave in `links` why
-    each model that has none hasn't. A run of effects or experiment gets a script for its
-    estimates instead."""
-    if workflow in WORKFLOWS_ESTIMATING:
+    each model that has none hasn't. A run of any Workflow but prepare and explore gets a script
+    for its other numbers instead."""
+    if workflow in (*WORKFLOWS_ESTIMATING, *WORKFLOWS_TABULATING):
         recipes, reasons = estimates_recipes_in(rows)
         scripts, refused = _write_recipes(packet, recipes)
         reasons |= refused

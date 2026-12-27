@@ -1,17 +1,17 @@
-"""What the tests of effects' and experiment's Replay scripts share (0.6 build ticket 34, part
-2): the numbers a script makes again, by the run log's action and parameter, and the check that
-a script made each of them again.
+"""What the tests of the Replay scripts of every Workflow but explore share (0.6 build tickets
+34 and 35, part 2 of each): the numbers a script makes again, by the run log's action and
+parameter, and the check that a script made each of them again.
 
 A script's result, `<name>-result.json`, has the shape of a model's (`test_replay_script.py`).
 Each of its `scores` is one published number:
 
 - `part` is "confirmation" for a number of the Confirmation part, and is any other word for a
   number that isn't;
-- `measure` is the log's parameter the number is in, such as "estimate" or "group_effects"; for
-  `effects` and `levels`, which hold several numbers of each term or level, it is the name
-  inside, such as "lower" or "spread";
-- `class` says what the number is about, in words of the builder's: the exposure, the graph, the
-  Segment, the term. No two scores share a part, class and measure.
+- `measure` is the log's parameter the number is in, such as "estimate" or "group_effects";
+  for those that hold several numbers, such as `effects` and `levels` (`_NAMED_INSIDE`), it is
+  the name inside, such as "lower" or "spread";
+- `class` says what the number is about, in words of the builder's: the exposure, the graph,
+  the Segment, the term. No two scores share a part, class and measure.
 """
 
 from __future__ import annotations
@@ -48,11 +48,30 @@ COMPARED = {
     "design_fitted": ("effects", "lenth_pse", "lenth_margin"),
     "term_tested": ("p_value", "adjusted_p_value"),
     "levels_compared": ("levels",),
+    # Of `scores`, those of the method kept.
+    "forecast_method_kept": ("scores", "pattern_p_value"),
+    "forecast_scored": ("mae", "mase", "inside_80", "inside_95"),
+    "forecast_made": ("first_week_ahead", "interval_multiples"),
+    "periods_tested": ("share_removed", "first_weeks", "day_groups"),
+    "period_change_measured": ("estimate", "low", "high", "p_value", "adjusted_p_value"),
+    "lead_offered": ("error_here", "error_overall", "large_miss_share", "low", "high",
+                     "large_miss_share_overall", "largest_adjusted_p_value",
+                     "gap_closed_by_columns"),
+    "distribution_chosen": ("kept", "skew"),
+    "headline_chosen": ("estimate", "low", "high"),
+    "row_groups_found": ("group_rows",),
+    "capability_read": ("readings",),
 }
-# The pairs a graph leaves unjoined: a script compares them, or says that it doesn't.
-MAYBE_COMPARED = {"graph_checked": ("strength", "low", "high", "threshold")}
+# A script compares these, or says that it doesn't: the pairs a graph leaves unjoined, a test
+# that makes the whole search of Periods again on each shuffle, a chart's other limits, and what
+# the adjusted graph was fitted with.
+MAYBE_COMPARED = {"graph_checked": ("strength", "low", "high", "threshold"),
+                  "periods_tested": ("p_value",), "column_charted": ("outside_within_limits",),
+                  "adjusted_graph_fitted": ("penalty", "links")}
 # The numbers that say how something was done, which a script takes as given.
 TAKEN_AS_GIVEN = {
+    # What prepare was given to make a column, such as a power.
+    "column_read": ("settings",),
     "effect_estimated": ("contrast", "rows_read", "clusters", "confidence", "rows_left_out"),
     "dependence_tested": ("contrast", "cuts", "rows_read", "clusters", "confidence"),
     "randomization_checked": ("planned_shares", "rows"),
@@ -64,9 +83,35 @@ TAKEN_AS_GIVEN = {
     "graph_searched": ("tests", "time_limit_minutes", "largest_set_tested"),
     "units_built": ("follow_up_days", "keyless_lag_days", "units", "units_left_out",
                     "units_without_outcome_time"),
+    "constants_used": ("constants",),
+    "series_built": ("horizon", "parts"),
+    "forecast_method_kept": ("shape", "fourier_pairs"),
+    "forecast_scored": ("weeks",),
+    "forecast_made": ("horizon",),
+    "periods_searched": ("rows",),
+    "periods_not_searched": ("weeks",),
+    "period_count_chosen": ("count", "runner_up", "marked_by_bic"),
+    "periods_tested": ("years", "held_out_year", "shuffles", "confidence"),
+    "period_change_measured": ("earlier", "later", "rows_read", "weeks_or_days", "confidence"),
+    "lead_offered": ("rows_read", "confidence"),
+    "lead_left_out": ("rows_read", "confidence"),
+    "column_charted": ("rows_read",),
+    "columns_described": ("rows",),
+    "distribution_chosen": ("rows_read", "sample_rows"),
+    "pairs_ranked": ("pairs", "with_intervals", "interval_rows", "confidence"),
+    "headline_chosen": ("place", "rows_read", "confidence"),
+    "collinearity_measured": ("rows_read",),
+    "adjusted_graph_fitted": ("rows_read", "sample_rows"),
+    "row_groups_found": ("sample_rows",),
+    "unusual_rows_marked": ("rows_scored", "rows_marked"),
+    "drift_compared": ("confidence",),
+    "capability_read": ("lower", "upper", "target", "confidence", "rows_read"),
+    "top_terms_found": ("rows_read", "terms", "confidence"),
 }
+# The numbers any row can hold of how its random draws were made.
+DRAWN_WITH = ("seed", "resamples", "block_length", "block_lengths", "blocks")
 # The parameters whose numbers go by the name inside, such as an effect's "lower".
-_NAMED_INSIDE = ("effects", "levels")
+_NAMED_INSIDE = ("effects", "levels", "scores", "first_week_ahead", "kept", "readings")
 
 
 def scripts_in(run_folder: Path) -> dict[str, Path]:
@@ -102,15 +147,28 @@ def numbers_in(value: object, name: str = "") -> Iterator[tuple[str, float]]:
         yield name, float(value)
 
 
+def _value_of(row: LogRow, name: str) -> object:
+    """The parameter `name` of `row`: of a forecast's scores, those of the method it kept, and
+    of groups of days that were tested, the number of each day's group."""
+    value = row.parameters.get(name)
+    if (row.action, name) == ("forecast_method_kept", "scores"):
+        return value[row.parameters["kept"]]
+    if name == "day_groups":
+        return [number for number, days in enumerate(value or [], start=1)
+                for _ in days] if row.parameters["tested"] else None
+    return value
+
+
 def numbers_of(rows: list[LogRow], compared: dict[str, tuple[str, ...]]
                ) -> Counter[tuple[bool, str, float]]:
     """How often `rows` hold each number of `compared`: whether it is Confirmation's, its
     measure and its value."""
     found = Counter()
     for row in rows:
-        is_confirmation = row.parameters.get("parts") == ["confirmation"]
+        is_confirmation = (row.action == "forecast_scored"
+                           or row.parameters.get("parts") == ["confirmation"])
         for name in compared.get(row.action, ()):
-            for inside, value in numbers_in(row.parameters.get(name)):
+            for inside, value in numbers_in(_value_of(row, name)):
                 measure = inside if name in _NAMED_INSIDE else name
                 found[is_confirmation, measure, value] += 1
     return found
@@ -120,7 +178,7 @@ def unsorted_numbers_of(rows: list[LogRow]) -> set[tuple[str, str]]:
     """The action and parameter of each number in `rows` that no list above names: an estimate
     a run gained with no part of a script."""
     return {(row.action, name) for row in rows for name, value in row.parameters.items()
-            if any(numbers_in(value)) and not any(
+            if any(numbers_in(value)) and name not in DRAWN_WITH and not any(
                 name in listed.get(row.action, ())
                 for listed in (COMPARED, MAYBE_COMPARED, TAKEN_AS_GIVEN))}
 
@@ -247,10 +305,11 @@ def words_of(text: str) -> str:
     return " ".join(re.sub(r"[#\"'\\]", " ", text).split())
 
 
-def shape_problems(run_folder: Path) -> list[str]:
+def shape_problems(run_folder: Path, *, lists_sections: bool = False) -> list[str]:
     """What isn't as D30 says of the run's scripts: each is its opening, its imports, its
     numbered steps and one call, beside a functions file that never imports the Toolbox and
-    copies the Toolbox's code letter for letter; and its recipe builds the same two again."""
+    copies the Toolbox's code letter for letter; and its recipe builds the same two again. Where
+    it `lists_sections`, the script also holds the list of the sections it makes."""
     originals = {}
     for path in TOOLBOX.rglob("*.py"):
         if path.name != "replay_functions.py":
@@ -262,6 +321,8 @@ def shape_problems(run_folder: Path) -> list[str]:
         text, beside = (path.read_text(encoding="utf-8")
                         for path in (script, functions_file_of(script)))
         kinds = [type(statement).__name__ for statement in ast.parse(text).body]
+        if lists_sections and "Assign" in kinds:
+            kinds.remove("Assign")
         if kinds != ["Expr", "ImportFrom", "ImportFrom", "FunctionDef", "If"]:
             problems.append(f"{name} holds more than its steps: {kinds}")
         problems += [f"{name} is too wide: {line}" for line in text.splitlines()

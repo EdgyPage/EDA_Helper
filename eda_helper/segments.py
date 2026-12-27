@@ -106,7 +106,7 @@ FOUND_NOTE = ("Searching these same Validation rows for large misses can make th
 # The share of the largest actual value below which two misses differ by rounding alone.
 MISS_ROUNDING = 64 * np.finfo(np.float64).eps
 # The level a missing value of a Grouping column or a scanned column is shown as.
-MISSING_LEVEL = "missing"
+MISSING_GROUP = "missing"
 # A lower bound's sign read from the column's side, as a rule writes it: "3.5 < staff" is
 # "staff > 3.5".
 FLIPPED_SIGNS = {"<": ">", "≤": "≥"}
@@ -577,7 +577,7 @@ def _period_segments_of(readers: Mapping[str, PeriodReader]) -> list[Segment]:
 def _time_name(column: str, values: pd.Series, label: str) -> str:
     """How a Segment's name gives one span of `column`: "order_date in 2025-03" for a date's
     month, "period = P2" for any other value, "order_date = missing" for a missing one."""
-    if pd.api.types.is_datetime64_any_dtype(values) and label != MISSING_LEVEL:
+    if pd.api.types.is_datetime64_any_dtype(values) and label != MISSING_GROUP:
         return f"{column} in {label}"
     return f"{column} = {label}"
 
@@ -604,7 +604,7 @@ def _with_missing_label(codes: np.ndarray, labels: list[str]) -> tuple[np.ndarra
     missing = codes == -1
     if missing.any():
         codes = np.where(missing, len(labels), codes)
-        labels.append(MISSING_LEVEL)
+        labels.append(MISSING_GROUP)
     return codes, labels
 
 
@@ -671,9 +671,24 @@ def segment_tables_of(segments: list[Segment], actual: np.ndarray,
                       part: str = "Validation") -> dict[str, pd.DataFrame]:
     """Each model's Segment table (`segment_table_of`) of the same `segments` and rows, by
     model in the order of `predictions`, each model's predictions by name: every table the
-    same as that model's built alone. Built Segment by Segment, each Segment's Unit resamples
-    are drawn once and every model's measures read from each batch before the next, so the
-    draws cost the same whatever the models compared."""
+    same as that model's built alone."""
+    tables = measured_segment_tables_of(segments, actual, predictions, units, periods,
+                                        yes_no=yes_no, seed=seed, level=level, part=part)
+    for model, table in tables.items():
+        added = [reading.columns_of(table, level=level, smallest_difference=smallest_difference)
+                 for reading in TABLE_READINGS]
+        tables[model] = pd.concat([table, *added], axis=1)
+    return tables
+
+
+def measured_segment_tables_of(segments: list[Segment], actual: np.ndarray,
+                               predictions: Mapping[str, np.ndarray], units: np.ndarray,
+                               periods: np.ndarray | None, *, yes_no: bool, seed: int,
+                               level: float, part: str = "Validation"
+                               ) -> dict[str, pd.DataFrame]:
+    """`segment_tables_of` without the columns `TABLE_READINGS` add. Built Segment by Segment,
+    each Segment's Unit resamples are drawn once and every model's measures read from each batch
+    before the next, so the draws cost the same whatever the models compared."""
     overall_p90s = {model: p90_miss_of(actual - predicted)
                     for model, predicted in predictions.items()}
     period_codes = None
@@ -688,16 +703,15 @@ def segment_tables_of(segments: list[Segment], actual: np.ndarray,
                                       overall_p90s, yes_no, seed, level, part).items():
             rows[model].append(row)
     return {model: _segment_table_from_rows(model_rows, segments, actual, predictions[model],
-                                            units, yes_no, level, smallest_difference)
+                                            units, yes_no)
             for model, model_rows in rows.items()}
 
 
 def _segment_table_from_rows(rows: list[dict[str, object]], segments: list[Segment],
                              actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
-                             yes_no: bool, level: float,
-                             smallest_difference: float | None) -> pd.DataFrame:
+                             yes_no: bool) -> pd.DataFrame:
     """One model's Segment table from its `rows`, the overall one then `segments`' in order:
-    with its gaps and ranks, in `segment_table_of`'s order, and each reading's columns."""
+    with its gaps and ranks, in `segment_table_of`'s order."""
     table = pd.DataFrame(rows)
     table["periods"] = table["periods"].astype("Int64")
     _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
@@ -707,10 +721,7 @@ def _segment_table_from_rows(rows: list[dict[str, object]], segments: list[Segme
     table.loc[0, "order"] = 0
     table = table.sort_values(["order", "gap"], ascending=[True, False], na_position="last",
                               kind="stable")
-    table = table.drop(columns="order").reset_index(drop=True)
-    return pd.concat([table, *(reading.columns_of(table, level=level,
-                                                   smallest_difference=smallest_difference)
-                               for reading in TABLE_READINGS)], axis=1)
+    return table.drop(columns="order").reset_index(drop=True)
 
 
 def reading_lines_of(table: pd.DataFrame) -> list[str]:
@@ -1061,8 +1072,8 @@ def _scan_codes_and_names(column: str, values: pd.Series
     is_missing = np.isnan(numbers)
     if is_missing.any():
         codes[is_missing] = len(names)
-        names.append(f"{column} = {MISSING_LEVEL}")
-        conditions.append(SegmentCondition(column=column, levels=[MISSING_LEVEL]))
+        names.append(f"{column} = {MISSING_GROUP}")
+        conditions.append(SegmentCondition(column=column, levels=[MISSING_GROUP]))
     return codes, names, conditions
 
 

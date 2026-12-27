@@ -29,15 +29,18 @@ import pandas as pd
 
 from . import forecasting
 from .artifacts import artifact_id_of, artifact_of, json_number_of
+from .cache import read_column_index
 from .checkpoints import inner_part
 from .clean_dataset import data_columns_of, open_clean_dataset
 from .records import ArtifactData, LogRow, StepInputs, StepResult
+from .paths import RUN_FILE
 from .refusals import refuse
-from .run_file import one_clean_dataset
+from .run_file import one_clean_dataset, read_run_file
 from .run_log import record_action
 from .run_log.actions import PERSON
+from .run_plan import column_types_of, unit_key_of
 from .split import CONFIRMATION, TRAINING, VALIDATION, week_split
-from .steps_explore_run_log import log_clean_datasets
+from .steps_explore_run_log import log_clean_datasets, log_columns_read, log_versions
 from .text import number_text
 from .wording import as_sentence, count_of, joined_as_list
 
@@ -96,10 +99,28 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
                 "each get their own series, the rows, those with a date, and the first and "
                 "last date.",
         n=len(dates), data=pd.DataFrame(rows))
+    return StepResult(artifacts=[read], log_rows=_dated_data_log(inputs, name, section),
+                      sizes={"n": len(dates), "c": len(data_columns_of(columns))})
+
+
+def _dated_data_log(inputs: StepInputs, name: str, section: dict[str, object]) -> list[LogRow]:
+    """The rows for the Clean dataset `name` that the forecast `section` reads: the dataset, and
+    for each measure the columns read, with why, and the versions."""
     log: list[LogRow] = []
     log_clean_datasets(log, inputs)
-    return StepResult(artifacts=[read], log_rows=log,
-                      sizes={"n": len(dates), "c": len(data_columns_of(columns))})
+    unit_key = _unit_key_in(inputs)
+    for measure in dict.fromkeys(each["measure"] for each in section["measures"]):
+        reasons = {}
+        if unit_key is not None:
+            reasons[unit_key] = ("It is the Unit key. No forecast reads it. The Replay script "
+                                 "tells by it which newer rows the run already counted.")
+        reasons |= {section["date"]: "It says which week each row is in.",
+                    measure: "It is the measure forecast."}
+        if section["group"] is not None:
+            reasons[section["group"]] = "Each of its levels has a weekly series."
+        log_columns_read(log, inputs.study_folder / name, [measure], reasons)
+        log_versions(log, [measure])
+    return log
 
 
 def weekly_series(inputs: StepInputs) -> StepResult:
@@ -130,7 +151,8 @@ def weekly_series(inputs: StepInputs) -> StepResult:
                     f"{section['horizon']} weeks Confirmation, the {section['horizon']} before "
                     "them Validation, the rest Training.",
             n=len(columns[section["date"]]), data=table))
-        _log_series(log, dataset, section, measure, artifacts[-1], read_as_other)
+        _log_series(log, dataset, section, measure, artifacts[-1], read_as_other,
+                    _unit_key_in(inputs))
     series_count = sum(table.data["series"].nunique() for table in artifacts)
     return StepResult(artifacts=artifacts, log_rows=log,
                       sizes={"n": len(columns[section["date"]]),
@@ -181,6 +203,13 @@ def _clean_dataset_of(inputs: StepInputs) -> tuple[str, dict[str, pd.Series]]:
     """The one Clean dataset the run reads: its name and its columns."""
     name = one_clean_dataset(inputs.run_file)
     return name, open_clean_dataset(inputs.study_folder / name)
+
+
+def _unit_key_in(inputs: StepInputs) -> str | None:
+    """The Unit key of the one Clean dataset the run reads, None where it has none."""
+    folder = inputs.study_folder / one_clean_dataset(inputs.run_file)
+    return unit_key_of(read_run_file(folder / RUN_FILE),
+                       column_types_of(read_column_index(folder)))
 
 
 def _how_text(how: str) -> str:
@@ -251,10 +280,11 @@ def _forecast_artifacts(measure: str, level: str, forecast: forecasting.Forecast
 
 
 def _log_series(log: list[LogRow], dataset: str, section: dict[str, object],
-                measure: dict[str, str], table: ArtifactData, read_as_other: list[str]) -> None:
+                measure: dict[str, str], table: ArtifactData, read_as_other: list[str],
+                unit_key: str | None) -> None:
     """Add a row for the weekly series of one `measure`, from their published `table`: how they
-    were made, the levels `read_as_other`, and the weeks of each part. The Run file's forecast
-    `section` settles them, so the row is the person's."""
+    were made, the levels `read_as_other`, the weeks of each part, and the dataset's `unit_key`.
+    The Run file's forecast `section` settles them, so the row is the person's."""
     names = list(table.data["series"].unique())
     # Every series of a measure spans the same weeks, so the first one's parts are each one's.
     weeks = table.data[table.data["series"] == names[0]]
@@ -277,7 +307,7 @@ def _log_series(log: list[LogRow], dataset: str, section: dict[str, object],
                   parameters={"how": measure["how"], "date_column": section["date"],
                               "grouping_column": section["group"], "series": names,
                               "read_as_other": read_as_other, "horizon": section["horizon"],
-                              "parts": parts})
+                              "parts": parts, "unit_key": unit_key})
 
 
 def _log_forecast(log: list[LogRow], measure: str, series: str,

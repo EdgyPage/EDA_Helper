@@ -202,11 +202,16 @@ def _series_by_level(totals: pd.DataFrame, how: str
     index = pd.DatetimeIndex(weeks.astype("datetime64[D]"))
     series = {}
     for name in dict.fromkeys(names.values()):
-        week = named.loc[name].reindex(weeks, fill_value=0)
-        value = {"sum": week["total"], "count": week["rows"],
-                 "mean": week["total"] / week["rows"].replace(0, np.nan)}[how]
-        series[name] = pd.Series(value.to_numpy(), index=index, name=name)
+        week = _week_values_of(named.loc[name].reindex(weeks, fill_value=0), how)
+        series[name] = pd.Series(week.to_numpy(), index=index, name=name)
     return series, merged
+
+
+def _week_values_of(weeks: pd.DataFrame, how: str) -> pd.Series:
+    """Each week's value taken by `how`, from its rows' `total` and how many `rows` it has: a
+    week with none counts 0, sums to 0, and has a missing mean."""
+    return {"sum": weeks["total"], "count": weeks["rows"],
+            "mean": weeks["total"] / weeks["rows"].replace(0, np.nan)}[how]
 
 
 # The methods. `_chosen` chooses a method's shape and parameters on the weeks it is given and
@@ -275,13 +280,11 @@ def _chosen(method: str, history: np.ndarray, inputs: np.ndarray) -> _Fitted | N
         return _Fitted(method=method, shape=None, model=None)
     if method == STL:
         return _Fitted(method=method, shape=STL_TREND, model=None)
-    shapes, centre, scale = ETS_TRENDS, 0.0, 1.0
+    shapes = ETS_TRENDS
     if method == ARIMA:
         shapes = tuple(product(range(MOST_P + 1), [_differences_of(history, inputs)],
                                range(MOST_Q + 1)))
-        centre, scale = float(history.mean()), float(history.std())
-        if scale == 0:
-            scale = 1.0
+    centre, scale = _centre_and_scale_of(method, history)
     standard = _standard_weeks_of(history, centre, scale)
     fits = {shape: _quiet_fit(_model_of(method, shape, standard, inputs), disp=False)
             for shape in shapes}
@@ -291,6 +294,14 @@ def _chosen(method: str, history: np.ndarray, inputs: np.ndarray) -> _Fitted | N
         return None
     shape = min(usable, key=lambda each: usable[each].aic)
     return _Fitted(method=method, shape=shape, model=usable[shape], centre=centre, scale=scale)
+
+
+def _centre_and_scale_of(method: str, history: np.ndarray) -> tuple[float, float]:
+    """What `method` takes from each week and divides it by: for ARIMA the mean and the standard
+    deviation of `history`, 1 where every week is the same; 0 and 1 for any other method."""
+    if method != ARIMA:
+        return 0.0, 1.0
+    return float(history.mean()), float(history.std()) or 1.0
 
 
 def _standard_weeks_of(history: np.ndarray, centre: float, scale: float) -> np.ndarray:

@@ -188,7 +188,7 @@ def _scripts_section(links: report.ReportLinks) -> Section | None:
     paragraphs = scripts_text_of(links)
     if not paragraphs:
         return None
-    return Section(key="scripts", label="Make the estimates again",
+    return Section(key="scripts", label="Make the numbers again",
                    finding="".join(f"<p>{page.escaped_text(each)}</p>" for each in paragraphs))
 
 

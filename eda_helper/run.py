@@ -457,8 +457,8 @@ class Run:
 
         `model` is the model's identifier, which its Model card in the Report gives, such as
         "late-logit-full": the Target late, the model logit and the full Predictor set.
-        For a run of effects or experiment, it is a script's name without `.py`, such as
-        "effects-delivery_days" or "experiment".
+        For a run of effects, experiment, forecast, periods or describe, it is a script's name
+        without `.py`, such as "effects-delivery_days" or "forecast".
 
         A recipe is the list of a script's steps, a `.json` file in the run's Data packet. This
         reads the recipes and nothing else, so it works without the Study's data or the saved

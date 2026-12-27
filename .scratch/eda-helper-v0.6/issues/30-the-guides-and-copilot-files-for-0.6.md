@@ -89,3 +89,7 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
 
   Outside Files: `tests/repo/test_copilot_*.py`, `tests/file_seconds.json`, `tools/test_registry.py`, `tools/copilot_eval.py`, `docs/copilot-eval.md`,
   `eda_helper/steps_periods.py` and its test. Neither `CONTEXT.md` nor a guide entry changed, so `guide.html` wasn't built again.
+
+- 2026-12-27, maintainer. **The finished parts merge to dev for a push, at the user's word; the ticket stays open.** 35's scripts have their lines in files
+  34 and 13, in `CHANGES.md` and in the list of changed sentences. Left: the dev rounds, which had not begun when a usage limit stopped them, the
+  held-out sweep, and the readers on fresh Reports.

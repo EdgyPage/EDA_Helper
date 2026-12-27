@@ -427,6 +427,18 @@ and the scores can differ from 0.5's.
   graph says to hold fixed for each exposure, with the reason for each column. The estimates are
   effects only if the graph is right, and the script can't check that. The Report names the script
   beside the estimates.
+- **Forecast, periods and describe get a Replay script too,** one for each run: `forecast.py`,
+  `periods.py` and `describe.py`. Each makes the numbers of the run log again and the tables behind
+  the Report, writes those tables to a folder beside itself, and compares both with the Data
+  packet's. `forecast.py` also forecasts on from newer weeks: name a CSV file of the newer rows after
+  it, and it says how many weeks came in, warns of a week with no row, in the file or in one series,
+  and writes the weeks ahead. If the run ended midweek, it makes that week again from the Study's rows
+  and the newer ones. It leaves out a week whose rows don't make it whole, and says so. Its last line
+  says whether the newer weeks were used, and if not, why.
+  Each script lists what it leaves out, such as the search along the timeline or the unusual rows.
+  The run logs of the three now also hold how each column was read and the software versions. Where a
+  describe run read a capability, the packet's `rows.csv` numbers each row's Unit in a column named
+  `split_units`, which `describe.py` reads.
 - **A script predicts new rows without EDA Helper.** An explore run now writes one for every model
   whose weights it saves, in the Data packet's `predict` folder, under the model's name with
   `-predict.py` at the end. Give it a CSV file of new rows with the Raw data's column names. It
@@ -482,7 +494,7 @@ and the scores can differ from 0.5's.
 - **`run.build_scripts(model)` builds a model's scripts again,** such as after you changed or
   deleted one: `run.build_scripts("late-logit-full")`, with the identifier its Model card gives. It
   reads the recipes in the run's Data packet and nothing else, so it needs neither the Study's data
-  nor the model's saved weights. For effects or an experiment, give the script's name without
+  nor the model's saved weights. For any other Workflow, give the script's name without
   `.py`.
 
 ### The log, the versions and the trace

@@ -799,8 +799,9 @@ False means the Split left the row out, or the row lacks a value the models need
 fitted from a graph you drew can read other rows, so it has a column of its own:
 `models_read:order_value:bayesian_network`. If prepare kept exact copies of a row and a feature
 is learned from other Units' rows, such as a category's mean Target, `split_unit:order_value`
-numbers each row's Unit, the same for a row and its copies. A **Replay script**, the
-Python script that makes one model's scores again without the Toolbox, reads it. If a run
+numbers each row's Unit, the same for a row and its copies. A describe run that read a capability
+numbers each row's Unit too, in a column named `split_units`. A **Replay script**, the
+Python script that makes a run's numbers again without the Toolbox, reads these columns. If a run
 reads several Clean datasets, `rows.csv` holds the rows of all of them, with a `clean_dataset` column that names each row's, and
 `packet/cleaning/` has a folder for each.
 
