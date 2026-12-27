@@ -53,6 +53,19 @@ dataset by a link, since that column was made after prepare. The packet's `READM
 models too. Data prepared before version 0.6 needs prepare run again, then explore, before it gets
 one.
 
+Where the Toolbox can't write a script, only that script is missing, such as when the run log lacks a
+value it needs. Every number in the Report stands. The packet's `README.md` lists every missing script
+with the reason, and what helps. What `run.go()` prints names up to three models for a reason, and up
+to three reasons, then points to that file. The leaderboard marks each model that lacks a script for
+any reason, such as weights the run didn't save, and the mark links to the reason. You can't check a model's
+numbers by running a script where it has no Replay script.
+
+To build a model's scripts again, such as after you changed or deleted one, call
+`run.build_scripts("late-logit-full")`, with the identifier its Model card gives. For the estimates
+of effects or an experiment, give the script's name without `.py`. It builds them from the recipes
+in the packet, and needs neither the Study's data nor the model's saved weights. It writes over a script you
+edited, so copy that one to another name first.
+
 A model has a predicting script where the run saved its weights. The packet's `README.md` says how
 to run one, and why any other model has none. The Toolbox writes these too and never runs them.
 

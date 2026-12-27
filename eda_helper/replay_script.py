@@ -738,14 +738,12 @@ def _refuse_unknown(recipe: dict[str, object]) -> None:
     """Refuse a `recipe` of another version, or with a step that isn't in `STEPS`."""
     version = recipe.get("version")
     if version != RECIPE_VERSION:
-        refuse(f"This recipe is version {version}, and this Toolbox builds a Replay script "
-               f"from version {RECIPE_VERSION} alone. Build it with the version of EDA Helper "
-               "that wrote the recipe, or make a new run.")
+        refuse(f"The recipe is version {version}, and this Toolbox builds a Replay script "
+               f"from version {RECIPE_VERSION} alone.")
     for step in recipe["steps"]:
         if step["function"] not in STEPS:
-            refuse(f"This recipe has the step {step['function']!r}, which this Toolbox can't "
-                   "write in a Replay script. Build it with the version of EDA Helper that "
-                   "wrote the recipe, or make a new run.")
+            refuse("The Toolbox can't write one of the script's steps "
+                   f"({step['function']}).")
 
 
 def _functions_called_by(recipe: dict[str, object]) -> list[Callable[..., object]]:

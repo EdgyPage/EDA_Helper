@@ -42,6 +42,21 @@ published, so a later version could give an old run another recipe.
 - **A run saved before the log has none.** A log that began part way would leave out what came
   before. Its Report says so.
 
+## A value the log doesn't hold
+
+A script's recipe is refused where the log lacks a value it needs: a row of an action, a column's
+row, or one parameter of a row. The refusal says in words what is missing, with the log's own name
+for it in brackets, such as "how the classes were balanced for the fit (class_balance, in
+model_fitted)". The words come from the dictionary of actions. Nothing is guessed: a default put
+in its place would make a script of another model, and its scores would seem to disagree with the
+Report's.
+
+The Report goes on. Its numbers come from the steps' results, and not from the log, so a gap in the log
+makes none of them wrong. The refusal costs that model or estimate that script alone, through
+the one catch every script passes (`refusals.made_or_reason`), and the Report, the packet's
+README and the run's print say which script is missing and why. A bug in the code still stops the
+run, since what it would leave out isn't known.
+
 ## Where it is
 
 `eda_helper/run_log/` holds the log, the dictionary, the Lineage and the trace. It is the first

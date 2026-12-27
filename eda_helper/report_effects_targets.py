@@ -94,7 +94,7 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
                              "named Segment.</p>"]
     shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
     shown += _dependences_html(read, target, links)
-    script = script_text_of(links.log, script_name_of(target))
+    script = script_text_of(links, script_name_of(target))
     if script:
         shown.append(f"<p>{page.escaped_text(script)}</p>")
     return "\n".join(shown)

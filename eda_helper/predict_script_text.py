@@ -390,14 +390,12 @@ def _refuse_unknown(recipe: dict[str, object]) -> None:
     """Refuse a `recipe` of another version, or with a step no script can have."""
     version = recipe.get("version")
     if version != RECIPE_VERSION:
-        refuse(f"This recipe is version {version}, and this Toolbox builds a script that "
-               f"predicts from version {RECIPE_VERSION} alone. Build it with the version of "
-               "EDA Helper that wrote the recipe, or run explore again.")
+        refuse(f"The recipe is version {version}, and this Toolbox builds a script that "
+               f"predicts from version {RECIPE_VERSION} alone.")
     for step in recipe["steps"]:
         if step["function"] not in STEPS and step["function"] not in REPLAY_STEPS:
-            refuse(f"This recipe has the step {step['function']!r}, which this Toolbox can't "
-                   "write in a script. Build it with the version of EDA Helper that wrote the "
-                   "recipe, or run explore again.")
+            refuse("The Toolbox can't write one of the script's steps "
+                   f"({step['function']}).")
 
 
 def written_as(function: str) -> _Step:
@@ -410,8 +408,7 @@ def _way_of_predicting(name: str) -> Callable[..., object]:
     """The function of the weights' own code that has the name `name`."""
     ways = {code[-1].__name__: code[-1] for code in FORM_CODE.values()}
     if name not in ways:
-        refuse(f"This Toolbox has no way of predicting called {name!r}. Build the script with "
-               "the version of EDA Helper that wrote the recipe, or run explore again.")
+        refuse(f"The Toolbox can't write how the model predicts ({name}).")
     return ways[name]
 
 

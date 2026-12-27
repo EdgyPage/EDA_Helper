@@ -194,7 +194,7 @@ def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Secti
         parts.append(Part(key="best-levels",
                           heading="Exploratory: each level against a reference",
                           body=_best_html(targets, design, claims, links)))
-    script = script_text_of(links.log, EXPERIMENT)
+    script = script_text_of(links, EXPERIMENT)
     if script:
         parts.append(Part(key="replay-script", heading="Check these numbers",
                           body=f"<p>{page.escaped_text(script)}</p>"))
