@@ -28,3 +28,10 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
 - 2026-12-27, maintainer. **Every guide entry's source is now read:** the 35 that said "no" say "yes", with their sources and what each
   supports. Several claims were corrected. The faults this found in the code are [46](46-faults-the-source-check-found.md)'s, which changes seven of those
   entries again.
+
+- 2026-12-27, maintainer. **The writing starts,** with everything but 35's part 2 on dev. In this order:
+  1. **The Copilot files and their tasks** say what 0.6 does, from every "For ticket 30" list in 15 to 46. The rows for the one-function table go
+     in `docs/agents/standards.md`, from every ticket's Comments, and the small code points left for this ticket are done.
+  2. **`reports/30-changed-sentences.md`,** one file for the user of every sentence a person reads that 0.6 changed, before and after, by
+     Workflow, from the tickets' tables; and `CHANGES.md` checked against them, for each published number that moved.
+  3. After 35 merges: its facts, then the Copilot sweep (`docs/copilot-eval.md`) on Haiku, then the personas on fresh Reports.
