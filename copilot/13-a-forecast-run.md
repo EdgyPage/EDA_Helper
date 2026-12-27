@@ -56,7 +56,7 @@ Objective: start a forecast run, write its Run file's `forecast` section, fix it
 - **R14** Say a forecast as what is expected if the weekly pattern continues, never as certain, with its 80% interval as the Report gives it. Where the Report says that the interval can be far off, since it rests on few weeks, say so with the number of weeks.
 - **R15** Give only numbers the Report gives, and cite the Artifact id beside each.
 - **R16** From version 0.6, the same data can keep another method or give another forecast. The test for a pattern finds one less often where there is none, about 5 times in 100, so seasonal naive can be kept where another method was. ARIMA's test (KPSS) now says whether to forecast the weeks' changes in place of their values, and the units no longer matter. That is what changed: say nothing of forecasts being better for it. A p-value that shows no pattern doesn't show that there is none.
-- **R17** In a terminal in the run's `packet` folder: `python replay/forecast.py newer.csv`, a file of the newer rows. Quote its last line whole: it says whether the newer weeks were used, and if not, why. `README.md` there says more.
+- **R17** From a terminal in the run's `packet` folder: `python replay/forecast.py newer.csv`, the newer rows. Quote its last line: it says if the newer weeks were used, or why not.
 
 ## Always
 
