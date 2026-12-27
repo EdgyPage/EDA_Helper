@@ -19,6 +19,8 @@ together, and a bootstrap that repeats the search tests one more. Open:
 - The fewest rows a stretch may have. A load averaged over a varying number of rows can fake a break: how is that noticed?
 - **The limit** ([D28](../decisions.md#d28---a-limit-on-breaks-and-breaks-count-towards-a-models-size)): `"unrestricted"`, 50, 3 and 2 on the same tables. What each finds, invents and costs, and
   whether many breaks that are each proven still predict fresh rows worse than few.
+- **Breaks before transforms** ([D29](../decisions.md#d29---breaks-first-then-transforms-between-them-and-no-naive-grid)), with one whole curve as the rival, against every transform with its own breaks: on 01's set,
+  with skewed columns and jumps, which the probe left out. The cheapest check that a line misses nothing, and what it lets slip.
 - Whether boosting, which every run fits, can say where to look.
 
 **Most worth testing,** from [the methods read](../research/03-methods-for-breaks-and-segments.md#most-worth-testing):

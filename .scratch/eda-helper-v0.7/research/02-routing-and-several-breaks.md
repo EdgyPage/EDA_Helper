@@ -257,3 +257,94 @@ for true in (1,2,3):
         cap["one model"].append(sc(P[1]));cap["each store its own"].append(sc(pred(np.arange(G))));cap["kinds found, kept if proven"].append(sc(P[now]))
     print(f"{per} rows a store, {true} true kinds: picked 1..4 = {np.bincount(pick,minlength=5)[1:].tolist()}; caught "+", ".join(f"{k} {np.mean(z):.0f}" for k,z in cap.items()),flush=True)
 ```
+
+## Breaks or transforms first?
+
+The user's idea: find the breaks, then sweep transforms between them. A log or a root stretches the scale but moves no break to
+another row, so a break can be found before its transform is known [inferred]. **Measured** [probe]: one Predictor, a 20% signal, 1,200
+rows, 40 tables a truth. Breaks are placed together and counted by BIC. The transforms are the 28 different curves that chains of up to
+three steps draw. Each cell: percent caught on fresh rows, then tables with the right number of breaks.
+
+| Truth | Best transform, then breaks | Every transform with its own breaks | Breaks, then transforms between | The same, with one whole curve as rival |
+|---|---|---|---|---|
+| A line | 99.5, 40 | 99.5, 40 | 99.5, 40 | 99.5, 40 |
+| Log-like curve | 98.9, 40 | 98.8, 39 | 96.8, **0** | 98.8, 39 |
+| Queue | 96.6, 40 | 96.5, 33 | 94.1, **0** | 96.3, 38 |
+| One bend | 94.8, **0** | 98.5, 38 | 98.6, 40 | 98.5, 38 |
+| Two bends | 97.7, 40 | 97.4, 13 | 98.0, 40 | 98.0, 40 |
+| Log rise, then steep | 93.5, **6** | 97.3, 37 | 97.2, 38 | 97.0, 36 |
+| Fits a table | 90 to 376 | 4,694 to 9,008 | 89 to 430 | 118 to 459 |
+| Milliseconds a table | 6 to 20 | 177 to 395 | 8 to 40 | 11 to 44 |
+
+- **Breaks first, with the rival, is as good as trying everything,** at about a twentieth of the fits or less and a ninth of the time or less.
+- **The rival is needed.** Without it every smooth curve was given breaks it doesn't have.
+- **Taking the best transform first hides breaks:** a curve soaks up most of a single bend.
+- Not covered: jumps, skewed columns, other Predictors and yes/no Targets. Ticket 03 covers them.
+
+The script, `order.py <rows>`:
+
+```python
+import numpy as np, sys, time, itertools, warnings; warnings.filterwarnings("ignore")
+# Which comes first, breaks or transforms? One Predictor, 20% signal, counted by BIC; 40 tables a truth.
+n=int(sys.argv[1]);S=40;G=np.linspace(.06,.94,30);FITS=[0]
+ST={"log":np.log,"sqrt":np.sqrt,"inv":lambda v:1/v,"sq":np.square,"exp":lambda v:np.exp(v)}
+def chains(x):   # every chain of 1 to 3 steps on x scaled to 1..2; those drawing one curve (r>.999) count once
+    lo,hi=np.quantile(x,[0,1]);keep=[("line",)];Z=[(x-x.mean())/x.std()]
+    for d in (1,2,3):
+        for c in itertools.product(ST,repeat=d):
+            v=x
+            for s in c: v=ST[s](v); v=v if s!="exp" else v
+            if not np.isfinite(v).all() or v.std()<1e-12: continue
+            z=(v-v.mean())/v.std()
+            if max(abs(np.mean(z*k)) for k in Z)<.999: keep.append(c);Z.append(z)
+    return keep
+def go(c,v):
+    for s in c:
+        if s!="line": v=ST[s](v)
+    return v
+def rss(A,y): FITS[0]+=1;b=np.linalg.lstsq(A,y,rcond=None)[0];return ((y-A@b)**2).sum(),b
+bic=lambda r,p:n*np.log(r/n)+p*np.log(n)
+def breaks(x,y,most=6):   # all bends moved together, one more kept while BIC falls (2 a bend: its place and slope)
+    k=np.quantile(x,G);B=np.maximum(x[:,None]-k,0);A=np.c_[np.ones(n),x];on=[];best=bic(rss(A,y)[0],2)
+    def add(rest):
+        Q=np.linalg.qr(np.c_[A,B[:,rest]])[0];can=[i for i in range(len(k)) if all(abs(i-m)>1 for m in rest)];Z=B[:,can]-Q@(Q.T@B[:,can]);e=y-Q@(Q.T@y);g=(Z.T@e)**2/(Z**2).sum(0);FITS[0]+=len(can);return can[int(g.argmax())],(e@e)-g.max()
+    while len(on)<most:
+        i,r=add(on);new=on+[i]
+        for _ in range(10):
+            old=sorted(new)
+            for j in list(new): rest=[m for m in new if m!=j];i,r=add(rest);new=rest+[i]
+            if sorted(new)==old: break
+        if bic(r,2+2*len(new))>=best: break
+        on=new;best=bic(r,2+2*len(new))
+    return k[sorted(on)],best
+hin=lambda v,k:np.c_[np.ones(len(v)),v,np.maximum(v[:,None]-k,0)] if len(k) else np.c_[np.ones(len(v)),v]
+def none_first(x,y,C):   # one curve over the whole range
+    r=[(bic(rss(np.c_[np.ones(n),go(c,x)],y)[0],2+(c!=("line",))),c) for c in C];b,c=min(r,key=lambda t:t[0]);f=rss(np.c_[np.ones(n),go(c,x)],y)[1];return b,(lambda v:np.c_[np.ones(len(v)),go(c,v)]@f),0,2+(c!=("line",))
+def breaks_on(x,y,c):
+    k,b=breaks(go(c,x),y);q=0 if c==("line",) else 1;f=rss(hin(go(c,x),k),y)[1];return b+q*np.log(n),(lambda v:hin(go(c,v),k)@f),len(k),2+2*len(k)+q
+def transforms_first(x,y,C):
+    r=[(bic(rss(np.c_[np.ones(n),go(c,x)],y)[0],2+(c!=("line",))),c) for c in C];return breaks_on(x,y,min(r,key=lambda t:t[0])[1])
+def every_pair(x,y,C): return min((breaks_on(x,y,c) for c in C),key=lambda t:t[0])
+def breaks_first(x,y,C):   # breaks on straight lines, then each stretch may bend by its best transform, kept if BIC falls
+    k,b=breaks(x,y);A=[hin(x,k)];use=[];cur=b
+    for i in range(len(k)+1):
+        lo=k[i-1] if i else x.min();hi=k[i] if i<len(k) else x.max();cl=lambda v,lo=lo,hi=hi:np.clip(v,lo,hi)
+        t=[]
+        for c in C[1:]:
+            D=np.c_[A[0],*[go(d,g(x)) for d,g in use],go(c,cl(x))];t.append((bic(rss(D,y)[0],2+2*len(k)+2*(len(use)+1)),c))
+        m,c=min(t,key=lambda z:z[0])
+        if m<cur: use.append((c,cl));cur=m
+    D=lambda v:np.c_[hin(v,k),*[go(d,g(v)) for d,g in use]];f=rss(D(x),y)[1];return cur,(lambda v:D(np.clip(v,x.min(),x.max()))@f),len(k),2+2*len(k)+2*len(use)
+def with_rival(x,y,C): return min(breaks_first(x,y,C),none_first(x,y,C),key=lambda t:t[0])
+W={"transforms, then breaks":transforms_first,"every transform with its own breaks":every_pair,"breaks, then transforms between":breaks_first,"the same, one whole curve as rival":with_rival}
+T={"line (0 breaks)":(0,lambda q:q),"log-like curve (0)":(0,lambda q:np.log(.03+q)),"queue (0)":(0,lambda q:q/(1.03-q)),"one bend (1)":(1,lambda q:np.maximum(q-.7,0)),"two bends (2)":(2,lambda q:np.maximum(q-.4,0)-2.4*np.maximum(q-.75,0)),"log rise, then steep (1)":(1,lambda q:.25*np.log(.03+q)+5*np.maximum(q-.75,0))}
+print(f"\n{n} rows: caught %, breaks found (right number of {S}), size, fits, seconds a table")
+for name,(m,f) in T.items():
+    print(name);R={w:[] for w in W}
+    for s in range(S):
+        rng=np.random.default_rng([21,s,n]);x=1+rng.uniform(size=n);v=1+rng.uniform(size=5000);t=f(x-1);g=lambda a:(f(a-1)-t.mean())/t.std();y=g(x)+2*rng.normal(size=n);C=chains(x)
+        for w,h in W.items():
+            FITS[0]=0;c0=time.perf_counter();_,p,k,size=h(x,y,C);dt=time.perf_counter()-c0;R[w].append((100*(1-np.mean((g(v)-p(v))**2)/np.var(g(v))),k,size,FITS[0],dt,k==m))
+    for w,r in R.items(): a=np.array(r,float);print(f"  {w:36s} {a[:,0].mean():5.1f}  {a[:,1].mean():.1f} ({int(a[:,5].sum())})  {a[:,2].mean():.1f}  {a[:,3].mean():5.0f}  {a[:,4].mean():.3f}",flush=True)
+print("different curves among the chains:",len(C))
+```

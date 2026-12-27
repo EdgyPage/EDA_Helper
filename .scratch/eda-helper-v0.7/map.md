@@ -21,6 +21,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
+- **Evidence decides what is searched next** (D29). No step sweeps a grid that an earlier, cheaper check has ruled out.
 - **A new option stands beside the raw one.** It replaces nothing until Validation shows it better.
 - **Every feature or split ships with its Replay step,** its Run log row and its guide entry, in the same ticket.
 - **Size.** Measuring uses about 10,000 rows or fewer. No run reads more rows than the example Study without the user's OK.
@@ -42,8 +43,8 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 |---|---|
 | Measuring | [01](issues/01-the-adversarial-set.md), then [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md) |
 | Names | [05](issues/05-every-tested-model-has-a-number.md) |
-| Transforms and ratios | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [09](issues/09-the-shape-against-the-target.md) |
-| Breaks | [10](issues/10-breaks-as-features.md), [11](issues/11-breaks-in-the-report.md) |
+| Transforms and ratios | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), then [09](issues/09-the-shape-against-the-target.md) (D29) |
+| Breaks in the Report | [11](issues/11-breaks-in-the-report.md) |
 | Routing | [12](issues/12-rows-indexed-by-segment.md), [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md), [15](issues/15-the-router-and-its-rivals.md), [16](issues/16-segments-side-by-side.md) |
 | Replay | [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) |
 | Close | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) |

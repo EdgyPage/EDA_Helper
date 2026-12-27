@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 10
+Blocked by: 09, 10
 
 ## What to build
 

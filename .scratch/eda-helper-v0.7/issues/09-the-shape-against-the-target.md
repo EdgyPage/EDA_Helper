@@ -2,11 +2,14 @@
 
 Type: task
 Status: open
-Blocked by: 01, 06
+Blocked by: 01, 06, 10
 
 ## What to build
 
-For each number Predictor, the simplest curve that straightens its relation to the Target, found on Training and proven on Validation
+Built after 10 ([D29](../decisions.md#d29---breaks-first-then-transforms-between-them-and-no-naive-grid)): transforms are tried between the breaks, and only in a stretch where a line still misses something. One curve
+over the whole range, with no break, is always tried as the rival, and the simpler wins unless the other is shown better.
+
+Each is the simplest curve that straightens the relation to the Target, found on Training and proven on Validation
 ([D03](../decisions.md#d03---what-counts-as-found-provisional)).
 
 - Asked in order: is there any relation, is it more than a line, is it more than one power. Each step must earn its place.
@@ -19,12 +22,15 @@ For each number Predictor, the simplest curve that straightens its relation to t
 
 ## Files
 
-A new module for shapes, `steps_explore_features.py`, `suite_transforms.py`, `search.py`, `steps_explore_search_lists.py`,
+10's module for shapes, `steps_explore_features.py`, `suite_transforms.py`, `search.py`, `steps_explore_search_lists.py`,
 `replay_functions.py`, `replay_recipe.py`, `tools/toolbox_registry.py`, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
 
 ## Done when
 
 - 01's transform tables meet D23's marks at 5,000 rows and a 20% signal, or the shortfall goes to the user with its figures.
+- A smooth curve isn't read as breaks, and a sweep that was skipped is in the Run log with why. The setting that runs every sweep finds
+  no more, by 01's marks, or the shortfall is here.
+- The fits made, beside sweeping every transform with its own breaks.
 - Every step and chain has a script that matches. The scaling tests for the new step pass.
 
 ## Comments

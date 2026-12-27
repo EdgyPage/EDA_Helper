@@ -199,3 +199,19 @@ can help testing later. rating models for too much complexity still matters."
 - **Size.** Today a model's size is its number of Predictors, so a Predictor with 20 breaks counts as 1 (`steps_explore_model_sizes.py`,
   at `6647edf2`). A model's size becomes its Predictors and its breaks, and for a Routed model those of every Segment's model.
   The Report shows the parts beside the total. As with the smallest list, it also shows the fewest breaks that score about as well.
+
+## D29 - Breaks first, then transforms between them, and no naive grid
+
+The user, 2026-12-26: "if would greatly cut down search times is to find break points first and then sweep in between the break
+points for effective transforms instead of trying transforms and then measuring break points". And: "I am trying to develop a
+system that avoids naive grid searches".
+
+- **Evidence decides what is searched next.** For each Predictor: does a line miss anything? If not, stop. If so, place the breaks.
+  Then try transforms only in the stretches where a line still misses something.
+- **One rival is always tried:** a single curve over the whole range, with no break. Without it a smooth curve is read as breaks, in
+  40 of 40 tables of each smooth shape ([figures](research/02-routing-and-several-breaks.md#breaks-or-transforms-first)).
+- This changes D09's order to: raw columns, zero flags, ratios, breaks, transforms between them, then scaling. It changes D24's order
+  of building too: breaks come before transforms.
+- The same rule holds for Segments: a full search runs only where a split has proven itself (D15).
+- **What is skipped is said.** The working rules ask that every option be measured, so the Run log names each sweep that was
+  skipped and the evidence for skipping it. A setting runs every sweep, for tests to compare the two.

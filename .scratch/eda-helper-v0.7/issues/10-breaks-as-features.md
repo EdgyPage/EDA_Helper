@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 03, 08, 09
+Blocked by: 03, 08
 
 ## What to build
 
@@ -13,12 +13,13 @@ Blocked by: 03, 08, 09
   also stops where another break isn't proven or a stretch has too few rows. One function reads the setting, so tests can set it.
 - A cap that stopped a break that would have been proven is in the Run log.
 - **Size:** a model's breaks count with its Predictors in the size groups, and the fewest breaks that score about as well are found.
-- Breaks compete with 09's curves, and the simpler wins unless the other is shown better.
+- Built before 09 ([D29](../decisions.md#d29---breaks-first-then-transforms-between-them-and-no-naive-grid)). A Predictor whose line misses nothing gets no search. Until 09 adds its curves, one power over the whole
+  range is the rival, so that a smooth curve isn't read as breaks.
 - The Run log's row holds each break's place, its interval and the test that kept it.
 
 ## Files
 
-09's module, `steps_explore_features.py`, the search's modules, `steps_explore_model_sizes.py`, `run_file.py`, `dashboard.py`,
+A new module for shapes, `tools/toolbox_registry.py`, `steps_explore_features.py`, the search's modules, `steps_explore_model_sizes.py`, `run_file.py`, `dashboard.py`,
 `run_log/actions.py`, `replay_functions.py`, `replay_recipe.py`, tests, the
 guide, `CONTEXT.md`, `CHANGES.md`.
 
