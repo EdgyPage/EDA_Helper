@@ -215,8 +215,9 @@ def past_budget_warning(budget_minutes: float, seconds: float) -> str | None:
     took = f"{seconds / SECONDS_IN_A_MINUTE:.1f} minutes"
     return (f"The search took {took}, past its budget of {budget_text(budget_minutes)}. "
             "It still ran every stage to the end: the budget guides how much the search "
-            "tries and never stops it. Give a larger suite.budget for the search to plan "
-            "for more time (the Statistics guide's \"The search budget\" entry).")
+            "tries and never stops it, so nothing was cut short. A larger suite.budget can "
+            "only make a search try more settings and take longer (the Statistics guide's "
+            "\"The search budget\" entry).")
 
 
 class _FitSeconds:

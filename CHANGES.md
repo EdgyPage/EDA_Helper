@@ -384,6 +384,9 @@ and the scores can differ from 0.5's.
   gives the number of Validation weeks behind its interval and, under 20 weeks, says that it can be
   far off. Where the test for a pattern doesn't show one, the Report says that and gives the
   p-value. It said that the weeks showed "no sign of a pattern".
+- **The periods grid counts the rows that its Leads are measured on.** The week-by-week table of
+  Validation rows counted some that the Split had left out, so a count could be too high. The
+  Leads were measured without those rows, and don't change.
 - **A Lead in a periods run gives what "measurably more" rests on.** Its sentence now has the share
   of the group's rows that the model misses by a lot, with its interval, the share of all rows, and
   the largest of the models' p-values.
@@ -529,6 +532,10 @@ and the scores can differ from 0.5's.
     are. A model's name on a leaderboard, and its identifier on its Model card, open its life.
   - The page lists each other dataset that Predictors were read from, and how its rows were
     matched.
+- **There are 41 Copilot files, and `40-the-files-and-more-rules.md` lists them.** New ones teach
+  linking datasets (31), when a value was known (32), reading links (33), the Replay and predicting
+  scripts (34 and 35), the packet's files (36), how a model's columns are prepared (37), and an
+  effect that depends on another column (38). Copy the whole folder again, since many others changed too.
 - **Three new Copilot files read the log with you.** `28-the-run-log.md` explains rows of the log
   you paste. `29-what-a-log-holds.md`, loaded with it, says what each kind of run logs and explains
   an effects or an experiment run's rows. `30-more-on-what-a-log-holds.md` does the same for a
