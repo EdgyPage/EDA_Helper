@@ -18,6 +18,14 @@ tests whether a model's slopes hold along every column. That paper has been
   columns, with rows that share a Unit, on yes/no Targets, and where the change is weak: a weaker takeover was found in 57 of 100.
   A probe at 5,000 rows: one model with a bend caught as much as two where the same columns drive both sides (99 and 99), and
   two were needed where another column takes over (97 against 50).
+- **The Segments as one optimization,** the user's framing, 2026-12-26: "a combination of models based on the spread of the data almost like
+  a linear optimization problem of finding the best performance among each segment of data families. we're just trying to define
+  the families rigourously". Written out: choose the Segments and a model for each so that the total loss, plus a charge for each Segment, is
+  least. Once the Segments are fixed the rest is easy, since each takes its own best model. The Segments are the hard part. So
+  compare keeping splits one at a time with growing every candidate split first and then choosing the best set of them together,
+  by pruning the tree from its leaves. The charge is what keeps noise from buying Segments: settle it by the 5% limit.
+- **What makes a family rigorous:** every row is in exactly one, its rule reads only columns known before the outcome, the residuals ask for it
+  (D33), it is better on Validation, and it holds on Confirmation.
 - Splits on any column, a made one such as "weekend" included, and splits inside splits.
 - **Breaks or Segments first?** A limit that differs by store looks like several breaks when stores are pooled.
 - One model whose slopes vary by store, held back, as the rival. It led at 30 rows a store.
