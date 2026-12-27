@@ -292,16 +292,20 @@ def test_knn_s_files_alone_read_its_principal_components(tmp_path: Path) -> None
     check_files_alone({"reduced": (fit, rows)}, tmp_path)
 
 
-def test_cox_s_files_alone_give_each_row_its_risk_and_shares(tmp_path: Path) -> None:
-    """A rare level is read as "Other" and a missing one as its own level, as cox reads them."""
+@pytest.mark.parametrize("last_day", [np.inf, 200])
+def test_cox_s_files_alone_give_each_row_its_risk_and_shares(tmp_path: Path, last_day: float
+                                                             ) -> None:
+    """A rare level is read as "Other" and a missing one as its own level, as cox reads them. A
+    day past the last one followed has no share, there too."""
     rng = np.random.default_rng(29)
     count = 1_200
     age = rng.normal(size=count)
     plan = pd.Series(rng.choice(["a", "b"], count), dtype="object")
     plan[:40] = "rare"
     plan[40:300] = None
-    table = pd.DataFrame({"days": np.ceil(rng.exponential(300 * np.exp(-0.7 * age))),
-                          "ended": rng.random(count) < 0.7})
+    days = np.ceil(rng.exponential(300 * np.exp(-0.7 * age)))
+    table = pd.DataFrame({"days": np.minimum(days, last_day),
+                          "ended": (rng.random(count) < 0.7) & (days <= last_day)})
     columns = {"age": pd.Series(age), "plan": plan}
     made, _ = suite_models.time_to_event_fits_of(
         survival.durations_of(table, {"duration": "days", "event": "ended"}), columns,
@@ -316,6 +320,7 @@ def test_cox_s_files_alone_give_each_row_its_risk_and_shares(tmp_path: Path) -> 
     assert facts["outputs"] == ["risk", *(f"share_without_event_{day}_days"
                                           for day in HORIZON_DAYS)]
     expected = np.column_stack([cox.risk, *(cox.shares[day] for day in HORIZON_DAYS)])
+    assert np.isnan(expected[:, -1]).all() == (last_day == 200)
     alone = predicted_alone(tmp_path / "cases")["cox"]
     assert_same_predictions(alone, expected, "numeric", "cox")
 

@@ -152,6 +152,9 @@ STEPS = {step.function.__name__: step for step in (
               "date later than Training's last are only counted."),
     _Step(function=functions.predict_rows, reads="weights, rows", gives="predictions",
           why="Predict each row from the weights."),
+    _Step(function=functions.note_no_share, reads="rows, unusual", gives="",
+          why="Say of each row that it has no share at `days`: no Training Unit was followed "
+              "that long, so the run can't say how many are left by then."),
     _Step(function=functions.add_intervals, reads="predictions, rows, groups, unusual",
           gives="",
           why="Add the interval of each prediction, wide enough to hold the share `level` of "

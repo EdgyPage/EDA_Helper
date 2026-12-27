@@ -7,15 +7,16 @@ Source checked: yes
 
 ## What it is
 
-Two checks of a model that predicts time to an event. Harrell's C asks whether it puts the Units
-in the right order: of every pair of Units where the one with the shorter time had the event, the
-share in which the model gave that Unit the higher risk. 1 orders every pair, 0.5 is a coin's
-toss. It plays the part an AUC (the area under the ROC curve) plays for a yes/no Target: how
-well a model ranks the rows, whatever its numbers.
+Two checks of a model that predicts time to an event. Harrell's C asks whether it puts the Units in
+the right order: of every pair of Units where one had the event and the other is known to have
+lasted longer, the share in which the model gave the Unit that had the event the higher risk. 1
+orders every pair, 0.5 is a coin's toss. It plays the part an AUC (the area under the ROC curve) plays for a yes/no Target:
+how well a model ranks the rows, whatever its numbers.
 
 Calibration at each horizon asks whether its numbers can be read as they stand: at 30, 90 and 365
 days, the mean share without the event the model predicted is set beside the Kaplan-Meier share
-seen, with its interval.
+seen, with its interval. Past the last day any of the scored Units was followed, there is no
+share seen to set beside it.
 
 ## When the Toolbox runs or proposes it
 
@@ -29,11 +30,10 @@ every row as the baseline a model must beat.
 - A pair counts only when the shorter time ended in the event: a Unit still waiting can't be
   said to outlast or fall short of another past the day it was last seen. Two Units with the
   same risk count half.
-- Two Units with the same time are never a pair, even where one had the event that day and the
-  other was only last seen that day. Other software counts that pair, since the second Unit is
-  known to have lasted longer, so its C can differ where many times are equal.
-- C doesn't read late entry: a Unit is paired with one whose event came before it entered. Where many
-  Units entered late, take C as a rough guide.
+- Where one Unit had the event on the day another was last seen without it, they are a pair:
+  the second is known to have lasted longer. Two events on one day are no pair.
+- An event is compared only with Units being followed that day. A Unit that entered on
+  day 40 is no pair with one whose event came on day 40 or before.
 - Units that move together: the interval resamples whole Units, so rows of one Unit stay
   together.
 
@@ -51,11 +51,12 @@ on, both can look better than the model is.
 
 ## Going further
 
-Counting pair by pair takes time that grows with the square of the rows. The Toolbox counts by
-ranks instead: sorted by time, then risk, the pairs a Unit wins are the later rows with a lower
-risk, which a merge of halves counts for every row at once, in time that grows as n log n. Each
-resample of the interval counts each row as many times as its Unit was drawn, and the interval
-runs between the resamples' percentiles.
+Counting pair by pair takes time that grows with the square of the rows. The Toolbox counts by ranks
+instead: sorted by time, then events before Units last seen that day, then risk, the pairs a Unit
+wins are the later rows with a lower risk, which a merge of halves counts for every row at once, in
+time that grows as n log n. The pairs with Units that hadn't yet entered are counted the same way
+and taken off. Each resample of the interval counts each row as many times as its Unit was drawn,
+and the interval runs between the resamples' percentiles.
 
 ## Sources
 

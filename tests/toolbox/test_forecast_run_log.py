@@ -250,7 +250,8 @@ def test_a_kept_method_s_row_is_enough_to_make_its_forecast_again(yearly: Foreca
 
 def forecast_again(history: np.ndarray, steps: int, held: dict[str, object]) -> np.ndarray:
     """The weeks ahead of `history` as the method a row `held` names forecasts them, fitted on
-    every week, by statsmodels alone."""
+    every week, by statsmodels alone. ARIMA reads each week less Training's mean, over its
+    standard deviation; Training is all but the two held-out parts of `steps` weeks."""
     end = len(history)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -267,9 +268,11 @@ def forecast_again(history: np.ndarray, steps: int, held: dict[str, object]) -> 
                   for pair in range(1, held["fourier_pairs"] + 1)]
         inputs = np.column_stack([wave(angle) for angle in angles for wave in (np.sin, np.cos)])
         orders = tuple(held["shape"])
-        fit = SARIMAX(history, exog=inputs[:end], order=orders,
+        training = history[:end - 2 * steps]
+        centre, scale = training.mean(), training.std()
+        fit = SARIMAX((history - centre) / scale, exog=inputs[:end], order=orders,
                       trend="n" if orders[1] else "c").fit(disp=False)
-        return np.asarray(fit.forecast(steps, exog=inputs[end:]))
+        return centre + scale * np.asarray(fit.forecast(steps, exog=inputs[end:]))
 
 
 # --- Its score and its weeks ahead ------------------------------------------------------------
