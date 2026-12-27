@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `steps_explore_node_gains._node_gains_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -69,5 +69,10 @@ shown to add to the prediction on these Validation rows, which also chose the mo
 
 ## Sources
 
-- Efron and Tibshirani (1993), "An Introduction to the Bootstrap": percentile intervals from
-  resamples, here of whole Units with both fits scored on each resample.
+- Wikipedia, "Bootstrapping (statistics)",
+  en.wikipedia.org/wiki/Bootstrapping_(statistics): the percentile interval from resamples, and
+  resampling whole groups where rows within a group are related, here the rows of a Unit.
+- Berg-Kirkpatrick, T., Burkett, D., & Klein, D. (2012), a paper on testing whether one language
+  model scores better than another, EMNLP, 995-1005, aclanthology.org/D12-1091.pdf. Section 2.2:
+  the paired bootstrap, which compares two models' scores on the same resamples of the same test
+  rows, after Efron and Tibshirani (1993).

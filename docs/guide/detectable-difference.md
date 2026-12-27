@@ -4,7 +4,7 @@ Level: Black Belt
 Kind: Method
 Runs as: `intervals.detectable_difference_of`, `intervals.power_to_find`,
 `intervals.means_are_alike`, `intervals.is_alike`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -87,7 +87,11 @@ interval: TOST reads it, at 5% whatever the run's level, as Going further explai
 ## What it can't tell you
 
 A difference smaller than the detectable one may still be there: not detected is not the
-same as none. And alike means alike within the difference you stated, not identical; a
+same as none. Nor is the detectable difference a ceiling on the true one: the interval says which
+values the data are consistent with, and it can hold values past the detectable difference. Of two
+claims not detected, the one with the smaller detectable difference isn't the stronger evidence
+that the groups are alike. Use it to judge whether the rows were too few, and the interval or TOST
+for everything else. And alike means alike within the difference you stated, not identical; a
 smaller stated difference may not be met by the same rows.
 
 ## Going further
@@ -100,21 +104,31 @@ half-width of a 95% interval is `1.96 x SE`, so the detectable difference is the
 times 2.80 / 1.96, about 1.43 times it.
 
 Observed power, power worked out at the estimate itself, is never given: it is fixed by the
-p-value and adds nothing to it (Hoenig and Heisey 2001).
+p-value and adds nothing to it (Hoenig and Heisey 2001). The same paper warns against reading a
+detectable difference as evidence that groups are alike, which is why the Report gives it beside
+the interval and leaves "alike" to TOST.
 
 TOST runs two one-sided tests: that the difference is above minus the stated difference, and
 that it is below plus it. Both passing at 5% is the same as the 90% interval sitting inside
-the two bounds (Schuirmann 1987), which is why a 90% interval, not a 95% one, decides it.
+the two bounds (Schuirmann's 1987 result), which is why a 90% interval, not a 95% one, decides it.
 
 ## Sources
 
-- Hoenig, J. M. and Heisey, D. M. (2001). The abuse of power: the pervasive fallacy of power
-  calculations for data analysis. The American Statistician 55(1), 19-24. Supports giving no
-  observed power.
-- Schuirmann, D. J. (1987), on comparing the two one-sided tests procedure with the power
-  approach. Journal of Pharmacokinetics and Biopharmaceutics 15(6), 657-680. Supports TOST and
-  its 90% interval.
-- Cohen, J. (1988). Statistical Power Analysis for the Behavioral Sciences, 2nd ed. Supports
-  the 80% power convention.
-- statsmodels documentation, `statsmodels.stats.weightstats.ttost_ind`. Supports the Welch
-  version of TOST for two means.
+- Hoenig, J. M. and Heisey, D. M. (2001), "The Abuse of Power: The Pervasive Fallacy of Power
+  Calculations for Data Analysis", The American Statistician 55(1), 19-24,
+  doi:10.1198/000313001300339897. That observed power is fixed by the p-value, that a detectable
+  difference isn't evidence of likeness or a ceiling, and Schuirmann's (1987) result that a 90%
+  interval inside the bounds is TOST at 5%.
+- Lakens, D., Improving Your Statistical Inferences, chapter 9, "Equivalence Testing and Interval
+  Hypotheses", lakens.github.io/statistical_inferences/09-equivalencetest.html. TOST, its 90%
+  interval, and what "alike" does and doesn't say.
+- The same book, chapter 8, "Sample Size Justification",
+  lakens.github.io/statistical_inferences/08-samplesizejustification.html. Cohen's (1988) 80% power
+  as a convention, and finding the difference given rows can detect.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 7.2.2.2 Sample sizes required,
+  www.itl.nist.gov/div898/handbook/prc/section2/prc222.htm. The sum of the two z values that ties
+  the rows, the spread and the shift a two-sided test finds; solved for the shift, it gives the
+  formula above.
+- statsmodels' documentation of `ttost_ind`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.weightstats.ttost_ind.html. The Welch
+  version of TOST for two means, and its match with the 90% interval.

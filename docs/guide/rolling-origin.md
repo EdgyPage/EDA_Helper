@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `forecasting.forecast_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -54,11 +54,17 @@ checks. Pooling the misses over weeks ahead by the method's own standard error i
 h(h + 1)/2 forecasts, 91 at 13 weeks, set an interval for every week ahead, where a week h
 ahead has one forecast of its own.
 
+The parameters are held from origin to origin, which keeps the run short. Fitting them again at
+each origin is the other choice, and the one Tashman recommends for a single series. The Toolbox
+fits the kept method again only before Confirmation and before the forward forecast.
+
 ## Sources
 
 - Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition, section
   5.10, otexts.com/fpp3/tscv.html: time series cross-validation, forecasts from a rolling
-  origin scored over the weeks ahead.
-- Tashman, L. J. (2000), "Out-of-sample tests of forecasting accuracy: an analysis and
-  review", International Journal of Forecasting 16(4): rolling-origin evaluation, and fitted
-  parameters held or refitted at each origin.
+  origin, each from the weeks before it, scored one or more weeks ahead.
+- Tashman, L. J. (2000). Out-of-sample tests of forecasting accuracy: an analysis and review.
+  International Journal of Forecasting, 16(4), 437-450. Its abstract, at
+  iaorifors.com/paper/33593: rolling against fixed origins, and keeping a method's fitted
+  parameters against fitting them again, which it recommends. Holding them, and the intervals set
+  from the misses, are the Toolbox's choices.

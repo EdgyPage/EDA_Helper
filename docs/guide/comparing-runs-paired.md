@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `comparing.paired_differences_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -108,9 +108,17 @@ rather than from a t-distribution, since a median miss has no simple formula for
 
 ## Sources
 
-- Efron, B. and Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. Chapman and
-  Hall. Supports the percentile bootstrap interval and resampling the same units for both
-  quantities of a difference.
-- Davison, A. C. and Hinkley, D. V. (1997). *Bootstrap Methods and Their Application*.
-  Cambridge University Press. Supports resampling whole clusters (Units) when rows within one
-  are related.
+- Cameron, A. C. and Miller, D. L. (2015), "A Practitioner's Guide to Cluster-Robust Inference",
+  Journal of Human Resources 50(2), 317-372. Freely readable at
+  cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf, section II.F.
+  Resampling whole clusters (here, Units), never single rows, when rows within one are related.
+- SciPy's documentation of `scipy.stats.bootstrap`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.bootstrap.html. The percentile
+  interval, and drawing the same rows for both halves of a pair. The Toolbox uses its own code for
+  both.
+- Wikipedia, "Paired difference test", en.wikipedia.org/wiki/Paired_difference_test. That the part
+  two paired measures share cancels in their difference, so its spread is smaller where the two
+  move together, and isn't where they don't.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 7.3.1.1 Analysis of paired observations,
+  www.itl.nist.gov/div898/handbook/prc/section3/prc311.htm. The paired t-test, worked on each
+  pair's difference.

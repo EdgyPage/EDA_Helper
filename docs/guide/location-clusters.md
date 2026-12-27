@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `locations.fit_location_clusters`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -25,7 +25,8 @@ That the places fall in groups. It looks for at most 20 clusters, and at most as
 are distinct places, cutting the count you name to fit without a warning. Each place is put
 on a sphere before the clusters are found (k-means on the points of a unit sphere), so places
 either side of the date line are near. K-means starts from random centres; the Toolbox seeds
-it, so a run finds the same clusters again.
+it, so a run finds the same clusters again. It starts four times and keeps the tightest result,
+since one start can settle on a poor grouping.
 
 ## Its effect size, and how to read it
 
@@ -41,12 +42,16 @@ order, and it may change when Training's rows change.
 
 ## Going further
 
-K-means is the simplest clustering. Clustering by density finds groups of any shape and
+K-means is a simple clustering, and favours round groups. Clustering by density finds groups of any shape and
 leaves lone places out, at more cost; the grid cell needs no fit at all.
 
 ## Sources
 
-- Lloyd, S. P. (1982), "Least squares quantization in PCM", IEEE Transactions on Information
-  Theory 28(2), 129-137: the k-means algorithm.
-- scikit-learn's user guide, Clustering, section 2.3.2, "K-means": the k-means the Toolbox
-  uses.
+- scikit-learn's user guide, "Clustering", its parts on K-means and DBSCAN, at the oldest and the
+  newest version the Toolbox supports, scikit-learn.org/1.5/modules/clustering.html and
+  scikit-learn.org/1.9/modules/clustering.html. K-means as Lloyd's algorithm, that you name the
+  number of clusters, that it can settle on a poor grouping and so is started several times, that it
+  favours round groups, and that clustering by density finds any shape and leaves lone places out.
+- scikit-learn's documentation of `KMeans`,
+  scikit-learn.org/1.5/modules/generated/sklearn.cluster.KMeans.html. The starts and the seed the
+  Toolbox sets.

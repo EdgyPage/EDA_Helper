@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `survival.concordance_of`, `survival.harrell_c`, `survival.calibration_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -29,6 +29,11 @@ every row as the baseline a model must beat.
 - A pair counts only when the shorter time ended in the event: a Unit still waiting can't be
   said to outlast or fall short of another past the day it was last seen. Two Units with the
   same risk count half.
+- Two Units with the same time are never a pair, even where one had the event that day and the
+  other was only last seen that day. Other software counts that pair, since the second Unit is
+  known to have lasted longer, so its C can differ where many times are equal.
+- C doesn't read late entry: a Unit is paired with one whose event came before it entered. Where many
+  Units entered late, take C as a rough guide.
 - Units that move together: the interval resamples whole Units, so rows of one Unit stay
   together.
 
@@ -42,7 +47,7 @@ churn (64 to 68)", so it runs high there.
 
 C says nothing of whether the predicted numbers are right, only their order; calibration says
 nothing of the order. Neither says why a Unit is at risk. Scored on the rows a model was chosen
-on, both look better than the model is.
+on, both can look better than the model is.
 
 ## Going further
 
@@ -54,10 +59,17 @@ runs between the resamples' percentiles.
 
 ## Sources
 
-- Harrell, F. E., Lee, K. L. and Mark, D. B. (1996), "Multivariable prognostic models", Statistics
-  in Medicine 15: the concordance index and its handling of censored pairs.
-- Therneau, T. M. and Atkinson, E. (2020), "Concordance", a vignette of R's survival package,
-  cran.r-project.org/web/packages/survival/vignettes/concordance.pdf: counting it in n log n
-  time.
-- Efron, B. and Tibshirani, R. J. (1993), An Introduction to the Bootstrap, chapter 13: the
-  percentile interval.
+- Therneau, T. and Atkinson, E., "Concordance", a vignette of R's survival package,
+  cran.r-project.org/web/packages/survival/vignettes/concordance.pdf, sections 1 and 2. The share
+  of pairs in the right order, a tied risk counting half, its match with Harrell's C and with the
+  AUC, which pairs of censored Units can be compared, and counting in n log n time.
+- The reference manual of R's survival package, "concordance",
+  cran.r-project.org/web/packages/survival/survival.pdf. That each event is compared with the
+  Units still followed that day.
+- Cameron, A. C. and Miller, D. L. (2015), "A Practitioner's Guide to Cluster-Robust Inference",
+  Journal of Human Resources 50(2), 317-372. Freely readable at
+  cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf, section II.F.
+  Resampling whole clusters, here Units.
+- SciPy's documentation of `scipy.stats.bootstrap`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.bootstrap.html. The percentile
+  interval.

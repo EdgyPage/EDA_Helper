@@ -332,3 +332,9 @@ from scaled columns (D27), and not to "get too carried away" (D29), so only what
   best model, 0.06 to 0.36); and pairs of columns are offered from raw and from straightened columns (+1.24, 0.77 to 1.72).
 - **Left to 0.7:** scaling that resists extreme values, splines and group means from scaled columns, and each model's own
   choice of the simple made features. None made the best model better.
+
+## D35 - The faults the source check found are mended in 0.6
+
+By the maintainer, 2026-12-27. Reading the sources behind 35 guide entries found six published numbers that are wrong against them,
+Cox's predicted shares the worst. 0.6 writes scripts that make those numbers again, so a wrong number would be copied into every
+one: [46](issues/46-faults-the-source-check-found.md) mends them before the guides, the Reports for the user and the timing.
