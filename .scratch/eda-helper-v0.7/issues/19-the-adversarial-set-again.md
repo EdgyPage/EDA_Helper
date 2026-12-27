@@ -14,7 +14,7 @@ Does the build at least match the naive grid search, and preferably exceed it, w
 - Shapes, breaks, takeoff points and Segments, as rates beside the grid's. At most 5% of tables with nothing planted find something.
 - Each setting of `most_breaks`: unrestricted, 50 and 3.
 - The gain of the best model on fresh rows over 0.6's, and the harm where nothing is planted.
-- What the search now costs in fits, time and memory beside 0.6's.
+- How the search's fits, CPU time and memory grow with rows, Predictors and Segments, beside the naive grid's and 0.6's ([D35](../decisions.md#d35---search-cost-is-judged-by-how-it-scales)).
 
 ## Done when
 

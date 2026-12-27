@@ -28,7 +28,7 @@ Each is the simplest curve that straightens the relation to the Target, found on
 
 ## Done when
 
-- On 01's transform tables it at least matches the naive grid with fewer fits and seconds ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)), or the shortfall goes to the user with its
+- On 01's transform tables it at least matches the naive grid with fewer fits and slower growth in cost ([D35](../decisions.md#d35---search-cost-is-judged-by-how-it-scales)) ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)), or the shortfall goes to the user with its
   figures.
 - A smooth curve isn't read as breaks, and a sweep that was skipped is in the Run log with why. The setting that runs every sweep finds
   no more, by 01's marks, or the shortfall is here.

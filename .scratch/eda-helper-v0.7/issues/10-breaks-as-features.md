@@ -26,7 +26,7 @@ guide, `CONTEXT.md`, `CHANGES.md`.
 
 ## Done when
 
-- On 01's break tables, number and yes/no Targets, it at least matches the naive grid with fewer fits and seconds ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)).
+- On 01's break tables, number and yes/no Targets, it at least matches the naive grid with fewer fits and slower growth in cost ([D35](../decisions.md#d35---search-cost-is-judged-by-how-it-scales)) ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)).
 - Tests: unrestricted, 50, 2 and 0; a small table that can't reach its cap; a cap that bites is logged; a Predictor with many
   breaks moves its model to a larger size group.
 - Lines with skewed or spreading errors raise no more alarms than plain ones.

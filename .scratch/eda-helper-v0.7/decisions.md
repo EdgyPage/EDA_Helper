@@ -295,3 +295,11 @@ This replaces the 80% marks of D23 and D30.
 - **One limit stays absolute:** something found in at most 5% of tables where nothing is planted. It is about honesty and not
   performance, and the noise doesn't move it.
 - On real data there is no closed form. There the Report compares models on Validation and Confirmation, as today.
+
+## D35 - Search cost is judged by how it scales
+
+The user, 2026-12-26: "You can preserve the timings, just started measuring in terms of scaling instead of raw wall times."
+
+- "Less search" in D34 is read as fewer fits and slower growth: how fits, operations and CPU time change as rows double, as Predictors double,
+  and as breaks, forms and Segments are added, for 0.7 and for the naive grid.
+- Time is the process's own CPU time, the two methods taken in turn on the same tables. Raw wall times are kept as records and decide nothing.
