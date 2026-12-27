@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `forecasting.forecast_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -25,8 +25,13 @@ The weeks show a pattern to carry forward where either of two tests finds one at
 p-value multiplied by the number of tests run (Bonferroni): an F test of whether the
 calendar terms (the year's waves and the holidays) explain some of the weeks, where there
 are any, and a Ljung-Box test of whether the weeks left after them still follow each other,
-at lags up to a year. Both read the weeks before Confirmation. A p-value at or above 5% means no evidence of a pattern was
-found, not that there is none.
+at lags up to a year. Both read the weeks before Confirmation. A p-value at or above 5% means no
+evidence of a pattern was found, not that there is none.
+
+The 5% is rough. The textbook advises at most a fifth as many lags as weeks, and a year of lags is
+more than that on a series under 5 years. In the Toolbox's own trials on made-up weeks with no
+pattern, the tests found one 10 to 16 times in 100, not 5. So a pattern found is a weak sign, and
+the lower MAE on the Validation weeks is the other half of the rule.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -54,3 +59,11 @@ one-off week last year comes back as a one-off forecast this year.
 - Hyndman, R. J. and Athanasopoulos, G., Forecasting: Principles and Practice, 3rd edition,
   section 5.2, otexts.com/fpp3/simple-methods.html: the seasonal naive method, each forecast
   the last value from the same season, and its use as the method to beat.
+- The same book, section 5.4, otexts.com/fpp3/diagnostics.html: the Ljung-Box test of whether
+  values still follow each other, and its advice on how many lags to read.
+- The same book, section 13.1, otexts.com/fpp3/weekly.html: 52.18 weeks in a year, and holidays
+  that move between weeks as inputs to ARIMA.
+- Wikipedia, "F-test", en.wikipedia.org/wiki/F-test: the F test of whether added terms explain
+  more than the mean alone.
+- Wikipedia, "Bonferroni correction", en.wikipedia.org/wiki/Bonferroni_correction: each p-value
+  times the number of tests.

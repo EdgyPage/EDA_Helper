@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `locations.nearest_sites`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -52,7 +52,12 @@ near, it may name the other.
 
 ## Sources
 
-- Omohundro, S. M. (1989), "Five Balltree Construction Algorithms", International Computer
-  Science Institute technical report TR-89-063: the ball tree and its search.
-- scikit-learn's user guide, Nearest Neighbors, section 1.6.4, "Ball Tree": the ball tree the
-  Toolbox uses, with the haversine metric for places given in radians.
+- scikit-learn's user guide, "Nearest Neighbors", the section "Ball Tree",
+  scikit-learn.org/stable/modules/neighbors.html: points nested in balls, one distance to a
+  ball's centre bounding the distance to every point in it, a search's cost growing with the log
+  of the number of points, and the haversine metric among the ball tree's.
+- scikit-learn's documentation of `haversine_distances`,
+  scikit-learn.org/stable/modules/generated/sklearn.metrics.pairwise.haversine_distances.html:
+  latitude and longitude in radians, on a sphere, times the Earth's radius for a distance.
+- Wikipedia, "Ball tree", en.wikipedia.org/wiki/Ball_tree: the search that skips each ball
+  farther than the nearest point found so far, and Omohundro (1989) on building the tree.

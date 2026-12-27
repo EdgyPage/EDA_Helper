@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `reduction.fit_neighbour_space`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -32,7 +32,8 @@ to fail.
 That the rows are spread about evenly around each row, as far as its second-nearest row. Repeated
 rows are counted once, and a row whose two nearest rows are equally far is left out, since it gives
 no ratio to read. Where no row gives one, the card shows no intrinsic dimension. With many true
-directions and few rows the estimate reads low: 40 independent columns can read as about 28. The
+directions the estimate reads low: in the Toolbox's own trials, 40 independent columns read as
+about 25 to 28, on 500 rows and on 5,000 alike. The
 search may then keep too few components and lose something kNN needs. It uses the components only
 where they are shown better on the Validation rows, and the plain fit always reads every column.
 
@@ -52,10 +53,18 @@ columns matter, and a high number doesn't rule kNN out: the Validation scores de
 
 For each row, TwoNN takes the distance to the second-nearest row over the distance to the nearest.
 In many dimensions the two are nearly equal, so the ratio is close to 1; in few, it is often much
-larger. The estimate is the number of rows over the sum of the logs of those ratios.
+larger. The estimate is the number of rows over the sum of the logs of those ratios, the value
+under which the ratios seen are most likely (maximum likelihood). The paper that
+introduced TwoNN fits a line to the ratios instead and leaves out the largest tenth, so its
+figure can differ a little, most where some rows lie far from the rest.
 
 ## Sources
 
-- Facco, d'Errico, Rodriguez and Laio (2017), "Estimating the intrinsic dimension of datasets by a
-  minimal neighborhood information", Scientific Reports 7:12140, doi:10.1038/s41598-017-11873-y:
-  the ratio of the two nearest distances and the estimate it gives.
+- Facco, E., d'Errico, M., Rodriguez, A. and Laio, A. (2017), "Estimating the intrinsic dimension
+  of datasets by a minimal neighborhood information", Scientific Reports 7:12140,
+  doi:10.1038/s41598-017-11873-y. Freely readable at arxiv.org/abs/1803.06992. The ratio of the two
+  nearest distances, its link to the intrinsic dimension, the need for evenly spread rows only as far as the
+  second-nearest, and the line fit without the largest tenth.
+- Denti, F., Doimo, D., Laio, A. and Mira, A. (2021), "Distributional Results for Model-Based
+  Intrinsic Dimension Estimators", arxiv.org/abs/2104.13832. The maximum likelihood estimate from
+  the sum of the logs. It takes one from the number of rows, which changes little on many rows.

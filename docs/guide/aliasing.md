@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `designs.design_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -32,12 +32,14 @@ reads as a fraction: its missing combinations are named as empty cells instead.
 
 An aliased pair has one effect between them, shown under the first term's name. "Temperature x
 pressure: 2.0 (95% interval 1.5 to 2.5)" in a design where it is aliased with speed x catalyst
-means the two interactions together add 2.0; it doesn't say which.
+means the two interactions together add 2.0; it doesn't say which. Where one term's column is the
+other's opposite, the number is the first term's effect less the second's.
 
 ## What it can't tell you
 
-Which of the aliased terms is at work. Knowledge of the process may say one is unlikely; a
-second fraction that separates them (a fold-over) can settle it with data.
+Which of the aliased terms is at work. Knowledge of the process may say one is unlikely. More
+runs can settle it with data: a second fraction with one Factor's two levels swapped (a
+fold-over) separates that Factor's interactions from the ones they were aliased with.
 
 ## Going further
 
@@ -46,13 +48,21 @@ speed, which give the defining relation I = temperature x pressure x speed x cat
 Multiplying any term by it gives the term it is aliased with. The design's resolution is the
 length of the shortest word in the relation: at resolution IV, as here, main effects are aliased
 only with three-way interactions, and two-way interactions with each other. The Toolbox finds
-the aliasing from the model matrix's rank rather than from generators, so it reads any fraction
-the rows hold.
+the aliasing from the model matrix's rank, so you never name the generators. It names only
+aliasing among main effects and pairs, not with three-way interactions.
 
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 5.3.3.4 Fractional factorial designs,
-  www.itl.nist.gov/div898/handbook/pri/section3/pri334.htm. Aliasing (confounding), the defining
-  relation and resolution.
-- Box, G. E. P., Hunter, J. S. and Hunter, W. G., Statistics for Experimenters. Fractional
-  factorials, their alias structure and fold-overs.
+  www.itl.nist.gov/div898/handbook/pri/section3/pri334.htm. What a fractional factorial is, and
+  that a well-chosen one is balanced.
+- NIST/SEMATECH e-Handbook, 5.3.3.4.3 Confounding,
+  www.itl.nist.gov/div898/handbook/pri/section3/pri3343.htm. Aliasing (confounding), generators,
+  the defining relation, multiplying a term by it to find its alias, and that an estimate is the
+  aliased terms' sum.
+- NIST/SEMATECH e-Handbook, 5.3.3.4.4 Fractional factorial design specifications and design
+  resolution, www.itl.nist.gov/div898/handbook/pri/section3/pri3344.htm. Resolution as the
+  shortest word's length, and what is aliased with what at resolution IV.
+- NIST/SEMATECH e-Handbook, 5.3.3.8.2 Alternative foldover designs,
+  www.itl.nist.gov/div898/handbook/pri/section3/pri3382.htm. Swapping one Factor's levels to
+  separate its two-way interactions in a resolution IV design.

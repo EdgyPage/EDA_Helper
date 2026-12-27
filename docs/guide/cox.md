@@ -4,7 +4,7 @@ Level: Beyond
 Kind: Method
 Runs as: `suite_models: cox`, `survival.cox_of`, `survival.hazard_ratio_of`,
 `survival.proportional_hazards_warning`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -87,22 +87,34 @@ With several Predictors, a Unit's risk is the sum of each term times its b, each
 from its centre. Its share without the event by a day is the reference Unit's share by that day
 raised to the power of its hazard ratio, the exponential of its risk. The reference Unit's share
 is e to the power of minus its cumulative hazard by that day, from Breslow's estimate, made once
-b is fitted, summed up to that day on the Training Units. It is not the Kaplan-Meier curve the
+b is fitted, summed on the Training Units. The sum stops just before the last day, up to that
+one, on which an event was seen, so the predicted shares run a little high, and clearly high
+where many Units share the same few event days. It is not the Kaplan-Meier curve the
 models step's baseline model gives every Unit.
 
 A Schoenfeld residual, one for each event, is the event's Predictor value less the mean value of
 the Units still being followed that day, weighted by their fitted hazards. With proportional
 hazards these residuals show no trend with time; Grambsch and Therneau's test correlates them
 with the rank of the event's day and reads the result on a chi-square scale with 1 degree of
-freedom.
+freedom. The Toolbox uses the test's quick form, which takes the Predictor's spread among the
+Units still followed as the same on every event day. It can mislead where Units leave the data
+at a rate that depends on the Predictor, so look at the Kaplan-Meier curves too.
 
 ## Sources
 
-- Cox, D. R. (1972), "Regression models and life-tables", Journal of the Royal Statistical
-  Society B 34: the model and its partial likelihood.
-- Grambsch, P. M. and Therneau, T. M. (1994), "Proportional hazards tests and diagnostics based
-  on weighted residuals", Biometrika 81: the test from the Schoenfeld residuals.
-- Breslow, N. E. (1972), discussion of Cox's paper, Journal of the Royal Statistical Society
-  B 34: the estimate of the baseline hazard.
-- statsmodels' documentation, "PHReg", www.statsmodels.org/stable/duration.html: the fit the
-  Toolbox uses.
+- Wikipedia, "Proportional hazards model", en.wikipedia.org/wiki/Proportional_hazards_model. Cox's
+  (1972) model: the baseline hazard times the exponential of the terms, the hazard ratio, the
+  partial likelihood, Breslow's way with tied days, and that a hazard ratio is a rate, not a time.
+- Therneau, T., "A package for survival analysis in R", a vignette of R's survival package,
+  cran.r-project.org/web/packages/survival/vignettes/survival.pdf. The check of proportional
+  hazards in time or its rank, the quick form's assumption and when it fails, and Breslow's
+  estimate of the cumulative hazard, turned to a share by e to minus it.
+- The reference manual of R's survival package, "cox.zph",
+  cran.r-project.org/web/packages/survival/survival.pdf. The test as Grambsch and Therneau's
+  (1994), with the rank of time as one of its choices.
+- statsmodels' documentation of `PHReg`,
+  www.statsmodels.org/stable/generated/statsmodels.duration.hazard_regression.PHReg.html. The fit
+  the Toolbox uses, with censored Units, late entry and Breslow's way with tied days.
+- statsmodels' code of `PHReg`, version 0.15.0,
+  raw.githubusercontent.com/statsmodels/statsmodels/v0.15.0/statsmodels/duration/hazard_regression.py.
+  That its cumulative hazard at an event day leaves out that day's own events.

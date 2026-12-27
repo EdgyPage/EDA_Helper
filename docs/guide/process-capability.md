@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `capability.capability_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,20 +48,20 @@ alone, so the cost grows with the weeks, not the rows. With no date the interval
 whole Units where they are given, else rows. The share outside spec resamples whole Units, or
 rows where there are no Units.
 
-**Pp, Ppk, Cp and Cpk assume a bell-shaped measure.** The Toolbox reads how straight the normal
-Q-Q plot's points lie (the correlation between the sorted values and the normal's matching
-quantiles, 1 for a perfectly straight line), never a normality p-value, which at many rows
-rejects any small departure. At a Q-Q correlation of 0.99 or more the normal indices show.
-Below it the Toolbox uses the **percentile method** in their place: the spread is the distance
-between the 0.135th and 99.865th percentiles, where a bell shape puts 3 standard deviations
-either side of the mean, so Pp = (USL - LSL) / (P99.865 - P0.135), and Ppk is the nearer
-limit's distance from the median over the distance from the median to the percentile on that
-side. With 10,000 values or more the percentiles are the data's own (at 10,000 values, 0.135%
-is about 13 values beyond each); with fewer they come from the shape that fits best by AIC
-among those explore fits (normal, lognormal, gamma, Weibull, exponential, beta), and those
-indices have no interval drawn, since the Toolbox doesn't refit the shape on every resample.
-The percentile method gives Pp and Ppk only: Cp and Cpk need the normal shape. The share
-outside spec needs neither.
+**Pp, Ppk, Cp and Cpk assume a bell-shaped measure.** The Toolbox reads how straight the normal Q-Q
+plot's points lie (the correlation between the sorted values and the normal's matching quantiles, 1
+for a perfectly straight line), never a normality p-value, which at many rows rejects any small
+departure. At a Q-Q correlation of 0.99 or more the normal indices show. Below it the Toolbox uses
+the **percentile method** in their place: the spread is the distance between the 0.135th and
+99.865th percentiles, where a bell shape puts 3 standard deviations either side of the mean, so Pp
+= (USL - LSL) / (P99.865 - P0.135), and Ppk is the nearer limit's distance from the median over the
+distance from the median to the percentile on that side. NIST's version divides both sides by half
+the whole spread instead, so its Ppk differs where the shape leans to one side. With 10,000 values
+or more the percentiles are the data's own (at 10,000 values, 0.135% is about 13 values beyond
+each); with fewer they come from the shape that fits best by AIC among those explore fits (normal,
+lognormal, gamma, Weibull, exponential, beta), and those indices have no interval drawn, since the
+Toolbox doesn't refit the shape on every resample. The percentile method gives Pp and Ppk only: Cp
+and Cpk need the normal shape. The share outside spec needs neither.
 
 **A stable process.** An index describes a process that stays put. Where the weekly I-MR
 chart flags weeks, the section warns that the process shifted during these weeks, so the
@@ -92,11 +92,16 @@ right subgroup; where the spread within a week is itself a mix, they say less.
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 6.1.6, "What is Process
   Capability?", www.itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm: Cp, Cpk and the
-  one-sided indices; the percentile method for a measure the normal doesn't fit.
-- Montgomery, D. C., Introduction to Statistical Quality Control, 7th edition (2013), chapter
-  8: Pp and Ppk from the overall standard deviation against Cp and Cpk from the spread within
-  subgroups; the pooled within-subgroup standard deviation over c4.
-- Clements, J. A. (1989), Quality Progress 22(9), 95-100: the indices from the 0.135th and
-  99.865th percentiles, for a measure the normal shape doesn't fit.
-- Minitab, "Methods and formulas for Z.bench in Normal Capability Analysis": Z.bench as the
-  standard normal's point that leaves the total share outside spec on one tail.
+  one-sided indices, a stable process and a bell shape as what they assume, and the 0.135th and
+  99.865th percentiles for a measure the normal doesn't fit.
+- OriginLab's documentation, "Algorithm for Capability Analysis",
+  docs.originlab.com/app/algorithm-ca/: Pp and Ppk from the overall standard deviation, the pooled
+  within-subgroup standard deviation over c4 at its degrees of freedom plus 1, Z.bench from both
+  tails, and the percentile method with each side's own distance from the median (its ISO method).
+- Minitab's documentation, "Z.bench as an estimate of sigma capability",
+  support.minitab.com/minitab/help-and-how-to/quality-and-process-improvement/capability-analysis/supporting-topics/capability-metrics/z-bench-as-an-estimate-of-sigma-capability:
+  Z.bench as all the share outside spec put on one tail, the overall spread as what the customer
+  gets and the within spread as what the process could give, and the 1.5 shift some add.
+- Wikipedia, "Process capability index", en.wikipedia.org/wiki/Process_capability_index: 1.33 as
+  a least value often recommended for a process already running, and that such values are a matter
+  of opinion.

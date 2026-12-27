@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `text_features.fit_bag_of_words`, `text_features.fit_tfidf`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -85,17 +85,23 @@ out. Read the text itself for those.
 ## Going further
 
 The bag of words is scikit-learn's `CountVectorizer`, set to count each term once a row.
-TF-IDF weights a term's count in a row's text by the log of how rare the term is across
-rows, plus one, then scales each row's weights to length 1. The components come from a
+TF-IDF weights a term's count in a row's text by one plus the log of how rare the term is across
+rows, then scales each row's weights to length 1. The components come from a
 truncated singular value decomposition of those weights, which works like principal
 components without first subtracting each column's mean: on a table this wide and mostly
 zeros, subtracting the means would fill every cell and take far more memory.
 
 ## Sources
 
-- scikit-learn's user guide, section 6.2.3, on extracting terms from text,
-  scikit-learn.org/stable/modules/feature_extraction.html, describes the bag of words, stop
-  words, pairs of words and the TF-IDF weighting.
+- scikit-learn's user guide, its part on extracting terms from text, at the oldest and the newest version the
+  Toolbox supports, scikit-learn.org/1.5/modules/feature_extraction.html and
+  scikit-learn.org/1.9/modules/feature_extraction.html. The bag of words, that it loses word
+  order, stop words, pairs of words, and the TF-IDF weights with their log, plus one, and scaling
+  to length 1.
 - scikit-learn's user guide, "Truncated singular value decomposition and latent semantic
-  analysis" (section 2.5.6), scikit-learn.org/stable/modules/decomposition.html, describes
-  reducing TF-IDF weights to components.
+  analysis", scikit-learn.org/1.5/modules/decomposition.html. Reducing TF-IDF weights to
+  components, and that it matches principal components once the means are subtracted.
+- scikit-learn's documentation of `TruncatedSVD`,
+  scikit-learn.org/1.5/modules/generated/sklearn.decomposition.TruncatedSVD.html and
+  scikit-learn.org/1.9/modules/generated/sklearn.decomposition.TruncatedSVD.html. That it doesn't
+  subtract the means, so it works on a mostly zero table without filling it.
