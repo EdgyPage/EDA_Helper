@@ -152,15 +152,18 @@ def _build_whole(folder: Path, scratch: Path, build: Callable[[Path], object]) -
 
 def _remove_old(cache_folder: Path) -> None:
     """Remove the builds in `cache_folder` unread in UNUSED_DAYS days and the half-written ones
-    LEFT_DAYS old."""
+    LEFT_DAYS old. One that another session removes first is already gone, as wanted."""
     if not cache_folder.is_dir():
         return
     now = time.time()
     for folder in cache_folder.iterdir():
         done = folder / DONE_FILE
-        if ".part-" in folder.name:
-            old = now - folder.stat().st_mtime > LEFT_DAYS * 86_400
-        else:
-            old = not done.exists() or now - done.stat().st_mtime > UNUSED_DAYS * 86_400
+        try:
+            if ".part-" in folder.name:
+                old = now - folder.stat().st_mtime > LEFT_DAYS * 86_400
+            else:
+                old = not done.exists() or now - done.stat().st_mtime > UNUSED_DAYS * 86_400
+        except FileNotFoundError:
+            continue
         if old:
             shutil.rmtree(folder, ignore_errors=True)

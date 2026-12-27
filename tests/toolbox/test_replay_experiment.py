@@ -24,9 +24,9 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import report_experiment
+from eda_helper import replay_script, report_experiment
 from eda_helper.records import LogRow
-from eda_helper.replay_recipe import write_replay_scripts
+from eda_helper.replay_recipe import recipe_from_log, write_replay_scripts
 from made_estimates import experimented_study, made_experiment
 from replayed_estimates import (COMPARED, numbers_of, replay_problems, replayed_in, rows_in,
                                 scores_of, scripts_in, shape_problems, table_problems,
@@ -224,6 +224,21 @@ def test_a_script_that_can_t_be_made_is_said_and_stops_nothing(runs: Callable[[s
     assert not (tmp_path / "replay").exists()
     assert "has no Replay script" in said
     assert "terms" in said
+
+
+def test_a_step_the_builder_refuses_costs_the_script_and_not_the_report(
+        runs: Callable[[str], Ran], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = runs("two by two").rows
+    step = recipe_from_log(rows, SCRIPT)["steps"][-1]["function"]
+    monkeypatch.delitem(replay_script.STEPS, step)
+    said = text_of(tree_of(write_replay_scripts(tmp_path, rows, links(),
+                                                workflow="experiment")))
+    assert f"{SCRIPT} has no Replay script" in said
+    assert step in said
+    assert f"replay/{SCRIPT}.py" not in said
+    assert not list(tmp_path.rglob("*.py"))
+    readme = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert [line for line in readme.splitlines() if SCRIPT in line and step in line]
 
 
 def test_the_report_names_the_script_and_never_says_it_matched(runs: Callable[[str], Ran]

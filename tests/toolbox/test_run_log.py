@@ -969,13 +969,17 @@ def test_a_model_s_own_rows_are_enough_for_its_recipe(walk: Logged) -> None:
             replay_recipe.recipe_from_log(walk.rows, model)), model
 
 
-@pytest.mark.parametrize("missing", ["model_fitted", "feature_made"])
-def test_a_recipe_the_log_is_too_short_for_is_refused(walk: Logged, missing: str) -> None:
+@pytest.mark.parametrize(("missing", "said"), [
+    ("model_fitted", f"{EXPLAINED}-shallow_tree-full"),
+    ("feature_made", "how the column order_date_month of clean-orders-1 is read or made")],
+    ids=["model_fitted", "feature_made"])
+def test_a_recipe_the_log_is_too_short_for_is_refused(walk: Logged, missing: str,
+                                                      said: str) -> None:
     model = f"{EXPLAINED}-shallow_tree-full"
     followed = run_log.follow_model(walk.rows, model)
     short = [row for row in followed if row.action != missing]
     assert len(short) < len(followed)
-    with pytest.raises(Refused, match=model):
+    with pytest.raises(Refused, match=said):
         replay_recipe.recipe_from_log(short, model)
 
 
@@ -1243,6 +1247,17 @@ def test_a_shared_copy_without_the_page_links_no_model_s_life(walk: Logged, tmp_
     assert [path.name for path in pages if path.name.startswith(topic_key())] == []
     assert [path.name for path in pages
             if f'href="{topic_key()}' in path.read_text(encoding="utf-8")] == []
+
+
+def test_a_shared_copy_of_every_topic_names_no_script_it_doesn_t_hold(walk: Logged,
+                                                                     tmp_path: Path) -> None:
+    said = "Its scripts in the Data packet"
+    published = report_checks.publication_folder(walk.run_folder)
+    assert any(said in path.read_text(encoding="utf-8") for path in published.glob("*.html"))
+    shared = export_topics(walk.run_folder, tmp_path / "shared", None)
+    pages = list(shared.parent.rglob("*.html"))
+    assert any(path.name.startswith(topic_key()) for path in pages)
+    assert [path.name for path in pages if said in path.read_text(encoding="utf-8")] == []
 
 
 def test_a_report_whose_topics_leave_the_page_out_links_no_model_s_life(

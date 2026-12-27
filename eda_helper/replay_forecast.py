@@ -25,9 +25,10 @@ import numpy as np
 import pandas as pd
 
 from .forecasting import (FEW_WEEKS, INTERVAL_COLUMNS, LEVELS, SEASONAL_NAIVE, STL, Shape,
-                          _chunk_weeks, _Fitted, _forward_frame, _held_out_and_forward,
-                          _known_inputs, _mase, _model_of, _naive_scale, _pattern_p, _quiet_fit,
-                          _rolling_errors, _se_multiples, _week_values_of,
+                          _centre_and_scale_of, _chunk_weeks, _Fitted, _forward_frame,
+                          _held_out_and_forward, _known_inputs, _mase, _model_of, _naive_scale,
+                          _pattern_p, _quiet_fit, _rolling_errors, _se_multiples,
+                          _standard_weeks_of, _week_values_of,
                           weekly_series_and_merged_levels)
 from .period_search import DAYS_IN_WEEK, MISSING_DAY, days_of, mondays_of, weekday_of
 from .replay_functions import (finished_column_of, raw_blocks_of, starting_codes_of,
@@ -203,13 +204,16 @@ def build_weekly_series(columns: dict[str, pd.Series], split: dict[str, object],
 
 def fitted_in_shape(method: str, shape: Shape, weeks: np.ndarray, inputs: np.ndarray
                     ) -> _Fitted:
-    """`method` fitted to `weeks` in the `shape` the run chose, with the known `inputs`."""
+    """`method` fitted to `weeks` in the `shape` the run chose, with the known `inputs`. ARIMA
+    reads each week less their mean, over their standard deviation."""
     if method in (SEASONAL_NAIVE, STL):
         return _Fitted(method=method, shape=shape, model=None)
-    model = _quiet_fit(_model_of(method, shape, weeks, inputs), disp=False)
+    centre, scale = _centre_and_scale_of(method, weeks)
+    standard = _standard_weeks_of(weeks, centre, scale)
+    model = _quiet_fit(_model_of(method, shape, standard, inputs), disp=False)
     if model is None:
         raise ValueError(f"{method} couldn't be fitted again to the Training weeks.")
-    return _Fitted(method=method, shape=shape, model=model)
+    return _Fitted(method=method, shape=shape, model=model, centre=centre, scale=scale)
 
 
 def forecast_series(weekly: dict[str, MeasureWeeks], kept: dict[tuple[str, str], KeptMethod],

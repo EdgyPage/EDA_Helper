@@ -509,11 +509,11 @@ def _kaplan_meier_chart_of(links: report.ReportLinks, target: str, name: str,
 
 def _horizon_sentence(day: int, rows: list[dict[str, object]], event: str) -> str:
     """Each level's share of Units without the `event` (HTML) at `day`, as HTML, the level
-    the most without it first and the rest against it."""
+    the most without it first and the rest against it, then any not followed that long."""
     shares = [(page.escaped_text(str(row["level"])), float(row[f"share at {day} days"]),
                (float(row[f"share at {day} days low"]),
                 float(row[f"share at {day} days high"]))) for row in rows]
-    shares.sort(key=lambda share: -share[1])
+    shares.sort(key=lambda share: (np.isnan(share[1]), -share[1]))
     return survival.share_at_horizon_sentence(day, shares, noun="Units", event=event)
 
 

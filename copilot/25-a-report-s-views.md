@@ -5,8 +5,8 @@ pasted Report, in its words and numbers.
 
 Objective: explain what a Report view shows, how sure a finding is, where its detail is, and
 a link that opens in a view. Load this file beside `05-reading-a-report.md`, whose Rules and
-Words hold here too, in a new chat. For a notebook cell that copies a Report (R6, R7), load it
-beside `01-studies-and-runs.md` instead, and follow that file's Output.
+Words hold here too, in a new chat. For a notebook cell that copies a Report (R6, R7) or
+builds a model's scripts again (R10), load it beside `01-studies-and-runs.md` instead, and follow that file's Output.
 
 ## Terms
 
@@ -47,6 +47,7 @@ up or not, the line names that and the number those rows gave. Evidence adds eac
 | P5 | "I rebuilt the Report, now share it" | R6 |
 | P6 | "a copy with the Notes button", an older Report without the button | R7 |
 | P7 | the Notes button, "where are my notes", "leave the Notes button out" | R8, R9 |
+| P8 | "I changed the script", "I deleted it", "build the script again" | R10 |
 
 ## Rules
 
@@ -71,6 +72,13 @@ up or not, the line names that and the number those rows gave. Evidence adds eac
   a copy of the Report, choose "Open a file" on the same page.
 - **R9** `report.reader_notes` in the Run file: `true`, the default, puts the Notes button on
   each page, and `false` leaves it out. Then `run.go()` publishes the Report again.
+- **R10** `run.build_scripts("late-logit-full")` builds that model's scripts again: the Replay
+  script, which makes the model and its scores again, and the one that predicts new rows.
+  - The name is the identifier on its Model card, not `"logit"`. For effects or an experiment,
+    it is the script's name without `.py`.
+  - It writes over a script the person edited: tell them to copy that one to another name first.
+  - It needs neither the Study's data nor the saved weights, and runs no script: the Data
+    packet's `README.md` says how to run one.
 
 ## Worked patterns
 

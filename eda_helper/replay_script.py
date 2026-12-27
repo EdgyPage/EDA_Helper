@@ -105,6 +105,10 @@ class _Step:
     def comment_on(self, calls: list[dict[str, object]]) -> str:
         """Why the step is there, with each of its `cases` that one of the `calls`, each a
         call's parameters, is."""
+        return " ".join(self.sentences_on(calls))
+
+    def sentences_on(self, calls: list[dict[str, object]]) -> list[str]:
+        """What `comment_on` joins: why, then each case."""
         said = [self.why]
         for name, case in self.cases.items():
             for parameters in calls:
@@ -115,7 +119,7 @@ class _Step:
                     said.append(case)
                     if "{rows}" in case:
                         said[-1] = case.replace("{rows}", count_of(value, "row"))
-        return " ".join(sentence for sentence in dict.fromkeys(said) if sentence)
+        return [sentence for sentence in dict.fromkeys(said) if sentence]
 
 
 # What the comment on a fit says of its rows and of the columns a line reads.
@@ -626,7 +630,8 @@ STEPS |= {step.function.__name__: step for step in (
               "Then fit it to every week and forecast on. How far it missed on the Validation "
               "weeks gives the width of the 80% and 95% intervals. For ETS, `shape` is its "
               "trend, None for none, and whether that is damped. For ARIMA it is the "
-              "orders p, d and q. `fourier_pairs` is how many sine and "
+              "orders p, d and q, and it reads each week less the Training weeks' mean, over "
+              "their standard deviation. `fourier_pairs` is how many sine and "
               "cosine pairs follow the year."),
     _Step(function=forecast.forecast_from_newer_weeks,
           reads="packet, columns, split, weekly, kept", gives="",
@@ -858,14 +863,12 @@ def _refuse_unknown(recipe: dict[str, object]) -> None:
     """Refuse a `recipe` of another version, or with a step that isn't in `STEPS`."""
     version = recipe.get("version")
     if version != RECIPE_VERSION:
-        refuse(f"This recipe is version {version}, and this Toolbox builds a Replay script "
-               f"from version {RECIPE_VERSION} alone. Build it with the version of EDA Helper "
-               "that wrote the recipe, or make a new run.")
+        refuse(f"The recipe is version {version}, and this Toolbox builds a Replay script "
+               f"from version {RECIPE_VERSION} alone.")
     for step in recipe["steps"]:
         if step["function"] not in STEPS:
-            refuse(f"This recipe has the step {step['function']!r}, which this Toolbox can't "
-                   "write in a Replay script. Build it with the version of EDA Helper that "
-                   "wrote the recipe, or make a new run.")
+            refuse("The Toolbox can't write one of the script's steps "
+                   f"({step['function']}).")
 
 
 def _functions_called_by(recipe: dict[str, object]) -> list[Callable[..., object]]:
@@ -1186,16 +1189,17 @@ def _constants_text_of(copied: list[_Copied]) -> tuple[list[str], list[str], set
     return constants, lists_of_functions, placed
 
 
-def _definitions_text_of(copied: list[_Copied]) -> str:
-    """The text of everything `copied` but the imports: the constants, the functions the steps
-    call, and the Toolbox's own code that these call."""
+def _definitions_text_of(copied: list[_Copied],
+                         step_modules: tuple[str, ...] = _STEP_MODULES) -> str:
+    """The text of everything `copied` but the imports: the constants, the functions of
+    `step_modules`, which the steps call, and the Toolbox's own code that these call."""
     constants, lists_of_functions, placed = _constants_text_of(copied)
     own, borrowed = [], []
     for each in copied:
         if each.name in placed or isinstance(each.node, (ast.Assign, ast.AnnAssign)):
             continue
         if not isinstance(each.node, (ast.Import, ast.ImportFrom)):
-            (own if each.module in _STEP_MODULES else borrowed).append(_text_of(each))
+            (own if each.module in step_modules else borrowed).append(_text_of(each))
     parts = []
     if constants:
         parts.append(f"{_heading_of('What the functions below read')}\n\n\n"

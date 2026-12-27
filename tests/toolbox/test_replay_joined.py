@@ -19,10 +19,29 @@ that run leaves in its Data packet. This file adds:
 The orders' links hold: a Unit key with several rows each, a key of two columns whose times are
 dates with no hour, so rows of the cutoff's own day are read (D33), and a dataset said to be
 fixed. A second time column, sometimes missing, is the cutoff where it is the earlier.
+
+The script that predicts new rows (ticket 26, `test_predict_script.py`) reads the other datasets
+by the same rule:
+
+- It opens with `LINKED_ROWS`, the file of each linked dataset's newer rows by the dataset's
+  name, for each dataset its model reads, and `ADD_STUDY_ROWS`, whether the rows the Study holds
+  are read with them. An argument `<dataset>=<file>` names a file in place of one there, and
+  `--without-study-rows` reads the given rows alone. Both go in any place.
+- A given file has the Raw data's columns, and is cleaned, typed and prepared as that dataset
+  was. A row in it that the Study has too counts once, and one of a fixed dataset takes the
+  place of the Study's of the same keys.
+- With no such file the Study's own rows are read, and the screen says so. With neither, the
+  joined values are missing, which each row says, by the dataset's name.
+- A new row most often has no outcome time yet, since its outcome is still to come. It then
+  reads every row known by now, or before its earlier cutoff where it has one. `AS_OF` names an
+  earlier time to read to, for every row.
+- A row that gets nothing from a dataset is outside Training.
+- A file or a dataset's name that isn't there is refused, and nothing is predicted.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shutil
@@ -38,10 +57,16 @@ import eda_helper as eh
 from eda_helper import links, replay_functions, run_log
 from eda_helper.clean_dataset import open_clean_dataset
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
-                           narrowed_run_file, new_run, opened_run, stub_report_in_place)
+                           narrowed_run_file, new_run, opened_run, printed_by,
+                           stub_report_in_place)
 from replayed_visits import decided
+from test_predict_script import (OUTSIDE, UNUSUAL, assert_it_predicts, predicted,
+                                 predicted_by_each, printed_by_its_top,
+                                 published_predictions_of, raw_rows_of, says,
+                                 top_level_texts_of, with_joined_columns)
+from test_predict_script import finished as finished_predicting
 from test_replay_models import (SCORE_TABLES, Explored, model_of, ran_without_the_toolbox,
-                                report_text_of, table_at)
+                                predicting_scripts_of, report_text_of, table_at)
 from test_replay_script import Replayed, assert_every_score_is_made_again, finished
 from test_run_log import files_not_made_again
 
@@ -336,7 +361,7 @@ def test_every_script_of_a_run_over_linked_datasets_matches(
 def test_no_model_waits_for_a_joined_column(walk: Explored) -> None:
     readme = (walk.packet / "README.md").read_text(encoding="utf-8")
     for text in (report_text_of(walk.run_folder), readme):
-        assert "no Replay script yet" not in text
+        assert "no Replay script, because" not in text
 
 
 def test_each_script_of_joined_columns_is_made_again_from_the_log_alone(
@@ -498,6 +523,406 @@ def test_with_no_raw_data_at_all_each_dataset_is_read_from_its_own_clean_dataset
     said = " ".join(ran.result["differences"])
     for name in (ORDERS, "orders.csv", *LINKED, *LINKED.values()):
         assert name in said, name
+
+
+# --- The script that predicts new rows --------------------------------------------------------
+
+
+ALONE = "--without-study-rows"
+
+
+def new_orders() -> pd.DataFrame:
+    """The Study's orders as new ones, with no Target."""
+    return raw_tables()["orders"].drop(columns=TARGET)
+
+
+def saved_models_of(explored: Explored) -> dict[str, dict[str, object]]:
+    """The Model card of each model whose weights the run saved."""
+    return {model: card for model, card in explored.cards().items() if "weight_files" in card}
+
+
+@pytest.fixture(scope="module")
+def predicted_all(walk: Explored, tmp_path_factory: pytest.TempPathFactory
+                  ) -> dict[str, pd.DataFrame]:
+    """What every predicting script of the walk gave of all the orders, by its model, with no
+    file of the other datasets given."""
+    folder = tmp_path_factory.mktemp("predicted")
+    new_orders().to_csv(folder / "new.csv", index=False)
+    scripts = predicting_scripts_of(walk)
+    left = predicted_by_each([[script, folder / "new.csv", folder / f"{model}.csv"]
+                              for model, script in scripts.items()], folder)
+    assert [ran.printed for ran in left if ran.table is None] == []
+    return {model: ran.table for model, ran in zip(scripts, left, strict=True)}
+
+
+def predicts_all(explored: Explored) -> Path:
+    """The script that predicts with a model that reads a column of every linked dataset, and a
+    value where one is missing."""
+    names = joined_names_of(explored)
+    for model in sorted(saved_models_of(explored)):
+        reads = {names.get(name) for name in names_read_by(explored, model)}
+        if model.startswith(f"{TARGET}-random_forest-") and reads >= set(LINKED):
+            script = predicting_scripts_of(explored).get(model)
+            assert script is not None, f"The packet has no script that predicts with {model}."
+            return script
+    raise AssertionError("No saved forest reads a column of every linked dataset.")
+
+
+def model_predicted_by(script: Path) -> str:
+    return script.stem.removesuffix("-predict")
+
+
+def assert_as_published(explored: Explored, model: str, table: pd.DataFrame) -> None:
+    """`table`, one row for each of the Study's orders in their order, holds what the run
+    published of those it held back: the predictions and their intervals."""
+    card = explored.cards()[model]
+    expected = published_predictions_of(explored.run_folder, card)
+    assert "prediction_interval_low" in expected and len(expected) > 100
+    rows = raw_rows_of(explored.run_folder, card, expected.index)
+    assert_it_predicts(table.iloc[rows], expected, model)
+
+
+def given(files: dict[str, Path]) -> list[str]:
+    """The arguments that name each dataset's file."""
+    return [f"{dataset}={path}" for dataset, path in files.items()]
+
+
+def renamed_files(folder: Path) -> tuple[pd.DataFrame, dict[str, Path]]:
+    """The Study's orders as new ones whose orders and sites the Study never held, and a file of
+    each linked dataset with those names too. So each new order must get what the one it is
+    made from got, and can get it only from the files given."""
+    tables = raw_tables()
+    orders = new_orders()
+    is_named = orders["order_id"] != ""
+    orders.loc[is_named, "order_id"] = "N" + orders.loc[is_named, "order_id"]
+    orders["site"] = "new " + orders["site"]
+    folder.mkdir()
+    files = {}
+    for dataset, source in LINKED.items():
+        table = tables[Path(source).stem]
+        for name, start in (("order_id", "N"), ("site", "new ")):
+            if name in table:
+                table[name] = start + table[name]
+        files[dataset] = folder / f"newer {source}"
+        table.to_csv(files[dataset], index=False)
+    return orders, files
+
+
+def assert_predicts_as_the_toolbox_without(walk: Explored, script: Path, missing: set[str],
+                                           table: pd.DataFrame, folder: Path) -> None:
+    """`table` holds what the Toolbox predicts of the same orders where every value joined from
+    the datasets `missing` is missing: a fill, a level for missing, or no prediction."""
+    card = walk.cards()[model_predicted_by(script)]
+    names = joined_names_of(walk)
+    new = with_joined_columns(walk.run_folder, card, new_orders())
+    blank = [name for name in new if names.get(name) in missing]
+    assert blank
+    new[blank] = ""
+    source = folder / "joined.csv"
+    new.to_csv(source, index=False)
+    written = []
+    printed_by(lambda: written.append(opened_run(walk.study_folder, "models").model(
+        card["target"], card["model"], card["predictor_set"]).predict(source)))
+    ends = ["prediction", "prediction_interval_low", "prediction_interval_high"]
+    expected = table_at(written[0])[ends].replace("", "nan").astype(float)
+    assert_it_predicts(table, expected, str(missing))
+
+
+def test_every_saved_model_predicts_with_the_study_s_rows_as_the_run_did(
+        walk: Explored, predicted_all: dict[str, pd.DataFrame]) -> None:
+    saved = saved_models_of(walk)
+    read = {name for model in saved for name in names_read_by(walk, model)}
+    assert set(joined_names_of(walk)) & read
+    assert sorted(set(saved) - set(predicted_all)) == [], "They have no predicting script."
+    for model in saved:
+        assert_as_published(walk, model, predicted_all[model])
+
+
+@pytest.mark.parametrize("more", [[], [ALONE]], ids=["and the Study's rows", "alone"])
+def test_new_orders_read_the_files_given_by_the_one_rule(walk: Explored, tmp_path: Path,
+                                                         more: list[str]) -> None:
+    """The files hold rows after a cutoff, at it, on its own day and with no time, trial bakes
+    the Cleaning script takes out, and copies of a row."""
+    script = predicts_all(walk)
+    orders, files = renamed_files(tmp_path / "files")
+    left = finished_predicting(script, orders, tmp_path / "away", *given(files), *more)
+    assert_as_published(walk, model_predicted_by(script), left.table)
+    for dataset in LINKED:
+        assert re.search(rf"\b[\d,]+ of {ROWS} rows read at least one row of {dataset}",
+                         left.printed), left.printed
+    # D33: a date with no hour can't say which came first.
+    assert says(left.printed, STAFFING, "own day"), left.printed
+
+
+@pytest.mark.parametrize("more", [[], [ALONE]], ids=["and the Study's rows", "alone"])
+def test_a_given_row_the_study_has_too_counts_once(walk: Explored, tmp_path: Path,
+                                                   more: list[str]) -> None:
+    script = predicts_all(walk)
+    files = {dataset: walk.study_folder / "raw" / source for dataset, source in LINKED.items()}
+    left = finished_predicting(script, new_orders(), tmp_path / "away", *given(files), *more)
+    assert_as_published(walk, model_predicted_by(script), left.table)
+
+
+def test_every_model_counts_a_given_row_the_study_has_too_once(walk: Explored, tmp_path: Path
+                                                               ) -> None:
+    """The counts and means of the bakes among them, each summary's own model."""
+    names = joined_names_of(walk)
+    scripts = {model: script for model, script in predicting_scripts_of(walk).items()
+               if BAKES in {names.get(name) for name in names_read_by(walk, model)}}
+    assert scripts, "No script that predicts reads the bakes."
+    new_orders().to_csv(tmp_path / "new.csv", index=False)
+    bakes = given({BAKES: walk.study_folder / "raw" / LINKED[BAKES]})
+    left = predicted_by_each([[script, tmp_path / "new.csv", tmp_path / f"{model}.csv", *bakes]
+                              for model, script in scripts.items()], tmp_path / "away")
+    for model, ran in zip(scripts, left, strict=True):
+        assert ran.table is not None, ran.printed
+        assert_as_published(walk, model, ran.table)
+
+
+def test_a_given_row_of_a_fixed_dataset_takes_the_place_of_the_study_s(walk: Explored,
+                                                                       tmp_path: Path) -> None:
+    script = predicts_all(walk)
+    sites = raw_tables()["sites"]
+    sites["crew"] = sites["crew"].to_numpy()[::-1]
+    sites.to_csv(tmp_path / "newer.csv", index=False)
+    changed = given({SITES: tmp_path / "newer.csv"})
+    bakes_and_staff = given({dataset: walk.study_folder / "raw" / LINKED[dataset]
+                             for dataset in (BAKES, STAFFING)})
+    both = finished_predicting(script, new_orders(), tmp_path / "both", *changed)
+    alone = finished_predicting(script, new_orders(), tmp_path / "alone", *changed,
+                                *bakes_and_staff, ALONE)
+    plain = finished_predicting(script, new_orders(), tmp_path / "plain")
+    assert both.table["prediction"].tolist() == alone.table["prediction"].tolist()
+    assert both.table["prediction"].tolist() != plain.table["prediction"].tolist()
+
+
+def test_a_dataset_with_no_file_given_is_read_from_the_study_and_said_to_be(
+        walk: Explored, tmp_path: Path) -> None:
+    script = predicts_all(walk)
+    sites = given({SITES: walk.study_folder / "raw" / LINKED[SITES]})
+    left = finished_predicting(script, new_orders(), tmp_path / "away", *sites)
+    for dataset in (BAKES, STAFFING):
+        assert says(left.printed, "wasn't given", dataset, "Study"), left.printed
+    assert not says(left.printed, "wasn't given", SITES)
+
+
+def test_new_orders_with_no_row_in_the_study_say_which_dataset_has_none(walk: Explored,
+                                                                        tmp_path: Path) -> None:
+    script = predicts_all(walk)
+    orders, _ = renamed_files(tmp_path / "files")
+    left = finished_predicting(script, orders, tmp_path / "away")
+    for dataset in LINKED:
+        assert all(dataset in reason for reason in left.table[UNUSUAL]), dataset
+        assert says(left.printed, f"{ROWS} rows", dataset), left.printed
+    assert set(left.table[OUTSIDE]) == {"yes"}
+    assert_predicts_as_the_toolbox_without(walk, script, set(LINKED), left.table, tmp_path)
+
+
+def test_a_row_whose_joined_values_are_all_there_is_told_nothing(
+        walk: Explored, predicted_all: dict[str, pd.DataFrame]) -> None:
+    """Rows of the run itself, so none is outside by a joined column alone."""
+    table = predicted_all[model_predicted_by(predicts_all(walk))]
+    inside = table[UNUSUAL] == ""
+    assert inside.sum() > ROWS // 4
+    assert set(table.loc[inside, OUTSIDE]) == {"no"}
+
+
+@pytest.mark.parametrize("spoil", UNUSABLE, ids=lambda spoil: spoil.__name__)
+def test_a_linked_dataset_s_rows_come_from_its_clean_dataset_where_its_raw_data_can_t_be_used(
+        explored: Explored, tmp_path: Path, spoil: Callable[[Path], None]) -> None:
+    script = predicts_all(explored)
+    spoil(explored.study_folder / "raw" / LINKED[BAKES])
+    left = finished_predicting(script, new_orders(), tmp_path / "away")
+    assert_as_published(explored, model_predicted_by(script), left.table)
+    assert LINKED[BAKES] in left.printed
+    assert says(left.printed, "Clean dataset", BAKES), left.printed
+
+
+@pytest.mark.parametrize("dataset", LINKED)
+def test_with_no_rows_of_a_linked_dataset_anywhere_its_values_are_missing(
+        walk: Explored, explored: Explored, tmp_path: Path, dataset: str) -> None:
+    script = predicts_all(explored)
+    (explored.study_folder / "raw" / LINKED[dataset]).unlink()
+    shutil.rmtree(explored.study_folder / dataset)
+    left = finished_predicting(script, new_orders(), tmp_path / "away")
+    assert LINKED[dataset] in left.printed
+    assert says(left.printed, f"{ROWS} rows", dataset), left.printed
+    assert all(dataset in reason for reason in left.table[UNUSUAL])
+    assert_predicts_as_the_toolbox_without(walk, script, {dataset}, left.table, tmp_path)
+
+
+def test_with_every_file_given_it_needs_none_of_the_study_s_data(
+        walk: Explored, explored: Explored, tmp_path: Path) -> None:
+    """Its files are the ones named at its top, in the folder it is run in. What the run
+    published is read from the walk, which still has the data."""
+    script = predicts_all(explored)
+    shutil.rmtree(explored.study_folder / "raw")
+    for dataset in (ORDERS, *LINKED):
+        shutil.rmtree(explored.study_folder / dataset)
+    folder = tmp_path / "away"
+    orders, files = renamed_files(folder)
+    settings = top_level_texts_of(script)
+    orders.to_csv(folder / settings["NEW_ROWS"], index=False)
+    for dataset, name in linked_rows_named_in(script).items():
+        files[dataset].rename(folder / name)
+    printed = printed_by_its_top(script, folder)
+    assert (folder / settings["PREDICTIONS"]).is_file(), printed
+    assert_as_published(walk, model_predicted_by(script),
+                        table_at(folder / settings["PREDICTIONS"]))
+
+
+def orders_of_their_own(folder: Path) -> tuple[pd.DataFrame, dict[str, Path]]:
+    """Some orders that have both times, each at a site of its own, and a file of each linked
+    dataset with none of an order's rows from after its cutoff."""
+    tables, orders = raw_tables(), new_orders()
+    is_whole = (orders[["order_id", "shipped", "promised"]] != "").all(axis=1)
+    orders = orders[is_whole].iloc[::20].reset_index(drop=True)
+    cutoffs = np.minimum(pd.to_datetime(orders["shipped"]), pd.to_datetime(orders["promised"]))
+    own = orders[["order_id", "site"]].assign(cutoff=cutoffs, own_site=[
+        f"site {place}" for place in range(len(orders))])
+    bakes = tables["bakes"].merge(own.drop(columns="site"), on="order_id")
+    staffing = tables["staffing"].merge(own.drop(columns="order_id"), on="site")
+    sites = tables["sites"].merge(own.drop(columns="order_id"), on="site")
+    known = {BAKES: bakes[pd.to_datetime(bakes["baked_at"]) < bakes["cutoff"]],
+             STAFFING: staffing[pd.to_datetime(staffing["worked_on"]) < staffing["cutoff"]],
+             SITES: sites}
+    folder.mkdir()
+    files = {}
+    for dataset, table in known.items():
+        files[dataset] = folder / f"{dataset}.csv"
+        if "site" in table:
+            table = table.assign(site=table["own_site"])
+        table[list(tables[Path(LINKED[dataset]).stem])].to_csv(files[dataset], index=False)
+    return orders.assign(site=own["own_site"]), files
+
+
+def test_a_row_that_loses_its_outcome_time_gets_the_same_prediction(walk: Explored,
+                                                                    tmp_path: Path) -> None:
+    """An order that hasn't shipped reads all that is known, which is what it would read by the
+    rule where nothing in the files comes after its cutoff."""
+    script = predicts_all(walk)
+    orders, files = orders_of_their_own(tmp_path / "files")
+    ways = {"as it was": orders, "not shipped": orders.assign(shipped=""),
+            "no time": orders.assign(shipped="", promised=""),
+            "half": orders.assign(shipped=orders["shipped"].where(orders.index % 2 == 0, "")),
+            "no column": orders.drop(columns=["shipped", "promised"])}
+    left = {way: finished_predicting(script, new, tmp_path / way, *given(files), ALONE)
+            for way, new in ways.items()}
+    before = left["as it was"].table
+    assert (before["prediction"] != "").all() and before["prediction"].nunique() > 10
+    added = list(before)[len(orders.columns):]
+    for way, ran in left.items():
+        assert ran.table[added].to_numpy().tolist() == before[added].to_numpy().tolist(), way
+    for dataset in (BAKES, STAFFING):
+        assert says(left["no time"].printed, f"{len(orders)} of {len(orders)} rows",
+                    "no shipped yet")
+        assert says(left["no time"].printed, dataset, "known by now"), left["no time"].printed
+        assert says(left["not shipped"].printed, dataset, "known before that")
+    assert "no shipped yet" not in left["as it was"].printed
+
+
+def test_as_of_a_time_before_every_row_nothing_dated_is_read(explored: Explored, tmp_path: Path
+                                                             ) -> None:
+    script = predicts_all(explored)
+    text = script.read_text(encoding="utf-8")
+    assert text.count('AS_OF = ""') == 1
+    script.write_text(text.replace('AS_OF = ""', 'AS_OF = "2024-12-31"'), encoding="utf-8")
+    left = finished_predicting(script, new_orders(), tmp_path / "away")
+    for dataset in (BAKES, STAFFING):
+        assert says(left.printed, f"0 of {ROWS} rows read at least one row of {dataset}")
+    assert set(left.table[OUTSIDE]) == {"yes"}
+    script.write_text(text.replace('AS_OF = ""', 'AS_OF = "last week"'), encoding="utf-8")
+    assert "AS_OF" in predicted(script, new_orders(), tmp_path / "wrong").printed
+
+
+@pytest.mark.parametrize("wrong", ["bakes=newer.csv", "clean-bake-1=newer.csv", "gone.csv"])
+def test_a_wrong_name_in_the_command_stops_it_and_nothing_is_predicted(
+        walk: Explored, tmp_path: Path, wrong: str) -> None:
+    asked = f"{BAKES}={wrong}" if wrong == "gone.csv" else wrong
+    left = predicted(predicts_all(walk), new_orders(), tmp_path / "away", asked)
+    assert left.table is None
+    assert "Nothing was predicted" in left.printed and wrong in left.printed
+    assert BAKES in left.printed
+
+
+def without_the_trays(path: Path) -> str:
+    table_at(path).drop(columns="trays").to_csv(path, index=False)
+    return "trays"
+
+
+def with_a_header_alone(path: Path) -> str:
+    table_at(path).iloc[:0].to_csv(path, index=False)
+    return path.name
+
+
+@pytest.mark.parametrize("spoil", [without_the_trays, with_a_header_alone])
+def test_a_given_file_that_lacks_something_is_a_warning(
+        walk: Explored, tmp_path: Path, spoil: Callable[[Path], str]) -> None:
+    script = predicts_all(walk)
+    _, files = renamed_files(tmp_path / "files")
+    missing = spoil(files[BAKES])
+    left = finished_predicting(script, new_orders(), tmp_path / "away",
+                               *given({BAKES: files[BAKES]}))
+    assert missing in left.printed
+    # None of the file's orders is among these, so they read the Study's bakes as before.
+    assert_as_published(walk, model_predicted_by(script), left.table)
+
+
+def linked_rows_named_in(script: Path) -> dict[str, str]:
+    """The script's `LINKED_ROWS`, the file of each linked dataset it looks for."""
+    (named,) = [ast.literal_eval(node.value)
+                for node in ast.parse(script.read_text(encoding="utf-8")).body
+                if isinstance(node, ast.Assign) and node.targets[0].id == "LINKED_ROWS"]
+    return named
+
+
+def test_the_script_opens_with_the_files_it_needs_of_each_dataset(walk: Explored) -> None:
+    script = predicts_all(walk)
+    text = script.read_text(encoding="utf-8")
+    body = ast.parse(text).body
+    named = {node.targets[0].id: node.lineno for node in body if isinstance(node, ast.Assign)}
+    (first,) = [node.lineno for node in body
+                if isinstance(node, ast.FunctionDef) and node.name == "predict"]
+    assert max(named[name] for name in ("NEW_ROWS", "PREDICTIONS", "LINKED_ROWS",
+                                        "ADD_STUDY_ROWS")) < first
+    files = linked_rows_named_in(script)
+    assert set(files) == set(LINKED)
+    assert len({*files.values()}) == len(LINKED)
+    opening = " ".join(ast.get_docstring(ast.parse(text)).split())
+    for dataset in LINKED:
+        assert dataset in opening
+    assert f"{BAKES}=" in opening and ALONE in opening
+    assert "AS_OF" in named and named["AS_OF"] < first
+    for told in (opening, (walk.packet / "README.md").read_text(encoding="utf-8")):
+        for name in ("shipped", "promised", "baked_at", "worked_on", "AS_OF"):
+            assert name in told
+
+
+def test_a_model_that_reads_no_other_dataset_asks_for_none(walk: Explored) -> None:
+    (baseline,) = [script for model, script in predicting_scripts_of(walk).items()
+                   if "baseline" in model]
+    text = baseline.read_text(encoding="utf-8")
+    assert "LINKED_ROWS" not in text
+    for dataset in LINKED:
+        assert dataset not in text
+    # Another model of the run does.
+    assert "LINKED_ROWS" in predicts_all(walk).read_text(encoding="utf-8")
+
+
+def test_the_packet_says_how_to_give_the_other_datasets_newer_rows(walk: Explored) -> None:
+    readme = (walk.packet / "README.md").read_text(encoding="utf-8")
+    assert "no predicting script" not in readme
+    assert "has no script that predicts new rows" not in readme
+    assert re.search(r"python predict/\S+-predict\.py new_rows\S* \S+ .*clean-\w+-1=", readme)
+    assert ALONE in readme
+
+
+def test_the_recipe_and_the_script_hold_no_key_of_a_linked_row(walk: Explored) -> None:
+    script = predicts_all(walk)
+    keys = {key for key in raw_tables()["orders"]["order_id"] if key}
+    for path in (script, script.with_suffix(".json")):
+        held = set(re.findall(r"\bA\d{5}\b", path.read_text(encoding="utf-8")))
+        assert not held & keys, path.name
 
 
 # --- How it grows -----------------------------------------------------------------------------

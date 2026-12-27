@@ -174,6 +174,10 @@ FILES: tuple[str, ...] = (
     "steps_explore_node_gains.py", "report_explore_node_gains.py",  # 19 what each Node adds
     # 24 a model made again without the Toolbox: its recipe, its script, the code it copies
     "replay_recipe.py", "replay_script.py", "replay_functions.py",
+    # 26 new rows predicted without it: the scripts of a run, a recipe, what its steps learned,
+    # the two files built from it, and the code they copy
+    "predict_script.py", "predict_recipe.py", "predict_learned.py", "predict_script_text.py",
+    "predict_functions.py", "predict_linked.py", "predict_notes.py",
     "reader_notes.py", "reader_notes.html",             # 40 a reader's notes on a Report
     # 44 the run log, in a folder of its own: the log, the actions it can hold, each column's
     # Lineage (first 0.1's) and the trace; and explore's rows of it.
@@ -246,8 +250,10 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("L5 Workflow Reports", (
         "replay_recipe", "replay_script", "replay_estimates", "replay_effects",
         "replay_experiment", "replay_workflows", "replay_forecast", "replay_periods",
-        "replay_describe", "replay_tables", "report_prepare", "report_explore",
-        "report_periods", "report_effects",
+        "replay_describe", "replay_tables", "predict_functions", "predict_linked",
+        "predict_notes", "predict_script", "predict_recipe", "predict_learned",
+        "predict_script_text", "report_prepare", "report_explore", "report_periods",
+        "report_effects",
         "report_describe", "report_describe_shared", "report_describe_distributions",
         "report_describe_relationships", "report_describe_process",
         "report_explore_cards", "report_explore_confirmation",

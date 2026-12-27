@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from statsmodels.tools.sm_exceptions import IterationLimitWarning
 
+from . import bayesian_network
 from .artifacts import artifact_id_of
 from .cache import read_column_index
 from .conformal import (
@@ -18,17 +19,29 @@ from .conformal import (
 )
 from .records import ArtifactData, StepInputs
 from .steps_explore import NOT_COMPARED_ROWS, _opened_columns, _table_artifact
-from .suite_models import NUMBER_TYPES, ModelFits, ModelRows, ModelScores, quantile_model_of
+from .suite_models import (
+    NUMBER_TYPES, ModelFits, ModelRows, ModelScores, model_name_of, quantile_model_of,
+)
 from .text import number_text, percent_text
 
 
 PREDICTION_INTERVALS = "table:prediction-intervals"
+# The Bayesian network's name among the fits.
+NETWORK = model_name_of(bayesian_network.MODEL, "full")
+# What the models step's setup keeps a skewed Target's two quantile fits under: those on the
+# full list, which every other model's interval is measured from, and the Bayesian network's
+# own, on the columns its graph gives it. A model's interval on a new file is measured from
+# lines of the columns the model reads, so its width has to be calibrated on those same lines.
+SHARED_ENDS, NETWORK_ENDS = "quantile_ends", "network_quantile_ends"
 # The Split shapes that cut by time, where a Segment short of its coverage may have drifted.
 TIME_SPLITS = ("forward_cycles", "blocked_season")
 QUANTILE_ENDS_UNFIT = ("The Target is skewed, but the two quantile regressions fitting its low "
                        "and high ends on the Training rows didn't converge, so each interval "
                        "is the model's own prediction plus or minus a half width calibrated "
                        "from its absolute misses on the Validation part.")
+NETWORK_ENDS_UNFIT = ("The Bayesian network's own two quantile regressions didn't converge, so "
+                      "its interval is its own prediction plus or minus a half width "
+                      "calibrated from its absolute misses on the Validation part.")
 # The prediction intervals table's columns before its value column.
 PREDICTION_INTERVAL_COLUMNS = ["model", "grouping_column", "level", "validation_rows",
                                "uses_pooled"]
@@ -44,11 +57,12 @@ def _interval_kind(target_type: str) -> str:
 
 def _prediction_intervals_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
                              fits: ModelFits, scores: ModelScores,
-                             quantile_ends: QuantileEnds | None, unfit: str) -> ArtifactData:
+                             quantile_ends: dict[str, QuantileEnds | None], unfit: str
+                             ) -> ArtifactData:
     """Each compared model's prediction interval or set, calibrated on the Validation part:
     pooled, and by each level of each Grouping column. The Model cards and the prediction
-    table read them. `quantile_ends` are a skewed Target's two quantile fits, or None;
-    `unfit` says why, where they were tried and didn't converge."""
+    table read them. `quantile_ends` are a skewed Target's quantile fits (`_ends_fitted_on`),
+    and `unfit` says which were tried and didn't converge."""
     coverage = float(inputs.run_file["suite"]["coverage"])
     names = _interval_grouping_of(inputs, profile)
     columns = _opened_columns(inputs.study_folder, profile, names, scores.positions)
@@ -61,7 +75,7 @@ def _prediction_intervals_of(inputs: StepInputs, profile: dict[str, object], row
                                     ends)
     return _prediction_intervals_artifact(rows, calibrations, grouping, coverage,
                                           validation_rows=len(scores.positions),
-                                          uses_ends=ends is not None, unfit=unfit)
+                                          unfit=unfit)
 
 
 def _interval_grouping_of(inputs: StepInputs, profile: dict[str, object]) -> list[str]:
@@ -81,9 +95,8 @@ def _grouping_table(table: pd.DataFrame, names: list[str]) -> pd.DataFrame | Non
 
 def _fitted_quantile_ends(rows: ModelRows, coverage: float
                           ) -> tuple[QuantileEnds | None, str]:
-    """For a skewed number Target, the two quantile fits on Training rows that every model
-    shares; None otherwise, with the sentence saying why where the fits were tried and didn't
-    converge."""
+    """For a skewed number Target, the two quantile fits on the Training rows of `rows`; None
+    otherwise, with the sentence saying why where the fits were tried and didn't converge."""
     with warnings.catch_warnings():
         warnings.filterwarnings("error", category=IterationLimitWarning)
         try:
@@ -92,44 +105,79 @@ def _fitted_quantile_ends(rows: ModelRows, coverage: float
             return None, QUANTILE_ENDS_UNFIT
 
 
-def _quantile_ends_record(ends: QuantileEnds | None) -> dict[str, list[float]] | None:
-    """The quantile fits' coefficients, every digit, for the Confirmation step to rebuild
-    them from without fitting again."""
+def _ends_fitted_on(rows: ModelRows, coverage: float, setup: dict[str, object]
+                    ) -> tuple[dict[str, QuantileEnds | None], str]:
+    """A skewed Target's quantile fits by `SHARED_ENDS` and `NETWORK_ENDS`, each None where it
+    has none, kept in `setup` too, and what to say of those that didn't converge."""
+    shared, unfit = _fitted_quantile_ends(rows, coverage)
+    ends: dict[str, QuantileEnds | None] = {SHARED_ENDS: shared, NETWORK_ENDS: None}
+    setup[SHARED_ENDS] = _quantile_ends_record(shared, rows)
+    if rows.graph_rows is not None:
+        ends[NETWORK_ENDS], network_unfit = _fitted_quantile_ends(rows.graph_rows, coverage)
+        setup[NETWORK_ENDS] = _quantile_ends_record(ends[NETWORK_ENDS], rows.graph_rows)
+        if network_unfit and not unfit:
+            unfit = NETWORK_ENDS_UNFIT
+    return ends, unfit
+
+
+def _quantile_ends_record(ends: QuantileEnds | None, rows: ModelRows
+                          ) -> dict[str, object] | None:
+    """The coefficients of the quantile fits `ends` on `rows`, every digit, for the Confirmation
+    step to rebuild them from without fitting again, with their Predictors and each category's
+    levels in the coefficients' order, for a script that predicts without the Toolbox."""
     if ends is None:
         return None
-    return {"lower": ends.lower.estimator.tolist(), "upper": ends.upper.estimator.tolist()}
+    predictors = list(ends.lower.predictors)
+    levels = {name: list(rows.levels[name]) for name in predictors if name in rows.levels}
+    return {"lower": ends.lower.estimator.tolist(), "upper": ends.upper.estimator.tolist(),
+            "predictors": predictors, "levels": levels}
 
 
 def _saved_quantile_ends_of(rows: ModelRows, setup: dict[str, object]
-                            ) -> QuantileEnds | None:
-    """The quantile fits the models step saved in `setup`, rebuilt from their coefficients."""
-    saved = setup.get("quantile_ends")
-    if saved is None:
-        return None
-    return QuantileEnds(**{
-        end: quantile_model_of(f"quantile_{end}", rows, "full",
-                                pd.DataFrame({"coefficient": saved[end]}))
-        for end in ("lower", "upper")})
+                            ) -> dict[str, QuantileEnds | None]:
+    """The quantile fits the models step saved in `setup` (`_ends_fitted_on`), rebuilt from
+    their coefficients."""
+    ends: dict[str, QuantileEnds | None] = {}
+    for key, fitted_rows in ((SHARED_ENDS, rows), (NETWORK_ENDS, rows.graph_rows)):
+        saved = setup.get(key)
+        ends[key] = None
+        if saved is not None and fitted_rows is not None:
+            ends[key] = QuantileEnds(**{
+                end: quantile_model_of(f"quantile_{end}", fitted_rows, "full",
+                                       pd.DataFrame({"coefficient": saved[end]}))
+                for end in ("lower", "upper")})
+    return ends
 
 
-def _predicted_ends_of(ends: QuantileEnds | None, rows: ModelRows, positions: np.ndarray
-                       ) -> tuple[np.ndarray, np.ndarray] | None:
-    """The quantile fits' two ends predicted on the rows at `positions`, or None."""
-    if ends is None:
-        return None
-    return ends.predict(rows, positions)
+def _predicted_ends_of(ends: dict[str, QuantileEnds | None], rows: ModelRows,
+                       positions: np.ndarray
+                       ) -> dict[str, tuple[np.ndarray, np.ndarray] | None]:
+    """The two ends each of the quantile fits `ends` predicts on the rows at `positions`, or
+    None."""
+    predicted: dict[str, tuple[np.ndarray, np.ndarray] | None] = {}
+    for key, fitted_rows in ((SHARED_ENDS, rows), (NETWORK_ENDS, rows.graph_rows)):
+        fits = ends[key]
+        predicted[key] = None if fits is None else fits.predict(fitted_rows, positions)
+    return predicted
+
+
+def _ends_key_of(model: str) -> str:
+    """Which quantile fits the interval of `model` is measured from, by its name."""
+    return NETWORK_ENDS if model == NETWORK else SHARED_ENDS
 
 
 def _calibrations_of(rows: ModelRows, predictions: dict[str, np.ndarray],
                      positions: np.ndarray, grouping: pd.DataFrame | None, coverage: float,
-                     ends: tuple[np.ndarray, np.ndarray] | None
+                     ends: dict[str, tuple[np.ndarray, np.ndarray] | None]
                      ) -> dict[str, ConformalIntervals | ConformalSets]:
     """Each model's calibration on the Validation rows at `positions`, where `predictions`
-    are its predictions: an interval for a number Target, a set for a Target of classes."""
+    are its predictions: an interval for a number Target, a set for a Target of classes.
+    `ends` are the quantile fits' there (`_predicted_ends_of`)."""
     actual = rows.values[positions]
     if rows.target_type in NUMBER_TYPES:
         return {name: calibrate_intervals(actual, predicted, coverage=coverage,
-                                          grouping=grouping, quantile_ends=ends)
+                                          grouping=grouping,
+                                          quantile_ends=ends[_ends_key_of(name)])
                 for name, predicted in predictions.items()}
     labels = np.asarray(rows.classes, dtype=object)[actual.astype(np.intp)]
     return {name: calibrate_sets(labels, _chances_of(rows.classes, predicted),
@@ -164,14 +212,15 @@ def _chances_of(classes: list[str], predicted: np.ndarray) -> pd.DataFrame:
 def _prediction_intervals_artifact(rows: ModelRows,
                                    calibrations: dict[str, ConformalIntervals | ConformalSets],
                                    grouping: pd.DataFrame | None, coverage: float, *,
-                                   validation_rows: int, uses_ends: bool,
-                                   unfit: str) -> ArtifactData:
+                                   validation_rows: int, unfit: str) -> ArtifactData:
     """One row per model pooled, then one per level of each Grouping column. Each row gives
     the Validation rows, whether the level uses the pooled value for having too few, and the
     value. For a number Target the value is a half width, or a widening of the fitted
-    quantile ends; for a Target of classes it is a chance threshold. `unfit` says why a
-    skewed Target's quantile fits weren't used."""
+    quantile ends; for a Target of classes it is a chance threshold. `unfit` says which of a
+    skewed Target's quantile fits weren't used, and why."""
     number = rows.target_type in NUMBER_TYPES
+    from_ends = {name for name, calibrated in calibrations.items()
+                 if number and calibrated.uses_quantile_ends}
     value = "half_width" if number else "threshold"
     sign = 1 if number else -1
     counts = {} if grouping is None else {name: _level_counts_of(grouping[name])
@@ -195,12 +244,16 @@ def _prediction_intervals_artifact(rows: ModelRows,
              else pd.DataFrame(columns=[*PREDICTION_INTERVAL_COLUMNS, value]))
     table.insert(5, "target_coverage", coverage)
     if number:
-        table["quantile_ends"] = uses_ends
+        table["quantile_ends"] = table["model"].isin(from_ends)
     kind = _interval_kind(rows.target_type)
     how = "each model's chance of the actual class"
-    if uses_ends:
+    if from_ends:
         how = ("the misses from two quantile fits on the Training rows, shared by every "
                "model, since the Target is skewed")
+        if NETWORK in from_ends:
+            how = how.replace("shared by every model", "shared by every model but the "
+                              "Bayesian network, which has two of its own on the columns "
+                              "its graph gives it")
     elif number:
         how = "each model's absolute misses"
     caption = (f"Each model's prediction {kind}, calibrated on the Validation part from {how} "

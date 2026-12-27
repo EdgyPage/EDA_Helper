@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `survival.kaplan_meier_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -50,7 +50,10 @@ half, the median has no value: more than half were still waiting at the data's e
 
 Why one group's curve falls faster than another's: a group is a set of Units, and other
 differences between those Units may explain the gap. Nor where the curve goes past the last day
-any Unit was seen.
+any Unit was seen. Where a group was followed for fewer than 30, 90 or 365 days, the Report gives
+no share for that day and says why. The one exception is a curve that has fallen to 0: every Unit
+still followed had the event, so its share stays 0. Near a curve's end few Units are left, so
+read the interval there.
 
 ## Going further
 
@@ -62,11 +65,16 @@ half to the day its upper edge does.
 
 ## Sources
 
-- Kaplan, E. L. and Meier, P. (1958), "Nonparametric estimation from incomplete observations",
-  Journal of the American Statistical Association 53: the product-limit curve.
-- Kalbfleisch, J. D. and Prentice, R. L. (2002), The Statistical Analysis of Failure Time Data,
-  2nd ed., section 1.4: Greenwood's variance and the log-log interval.
-- Brookmeyer, R. and Crowley, J. (1982), Biometrics 38, pages 29 to 41: an interval for the
-  median read from the curve's band.
-- statsmodels' documentation, "SurvfuncRight", www.statsmodels.org/stable/duration.html: the
-  reference the Toolbox's curves and bands are tested against.
+- Wikipedia, "Kaplan-Meier estimator",
+  en.wikipedia.org/wiki/Kaplan%E2%80%93Meier_estimator. The curve as a product of 1 less d/n, and
+  Greenwood's variance.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 8.2.1.5 Empirical model fitting - distribution
+  free (Kaplan-Meier) approach, www.itl.nist.gov/div898/handbook/apr/section2/apr215.htm. Units
+  without the event count until they leave, and not after.
+- The reference manual of R's survival package, cran.r-project.org/web/packages/survival/survival.pdf.
+  Under "plot.survfit", the interval worked on the log of minus the log of the share; under
+  "print.survfit", the median and its interval read where the curve and its band cross a half; and
+  under "summary.survfit", that a share past the curve's end is often badly off, so the Toolbox
+  gives none.
+- statsmodels' documentation of its survival methods, www.statsmodels.org/stable/duration.html. The
+  `SurvfuncRight` the Toolbox's curves and bands are tested against.

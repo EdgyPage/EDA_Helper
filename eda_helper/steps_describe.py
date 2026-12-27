@@ -89,7 +89,8 @@ from .suite_models import MOST_LEVELS
 from .suite_transforms import days_since_first_date, numbers_of
 from .text import number_text
 from .text_features import TEXT_SAMPLE_ROWS
-from .text_features import PRIVACY_ROWS, PRIVACY_UNITS, stop_words_of, top_terms_of
+from .text_features import (PRIVACY_ROWS, PRIVACY_UNITS, TOP_TERM_RATIOS, stop_words_of,
+                            top_terms_of)
 from .wording import joined_as_list, sample_size_text
 
 # The seed of every sample, bootstrap and clustering describe makes, stated with each.
@@ -587,7 +588,8 @@ def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset, log: list[L
             found = (f"The words of {text} that set each level of {grouping} apart: each "
                      "word's log-odds ratio, with its "
                      f"{intervals.level_text(level)} interval, found on "
-                     f"{number_text(rows_read)} selected rows. A word shows only where its "
+                     f"{number_text(rows_read)} selected rows. {TOP_TERM_RATIOS} "
+                     "A word shows only where its "
                      f"interval lies above 0 and {floor}, and digits, emails and web "
                      "addresses are masked first, so no text is shown as written. "
                      "Exploratory: a word goes with a level; it says nothing of why.")

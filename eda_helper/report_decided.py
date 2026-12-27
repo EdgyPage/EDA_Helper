@@ -24,6 +24,7 @@ import pandas as pd
 from . import page, report
 from .artifacts import artifact_id_of
 from .charts_findings import CONTROL_CHART_WORDS
+from .predict_script import scripts_html
 from .records import LogRow, StepInputs
 from .replay_recipe import scripts_text_of
 from .report_pages import Section, page_pattern
@@ -129,7 +130,7 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
     standing = standing_rows(links.log)
     sections = [_picked_section(standing, links), _linked_section(standing, links),
-                _left_out_section(standing, links), _scripts_section(standing),
+                _left_out_section(standing, links), _scripts_section(links),
                 _contents_section(links.workflow), _log_section(links.log, links),
                 *_lives_sections(links.log, links), _actions_section(links.log)]
     return [section for section in sections if section is not None]
@@ -182,9 +183,9 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
                    finding="".join(parts))
 
 
-def _scripts_section(standing: list[LogRow]) -> Section | None:
+def _scripts_section(links: report.ReportLinks) -> Section | None:
     """The Replay scripts of a run's estimates; None for a run of another Workflow."""
-    paragraphs = scripts_text_of(standing)
+    paragraphs = scripts_text_of(links)
     if not paragraphs:
         return None
     return Section(key="scripts", label="Make the numbers again",
@@ -491,7 +492,7 @@ def _life_html(model: str, rows: list[LogRow], replaced_by: dict[int, int],
     named = page.escaped_text(model)
     # The anchor sits inside the closed section, so a link to it opens the section.
     life = (f'<div id="{_LIFE}{named}" data-life="{named}">{_in_short_html(rows, replaced_by)}'
-            f"<ol>{steps}</ol>{place}</div>")
+            f"{scripts_html(model, links)}<ol>{steps}</ol>{place}</div>")
     return page.collapsed(title, life)
 
 
@@ -534,14 +535,19 @@ def _settings_text(fitted: LogRow) -> str:
         else:
             changed.append(f"{vetted[name].shown_as(value)} (the default is "
                            f"{vetted[name].default_text})")
-    if fitted.parameters["class_balance"] != "none":
-        changed.append(f"classes balanced by {fitted.parameters['class_balance']}")
+    balance = fitted.parameters.get("class_balance")
+    unknown = "" if balance is not None else (
+        "the run log doesn't say how its classes were balanced, but its other settings are "
+        "known")
+    if balance not in (None, "none"):
+        changed.append(f"classes balanced by {balance}")
     if fitted.parameters["reads_interactions"]:
         changed.append("with interactions")
     if not changed and not at_default:
-        return "it has none to choose"
+        return f"{unknown}: it has none to choose" if unknown else "it has none to choose"
     kept = f"at the default, {joined_as_list(at_default)}" if at_default else ""
-    return "; ".join(filter(None, [joined_as_list(changed) if changed else "", kept]))
+    return "; ".join(filter(None, [joined_as_list(changed) if changed else "", kept,
+                                   unknown]))
 
 
 def _ranking_score_text(scores: list[dict[str, object]]) -> str:

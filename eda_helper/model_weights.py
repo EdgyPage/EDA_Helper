@@ -44,7 +44,8 @@ list:
 - **forest** and **boosted**: trees, whose answers are averaged or added up;
 - **neighbours_tree** and **neighbours_all**: kNN, which searches its kept rows as scikit-learn
   does, through its k-d tree or one by one;
-- **cox**: a row's risk and its share without the event at each horizon.
+- **cox**: a row's risk and its share without the event at each horizon, NaN past the last day a
+  Training Unit was followed.
 
 The files can hold Training values, such as kNN's rows and a tree's thresholds, so they stay in
 the Study with the saved model. Only their hashes go in the Data packet.

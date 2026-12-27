@@ -3,14 +3,14 @@
 Level: Beyond
 Kind: Method
 Runs as: `text_features.top_terms_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
 The top terms by group are the words in a free-text column that set one group's rows apart
 from the others. For each level of a Grouping column, or for the yes and no rows of a yes/no
-Target, it lists up to 15 words, each held by a larger share of that level's rows than of the
-rest. "Frostbite" and "glacier" might top the north site's list, and "sunburn" the
+Target, it lists up to 15 words, each a larger share of the words in that level's rows than of the
+words in the rest. "Frostbite" and "glacier" might top the north site's list, and "sunburn" the
 south's.
 
 ## When the Toolbox runs or proposes it
@@ -37,15 +37,30 @@ looking through the data, so each list is Exploratory: a lead to check, not a se
 
 ## Its effect size, and how to read it
 
-Each term has a log-odds ratio with its interval. The odds of a term are the share of
-rows holding it over the share that don't; the ratio compares that level's odds with the
-other levels'. A log-odds ratio of 0 means the level's rows hold the word as often as the
-rest; each step of 0.7 doubles the odds.
+Each term has two ratios. `share_ratio` says how large the difference is: how many times as large a
+share of the level's words the term is as of the other levels' words, from the plain counts. 1 means
+the same share, and "endless" that no other level's rows hold it. `log_odds` is there to choose and
+order the list: its interval says how sure the data are that there is a difference, and the order
+is by `log_odds` over its standard error.
 
-For example: "frostbite" has a log-odds ratio of 2.1 for the north site (95% interval 1.9 to
-2.3), so a north row's odds of holding it are about 8 times the other sites'. A term is listed
-only when its whole interval lies above 0, and the list is ranked by the ratio over its
-standard error.
+`log_odds` is a log-odds ratio. The odds of a term are its count over the count
+of all the other words that pass the floor, each word counted once a row. The ratio compares that
+level's odds with the other levels'. A log-odds ratio of 0 means the word is as large a share of
+the level's words as of the rest's; each step of 0.7 doubles the odds.
+
+**The log-odds ratio is much smaller than the one in the rows themselves**, since the method pulls
+every ratio toward 0 (see Going further). For example, "frostbite" is 800 of the 10,000 words
+counted at the north site and 200 of the 10,000 counted at the others: 8% against 2%, so its
+`share_ratio` is 4. Its plain odds are 4.3 times as high at the north site, a little more than 4
+since odds set a word against the other words only: 800 to 9,200, against 200 to 9,800. The Toolbox
+shows a `log_odds` of 0.43 (95% interval 0.35 to 0.50), which is odds 1.5 times as high. The interval
+is for the pulled ratio, so it needn't hold the plain one. Unless a word is very common, its
+`log_odds` can't pass about 1.4, odds about 4 times as high, even where only one level uses it.
+
+So read the list's order for which words lead, and `share_ratio` for how many times as large a
+share. It has no interval, and for a word that few rows hold it can be large by chance. A term is
+listed only when its whole interval lies above 0, and the list is ranked by the log-odds ratio over
+its standard error.
 
 ## What it can't tell you
 
@@ -60,20 +75,26 @@ text, in a new run.
 
 ## Going further
 
-A plain log-odds ratio swings wildly for a rare word: one row more or less can double it.
-Monroe, Colaresi and Quinn's method adds, to each word's counts, a prior count in proportion
-to how often the word appears across all of Training, which pulls a rarely seen word's ratio
-toward 0 and leaves a common word's nearly where it was. With y the rows of the level holding
-the word, n all the level's word counts, a the prior count of the word (its share of all
-Training's word counts, times those counts) and a0 the prior's total (all Training's word
-counts), the level's log-odds is log((y + a) / (n + a0 - y - a)); the ratio subtracts the same
-for the other levels. Its variance is close to 1 / (y + a) for the level plus the same for the
-rest, which gives the normal interval. Ranking by the ratio over its standard error favours
-words the data are surest of, over large ratios from few rows.
+A plain log-odds ratio swings wildly for a rare word: one row more or less can double it. Monroe,
+Colaresi and Quinn's method adds, to each word's counts, a prior count in proportion to how often
+the word appears across all of Training, which pulls its ratio toward 0. How far depends on the
+prior's size, which whoever uses the method chooses. The Toolbox's prior is as large as all of
+Training's word counts, so it outweighs any one level's own counts and pulls every word's ratio
+strongly, a common word's as much as a rare one's, and most of all in a small level. With y the
+rows of the level holding the word, n all the level's word counts, a the prior count of the word
+(its share of all Training's word counts, times those counts, which is the word's own count over
+Training) and a0 the prior's total (all Training's word counts), the level's log-odds is log((y +
+a) / (n + a0 - y - a)); the ratio subtracts the same for the other levels. Its variance is close to
+1 / (y + a) for the level plus the same for the rest, which gives the normal interval. Ranking by
+the ratio over its standard error favours words the data are surest of, over large ratios from few
+rows.
 
 ## Sources
 
-- Monroe, Colaresi and Quinn (2008), "Fightin' Words: Lexical Feature Selection and
-  Evaluation for Identifying the Content of Political Conflict", Political Analysis 16(4),
-  pages 372 to 403, section 3.5, gives the log-odds ratio with an informative Dirichlet prior,
-  its variance and the ranking by its z-score.
+- Monroe, B. L., Colaresi, M. P., & Quinn, K. M. (2008). Fightin' Words: Lexical Feature Selection
+  and Evaluation for Identifying the Content of Political Conflict. Political Analysis, 16(4),
+  372-403, doi:10.1093/pan/mpn018. Freely readable at languagelog.ldc.upenn.edu/myl/Monroe.pdf.
+  Section 3.3 gives the log-odds ratio with a prior and its variance, section 3.4 the ranking by
+  the ratio over its standard error, and section 3.5.1 the prior in proportion to how often each
+  word appears, whose size sets how far a ratio is pulled toward 0. Taking all of Training's word
+  counts as that size, and counting a word once a row, are the Toolbox's choices.

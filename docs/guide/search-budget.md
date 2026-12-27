@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `search.allowance_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -86,8 +86,9 @@ Confirmation part.
 
 - Li, L., Jamieson, K., DeSalvo, G., Rostamizadeh, A., & Talwalkar, A. (2018). Hyperband: a
   novel bandit-based approach to hyperparameter optimization. Journal of Machine Learning
-  Research, 18(185), 1-52. Spending a fixed budget of work over candidate settings, more of it
-  on the promising ones.
+  Research, 18(185), 1-52, jmlr.org/papers/v18/16-558.html. A fixed budget of work spread over
+  candidate settings, more of it on the promising ones.
 - scikit-learn user guide, "Tuning the hyper-parameters of an estimator",
-  scikit-learn.org/stable/modules/grid_search.html. See "Searching for optimal parameters with
-  successive halving" for a budget of resources split over rounds.
+  scikit-learn.org/stable/modules/grid_search.html, the section on successive halving: many
+  candidates start on few rows, and each round keeps the best of them and gives those more rows.
+  The 60 fits, the 20 minutes and a budget that never stops the search are Toolbox choices.

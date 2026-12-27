@@ -108,7 +108,7 @@ from .suite_transforms import (_arithmetic_combination_of, _box_cox_of, _commone
                                fitted_power_of, numbers_of, ranked_training_levels_of,
                                smeared_means, straightened_columns_of, straightened_values_of,
                                training_centers_of)
-from .survival import _harrell_c, durations_of
+from .survival import COX_TIES, _harrell_c, durations_of
 from .text_features import basic_features_of, fit_bag_of_words, fit_tfidf
 from .units import SECONDS, keyed_rows_of
 
@@ -595,12 +595,39 @@ def add_linked_columns(columns: dict[str, pd.Series], linked: dict[str, pd.Serie
                        last_values: dict[str, str] | None = None,
                        levels_kept: dict[str, dict[str, object]] | None = None,
                        summaries: dict[str, dict[str, str | None]] | None = None) -> None:
-    """Add what the columns `linked` of another dataset, `dataset`, say of each row: of its rows
-    with the same `keys`, known by `known_at` before the row's cutoff, or dated its own day
-    where either has no hour, the value of each column of `last_values` in the last one, by the
-    name to give it, and each of `summaries`, by its name, as its kind and the column it is of.
-    With no `known_at`, its values never change. Say how many rows read one, and how many read
-    one of the cutoff's own day, beside the run's `rows_that_read` and `rows_on_a_date`."""
+    """Add what the columns `linked` of another dataset, `dataset`, say of each row
+    (`join_linked_columns`). Say how many rows read one, and how many read one of the cutoff's
+    own day, beside the run's `rows_that_read` and `rows_on_a_date`."""
+    if last_values is None:
+        last_values = {}
+    if levels_kept is None:
+        levels_kept = {}
+    if summaries is None:
+        summaries = {}
+    counts, is_on_a_date = join_linked_columns(
+        columns, linked, keys=keys, known_at=known_at, outcome_time=outcome_time,
+        earlier_cutoff=earlier_cutoff, last_values=last_values, levels_kept=levels_kept,
+        summaries=summaries)
+    counted = [name for name, made in summaries.items() if made["kind"] == COUNT_SUMMARY]
+    gets = [f"0 in {name}" for name in counted]
+    if last_values or len(summaries) > len(counted):
+        gets = ["missing values", *gets]
+    say_rows_matched(dataset, counts, int(is_on_a_date.sum()), gets, rows_that_read,
+                     rows_on_a_date)
+
+
+def join_linked_columns(columns: dict[str, pd.Series], linked: dict[str, pd.Series], *,
+                        keys: list[str], known_at: str | None, outcome_time: str | None,
+                        earlier_cutoff: str | None, last_values: dict[str, str],
+                        levels_kept: dict[str, dict[str, object]],
+                        summaries: dict[str, dict[str, str | None]]
+                        ) -> tuple[np.ndarray, np.ndarray]:
+    """Add what the columns `linked` of another dataset say of each row: of its rows with the
+    same `keys`, known by `known_at` before the row's cutoff, or dated its own day where either
+    has no hour, the value of each column of `last_values` in the last one, by the name to give
+    it, and each of `summaries`, by its name, as its kind and the column it is of. With no
+    `known_at`, its values never change. Return how many each row read, and whether the last of
+    those is of the cutoff's own day."""
     codes = link_codes_of(columns, linked, keys)
     known = None if known_at is None else linked[known_at]
     times = [] if known_at is None else [known]
@@ -612,20 +639,9 @@ def add_linked_columns(columns: dict[str, pd.Series], linked: dict[str, pd.Serie
     keyed = keyed_rows_of(codes.linked, codes.count,
                           None if known is None else known.to_numpy(dtype=SECONDS))
     matches = _matches_among(keyed, codes.targets, cutoffs)
-    if last_values is None:
-        last_values = {}
-    if levels_kept is None:
-        levels_kept = {}
-    if summaries is None:
-        summaries = {}
-    on_a_date = 0
+    is_on_a_date = np.zeros(len(cutoffs), dtype=bool)
     if known is not None:
-        on_a_date = int(rests_on_a_date(matches.last_rows, known, earliest).sum())
-    counted = [name for name, made in summaries.items() if made["kind"] == COUNT_SUMMARY]
-    gets = [f"0 in {name}" for name in counted]
-    if last_values or len(summaries) > len(counted):
-        gets = ["missing values", *gets]
-    say_rows_matched(dataset, matches.counts, on_a_date, gets, rows_that_read, rows_on_a_date)
+        is_on_a_date = rests_on_a_date(matches.last_rows, known, earliest)
     for source, name in last_values.items():
         columns[name] = rows_at(linked[source], matches.last_rows)
         if source in levels_kept:
@@ -638,6 +654,7 @@ def add_linked_columns(columns: dict[str, pd.Series], linked: dict[str, pd.Serie
         matches, numbers, known, cutoffs, in_days=any_holds_only_dates(times))}
     for name, made in summaries.items():
         columns[name] = pd.Series(found[made["kind"], made["column"]])
+    return matches.counts, is_on_a_date
 
 
 def say_rows_matched(dataset: str, counts: np.ndarray, on_a_date: int, gets: list[str],
@@ -1082,22 +1099,31 @@ def known_numbers_of(columns: dict[str, pd.Series], number: str) -> pd.Series:
     return columns[number] if filled is None else columns[number].mask(filled == 1)
 
 
-def pair_columns_of(columns: dict[str, pd.Series], split: dict[str, object],
-                    straightened: dict[str, dict[str, object] | None] | None, seed: int
-                    ) -> dict[str, pd.Series]:
-    """`columns` with each that `straightened` names read through its power (a `transform` and
-    its `lambda`), or, where that is None, through the one that fits its Training values
-    best. Where `straightened` is None, every column stays as it is."""
-    if straightened is None:
-        return columns
-    training = interaction_rows_of(split)
+def pair_powers_of(columns: dict[str, pd.Series], training: np.ndarray,
+                   straightened: dict[str, dict[str, object] | None], seed: int
+                   ) -> dict[str, dict[str, object]]:
+    """The power (a `transform` and its `lambda`) each column of `straightened` goes through:
+    the one given, or, where that is None, the one that fits its values on the `training` rows
+    best."""
     powers = {}
     for number, power in straightened.items():
         if power is None:
             power = fitted_power_of(numbers_of(known_numbers_of(columns, number))[training],
                                     seed)
         powers[number] = power
-    return straightened_columns_of(columns, powers, training)
+    return powers
+
+
+def pair_columns_of(columns: dict[str, pd.Series], split: dict[str, object],
+                    straightened: dict[str, dict[str, object] | None] | None, seed: int
+                    ) -> dict[str, pd.Series]:
+    """`columns` with each that `straightened` names read through its power
+    (`pair_powers_of`). Where `straightened` is None, every column stays as it is."""
+    if straightened is None:
+        return columns
+    training = interaction_rows_of(split)
+    return straightened_columns_of(
+        columns, pair_powers_of(columns, training, straightened, seed), training)
 
 
 def add_centered_product(columns: dict[str, pd.Series], split: dict[str, object], *,
@@ -1894,7 +1920,8 @@ def fit_hazards(rows: dict[str, object], *, predictors: list[str], types: dict[s
     at = np.flatnonzero(rows["part"] == 0)
     terms = _cox_terms_of(rows["columns"], predictors, types, at)
     fitted = PHReg(rows["time"][at], terms.design_of(rows["columns"])[at],
-                   status=rows["event"][at].astype(np.float64)).fit(maxiter=COX_ITERATIONS)
+                   status=rows["event"][at].astype(np.float64), ties=COX_TIES
+                   ).fit(maxiter=COX_ITERATIONS)
     return {"terms": terms, "coefficients": np.asarray(fitted.params)}
 
 

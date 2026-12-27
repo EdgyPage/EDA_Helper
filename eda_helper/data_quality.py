@@ -12,7 +12,7 @@ card, not by a rule.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from operator import eq, ge, gt, le, lt, ne
 from typing import NoReturn
@@ -32,7 +32,7 @@ GRAMMAR = ('A rule compares a column with a number or with another column by <, 
            "letters, digits and _, and a number in digits, such as 3, -2 or 0.5.")
 
 # Each comparison a rule may make, by its operator.
-COMPARED_BY: dict[str, Callable[[object, object], object]] = {
+COMPARED_BY = {
     "<": lt, "<=": le, ">": gt, ">=": ge, "==": eq, "!=": ne}
 
 # What every refusal of a rule asks the person to do.
@@ -118,6 +118,42 @@ def rule_failures(rules: Sequence[QualityRule], columns: Mapping[str, pd.Series]
         counts.append(int(fails.sum()))
         failing |= fails
     return RuleFailures(counts=counts, rows=failing)
+
+
+@dataclass(frozen=True, kw_only=True)
+class FaultyRows:
+    """The rows of a dataset that prepare may leave out: those that fail a rule (`failures`),
+    those that repeat an earlier row in every column (`copies`), and by each Unit key that
+    repeats, those that hold a key an earlier row holds, no copy among them (`repeats`)."""
+
+    failures: RuleFailures
+    copies: np.ndarray
+    repeats: dict[str, np.ndarray]
+
+    def left_out(self, *, copies: bool, repeated: Sequence[str]) -> np.ndarray:
+        """Which rows to leave out: those that fail a rule; where `copies`, those that repeat an
+        earlier row; and those that repeat one of the keys `repeated`."""
+        is_left_out = self.failures.rows
+        if copies:
+            is_left_out = is_left_out | self.copies
+        for column in repeated:
+            if column in self.repeats:
+                is_left_out = is_left_out | self.repeats[column]
+        return is_left_out
+
+
+def faulty_rows_of(columns: Mapping[str, pd.Series], rules: Sequence[QualityRule],
+                   unit_keys: Sequence[str]) -> FaultyRows:
+    """The rows of `columns`, all the columns of a dataset, that fail one of `rules`, repeat
+    another row, or repeat one of `unit_keys`."""
+    copies = duplicate_rows(columns)
+    repeats = {}
+    for column in unit_keys:
+        is_repeat = np.zeros(len(copies), dtype=bool)
+        is_repeat[~copies] = repeated_keys(columns[column][~copies])
+        if is_repeat.any():
+            repeats[column] = is_repeat
+    return FaultyRows(failures=rule_failures(rules, columns), copies=copies, repeats=repeats)
 
 
 def duplicate_groups(columns: Mapping[str, pd.Series]) -> np.ndarray:

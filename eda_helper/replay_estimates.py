@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import itertools
 import json
-from collections.abc import Callable
+import re
 from dataclasses import dataclass, field, replace
+from typing import NoReturn
 
 from .artifacts import id_name_of
 from .cache import DATE_TYPES
@@ -25,11 +26,12 @@ from .effects_models import EVERY_UNIT, OLS
 from .graph import (DURATION, AttachedDataset, CausalGraph, Node, columns_of,
                     event_columns_among, event_columns_of)
 from .records import LogRow
-from .refusals import Refused, refuse
+from .refusals import made_or_reason, refuse
 from .replay_effects import (CONFIRMED, EARLIER, dependence_name_of, effect_name_of,
                              question_name_of)
 from .replay_experiment import (EVERY_ROW, LEVEL_NUMBERS, balance_name_of, effect_name_in,
                                 level_name_of, term_name_in)
+from .run_log.actions import ACTIONS
 from .run_log.log import standing_rows
 from .steps_effects import (_date_read_of, _DatasetRead, _is_left_out, _keys_of,
                             _known_no_earlier_than, _Links, _measured_nodes_of, _unit_edges_of)
@@ -134,12 +136,11 @@ def estimates_in(rows: list[LogRow]) -> dict[str, Estimates | str]:
     can't be made, as the end of a sentence. None for a run of another Workflow."""
     standing = standing_rows(rows)
     if any(row.action == "design_read" for row in standing):
-        return {EXPERIMENT: _estimates_or_reason(_experiment_of, standing)}
+        return {EXPERIMENT: made_or_reason(_experiment_of, standing)}
     found = {}
     for target in dict.fromkeys(row.target for row in standing
                                 if row.action == "effect_estimated"):
-        found[script_name_of(target)] = _estimates_or_reason(_effects_of_target, standing,
-                                                             target)
+        found[script_name_of(target)] = made_or_reason(_effects_of_target, standing, target)
     return found
 
 
@@ -148,15 +149,19 @@ def script_name_of(target: str) -> str:
     return f"effects-{id_name_of(target)}"
 
 
-def _estimates_or_reason(make: Callable[..., Estimates], *given: object) -> Estimates | str:
-    """What `make` gives, or why the log can't give it."""
-    try:
-        return make(*given)
-    except Refused as refusal:
-        return str(refusal).removesuffix(".")
-
-
 # --- Reading the log --------------------------------------------------------------------------
+
+
+# What each action whose row a script can't do without says, in words.
+_ROWS_NEEDED = {
+    "constants_used": "which numbers and software versions the fits used",
+    "dataset_used": "how the run read its Clean dataset",
+    "design_fitted": "how the design was fitted",
+    "design_read": "what the design of the experiment is",
+    "graph_read": "which Causal graph the run read",
+    "model_fitted": "how the model was fitted",
+    "target_read": "how the run read the Target",
+    "units_built": "how the row of each Unit was built"}
 
 
 def _step(function: str, note: str = "", **parameters: object) -> dict[str, object]:
@@ -171,9 +176,21 @@ def _required_of(row: LogRow, *names: str) -> list[object]:
     """Each of the parameters `names` of `row`, refused where the row lacks one."""
     for name in names:
         if name not in row.parameters:
-            refuse(f"the run log doesn't hold {name} in a row of {row.action}. Restore the "
-                   "run's Data packet, or make a new run")
+            _refuse_short_log(_words_for(name, row.action), f"{name}, in {row.action}")
     return [row.parameters[name] for name in names]
+
+
+def _words_for(name: str, action: str) -> str:
+    """What the value `name` of a row of `action` holds, in the first words of the log's own
+    dictionary."""
+    held = ACTIONS[action].parameters | ACTIONS[action].may_fill
+    return re.split(r"[;:]|\. ", held.get(name, "a value the script needs"))[0]
+
+
+def _refuse_short_log(what: str, name: str) -> NoReturn:
+    """Refuse a script whose run log doesn't say `what`, which the log calls `name`. It names no
+    model, so that the models of one reason are named together."""
+    refuse(f"The run log doesn't say {what} ({name}).")
 
 
 def _rows_of(rows: list[LogRow], action: str) -> list[LogRow]:
@@ -185,7 +202,7 @@ def _first_row(rows: list[LogRow], action: str) -> LogRow:
     """The first row of `action`, refused where there is none."""
     found = _rows_of(rows, action)
     if not found:
-        refuse(f'the run log holds nothing of the action "{action}". Make a new run')
+        _refuse_short_log(_ROWS_NEEDED[action], action)
     return found[0]
 
 
@@ -538,8 +555,9 @@ def _question_steps_of(asked: list[LogRow], effects: list[LogRow], drawn: _Drawn
     for row in asked:
         graph, columns, held = _required_of(row, "graph", "columns", "held_fixed_with_column")
         if (graph, row.column) not in first:
-            refuse(f"the run log holds no estimate of {row.column} under {graph} to compare "
-                   "with the one a question about that graph asks for. Make a new run")
+            _refuse_short_log(f"what the effect of {row.column} is under {graph}, to compare "
+                              "with the one a question about that graph asks for",
+                              "effect_estimated")
         ends, better, confidence = _required_of(first[graph, row.column], "contrast", "better",
                                                 "confidence")
         steps.append(_step("estimate_with_columns", graph=graph, exposure=row.column,
@@ -571,12 +589,11 @@ def _effects_datasets_of(rows: list[LogRow], columns: dict[str, dict[str, dict[s
     datasets = []
     for name, own_steps in steps.items():
         if name not in used:
-            refuse(f"the run log doesn't say how {name} was read. Make a new run")
+            _refuse_short_log(f"how {name} was read", "dataset_used")
         held = columns.get(name, {})
         for each in wanted[name]:
             if each is not None and each not in read_anywhere:
-                refuse(f"the run log doesn't say how the column {each} of {name} was read. "
-                       "Make a new run")
+                _refuse_short_log(f"how the column {each} of {name} was read", "column_read")
         # A date read as known can be another dataset's of the same Node.
         datasets.append(DatasetNeeded(name=name, used=used[name], columns=held, steps=own_steps,
                                       wanted=[each for each in wanted[name] if each in held]))

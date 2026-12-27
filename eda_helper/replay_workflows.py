@@ -15,12 +15,12 @@ from .artifacts import artifact_id_of
 from .forecasting import INTERVAL_COLUMNS, MODEL_COLUMNS
 from .period_search import id_name_of_parts
 from .records import LogRow
-from .refusals import refuse
+from .refusals import made_or_reason, refuse
 from .replay_describe import (DESCRIBED, INTERVAL_NAMES, chart_name_of, fit_name_of,
                               group_name_of, pair_name_of, reading_name_of)
 from .replay_estimates import (DatasetNeeded, Estimates, _columns_in, _datasets_used_in,
-                               _estimates_or_reason, _first_row, _published, _required_of,
-                               _rows_of, _step, _StepsAndNumbers, _versions_in)
+                               _first_row, _published, _required_of, _rows_of, _step,
+                               _StepsAndNumbers, _versions_in)
 from .replay_forecast import (BEFORE, EVERY_WEEK, HELD_OUT_WEEKS, NEWER_FILE, interval_name_of,
                               series_name_of)
 from .replay_periods import (EVERY_ROW, HELD_OUT_YEAR, ON_VALIDATION, change_name_of,
@@ -96,7 +96,7 @@ def workflow_estimates_in(rows: list[LogRow]) -> dict[str, Estimates | str]:
                                ("periods_searched", PERIODS, _periods_of),
                                ("columns_described", DESCRIBE, _describe_of)):
         if any(row.action == action for row in standing):
-            return {name: _estimates_or_reason(make, standing)}
+            return {name: made_or_reason(make, standing)}
     return {}
 
 

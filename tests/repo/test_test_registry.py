@@ -415,6 +415,23 @@ def test_reading_a_kept_build_touches_its_done_file(
     assert done.stat().st_mtime > time.time() - 60
 
 
+def test_the_prune_passes_a_folder_another_session_removes_first(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    part, unused = tmp_path / "walk.part-1", tmp_path / "walk"
+    for folder in (part, unused):
+        folder.mkdir()
+    (unused / walked_runs.DONE_FILE).touch()
+    stat_of = Path.stat
+
+    def gone(path: Path, **options: object) -> os.stat_result:
+        if path in (part, unused / walked_runs.DONE_FILE):
+            raise FileNotFoundError(path)
+        return stat_of(path, **options)
+
+    monkeypatch.setattr(Path, "stat", gone)
+    walked_runs._remove_old(tmp_path)
+
+
 # --- The non-Python Toolbox files ----------------------------------------------------------
 
 

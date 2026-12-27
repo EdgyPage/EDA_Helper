@@ -144,6 +144,7 @@ from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOL
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .model_cards import card_id_of, model_id_of
 from .model_weights import WEIGHT_ENDINGS, has_weights, write_weights
+from .predict_script import build_scripts
 from .interactions import saved_interaction_of
 from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_model_file,
                           model_path_of, model_target_folder_of, open_saved_model,
@@ -449,6 +450,30 @@ class Run:
         read its card in plain words.
         """
         return open_saved_model(self._folder, target, model, predictors)
+
+    def build_scripts(self, model: str) -> list[Path]:
+        """Build a model's scripts again from their recipes, such as after you changed or
+        deleted one.
+
+        `model` is the model's identifier, which its Model card in the Report gives, such as
+        "late-logit-full": the Target late, the model logit and the full Predictor set.
+        For a run of effects, experiment, forecast, periods or describe, it is a script's name
+        without `.py`, such as "effects-delivery_days" or "forecast".
+
+        A recipe is the list of a script's steps, a `.json` file in the run's Data packet. This
+        reads the recipes and nothing else, so it works without the Study's data or the saved
+        models. Running a script can still need them, as the script's opening says. It
+        writes over each script and the functions file beside it, so copy a script you edited to
+        another name first.
+
+        It returns the scripts' paths: the Replay script, which makes the model and its scores
+        again, then the one that predicts new rows, where the model has one. No script is run:
+        the Data packet's README.md says how to run each. It refuses a name with no recipe, and
+        says which names have one. Where it can't build one of the scripts, it builds the other,
+        then stops with an error that says why and which it built. The script it couldn't build
+        stays as it was.
+        """
+        return build_scripts(self._folder, model)
 
 
 # --- go ---------------------------------------------------------------------------------------

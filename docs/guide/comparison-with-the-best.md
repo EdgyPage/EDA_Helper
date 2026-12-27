@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `best_level.comparison_with_best`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -99,18 +99,30 @@ one-sided Dunnett critical value with the best level as the control. That value 
 the number of levels compared, so the intervals widen as more levels are compared. A level is
 tied for best when its result lies within the critical value times its difference's standard
 error of the best. The intervals are the difference plus or minus that amount, not Hsu's
-constrained intervals, but they mark the same levels as tied: Hsu's rule for which levels
-could be the best.
+constrained intervals, which always reach 0. With the same number of rows at every level they
+mark the same levels as tied as Hsu's rule for which levels could be the best. With very uneven
+rows the two can differ on a level near the line, so read a close call there with care.
 
 The spread interval is the usual chi-square interval for a standard deviation, on one fewer
 degree of freedom than the level's rows, or than its periods when `spread_by` is named.
 
 ## Sources
 
-- Hsu, J. C. (1996). *Multiple Comparisons: Theory and Methods*. Chapman and Hall. Supports
-  multiple comparisons with the best and its intervals.
-- Dunnett, C. W. (1955). A multiple comparison procedure for comparing several treatments
-  with a control. *Journal of the American Statistical Association* 50, 1096-1121. Supports
-  the one-sided critical value against a control.
-- Montgomery, D. C. (2019). *Introduction to Statistical Quality Control*, 8th edition. Wiley.
-  Supports the chi-square interval for a standard deviation and reading shift against spread.
+- Finner, H., Tang, S.-Y., Cui, X. and Hsu, J. C., "Partitioning for Confidence Sets, Confident
+  Directions, and Decision Paths", in the Handbook of Multiple Comparisons, section 1.2.3, "Multiple Comparisons with the Best". Freely readable at
+  www.asc.ohio-state.edu/hsu.1/PartitioningChapter_September2020_Handbook_Multiple_Comparisons.pdf.
+  Hsu's constrained intervals with the same rows at every level, and which levels could be the
+  best.
+- Purdue University, Statistics 525 lecture notes, chapter 17,
+  www.stat.purdue.edu/~qfsong/teaching/525/Pub/Lecture/ch17.pdf. The rule the Toolbox uses: a
+  level is kept when it lies within Dunnett's one-sided critical value times its difference's
+  standard error of the best, and the advice against it where rows are severely uneven.
+- SciPy's documentation of `scipy.stats.dunnett`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.dunnett.html. The critical value and
+  intervals the Toolbox calls, and that they assume independent rows and one shared spread.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 7.2.3.1 Confidence interval approach,
+  www.itl.nist.gov/div898/handbook/prc/section2/prc231.htm. The chi-square interval for a standard
+  deviation.
+- NIST/SEMATECH e-Handbook, 6.1.6 What is Process Capability?,
+  www.itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm. Cp reads spread alone, and Cpk reads
+  shift with it.
