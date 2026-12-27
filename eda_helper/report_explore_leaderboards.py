@@ -21,9 +21,11 @@ from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tabl
 from .collinearity import PRUNE_VIF
 from .halving import RUNG_TRAINING_ROWS
 from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
-from .model_cards import card_id_of
+from .model_cards import CARD_PREFIX, card_id_of
 from .paths import PACKET_FOLDER
+from .predict_script import no_script_text
 from .records import ArtifactData, SearchPath, StepInputs
+from .report_decided import life_link
 from .report_explore_settings import _with_model_links, identifiers_of
 from .report_explore_shared import (CLASS_TYPES, YES_NO_TYPES, _View, _escaped_with_code,
                                     _measure_words)
@@ -572,8 +574,8 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     """One view's leaderboard: its top `size` models with their intervals, families and marks,
     each family's best wherever it ranks, and what the ranking can't tell: the models tied
     with the winner, and a winner alone of its family among slots another family holds. A
-    model whose settings changed carries a mark linking to its line (`marks`). Each model's name
-    links its life in the run log."""
+    model whose settings changed carries a mark linking to its line (`marks`), and one that
+    lacks a script says which. Each model's name links its life in the run log."""
     table = ranked_rows_of(board.data)
     top = shown_rows_of(board.data, size=size)
     leading = view.leading_measure
@@ -601,15 +603,40 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
     family_lists = _paragraphs([family_lists_sentence(board.data, searched)])
     named = identifiers_of(board.data)
-    top_shown = _with_model_links(_board_as_shown(top, leading, searched), marks, named)
-    bests_shown = _with_model_links(_board_as_shown(family_bests, leading, searched), marks,
-                                    named)
+    lacking = {name: _script_mark(identifier, links) for name, identifier in named.items()
+               if no_script_text(links, identifier)}
+    if lacking:
+        opening += (" The scripts column marks each model that lacks a script in the Data "
+                    "packet, and each mark links to the reason.")
+    top_shown, bests_shown = (
+        _with_model_links(_with_script_marks(_board_as_shown(rows, leading, searched),
+                                             lacking), marks, named)
+        for rows in (top, family_bests))
     return (f'<div class="numbers"><p>{opening} '
             f"{report.guide_links(('leaderboard',), links)}</p>"
             f'<div class="table-scroll">{page.data_table(top_shown)}</div>'
             f"{''.join(family_lists)}"
             f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
             f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
+
+
+def _script_mark(identifier: str, links: report.ReportLinks) -> page.HtmlCell:
+    """Which scripts the model `identifier` lacks, linked to the reason: on its Model card, or
+    where it has none, in its life in the run log."""
+    text = no_script_text(links, identifier)
+    card = f"{CARD_PREFIX}:{identifier}"
+    if card in links.artifacts:
+        return page.HtmlCell(html=page.link_html(f"#card:{card}", text))
+    return page.HtmlCell(html=life_link(identifier, text))
+
+
+def _with_script_marks(shown: pd.DataFrame, lacking: dict[str, page.HtmlCell]) -> pd.DataFrame:
+    """The rows `shown` of a leaderboard, each model of `lacking` with its mark. The same rows
+    where none lacks a script."""
+    if not shown["model"].isin(lacking).any():
+        return shown
+    return shown.assign(
+        scripts=shown["model"].map(lacking).fillna("has both"))
 
 
 def family_lists_sentence(board: pd.DataFrame, searched: bool) -> str:

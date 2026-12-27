@@ -164,3 +164,9 @@ that copy them, the Reports that show them, tests, the guide's entries, `CHANGES
   - **For ticket 30**, what the Copilot files should say. A share without the event is blank, for Cox as for Kaplan-Meier, past the last day the Units were
     followed: say so, and never read a blank as 0. A Kaplan-Meier curve that fell to 0 stays 0. Cox's hazard ratios and shares can differ from
     0.5's where many events share a day, and the new ones are the better read. The `null` in cox's card JSON (`baseline`) means the same blank.
+
+- 2026-12-27, maintainer. The pages it couldn't open were read: Wikipedia gives Efron's way with ties as the build has it, and R's `coxph` and
+  `survfit.coxph` make it the default, with a cumulative hazard corrected to agree. `cox.md` lists them.
+- 2026-12-27, maintainer. The [byte check](../../byte-check/0c1811ad-c7886271.md) finds 185 of 3,773 files different: the forecast run's methods, scores
+  and forecasts, as meant, and the text of functions that the scripts copy. The example has no time to event. No explore or
+  effects number moved. **The ticket is done.**

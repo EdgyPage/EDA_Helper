@@ -62,6 +62,7 @@ from eda_helper.steps_explore import MODELS_PROFILE
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, printed_by)
 from replayed_visits import decided
+from report_checks import links
 from test_replay_script import fresh_python
 from test_run_plan import write_clean_dataset
 
@@ -209,6 +210,15 @@ def small_walk(tmp_path_factory: pytest.TempPathFactory) -> Explored:
 
     edit_run_file(folder / "run-prepare-first-look-1", name_the_data)
     go_to_the_end(opened_run(folder, "first-look"), decide_warned)
+    run_folder = planned_run(folder)
+    with fewer_resamples():
+        go_to_the_end(opened_run(folder, "models"), decide_warned)
+    return Explored(study_folder=folder, run_folder=run_folder)
+
+
+def planned_run(folder: Path) -> Path:
+    """The folder of a new explore run of the prepared Study in `folder`, its Run file filled in
+    and nothing run."""
     run = new_explore_run(folder, TARGETS, slug="models")
 
     def plan(content: dict[str, object]) -> None:
@@ -222,9 +232,7 @@ def small_walk(tmp_path_factory: pytest.TempPathFactory) -> Explored:
                     "reject" if name in offered else "accept")
 
     edit_run_file(run._folder, plan)
-    with fewer_resamples():
-        go_to_the_end(opened_run(folder, "models"), decide_warned)
-    return Explored(study_folder=folder, run_folder=run._folder)
+    return run._folder
 
 
 @pytest.fixture
@@ -932,7 +940,8 @@ class MadeByHand:
         from eda_helper import predict_script
 
         return predict_script.write_predict_scripts(
-            self.packet, self.run_folder, self.models, self.data_by_id, [self.origin])
+            self.packet, self.run_folder, self.models, self.data_by_id, [self.origin],
+            links())
 
 
 def model_by_hand(place: int, target_read: dict[str, object]) -> ReplayedModel:

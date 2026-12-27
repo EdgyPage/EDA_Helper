@@ -130,6 +130,10 @@ at a rate that depends on the Predictor, so look at the Kaplan-Meier curves too.
 - The reference manual of R's survival package, "cox.zph",
   cran.r-project.org/web/packages/survival/survival.pdf. The test as Grambsch and Therneau's
   (1994), with the rank of time as one of its choices.
+- R's survival package, the pages of `coxph` and `survfit.coxph`,
+  rdrr.io/cran/survival/man/coxph.html and rdrr.io/cran/survival/man/survfit.coxph.html. Efron's
+  way with tied days as its default, more accurate than Breslow's where many events share a day,
+  and a cumulative hazard that is corrected for ties to agree with it.
 - statsmodels' documentation of `PHReg`,
   www.statsmodels.org/stable/generated/statsmodels.duration.hazard_regression.PHReg.html. The fit
   the Toolbox uses, with censored Units, late entry and, as it is asked for, Efron's way with tied
