@@ -124,6 +124,7 @@
   "tests/toolbox/test_replay_experiment.py": 50.5,
   "tests/toolbox/test_replay_functions.py": 0.7,
   "tests/toolbox/test_replay_joined.py": 170.9,
+  "tests/toolbox/test_replay_made_estimates.py": 232.0,
   "tests/toolbox/test_replay_made_studies.py": 640.7,
   "tests/toolbox/test_replay_models.py": 486.3,
   "tests/toolbox/test_replay_prepared.py": 134.3,

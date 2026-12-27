@@ -405,6 +405,14 @@ def test_the_factor_clause_opens_a_claim_about_a_factor() -> None:
     assert sentence == f"Since layout was assigned at random, {FACTOR_CLAIM}."
 
 
+def test_where_the_assignment_looks_unplanned_the_claim_isn_t_opened_by_the_clause() -> None:
+    sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM, looks_as_planned=False)
+
+    assert sentence == ("The groups' sizes don't look like the planned assignment, so this may "
+                        f"not be layout's doing: {FACTOR_CLAIM}.")
+    assert _factor_found(sentence, ["layout"]) == ["drives"]
+
+
 def test_causal_words_are_allowed_inside_the_factor_clause_of_a_factor() -> None:
     sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM)
 

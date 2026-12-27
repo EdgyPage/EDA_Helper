@@ -22,7 +22,7 @@ model's recipe has.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -42,7 +42,7 @@ from .records import LogRow, StepInputs
 from .refusals import Refused, refuse
 from .replay_estimates import (WORKFLOWS_ESTIMATING, DatasetNeeded, Estimates, _step,
                                estimates_in)
-from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, write_script
+from .replay_script import MODELS_READ, RECIPE_VERSION, SPLIT_UNIT, listed, write_script
 from .report import ReportLinks, guide_link
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .run_log import follow_model
@@ -1042,6 +1042,24 @@ def _reason_against(estimates: Estimates) -> str | None:
     return None
 
 
+def _where_it_starts(steps: Sequence[dict[str, object]]) -> str:
+    """Where a script of these `steps` starts, in words: from the Raw data, or from each Clean
+    dataset whose Raw data rows the run doesn't name, and why."""
+    unknown = sorted({step["parameters"]["clean_dataset"] for step in steps
+                      if step["function"] == "read_clean_rows"})
+    if not unknown:
+        return "It starts from the Raw data, and cleans it again."
+    named, datasets, they, them = joined_as_list(unknown), "Clean dataset", "it", "it"
+    if len(unknown) > 1:
+        datasets, they, them = "Clean datasets", "they", "them"
+    why = f"the run doesn't say which Raw data rows {they} came from"
+    if any(step["function"] == "read_dataset_rows" for step in steps):
+        return (f"It starts from the Raw data, except for {named}: {why}, so the script reads "
+                f"{them} as prepare left {them} and doesn't check that cleaning.")
+    return (f"It starts from the {datasets} {named}, since {why}. So it doesn't check how "
+            "prepare cleaned the data.")
+
+
 def _estimates_recipe_of(estimates: Estimates) -> dict[str, object]:
     """The recipe of `estimates`, one `_reason_against` finds nothing against."""
     steps = [*estimates.before]
@@ -1058,7 +1076,8 @@ def _estimates_recipe_of(estimates: Estimates) -> dict[str, object]:
                       _step("read_clean_columns", clean_dataset=dataset.name,
                             columns=dataset.wanted)]
         steps += dataset.steps
-    return {"version": RECIPE_VERSION, "model": estimates.name, "about": estimates.about,
+    about = estimates.about | {"starts": _where_it_starts(steps)}
+    return {"version": RECIPE_VERSION, "model": estimates.name, "about": about,
             "steps": [*steps, *estimates.after], "published": estimates.published,
             "versions": estimates.versions}
 
@@ -1194,31 +1213,64 @@ from.
 """
 _WHAT_EACH_MAKES = {
     "effects": """\
-Each Target has a Replay script, `effects-` and the Target's name. It builds the row for each
-Unit again from the Raw data, holds fixed what each graph says to, and makes each published
-estimate again with its interval and p-value, then compares them with the ones the Report gives.
-The columns held fixed are listed in it, each with the graph's reason. An estimate is an effect
-only if the graph is right, and a script can't check that.""",
+Each Target has a Replay script, `effects-` and the Target's name.
+{starts}
+
+It builds the row for each Unit again, holds fixed what each graph says to, makes each estimate
+listed below again, and compares it with the one the Report gives:
+
+{covered}
+
+It doesn't make these again:
+
+{not_covered}
+
+It lists the columns held fixed for each exposure, with the run log's reason for each. A test of
+whether an effect depends on another column names the columns it holds fixed, which are its own
+estimate's, and the log gives no reasons there. An estimate is an effect only if the graph is
+right, and a script can't check that.""",
     "experiment": """\
-A Replay script reads the experiment's rows again from the Raw data, checks the groups, fits
-each Target's model, and makes each published effect again with its interval and p-value, then
-compares each estimate with the one the Report gives."""}
+The run has one Replay script.
+{starts}
+
+It checks the groups, fits each Target's model, makes each estimate listed below again, and
+compares it with the one the Report gives:
+
+{covered}
+
+It doesn't make these again:
+
+{not_covered}"""}
 _README_NO_ESTIMATES = """
 ## Estimates with no Replay script yet
 
-A Replay script makes published estimates again without EDA Helper. These have none:
+A Replay script makes estimates again without EDA Helper. These have none:
 
 """
 
 
-def _readme_of_estimates(scripts: list[str], reasons: dict[str, str], workflow: str) -> str:
+def _what_each_makes(recipes: dict[str, dict[str, object]], workflow: str) -> str:
+    """What the scripts of `recipes` start from, make again and leave out, for a README."""
+    covered, not_covered, steps = {}, {}, []
+    for recipe in recipes.values():
+        covered |= dict.fromkeys(recipe["about"]["covered"])
+        not_covered |= dict.fromkeys(recipe["about"]["not_covered"])
+        steps += recipe["steps"]
+    return _WHAT_EACH_MAKES[workflow].format(
+        starts=_where_it_starts(steps), covered=listed(covered),
+        not_covered=listed(not_covered))
+
+
+def _readme_of_estimates(scripts: list[str], recipes: dict[str, dict[str, object]],
+                         reasons: dict[str, str], workflow: str) -> str:
     """The packet's README for a run of `workflow`, effects or experiment: what the run log is,
-    how to run each of `scripts`, and why each name in `reasons` has none."""
+    what each of `scripts` makes, by its recipe in `recipes`, how to run it, and why each name
+    in `reasons` has none."""
     text = _README_OPENING + about_the_log(workflow)
     if scripts:
         commands, others = _commands_of(scripts, "each Target")
         text += _README_ESTIMATES.format(
-            what_each_makes=_WHAT_EACH_MAKES[workflow],
+            what_each_makes=_what_each_makes(recipes, workflow),
             commands=commands, others=others, folder=REPLAY_FOLDER, first=scripts[0])
     if reasons:
         text += _README_NO_ESTIMATES + _reason_lines_of(reasons)
@@ -1306,8 +1358,10 @@ def script_text_of(log: list[LogRow] | None, name: str) -> str:
     recipes, reasons = estimates_recipes_in(log)
     if name in recipes:
         return (f"To check these numbers, run {PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py, a "
-                "Replay script that makes them again from the Raw data without EDA Helper. The "
-                f"packet's {README_FILE} says how. The Toolbox hasn't run it.")
+                "Replay script that makes them again without EDA Helper. "
+                f"{recipes[name]['about']['starts']} It opens by listing what it makes again "
+                f"and what it doesn't. The packet's {README_FILE} says how to run it. The "
+                "Toolbox hasn't run it.")
     if name in reasons:
         return f"{name} {_NONE_YET} {reasons[name]}."
     return ""
@@ -1325,8 +1379,9 @@ def scripts_text_of(log: list[LogRow]) -> list[str]:
         if len(named) == 1:
             one, each, any_run = "it", "It", "it"
         paragraphs.append(
-            "A Replay script makes the published estimates again without EDA Helper, and "
-            "compares them with this Report's. The Data packet has "
+            "A Replay script makes estimates again without EDA Helper, and compares them with "
+            "this Report's. It opens by listing which it makes again, and what it doesn't. The "
+            "Data packet has "
             f"{joined_as_list(named)}. The packet's {README_FILE} says how to run {one}. "
             f"{each} is two files: the script, which is the one to read, and the functions it "
             f"calls. The Toolbox hasn't run {any_run}.")
@@ -1376,7 +1431,7 @@ def write_replay_scripts(packet: Path, rows: list[LogRow], links: ReportLinks, *
     if workflow in WORKFLOWS_ESTIMATING:
         recipes, reasons = estimates_recipes_in(rows)
         (packet / README_FILE).write_text(
-            _readme_of_estimates(_write_recipes(packet, recipes), reasons, workflow),
+            _readme_of_estimates(_write_recipes(packet, recipes), recipes, reasons, workflow),
             encoding="utf-8", newline="\n")
         text = " ".join(scripts_text_of(rows))
         if not text:

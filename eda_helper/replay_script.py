@@ -37,7 +37,7 @@ import re
 import symtable
 import sys
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import groupby
@@ -542,9 +542,8 @@ STEPS |= {step.function.__name__: step for step in (
               "(Benjamini-Hochberg)."),
     _Step(function=effects.try_dependence, reads="units, made", gives="",
           why="Test whether the effect depends on another column, `modifier`: estimate it in "
-              "each of the column's groups, and test whether any two differ. `held_fixed` is "
-              "what the graph says to hold fixed for this test: most often what an estimate of "
-              "`exposure` holds, and `modifier` too. The run log gives no reason for each.",
+              "each of the column's groups, and test whether any two differ. The run "
+              "log gives no reason for each column in `held_fixed`.",
           cases={"groups": "On the Confirmation part, compare the two groups found before."}),
     _Step(function=effects.adjust_dependences, reads="made", gives="",
           why="Adjust those tests' p-values for how many there are, in the same way. Work out "
@@ -558,8 +557,8 @@ STEPS |= {step.function.__name__: step for step in (
               "estimate on the Confirmation part is from the earlier one."),
     _Step(function=experiment.build_design, reads="columns", gives="design, fits, numbers",
           why="Read the design: each Factor's levels and the rows that ran each combination of "
-              "them. The Factors were assigned at random, so every row is read, "
-              "whatever part of the Split it is in."),
+              "them. The Run file says that the Factors were assigned at random, so every row "
+              "is read, whatever part of the Split it is in."),
     _Step(function=experiment.check_group_sizes, reads="columns, design, numbers", gives="",
           why="Check whether the groups' sizes are as planned (a chi-square test). With no "
               "`planned_shares`, the plan is equal shares. A p-value of 0 is one too small for "
@@ -577,8 +576,9 @@ STEPS |= {step.function.__name__: step for step in (
               "ends of an effect's interval. For a number, the ANOVA table, where there is "
               "one, is printed beside the published one.",
           cases={"three_way": "It fits the interactions of three Factors in `three_way` too.",
-                 "randomized_by": "What was assigned at random is `randomized_by`, so where "
-                                  "rows share one, the standard errors are clustered by it."}),
+                 "randomized_by": "The Run file says that `randomized_by` is what was "
+                                  "assigned at random, so where rows share one, the standard "
+                                  "errors are clustered by it."}),
     _Step(function=experiment.add_tests_of_terms, reads="design, fits, numbers", gives="",
           why="Test each term once. The p-values of the terms a hypothesis named beforehand "
               "(`declared`) are adjusted by Holm, and the others of a Target by "
@@ -763,8 +763,9 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
     if "about" in recipe:
         about = recipe["about"]
         makes, score = about["makes"], "number"
-        takes = [about["given"], about["parts"], "It doesn't make these again:\n" + "\n".join(
-            f"- {each}" for each in about["not_covered"])]
+        takes = [f"It makes these again:\n{listed(about['covered'])}",
+                 f"It doesn't make these again:\n{listed(about['not_covered'])}",
+                 about["starts"], about["given"], about["parts"]]
         does = "Make the run's numbers again from the data and return them, by the rows read."
     opening = _docstring_of(
         f"{makes}\n{model}",
@@ -789,6 +790,11 @@ def _script_text_of(recipe: dict[str, object], module: str, copied: list[_Copied
         steps=_steps_text_of(recipe["steps"]),
         functions_import=_import_text_of(module, ["ROWS_FILE",
                                                   *sorted({*names, "run_and_compare"})]))
+
+
+def listed(items: Iterable[str]) -> str:
+    """`items` as the lines of one list, which reads on to a full stop."""
+    return "\n".join(f"- {item}" for item in items).replace("\n", ";\n") + "."
 
 
 def _functions_text_of(recipe: dict[str, object], copied: list[_Copied]) -> str:

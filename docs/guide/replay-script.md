@@ -25,10 +25,13 @@ functions the script calls and the scores the run published. You can skip that o
 script can't run without it.
 
 An effects run gets one script for each Target, `effects-` and the Target's name, and an experiment
-gets one, `experiment.py`. These make the published estimates again instead of a model's scores: the
-row for each Unit, or the experiment's rows, then each estimate with its interval and p-value. An
-effects script lists what each graph says to hold fixed, with the reason for each column. The
-script doesn't choose that list, and an estimate is an effect only if the graph is right.
+gets one, `experiment.py`. These make estimates again instead of a model's scores: the row for each
+Unit, or the experiment's rows, then each estimate the script lists where it opens. What it doesn't
+make again is listed beside them. An effects script lists what each graph says to hold fixed for
+each exposure, with the run log's reason for each column. A test of whether an effect depends on
+another column names the columns it holds fixed. Those are its own estimate's, and the log gives no
+reasons for them. The script doesn't choose either list, and an estimate is an effect only if the
+graph is right.
 
 ## When the Toolbox runs or proposes it
 

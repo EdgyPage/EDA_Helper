@@ -190,6 +190,32 @@ def design_of(columns: Mapping[str, pd.Series], factors: list[str], *,
                   block=block, warnings=warnings)
 
 
+def third_levels_run_together(design: Design) -> dict[str, object] | None:
+    """The one level of each Factor that only one combination of `design` holds, where that
+    combination holds such a level of every Factor and each has two others: a setting run on
+    every Factor at once, as centre points are. None where the design has no such runs."""
+    if len(design.factors) < 2 or any(len(found) != 3 for found in design.levels.values()):
+        return None
+    ran = design.cells[design.cells["rows"] > 0]
+    for cell in ran.to_dict("records"):
+        if all((ran[factor] == cell[factor]).sum() == 1 for factor in design.factors):
+            return cell
+    return None
+
+
+def tells_factors_apart(design: Design) -> bool:
+    """Whether the runs of `design` tell each Factor's levels from every other Factor's, with
+    no interaction read. Where every Factor has two levels it is True, since `design_of` names
+    each pair of terms it can't tell apart."""
+    if all(len(found) == 2 for found in design.levels.values()):
+        return True
+    ran = design.cells[design.cells["rows"] > 0]
+    terms = [np.ones(len(ran))]
+    for factor, found in design.levels.items():
+        terms += [(ran[factor] == level).to_numpy(dtype=float) for level in found[1:]]
+    return int(np.linalg.matrix_rank(np.column_stack(terms))) == len(terms)
+
+
 def _check_present(columns: Mapping[str, pd.Series], named: list[str]) -> None:
     missing = [name for name in named if name not in columns]
     if missing:

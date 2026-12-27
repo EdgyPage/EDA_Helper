@@ -31,8 +31,9 @@ from eda_helper import run_file
 from eda_helper.artifacts import id_name_of
 from eda_helper.guide import entries_of
 from eda_helper.records import LogRow
-from eda_helper.replay_recipe import write_replay_scripts
+from eda_helper.replay_recipe import _where_it_starts, write_replay_scripts
 from eda_helper.units import REACHED_THE_END
+from eda_helper.wording import joined_as_list
 from made_estimates import estimated_study, made_effects
 from replayed_estimates import (COMPARED, numbers_of, replay_problems, replayed_in, rows_in,
                                 scores_of, scripts_in, shape_problems, table_problems,
@@ -201,6 +202,51 @@ def test_a_script_lists_what_is_held_fixed_with_the_log_s_reason(
             for column, why in row.parameters["reasons"].items():
                 assert column in said, (target, column)
                 assert words_of(why) in said, (target, row.column, column)
+
+
+def test_a_test_of_a_dependence_names_the_columns_its_own_estimate_holds_fixed(
+        runs: Callable[[str], Estimated]) -> None:
+    estimated = runs("dependences")
+    tested = [row for row in estimated.rows if row.action == "dependence_tested"]
+    assert tested
+    for row in tested:
+        said = words_of(scripts_in(estimated.run_folder)[script_of(row.target)]
+                        .read_text(encoding="utf-8"))
+        held = joined_as_list(row.parameters["held_fixed"])
+        assert words_of(f"This test's estimate holds {held} fixed. That list is its") in said
+
+
+@pytest.mark.parametrize("name", RUNS)
+def test_the_script_the_packet_and_the_report_name_where_a_script_starts(
+        runs: Callable[[str], Estimated], name: str) -> None:
+    """The Report said "from the Raw data" of a script that could only start from the Clean
+    dataset, so its first message read as a mistake of the reader's."""
+    estimated = runs(name)
+    named = {row.dataset: row.parameters["sources"] for row in estimated.rows
+             if row.action == "dataset_used"}
+    says = "It starts from the Raw data, and cleans it again."
+    if not any(named.values()):
+        says = "It starts from the Clean dataset"
+    readme = (estimated.run_folder / "packet" / "README.md").read_text(encoding="utf-8")
+    texts = [readme, *(script.read_text(encoding="utf-8")
+                       for script in scripts_in(estimated.run_folder).values())]
+    if name == "dependences":
+        texts.append(text_of(tree_of(topic_path(estimated.run_folder, "effect_estimation")
+                                     .read_text(encoding="utf-8"))))
+    for text in texts:
+        said = words_of(text)
+        assert says in said
+        if not any(named.values()):
+            assert words_of("since the run doesn't say which Raw data rows") in said
+
+
+def test_each_dataset_with_no_raw_data_rows_is_named_beside_the_others() -> None:
+    raw = {"function": "read_dataset_rows", "parameters": {"clean_dataset": None}}
+    clean = [{"function": "read_clean_rows", "parameters": {"clean_dataset": name}}
+             for name in ("clean-a-1", "clean-b-1")]
+    assert _where_it_starts([raw]) == "It starts from the Raw data, and cleans it again."
+    assert "from the Raw data, except for clean-a-1:" in _where_it_starts([raw, clean[0]])
+    assert "from the Clean datasets clean-a-1 and clean-b-1, since" in _where_it_starts(clean)
 
 
 def test_a_script_is_two_files_of_steps_and_copies_and_is_built_from_the_log_alone(

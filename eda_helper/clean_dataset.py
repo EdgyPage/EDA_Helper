@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -41,11 +42,20 @@ PART_COLUMN = "part"
 TRAINING, VALIDATION, CONFIRMATION = "training", "validation", "confirmation"
 PARTS = [TRAINING, VALIDATION, CONFIRMATION]
 LEFT_OUT_COLUMN = "split_left_out"
+WEIGHT_COLUMN = "split_stratum_weight"
+# Every column that says how prepare divided the rows, and nothing of the data.
+SPLIT_COLUMNS = (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
 # What each kind of folder is named: its version is the number at the end.
 CLEAN_NAME = re.compile(r"clean-.+-\d+")
 DERIVED_NAME = re.compile(r"(?!clean-).+-.+-\d+")
 # How to_csv writes a date and a timestamp: to the day, and to the second.
 CSV_DATE_FORMATS = {"date": "%Y-%m-%d", "timestamp": "%Y-%m-%d %H:%M:%S"}
+
+
+def data_columns_of(names: Iterable[str]) -> list[str]:
+    """Those of a Clean dataset's columns `names` that hold the data: all but the Split's
+    (`SPLIT_COLUMNS`), which no measure, graph or count of the data's columns reads."""
+    return [name for name in names if name not in SPLIT_COLUMNS]
 
 
 def eligible_part_rows(columns: dict[str, pd.Series], part: str) -> np.ndarray:

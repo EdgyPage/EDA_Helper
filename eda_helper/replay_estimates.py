@@ -35,6 +35,7 @@ from .steps_effects import (_date_read_of, _DatasetRead, _is_left_out, _keys_of,
                             _known_no_earlier_than, _Links, _measured_nodes_of, _unit_edges_of)
 from .steps_experiment import ANOVA_PREFIX, EFFECTS_PREFIX
 from .units import REACHED_THE_END, NodeEvents
+from .wording import joined_as_list
 
 EXPERIMENT = "experiment"
 # The Workflows whose estimates have a Replay script.
@@ -57,9 +58,9 @@ _QUESTION_NUMBERS = ("estimate_with_column", "low_with_column", "high_with_colum
 _EFFECTS_GIVEN = (
     "It takes as given what the run was told and chose: the Split, how to read each column, "
     "how datasets are linked, what the graphs say to hold fixed, what each exposure moves "
-    "between and the kind of model. It works out again the cleaned values, the row for each "
-    "Unit, each fit, and each estimate, interval and p-value. An estimate is an effect only "
-    "if the graph is right, and the script can't check that.")
+    "between and the kind of model. It works out again the row for each Unit, each fit, and "
+    "each estimate, interval and p-value. An estimate is an effect only if the graph is right, "
+    "and the script can't check that.")
 _EFFECTS_PARTS = (
     "\"earlier\" is the Training and Validation parts of the Split, and \"confirmation\" is "
     "the Confirmation part, on which each estimate is made again. In a step, `compared` gives, "
@@ -75,23 +76,26 @@ _REACHED_THE_END_PART = (
     f"\"{REACHED_THE_END}\" isn't a column of the data. It is whether a Unit got to the last "
     "Node, a Target the run adds itself.")
 _EFFECTS_NOT_COVERED = (
-    "how a graph was checked against the data, on each pair of Nodes it leaves unjoined;",
-    "the graph search, and the links it found;",
-    "the Bayesian network, its what-if answers and the Markov blankets;",
-    "of a category's levels, the ones other than the two each estimate names.")
+    "how a graph was checked against the data, on each pair of Nodes it leaves unjoined",
+    "the graph search, and the links it found",
+    "the Bayesian network, its what-if answers and the Markov blankets",
+    "of a category's levels, the ones other than the two each estimate names")
 _EXPERIMENT_GIVEN = (
     "It takes as given what the run was told: how to read each column, the Factors, what was "
-    "assigned at random, the planned shares and the hypotheses. It works out again the cleaned "
-    "values, the checks of the groups, each fit, and each effect, interval and p-value.")
+    "assigned at random, the planned shares and the hypotheses. It works out again the "
+    "checks of the groups, each fit, and each effect, interval and p-value.")
 _EXPERIMENT_PARTS = ("\"every row\" is each row with the values a number needs, whatever part "
                      "of the Split it is in.")
 _ANOVA_NOT_COVERED = (
     "the ANOVA table's sums of squares and F: they are printed beside the published ones, and "
-    "aren't part of the verdict;")
+    "aren't part of the verdict")
 _SPREAD_NOT_COVERED = (
     "the interval of a spread, for a yes/no Target: a share's spread follows from the share, "
-    "so the run gives none;")
-_CELLS_NOT_COVERED = "how many rows ran each combination of the Factors' levels."
+    "so the run gives none")
+_UNPLANNED_NOTE = (
+    "In the run, the groups' sizes didn't look like the planned assignment. So a difference "
+    "between the groups below may not be a Factor's doing.")
+_CELLS_NOT_COVERED = "how many rows ran each combination of the Factors' levels"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -351,10 +355,28 @@ def _effects_of_target(rows: list[LogRow], target: str) -> Estimates:
         before=[_step("list_nodes", nodes=list(drawn.nodes), arrows=arrows)],
         datasets=_effects_datasets_of(rows, columns, drawn, held_column), after=after,
         published=published, versions=_versions_in(rows),
-        about={"makes": f"Make each estimate of an effect on {named} again, and compare it "
-                        "with the run's:",
+        about={"makes": f"Make each estimate of an effect on {named} listed below again, "
+                        "and compare it with the run's:",
                "given": _EFFECTS_GIVEN, "parts": parts,
-               "not_covered": list(_EFFECTS_NOT_COVERED)})
+               "covered": _effects_covered_in(own), "not_covered": list(_EFFECTS_NOT_COVERED)})
+
+
+def _effects_covered_in(own: list[LogRow]) -> list[str]:
+    """What the script of the Target whose rows are `own` makes again, a line each."""
+    estimated, tested = _rows_of(own, "effect_estimated"), _rows_of(own, "dependence_tested")
+    units = "every Unit"
+    if any(_required_of(row, "segment") != [EVERY_UNIT] for row in estimated):
+        units = "every Unit and for each Segment"
+    covered = [f"each exposure's estimate under each graph, for {units}, with its interval and "
+               "p-value, and the one that holds the fewest columns fixed, where there is one"]
+    if tested:
+        covered.append("each test of whether an effect depends on another column")
+    if any(_required_of(row, "estimate_with_column") != [None]
+           for row in _rows_of(own, "graph_question_asked")):
+        covered.append("the second estimate beside a question about a graph")
+    if any(_part_of(row) == CONFIRMED for row in [*estimated, *tested]):
+        covered.append("the estimates and tests the run made again on the Confirmation part")
+    return covered
 
 
 def _effect_numbers_of(effects: list[LogRow], part: str) -> list[dict[str, object]]:
@@ -483,12 +505,21 @@ def _dependence_steps_of(pairs: list[LogRow], drawn: _Drawn, part: str
         if part == CONFIRMED:
             groups, cuts = _required_of(row, "groups", "cuts")
             found_before = {"groups": groups, "cuts": cuts}
-        steps.append(_step("try_dependence", parts=part, graph=graph, exposure=row.column,
-                           modifier=modifier, target=row.target, held_fixed=held,
+        steps.append(_step("try_dependence", _held_in_a_test_text(held), parts=part,
+                           graph=graph, exposure=row.column, modifier=modifier,
+                           target=row.target, held_fixed=held,
                            moves_between=ends, confidence=confidence, **found_before,
                            **_only_given(shares_values_at=drawn.shares_values_at(row.column,
                                                                                  held))))
     return [*steps, _step("adjust_dependences", parts=part, confidence=confidence)]
+
+
+def _held_in_a_test_text(held: list[str]) -> str:
+    """What a test of whether an effect depends on another column holds fixed, in words."""
+    if not held:
+        return "This test's estimate holds nothing fixed."
+    return (f"This test's estimate holds {joined_as_list(held)} fixed. That list is its own, "
+            "from the graph, and can differ from what the exposure's other estimates hold.")
 
 
 def _question_steps_of(asked: list[LogRow], effects: list[LogRow], drawn: _Drawn
@@ -616,10 +647,20 @@ def _experiment_of(rows: list[LogRow]) -> Estimates:
             columns=columns.get(dataset, {}),
             wanted=[name for name in dict.fromkeys(wanted) if name])],
         after=after, published=published, versions=_versions_in(rows),
-        about={"makes": "Make each number an experiment published again, and compare it with "
-                        "the run's:",
+        about={"makes": "Make each number of an experiment listed below again, and compare it "
+                        "with the run's:",
                "given": _EXPERIMENT_GIVEN, "parts": _EXPERIMENT_PARTS,
-               "not_covered": _left_out_of(fits)})
+               "covered": _experiment_covered_in(checks), "not_covered": _left_out_of(fits)})
+
+
+def _experiment_covered_in(checks: list[LogRow]) -> list[str]:
+    """What the script of an experiment with these `checks` makes again, a line each."""
+    covered = ["the check of the groups' sizes"]
+    if any(row.column for row in checks):
+        covered.append("how alike the groups were before treatment")
+    return [*covered, "each effect with its interval, and each term's p-value",
+            "each level's mean, its difference from the level it is compared with, and its "
+            "spread"]
 
 
 def _check_steps_and_numbers_of(checks: list[LogRow]) -> _StepsAndNumbers:
@@ -628,8 +669,9 @@ def _check_steps_and_numbers_of(checks: list[LogRow]) -> _StepsAndNumbers:
     steps, published = [], []
     for row in checks:
         if _required_of(row, "check") == ["sample_ratio"]:
-            (planned,) = _required_of(row, "planned_shares")
-            steps.append(_step("check_group_sizes", planned_shares=planned))
+            planned, warnings = _required_of(row, "planned_shares", "warnings")
+            steps.append(_step("check_group_sizes", _UNPLANNED_NOTE if warnings else "",
+                               planned_shares=planned))
             published += _published(row.parameters, ("p_value",), EVERY_ROW, "group sizes")
             continue
         factor, differences = _required_of(row, "factor", "differences")

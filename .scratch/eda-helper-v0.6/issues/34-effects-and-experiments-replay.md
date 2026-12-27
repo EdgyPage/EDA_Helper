@@ -268,6 +268,70 @@ tests, a guide entry, `CHANGES.md`.
   - **Left undone, for the maintainer: the nightly needs a ninth shard.** `test_replay_made_estimates.py` took 232 seconds here, under its 10 minutes. With that time recorded, the plan for 8 shards puts two
     Workflows' full walks on one, and `test_the_nightly_puts_each_full_walk_s_group_on_a_shard_of_its_own` fails. At 9 the plan keeps them apart. `.github/workflows/nightly.yml` is outside Files, so
     its count is unchanged and the time isn't recorded: the plan takes the file as 29 seconds until then. Raise the count (the matrix, `--shard I/9` and the comment) and record the time together.
+- 2026-12-27. **The maintainer's answers, part 2.** The Status stays `resolved`.
+  - **Centre points: refused before any fit, not fitted.** The cause: a run midway on every Factor puts each Factor's middle level in one combination alone, so "temperature is at its middle" and
+    "pressure is at its middle" are the same column. The model takes each middle level as a level of its own, so it can't settle either one. statsmodels then gives the Factors' tests no p-value (their rank is 0), and the
+    adjustment stopped on it. A yes/no Target stopped on a singular matrix. A central composite design has the same fault, and with a number Target some went on and published effects its rows can't settle.
+    - An experiment has no Run plan, so its first step (`experiment_design`) refuses: it names the dataset, how many runs, the settings, why, and to leave those runs out with a Cleaning script. A central composite design,
+      or another whose Factors' levels can't be told apart, is refused there too, in other words. A term with no p-value for any other reason is named after the fit.
+    - Fitting them would take more than a small change: a design that holds two levels and a centre; a curvature term in the model, the effects, the tests, the ANOVA, the log and the script; a test of it that is no Factor's own
+      (each term of one name is claimed as a Factor today); the centre left out of the group sizes, the levels compared and the main effects graph; a sentence in the Report and a guide entry. About 20 places in 6 files.
+      The way to do it is the usual one: Factors coded -1, 0 and 1, one 0/1 column for the centre whose coefficient is the check for a curve, and the centre's repeats in the pure error.
+  - **For 0.7:** the Run file has no key for a block, though `designs.design_of` fits one. Centre points, as above. A design with several levels and combinations not run: a yes/no Target stops on "Singular matrix", and a number
+    Target's effect that needs a missing combination is still given, with only the warning that the cell is empty.
+  - **Each sentence changed for a reader:**
+
+    | Where | Before | After |
+    |---|---|---|
+    | Run stopped, centre points | "A p-value must be between 0 and 1, and no value isn't" | "clean-runs-1 has 10 runs with every Factor at a third level at once (temperature 165.0, pressure 3.0), as centre points are. This version of EDA Helper can't fit them: no run has one Factor alone at that level, so the rows can't say which Factor made a difference there. To go on, leave those runs out with a Cleaning script, run prepare again, [...]" |
+    | Report, an effect where the group sizes warn | "Since channel was assigned at random, moving channel from phone to store, with priority at Low, changed order_value by 31.29" | "The groups' sizes don't look like the planned assignment, so this may not be channel's doing: from channel phone to store, with priority at Low, order_value differs by 31.29" |
+    | Report, a best level where they warn | "Since channel was assigned at random, store is the best level" | "The groups' sizes don't look like the planned assignment, so this may not be channel's doing: store is the best level" |
+    | Script, the design | "The Factors were assigned at random, so every row is read" | "The Run file says that the Factors were assigned at random, so every row is read" |
+    | Script, the group sizes, where they warn | nothing | "In the run, the groups' sizes didn't look like the planned assignment. So a difference between the groups below may not be a Factor's doing." |
+    | Script and log, clustering | "What was assigned at random is `randomized_by`"; "batch was assigned at random, not each row" | "The Run file says that `randomized_by` is what was assigned at random"; "The Run file says that batch was assigned at random, not each row" |
+    | Script, a dependence test | "`held_fixed` is what the graph says to hold fixed for this test: most often what an estimate of `exposure` holds, and `modifier` too. The run log gives no reason for each." | "This test's estimate holds grade and moisture fixed. That list is its own, from the graph, and can differ from what the exposure's other estimates hold. [...] The run log gives no reason for each column in `held_fixed`." |
+    | Guide, README, `CHANGES.md` | "with the reason for each column" | the reason for each exposure's columns; for a dependence test, its own columns, with no reasons (guide and README) |
+    | Report, script, README | "from the Raw data" | "It starts from the Raw data, and cleans it again." or "It starts from the Clean dataset clean-orders-1, since the run doesn't say which Raw data rows it came from. So it doesn't check how prepare cleaned the data." With both kinds, it names those it doesn't clean. |
+    | Script's opening | "Make each estimate of an effect on weight again"; "Make each number an experiment published again" | "[...] listed below again", then "It makes these again:" and "It doesn't make these again:", read from the run's own rows |
+    | README | "makes each published estimate again" | "makes each estimate listed below again", with both lists |
+    | Report, How this run decided | "A Replay script makes the published estimates again" | "A Replay script makes estimates again [...]. It opens by listing which it makes again, and what it doesn't." |
+    | `CHANGES.md` | "makes every published estimate again" | "makes each estimate it lists where it opens again" |
+
+  - **Fixed beside them:** `_tables_of` leaves a table's empty columns out before joining, so pandas gives no FutureWarning. `steps_experiment.py` counts columns by `clean_dataset.data_columns_of`, copied from dev, in its four places, so the
+    Run summary's count for an experiment drops by the Split's columns (in `CHANGES.md`). The nightly has 9 shards, and `test_replay_made_estimates.py`'s 232 seconds are recorded.
+  - **Growth.** Measured in process, so with no start-up, on a made Study with two graphs, each time the least of 4 or 5 runs, with the machine shared:
+
+    | Doubled | Log rows | Script's characters | Writing the scripts | The script's own run |
+    |---|---|---|---|---|
+    | Exposures, 2 to 4 to 8 to 16 (1,500 Units) | 82, 138, 298, 794 | 1.5, 1.7, 1.8 times | 1.4, 1.5, 1.7 times | 1.5, 1.6, 2.0 times |
+    | Units, 8,000 to 16,000 to 32,000 | 82, 82, 87 | 1.0, 1.1 times | 1.0, 0.9 times | 1.5, 2.1 times |
+    | An experiment's rows, 10,000 to 20,000 to 40,000 | 16 each | the same | the same | about the same, then 1.5 times |
+
+    So writing depends on the exposures and not on the Units. A script's run is linear in both at worst, within the range measured. The dependence tests grow faster than the exposures, as their published table does.
+  - **For ticket 30, what the Copilot files should say.** `copilot/12`, R17: a sentence on a Factor opens "Since <factor> was assigned at random" only where the group sizes fit the plan. Where they don't, it opens "The groups' sizes don't look like
+    the planned assignment, so this may not be <factor>'s doing", and says "differs by", never "changed". R17 now says the opposite ("even one a check holds back"). Its refusals (R12 to R14) should gain
+    "every Factor at a third level at once" and "can't tell ... apart": leave those runs out with a Cleaning script, prepare again, and name the new Clean dataset. On Replay scripts: a script lists what it makes again and what it doesn't, and may start from
+    the Clean dataset, so never say that one checks the cleaning unless it says it starts from the Raw data.
+  - **For 35's part 2, what its scripts can reuse:**
+
+    | Function | What for |
+    |---|---|
+    | `replay_estimates.Estimates`, `DatasetNeeded`, `estimates_in` | what a script is made from. Add a branch for each Workflow in `estimates_in`, and its name to `WORKFLOWS_ESTIMATING` |
+    | `replay_estimates._required_of`, `_rows_of`, `_first_row`, `_published`, `_step`, `_only_given`, `_with_list` | reading the log, where a value it lacks costs that script alone, and writing steps |
+    | `replay_estimates._columns_in`, `_datasets_used_in`, `_versions_in` | the columns, datasets and versions, as they are |
+    | `replay_recipe.estimates_recipes_in`, `_estimates_recipe_of`, `_where_it_starts` | the steps that read and clean, from the Raw data or the Clean dataset, and the sentence that says which |
+    | `replay_recipe._what_each_makes`, `script_text_of`, `scripts_text_of`, `write_replay_scripts` | the README, the Report's sentences and the files. Add an entry to `_WHAT_EACH_MAKES` |
+    | `replay_script.STEPS`, `_Step`, `listed` | each step's words, and the lists of what is made again and what isn't |
+    | `replay_experiment.numbers_by_part`, `EVERY_ROW` | the numbers of a Workflow that reads every row |
+    | `steps_explore_run_log.log_columns_read`, `log_versions` | the rows a script can't do without |
+    | tests: all of `replayed_estimates.py`; `made_estimates.py` as the pattern for made Studies | every number compared, the shape of the two files, a number added with no part of a script |
+
+    What they have to add: a `column_read` row for each column with `sources`, `read_as`, `type`, `changes` and `is_in_dataset`, and `constants_used`, since forecast, periods and describe log neither (`steps_describe_run_log` has a function also named `log_columns_read`, which writes another row);
+    a step module for each Workflow that calls the Toolbox's own functions, listed in `replay_script._STEP_MODULES`; what each script makes again and leaves out (`covered`, `not_covered`), from its own rows; the lists of numbers in `replayed_estimates.COMPARED`; a forecast on from newer data,
+    which nothing here does; and the seeds, resamples and block lengths as numbers where the log gives them in words (`interval_method`).
+  - Outside Files: `designs.py`, `wording.py`, `clean_dataset.py`, `report_effects_read.py`, `docs/guide/factorial-designs.md`, `guide.html`, `dashboard.html`, `CONTEXT.md`, `nightly.yml` and `tests/file_seconds.json`, for the answers above.
+    `test_report_experiment.py`: three expectations on the run whose group sizes warn, which held the clause it no longer opens with.
+  - Checks: `run_tests.py near` against part 2's first commit passes, and so do the four Replay test files with `--full`, 104 tests, the made Studies among them.
 
 ### Rows for the one-function table
 
@@ -279,3 +343,6 @@ tests, a guide entry, `CHANGES.md`.
 | A dataset's events from its columns, with when each row was known | `steps_effects._events_of_columns` (0.6's 34) |
 | A Node's events from their table | `steps_effects._node_events_from` (0.6's 34) |
 | An experiment's p-values adjusted by family, declared or not | `steps_experiment._adjusted_by_family` (0.6's 34) |
+| A list of items ending in a full stop, for a script or a README | `replay_script.listed` (0.6's 34) |
+| Where a script starts, the Raw data or the Clean dataset, in words | `replay_recipe._where_it_starts` (0.6's 34) |
+| Whether an experiment's runs tell its Factors apart | `designs.tells_factors_apart` (0.6's 34) |

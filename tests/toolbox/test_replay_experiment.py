@@ -177,6 +177,33 @@ def test_the_script_says_what_it_doesn_t_compare(experimented: Ran) -> None:
         assert "anova" in said
 
 
+def said_by(ran: Ran) -> str:
+    """The words of the run's script."""
+    return words_of(scripts_in(ran.run_folder)[SCRIPT].read_text(encoding="utf-8"))
+
+
+def test_the_script_says_who_said_the_factors_were_assigned_at_random(experimented: Ran
+                                                                      ) -> None:
+    assert "The Run file says that the Factors were assigned at random" in said_by(experimented)
+
+
+def test_the_script_says_so_where_the_groups_sizes_look_wrong(experimented: Ran) -> None:
+    [check] = [row for row in experimented.rows if row.action == "randomization_checked"
+               and row.parameters["check"] == "sample_ratio"]
+    note = words_of("the groups' sizes didn't look like the planned assignment")
+    assert (note in said_by(experimented)) == bool(check.parameters["warnings"])
+
+
+def test_the_script_and_the_packet_name_where_it_starts(experimented: Ran) -> None:
+    [used] = [row for row in experimented.rows if row.action == "dataset_used"]
+    says = f"It starts from the Clean dataset {used.dataset}, since the run doesn't say"
+    if used.parameters["sources"]:
+        says = "It starts from the Raw data"
+    readme = (experimented.run_folder / "packet" / "README.md").read_text(encoding="utf-8")
+    for text in (said_by(experimented), words_of(readme)):
+        assert words_of(says) in text
+
+
 def test_the_script_is_two_files_of_steps_and_copies_and_is_built_from_the_log_alone(
         experimented: Ran, tmp_path: Path) -> None:
     assert list(scripts_in(experimented.run_folder)) == [SCRIPT]
