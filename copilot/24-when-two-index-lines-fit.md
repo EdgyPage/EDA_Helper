@@ -69,7 +69,7 @@ choose the file to load.
 - **R14** Writing `effects.what_if`: 02. Reading a what if in an effects run's Report: 06.
 - **R15** A Report's interval coverage: 05. A prediction file's interval or set: 10 alone.
 - **R16** Drift or unusual rows in an explore run's Report: 05; in a describe run's: 11.
-- **R17** Anything of an experiment run: 12; of a forecast run: 13.
+- **R17** An experiment run, but its log (R26): 12; a forecast run: 13.
 - **R18** Capability in a Run file's `suite.add`: 02. Reading capability (Cpk), a model's score,
   drift, the best level or time to event: 05 with 18, "how good is the model" too. The
   leaderboard's ranking, the search's path, whether the search paid off (even when the request
@@ -102,8 +102,8 @@ choose the file to load.
 - **R25** An effects run's Report on a Node's events ("each further visit", "having been to",
   hours), keys written two ways, events or Units with no time, "No estimate" within a Segment, or
   a warning in it: 06 with 27. Its other claims, and drawing the graph: 06 alone.
-- **R26** Rows of `run-log.csv`, or who decided something in a run: 28 alone, even on a dropped
-  model or a column left out. The Report's own words on what explore left out: 26 (R24).
+- **R26** Rows of any run's `run-log.csv`, or who decided what in a run: 28 with 29, even on a
+  dropped model or a column left out. The Report's words on what explore left out: 26.
 
 ## Steps
 

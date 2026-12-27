@@ -122,7 +122,10 @@ newline, so the Dashboard computes the same hash from the same content.
   fixes choices by model, such as `{"logit": {"predictors": "pruned"}}`. A pinned model
   skips the search and uses the plain fit's choices for anything omitted. The allowed stages
   and their choices are in `rules.json`, under `run_file.allowed_values.pin`, and those of
-  one model alone, such as kNN's `"reduced"` Predictors, under `pin_by_model`. A
+  one model alone, such as kNN's `"reduced"` Predictors, under `pin_by_model`. The stage
+  `preparation` is `"as_is"`, each number column as it is, which a model that scales then
+  scales by its mean and spread, or, for the models named there, `"straightened"`, each
+  skewed one put through a power first. A
   `budget` like "90 minutes" sets an allowance that the search spends on work. The amount
   sets no clock deadline. Use null for the default. `fit_weights` is null for
   a fit without the Split's weights, or "stratum" to give each group defined by the Split
@@ -141,7 +144,9 @@ newline, so the Dashboard computes the same hash from the same content.
   the category for "slope by level" (a separate slope per level) and "deviation from group"
   (subtract the level's Training mean). "combined" joins categories in the listed order.
   An accepted "centered product" keeps its Training centers in `parameters`; a "fitted
-  tree rule" keeps the branches and any fitted category labels there.
+  tree rule" keeps the branches and any fitted category labels there. A product, slope or
+  deviation made from skewed columns that were straightened first keeps their powers there,
+  under `straightened`, such as `{"price": {"transform": "box_cox", "lambda": 0}}`.
 - `effects`: the `outcome_time_column`, the time each Unit's outcome is recorded at, null for
   the date that prepare split the Target's dataset on (check that it is the outcome's);
   `follow_up_days`, how many days after a Unit starts its outcome is counted, null for no
@@ -276,6 +281,9 @@ KNOWN_TIME_KEYS = tuple(KEYS["known_time"])
 COMBINATION_KEYS = tuple(KEYS["combination"])
 INTERACTION_PARAMETER_KEYS = tuple(KEYS["interaction_parameters"])
 INTERACTION_CONDITION_KEYS = tuple(KEYS["interaction_condition"])
+INTERACTION_POWER_KEYS = tuple(KEYS["interaction_power"])
+# The transforms that can straighten a skewed number column before a combination reads it.
+POWER_TRANSFORMS = ("box_cox", "yeo_johnson")
 CENTERED_PRODUCT = "centered product"
 COMBINED = "combined"
 FITTED_TREE_RULE = "fitted tree rule"
@@ -1047,6 +1055,10 @@ def _ordered_combination(combination: dict[str, object]) -> dict[str, object]:
         if "conditions" in parameters:
             parameters["conditions"] = [_keys_in_order(item, INTERACTION_CONDITION_KEYS)
                                        for item in parameters["conditions"]]
+        if "straightened" in parameters:
+            powers = _keys_in_order(parameters["straightened"], tuple(ordered["columns"]))
+            parameters["straightened"] = {name: _keys_in_order(power, INTERACTION_POWER_KEYS)
+                                          for name, power in powers.items()}
         ordered["parameters"] = parameters
     return ordered
 
@@ -1950,10 +1962,17 @@ def _pin_problems(pin: object) -> list[str]:
 def _pin_choice_problems(label: str, model: str, settings: dict[str, object]) -> list[str]:
     """Why `model`'s choice for a named stage is invalid."""
     problems = []
-    own_choices = ALLOWED_VALUES["pin_by_model"].get(model, {})
+    by_model = ALLOWED_VALUES["pin_by_model"]
+    own_choices = by_model.get(model, {})
     for stage, value in settings.items():
         allowed = [*ALLOWED_VALUES["pin"][stage], *own_choices.get(stage, [])]
-        if isinstance(value, bool) or value not in allowed:
+        if not isinstance(value, bool) and value in allowed:
+            continue
+        if stage == "preparation" and stage not in own_choices:
+            able = [name for name, stages in by_model.items() if stage in stages]
+            problems.append(_sentence("pin_preparation", label=f"{label}.{stage}", model=model,
+                                      models=_quoted_list(able, "and"), value=_json_of(value)))
+        else:
             options = joined_as_list([_json_of(choice) for choice in allowed], "or")
             problems.append(_sentence("pin_choice", label=f"{label}.{stage}", choices=options,
                                       value=_json_of(value)))
@@ -2206,8 +2225,11 @@ def _interaction_parameter_problems(label: str, combination: dict[str, object]) 
     """Check the saved fitting decisions for the named operation."""
     operation = combination["operation"]
     parameters = combination.get("parameters", {})
+    numbers = _numbers_to_straighten(operation, combination["columns"])
     extra = {CENTERED_PRODUCT: ("centers",), FITTED_TREE_RULE: ("conditions",
              "use_prepared_inputs"), "ratio": ("positive_training",)}.get(operation, ())
+    if numbers:
+        extra = (*extra, "straightened")
     keys = ("target", "decision_id", *extra)
     problems = _object_problems(f"{label}.parameters", parameters, keys, optional=keys)
     if problems:
@@ -2226,7 +2248,28 @@ def _interaction_parameter_problems(label: str, combination: dict[str, object]) 
             problems.append(_sentence("interaction_centers", label=label))
     if operation == FITTED_TREE_RULE:
         problems += _fitted_rule_problems(label, combination["columns"], parameters)
+    if "straightened" in parameters and not _are_powers(parameters["straightened"], numbers):
+        problems.append(_sentence("interaction_straightened", label=label))
     return problems
+
+
+def _numbers_to_straighten(operation: str, columns: list[str]) -> list[str]:
+    """Those of an operation's `columns` that can be straightened before it reads them."""
+    if operation == CENTERED_PRODUCT:
+        return columns
+    if operation in ("slope by level", "deviation from group"):
+        # The first column is the number, and the second the category.
+        return columns[:1]
+    return []
+
+
+def _are_powers(powers: object, numbers: list[str]) -> bool:
+    """Whether `powers` gives one or more of the columns `numbers` a power transform."""
+    if not isinstance(powers, dict) or not powers or not set(powers) <= set(numbers):
+        return False
+    return all(isinstance(power, dict) and set(power) == set(INTERACTION_POWER_KEYS)
+               and power["transform"] in POWER_TRANSFORMS and _is_json_number(power["lambda"])
+               for power in powers.values())
 
 
 def _fitted_rule_problems(label: str, names: list[str],

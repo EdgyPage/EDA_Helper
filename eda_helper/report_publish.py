@@ -35,6 +35,7 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, V
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
+from .model_cards import CARD_PREFIX
 from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
 from .predict_script import PREDICT_FOLDER, write_predict_scripts
 from .read import SOURCE_ROWS_FILE, sources_and_rows
@@ -574,9 +575,7 @@ def _refresh_packet(folder: Path) -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             if hash_of_file(destination) != hash_of_file(source):
                 shutil.copyfile(source, destination)
-    # Python's own copy of each functions file a script imported when it was run.
-    for scripts in (REPLAY_FOLDER, PREDICT_FOLDER):
-        shutil.rmtree(working / scripts / "__pycache__", ignore_errors=True)
+    _remove_stale_cards_and_cache(working, current)
     for old in folder.parent.iterdir():
         manifest = publication_of(old)
         if old == folder or not manifest:
@@ -588,6 +587,17 @@ def _refresh_packet(folder: Path) -> None:
             if not (folder / name).exists():
                 (folder.parent / name).unlink(missing_ok=True)
         shutil.rmtree(old)
+
+
+def _remove_stale_cards_and_cache(working: Path, current: Path) -> None:
+    """Remove from the packet `working` each Model card that isn't in `current`, of a fit that a
+    later go of the models step no longer made, and Python's own copy of each functions file a
+    Replay script imported when it was run."""
+    for card in (working / CARD_PREFIX).glob("*.json"):
+        if not (current / CARD_PREFIX / card.name).exists():
+            card.unlink()
+    for scripts in (REPLAY_FOLDER, PREDICT_FOLDER):
+        shutil.rmtree(working / scripts / "__pycache__", ignore_errors=True)
 
 
 def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,

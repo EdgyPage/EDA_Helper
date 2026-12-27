@@ -242,3 +242,23 @@ Blocked by: 23, 24, 44 (joined columns wait for 25)
   - `copilot/10` has the new column name for `FittedModel.predict` already. That one has no `outside_training` and no level column: its
     level is `card["conformal"]["coverage"]`. Both files' measured evaluations are of the old name.
   - Before 0.6, `predict` gave a Bayesian network's interval for a skewed Target too wide on average. Run explore again.
+
+- 2026-12-26, maintainer. The [byte check](../../byte-check/170646d9-37ee21a4.md) of the first part finds 329 of 3,745 files different: the predicting
+  scripts and what lists them. No score, setting or interval of the example moved; it has no network on a skewed Target.
+- 2026-12-26, maintainer. **Part 2 is the build now under way, and the last.** dev is merged in, with all of 25, 34's log and 42.
+  - **Straightened columns and pairs (42):** a model that reads a column through its power, and a pair made from straightened columns,
+    predict as the run does, with the power and the smallest Training value taken from what was learned. A test holds each of
+    the seven models that can take it. Until this is in, such a model's script would be wrong: no script may be written that
+    skips it.
+  - **Joined columns and 18's summaries (25's 2c):** the script takes a new file for the Target's rows and, for each linked dataset, the
+    file with its newer rows, joined with the rows the Study holds where the person wants both. It says at the top which files it
+    needs. The join is 25's one rule, same-day rows included. A linked file that isn't given falls back to the Study's rows, then
+    to missing values, each with a count and a warning.
+  - **`outside_training` and dates:** check what the model reads, such as the month or the days since a date, and never the raw date
+    itself. That new rows are later than Training's last date is said once, in the opening print, with the count and how much
+    later. A row isn't flagged for it alone.
+  - `FittedModel.predict` in the Toolbox gives `outside_training` and the interval's level too, by the same code, if that is small.
+  - The script against the run: for every model kind and on 25's joined and made Studies, the Confirmation rows given as a new file get
+    the published predictions and intervals to 1e-9.
+  - 25's list "For ticket 27" says what is left for 27 of the scripts' links and marks. Don't do those here.
+  - Finish with the Status `resolved`.

@@ -367,6 +367,13 @@ def test_with_no_direction_that_is_better_no_level_is_called_best() -> None:
     assert "site east, the site with the most rows" in text
 
 
+def test_a_level_compared_again_is_against_the_level_the_earlier_estimate_used() -> None:
+    text = _against_the_best(is_best=False, is_earlier=True)
+
+    assert "best" not in text and "the most rows" not in text
+    assert "site east, the site the earlier estimate compared with" in text
+
+
 def test_a_level_against_the_best_reads_inside_the_drawn_graph_conditional() -> None:
     sentence = wording.graph_conditional_sentence(_against_the_best())
 

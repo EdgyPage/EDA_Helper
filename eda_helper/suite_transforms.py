@@ -18,6 +18,9 @@ many levels uses Training Targets from outside each row's Unit.
 - The **combination** Predictors the Run file names: ratio, difference, product, sum.
 - **Currency and percentages**, read as numbers once $ , % are removed.
 
+Explore straightens a skewed number column too, for a model or a pair that reads it so: by the
+same two transforms, at the λ that fits its Training values best (`straightening_power_of`).
+
 A power transform is proposed for a Predictor whose skew is beyond ±1, when its λ changes
 something and straightens its normal Q–Q plot: judged by sizes, never a normality test's
 p-value. Two helpers serve explore's proposed log-OLS model, which reads a Target
@@ -63,7 +66,7 @@ BOX_COX_SUFFIXES = {0.0: "log", 0.5: "sqrt", -1.0: "reciprocal"}
 # highly skewed spread (the Statistics guide's "Skew and the Q–Q correlation" entry).
 SKEW_LIMIT = 1.0
 # The most values λ and the skew are worked out on: a seeded, stated sample beyond that.
-MOST_ROWS = 200_000
+TRANSFORM_SAMPLE_ROWS = 200_000
 # A Predictor with fewer values present than this gets no transform.
 FEWEST_VALUES = 20
 # The step every Proposal here comes from.
@@ -143,6 +146,107 @@ def yeo_johnson_lambda(values: np.ndarray, level: float) -> PowerLambda:
     return PowerLambda(estimate=estimate, interval=interval, proposed=estimate,
                        proposed_as=f"Yeo–Johnson λ {number_text(estimate, pastable=True)}",
                        standard_inside=False)
+
+
+def straightening_power_of(values: np.ndarray, seed: int) -> dict[str, object] | None:
+    """The power that straightens a number column whose Training values are `values`
+    (`fitted_power_of`), or None where there is nothing to straighten: too few values, a skew
+    within SKEW_LIMIT, one no power brings nearer 0, or only two different values, which any
+    power leaves as two."""
+    present = values[np.isfinite(values)]
+    if len(present) < FEWEST_VALUES:
+        return None
+    sampled = present[stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed).rows]
+    if len(np.unique(sampled)) < 3:
+        return None
+    skew = float(stats.skew(sampled, bias=False))
+    if not abs(skew) > SKEW_LIMIT:
+        return None
+    power = fitted_power_of(present, seed)
+    straightened = straightened_values_of(sampled, power)
+    if (not np.isfinite(straightened).all()
+            or not abs(float(stats.skew(straightened, bias=False))) < abs(skew)):
+        return None
+    return power
+
+
+def fitted_power_of(values: np.ndarray, seed: int) -> dict[str, object]:
+    """The power transform that fits a number column's Training `values` best, by maximum
+    likelihood on at most TRANSFORM_SAMPLE_ROWS of them drawn with `seed`: Box–Cox where every
+    one is above zero, else Yeo–Johnson. Box–Cox's `lowest` is the smallest of them, which any
+    later value below it is raised to, a positive one too. Yeo–Johnson reads any number as it
+    is."""
+    present = values[np.isfinite(values)]
+    sampled = present[stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed).rows]
+    if (present > 0).all():
+        return {"transform": "box_cox",
+                "lambda": float(stats.boxcox_normmax(sampled, method="mle")),
+                "lowest": float(present.min())}
+    return {"transform": "yeo_johnson", "lambda": float(stats.yeojohnson_normmax(sampled))}
+
+
+def straightened_values_of(values: np.ndarray, power: dict[str, object]) -> np.ndarray:
+    """The numbers `values` through `power`: a Box-Cox or Yeo-Johnson transform at its
+    `lambda`. A missing value stays missing. Box-Cox takes only numbers above 0, so any below
+    `lowest`, the smallest it was fitted on, is raised to that, a positive one too."""
+    values = np.asarray(values, dtype=np.float64)
+    lam = power["lambda"]
+    if power["transform"] == "box_cox":
+        logs = np.log(np.maximum(values, power["lowest"]))
+        return logs if lam == 0 else np.expm1(lam * logs) / lam
+    # Yeo-Johnson raises 1 + x to lambda, and below 0 it raises 1 - x to 2 - lambda.
+    logs = np.log1p(np.abs(values))
+    with np.errstate(over="ignore"):
+        rises = logs if lam == 0 else np.expm1(lam * logs) / lam
+        falls = -logs if lam == 2 else -np.expm1((2 - lam) * logs) / (2 - lam)
+    return np.where(values >= 0, rises, falls)
+
+
+def power_text_of(power: dict[str, object]) -> str:
+    """A `power` in words, such as "by Box–Cox with λ 0.25"."""
+    method = "Box–Cox" if power["transform"] == "box_cox" else "Yeo–Johnson"
+    return f"by {method} with λ {number_text(float(power['lambda']), pastable=True)}"
+
+
+def power_by_hand_text_of(name: str, power: dict[str, object]) -> str:
+    """How to put a value of the column `name` through `power` by hand, as
+    `straightened_values_of` does, as a sentence: what a value below the smallest Training one
+    is read as, then the formula."""
+    lam = float(power["lambda"])
+    shown = number_text(lam, pastable=True)
+    if power["transform"] == "box_cox":
+        raised = f"any {name} below its smallest Training value to that value"
+        if "lowest" in power:
+            least = number_text(float(power["lowest"]), pastable=True)
+            raised = f"any {name} below {least}, its smallest Training value, to {least}"
+        formula = f"({name}^{shown} - 1) / {shown}"
+        if lam == 0:
+            formula = f"log({name}), the natural log"
+        return f"By hand, raise {raised}, then work out {formula}."
+    rises = (f"log({name} + 1), the natural log" if lam == 0 else
+             f"(({name} + 1)^{shown} - 1) / {shown}")
+    below = number_text(2 - lam, pastable=True)
+    falls = f"-log(1 - {name})" if lam == 2 else f"-((1 - {name})^{below} - 1) / {below}"
+    return (f"By hand, work out {rises} where {name} is 0 or more, and {falls} where it is "
+            "below 0. A value below every Training one is read as it is.")
+
+
+def straightened_columns_of(columns: Mapping[str, pd.Series],
+                            powers: Mapping[str, dict[str, object]], training: np.ndarray
+                            ) -> dict[str, pd.Series]:
+    """`columns` with each number column `powers` names read through its power, whose `lowest`
+    is its smallest value above zero on the `training` rows."""
+    straightened = dict(columns)
+    for name, power in powers.items():
+        values = numbers_of(columns[name])
+        lowest = float(np.min(values, where=training & (values > 0), initial=np.inf))
+        if lowest == np.inf:
+            # No Training value is above zero, so Box–Cox has nothing to read the rest as.
+            lowest = np.nan
+        straightened[name] = pd.Series(straightened_values_of(values, {**power,
+                                                                       "lowest": lowest}),
+                                       index=columns[name].index)
+    return straightened
 
 
 def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray,
@@ -386,7 +490,10 @@ def _arithmetic_combination_of(operation: str, values: list[np.ndarray]) -> np.n
     if operation == "difference":
         return values[0] - values[1]
     if operation == "product":
-        return np.prod(np.vstack(values), axis=0)
+        made = values[0].copy()
+        for value in values[1:]:
+            made *= value
+        return made
     return np.sum(np.vstack(values), axis=0)
 
 
@@ -404,7 +511,8 @@ def training_combination_of(
 
     For example, name `"slope by level"` with `["items", "site"]` to give items a separate
     slope at each of the largest sites and one for the rest. `"deviation from group"`
-    subtracts the Training site mean. `"combined"` joins category columns in order.
+    subtracts the Training site mean. `change["straightened"]` gives the power each number
+    column it names is read through first. `"combined"` joins category columns in order.
     Pass aligned Target values and Unit codes for a combination above 50 Training levels.
     """
     operation = str(change["operation"])
@@ -432,6 +540,8 @@ def training_combination_values_of(
     for source in made_from:
         if source not in columns:
             refuse(f"{name} needs the column {source}. Check the Run file's combinations.")
+    _check_straightened(name, columns, made_from, change)
+    columns = straightened_columns_of(columns, change.get("straightened", {}), training_rows)
     if operation == "combined":
         sources = [_category_of(columns[source], source) for source in made_from]
         return {name: _combined_of(sources, training_rows, target, units)}
@@ -444,6 +554,8 @@ def training_combination_values_of(
         _, deviation = training_group_means_and_deviations(numbers, codes, training_rows)
         return {name: deviation}
     values = [_numbers_of(columns, source) for source in made_from]
+    # A straightened column is held by `values` alone, so each is let go once it is centred.
+    del columns
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         if (operation == "ratio" and change.get("positive_training") is True
                 and not _positive_training_of(values, training_rows)):
@@ -452,7 +564,8 @@ def training_combination_values_of(
             centers = change.get("centers")
             if centers is None:
                 centers = [_training_median(value, training_rows) for value in values]
-            values = [value - center for value, center in zip(values, centers, strict=True)]
+            for place, (value, center) in enumerate(zip(values, centers, strict=True)):
+                values[place] = value - center
             operation = "product"
         return {name: _arithmetic_combination_of(operation, values)}
 
@@ -468,6 +581,15 @@ def combination_name_and_operation_of(change: dict[str, object]) -> tuple[str, s
     if not isinstance(operation, str) or not operation.strip():
         refuse(f"Give the operation for {name!r} as text under 'operation'.")
     return name, operation
+
+
+def _check_straightened(name: str, columns: Mapping[str, pd.Series], made_from: list[str],
+                        change: dict[str, object]) -> None:
+    """Refuse a saved combination `name` that straightens anything but its number columns."""
+    for source in change.get("straightened", {}):
+        if source not in made_from or not is_number_dtype(columns[source].dtype):
+            refuse(f"{name} can't straighten {source}: it isn't one of its number columns. "
+                   "Check the Run file's combinations.")
 
 
 def _check_training_flags(change: dict[str, object], operation: str) -> None:
@@ -625,11 +747,11 @@ def power_transform_table(columns: dict[str, pd.Series], predictors: list[str],
     column, so never a Target: how skewed it is, and the power transform that would make it
     less so (the Statistics guide's "Skew and the Q–Q correlation" entry). The Artifact
     prepare's transform Proposals cite. One row per number Predictor, in their order: its
-    `rows` present and `rows_sampled`, a seeded sample of at most MOST_ROWS of them drawn with
-    `seed`; its `skew` and `qq_correlation`, the correlation of its normal Q–Q plot (1 for a
-    straight line); the `transform`, "box_cox" when every value is above zero and "yeo_johnson"
-    otherwise; λ's `lambda_estimate`, `interval_low` and `interval_high` (at confidence
-    `level`), and the `lambda_proposed`, named `proposed_as`; the `skew_after` and
+    `rows` present and `rows_sampled`, a seeded sample of at most TRANSFORM_SAMPLE_ROWS of them
+    drawn with `seed`; its `skew` and `qq_correlation`, the correlation of its normal Q–Q plot
+    (1 for a straight line); the `transform`, "box_cox" when every value is above zero and
+    "yeo_johnson" otherwise; λ's `lambda_estimate`, `interval_low` and `interval_high` (at
+    confidence `level`), and the `lambda_proposed`, named `proposed_as`; the `skew_after` and
     `qq_correlation_after` that λ gives; whether it is `proposed`; and the `reason`. A transform
     is proposed when the skew is beyond ±1, the λ proposed changes something, and the Q–Q
     correlation rises: judged by the size of the skew and the straightness of the Q–Q plot,
@@ -722,7 +844,7 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int,
                 "proposed": False,
                 "reason": (f"{name} has fewer than {number_text(FEWEST_VALUES)} values, or "
                            "only one value, so it has no shape to change.")}
-    sample = stated_sample(len(present), MOST_ROWS, seed)
+    sample = stated_sample(len(present), TRANSFORM_SAMPLE_ROWS, seed)
     sampled = present[sample.rows]
     transform = "yeo_johnson"
     if np.all(present > 0):

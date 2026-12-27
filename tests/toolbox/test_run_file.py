@@ -2405,3 +2405,41 @@ def test_a_model_curve_refused_on_training_alone_says_what_full_explore_is() -> 
     message = str(refused.value)
     assert "full Explore" not in message
     assert "`analysis.explore`" in message or "EDA-only" in message, message
+
+
+# --- A model's preparation, and a pair of straightened columns (0.6 build ticket 42) ----------
+
+
+def test_a_model_that_scaling_changes_can_be_pinned_to_a_preparation() -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    for option in ("as_is", "straightened"):
+        written["suite"]["pin"] = {model: {"preparation": option} for model in (
+            "ols", "logit", "quantile_median", "elastic_net", "linear_svm", "linear_svr",
+            "knn")}
+        assert run_file.problems_in_run_file(written) == before
+
+
+@pytest.mark.parametrize("model", ["gradient_boosting", "shallow_tree", "random_forest",
+                                   "robust_regression", "poisson"])
+def test_a_model_that_has_no_other_preparation_is_not_pinned_to_one(model: str) -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    written["suite"]["pin"] = {model: {"preparation": "straightened"}}
+    (problem,) = [found for found in run_file.problems_in_run_file(written)
+                  if found not in before]
+    assert f"suite.pin.{model}.preparation" in problem and '"straightened"' in problem
+    assert f"{model} has no preparation to choose" in problem
+    assert '"ols", "logit", "quantile_median", "elastic_net", "linear_svm", "linear_svr" and ' \
+           '"knn"' in problem, "the models that have one"
+    assert "A tree has none" in problem and "same rows" in problem, "and why a tree has none"
+
+
+def test_an_unknown_preparation_of_a_model_that_has_one_is_told_its_two_options() -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    written["suite"]["pin"] = {"ols": {"preparation": "normalized"}}
+    (problem,) = [found for found in run_file.problems_in_run_file(written)
+                  if found not in before]
+    assert problem == ('suite.pin.ols.preparation: choose one of "as_is" or "straightened". '
+                       'Found "normalized".')

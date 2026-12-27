@@ -621,11 +621,24 @@ def event_codes_and_keys_of(keyed_events: list[NodeEvents]
                 by_dataset[dataset] = len(datasets)
                 datasets.append(_used_levels_of(*read_unit_key_levels(*dataset)))
             sources[node.node].append(by_dataset[dataset])
+    event_codes, keys = _codes_shared_by(datasets)
+    by_node = {}
+    for name, indices in sources.items():
+        pieces = [event_codes[index] for index in indices]
+        by_node[name] = pieces[0] if len(pieces) == 1 else np.concatenate(pieces)
+    return by_node, keys
+
+
+def _codes_shared_by(datasets: list[tuple[np.ndarray, np.ndarray]]
+                     ) -> tuple[list[np.ndarray], np.ndarray]:
+    """The codes of each of `datasets`, its codes and their levels (`_used_levels_of`), in one
+    numbering where the same level has the same code, and each code's level. It empties
+    `datasets`, so that their levels aren't held twice."""
     sizes = [len(levels) for _, levels in datasets]
     event_codes = [codes for codes, _ in datasets]
     # Match by object value, as when the Unit key was opened as objects at every event.
     values = np.concatenate([levels for _, levels in datasets], dtype=object)
-    del datasets
+    datasets.clear()
     # The largest dataset gives a lower bound on how many distinct Units to allow for.
     numbers, keys = pd.factorize(values, size_hint=max(sizes))
     count = len(keys)
@@ -636,11 +649,7 @@ def event_codes_and_keys_of(keyed_events: list[NodeEvents]
         lookup[:size] = numbers[start:start + size]
         event_codes[index] = lookup[event_codes[index]]
         start += size
-    by_node = {}
-    for name, indices in sources.items():
-        pieces = [event_codes[index] for index in indices]
-        by_node[name] = pieces[0] if len(pieces) == 1 else np.concatenate(pieces)
-    return by_node, keys
+    return event_codes, keys
 
 
 def _column_key_of(column: pd.Series) -> tuple[np.ndarray, np.ndarray]:
@@ -650,11 +659,17 @@ def _column_key_of(column: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     return pd.factorize(column.to_numpy())
 
 
-def _used_levels_of(codes: np.ndarray, levels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _used_levels_of(codes: np.ndarray, levels: np.ndarray, *, in_level_order: bool = False
+                    ) -> tuple[np.ndarray, np.ndarray]:
     """Each event's code into just the levels it takes to name the Units, in order
-    of first appearance. The extra place at -1 maps a missing key straight to -1."""
-    used = pd.unique(codes)
-    used = used[used >= 0]
+    of first appearance, or `in_level_order` for a caller whose answer no order changes: their
+    texts then lie one after another in memory, so matching them doesn't jump about. The extra
+    place at -1 maps a missing key straight to -1."""
+    if in_level_order:
+        used = np.flatnonzero(codes_present(codes, len(levels)))
+    else:
+        used = pd.unique(codes)
+        used = used[used >= 0]
     lookup = np.full(len(levels) + 1, -1, dtype=code_dtype_of(len(used)))
     lookup[used] = np.arange(len(used))
     values = levels[used]
@@ -845,9 +860,16 @@ def keyed_rows_of(codes: np.ndarray, count: int, known: np.ndarray | None) -> Ke
 
 
 def _stable_order_of(places: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The order that sorts `places`, ties in the order given, and them so sorted:
-    NumPy's fast sort and then the ties alone put right, which takes a third of the time of its
-    stable sort."""
+    """The order that sorts `places`, none below 0, ties in the order given, and them so sorted.
+    Each is sorted with its own position as its last digits, so the sort reads one array from
+    end to end: sorting positions by the places they point at jumps about, and slows down once
+    the places outgrow the processor's cache. Where the two don't fit in one whole number, it is
+    NumPy's fast sort of the positions, then the ties alone put right."""
+    digits = len(places).bit_length()
+    if len(places) and int(places.max()).bit_length() + digits < np.iinfo(np.int64).bits:
+        joined = (places << digits) | np.arange(len(places))
+        joined.sort()
+        return joined & ((1 << digits) - 1), joined >> digits
     order = np.argsort(places)
     in_order = places[order]
     is_repeat = in_order[1:] == in_order[:-1]
@@ -867,8 +889,13 @@ def offsets_of(keyed: KeyedRows, cutoffs: np.ndarray) -> np.ndarray:
 
 
 def ends_of(keyed: KeyedRows, keys: np.ndarray, offsets: np.ndarray) -> np.ndarray:
-    """Where the rows of each of `keys` known strictly before its cutoff's offset end."""
-    return np.searchsorted(keyed.places, keys * keyed.span + offsets, side="left")
+    """Where the rows of each of `keys` known strictly before its cutoff's offset end. They are
+    looked up in order: in the order given, each search would jump about `keyed.places`, and
+    slow down several times once that outgrows the processor's cache."""
+    order, in_order = _stable_order_of(keys * keyed.span + offsets)
+    ends = np.empty(len(order), dtype=np.int64)
+    ends[order] = np.searchsorted(keyed.places, in_order, side="left")
+    return ends
 
 
 def _per_unit_times(times: np.ndarray | None, codes: np.ndarray, mask: np.ndarray,

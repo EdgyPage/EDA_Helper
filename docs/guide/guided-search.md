@@ -9,8 +9,9 @@ Source checked: yes
 
 The guided search compares ways to fit a model. It works through missing-value fills,
 Predictors made by standard transformations such as the month from a date, interactions,
-the list of Predictors, and class balance in that order. Each stage starts with the columns
-and choices from the stages before it. The last stage compares models and their settings.
+the list of Predictors, class balance and each model's preparation in that order. Each stage
+starts with the columns and choices from the stages before it. The last stage compares models and
+their settings.
 It uses successive halving, which fits promising candidates again on larger Training samples.
 
 ## When the Toolbox runs or proposes it
@@ -88,15 +89,17 @@ under consideration: one for tree models and one for the rest. For tree models, 
 histogram gradient boosting with 100 trees of maximum depth 6. For the others, it is the
 explanatory model for the Target type, such as OLS for a number Target or Poisson for a
 count. Both use the same sample of up to 50,000 Training rows and all Validation rows. Each
-stand-in picks options for its own group of models. The Predictor list is the exception: each
-Family, such as the linear models or the forests, chooses one from its own models' fits (see
-the next section).
+stand-in picks options for its own group of models. Two choices are the exceptions. Each
+Family, such as the linear models or the forests, chooses its Predictor list from its own models'
+fits, and each model that has a preparation to choose picks it by its own fits (see the next
+section).
 
 ## Its effect size, and how to read it
 
 A scored option has a Validation loss and an interval for that loss. A smaller loss
-means better predictions by the measure used for the Target. In every stage but the
-Predictor list's, the smaller estimate wins even when the intervals overlap. For
+means better predictions by the measure used for the Target. The Predictor list and the
+preparation need more: another option replaces today's only where a paired interval shows it
+better. In every other stage, the smaller estimate wins even when the intervals overlap. For
 example, if the tree stand-in has losses of 0.82 with the median fill and 0.91 with
 the mean fill, the search carries the median fill forward for tree models. The search
 warns and skips an option it cannot score. If none can be scored, the stage adds no
@@ -157,6 +160,33 @@ lists by its own Validation scores, with the same rule, `reduced` among them whe
 more than 15 columns. The `reduced` list is every Predictor, read through a few principal components
 in place of the columns (see "Principal component analysis (PCA)" and "kNN: k nearest neighbours").
 The Report shows how many components, and shows this comparison in a table of its own.
+
+Then seven models each choose their own preparation, which is how the model reads its number
+columns: OLS, Logit, the median regression, elastic net, the linear SVM, the linear SVR and kNN.
+There are two:
+
+- `as_is`: each number column as it is. A model that scales its columns then scales each by its mean
+  and spread, as it does with no search. Those are elastic net, the linear SVM, the linear SVR and
+  kNN.
+- `straightened`: each skewed number column, whose skew is beyond 1 or -1, goes through a power
+  first, such as a log, which draws in its long tail. The models that scale do so after that.
+
+The power is Box–Cox where every Training value is above zero and Yeo–Johnson elsewhere, at the
+setting that fits the Training values best (see "Box–Cox" and "Yeo–Johnson"). Elastic net's folds,
+which choose its penalty, all share that one power, learned on the Training rows without the Target,
+as they share its scaling. Only a column of the Clean dataset is straightened, never a 0/1 number or
+a Predictor explore made.
+
+The rule is the one for Predictor lists: `as_is` stays unless the whole paired interval for the
+reduction in loss is above zero. Where the two can't be compared, it stays too. Both fits read every
+Training row the model can use. The rule asks for an interval because taking the smaller loss did
+harm: in 84 made-up Studies of ordinary straight lines, it made the search's predictions worse by
+0.16 points on average, each point 1% of the baseline's own loss (95% interval 0.02 to 0.33).
+
+A tree has no such choice. A single tree or boosted trees split a column at the same rows either
+way: on 3 made-up Studies for each model, straightening changed none of their predictions. A forest
+splits at almost the same rows: there it moved predictions by 0.01 to 0.08 of their spread, from
+where a split falls between two values. The remaining models haven't been measured with it.
 
 After successive halving, the search takes one candidate per model that still
 has an eligible score. A refusal for missing chances rules out that candidate

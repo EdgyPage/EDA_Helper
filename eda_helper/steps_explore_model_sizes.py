@@ -239,7 +239,8 @@ def _loss_draws_of(found: _SearchRows, model: str, scored: _ScoredList) -> np.nd
                        found.validation)
         if key in found.loss_draws:
             return found.loss_draws[key]
-        fit = _held_stage_fit(found, model, scored.choices, training, found.validation)
+        fit = _held_stage_fit(found, model, scored.choices, _stand_in_settings(model),
+                              training, found.validation)
         if fit is None:
             return None
     draws = []

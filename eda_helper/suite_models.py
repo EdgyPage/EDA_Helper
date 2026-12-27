@@ -144,7 +144,8 @@ from .segments import (MISS_ROUNDING, error_statistics_of, ranking_measures_of,
                        ranking_values_of)
 from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
 from .survival import HORIZON_DAYS, Durations, calibration_of, concordance_of, kaplan_meier_of
-from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
+from .suite_transforms import (PowerLambda, residual_box_cox_lambda, smeared_means,
+                               straightened_values_of)
 from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
@@ -402,7 +403,10 @@ class FittedModel:
     says how each of an iterating model's solver runs ended, in fitting order. It is empty for
     a model that doesn't iterate, a streamed GLM (refused unless it settles) and a quantile
     regression rebuilt from its coefficients. `neighbour_space` is what a kNN fit reads its rows
-    through, fitted on its own sample; None for any other model."""
+    through, fitted on its own sample; None for any other model. `straightened` is the power
+    each number Predictor it names is read through before anything else
+    (`suite_transforms.straightened_values_of`), learned on Training rows; None for a fit that
+    reads every one as it is."""
 
     name: str
     row: str
@@ -420,6 +424,7 @@ class FittedModel:
     aliased_terms: tuple[str, ...] = ()
     convergence: tuple[SolverStop, ...] = ()
     neighbour_space: NeighbourSpace | None = None
+    straightened: dict[str, dict[str, object]] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2165,8 +2170,30 @@ def _matrix_of(rows: ModelRows, predictors: list[str], positions: np.ndarray,
 def predictions_of(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
     """A fitted model's predictions for the rows at `positions`, PREDICT_ROWS at a time: a
     value or a chance of yes for each row, or a row of each class's chance."""
-    row = model_row(fit.row)
-    return np.concatenate([row.predict(fit, rows, part) for part in _chunks_of(positions)])
+    return np.concatenate([_predicted_chunk_of(fit, rows, part)
+                           for part in _chunks_of(positions)])
+
+
+def _predicted_chunk_of(fit: FittedModel, rows: ModelRows, positions: np.ndarray
+                        ) -> np.ndarray:
+    """`fit`'s predictions for the rows at `positions`, the columns it straightens read through
+    their powers at those rows alone."""
+    if not fit.straightened:
+        return model_row(fit.row).predict(fit, rows, positions)
+    chunk = replace(rows, predictors={name: rows.predictors[name][positions]
+                                      for name in fit.predictors})
+    straightened = straightened_rows_of(chunk, fit.straightened)
+    return model_row(fit.row).predict(fit, straightened, np.arange(len(positions)))
+
+
+def straightened_rows_of(rows: ModelRows, powers: dict[str, dict[str, object]]) -> ModelRows:
+    """`rows` with each number Predictor `powers` names read through its power, as a model that
+    straightens it is fitted on."""
+    if not powers:
+        return rows
+    return replace(rows, predictors={
+        **rows.predictors, **{name: straightened_values_of(rows.predictors[name], power)
+                              for name, power in powers.items()}})
 
 
 def _chunks_of(positions: np.ndarray) -> list[np.ndarray]:

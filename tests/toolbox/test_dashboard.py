@@ -1502,6 +1502,8 @@ PAGE_REQUEST_IDS = [
      "graph:effects-node-effects-delivery_days-training"],
     [graph_request("box", "order value (£)", "site name", parts=("validation",)),
      "graph:box-order-value-by-site-name-validation"],
+    # Node 22 gave the page's id of it.
+    [graph_request("bar", "名前 é"), "graph:bar-1d4e28fc"],
 ]
 
 
@@ -1980,6 +1982,31 @@ def test_the_rounds_help_claims_no_predictor_is_needed_by_no_model() -> None:
                  if option["key"] == "rounds"]
     assert "no model needs" not in option["help"]
     assert "shown to need" in option["help"]
+
+
+# --- A model's preparation, pinned (0.6 build ticket 42) --------------------------------------
+
+# What the page's `pinChoiceProblems` printed in Node 22 for a pin of each of these to a
+# preparation it can't take: a forest, which has none to choose, and OLS, which has.
+NODE_PREPARATION_PINS = {
+    ("random_forest", "straightened"):
+        'suite.pin.random_forest.preparation: random_forest has no preparation to choose, so '
+        'leave it out, or give "as_is". Found "straightened". The models that have one are '
+        '"ols", "logit", "quantile_median", "elastic_net", "linear_svm", "linear_svr" and '
+        '"knn". A tree has none: a single or boosted tree splits a column at the same rows '
+        'whether or not it is straightened, and a forest at almost the same. The other models '
+        'haven\'t been measured with it.',
+    ("ols", "normalized"):
+        'suite.pin.ols.preparation: choose one of "as_is" or "straightened". Found '
+        '"normalized".',
+}
+
+
+def test_the_page_refuses_a_preparation_as_the_toolbox_does() -> None:
+    for (model, option), problem in NODE_PREPARATION_PINS.items():
+        pinned = edited_run_file()
+        pinned["suite"]["pin"] = {model: {"preparation": option}}
+        assert run_file.problems_in_run_file(pinned) == [problem]
 
 
 # --- Links between datasets (0.6 build ticket 16) ---------------------------------------------

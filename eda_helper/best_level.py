@@ -54,7 +54,8 @@ class BestLevelComparison:
     `adjusted_spread`, `tied_for_consistent` and
     `reading` (one of the four readings, "" where one can't be given). `best` is the best
     level, None with no `better`; `reference` is the level each is compared with: the best
-    level, or with no `better` the level with the most rows. "Other" gets a reading too, but it
+    level, or with no `better` the level with the most rows, or the one the caller names.
+    "Other" gets a reading too, but it
     mixes levels, so its reading names no one process. `most_consistent` is None where no
     spread is read. `overall_p` is the p-value of one overall test of whether the levels differ
     at all, not corrected for the comparisons; `comparisons` counts the levels compared with
@@ -74,19 +75,29 @@ class BestLevelComparison:
     spread_note: str
     folded: list[Hashable]
 
+    @property
+    def others_tied_for_best(self) -> list[str]:
+        """The levels tied for best with `best`, itself left out: none where none is best."""
+        tied = self.table.loc[self.table["tied_for_best"], "level"]
+        return [str(level) for level in tied if level != self.best]
+
 
 def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str | None,
                          level: float, adjusted: np.ndarray | None = None,
                          spread_by: np.ndarray | None = None,
-                         keep_levels: list[str] | None = None) -> BestLevelComparison:
+                         keep_levels: list[str] | None = None,
+                         reference: Hashable | None = None) -> BestLevelComparison:
     """Each level of `levels` against the best level of the Target `values` (a bool array is a
     yes/no Target, read as a rate), in the direction `better` ("higher" or "lower"), by Hsu's
     MCB at the confidence level `level` (such as 0.95, not a level of `levels`), with each
     level's spread.
 
     With no `better`, each level is compared with the level with the most rows, no level is
-    called best, and a warning says so. Spread is each level's standard deviation over its
-    rows, or across the periods of `spread_by` when it is given; a rate's spread is read only
+    called best, and a warning says so. `reference`, where given, names the level each is
+    compared with instead, one of those shown, such as the one an estimate on other rows
+    compared with; no level is called best then either, whatever `better` is. Spread is each
+    level's standard deviation over its rows, or across the periods of `spread_by` when it is
+    given; a rate's spread is read only
     across periods. `adjusted` is the Target with what the caller's adjustment explains taken
     out, each level's own effect left in, and its spread is read the same way. At most
     `LEVELS_SHOWN` levels are shown: the levels `keep_levels` lists (else those with the most
@@ -105,13 +116,12 @@ def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str 
     rows = np.array([sample.size for sample in samples])
     estimates = np.array([sample.mean() for sample in samples])
 
-    reference = _reference_of(names, rows[:kept_count], estimates[:kept_count], better,
-                              warnings)
-    low, high = _mcb_intervals(samples, estimates, reference, better, level)
-    if better is None:
-        tied_for_best = np.zeros(len(names), dtype=bool)
-    else:
-        tied_for_best = (low <= 0) & (high >= 0)
+    if reference is not None:
+        better = None
+    compared_with = _reference_of(names, rows[:kept_count], estimates[:kept_count], better,
+                                  warnings, reference)
+    low, high = _mcb_intervals(samples, estimates, compared_with, better, level)
+    tied_for_best = (low <= 0) & (high >= 0) & (better is not None)
 
     period_samples = None
     if spread_by is not None:
@@ -126,16 +136,17 @@ def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str 
     most_consistent, tied_for_consistent = _most_consistent(spread, spread_low, spread_high,
                                                             kept_count)
 
-    best = None if better is None else reference
+    best = None if better is None else compared_with
     table = pd.DataFrame({
         "level": names, "rows": rows, "estimate": estimates,
-        "difference": estimates - estimates[reference], "low": low, "high": high,
+        "difference": estimates - estimates[compared_with], "low": low, "high": high,
         "tied_for_best": tied_for_best, "spread": spread, "spread_low": spread_low,
         "spread_high": spread_high, "adjusted_spread": adjusted_spread,
         "tied_for_consistent": tied_for_consistent,
         "reading": _readings(tied_for_best, tied_for_consistent, spread, best is not None)})
     return BestLevelComparison(
-        table=table, best=None if best is None else names[best], reference=names[reference],
+        table=table, best=None if best is None else names[best],
+        reference=names[compared_with],
         most_consistent=None if most_consistent is None else names[most_consistent],
         overall_p=_overall_p(samples, is_rate), comparisons=len(names) - 1,
         mismatch=_is_mismatch(best, most_consistent, tied_for_best, tied_for_consistent),
@@ -151,10 +162,13 @@ def _samples_of(values: np.ndarray, place_of_row: np.ndarray, count: int
 
 
 def _reference_of(names: list[Hashable], rows: np.ndarray, estimates: np.ndarray,
-                  better: str | None, warnings: list[str]) -> int:
+                  better: str | None, warnings: list[str], named: Hashable | None) -> int:
     """The place of the level each is compared with, among the levels kept (`rows` and
-    `estimates` leave out "Other"): the best in the direction `better`, else the level with the
-    most rows, with a warning that no level is called best."""
+    `estimates` leave out "Other"): the one `named`, where given, else the best in the
+    direction `better`, else the level with the most rows, with a warning that no level is
+    called best."""
+    if named is not None:
+        return names.index(named)
     if better is not None:
         return int(np.argmax(estimates) if better == "higher" else np.argmin(estimates))
     reference = int(np.argmax(rows))

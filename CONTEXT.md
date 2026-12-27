@@ -631,8 +631,11 @@ chose without asking), why, and for a model what a script needs to make it again
 the Proposals and the person's Decisions. In explore it also holds what the models read, the
 search's choices and what became of each model. In prepare it also holds each column's type, what
 each Cleaning script changed, each column made or left out, how many rows were left out for each
-cause, and how the Split was drawn. Effects, experiment, describe, periods and forecast don't log
-the choices inside their steps yet. It holds no row of the data, but it can hold levels of a category, where a script needs
+cause, and how the Split was drawn. In effects it also holds each Causal graph read, what each
+estimate holds fixed, and each estimate and test, or why there is none. In experiment it also holds
+the design, the randomization checks, each Target's model with its effects and tests, and each
+Factor's levels compared. Describe,
+periods and forecast don't log the choices inside their steps yet. It holds no row of the data, but it can hold levels of a category, where a script needs
 them. The run only adds rows, and a new row can replace an earlier one. A Recipe is made from it.
 _Avoid_: history, audit log, run journal
 
@@ -708,6 +711,12 @@ the rest more rows, also has rounds: call those "halving rounds".
 **Cycle**:
 One pass of the whole guided search. A Target is searched again, in a next cycle, only where the
 rounds took out Predictors.
+
+**Preparation**:
+In the guided search, how a model reads its number columns: as they are ("as_is"), which a model
+that scales then scales by their mean and spread, or with each skewed one straightened first by a
+power, such as a log ("straightened"). Each of the seven models that have the choice makes its own.
+_Avoid_: normalization
 
 **Stand-in model**:
 A model used to compare a stage's options on the Validation part. For example, a stand-in

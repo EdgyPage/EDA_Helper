@@ -30,18 +30,21 @@ LEARNING_CURVE_DATA = "test:learning-curve"
 def _fitted_with_of(profile: dict[str, object], setup: dict[str, object], decided: StepResult,
                     calibrated: ArtifactData) -> dict[str, FittedWith]:
     """What each fit was fitted with, by its name, for its Model card: the Target's design,
-    the fit's search choices and how its Predictor list was chosen, the decision rule from the
-    stated costs where `decided` chose it, and its calibrated intervals or sets from the table
-    `calibrated`."""
+    the fit's search choices and how its Predictor list and its preparation were chosen, the
+    decision rule from the stated costs where `decided` chose it, and its calibrated intervals
+    or sets from the table `calibrated`."""
     design = design_record_of(profile, setup, setup["weights"])
     decision_id = artifact_id_of(COST_DECISION, str(setup["target"]))
     decision = artifact_of(decided, decision_id, missing_ok=True)
     decisions = {} if decision is None else decisions_of(decision.data)
     conformal = conformal_of(calibrated.data)
     list_choices = setup["search"].get("list_choices", {})
+    preparation_reasons = {item["name"]: item.get("preparation_choice", "")
+                           for item in setup["search"]["candidates"]}
     return {name: FittedWith(dataset=str(profile["dataset"]), design=design, choices=choices,
                              decision=decisions.get(name), conformal=conformal.get(name),
-                             list_choice=list_choices.get(name, ""))
+                             list_choice=list_choices.get(name, ""),
+                             preparation_choice=preparation_reasons.get(name, ""))
             for name, choices in setup["search"]["choices"].items()}
 
 

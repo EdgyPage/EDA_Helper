@@ -133,8 +133,8 @@ def _with_columns_as_code(text: str, columns: list[str]) -> str:
     shown = page.escaped_text(text)
     for column in sorted(columns, key=len, reverse=True):
         name = page.escaped_text(column)
-        shown = re.sub(rf"(?<![\w>]){re.escape(name)}(?![\w<])", f"<code>{name}</code>",
-                       shown)
+        # A name can hold a backslash, which a replacement holding the name would read as code.
+        shown = re.sub(rf"(?<![\w>]){re.escape(name)}(?![\w<])", r"<code>\g<0></code>", shown)
     return shown
 
 

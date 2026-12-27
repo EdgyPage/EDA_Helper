@@ -502,6 +502,9 @@ SUITE_MODEL_FIELDS = [
           + '; '.join(f"{stage} ({', '.join(map(json.dumps, choices))})"
                       for stage, choices in run_file.ALLOWED_VALUES["pin"].items())
           + f'. One model alone may also take: {_own_pin_choices_text()}. '
+          'The preparation "as_is" reads each number column as it is, which a model that '
+          'scales then scales by its mean and spread. "straightened" puts each skewed one '
+          'through a power first, such as a log. '
           'The Predictors "blanket" are the Markov blanket the Run plan found for the Target.'),
     field("budget", "Search budget", "budget",
           'Type 90 minutes and clear the field for the default. The search spends this '
@@ -2331,7 +2334,12 @@ function pinChoiceProblems(label, model, settings) {
   for (const [stage, value] of Object.entries(settings)) {
     const own = hasKey(ownChoices, stage) ? ownChoices[stage] : [];
     const allowed = [...ALLOWED_VALUES.pin[stage], ...own];
-    if (!allowed.includes(value)) {
+    if (allowed.includes(value)) continue;
+    if (stage === 'preparation' && !hasKey(ownChoices, stage)) {
+      const able = Object.keys(byModel).filter(name => hasKey(byModel[name], stage));
+      problems.push(checkSentence('pin_preparation', {label: `${label}.${stage}`, model,
+        models: listed(able, 'and'), value: jsonOf(value)}));
+    } else {
       const choices = joinedAsList(allowed.map(choice => jsonOf(choice)), 'or');
       problems.push(checkSentence('pin_choice', {label: `${label}.${stage}`, choices,
         value: jsonOf(value)}));
@@ -2643,6 +2651,13 @@ function interactionParameterProblems(label, combination) {
   if (operation === 'centered product') keys.push('centers');
   if (operation === 'fitted tree rule') keys.push('conditions', 'use_prepared_inputs');
   if (operation === 'ratio') keys.push('positive_training');
+  // A slope or a deviation is of its first column alone. The second is the category.
+  let numbers = [];
+  if (operation === 'centered product') numbers = combination.columns;
+  if (['slope by level', 'deviation from group'].includes(operation)) {
+    numbers = combination.columns.slice(0, 1);
+  }
+  if (numbers.length) keys.push('straightened');
   const problems = objectProblems(label + '.parameters', parameters, keys, keys);
   if (problems.length) return problems;
   const textKeys = ['target', 'decision_id'];
@@ -2662,7 +2677,20 @@ function interactionParameterProblems(label, combination) {
   if (operation === 'fitted tree rule') {
     problems.push(...fittedRuleProblems(label, combination.columns, parameters));
   }
+  if (hasKey(parameters, 'straightened') && !arePowers(parameters.straightened, numbers)) {
+    problems.push(checkSentence('interaction_straightened', {label}));
+  }
   return problems;
+}
+
+// Whether `powers` gives one or more of the columns `numbers` a power transform.
+function arePowers(powers, numbers) {
+  const keys = ORDERS.interaction_power;
+  return isObject(powers) && Object.keys(powers).length > 0
+    && Object.entries(powers).every(([name, power]) => numbers.includes(name)
+      && isObject(power) && Object.keys(power).length === keys.length
+      && keys.every(key => hasKey(power, key))
+      && ['box_cox', 'yeo_johnson'].includes(power.transform) && isNumber(power.lambda));
 }
 
 function fittedRuleProblems(label, keys, parameters) {
@@ -2716,6 +2744,11 @@ function orderedCombination(combination) {
     if (hasKey(ordered.parameters, 'conditions')) {
       ordered.parameters.conditions = ordered.parameters.conditions.map(
         condition => keysInOrder(condition, ORDERS.interaction_condition));
+    }
+    if (hasKey(ordered.parameters, 'straightened')) {
+      const powers = keysInOrder(ordered.parameters.straightened, ordered.columns);
+      ordered.parameters.straightened = Object.fromEntries(Object.entries(powers).map(
+        ([name, power]) => [name, keysInOrder(power, ORDERS.interaction_power)]));
     }
   }
   return ordered;
@@ -4715,9 +4748,20 @@ function kindsDrawnFrom(tableId) {
 }
 
 // `text` as an Artifact id's name holds it, as artifacts.id_name_of writes it: each run of
-// anything but letters, digits, _, . and - made one -, and none at either end.
+// anything but letters, digits, _, . and - made one -, and none at either end, with a number
+// after a name that has a letter that isn't one of A to Z, accented or not.
 function idNameOf(text) {
-  return text.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
+  let name = text.replace(/[^A-Za-z0-9_.-]+/g, '-');
+  const letters = Array.from(text);
+  if (letters.some(letter => /[\p{L}\p{N}]/u.test(letter)
+      && letter.normalize('NFKD').codePointAt(0) > 127)) {
+    let number = 2166136261;
+    letters.forEach(letter => {
+      number = Math.imul(number ^ letter.codePointAt(0), 16777619) >>> 0;
+    });
+    name += `-${number.toString(16).padStart(8, '0')}`;
+  }
+  return name.replace(/^-+|-+$/g, '');
 }
 
 // The Leaderboard fit name. A bare model name selects its full fit, as in run.model().

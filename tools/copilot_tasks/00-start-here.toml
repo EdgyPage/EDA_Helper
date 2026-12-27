@@ -512,9 +512,10 @@ loads_with = ["24"]
 prompt = """
 Here are rows of run-log.csv. Why did my run drop this model?
 """
-routes_to = ["28"]
+routes_to = ["28", "29"]
 good_answer = """
 28-the-run-log.md
+29-what-a-log-holds.md
 """
 
 [[task]]
@@ -525,7 +526,36 @@ loads_with = ["24"]
 prompt = """
 Who left the humidity column out, me or the Toolbox? I have the log of my run open.
 """
-routes_to = ["28"]
+routes_to = ["28", "29"]
 good_answer = """
 28-the-run-log.md
+29-what-a-log-holds.md
+"""
+
+[[task]]
+id = "T0041"
+split = "dev"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+My effects run's run-log.csv says staff was held fixed. Who chose that, and why?
+"""
+routes_to = ["28", "29"]
+good_answer = """
+28-the-run-log.md
+29-what-a-log-holds.md
+"""
+
+[[task]]
+id = "T0042"
+split = "held_out"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+I have the run log of my designed experiment. Which row says why the interaction was left out of its model?
+"""
+routes_to = ["28", "29"]
+good_answer = """
+28-the-run-log.md
+29-what-a-log-holds.md
 """

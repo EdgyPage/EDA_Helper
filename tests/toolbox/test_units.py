@@ -957,6 +957,28 @@ def test_with_no_outcome_time_a_keyless_node_is_read_exactly_as_before() -> None
         "Unit's, name the keys in the Run file's links.datasets."]
 
 
+@pytest.mark.parametrize("scale", [1, 2**40], ids=["with its position", "too large for it"])
+def test_the_sorted_order_of_places_is_numpy_s_stable_one(scale: int) -> None:
+    """Ties stay in the order given, whether or not a place and its position share a number."""
+    places = np.random.default_rng(3).integers(0, 4_000, 20_000) * scale
+    order, in_order = units._stable_order_of(places)
+    np.testing.assert_array_equal(order, np.argsort(places, kind="stable"))
+    np.testing.assert_array_equal(in_order, np.sort(places))
+    none = units._stable_order_of(places[:0])
+    assert [len(each) for each in none] == [0, 0]
+
+
+def test_each_cutoff_ends_its_key_s_rows_where_a_search_of_them_alone_does() -> None:
+    rng = np.random.default_rng(4)
+    codes, known = rng.integers(-1, 50, 2_000), rng.integers(0, 300, 2_000)
+    keyed = units.keyed_rows_of(codes, 50, known.astype("datetime64[s]"))
+    keys, cutoffs = rng.integers(0, 50, 700), rng.integers(-20, 330, 700)
+    ends = units.ends_of(keyed, keys, units.offsets_of(keyed, cutoffs.astype("datetime64[s]")))
+    before = [np.count_nonzero((codes == key) & (known < cutoff))
+              for key, cutoff in zip(keys, cutoffs, strict=True)]
+    np.testing.assert_array_equal(ends - keyed.firsts[keys], before)
+
+
 @pytest.mark.scaling
 def test_reading_a_keyless_node_up_to_each_outcome_scales_with_the_rows() -> None:
     # As many crew rows as Units, over 400 days, each Unit picked and shipped within one day,

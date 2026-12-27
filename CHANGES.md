@@ -66,6 +66,21 @@ comes first. The version is the one `eda_helper/version.txt` names.
   categories, and a pair with filled missing values. In 0.5 it left out both kinds of pair,
   even after a pair passed on Validation. If it can't fit a model with a pair that passed, the
   Report names the pair and says why.
+- **Models can straighten a skewed column first.** Order values often have a long tail: many small,
+  a few very large. A straight line can fit such a column badly. The guided search now lets seven
+  models (OLS, Logit, the median regression, elastic net, the linear SVM and SVR, and kNN) try
+  each skewed number column straightened by a power, such as a log, which draws in its long tail.
+  A model keeps its columns as they are unless the straightened ones are shown better on
+  Validation. The Report shows both scores and the reason, and the Model card gives the column's
+  effect in its own units and how to work the power by hand. Fix the choice with `preparation` in
+  `suite.pin`: `"as_is"`, the columns as they are (scaled by their mean and spread in a model that
+  scales), or `"straightened"`. A pinned model skips the search, so it takes the plain fit's
+  choice for everything else you don't pin. Each such model costs at least one more fit, and none
+  where no number column is skewed.
+- **Pairs of skewed columns come in two forms.** A product, a slope for each level and a distance
+  from the group's mean are now also made from the straightened column, and tested beside the raw
+  one. Its Proposal gives the power, how the raw pair did, and whether to accept one or both. So
+  the interactions kept, and the picks, can differ from 0.5's.
 - **Accepted interactions with filled values.** Accepting a pair whose missing values were
   filled no longer drops those rows from the models.
 - **Different results.** The interactions found, picks and scores can differ from 0.5's.
@@ -94,6 +109,16 @@ comes first. The version is the one `eda_helper/version.txt` names.
   model that reads such a column, give the new data a column of the name the Report gives it,
   holding the last value known before each new row's cutoff. Where one dataset holds everything,
   nothing changes.
+- **Confirmation now checks a category's estimate on the same two levels.** In 0.4 and 0.5, an
+  estimate for a category, such as `site`, could be made again on the Confirmation part for two other
+  levels than before. The run picked the reference level and the one furthest from it anew on those
+  rows, subtracted the two numbers, and called the result consistent or not. So north against south
+  could be set beside east against south, or south against north, which turns the sign around. It
+  is now the two levels of the earlier estimate, whichever do best there. Where the Confirmation part
+  has no Unit at one of them, the Report says so and gives no estimate. The Confirmation part's
+  estimate, interval, difference and verdict for a category can differ from 0.5's, so read those of an
+  older run again. Numbers, yes/no columns and the estimates on the Training and Validation parts are
+  as they were. The Report also says now that these comparisons take every Unit as independent.
 - **Effects reads its Nodes by the same links and time rules as explore.** A dataset kept by site and
   day, such as staffing, can now measure a Node: name its keys in the Run file's `links`, and each Unit
   reads its own site's row. `links` can also name the column that says when each row was known, and an
@@ -216,8 +241,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   explore the search's choices, each model fitted, kept or dropped, and each warning. A model's row
   names the files that hold its weights. In prepare it holds each column's type, what each Cleaning
   script changed, each column made or left out, how many rows were left out for each cause, and how
-  the Split was drawn. The other Workflows, effects, experiment, describe, periods and
-  forecast, don't log the choices inside their own steps yet. The log holds no row of your data,
+  the Split was drawn. In effects it holds each Causal graph read and how it fits the data, what
+  each estimate holds fixed and why, each estimate with its model and interval or why there is none,
+  and each test of whether an effect depends on another column. In experiment it holds the design,
+  the randomization checks, each Target's model with its effects, each term left out and why,
+  each term's test, and each Factor's levels compared, with which aren't shown to be worse than the best. The other Workflows, describe, periods and forecast, don't log the choices
+  inside their own steps yet. The log holds no row of your data,
   but it can hold levels of a category, such as the order of an ordinal's levels, so read it
   before you share it.
   `run-log-actions.csv` beside it says what each kind of row means and what its parameters hold, and
@@ -227,14 +256,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
   leaderboard's table now give each model's `model_id`, the name the log uses.
 - **How this run decided, a page in every Report.** It shows the run's log: first the model picked
   for each Target and what was left out, with who decided and why, then the whole log, which you can
-  filter by action, Target, model, column and who decided. A column left out is listed whether a
+  filter by action, Target, model, column and who decided. For effects and experiment, each row says
+  which estimate, test or check it is about, such as the levels compared and the Segment. A column left out is listed whether a
   person dropped it, the Run file never offered it, or a choice of the search left it out for some
   models. A dropped column has the Toolbox's reason beside yours, and the rows that each Cleaning
   script dropped are counted. Under it is each model's life: its settings and its score, then every decision on that
   model, in order, from its first fit to what became of it, each with its reason and a link to its
   evidence. The model picked is given with its score, the next model's and how far apart they are. A model's name on a leaderboard, and its identifier on its Model card,
-  open its life. The page also says what the log doesn't hold. A new Copilot file,
+  open its life. The page lists each other dataset that Predictors were read from, and how its rows were
+  matched. The page also says what the log doesn't hold. A new Copilot file,
   `28-the-run-log.md`, explains rows of the log you paste.
+  open its life. The page also says what the log doesn't hold. A new Copilot file,
+  `28-the-run-log.md`, explains rows of the log you paste, and another, `29-what-a-log-holds.md`,
+  loaded with it, says what each kind of run logs and explains an effects or an experiment run's rows.
 - **The Run plan warns where `suite.fit_weights` is set.** No fit reads those weights
   yet. The Dashboard's help says so too.
 - **Explore goes on where you offer a column with gaps and its `_was_missing` column.** Prepare
@@ -250,8 +284,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   SciPy, scikit-learn and statsmodels that the model uses. From the Raw data the script cleans the
   columns, makes the features, fits the model and scores it, then prints each published score beside
   the one it made and says whether they match. A changed Raw data file or another version is a
-  warning, and the script carries on. If a Raw data file or a Cleaning script isn't found, or a
-  Cleaning script stops with an error, it says so and starts from the Clean dataset. If that isn't
+  warning, and the script carries on. If a Raw data file or a Cleaning script isn't found or can't
+  be used, it says so and starts from the Clean dataset. If that isn't
   found either, the script says "Not reproduced", which folder it looked in
   and how to name another. The packet's new `README.md` says how to run it. It makes the features,
   the filled values and the interactions that explore made for the model again too. What they
@@ -259,10 +293,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   What the run was given or its search found, such as a tree rule's thresholds and levels, it takes
   as given, and the step of a rule says which of the two it was. It makes the columns prepare made
   too, such as the log of a number, and first runs the packet's copy of each Cleaning script that
-  prepare ran. If that copy has changed since, the script warns and carries on. A model has none
-  yet if it needs a column joined from another dataset: the Report and the packet's `README.md`
-  then say why. A model of the time until
-  an event has no Confirmation score, so its script checks the Validation score alone. In the
+  prepare ran. If that copy has changed since, the script warns and carries on. Where the model
+  reads columns or their summaries from another dataset, the script reads and cleans that one too,
+  and matches its rows as the run did. A model has none yet if it needs a column of a Derived set
+  that wasn't read from another dataset by a link: the Report and the packet's `README.md` then
+  say why. A model of the time until an event has no Confirmation score, so its script checks the
+  Validation score alone. In the
   packet's `rows.csv`, each row now also has `left_out`, whether the Split left it out, and
   `weight`, how much it counts in a score. Where prepare kept exact copies of a row and a feature is
   learned from other Units' rows, such as a category's mean Target, it also has the row's Unit as
@@ -296,6 +332,23 @@ comes first. The version is the one `eda_helper/version.txt` names.
   to have it.
 - **`predict`'s last column is now `check_this_row`.** It was `uncertain_because`, and holds the
   same. A notebook that reads the old name needs the new one.
+- **Column names that stopped explore's Report no longer do.** A name with a backslash stopped it,
+  and so did two names with no Latin letter, such as "名前" and "π²", since their graphs shared an
+  id, the name each is found by. The id of a name with a letter that isn't one of A to Z, such as
+  "π" or "ß", now ends in eight digits and letters made from the name. An accented letter, such as
+  "é", counts as the one under its accent. The packet also no longer keeps the Model card of a model
+  that explore dropped when it ran the models again.
+- **A group that holds one value no longer looks certain.** Some tests in explore change their
+  result where every value of a group is the same:
+  - The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
+    value. Before, the interval could have no width, which read as certainty. The gap itself is
+    still given, and the note names the groups.
+  - Welch's ANOVA gives no p-value where a group holds one value. Before, rounding could give it one
+    near 0, for a value such as 0.1. The note names the groups and says to read Kruskal-Wallis's
+    test, run beside it. The claim gives that note, and no longer says that the two tests part.
+  - The F-test of two variances, and the test of one standard deviation against a standard, give no
+    p-value and no ratio where rounding once gave them. Two levels where every Unit moves by the
+    same amount but for rounding aren't tested, as where it is exactly the same.
 - **The Search plan counts fits as the search does.** The guided search reads `suite.budget` as a
   number of fits, 60 for the default 20 minutes, for each Target and on every computer. In 0.5 the
   Run plan's Search plan could promise more fits or fewer than that: it shared one budget between

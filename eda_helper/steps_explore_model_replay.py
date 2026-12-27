@@ -260,12 +260,14 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
                                                               item["model"]: item["settings"]}),
                                       training)
             table = pd.DataFrame({"class": "", **item["coefficients"]})
-            fitted.append(quantile_model_of(item["model"], fitting, item["set"], table))
+            rebuilt = quantile_model_of(item["model"], fitting, item["set"], table)
+            fitted.append(replace(rebuilt, straightened=item.get("straightened")))
             continue
         fitting = replace(rows, reduce_neighbours=item.get("reduced", False))
         again, _ = fitted_on_list(fitting, item["model"], item["set"],
                                   rows.predictor_sets[item["set"]], item["class_balance"],
-                                  item["settings"], training)
+                                  item["settings"], training,
+                                  straightened=item.get("straightened"))
         if again is not None:
             fitted.append(again)
     return rows, fitted

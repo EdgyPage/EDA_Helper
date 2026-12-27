@@ -89,3 +89,15 @@ fit with a warning. `augmentation.training_fit_of` can make the weights, but no 
 
 - 0.6 warns of the first and says so of all three in the guide and the Copilot files. 0.7 makes them work or takes them out.
 - To make them work, every model's fit, its scores, its saved weights and its Replay script must read a weight for each row.
+
+## Effects of a category exposure
+
+Found by 0.6's [34](../eda-helper-v0.6/issues/34-effects-and-experiments-replay.md), which mended the worst of it: until 0.6 Confirmation picked its own
+two levels and compared them with the two published. Three things are left, each of which changes published numbers.
+
+- **Standard errors:** the change from the earlier estimate reads each one off an interval made for several comparisons, as if
+  it were made for one. In made Studies 0.5% to 6.5% of re-checks read "not consistent" where 5% should.
+- **Clustering:** Dunnett's comparison takes every Unit as independent, so where Units share values, such as a day's staffing, the
+  interval can be too narrow. 0.6 says so and doesn't mend it.
+- **Within Segments:** each Segment picks its own two levels, so two Segments' figures can be of different pairs. Compare one pair
+  across the Segments, and test whether it differs.

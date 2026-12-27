@@ -8,7 +8,11 @@ Source checked: yes
 ## What it is
 
 A Python script that makes one model and its scores again without the Toolbox. It starts from the
-Raw data, runs your Cleaning scripts on it where prepare did, and cleans it. It makes the model's
+Raw data, runs your Cleaning scripts on it where prepare did, and cleans it. Where the model reads
+columns from another dataset, it does the same for that one and matches the rows of the two as the
+run did: only rows known before the cutoff are read, and rows dated the cutoff's own day where
+either has no hour, since the order can't be told. A row's cutoff is the time its outcome was
+recorded, or an earlier one the Run file names. It makes the model's
 Predictors, fits the model, predicts, and scores the parts of the Split the run scored it on:
 Validation, and for some models Confirmation too. It then
 prints each score the Report gives beside the one it made. Read it to see how a score was made
@@ -34,8 +38,9 @@ The Toolbox writes it and never runs it. After an explore run, the Data packet's
 holds the two files for each model that has a Model card, and for the baseline of a time until an
 event, which has no card. Beside them is the recipe, the list of steps they were built from. The
 packet's `README.md` says how to run the script. Where a model has no script, the Report says why,
-such as when it needs a column that was joined from another dataset. The packet's `README.md`
-lists those models too. Data prepared before version 0.6 needs prepare run again, then explore,
+such as when it needs a column of a Derived set that wasn't read from another dataset by a link,
+since that column was made after prepare. The packet's
+`README.md` lists those models too. Data prepared before version 0.6 needs prepare run again, then explore,
 before it gets one.
 
 A model has a predicting script where the run saved its weights. The packet's `README.md` says how
@@ -51,11 +56,12 @@ warns where that isn't the one prepare ran. It hands the script the same chunks 
 did. Write a Cleaning script to work on each row by itself all the same: one that reads its whole
 chunk, such as for a mean, gives values that change with how the file is cut.
 
-If a Raw data file or a Cleaning script isn't found, or a Cleaning script stops with an error, it
-warns, names what is missing or what the error was, and makes the model again from the Study's
-Clean dataset. It then says that the steps before it weren't checked. It ends early where the Clean dataset
-can't be read either, where a Raw data file it did find can't be read or lacks a column the model
-needs, or where the packet has no `rows.csv`. It then shows the published scores and says what is
+If a Raw data file or a Cleaning script isn't found, a Raw data file can't be read or lacks a
+column the model needs, or a Cleaning script stops with an error, it warns, names what is wrong,
+and makes the model again from the Clean dataset prepared from that file. It then says that the
+steps before it weren't checked. Each dataset it reads goes back to its own Clean dataset, and
+the others are still made again. It ends early where that Clean dataset can't be read either, or
+where the packet has no `rows.csv`. It then shows the published scores and says what is
 missing. If its functions file isn't beside it, Python stops at once and names it.
 
 A predicting script warns and carries on too, which can end with no row predicted: it prints how

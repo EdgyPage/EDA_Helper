@@ -16,9 +16,10 @@ card, and for the baseline of a time to event, which has none. `<model>` is the 
 - **What a model reads that explore made** (a feature, a fill, an interaction, a list of
   Predictors) is made again by the script from the Training rows. What it learned there, such as
   a bin's edges or a fill's value, is in no recipe.
-- A model that waits for part 2c, one that needs a column joined from another dataset, has no
-  script, and the Report says "<model> has no Replay script yet, because ...". No model of this
-  run waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b).
+- A model that needs a column no script can make, such as one of a Derived set, has no script,
+  and the Report says "<model> has no Replay script yet, because ...". No model of this run
+  waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b), and
+  `test_replay_joined.py` those read from another dataset (part 2c).
 
 The orders' Targets fit every kind of model on few columns. The visits' `cost`
 (`replayed_visits.py`) reads a Predictor of every kind explore makes. All the scripts run one
@@ -53,6 +54,7 @@ from eda_helper import (cache, features, replay_functions, replay_recipe, replay
 from eda_helper.artifacts import id_name_of
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_dataset
 from eda_helper.clean_dataset import write_clean_dataset as write_dataset_folder
+from eda_helper.clean_dataset import write_derived_set
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import ArtifactData, LineageEntry, LogRow, StepInputs
 from eda_helper.report_history import published_generation
@@ -520,10 +522,11 @@ def orders_dataset(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
                name: str = "distance_km",
                lineage: list[LineageEntry] | None = None, top_levels: object = None,
-               types: dict[str, str] | None = None) -> list[LogRow]:
+               types: dict[str, str] | None = None,
+               derived_set: str | None = None) -> list[LogRow]:
     """The run log's rows of an OLS of `order_value` on the column `name` of the Clean dataset
     in `folder`, with these parts of its Model card, of prepare's Lineage and types, and of the
-    levels explore read."""
+    levels explore read. `derived_set` holds the column where one does."""
     kinds = {"order_value": "numeric"} | (types or {})
     origin = CleanOrigin(folder=folder, sources=[], scripts=[],
                          types={column: {"type": kind} for column, kind in kinds.items()},
@@ -534,14 +537,15 @@ def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
     fitted = {"model_id": "order_value-ols-full", "target": "order_value", "model": "ols",
               "predictor_set": "full", "predictors": [{"name": name}], "settings": []}
     rows: list[LogRow] = []
-    saved = steps_explore_run_log._saved_columns_of(origin)
+    prepared = steps_explore_run_log._PreparedColumns(
+        origin=origin, saved=steps_explore_run_log._saved_columns_of(origin), made={})
     steps_explore_run_log._log_dataset(rows, folder, is_one_of_several=False)
     steps_explore_run_log._log_target(rows, ArtifactData(
         id="profile:explore-order_value", kind="test result", title="", caption="", n=2,
         data=profile))
-    for column in ("order_value", name):
-        steps_explore_run_log._log_column(rows, origin, profile, column, saved, made=None,
-                                          reason="It was so.")
+    for column, held_by in (("order_value", None), (name, derived_set)):
+        steps_explore_run_log._log_column(rows, prepared, profile, column, made=None,
+                                          reason="It was so.", derived_set=held_by)
     steps_explore_run_log._log_constants(
         rows, StepInputs(run_file=starting_run_file("explore")), "order_value")
     steps_explore_run_log._log_fit(rows, fitted | (card or {}), {}, {"training": 2})
@@ -586,6 +590,22 @@ def test_the_reason_says_what_a_column_a_script_cannot_read_is(orders_dataset: P
     added = replay_recipe.reason_without_script_of(waiting_model(
         orders_dataset, name="visits_last"))
     assert "visits_last" in added and "after prepare" in added
+
+
+def test_the_reason_names_the_derived_set_that_holds_a_column_and_what_to_do(
+        orders_dataset: Path) -> None:
+    study = orders_dataset.parent
+    write_derived_set(study / "periods-weekly-1", orders_dataset,
+                      {"period": pd.Series(pd.Categorical(["a", "b"]))}, lineage={})
+    profile = {"derived_sets": ["periods-weekly-1"]}
+    assert steps_explore_run_log._derived_sets_of(study, profile) == {
+        "period": "periods-weekly-1"}
+    model = waiting_model(orders_dataset, name="period", derived_set="periods-weekly-1",
+                          types={"period": "categorical"})
+    reason = replay_recipe.reason_without_script_of(model)
+    assert "it is a column of the Derived set periods-weekly-1, made after prepare" in reason
+    assert ("run explore again on clean-orders-1 without periods-weekly-1 in the Run file's "
+            "inputs.derived_sets and without period among the Predictors") in reason
 
 
 def test_a_class_balance_no_script_does_is_named(orders_dataset: Path) -> None:
@@ -1123,3 +1143,112 @@ def test_without_the_raw_data_each_target_type_starts_from_the_clean_dataset(
         for score in result["scores"]:
             assert score["reproduced"] == pytest.approx(score["published"], rel=TOLERANCE,
                                                         abs=1e-9), (model, score)
+
+
+# --- Models that straighten a skewed column, and pairs of straightened ones (ticket 42) -------
+
+
+# The models that choose a preparation, by the Target of the small Study below each reads.
+STRAIGHTENING = [(row, "cost") for row in ("ols", "quantile_median", "elastic_net",
+                                           "linear_svr", "knn")]
+STRAIGHTENING += [(row, "late") for row in ("logit", "linear_svm", "knn")]
+SKEWED = {"amount": {"transform": "box_cox", "lambda": 0.0},
+          "dose": {"transform": "yeo_johnson", "lambda": -0.25}}
+STRAIGHTENED_PAIRS = [
+    {"name": "amount times dose", "operation": "centered product",
+     "columns": ["amount", "dose"], "notes": "",
+     "parameters": {"centers": [3.0, 0.5], "straightened": SKEWED}},
+    *({"name": f"amount {word} site", "operation": operation, "columns": ["amount", "site"],
+       "notes": "", "parameters": {"straightened": {"amount": SKEWED["amount"]}}}
+      for word, operation in (("by", "slope by level"), ("less", "deviation from group")))]
+
+
+def skewed_orders() -> pd.DataFrame:
+    """Synthetic orders as Raw data: two numbers with a long right tail, one with zeros, a
+    site, and a number and a yes/no Target that rise with their logs."""
+    rng = np.random.default_rng(42)
+    rows = 900
+    size, share, noise = rng.normal(size=(3, rows))
+    site = rng.choice(["north", "south", "east"], rows)
+    linear = 3 * size + 2 * share + (site == "north") * size
+    dose = np.where(share < -1.5, 0, np.exp(share))
+    days = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, rows), "D")
+    return pd.DataFrame({
+        "order_id": [f"A{number:05d}" for number in range(rows)],
+        "order_date": days.strftime("%Y-%m-%d"),
+        "amount": np.char.mod("%.4f", np.exp(3 + size)), "dose": np.char.mod("%.4f", dose),
+        "site": site, "cost": np.char.mod("%.3f", 50 + linear + noise),
+        "late": np.where(linear + 2 * rng.logistic(size=rows) > 0, "yes", "no"),
+    }, dtype=object)
+
+
+def every_preparation(content: dict[str, object]) -> None:
+    """Pin each model that chooses a preparation to the straightened columns, and give the
+    plain fits each pair of them."""
+    models = list(dict.fromkeys(row for row, _ in STRAIGHTENING))
+    narrowed_run_file(content, models)
+    content["combinations"] = STRAIGHTENED_PAIRS
+    content["suite"] |= {
+        "search": "default", "rounds": "off", "budget": "2 minutes", "interactions": 0,
+        "pin": {row: {"preparation": "straightened", "interactions": 0} for row in models}}
+    # Bins and curves of the same numbers would leave Logit no fit.
+    content["decisions"] |= {f"feature:{target}:{kind}:{name}": decided("reject")
+                             for target in ("cost", "late") for name in ("amount", "dose")
+                             for kind in ("clipping", "quantile_bins", "splines")}
+
+
+@pytest.fixture(scope="module")
+def straightened(tmp_path_factory: pytest.TempPathFactory
+                 ) -> tuple[Explored, dict[str, Replayed]]:
+    """The skewed Study explored with each model straightened, and what every script left."""
+    folder = prepared_study(tmp_path_factory.mktemp("skewed") / "study",
+                            {RAW_FILE: skewed_orders()})
+    run = new_explore_run(folder, dict.fromkeys(["cost", "late"], ["amount", "dose", "site"]),
+                          slug="models")
+    edit_run_file(run._folder, every_preparation)
+    with fewer_resamples():
+        go_to_the_end(opened_run(folder, "models"), decide_warned)
+    explored = Explored(study_folder=folder, run_folder=run._folder)
+    return explored, ran_without_the_toolbox(explored.scripts.values(),
+                                             tmp_path_factory.mktemp("away"))
+
+
+@pytest.mark.parametrize(("row", "target"), STRAIGHTENING)
+def test_a_model_that_straightens_its_columns_replays(
+        straightened: tuple[Explored, dict[str, Replayed]], row: str, target: str) -> None:
+    explored, ran = straightened
+    models = [model for model, card in explored.cards().items()
+              if (card["model"], card["target"]) == (row, target)
+              and card.get("choices", {}).get("preparation") == "straightened"]
+    assert_each_replays(models, ran)
+    logged = [found for found in run_log.read_log(explored.packet)
+              if found.action == "model_fitted" and found.model in models]
+    assert logged and all("straightened" in json.dumps(found.parameters) for found in logged)
+
+
+@pytest.mark.parametrize("pair", [item["name"] for item in STRAIGHTENED_PAIRS])
+def test_a_model_that_reads_a_pair_of_straightened_columns_replays(
+        straightened: tuple[Explored, dict[str, Replayed]], pair: str) -> None:
+    explored, ran = straightened
+    assert_each_replays([model for model, card in explored.cards().items()
+                         if [item for item in card.get("interactions", [])
+                             if item["name"] == pair and item["parameters"]["straightened"]]],
+                        ran)
+
+
+def test_a_pair_the_search_straightened_is_logged_without_what_it_learned() -> None:
+    def product(name: str) -> dict[str, object]:
+        return {"name": name, "operation": "centered product", "columns": ["amount", "dose"],
+                "parameters": {"centers": [3.0, 0.5], "straightened": SKEWED}, "made": [name]}
+
+    rows = []
+    setup = {"target": "cost", "features": [], "interactions": [product("asked")],
+             "interaction_names": ["asked"], "search": {"interactions": [product("found")]}}
+    steps_explore_run_log._log_interactions(
+        rows, SimpleNamespace(levels={}), setup,
+        [{"interactions": [product("asked"), product("found")]}])
+    logged = {row.column: row.parameters["settings"] for row in rows}
+    assert logged["asked"]["straightened"] == SKEWED, "a person's own, as the Run file says"
+    # A script learns the power again, and must know which columns to straighten.
+    assert set(logged["found"]["straightened"]) == {"amount", "dose"}
+    assert "-0.25" not in json.dumps(logged["found"])

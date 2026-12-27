@@ -94,8 +94,10 @@ MODEL_AND_DATA_PARTS = COPILOT / "18-a-report-s-model-and-data-parts.md"
 GLOSSARY = COPILOT / "17-what-a-word-means.md"
 FIXING_A_REFUSAL = COPILOT / "07-fixing-a-refusal.md"
 # The files whose text is an effects run's, where causal words may sit inside "If the drawn
-# graph is right": 06, and 27, which reads its Report's events and Units.
-EFFECTS_FILES = ("06-the-causal-graph.md", "27-an-effects-report-s-events-and-units.md")
+# graph is right": 06; 27, which reads its Report's events and Units; and 29,
+# which reads its log.
+EFFECTS_FILES = ("06-the-causal-graph.md", "27-an-effects-report-s-events-and-units.md",
+                 "29-what-a-log-holds.md")
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 # An id a file gives, at the start of a bullet or of a table's row: `- **R1**` or `| P1 |`.
 GIVEN_ID = re.compile(r"^(?:- \*\*|\| )([A-Z]\d+)\b", re.MULTILINE)

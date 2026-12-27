@@ -1,0 +1,133 @@
+# The Copilot evaluation's tasks for copilot/29-what-a-log-holds.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 34 of the 0.6 build wrote these. Each log is rows of one a run writes, on synthetic
+# data, some of their parameters left out.
+
+[[task]]
+id = "T2901"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+These are from my effects run's log. How big is the effect of site on delivery_days, and why does it compare south and east?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+6,graphs_and_units,,,,,graph_read,person,,"{""graph"": ""causal-graph-1"", ""edges"": [[""staffing"", ""deliveries""], [""orders"", ""deliveries""]], ""nodes_left_out"": [], ""found_by_search"": false}",The Run file names this Causal graph.,record:graphs-read,
+28,node_effects,delivery_days,,site,,effect_estimated,toolbox,,"{""graph"": ""causal-graph-1"", ""node"": ""orders"", ""segment"": ""every Unit"", ""model"": ""MCB"", ""held_fixed"": [""staff""], ""contrast_text"": ""site south rather than site east"", ""levels_compared"": [""south"", ""east""], ""better"": ""lower"", ""units"": ""days"", ""estimate"": 1.53, ""low"": 1.45, ""high"": 1.62}","The graph names site as an exposure of orders. The exposure is a category and the Run file says lower is better, so each level is compared with the best one here, site east. Every other level is shown to be worse than east. The estimate is of site south, the level furthest from it. The comparison (Dunnett's method) takes every Unit as independent, so its standard errors are classical and not clustered.",table:node-effects-delivery_days,
+'''
+must_cite = ["table:node-effects-delivery_days"]
+good_answer = '''
+If your graph, causal-graph-1, is right (row 6, record:graphs-read), delivery_days is 1.53 days higher at
+site south than at site east, with an interval from 1.45 to 1.62 and staff held fixed (row 28,
+table:node-effects-delivery_days). Your Run file says lower is better, so each site is compared with the
+best one here, east. South is the site furthest from it, so the estimate is of those two.
+'''
+
+[[task]]
+id = "T2902"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+What did the run find for supplier on scrap_rate? Is supplier B the best one?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+9,graphs_and_units,,,,,graph_read,person,,"{""graph"": ""causal-graph-2"", ""edges"": [[""purchasing"", ""press""]], ""nodes_left_out"": [], ""found_by_search"": false}",The Run file names this Causal graph.,record:graphs-read,
+31,node_effects,scrap_rate,,supplier,,effect_estimated,toolbox,,"{""graph"": ""causal-graph-2"", ""node"": ""purchasing"", ""segment"": ""every Unit"", ""model"": ""MCB"", ""held_fixed"": [], ""contrast_text"": ""supplier D rather than supplier B"", ""levels_compared"": [""D"", ""B""], ""better"": null, ""units"": """", ""estimate"": 0.42, ""low"": -0.08, ""high"": 0.92, ""p_value"": 0.04}","The graph names supplier as an exposure of purchasing. The exposure is a category and the Run file doesn't say which way is better, so each level is compared with the one with the most Units, supplier B, and none is called best. The estimate is of supplier D, the level furthest from it. The comparison (Dunnett's method) takes every Unit as independent, so its standard errors are classical and not clustered.",table:node-effects-scrap_rate,
+'''
+must_cite = ["table:node-effects-scrap_rate"]
+good_answer = '''
+The rows don't call any supplier best: the Run file doesn't say which way is better. Each supplier is
+compared with B since B has the most Units (row 31, table:node-effects-scrap_rate). The estimate is of D,
+the furthest from it. If your graph, causal-graph-2, is right (row 9, record:graphs-read), scrap_rate is
+0.42 higher at D than at B, with an interval from -0.08 to 0.92, which holds 0. The p-value of 0.04 is of
+whether the suppliers differ at all, not of these two.
+'''
+
+[[task]]
+id = "T2903"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+Did the staff effect hold up on the Confirmation rows? Can I say it's confirmed?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+26,node_effects,delivery_days,,staff,,effect_estimated,toolbox,,"{""graph"": ""causal-graph-1"", ""parts"": [""training"", ""validation""], ""contrast_text"": ""from 8 to 13, its 25th to 75th percentile"", ""estimate"": -1.49, ""low"": -1.53, ""high"": -1.44, ""units"": ""days""}",The graph names staff as an exposure of staffing.,table:node-effects-delivery_days,
+87,confirmation,delivery_days,,staff,,effect_estimated,toolbox,,"{""graph"": ""causal-graph-1"", ""parts"": [""confirmation""], ""contrast_text"": ""from 8 to 13, its 25th to 75th percentile in the earlier estimate"", ""estimate"": -1.44, ""low"": -1.55, ""high"": -1.33, ""units"": ""days"", ""verdict"": ""consistent with the earlier estimate"", ""change_from_earlier"": 0.05, ""change_low"": -0.07, ""change_high"": 0.17}","The graph names staff as an exposure of staffing. It is called consistent since the interval of its change from the earlier estimate holds 0. A wide interval holds 0 easily, so that doesn't show that the two are the same.",table:confirmation-delivery_days,
+'''
+must_cite = ["table:confirmation-delivery_days"]
+good_answer = '''
+It is consistent, which is less than confirmed. If the graph is right, going from 8 to 13 staff changes
+delivery_days by -1.49 days, with an interval from -1.53 to -1.44 (row 26,
+table:node-effects-delivery_days). Made again on the Confirmation part, it is -1.44, from -1.55 to -1.33.
+The two differ by 0.05, with an interval from -0.07 to 0.17 (row 87, table:confirmation-delivery_days).
+That holds 0, so they don't differ measurably, which doesn't show that they are the same.
+'''
+
+[[task]]
+id = "T2904"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+Why is there no effect for oven_temp? And what did it hold fixed for belt_speed?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+22,adjustment_sets,,,belt_speed,,adjustment_set_chosen,toolbox,,"{""graph"": ""causal-graph-1"", ""node"": ""line"", ""held_fixed"": [""shift"", ""humidity""], ""reasons"": {""shift"": ""It measures crew, which the graph draws before line and, by another route, before press, so it could make the two look related."", ""humidity"": ""It measures weather, which the graph draws before press. It isn't needed to remove bias if the graph is right. It is held since it can make the interval narrower.""}, ""minimal_held_fixed"": [""shift""], ""left_out"": []}","If the graph is right, no route between the exposure and the Target but the exposure's own is open once these columns are held fixed. Something that moves both and isn't in the graph could still make them look related.",table:adjustment-sets,
+30,node_effects,scrap,,oven_temp,,effect_not_estimated,toolbox,,"{""graph"": ""causal-graph-1"", ""node"": ""oven"", ""segment"": ""every Unit""}","oven_temp takes one value on every row here, so it has no levels to compare.",table:node-effects-scrap,
+'''
+must_cite = ["table:node-effects-scrap", "table:adjustment-sets"]
+good_answer = '''
+There is no estimate for oven_temp since it takes one value on every row, so nothing can be compared (row
+30, table:node-effects-scrap). For belt_speed, the run held shift and humidity fixed (row 22,
+table:adjustment-sets). Shift is held since it could make belt_speed and the Target look related.
+Humidity isn't needed to remove bias if the graph is right: it can make the interval narrower.
+'''
+
+[[task]]
+id = "T2905"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+My experiment's log says speed 20 is best for yield_kg. Do I switch every line to 20?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+5,experiment_effects,yield_kg,,,,design_fitted,toolbox,,"{""model"": ""OLS"", ""terms"": [""speed"", ""pressure"", ""speed:pressure""], ""terms_left_out"": {}, ""rows_read"": 96}","The Target is a number, so it is fitted by least squares (OLS).",table:experiment-effects-yield_kg,
+12,best_levels,yield_kg,,speed,,levels_compared,toolbox,,"{""better"": ""higher"", ""best"": ""20"", ""reference"": ""20"", ""tied_for_best"": [""30""], ""levels"": {""20"": {""estimate"": 14.2, ""difference"": 0.0}, ""30"": {""estimate"": 14.16, ""difference"": -0.04, ""low"": -0.47, ""high"": 0.38}, ""10"": {""estimate"": 12.9, ""difference"": -1.3, ""low"": -1.72, ""high"": -0.88}}}","The Run file says higher is better, so each level is compared with the best one here, 20. 30 isn't shown to be worse than 20, since the interval of the difference holds 0.",table:best-level-yield_kg-speed,
+'''
+must_cite = ["table:best-level-yield_kg-speed"]
+good_answer = '''
+The rows don't single out 20. Speed 20 did best here, but 30 isn't shown to be worse: its difference is
+-0.04, with an interval from -0.47 to 0.38, which holds 0. Speed 10 is worse, by -1.3, from -1.72 to -0.88
+(row 12, table:best-level-yield_kg-speed). So 20 or 30 would do by these rows, and cost can choose
+between them.
+'''
+
+[[task]]
+id = "T2906"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+Is pressure's effect on strength real? The p-value is below 0.05.
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+4,experiment_effects,strength,,,,design_fitted,toolbox,,"{""model"": ""OLS"", ""terms"": [""pressure"", ""dwell""], ""terms_left_out"": {""pressure:dwell"": ""pressure is aliased with pressure:dwell.""}, ""rows_read"": 32, ""confidence"": 0.95, ""effects"": {""pressure"": {""effect"": 1.8, ""lower"": 0.2, ""upper"": 3.4}}}","The Target is a number, so it is fitted by least squares (OLS).",table:experiment-effects-strength,
+7,experiment_effects,strength,,,,term_tested,toolbox,,"{""term"": ""pressure"", ""method"": ""t-test"", ""declared"": false, ""p_value"": 0.03, ""adjusted_p_value"": 0.06}","No declared hypothesis names this term, so it is exploratory, and its p-value is adjusted by Benjamini-Hochberg over the Target's other such terms.",table:experiment-effects-strength,
+'''
+must_cite = ["table:experiment-effects-strength"]
+good_answer = '''
+These rows don't settle it. The p-value of 0.03 is pressure's own test. No hypothesis in the Run file
+names pressure, so it is adjusted for the tests beside it, and is then 0.06 (row 7,
+table:experiment-effects-strength). The effect is 1.8 in strength's own units, with an interval from 0.2
+to 3.4. The model leaves out pressure:dwell, since the design can't tell it from pressure (row 4,
+table:experiment-effects-strength).
+'''

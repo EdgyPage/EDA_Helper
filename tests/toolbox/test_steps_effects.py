@@ -1126,6 +1126,76 @@ def test_a_target_with_no_better_direction_compares_with_the_most_rows_site(
     assert "the best site" not in text
 
 
+@pytest.fixture(scope="module")
+def moved_sites(tmp_path_factory: pytest.TempPathFactory) -> Finished:
+    """The sites' run where the Confirmation part's orders from east, the best site before,
+    take 3 days longer, so another site is the best there and another two are furthest
+    apart."""
+    folder = tmp_path_factory.mktemp("effects-moved-sites") / "study"
+    tables = raw_tables(site_shift=SITE_SHIFT)
+    deliveries = tables["deliveries"]
+    site = deliveries["order_id"].map(tables["orders"].set_index("order_id")["site"])
+    moved = (deliveries["part"] == "confirmation") & (site == "east")
+    days = deliveries["delivery_days"].astype(float) + 3.0 * moved
+    deliveries["delivery_days"] = [f"{value:.3f}" for value in days]
+    write_study(folder, tables, ["items", "site"])
+    with stub_report_in_place():
+        run = eh.open_study(folder).new_run("effects", "delivery")
+        run_folder = folder / "run-effects-delivery-1"
+        edit_run_file(run_folder, name_the_sites_run)
+        printed = [printed_by(run.go)]
+        run.decide("run-plan", "accept", reason=PLAN_REASON)
+        printed.append(printed_by(run.go))
+        results = results_of(run_folder)
+    return Finished(study_folder=folder, run_folder=run_folder, printed=printed,
+                    results=results)
+
+
+def confirmed_site_row(result: StepResult, target: str = "delivery_days") -> pd.Series:
+    """The site's row on `target` under the true graph, made again on the Confirmation part."""
+    return one_row(artifact_of(result, f"{steps_effects.CONFIRMATION_ID}-{target}"),
+                   graph=TRUE_GRAPH, exposure="site", target=target)
+
+
+def test_confirmation_compares_the_two_sites_the_earlier_estimate_did(
+        moved_sites: Finished) -> None:
+    before = site_row(moved_sites, "delivery_days")
+    row = confirmed_site_row(moved_sites.results["confirmation"])
+    sites = (before["contrast_level"], before["contrast_reference"])
+    assert sites == ("south", "east"), "the two furthest apart where the estimate was made"
+
+    assert row["contrast"] == before["contrast"] == "site south rather than site east"
+    assert (row["contrast_level"], row["contrast_reference"]) == sites
+    # South is 1.5 days slower than east before, and 1.5 days faster once east is moved by 3.
+    assert before["low"] < 1.5 < before["high"]
+    assert row["low"] < -1.5 < row["high"]
+    assert row["difference"] == pytest.approx(row["estimate"] - before["estimate"])
+    assert row["verdict"] == effects_models.NOT_CONSISTENT
+    assert ("comparing the same two levels of site as before (site south rather than site "
+            "east, on the Training and Validation parts)") in row["sentence"]
+
+
+def test_confirmation_says_when_a_site_the_estimate_compared_is_missing_there(
+        moved_sites: Finished) -> None:
+    """The earlier table is made to have compared a site that the Confirmation part lacks."""
+    earlier = dict(moved_sites.results)
+    tables = []
+    for artifact in earlier["node_effects"].artifacts:
+        if artifact.id == f"{steps_effects.NODE_EFFECTS_ID}-delivery_days":
+            table = artifact.data.copy()
+            table.loc[table["exposure"] == "site", "contrast_level"] = "west"
+            artifact = dataclasses.replace(artifact, data=table)
+        tables.append(artifact)
+    earlier["node_effects"] = dataclasses.replace(earlier["node_effects"], artifacts=tables)
+    content = run_file.read_run_file(moved_sites.run_folder / "run.json")
+    result = steps_effects.confirmation(
+        piece_inputs(content, ("objective",), earlier, moved_sites.study_folder))
+    row = confirmed_site_row(result)
+    assert math.isnan(row["estimate"]) and row["verdict"] == ""
+    assert "no Unit here that the model can use has site west" in row["note"]
+    assert row["sentence"] == row["note"]
+
+
 # --- A searched graph ------------------------------------------------------------------------
 
 

@@ -197,7 +197,12 @@
     "centers",
     "conditions",
     "use_prepared_inputs",
-    "positive_training"
+    "positive_training",
+    "straightened"
+   ],
+   "interaction_power": [
+    "transform",
+    "lambda"
    ],
    "interaction_condition": [
     "column",
@@ -437,12 +442,48 @@
      "random_oversampling",
      "smote",
      "smote_nc"
+    ],
+    "preparation": [
+     "as_is"
     ]
    },
    "pin_by_model": {
+    "ols": {
+     "preparation": [
+      "straightened"
+     ]
+    },
+    "logit": {
+     "preparation": [
+      "straightened"
+     ]
+    },
+    "quantile_median": {
+     "preparation": [
+      "straightened"
+     ]
+    },
+    "elastic_net": {
+     "preparation": [
+      "straightened"
+     ]
+    },
+    "linear_svm": {
+     "preparation": [
+      "straightened"
+     ]
+    },
+    "linear_svr": {
+     "preparation": [
+      "straightened"
+     ]
+    },
     "knn": {
      "predictors": [
       "reduced"
+     ],
+     "preparation": [
+      "straightened"
      ]
     }
    },
@@ -818,6 +859,7 @@
    "one_clean_dataset": "This {workflow} run reads one Clean dataset, and its Run file names {count}. Name one in the Run file's inputs.clean_datasets, such as [\"clean-orders-3\"], and call run.go() again.",
    "whole_number_type": "{label}: needs a whole number. Found {value}.",
    "pin_choice": "{label}: choose one of {choices}. Found {value}.",
+   "pin_preparation": "{label}: {model} has no preparation to choose, so leave it out, or give \"as_is\". Found {value}. The models that have one are {models}. A tree has none: a single or boosted tree splits a column at the same rows whether or not it is straightened, and a forest at almost the same. The other models haven't been measured with it.",
    "kernel_column_warning": "The Run file keeps this request as written. For a Target of classes, the fit may use fewer kernel columns. Check the Model card for the count it used.",
    "named_years": "suite.add: {name} needs four-digit years separated by commas, as in \"without_years:2019,2020\".",
    "named_technique_no_argument": "suite.add: use {technique} on its own. Found {name}.",
@@ -879,6 +921,7 @@
    "interaction_centers": "{label}.parameters.centers: give two finite Training centers in column order.",
    "interaction_conditions": "{label}.parameters.conditions: give one or two saved branch conditions for the listed columns.",
    "interaction_branch": "{label}.parameters.conditions: use a finite threshold or known category codes, with true or false branch settings.",
+   "interaction_straightened": "{label}.parameters.straightened: give one or more of the combination's number columns, each with its transform (\"box_cox\" or \"yeo_johnson\") and a finite number under lambda, such as {{\"price\": {{\"transform\": \"box_cox\", \"lambda\": 0}}}}.",
    "interaction_parameter_operation": "{label}.parameters: keep only parameters for the selected combination operation.",
    "search_time_limit": "effects.search_time_limit_minutes: needs a number of minutes above 0, such as 10, not {value}.",
    "not_a_cleaning_script": "cleaning_scripts: \"{name}\" isn't a Cleaning script's name; name the file in cleaning/, and here, for its Raw data source and the script's number, such as \"orders-1.py\".",

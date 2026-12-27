@@ -14,7 +14,9 @@ from .artifacts import artifact_id_of
 from .records import ArtifactData, SearchStageResult
 from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE
 from .steps_explore import SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES, _table_artifact
-from .steps_explore_search_families import _comparison_reasons_of, _stages_with_choices
+from .steps_explore_search_families import (
+    _comparison_reasons_of, _preparation_reasons_of, _stages_with_choices,
+)
 from .steps_explore_search_fits import _SearchRows
 from .steps_explore_search_lists import list_changes_text
 from .steps_explore_search_neighbours import _component_count_of
@@ -24,6 +26,8 @@ from .wording import joined_as_list
 
 # kNN's own comparison's reason, in the search's profile, beside every comparison's.
 NEIGHBOUR_REASON = "neighbour_reason"
+# Why each model took the preparation it did, a sentence or more for each, in the profile.
+PREPARATION_REASONS = "preparation_reasons"
 # The Predictor lists the search had none of, each with why, in the search's profile.
 MISSING_LISTS = "missing_lists"
 # The lists a model's choices left with nothing, a sentence for each model, in the profile.
@@ -35,13 +39,13 @@ def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
     """The search's path for its Report: its stages (`_search_stages_table`), the halving's
     rounds (`_search_rungs_table`), the best Validation score so far by scores asked for
     (`_search_path_table`), and how many candidates the halving tried, with the past-budget
-    warning or None, any fits the search skipped, `memory_limit`'s sentence where the limit
-    left settings out, what to know of how the screens ran, the reason for each comparison of
-    Predictor lists the search made, the lists kNN compared by its own scores and the reason
-    for its choice, and, where a stand-in `tried_lists`, why the search lacked the others
-    (SEARCH_PROFILE). The stages and the halving's rounds are the last of the search's
-    `cycles`; the best score by scores asked for, the candidates and the skipped fits are all of
-    them, their count under "cycles" where there are several."""
+    warning or None, any fits the search skipped, `memory_limit`'s sentence where the limit left
+    settings out, what to know of how the screens ran, the reason for each comparison of
+    Predictor lists the search made and for each model's preparation, the lists kNN compared by
+    its own scores and the reason for its choice, and, where a stand-in `tried_lists`, why the
+    search lacked the others (SEARCH_PROFILE). The stages and the halving's rounds are the last
+    of the search's `cycles`; the best score by scores asked for, the candidates and the skipped
+    fits are all of them, their count under "cycles" where there are several."""
     found, stages = cycles[-1].found, cycles[-1].stages
     target = found.rows.target
     # Only the first round a model enters can introduce candidates.
@@ -65,14 +69,7 @@ def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
         profile["memory_limit"] = found.memory_notes[0]
     if found.screen_notes:
         profile["screens"] = found.screen_notes
-    reasons = _comparison_reasons_of(stages)
-    if reasons:
-        profile["comparisons"] = list(reasons.values())
-    for stage in stages:
-        if stage.stage == search.NEIGHBOUR_STAGE:
-            profile[NEIGHBOUR_LISTS] = stage.options
-            if search.NEIGHBOUR_MODEL in reasons:
-                profile[NEIGHBOUR_REASON] = reasons[search.NEIGHBOUR_MODEL]
+    profile |= _reasons_in_profile(stages)
     if tried_lists and found.missing_lists:
         profile[MISSING_LISTS] = found.missing_lists
     return [
@@ -85,6 +82,25 @@ def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
                      caption="How many candidates the halving tried, and the warning where the "
                              "search went past its budget.",
                      n=len(found.validation), data=profile)]
+
+
+def _reasons_in_profile(stages: list[SearchStageResult]) -> dict[str, object]:
+    """What the search's profile says of why each choice of the `stages` was made: of each
+    comparison of Predictor lists, of kNN's own with the lists it compared, and of each model's
+    preparation; each only where there was one."""
+    profile = {}
+    reasons = _comparison_reasons_of(stages)
+    if reasons:
+        profile["comparisons"] = list(reasons.values())
+    preparation_reasons = _preparation_reasons_of(stages)
+    if preparation_reasons:
+        profile[PREPARATION_REASONS] = list(preparation_reasons.values())
+    for stage in stages:
+        if stage.stage == search.NEIGHBOUR_STAGE:
+            profile[NEIGHBOUR_LISTS] = stage.options
+            if search.NEIGHBOUR_MODEL in reasons:
+                profile[NEIGHBOUR_REASON] = reasons[search.NEIGHBOUR_MODEL]
+    return profile
 
 
 def _emptied_lists_notes(found: _SearchRows, stages: list[SearchStageResult]) -> list[str]:
@@ -105,12 +121,13 @@ def _emptied_lists_notes(found: _SearchRows, stages: list[SearchStageResult]) ->
 
 
 def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) -> ArtifactData:
-    """Each option of the `stages`, kNN's own last, with each stand-in's Validation score and
-    interval, whether the stand-in chose it, and, for a Predictor list, the Predictors it has
-    that stand-in read, their count, whether its choices leave the rote features out of them,
-    how many components kNN's reduced list reads them through, and its other names, a list the
-    same as an earlier one having no row of its own (SEARCH_STAGES). The Families' choices read
-    these fits and the plain ones, so they have no rows; the leaderboard names them."""
+    """Each option of the `stages`, kNN's own and each model's preparation last, with each
+    stand-in's Validation score and interval, whether the stand-in chose it, and, for a
+    Predictor list, the Predictors it has that stand-in read, their count, whether its choices
+    leave the rote features out of them, how many components kNN's reduced list reads them
+    through, and its other names, a list the same as an earlier one having no row of its own
+    (SEARCH_STAGES). The Families' choices read these fits and the plain ones, so they have no
+    rows; the leaderboard names them."""
     target = found.rows.target
     trials = []
     for stage, choices_so_far in _stages_with_choices(found, stages):
@@ -158,13 +175,14 @@ def _search_stages_caption(found: _SearchRows, stages: list[SearchStageResult],
     caption = ("Each option of each stage, the Validation score each stand-in model had with "
                "it and its interval (smaller is better), and the option each stand-in chose, "
                "frozen for the stages after it.")
-    stand_in_stages = [stage for stage in stages if stage.stage != search.NEIGHBOUR_STAGE]
+    stand_in_stages = [stage for stage in stages if stage.stage not in (
+        search.NEIGHBOUR_STAGE, search.PREPARATION_STAGE)]
     stand_in_losses = search.stage_fit_losses(found.rows.target_type, stand_in_stages,
                                               found.distinct_lists)
     if None in stand_in_losses:
         caption = ("Each option a stand-in model could score, its Validation score and "
                    "interval (smaller is better), and the option it chose for later stages.")
-    if any(stage.comparisons for stage in stages):
+    if _comparison_reasons_of(stages):
         caption = f"{caption} {search.PREDICTOR_LIST_RULE}"
     if table["predictor_count"].notna().any():
         caption = (f"{caption}{list_changes_text(found.lists)} predictor_count is how many "
@@ -182,6 +200,13 @@ def _search_stages_caption(found: _SearchRows, stages: list[SearchStageResult],
     if table["stage"].eq(search.NEIGHBOUR_STAGE).any():
         caption = (f"{caption} The stage {search.NEIGHBOUR_STAGE} is k-nearest neighbours' own "
                    "comparison of Predictor lists, by its own scores.")
+    if table["stage"].eq(search.PREPARATION_STAGE).any():
+        caption = (f"{caption} The stage {search.PREPARATION_STAGE} is each model's own, by "
+                   f"its own scores. {search.AS_IS} reads each number column as it is, "
+                   "which a model that scales then scales by its mean and spread. "
+                   f"{search.STRAIGHTENED} first straightens each skewed one by a power, such "
+                   "as a log, which draws in its long tail. "
+                   f"{search.PREPARATION_RULE}")
     return caption
 
 
