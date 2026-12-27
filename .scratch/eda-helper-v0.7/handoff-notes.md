@@ -115,3 +115,10 @@ Found by 0.6's [34](../eda-helper-v0.6/issues/34-effects-and-experiments-replay.
 - **A block:** the Run file has no key for one.
 - **Several levels with combinations not run:** a yes/no Target stops on a singular matrix, and a number effect that needs a missing
   combination is still given, with only the empty-cell warning.
+
+## Choosing ARIMA's differencing
+
+0.6's [46](../eda-helper-v0.6/issues/46-faults-the-source-check-found.md) chooses d by KPSS's test and then p and q by AIC, as the source asks, so the units no longer
+change the model. On 60 made series of each kind the misses changed by chance alone, but on the example's West series they went from
+442 to 601, and South's from 928 to 1,013. Try choosing among a few d by the held-out weeks themselves, which are comparable across
+d, and measure it on series of many lengths. A new row with no date also has no history in a predicting script (26).
