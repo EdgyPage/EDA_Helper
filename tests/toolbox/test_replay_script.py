@@ -34,7 +34,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from importlib import metadata
@@ -258,9 +258,10 @@ def rebuilt_with(recipe: Path, change: Callable[[dict[str, object]], None]) -> P
     return script
 
 
-def assert_every_score_is_made_again(result: dict[str, object]) -> None:
-    """Each published score has a reproduced one within the tolerance."""
-    assert {score["part"] for score in result["scores"]} == set(SCORE_TABLES)
+def assert_every_score_is_made_again(result: dict[str, object],
+                                     parts: Iterable[str] = tuple(SCORE_TABLES)) -> None:
+    """Each published score has a reproduced one within the tolerance, in each of `parts`."""
+    assert {score["part"] for score in result["scores"]} == set(parts)
     for score in result["scores"]:
         assert score["reproduced"] == pytest.approx(score["published"], rel=TOLERANCE,
                                                     abs=1e-9), score
@@ -560,18 +561,42 @@ def test_a_tampered_published_score_is_named_and_the_script_finishes(
     assert ran.result["largest_difference"] == pytest.approx(0.01 / 1.01, rel=0.05)
 
 
-def test_a_missing_column_ends_the_script_with_one_plain_sentence(explored: Explored,
-                                                                  tmp_path: Path) -> None:
-    orders().drop(columns="distance_km").to_csv(explored.raw_file, index=False)
-    ran = replayed(explored.recipe.with_suffix(".py"), tmp_path / "away")
-    last = ran.printed.strip().splitlines()[-1]
-    assert "distance_km" in last
-    assert re.fullmatch(r"[A-Z][^\n]*[^.\n]\.", last), last
-    assert ". " not in last
+def without_its_distances(path: Path) -> None:
+    orders().drop(columns="distance_km").to_csv(path, index=False)
+
+
+def as_no_csv_file(path: Path) -> None:
+    path.write_bytes(b"\xff\xfe\x00\x81\x8d" * 40)
+
+
+UNUSABLE = {without_its_distances: "distance_km", as_no_csv_file: RAW_FILE}
+
+
+@pytest.mark.parametrize("spoil", UNUSABLE, ids=lambda spoil: spoil.__name__)
+def test_raw_data_the_script_can_t_use_is_named_and_the_clean_dataset_is_read(
+        explored: Explored, tmp_path: Path, spoil: Callable[[Path], None]) -> None:
+    """The file is there, but lacks a column the model needs or can't be read as CSV."""
+    spoil(explored.raw_file)
+    ran = finished(explored.recipe.with_suffix(".py"), tmp_path / "away")
+    assert_every_score_is_made_again(ran.result)
+    assert ran.result["verdict"].startswith("matches, but not everything")
+    (sentence,) = [said for said in ran.result["differences"] if "Clean dataset" in said]
+    for said in (RAW_FILE, UNUSABLE[spoil], explored.clean_folder.name,
+                 "the cleaning wasn't checked"):
+        assert said in sentence and said in ran.result["verdict"], said
+
+
+@pytest.mark.parametrize("spoil", UNUSABLE, ids=lambda spoil: spoil.__name__)
+def test_the_script_ends_early_only_where_the_clean_dataset_can_t_be_read_either(
+        explored: Explored, tmp_path: Path, spoil: Callable[[Path], None]) -> None:
+    clean_folder = explored.clean_folder
+    spoil(explored.raw_file)
+    shutil.rmtree(clean_folder)
+    ran = finished(explored.recipe.with_suffix(".py"), tmp_path / "away")
+    for said in ("Not reproduced: ", RAW_FILE, UNUSABLE[spoil], clean_folder.name):
+        assert said in ran.result["verdict"], said
     assert "matches" not in ran.printed
-    assert ran.result is None or "matches" not in ran.result["verdict"]
-    assert last.startswith("Not reproduced: ")
-    assert ran.result["verdict"] == last
+    assert all(score["reproduced"] is None for score in ran.result["scores"])
 
 
 def test_without_the_packet_s_rows_file_it_says_so_and_ends(explored: Explored,

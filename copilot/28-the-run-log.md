@@ -35,7 +35,7 @@ Any other word is defined in `17-what-a-word-means.md`.
 - `answer`: what was chosen, where the action has an answer.
 - `parameters`: the details, each by its name.
 - `reason`: why, in words. `evidence`: the id of the Artifact behind it.
-- `replaces`: the `number` of an earlier row that this later row overrules.
+- `replaces`: the `number` of an earlier row this one overrules.
 
 ## Patterns: when the person says X, do Y
 
@@ -53,16 +53,16 @@ Any other word is defined in `17-what-a-word-means.md`.
 ## Rules
 
 - **R1** To follow a run, read the rows by `number`: the data read (`dataset_used`,
-  `target_read`), the search's choices, each model fitted and scored, then the pick
-  (`model_picked`).
-- **R2** Before you use a row, look for a later row whose `replaces` gives its number. If there is
-  one, the earlier row no longer holds: use the later one. If that one is `choice_withdrawn`,
-  nothing took its place.
+  `target_read`, `link_used` for Predictors from another dataset), the search's choices, each
+  model fitted and scored, then the pick (`model_picked`).
+- **R2** Before you use a row, look for a later row whose `replaces` gives its number. If one
+  does, the earlier row no longer holds: use the later. If that is `choice_withdrawn`, nothing
+  took its place.
 - **R3** To follow one model, take each row whose `model` is its identifier, in order of `number`:
   `settings_chosen`, `model_fitted`, `model_scored`, then what became of it.
 - **R4** If the person gives a name such as "ols (full)", ask for the identifier: it is `model_id`
-  in the Leaderboard's file and on the Model card. The same kind of model can have several
-  fits and several Targets, each with an identifier of its own.
+  in the Leaderboard's file and on the Model card. One kind of model can have several fits
+  and Targets, each with its own identifier.
 - **R5** Quote the row's `reason`, and say what its action means:
   - `model_dropped`: the model's gain over the baseline wasn't shown. To stay, its whole interval,
     `gain_low` to `gain_high`, must be above 0;
@@ -97,9 +97,9 @@ Any other word is defined in `17-what-a-word-means.md`.
     blanks: explore does (`fill_chosen`);
   - effects, experiment, describe, periods and forecast: the log doesn't hold what their steps chose:
     what an effects estimate adjusts for, how experiment fitted each effect, the distributions
-    describe chose, or which Periods or which forecast method was kept. Look in the Report.
+    describe chose, or which Periods or forecast method was kept. Look in the Report.
 - **R11** The log holds no row of the data, but it can hold levels of a category and any reason a
-  person typed: tell the person to read it before they share it.
+  person typed: have the person read it before they share it.
 - **R12** "full" at the end of an identifier is every Predictor offered. "searched", with a number,
   is a set the search chose, which the row's `predictors` lists.
 - **R13** Quote numbers as the rows give them, with the Artifact id in `evidence`; never compute

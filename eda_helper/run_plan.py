@@ -141,7 +141,8 @@ from .leakage import (POSSIBLE_CHILD, TOO_GOOD, YES_NO_TYPE, Finding, after_outc
                       rows_known_before)
 from .links import (SUMMARY_LISTS, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
                     Summary, cutoff_bounds_of, has_summaries, home_of, lacking_by_home,
-                    linked_reads_of, matches_of, no_predictor_left_text, summary_lists_of)
+                    linked_reads_of, matches_of, no_predictor_left_text, rows_at,
+                    summary_lists_of)
 from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage, standing_ids_under
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX, dataset_name_of
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
@@ -844,17 +845,6 @@ def link_rows_and_cutoffs_of(home: LinkableDataset, reads: LinkedReads,
         always = np.zeros(count, dtype=SECONDS)
         return targets, (always, always)
     return targets, cutoff_bounds_of(targets, reads.outcome, reads.cutoff_column)
-
-
-def rows_at(column: pd.Series, rows: np.ndarray | None) -> pd.Series:
-    """`column` at the positions `rows`, missing where one is -1; all of it, not copied, where
-    `rows` is None."""
-    if rows is None:
-        return column
-    values = column.array
-    if not isinstance(column.dtype, pd.CategoricalDtype):
-        values = column.to_numpy()
-    return pd.Series(pd.api.extensions.take(values, rows, allow_fill=True), name=column.name)
 
 
 def _with_linked_columns(home: _Dataset, datasets: list[_Dataset], links: _PlannedLinks

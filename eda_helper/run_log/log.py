@@ -315,7 +315,8 @@ def follow_column(rows: list[LogRow], column: str) -> list[LogRow]:
 
 def _columns_behind(rows: list[LogRow], columns: list[str]) -> set[str]:
     """`columns` and every column `rows` say one of them was made from: a feature learned by
-    Unit is made from its Unit's column too, and a fill's indicator from the column filled."""
+    Unit is made from its Unit's column too, a fill's indicator from the column filled, and one
+    read from another dataset from those that match the rows of the two."""
     sources: dict[str, list[str]] = {}
     for row in rows:
         if row.column:
@@ -325,7 +326,36 @@ def _columns_behind(rows: list[LogRow], columns: list[str]) -> set[str]:
                 made_from.append(row.parameters["settings"]["unit"])
             if row.parameters.get("indicator"):
                 sources.setdefault(row.parameters["indicator"], []).append(row.column)
+        if row.action == "link_used":
+            matching = [*columns_matched_by(row.parameters),
+                        *linked_columns_matched_by(row.parameters)]
+            for name, source in sources_of_link(row.parameters).items():
+                sources.setdefault(name, []).extend(
+                    matching if source is None else [source, *matching])
     return set(names_behind(columns, sources))
+
+
+def sources_of_link(link: dict[str, object]) -> dict[str, str | None]:
+    """The linked dataset's column that each column read by `link`, the parameters of a
+    `link_used` row, comes from, by the name it has on the Target's rows; None for a summary of
+    the rows themselves."""
+    sources = {name: source for source, name in link["columns"].items()}
+    return sources | {name: made["column"]
+                      for name, made in link.get("summaries", {}).items()}
+
+
+def columns_matched_by(link: dict[str, object]) -> list[str]:
+    """The columns of the Target's dataset by which `link` matches its rows: the keys, and those
+    that give each row's cutoff."""
+    times = [link.get("outcome_time"), link.get("earlier_cutoff")]
+    return [*link["keys"], *(name for name in times if name is not None)]
+
+
+def linked_columns_matched_by(link: dict[str, object]) -> list[str]:
+    """The columns of the linked dataset by which `link` matches its rows: the keys, and the one
+    that says when each row was known, where one does."""
+    known_at = link.get("known_at")
+    return [*link["keys"], *([] if known_at is None else [known_at])]
 
 
 def names_behind(names: list[str], sources: dict[str, list[str]]) -> list[str]:

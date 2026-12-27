@@ -689,7 +689,8 @@ def welch_anova(pair: Pair, seed: int, level: float) -> Outcome:
     between two levels' means and its Games-Howell interval, then omega squared."""
     values = np.concatenate(pair.groups)
     labels = np.repeat(np.arange(len(pair.groups)), [len(group) for group in pair.groups])
-    result = anova_oneway(values, labels, use_var="unequal")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        result = anova_oneway(values, labels, use_var="unequal")
     in_units = None
     if pair.measured_is_target and pair.target_kind == "number":
         in_units = _largest_gap_of(_games_howell_intervals(pair.groups, pair.levels, level),
@@ -699,6 +700,9 @@ def welch_anova(pair: Pair, seed: int, level: float) -> Outcome:
     if not assumption.held:
         note += (" A group is too small or skewed, so read Kruskal-Wallis's test, run beside "
                  "it.")
+    if math.isnan(result.pvalue):
+        note += (" A group holds one value repeated, so its spread is 0 and Welch's ANOVA "
+                 "can't weigh it: it gives no p-value.")
     return _outcome_of(pair, "welch_anova", float(result.statistic),
                        tuple(float(df) for df in result.df), float(result.pvalue),
                        in_units=in_units, standardized=omega_squared(pair.groups, seed, level),
@@ -750,14 +754,17 @@ def _games_howell_intervals(groups: list[np.ndarray], levels: list[str],
     # Each pair of groups, as a first and a second index: (0, 1), (0, 2), ..., (1, 2), ...
     first, second = np.triu_indices(len(groups), k=1)
     error = np.sqrt(shares[first] + shares[second])
-    df = (shares[first] + shares[second]) ** 2 / (shares[first] ** 2 / (sizes[first] - 1)
-                                                  + shares[second] ** 2 / (sizes[second] - 1))
     difference = means[second] - means[first]
+    # Two groups that each hold one value have no spread, so no degrees of freedom and no t.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        df = (shares[first] + shares[second]) ** 2 / (
+            shares[first] ** 2 / (sizes[first] - 1) + shares[second] ** 2 / (sizes[second] - 1))
+        t = difference / error
     margin = _critical_values_of(level, len(groups), df) / math.sqrt(2) * error
     names = np.array(levels, dtype=object)
     return pd.DataFrame({"first": names[first], "second": names[second],
                          "difference": difference, "low": difference - margin,
-                         "high": difference + margin, "t": difference / error, "df": df})
+                         "high": difference + margin, "t": t, "df": df})
 
 
 def _critical_values_of(level: float, groups: int, df: np.ndarray) -> np.ndarray:

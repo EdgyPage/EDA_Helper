@@ -16,9 +16,10 @@ card, and for the baseline of a time to event, which has none. `<model>` is the 
 - **What a model reads that explore made** (a feature, a fill, an interaction, a list of
   Predictors) is made again by the script from the Training rows. What it learned there, such as
   a bin's edges or a fill's value, is in no recipe.
-- A model that waits for part 2c, one that needs a column joined from another dataset, has no
-  script, and the Report says "<model> has no Replay script yet, because ...". No model of this
-  run waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b).
+- A model that needs a column no script can make, such as one of a Derived set, has no script,
+  and the Report says "<model> has no Replay script yet, because ...". No model of this run
+  waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b), and
+  `test_replay_joined.py` those read from another dataset (part 2c).
 
 The orders' Targets fit every kind of model on few columns. The visits' `cost`
 (`replayed_visits.py`) reads a Predictor of every kind explore makes. All the scripts run one
@@ -532,13 +533,14 @@ def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
     fitted = {"model_id": "order_value-ols-full", "target": "order_value", "model": "ols",
               "predictor_set": "full", "predictors": [{"name": name}], "settings": []}
     rows: list[LogRow] = []
-    saved = steps_explore_run_log._saved_columns_of(origin)
+    prepared = steps_explore_run_log._PreparedColumns(
+        origin=origin, saved=steps_explore_run_log._saved_columns_of(origin), made={})
     steps_explore_run_log._log_dataset(rows, folder, is_one_of_several=False)
     steps_explore_run_log._log_target(rows, ArtifactData(
         id="profile:explore-order_value", kind="test result", title="", caption="", n=2,
         data=profile))
     for column in ("order_value", name):
-        steps_explore_run_log._log_column(rows, origin, profile, column, saved, made=None,
+        steps_explore_run_log._log_column(rows, prepared, profile, column, made=None,
                                           reason="It was so.")
     steps_explore_run_log._log_constants(
         rows, StepInputs(run_file=starting_run_file("explore")), "order_value")

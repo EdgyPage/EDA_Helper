@@ -1502,6 +1502,8 @@ PAGE_REQUEST_IDS = [
      "graph:effects-node-effects-delivery_days-training"],
     [graph_request("box", "order value (£)", "site name", parts=("validation",)),
      "graph:box-order-value-by-site-name-validation"],
+    # Node 22 gave the page's id of it.
+    [graph_request("bar", "名前 é"), "graph:bar-1d4e28fc"],
 ]
 
 

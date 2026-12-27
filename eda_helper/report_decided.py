@@ -1,5 +1,6 @@
 """The Topic "How this run decided", which every Workflow's Report shows from its run log
-(`run_log`): the model picked for each Target and what was left out, with who decided and why;
+(`run_log`): the model picked for each Target, each dataset that Predictors were read from and
+what was left out, with who decided and why;
 what the log doesn't hold; the whole log as a table with a filter for its action, Target, model,
 column and who decided; and each model's life, every row of its identifier in order.
 
@@ -27,7 +28,7 @@ from .report_pages import Section, page_pattern
 from .report_topics import Contribution
 from .run_log import ACTIONS
 from .run_log.actions import PERSON, TOOLBOX, log_contents_text
-from .run_log.log import standing_rows
+from .run_log.log import sources_of_link, standing_rows
 from .run_file import SETTINGS
 from .run_plan import LEADERBOARD_PREFIX, LEAVE_OUT_PREFIX
 from .steps_explore_run_log import RANKED_BY
@@ -114,7 +115,8 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
         return [Section(key="no_log", label="No run log",
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
     standing = standing_rows(links.log)
-    sections = [_picked_section(standing, links), _left_out_section(standing, links),
+    sections = [_picked_section(standing, links), _linked_section(standing, links),
+                _left_out_section(standing, links),
                 _contents_section(links.workflow), _log_section(links.log, links),
                 *_lives_sections(links.log, links), _actions_section(links.log)]
     return [section for section in sections if section is not None]
@@ -130,6 +132,18 @@ def _picked_section(standing: list[LogRow], links: report.ReportLinks) -> Sectio
         return None
     return Section(key="picked", label="The model picked for each Target, and why",
                    finding=_listed(picked, links))
+
+
+def _linked_section(standing: list[LogRow], links: report.ReportLinks) -> Section | None:
+    """Each dataset Predictors were read from onto a Target's rows; None where the log holds
+    none."""
+    used = [row for row in standing if row.action == "link_used"]
+    if not used:
+        return None
+    note = ("<p>These datasets aren't the Target's own. Each gave Predictors to the Target's "
+            "rows.</p>")
+    return Section(key="linked", label="What was read from other datasets, and how",
+                   finding=f"{note}{_listed(used, links)}")
 
 
 def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Section:
@@ -189,7 +203,10 @@ def _by_and_row(row: LogRow) -> str:
 
 
 def _columns_of(row: LogRow) -> list[str]:
-    """The columns `row` is about, where it is about several."""
+    """The columns `row` is about, where it is about several: those read from another dataset by
+    the names they have on the Target's rows."""
+    if row.action == "link_used":
+        return list(sources_of_link(row.parameters))
     return list(chain.from_iterable(row.parameters.get(name, []) for name in _SEVERAL_COLUMNS))
 
 
@@ -209,13 +226,14 @@ def _evidence_html(row: LogRow, links: report.ReportLinks) -> str:
 
 
 def _about_html(row: LogRow) -> str:
-    """What `row` is about: its model, its column, the columns it leaves out, its dataset, or
-    else the Proposal; empty where it is about none of them."""
+    """What `row` is about: its model, its column, the dataset it reads columns from, the
+    columns it leaves out, its dataset, or else the Proposal; empty where it is about none of
+    them."""
     if row.model:
         return life_link(row.model, row.model)
     if row.column:
         return page.escaped_text(row.column)
-    if _columns_of(row):
+    if _columns_of(row) and row.action != "link_used":
         return page.escaped_text(joined_as_list(_columns_of(row)))
     if row.dataset:
         return page.escaped_text(row.dataset)

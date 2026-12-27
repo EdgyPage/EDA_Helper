@@ -468,6 +468,20 @@ def test_the_rows_a_cleaning_script_dropped_are_listed_by_count_and_script(tmp_p
     assert "sites-1.py" not in opening
 
 
+def test_the_page_opens_on_each_dataset_columns_were_read_from(tmp_path: Path) -> None:
+    """A join is a choice that every model rests on, so the page says it before the table."""
+    rows: list[LogRow] = []
+    record_action(rows, "link_used", by="person", dataset="clean-bakes-1", evidence=JUDGED,
+                  parameters={"keys": ["order_id"], "columns": {
+                      "oven_temp": "bakes_oven_temp_last_by_order_id"},
+                      "known_at": "baked_at"},
+                  reason="Its rows are matched to the Target's by order_id.")
+    opening = _opening_of(_published(tmp_path / "run", "explore", rows))
+    assert "clean-bakes-1" in opening
+    assert "Its rows are matched to the Target's by order_id." in opening
+    assert "by the person, row 1" in opening
+
+
 def _choice_rows() -> list[LogRow]:
     """The log of a run whose choices leave columns out in each way a run can: what the Run file
     doesn't offer, a Family's list, k-nearest neighbours' own, and the rote features."""

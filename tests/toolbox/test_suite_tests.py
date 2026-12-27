@@ -326,6 +326,17 @@ def test_welch_s_anova_is_statsmodels_with_the_largest_gap_then_omega_squared() 
         f"largest gap between two levels' means ({highest} less {lowest})")
 
 
+def test_welch_s_anova_says_why_it_has_no_p_value_where_groups_hold_one_value() -> None:
+    """The made Studies of Replay scripts found it: a number of few rows a level warned, and
+    said nothing of its missing p-value."""
+    columns = pd.DataFrame({
+        "revenue": [1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 5.0, 9.0],
+        "site": pd.Categorical(["north"] * 3 + ["south"] * 3 + ["east"] * 3)})
+    outcome = _outcome(_outcomes_of("revenue", "site", columns), "welch_anova")
+    assert np.isnan(outcome.p_value)
+    assert "A group holds one value" in outcome.note
+
+
 def _games_howell_by_hand(first: np.ndarray, second: np.ndarray, groups: int,
                           level: float = 0.95) -> tuple[float, float, float, float]:
     """Games and Howell's (1976) test of one pair: the second's mean less the first's, its

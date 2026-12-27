@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from pathlib import Path
 
 import pandas as pd
@@ -162,8 +163,19 @@ def artifact_id_of(prefix: str, *parts: str) -> str:
 def id_name_of(text: str) -> str:
     """`text`, such as a column's or a Clean dataset's name, as an Artifact id's name holds
     it: each run of anything but letters, digits, `_`, `.` and `-` made one `-`, and none at
-    either end. "order value (£)" is `order-value`."""
-    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")
+    either end. "order value (£)" is `order-value`. A text with a letter that isn't one
+    of A to Z, such as "π" or "ß", ends in a number made from its letters, so that two such
+    names don't share an id. An accented one, such as "é", counts as the letter under its
+    accent."""
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "-", text)
+    if any(letter.isalnum() and not unicodedata.normalize("NFKD", letter)[0].isascii()
+           for letter in text):
+        # The FNV-1a hash, which the Dashboard works out too.
+        number = 2166136261
+        for letter in text:
+            number = (number ^ ord(letter)) * 16777619 % 2**32
+        name = f"{name}-{number:08x}"
+    return name.strip("-")
 
 
 def json_number_of(value: float | None) -> float | None:

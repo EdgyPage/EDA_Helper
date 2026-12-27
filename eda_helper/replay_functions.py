@@ -19,6 +19,9 @@ A script hands these on from step to step:
   run (`cleaning_stopped`); and, once `note_targets_and_units` has run, each row's Target and
   Unit;
 - `columns`, each cleaned column by name, one row for each row of `split`;
+- `linked_split` and `linked`, the same two of another dataset that the model reads columns of,
+  until `add_linked_columns` has added those to `columns`. This `split` has only each row's
+  place in the Raw data and what its Cleaning scripts add;
 - `differences`, a sentence for each thing that differs from the run;
 - `rows`, `model` and `scores`, each under the function that returns it.
 
@@ -65,7 +68,7 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from statsmodels.duration.hazard_regression import PHReg
 
 from .augmentation import Oversampling, _extra_by_class, _increased_fit_of
-from .cache import COORDINATE_LIMITS, _date_values, exact_quantiles, stated_sample
+from .cache import (COORDINATE_LIMITS, _date_values, exact_quantiles, stated_sample)
 from .cleaning import clean_function_of
 from .encodings import (identifier_length_of, identifier_prefix_of, target_encoding_of)
 from .features import (CLIPPING_QUANTILES, _SPLINE_KNOT_COUNT, _bin_numbers, _spline_basis,
@@ -74,6 +77,8 @@ from .group_features import (group_aggregates, lagged_features,
                              training_group_means_and_deviations)
 from .interactions import RuleCondition, _saved_category_codes, rule_indicator_of
 from .intervals import unit_codes_of
+from .links import (_matches_among, any_holds_only_dates, cutoff_bounds_of, link_codes_of,
+                    rows_at, summaries_of)
 from .locations import (SITE_COLUMNS, fit_location_clusters, grid_cells, haversine_km,
                         nearest_sites)
 from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, _fill_value_of,
@@ -102,6 +107,7 @@ from .suite_transforms import (_arithmetic_combination_of, _box_cox_of, _commone
                                training_centers_of)
 from .survival import _harrell_c, durations_of
 from .text_features import basic_features_of, fit_bag_of_words, fit_tfidf
+from .units import SECONDS, keyed_rows_of
 
 # --- What differs from the run ----------------------------------------------------------------
 
@@ -170,13 +176,13 @@ def opened_csv_files_of(path: Path) -> Iterator[tuple[str, io.BufferedIOBase]]:
 
 
 def raw_blocks_of(path: Path, names: list[str], first: int,
-                  script: tuple[str, Callable[[pd.DataFrame], pd.DataFrame]] | None,
-                  stopped: list[str]) -> Iterator[pd.DataFrame]:
+                  script: tuple[str, Callable[[pd.DataFrame], pd.DataFrame]] | None
+                  ) -> Iterator[pd.DataFrame]:
     """The columns `names` of a Raw data file as text, NULL and empty as missing, a block of
     rows at a time. The blocks are prepare's, since what is read can depend on them. `script` is
     the file and the function of the source's Cleaning script, or None. The function gets each
     block whole, with its rows numbered on from `first`, and a row it drops is missing
-    throughout. Where it can't clean a block, why is added to `stopped`."""
+    throughout."""
     try:
         for file_name, handle in opened_csv_files_of(path):
             rows = rows_per_chunk(_average_line_bytes(handle), ASSUMED_FREE_BYTES)
@@ -191,17 +197,17 @@ def raw_blocks_of(path: Path, names: list[str], first: int,
                 first += len(table)
                 table.index = places
                 _mark_missing_values(table)
-                yield cleaned_block_of(table, names, script, file_name, stopped)
-    except (UnicodeDecodeError, csv.Error, zipfile.BadZipFile):
+                yield cleaned_block_of(table, names, script, file_name)
+    except (UnicodeDecodeError, csv.Error, zipfile.BadZipFile, pd.errors.ParserError, Refused,
+            OSError):
         raise ValueError(f"{path.name} can't be read as the CSV data it was in the run.")
 
 
 def cleaned_block_of(table: pd.DataFrame, names: list[str],
                      script: tuple[str, Callable[[pd.DataFrame], pd.DataFrame]],
-                     file_name: str, stopped: list[str]) -> pd.DataFrame:
+                     file_name: str) -> pd.DataFrame:
     """The columns `names` of `table`, a block of the file `file_name`, once the function of
-    `script` has run on it, a row for each it had. Where it can't, why is added to `stopped`, as
-    a sentence with no full stop, and raised."""
+    `script` has run on it, a row for each it had."""
     script_file, clean = script
     named = f"The Data packet's copy of the Cleaning script {script_file}"
     places = table.index
@@ -209,13 +215,11 @@ def cleaned_block_of(table: pd.DataFrame, names: list[str],
         cleaned = clean(table).reindex(places)
         absent = [name for name in names if name not in cleaned.columns]
     except Exception as error:
-        stopped.append(f"{named} stopped with an error on {file_name} "
-                       f"({error_text_of(error)})")
-        raise ValueError(stopped[-1])
+        raise ValueError(f"{named} stopped with an error on {file_name} "
+                         f"({error_text_of(error)}).")
     if absent:
-        stopped.append(f'{named} gave no column named "{absent[0]}" for {file_name}, which '
-                       "this script needs")
-        raise ValueError(stopped[-1])
+        raise ValueError(f'{named} gave no column named "{absent[0]}" for {file_name}, which '
+                         "this script needs.")
     return cleaned[names]
 
 
@@ -245,25 +249,15 @@ def typed_split_block_of(block: dict[str, np.ndarray], sources: list[str],
     return typed
 
 
-def read_split(path: Path, *, sources: list[str], clean_dataset: str | None, left_out: bool,
-               weighted: bool, read_by: str, baseline_read_by: str,
-               split_unit: str | None = None) -> dict[str, np.ndarray | None]:
-    """Read each row's place in the Raw data and its part of the Split from the Data packet's
-    file at `path`. `clean_dataset` picks one dataset's rows where the file holds several.
-    `read_by` is the file's column of the rows the run fitted this model on or scored it on, and
-    `baseline_read_by` that of the baseline it is measured against. `split_unit` is its column
-    of the Unit each row was split by, given where the run kept a row's copies as one Unit."""
+def rows_file_columns_of(path: Path, sources: list[str], clean_dataset: str | None,
+                         marks: list[str], numbers: dict[str, type]) -> dict[str, np.ndarray]:
+    """The Data packet's file at `path`: each row's place in the Raw data (`source`, `row`) and
+    its `part`, with the columns `marks`, each a yes or no, and `numbers`, by their types.
+    `clean_dataset` picks one dataset's rows where the file holds several."""
     if not path.is_file():
         raise ValueError(f"{path.name} isn't in the Data packet, so this script can't tell "
                          "which rows the model was fitted on.")
-    numbers = {"row": np.int64}
-    if weighted:
-        numbers["weight"] = np.float64
-    if split_unit is not None:
-        numbers[split_unit] = np.int64
-    marks = list(dict.fromkeys([read_by, baseline_read_by]))
-    if left_out:
-        marks.append("left_out")
+    numbers = {"row": np.int64} | numbers
     names = ["source", "part", *numbers, *marks]
     if clean_dataset is not None:
         names.append("clean_dataset")
@@ -276,6 +270,34 @@ def read_split(path: Path, *, sources: list[str], clean_dataset: str | None, lef
     split = {name: np.concatenate(blocks) for name, blocks in found.items() if blocks}
     if not split:
         raise ValueError(f"{path.name} has no row of the data this model was fitted on.")
+    return split
+
+
+def read_linked_rows(path: Path, *, sources: list[str], clean_dataset: str
+                     ) -> dict[str, np.ndarray]:
+    """Each row of another dataset, `clean_dataset`, as its place in that dataset's Raw data,
+    from the Data packet's file at `path`."""
+    split = rows_file_columns_of(path, sources, clean_dataset, [], {})
+    return {name: split[name] for name in ("source", "row")}
+
+
+def read_split(path: Path, *, sources: list[str], clean_dataset: str | None, left_out: bool,
+               weighted: bool, read_by: str, baseline_read_by: str,
+               split_unit: str | None = None) -> dict[str, np.ndarray | None]:
+    """Read each row's place in the Raw data and its part of the Split from the Data packet's
+    file at `path`. `clean_dataset` picks one dataset's rows where the file holds several.
+    `read_by` is the file's column of the rows the run fitted this model on or scored it on, and
+    `baseline_read_by` that of the baseline it is measured against. `split_unit` is its column
+    of the Unit each row was split by, given where the run kept a row's copies as one Unit."""
+    numbers = {}
+    if weighted:
+        numbers["weight"] = np.float64
+    if split_unit is not None:
+        numbers[split_unit] = np.int64
+    marks = list(dict.fromkeys([read_by, baseline_read_by]))
+    if left_out:
+        marks.append("left_out")
+    split = rows_file_columns_of(path, sources, clean_dataset, marks, numbers)
     split |= {"is_read": split[read_by], "is_read_by_baseline": split[baseline_read_by]}
     split.setdefault("left_out", np.zeros(len(split["row"]), dtype=bool))
     split.setdefault("weight", None)
@@ -351,8 +373,7 @@ def cleaned_raw_columns(study: Path, split: dict[str, object],
                         columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
     """Each of `columns` read from the Raw data and cleaned, for the rows of `split`, by the
     source's Cleaning script first where `split` has one. A row the Raw data no longer holds is
-    missing throughout. Where a Cleaning script stops, `split` says why (`cleaning_stopped`)."""
-    stopped = split.setdefault("cleaning_stopped", [])
+    missing throughout."""
     starts = dict.fromkeys(("numeric", "integer", *COORDINATE_LIMITS), np.nan)
     starts |= dict.fromkeys(("date", "timestamp"), np.datetime64("NaT", "s"))
     values = {name: np.full(len(split["row"]), starts.get(column["type"], -1))
@@ -366,7 +387,7 @@ def cleaned_raw_columns(study: Path, split: dict[str, object],
         numbers = split["row"][rows]
         first = 0
         for file in files:
-            for block in raw_blocks_of(study / file, list(columns), first, script, stopped):
+            for block in raw_blocks_of(study / file, list(columns), first, script):
                 low, high = np.searchsorted(numbers, [first, first + len(block)])
                 own = np.sort(rows[low:high])
                 for name, column in columns.items():
@@ -450,8 +471,8 @@ def read_columns(study: Path, split: dict[str, object], differences: list[str], 
                  sources: dict[str, dict[str, str]], clean_dataset: str,
                  columns: dict[str, dict[str, object]]) -> dict[str, pd.Series]:
     """Read and clean `columns` from the Raw data, and name each file that isn't as the run
-    read it, by its hash in `sources`. Where a file isn't found, or a Cleaning script isn't or
-    stops with an error, start from the Clean dataset instead."""
+    read it, by its hash in `sources`. Where a file or a Cleaning script isn't found or can't be
+    used, start from the Clean dataset instead."""
     changed = raw_differences_of(study, sources)
     for sentence in changed:
         tell(differences, sentence)
@@ -466,10 +487,8 @@ def read_columns(study: Path, split: dict[str, object], differences: list[str], 
     if not stopped:
         try:
             cleaned = cleaned_raw_columns(study, split, sources, columns)
-        except ValueError:
-            if not split["cleaning_stopped"]:
-                raise
-            stopped += split["cleaning_stopped"]
+        except ValueError as error:
+            stopped.append(str(error).removesuffix("."))
         else:
             if not changed:
                 print("Each Raw data file is the one the run read.")
@@ -484,6 +503,51 @@ def read_columns(study: Path, split: dict[str, object], differences: list[str], 
                       f"{clean_dataset}, and the cleaning wasn't checked, since it wasn't made "
                       "again.")
     return clean_dataset_columns(study / clean_dataset, columns, len(split["row"]))
+
+
+# --- Reading another dataset onto the rows ----------------------------------------------------
+
+
+def add_linked_columns(columns: dict[str, pd.Series], linked: dict[str, pd.Series], *,
+                       dataset: str, keys: list[str], known_at: str | None,
+                       outcome_time: str | None = None, earlier_cutoff: str | None = None,
+                       last_values: dict[str, str] | None = None,
+                       levels_kept: dict[str, dict[str, object]] | None = None,
+                       summaries: dict[str, dict[str, str | None]] | None = None) -> None:
+    """Add what the columns `linked` of another dataset, `dataset`, say of each row: of its rows
+    with the same `keys`, known by `known_at` before the row's cutoff, the value of each column
+    of `last_values` in the last one, by the name to give it, and each of `summaries`, by its
+    name, as its kind and the column it is of. With no `known_at`, its values never change."""
+    codes = link_codes_of(columns, linked, keys)
+    known = None if known_at is None else linked[known_at]
+    times = [] if known_at is None else [known]
+    cutoffs = np.zeros(len(codes.targets), dtype=SECONDS)
+    if outcome_time is not None:
+        cutoffs = cutoff_bounds_of(columns, outcome_time, earlier_cutoff)[1]
+        times += [columns[name] for name in (outcome_time, earlier_cutoff) if name is not None]
+    keyed = keyed_rows_of(codes.linked, codes.count,
+                          None if known is None else known.to_numpy(dtype=SECONDS))
+    matches = _matches_among(keyed, codes.targets, cutoffs)
+    print(f"{int((matches.counts > 0).sum()):,} of {len(matches.counts):,} rows read a row of "
+          f"{dataset}.")
+    if last_values is None:
+        last_values = {}
+    if levels_kept is None:
+        levels_kept = {}
+    for source, name in last_values.items():
+        columns[name] = rows_at(linked[source], matches.last_rows)
+        if source in levels_kept:
+            kept = levels_kept[source]
+            columns[name] = with_top_levels(columns[name], kept["levels"], kept["other"])
+    if summaries is None:
+        return
+    numbers = {made["column"]: numbers_of(linked[made["column"]])
+               for made in summaries.values() if made["column"] is not None}
+    # A date with no hour gives the time since the last row in whole days.
+    found = {(each.kind, each.column): each.values for each in summaries_of(
+        matches, numbers, known, cutoffs, in_days=any_holds_only_dates(times))}
+    for name, made in summaries.items():
+        columns[name] = pd.Series(found[made["kind"], made["column"]])
 
 
 # --- Making the features ----------------------------------------------------------------------

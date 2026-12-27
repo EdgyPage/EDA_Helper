@@ -6,6 +6,7 @@ the values a Replay script needs to make a model again (`replay_recipe.recipe_fr
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 
@@ -30,13 +31,14 @@ from .run_file import COMBINED, SAMPLE_ROWS_SETTING, read_run_file
 from .run_log import record_action
 from .run_log.actions import PERSON, TOOLBOX
 from .run_log.lineage import decision_in
-from .run_log.log import names_behind, settled_text
+from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_behind,
+                          settled_text, sources_of_link)
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID
 from .run_summary import software_versions
 from .search import EVERY_PREDICTOR, PREDICTORS_STAGE, budget_minutes_of, budget_text
 from .segments import ranked_rows_of
 from .split import unit_codes_for
-from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED
+from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED, STEP_TWO
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
@@ -52,7 +54,8 @@ from .suite_models import (
 from .text import number_text, signed_number_text
 from .wording import count_of, joined_as_list
 
-LINKS_RECORD_PREFIX = "record:links-"
+# How the id of the record of the links onto a Clean dataset starts, before its name.
+LINKS_RECORD = "record:links"
 # How the id of the models' scores on the Confirmation part starts, before a Target's name.
 CONFIRMED_SCORES = "table:confirmation-scores"
 # The last of a scores table's columns before its measures: the Units scored, or the events seen
@@ -116,7 +119,7 @@ def log_datasets(inputs: StepInputs, result: StepResult,
     for name in names:
         _log_dataset(rows, inputs.study_folder / name, is_one_of_several=len(names) > 1)
     for artifact in result.artifacts:
-        if artifact.id.startswith(LINKS_RECORD_PREFIX):
+        if artifact.id.startswith(f"{LINKS_RECORD}-"):
             _log_links(rows, artifact, inputs.run_file)
     for artifact in result.artifacts:
         if artifact.id.startswith(f"{PROFILE}-"):
@@ -173,18 +176,27 @@ def _log_links(rows: list[LogRow], record: ArtifactData, run_file: dict[str, obj
         keys = joined_as_list(link["keys"])
         when = "The Run file says that its values never change."
         if link["known_at"] is not None:
-            when = (f"Only values known by the row's cutoff are read, by {link['known_at']}, "
-                    "or dated its own day where either has no hour.")
+            when = (f"A value is read only where its time, {link['known_at']}, is before the "
+                    "cutoff of the Target's row, or on the same day where either of those two "
+                    "times is a date with no hour.")
         by, whose = TOOLBOX, ""
         if link["dataset"] in named:
             by, whose = PERSON, " The Run file names this link."
         record_action(rows, "link_used", by=by, dataset=link["dataset"], evidence=record.id,
-                      parameters={"keys": link["keys"], "columns": link["columns"],
-                                  "known_at": link["known_at"]},
+                      parameters=_link_parameters_of(link, record.data),
                       reason=f"Its rows are matched to the Target's by {keys}. {when}{whose}")
     for warning in record.data["left_out"]:
         record_action(rows, "dataset_left_out", evidence=record.id,
                       parameters={"left_out": warning}, reason=as_sentence(warning))
+
+
+def _link_parameters_of(link: dict[str, object], record: dict[str, object]
+                        ) -> dict[str, object]:
+    """What a script needs to read one `link` of `record` again."""
+    return {"onto": record["dataset"], "keys": link["keys"], "columns": link["columns"],
+            "summaries": link["summaries"], "levels_kept": link["levels_kept"],
+            "known_at": link["known_at"], "outcome_time": record["outcome_column"],
+            "earlier_cutoff": record["cutoff_column"]}
 
 
 def _log_target(rows: list[LogRow], profile: ArtifactData) -> None:
@@ -308,33 +320,88 @@ def _log_columns(log: list[LogRow], inputs: StepInputs, profile: dict[str, objec
                  indicators: dict[str, str]) -> None:
     """Add a row for each column of the Clean dataset the models of `cards` read, or one of
     their features or interactions is made from: its type as prepare kept it, how prepare made
-    it where it did, and what else was done to it. `indicators` gives the column each fill's
+    it where it did, and what else was done to it. Those read from another dataset have a row
+    too, and so has each column there that they need, and each that matches the rows of the
+    two. `indicators` gives the column each fill's
     indicator marks. One is made while fitting, so it has no row, unless prepare made it and it
     is offered."""
-    origin = read_clean_origin(inputs.study_folder / str(profile["dataset"]))
-    saved = _saved_columns_of(origin)
-    prepare = read_run_file(origin.folder / RUN_FILE)
-    made = {name: change for name, change in _changes_made_of(prepare, origin.lineage).items()
-            if name in saved}
+    prepared = _prepared_columns_of(inputs.study_folder / str(profile["dataset"]))
     # One of prepare's that isn't offered isn't read: the fill makes its own of that name.
     indicators = {name: column for name, column in indicators.items()
-                  if name not in made or name not in profile["predictors"]}
+                  if name not in prepared.made or name not in profile["predictors"]}
     wanted = _columns_wanted(profile, setup, cards, indicators)
     reasons = _column_reasons_of(profile, wanted, cards)
-    for name in wanted:
-        _log_column(log, origin, profile, name, saved, reason=reasons[name],
-                    made=made.get(name))
-    behind = chain.from_iterable(made[name].proposal.columns for name in wanted if name in made)
+    linked_reasons = {}
+    for dataset, link in _links_onto(inputs, profile).items():
+        source_of = sources_of_link(link)
+        read = [name for name in wanted if name in source_of]
+        if not read:
+            continue
+        for name in read:
+            reasons[name] = f"{reasons[name]} It was read from {dataset}."
+        matching = f"It says which rows of {dataset} each of the Target's rows reads."
+        for name in columns_matched_by(link):
+            reasons.setdefault(name, matching)
+        linked_reasons[dataset] = dict.fromkeys(
+            [source_of[name] for name in read if source_of[name] is not None],
+            f"The Predictors read from {dataset} are made from it.")
+        for name in linked_columns_matched_by(link):
+            linked_reasons[dataset].setdefault(name, matching)
+    _log_columns_of(log, prepared, profile, reasons)
+    for dataset, own_reasons in linked_reasons.items():
+        _log_columns_of(log, _prepared_columns_of(inputs.study_folder / dataset), profile,
+                        own_reasons)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _PreparedColumns:
+    """What prepare left of one Clean dataset: its `origin`, the names of the columns it saved
+    and, by name, how it `made` each of those it did."""
+
+    origin: CleanOrigin
+    saved: set[str]
+    made: dict[str, PreparedChange]
+
+
+def _prepared_columns_of(folder: Path) -> _PreparedColumns:
+    """The columns of the Clean dataset in `folder`."""
+    origin = read_clean_origin(folder)
+    saved = _saved_columns_of(origin)
+    changes = _changes_made_of(read_run_file(folder / RUN_FILE), origin.lineage)
+    return _PreparedColumns(origin=origin, saved=saved, made={
+        name: change for name, change in changes.items() if name in saved})
+
+
+def _links_onto(inputs: StepInputs, profile: dict[str, object]) -> dict[str, dict[str, object]]:
+    """The `_link_parameters_of` each link by which the Target of `profile` reads Predictors,
+    by the dataset it reads them from."""
+    if "linked_columns" not in profile:
+        return {}
+    record = artifact_of(inputs.earlier[STEP_TWO],
+                         artifact_id_of(LINKS_RECORD, str(profile["dataset"]))).data
+    return {link["dataset"]: _link_parameters_of(link, record) for link in record["links"]}
+
+
+def _log_columns_of(log: list[LogRow], prepared: _PreparedColumns, profile: dict[str, object],
+                    reasons: dict[str, str]) -> None:
+    """Add a row for each column of one Clean dataset that `reasons` says why the models need,
+    and for each that prepare made one of those from."""
+    made = prepared.made
+    for name, reason in reasons.items():
+        _log_column(log, prepared, profile, name, reason=reason, made=made.get(name))
+    behind = chain.from_iterable(made[name].proposal.columns for name in reasons
+                                 if name in made)
     for name in dict.fromkeys(behind):
-        if name not in wanted:
-            _log_column(log, origin, profile, name, saved, made=None,
+        if name not in reasons:
+            _log_column(log, prepared, profile, name, made=None,
                         reason="No model reads it as it is. Prepare made another column from "
                                "it.")
 
 
 def _column_reasons_of(profile: dict[str, object], wanted: list[str],
                        cards: list[dict[str, object]]) -> dict[str, str]:
-    """Why a Target's models need each column of `wanted` (`_columns_wanted`), as a sentence."""
+    """Why a Target's models need each column of `wanted` (`_columns_wanted`), as a sentence, in
+    the order of `wanted`."""
     target = profile["target"]
     unread = {target, profile["unit_key"]}
     reasons = {name: "No model reads it as it is. A Predictor is made from it."
@@ -354,7 +421,7 @@ def _column_reasons_of(profile: dict[str, object], wanted: list[str],
     else:
         reasons[target] = ("It is the Target. A model reads it only to fit, never to predict "
                            "from.")
-    return reasons
+    return {name: reasons[name] for name in wanted}
 
 
 def _columns_wanted(profile: dict[str, object], setup: dict[str, object],
@@ -397,12 +464,12 @@ def _feature_sources_of(item: dict[str, object], profile: dict[str, object]) -> 
     return names
 
 
-def _log_column(log: list[LogRow], origin: CleanOrigin, profile: dict[str, object], name: str,
-                saved: set[str], *, reason: str,
-                made: PreparedChange | None) -> None:
+def _log_column(log: list[LogRow], prepared: _PreparedColumns, profile: dict[str, object],
+                name: str, *, reason: str, made: PreparedChange | None) -> None:
     """Add the row of the column `name`, for the `reason` the models need it, and how prepare
     `made` it, None where it was in the Raw data. What a
     Cleaning script did to it is that script's, which `dataset_used` names."""
+    origin = prepared.origin
     how_made: dict[str, object] = {"sources": []}
     changes = []
     if made is not None:
@@ -419,8 +486,9 @@ def _log_column(log: list[LogRow], origin: CleanOrigin, profile: dict[str, objec
     record_action(log, "column_read", target=str(profile["target"]), column=name,
                   dataset=origin.folder.name, reason=reason,
                   parameters=how_made | {
-                      "type": origin.types.get(name, {}), "is_in_dataset": name in saved,
-                      "changes": changes, "read_as": profile["types"].get(name)})
+                      "type": origin.types.get(name, {}),
+                      "is_in_dataset": name in prepared.saved, "changes": changes,
+                      "read_as": profile["types"].get(name)})
 
 
 def _log_features(log: list[LogRow], inputs: StepInputs, profile: dict[str, object],

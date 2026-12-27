@@ -550,3 +550,13 @@ def test_a_place_is_missing_where_one_of_its_degrees_is() -> None:
                                       sites=[["Łódź", 51.0, 19.0], ["south", 50.0, 19.0]])
     assert columns["site"].tolist() == ["Łódź", np.nan, np.nan]
     assert columns["site_km"].isna().tolist() == [False, True, True]
+
+
+def test_a_linked_dataset_from_before_0_6_is_named_with_what_to_do() -> None:
+    link = {"onto": "clean-orders-1", "keys": ["site"], "columns": {"heat": "ovens_heat"},
+            "summaries": {}, "levels_kept": {}, "known_at": None, "outcome_time": None,
+            "earlier_cutoff": None}
+    model = an_ols(["km", "ovens_heat"], links={"clean-ovens-1": link},
+                   linked_used={"clean-ovens-1": {"sources": {}}})
+    reason = replay_recipe.reason_without_script_of(model)
+    assert "clean-ovens-1" in reason and "Run prepare again" in reason

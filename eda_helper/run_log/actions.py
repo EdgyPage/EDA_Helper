@@ -170,9 +170,22 @@ ACTIONS: dict[str, Action] = {
         meaning="Predictors were read from another dataset onto the Target's rows.",
         by=(TOOLBOX, PERSON), columns=("dataset", "evidence"), parameters={
             "keys": "the columns its rows are matched by",
-            "columns": "the Predictors read from it"},
-        may_fill={"known_at": "the column that says when a value was known; empty where the "
-                              "Run file says that its values never change"}),
+            "columns": "the Predictors read from it: by each column's name there, the name "
+                       "it has on the Target's rows"},
+        may_fill={
+            "onto": "the Clean dataset whose rows they were read onto",
+            "summaries": "the summaries read from it, each with its kind and the column it is "
+                         "of; no column where it is of the rows themselves: their count, or "
+                         "the time since the last",
+            "levels_kept": "for each category read with its most common levels alone, those "
+                           "levels and the name the rest are read as",
+            "known_at": "the column that says when a value was known; empty where the "
+                        "Run file says that its values never change",
+            "outcome_time": "the column of the Target's dataset that says when the outcome was "
+                            "recorded; only a row known before then is read, and it is empty "
+                            "where nothing is read by time",
+            "earlier_cutoff": "the column of the Target's dataset that gives an earlier time "
+                              "to stop at, where the Run file names one"}),
     "target_read": Action(
         meaning="Explore read a Target the Run file names, as this type and by this Unit key.",
         by=(PERSON,), columns=("target", "dataset", "evidence"),
@@ -199,14 +212,16 @@ ACTIONS: dict[str, Action] = {
             "other": "the name the rest are read as"}),
     "column_read": Action(
         meaning="A column of the Clean dataset is read for a Target's models: as a Predictor, "
-                "to make one, or as the Target or the Unit key.",
+                "to make one, to match it to another dataset's rows, or as the Target or the "
+                "Unit key.",
         columns=("target", "column"),
         parameters={
             "type": "its type as prepare kept it, with the order of an ordinal's levels or a "
                     "date's format",
             "sources": "the columns prepare made it from; empty where it comes straight from "
                        "the Raw data",
-            "is_in_dataset": "whether the Clean dataset holds it",
+            "is_in_dataset": "whether the Clean dataset holds it; one read from another "
+                             "dataset isn't in the Target's",
             "changes": "what else was done to it, a sentence each",
             "read_as": "the type explore read it as; empty where no model was offered it"},
         may_fill=_HOW_MADE | _SETTINGS_FROM),

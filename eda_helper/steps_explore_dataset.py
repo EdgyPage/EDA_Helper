@@ -39,7 +39,7 @@ from .links import (COUNT_SUMMARY, SUMMARIZED_TYPES, SUMMARY_LISTS, TIME_SUMMARY
                     LinkEvidence, Matches, Summary, date_column_of, evidence_of, has_summaries,
                     home_of, is_timed_by_day, lacking_by_home, linked_reads_of, matches_of,
                     no_predictor_left_text, node_orders_of, on_a_date_text, rests_on_a_date,
-                    summaries_of, typical_lead_of)
+                    rows_at, summaries_of, typical_lead_of)
 from .model_cards import with_top_levels
 from .paths import RUN_FILE, derived_set_names
 from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, StepInputs,
@@ -47,8 +47,8 @@ from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, StepInputs,
 from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
 from .run_plan import (LEAVE_OUT_PREFIX, link_rows_and_cutoffs_of, linked_column_name_of,
-                       may_have_kept_copies, prepared_split_unit, rows_at,
-                       summary_column_name_of, unit_key_of, without_repeated_marks)
+                       may_have_kept_copies, prepared_split_unit, summary_column_name_of,
+                       unit_key_of, without_repeated_marks)
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, _analysis_columns, _check_types, _column_types_of,
@@ -56,14 +56,13 @@ from .steps_explore import (
     _raw_columns_of,
     _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
-from .steps_explore_run_log import log_datasets
+from .steps_explore_run_log import LINKS_RECORD, log_datasets
 from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _changes_made_of
 from .suite_transforms import numbers_of
 from .wording import count_of, joined_as_list, sample_size_text
 
 
 NUMBER_GRAPH_FIT = "record:number-graph"
-LINKS_RECORD = "record:links"
 # What a Derived set of columns read from linked datasets is named, before its dataset's name.
 LINKED_SET_KIND = "links"
 # The dtypes a Derived set writes as these types; a column's own dtype gives any other.
@@ -384,7 +383,8 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
                  "nothing and why, and what was checked about the link."),
         n=len(cutoffs[0]), data={
             "dataset": home.name, "derived_set": derived_set if reads.reads else None,
-            "cutoff": reads.cutoff_text, "cutoff_column": reads.cutoff_column,
+            "cutoff": reads.cutoff_text, "outcome_column": reads.outcome,
+            "cutoff_column": reads.cutoff_column,
             "reads_split_date": (reads.outcome is not None and inputs.run_file["effects"][
                 "outcome_time_column"] is None),
             "links": [], "left_out": [each.warning for each in reads.left_out]})
@@ -446,8 +446,10 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
     if known_at is not None:
         lead = typical_lead_of(table[known_at], rows[training], cutoffs[training])
     linked.record.data["links"].append(
-        _link_record_of(read, new_names, evidence, rows) | {"typical_lead_hours": lead,
-                                                            "summaries": []})
+        _link_record_of(read, new_names, evidence, rows) | {
+            "typical_lead_hours": lead, "summaries": {}, "levels_kept": {
+                name: {"levels": kept["levels"], "other": kept["other"]}
+                for name, kept in top_levels.items()}})
     return matches
 
 
@@ -478,7 +480,8 @@ def _add_summaries(dataset: LinkableDataset, read: LinkedRead, matches: Matches,
         linked.lineage.append(LineageEntry(
             column=name, step=STEP_TWO, raw_columns=raw_columns, artifact_id=linked.record.id,
             reason=_summary_reason(read, summary)))
-        linked.record.data["links"][-1]["summaries"].append(name)
+        linked.record.data["links"][-1]["summaries"][name] = {"kind": summary.kind,
+                                                              "column": summary.column}
 
 
 def _summary_reason(read: LinkedRead, summary: Summary) -> str:

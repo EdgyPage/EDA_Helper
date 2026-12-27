@@ -621,11 +621,24 @@ def event_codes_and_keys_of(keyed_events: list[NodeEvents]
                 by_dataset[dataset] = len(datasets)
                 datasets.append(_used_levels_of(*read_unit_key_levels(*dataset)))
             sources[node.node].append(by_dataset[dataset])
+    event_codes, keys = _codes_shared_by(datasets)
+    by_node = {}
+    for name, indices in sources.items():
+        pieces = [event_codes[index] for index in indices]
+        by_node[name] = pieces[0] if len(pieces) == 1 else np.concatenate(pieces)
+    return by_node, keys
+
+
+def _codes_shared_by(datasets: list[tuple[np.ndarray, np.ndarray]]
+                     ) -> tuple[list[np.ndarray], np.ndarray]:
+    """The codes of each of `datasets`, its codes and their levels (`_used_levels_of`), in one
+    numbering where the same level has the same code, and each code's level. It empties
+    `datasets`, so that their levels aren't held twice."""
     sizes = [len(levels) for _, levels in datasets]
     event_codes = [codes for codes, _ in datasets]
     # Match by object value, as when the Unit key was opened as objects at every event.
     values = np.concatenate([levels for _, levels in datasets], dtype=object)
-    del datasets
+    datasets.clear()
     # The largest dataset gives a lower bound on how many distinct Units to allow for.
     numbers, keys = pd.factorize(values, size_hint=max(sizes))
     count = len(keys)
@@ -636,11 +649,7 @@ def event_codes_and_keys_of(keyed_events: list[NodeEvents]
         lookup[:size] = numbers[start:start + size]
         event_codes[index] = lookup[event_codes[index]]
         start += size
-    by_node = {}
-    for name, indices in sources.items():
-        pieces = [event_codes[index] for index in indices]
-        by_node[name] = pieces[0] if len(pieces) == 1 else np.concatenate(pieces)
-    return by_node, keys
+    return event_codes, keys
 
 
 def _column_key_of(column: pd.Series) -> tuple[np.ndarray, np.ndarray]:
