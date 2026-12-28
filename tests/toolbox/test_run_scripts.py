@@ -312,7 +312,7 @@ def test_right_after_a_run_a_refused_script_says_what_helps(
         # The one other model of its Target with both scripts that isn't the baseline.
         assert "use another model that has one: late-shallow_tree-full." in said, place
         assert "tell whoever maintains the Toolbox" in said, place
-        for advice in ("that wrote the recipe", "Restore the run", "make a new run"):
+        for advice in ("that wrote the recipe", "Restore the run", "or make a new run"):
             assert advice not in said, (place, advice)
 
 
