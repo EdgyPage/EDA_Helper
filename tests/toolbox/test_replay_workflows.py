@@ -383,7 +383,7 @@ def test_a_log_that_lacks_what_a_script_reads_never_stops_the_report(
                                                 workflow=RUNS[name])))
     assert not (tmp_path / "replay").exists()
     assert "has no Replay script" in said
-    assert f"doesn't hold {lost} in a row of {action}" in said
+    assert f"({lost}, in {action})" in said
 
 
 # --- The Report, the packet and the guide -----------------------------------------------------
@@ -491,9 +491,10 @@ def weeks_of_rows(days: pd.Series) -> pd.Series:
     return dates - pd.to_timedelta(dates.dt.dayofweek, "D")
 
 
-def expected_ahead(history: np.ndarray, steps: int, held: dict[str, object]) -> np.ndarray:
+def expected_ahead(history: np.ndarray, steps: int, held: dict[str, object],
+                   training_weeks: int) -> np.ndarray:
     """The weeks ahead of `history` by the method the row `held` keeps, fitted to them all, by
-    statsmodels alone."""
+    statsmodels alone. The run's Training part is the first `training_weeks`."""
     if held["kept"] == forecasting.SEASONAL_NAIVE:
         return history[-forecasting.SEASON_WEEKS:][:steps]
     if held["kept"] == forecasting.ETS:
@@ -502,7 +503,7 @@ def expected_ahead(history: np.ndarray, steps: int, held: dict[str, object]) -> 
             warnings.simplefilter("ignore")
             return ETSModel(pd.Series(history), error="add", trend=trend,
                             damped_trend=damped).fit(disp=False).forecast(steps).to_numpy()
-    return forecast_again(history, steps, held)
+    return forecast_again(history, steps, held, training_weeks)
 
 
 def assert_forecast_on(newer: Newer, rows: pd.DataFrame, weeks: int, *,
@@ -519,6 +520,7 @@ def assert_forecast_on(newer: Newer, rows: pd.DataFrame, weeks: int, *,
     [published] = [path for path in tables_to_make_again(newer.ran.run_folder, "forecast")
                    if path.name.startswith("weekly-series-")]
     before = pd.DataFrame(table_at(published))
+    run_weeks = before["week"].nunique()
     monday = weeks_of_rows(rows["day"])
     after = pd.date_range(newer.last_week + pd.Timedelta(weeks=1), periods=weeks, freq="7D")
     if is_last_made_again:
@@ -546,7 +548,8 @@ def assert_forecast_on(newer: Newer, rows: pd.DataFrame, weeks: int, *,
                                      pd.date_range(first, periods=steps, freq="7D")]
         numbers = own[list(forecasting.INTERVAL_COLUMNS)].astype(float)
         np.testing.assert_allclose(numbers["forecast"],
-                                   expected_ahead(weekly, steps, kept[name]), rtol=1e-4)
+                                   expected_ahead(weekly, steps, kept[name],
+                                                  run_weeks - 2 * steps), rtol=1e-4)
         assert (numbers["lower_95"] <= numbers["lower_80"]).all()
         assert (numbers["upper_80"] <= numbers["upper_95"]).all()
         np.testing.assert_allclose(numbers["upper_80"] - numbers["forecast"],
