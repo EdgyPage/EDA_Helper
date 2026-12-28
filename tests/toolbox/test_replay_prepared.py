@@ -127,8 +127,8 @@ def orders() -> pd.DataFrame:
     is_missing = rng.random(ROWS) < 0.08
     site = rng.choice(["Łódź", "north", "east"], ROWS)
     value = (300 + 12 * np.log(distance) + 3 * np.sqrt(volume) - 20 / crates + 2 * fuel ** 0.3
-             + 4 * np.log1p(balance + 12) + 3 * (days.dayofweek == 0) + days.dayofyear / 40
-             + 12 * (scans.dayofweek == 2) + scans.dayofyear / 40 + price / boxes / 4
+             + 4 * np.log1p(balance + 12) + 3 * (days.day_of_week == 0) + days.day_of_year / 40
+             + 12 * (scans.day_of_week == 2) + scans.day_of_year / 40 + price / boxes / 4
              + (taken - planned) + 3 * length * width + 2 * (drivers + loaders)
              + 2 * weight + 15 * is_missing + 9 * (supplier % 4 == 0) + 6 * (site == "north")
              + rng.normal(0, 6, ROWS))
@@ -586,7 +586,8 @@ def test_a_cleaning_script_that_puts_rows_in_another_order_gives_each_row_its_ow
         source.parent, split, {RAW_FILE: {RAW_FILE: ""}}, types)
     # And in the file's own order some times would have been read another way.
     unturned = cache.typed_column(table["seen"], MIXED["seen"]).to_numpy()[kept_rows]
-    assert (unturned != cache.cached_column(tmp_path / "cache", "seen")).any()
+    changed = (unturned != cache.cached_column(tmp_path / "cache", "seen")).any()
+    assert changed or not zones_carry_over()
     for name in types:
         np.testing.assert_array_equal(found[name].to_numpy(),
                                       cache.cached_column(tmp_path / "cache", name))
@@ -651,6 +652,14 @@ def mixed_times(rows: int, seed: int, *, repeated: bool = True) -> pd.DataFrame:
         times.strftime("%Y-%m-%dT%H:%M:%S"), zones, strict=True)]})
 
 
+def zones_carry_over() -> bool:
+    """Whether this pandas reads a time with no zone by the zone of the time before it. Pandas 2
+    does, and the newest reads it as it is written."""
+    bare = "2025-01-02T03:04:05"
+    read_after = cache.typed_column(pd.Series([f"{bare}+09:00", bare]), MIXED["seen"])
+    return read_after.to_numpy()[1] != np.datetime64(bare)
+
+
 def prepared_and_replayed(folder: Path, source: Path, files: list[str]
                           ) -> tuple[np.ndarray, np.ndarray]:
     """The times of the Raw data `source` as prepare writes them and as a script reads them,
@@ -681,7 +690,8 @@ def test_a_time_with_no_zone_is_read_as_prepare_reads_it(tmp_path: Path, repeate
     # The study's own check: some time with no zone was read by another row's.
     kept = rows[rows.index % 3 != 1].reset_index(drop=True)
     bare = kept.str.fullmatch(r"[^T]+T[\d:]+", na=False)
-    assert (pd.to_datetime(kept[bare]).to_numpy() != expected[bare]).any()
+    changed = (pd.to_datetime(kept[bare]).to_numpy() != expected[bare]).any()
+    assert changed or not zones_carry_over()
     np.testing.assert_array_equal(found, expected)
 
 

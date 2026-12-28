@@ -640,7 +640,7 @@ def staffed_run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPat
     rng = np.random.default_rng(32)
     study = tmp_path_factory.mktemp("staffed") / "study"
     eh.new_study(study)
-    days = np.arange(np.datetime64("2024-01-01"), np.datetime64("2024-01-01") + 150)
+    days = np.datetime64("2024-01-01") + np.arange(150).astype("timedelta64[D]")
     crew = rng.integers(3, 16, (len(days), 2)).astype(float)
     # Six orders for each site and day.
     day, site = (np.repeat(index.ravel(), 6) for index in np.indices(crew.shape))

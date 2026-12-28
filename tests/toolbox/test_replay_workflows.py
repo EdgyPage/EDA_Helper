@@ -488,7 +488,7 @@ def newer(tmp_path_factory: pytest.TempPathFactory) -> Callable[[int], Newer]:
 def weeks_of_rows(days: pd.Series) -> pd.Series:
     """The Monday of each of `days`."""
     dates = pd.to_datetime(days)
-    return dates - pd.to_timedelta(dates.dt.dayofweek, "D")
+    return dates - pd.to_timedelta(dates.dt.day_of_week, "D")
 
 
 def expected_ahead(history: np.ndarray, steps: int, held: dict[str, object],
@@ -747,7 +747,7 @@ def test_a_week_the_run_ended_in_that_stays_part_empty_is_left_out_and_named_fir
         days_that_came: tuple[int, ...], midweek: Newer, tmp_path: Path) -> None:
     """With none of the rest of the week, and with its Thursday and Friday missing."""
     is_rest = weeks_of_rows(midweek.rows["day"]) == midweek.last_week
-    weekday = pd.to_datetime(midweek.rows["day"]).dt.dayofweek
+    weekday = pd.to_datetime(midweek.rows["day"]).dt.day_of_week
     rows = midweek.rows[~is_rest | weekday.isin(days_that_came)]
     left_out = len(last_rows_of(midweek)) + int((is_rest & weekday.isin(days_that_came)).sum())
     printed = midweek.forecast_on(rows, tmp_path / "away")
