@@ -142,7 +142,8 @@ from .run_file import (ALWAYS_RUN, LATER_KEYS, MODEL_DATA, OUT, SAMPLE_ROWS_SETT
                        ModelSetting)
 from .segments import (MISS_ROUNDING, error_statistics_of, ranking_measures_of,
                        ranking_values_of)
-from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
+from .streamed_fits import (COLLINEAR_SHARE, StreamedFit, glm_fit,
+                            independent_generated_terms, ols_fit)
 from .survival import (COX_TIES, Durations, calibration_of, concordance_of, kaplan_meier_of,
                        reference_shares_of)
 from .suite_transforms import (PowerLambda, residual_box_cox_lambda, smeared_means,
@@ -2469,14 +2470,31 @@ def _huber_standard_errors(norm: HuberT, scaled: np.ndarray, scale: float,
                            design: np.ndarray) -> np.ndarray:
     """Huber's H1 standard errors, from each row's miss over the scale, `scaled`: the OLS
     covariance, (X'X)⁻¹, times the spread of Huber's ψ over the square of its slope's mean,
-    with Huber's small-sample factor, as statsmodels' RLM gives them."""
+    with Huber's small-sample factor, as statsmodels' RLM gives them. A term that the others
+    repeat has none: its coefficient is one of many that fit as well."""
     rows, terms = design.shape
     slopes = norm.psi_deriv(scaled)
     factor = 1 + terms / rows * np.var(slopes) / np.mean(slopes) ** 2
     spread = np.sum(norm.psi(scaled) ** 2) * scale ** 2 / (rows - terms)
-    covariance = (factor ** 2 * spread / np.mean(slopes) ** 2
-                  * np.linalg.inv(design.T @ design))
-    return np.sqrt(np.diag(covariance))
+    inverse, repeated = _inverse_product_of(design)
+    errors = np.sqrt(factor ** 2 * spread / np.mean(slopes) ** 2 * np.diag(inverse))
+    return np.where(repeated, np.nan, errors)
+
+
+def _inverse_product_of(design: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(X'X)⁻¹ of `design`, and which columns the others repeat, to `COLLINEAR_SHARE` of their
+    size. With any repeated, X'X has no inverse, and rounding alone, which differs from one
+    processor to another, says whether numpy finds one or stops. The Moore-Penrose inverse is
+    given then, which holds each other column's own number."""
+    sizes = np.linalg.norm(design, axis=0)
+    scales = np.where(sizes > 0, sizes, 1.0)
+    _, strengths, directions = np.linalg.svd(np.linalg.qr(design, mode="r") / scales)
+    empty = strengths <= COLLINEAR_SHARE * strengths[0]
+    if not empty.any():
+        return np.linalg.inv(design.T @ design), np.zeros(design.shape[1], dtype=bool)
+    kept = directions[~empty] / strengths[~empty][:, None]
+    inverse = kept.T @ kept / np.outer(scales, scales)
+    return inverse, (np.abs(directions[empty]) > COLLINEAR_SHARE).any(axis=0)
 
 
 def predict_robust_regression(fit: FittedModel, rows: ModelRows,
