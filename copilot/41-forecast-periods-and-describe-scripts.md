@@ -47,7 +47,7 @@ Objective: say what the Replay script of a forecast, a periods or a describe run
 - **R13** describe: it makes the distributions, levels, missing values, pairs, overlap, groups of rows, drift, weekly charts and capability the run has. It leaves out the unusual rows, the adjusted graph of the number columns, the model asked to tell the parts apart, and the top terms of a text.
 - **R14** "matches, but not everything could be checked or is as it was in the run" is no fault by itself: every number compared agrees, and the line goes on to say what couldn't be checked or differs. Quote that part, and say what it means for the person.
 - **R15** The script's tables are in `replay/forecast-tables`, or the folder of the run's own Workflow. Each has the name of the packet's table it was compared with, cell by cell.
-- **R16** Quote only pasted values; never compute one. Ask for the script's last line and what it printed; never rows of data.
+- **R16** Quote only pasted values; never compute one. Give each Artifact id pasted with them, such as `table:forecast-ahead-revenue-all-rows`, beside what it is about. Ask for the script's last line and what it printed; never rows of data.
 
 ## Worked patterns
 

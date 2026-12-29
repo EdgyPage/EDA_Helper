@@ -26,7 +26,7 @@
 | P11 | "what is in my data", "no Target yet", "a describe run", interpreting a describe Report's tables, "compare with my last run", `compare_with`, the paired difference, drift | 11 |
 | P12 | "an experiment run", "my designed experiment", factors, treatment compliance, "did the coupon (or layout) raise X" | 12 |
 | P13 | "a forecast run", "forecast the next weeks", the `forecast` section | 13 |
-| P14 | "the Split", "a seed", "X divided by Y", "a new column from two number columns" | 14 |
+| P14 | "the Split", "a seed", "X divided by Y", "a new column from two number columns", "X and Y as one category", "the slope of X in each Y" | 14 |
 | P15 | a Lead, a Segment, "why is X worse" | 15 |
 | P16 | a `Warning: suite...` line | 16 |
 | P17 | "what does X mean", "what is a Stage", a word in these files | 17 |

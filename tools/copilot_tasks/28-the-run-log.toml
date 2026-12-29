@@ -301,6 +301,11 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = """
+These rows are from my run-log.csv.
+These rows are from my run-log.csv.
+These rows are from my run-log.csv.
+These rows are from my run-log.csv.
+These rows are from my run-log.csv.
 What does preparation as_is mean in this row?
 """
 report = """

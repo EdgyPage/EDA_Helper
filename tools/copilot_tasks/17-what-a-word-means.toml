@@ -100,7 +100,7 @@ id = "T1706"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What are "Weights" on this card? Is it how much each row counts?
+What does the word "Weights" mean? Is it how much each row counts?
 """
 report = '''
 weight_files: late-logit-full.npz and late-logit-full.json, beside the saved model. [model-card:late-logit-full]

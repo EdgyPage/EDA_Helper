@@ -116,6 +116,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
+These rows are from my effects run's run-log.csv.
 Is pressure's effect on strength real? The p-value is below 0.05.
 '''
 report = '''

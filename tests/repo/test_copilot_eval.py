@@ -527,12 +527,13 @@ def test_a_version_ending_a_name_is_not_a_number_of_the_reply_s_own() -> None:
     ("The change is \u22120.35.", "The change is -0.35.", []),
     ("The change is \u22120.35.", "The change is 0.35.", ["0.35"]),
     ("The change is \u22120.35.", "It is 0.35 lower.", []),
+    ("The change is \u22120.35.", "No speed-up of 0.35 is shown.", []),
     ("The change is \u22120.35.", "It falls by 0.35. The change is 0.35.", ["0.35"]),
     ("The gain is 0.01.", "The gain is \u22120.01.", ["-0.01"]),
     ("The gain is 0.01.", "The gain is 0.01 lower.", []),
     ("From 10-20 rows (95%-5 rows).", "From 10 to 20 rows.", []),
     ("815 above the highest there (85).", "815 above 85, step (3).", [])],
-    ids=["either minus", "a sign lost", "said in words", "said in another sentence",
+    ids=["either minus", "a sign lost", "said in words", "said as a speed-up", "said in another sentence",
          "a sign added", "no minus to say", "a range", "a number the Report brackets"])
 def test_a_number_s_sign_is_read_as_the_report_gives_it(report: str, reply: str,
                                                          missing: list[str]) -> None:

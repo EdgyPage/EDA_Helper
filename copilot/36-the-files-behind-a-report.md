@@ -55,7 +55,7 @@ Objective: say which file of a run holds what, follow a file of the Data packet 
 - **R9** For new rows, use the predicting script (file 35): it prepares the rows too. Only where a person needs bare numpy code, `predicting_code_of` in `eda_helper/model_weights.py` returns it as text, and an example is at the top of that file. It takes rows already prepared as the Model card lists, and gives no interval and applies no decision rule.
 - **R10** `trace.json` and `rows.csv` hold no value of the data. Tables, graphs and the run log can hold levels and numbers of it: read them before sharing. Keep `models/` out of anything shared: weights can hold Training values, such as the rows k-nearest neighbours keeps.
 - **R11** Data prepared before EDA Helper 0.6 has no hashes or row numbers. Run prepare again, then explore on what it exports.
-- **R12** Quote only pasted values; never compute one, a hash among them. Ask for the entry or the header, never rows of data.
+- **R12** Quote only pasted values; never compute one, a hash among them. Name each Artifact by its id as well as its path, where the id was pasted. Ask for the entry or the header, never rows of data.
 - **R13** "changed while this prepare run was under way": the Clean dataset may mix two versions of that file, and nothing was repaired. Start a new prepare run, leave `raw/` as it is until that run is done, and use the Clean dataset it exports.
 - **R14** On a Model card, `weight_files` gives the hash of the `.npz` and of the `.json`, by file name, as `sha256` is the `.pkl`'s. `weights` is something else: `column` is the rows' weight column, and `class_balance` how the classes were balanced.
 

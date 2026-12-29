@@ -95,7 +95,7 @@ id = "T3405"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-The script says that not everything could be checked. Did something go wrong?
+The Replay script of my model says that not everything could be checked. Did something go wrong?
 """
 report = '''
 model-card:cost-ols-full

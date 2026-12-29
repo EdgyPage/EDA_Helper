@@ -88,6 +88,7 @@ available. We cannot tell who saw them (table:model-scores-late).
 id = "T1805"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["05"]
 prompt = """
 At 365 days the share is blank. So every order had shipped by then?
 """

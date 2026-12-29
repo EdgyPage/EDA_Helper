@@ -162,7 +162,8 @@ id = "T2608"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-Why did knn vanish from the leaderboard's ranking? The Report gives it a score.
+My explore Report warns about the chances that its chosen model gives. Can I still tell a customer how likely their order is to be
+late?
 """
 report = """
 The search refused k-nearest neighbours for scrap. It predicted the Validation rows no better than chance

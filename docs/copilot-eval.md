@@ -227,15 +227,15 @@ The repo holds 380 tasks, by task file (keep these counts as tasks are added):
 | `05-reading-a-report` | 22 |
 | `06-the-causal-graph` | 9 |
 | `07-fixing-a-refusal` | 15 |
-| `08-choosing-models` | 14 |
+| `08-choosing-models` | 13 |
 | `09-graphs-and-notes` | 7 |
 | `10-a-run-s-models-afterwards` | 9 |
 | `11-describe-and-comparing-runs` | 11 |
 | `12-an-experiment-run` | 10 |
-| `13-a-forecast-run` | 12 |
+| `13-a-forecast-run` | 10 |
 | `14-a-split-and-combinations` | 6 |
 | `15-a-lead` | 2 |
-| `16-a-model-warning` | 8 |
+| `16-a-model-warning` | 9 |
 | `17-what-a-word-means` | 6 |
 | `18-a-report-s-model-and-data-parts` | 6 |
 | `19-a-model-card` | 14 |
@@ -260,7 +260,7 @@ The repo holds 380 tasks, by task file (keep these counts as tasks are added):
 | `38-what-an-effect-depends-on` | 4 |
 | `39-fewer-predictors` | 2 |
 | `40-the-files-and-more-rules` | 20 |
-| `41-forecast-periods-and-describe-scripts` | 5 |
+| `41-forecast-periods-and-describe-scripts` | 7 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).

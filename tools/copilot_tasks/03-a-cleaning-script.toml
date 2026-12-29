@@ -267,8 +267,8 @@ id = "T0310"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-Every time I run prepare again, the rows my Cleaning script samples are different ones, and my colleague's
-editor saved the script as "ANSI". What do I change?
+Every time I run prepare again, the rows my Cleaning script samples are different ones, and my colleague's editor saved the
+script as "ANSI". What do I change in the script or its file? Name the table you go by, by its id.
 """
 report = '''
 Script visits-2.py: chunk = chunk[chunk["site"].ne("TEST") | (np.random.random(len(chunk)) < 0.1)]

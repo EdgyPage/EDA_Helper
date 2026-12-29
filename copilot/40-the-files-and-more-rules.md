@@ -60,15 +60,15 @@
 - **R23** A Report view, a finding's words for how sure it is ("held up"), its pointer, a `?view=` link, or a page's Notes button (a Reader note) and leaving it out: 05 with 25. Not 25 for prior exposure (05 alone), a week (R6), or whether a model's score was checked on other rows (05 with 18). A cell that copies a Report to give it the button, or that builds a model's scripts again: 01 with 25.
 - **R24** Reading what an explore Report says it left out: 26 alone, such as a model with a score and no rank, or a Predictor classed noise, redundant, interaction-only or uncertain; also weak evidence for a Target, or a chosen model whose chances aren't to be read. Changing the Run file so that every model is ranked: 20 (R20). How few Predictors do about as well: R34.
 - **R25** An effects run's Report on a Node's events ("each further visit", "having been to", hours), keys written two ways, events or Units with no time, "No estimate" within a Segment, or a warning in it: 06 with 27. Groups that differ, or a question on the graph: R33. Its other claims, and drawing the graph: 06 alone.
-- **R26** Rows of any run's `run-log.csv`, or who decided what in a run: 28 with 29, or with 30 for a forecast, periods or describe run, even on a dropped model or a column left out. The Report's words on what explore left out: 26.
+- **R26** Rows of any run's `run-log.csv`, or who decided what in a run: 28 with 29, or with 30 for a forecast, periods or describe run, and no other file, whatever the rows are about: a dropped model, a column left out, an effect's size, or an experiment's best level. The Report's words on what explore left out: 26.
 - **R27** How a run reads another dataset (its key, known at, the cutoff, values that never change), or a refusal or warning about it: 31 alone, even when the request names a Predictor or a Run file section. What an explore Report says of a link it made, or what each Node adds: 33 alone. A dataset linked in an effects run's Report: 06 with 27.
 - **R28** When a value of the Target's own dataset was known, a Proposal `leave_out:`, or whether the data leak: 32 alone, not 02 or 04.
-- **R29** Running a Replay script, its last line, or why a model has none: 34 alone, for an effects or experiment run's script too. A forecast, periods or describe run's script, or its forecast from newer weeks: 34 with 41. The cell that builds one again: R23.
+- **R29** Running a Replay script, its last line, or why a model has none: 34 alone, for an effects or experiment run's script too. A forecast, periods or describe run's script, or its forecast from newer weeks: 34 with 41, and no other file, even when the request names Periods, a method or a search. The cell that builds one again: R23.
 - **R30** New rows predicted by a script, without EDA Helper, or the file it wrote: 35 alone. By `run.model` or `fitted.predict` in a notebook: 10 alone (R12).
 - **R31** Which file of a run holds what, which rows a model read, a version, a hash, or a weights file: 36 alone. A row of the run log: R26.
 - **R32** A straightened column in a Report, on a Model card or in a Proposal for a pair: 37 alone. Writing `preparation` in `suite.pin`: 20 (R20).
 - **R33** An effects run's Report on groups whose estimates differ, or a question about an arrow: 06 with 38.
-- **R34** How few Predictors do about as well, a size group or a smallest list in a Report: 39 alone. Asking the search to end with fewer: 20 (R20).
+- **R34** How few Predictors do about as well, a size group or a smallest list in a Report: 39 alone, even when the request asks how to have that list. Asking the search to end with fewer: 20 (R20).
 
 ## Steps
 

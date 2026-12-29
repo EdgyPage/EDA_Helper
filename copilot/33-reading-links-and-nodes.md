@@ -59,7 +59,7 @@ Objective: explain what an explore run's Report says of the columns it read from
 - **R10** The chosen model is fitted again on the first Node's columns, then on the first two Nodes', and so on, each scored on the same Validation rows. A gain is how much better the score gets than at the step before: above 0 is better, whichever way the score runs. Quote it with its interval. "Not shown to add" means that the interval holds 0, not that the dataset is useless.
 - **R11** A gain depends on its place in the order. Say what set the order, the person's Causal graph or the times the values were known, and that where two Nodes tell the same thing, the first may get the gain. Where a Node changes no prediction, the model's settings can be why.
 - **R12** A gain is about prediction. It never says that changing anything at a Node would change the Target. These rows also chose the model, so the gain may be smaller on new rows. No table comes for a time to event, a chosen baseline (the model that reads no Predictor) or a Validation part of a single Unit.
-- **R13** Quote only the pasted numbers, each with its Artifact id; never compute one. Ask for the Report's sentences and ids; never rows of data.
+- **R13** Quote only the pasted numbers, each with its Artifact id; never compute one, not even a difference or a remainder. Ask for the Report's sentences and ids; never rows of data.
 
 ## Worked patterns
 

@@ -77,7 +77,7 @@ id = "T3304"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What does this warning about dates mean for my scores, and what can I do about it?
+My explore Report says that 882 of my 900 orders found a bake. So order_id is the right key?
 """
 report = """
 There are only dates in clean-staffing-1's worked_on, with no time of day, so the order within the day

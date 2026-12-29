@@ -42,7 +42,7 @@ Objective: explain how an explore run's models read a skewed number column: the 
 - **R6** A tree has no preparation to choose: a single or boosted tree splits a column at the same rows either way, and a forest at almost the same. For any model but R1's seven, leave `preparation` out of its pin, or give `"as_is"`; `"straightened"` is refused.
 - **R7** In the Run file's `combinations`, a product, slope by level or deviation from group keeps its powers under `parameters.straightened`, such as `{"price": {"transform": "box_cox", "lambda": 0}}`. The run writes it with the Proposal: copy it as it is, and never make up a λ.
 - **R8** Straightening is inside the model. The Clean dataset and its columns stay as they were. A column prepare made, such as `amount_log`, is another thing: a column of its own.
-- **R9** Quote only pasted numbers, each with its Artifact id; never compute one. Ask for the card's, table's or Proposal's text; never rows of data.
+- **R9** Quote only pasted numbers, each with its Artifact id; never compute one, not even a difference or a remainder. Ask for the card's, table's or Proposal's text; never rows of data.
 
 ## Worked patterns
 

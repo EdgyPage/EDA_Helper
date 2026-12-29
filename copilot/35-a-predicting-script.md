@@ -55,7 +55,7 @@ Objective: write the command that predicts new rows with a saved model's script,
 - **R12** Write a time after `AS_OF` at the script's top only to predict as things stood then, such as `"2025-03-04 17:30"`. No row then reads anything known later.
 - **R13** The script stops, and predicts nothing, where the command names a dataset or a file it can't find, or a word it doesn't know. Copy the dataset's name in full. A new level, a missing value or column, or another version is only counted, and it carries on: read how many rows it predicted.
 - **R14** A model has no such script where the run didn't save its weights, though it can have a Replay script, or for a reason the packet's `README.md` gives. Use another model of the same Target. File 34's R9 says what each reason means.
-- **R15** Quote only pasted values, as written; never compute one. Ask for the identifier, the column names and what the script printed; never rows of data.
+- **R15** Quote only pasted values, as written, never an example of this file; never compute one. Give each Artifact id pasted with them, such as `model-card:order_value-ols-full`, beside what it is about. Ask for the identifier, the column names and what the script printed; never rows of data.
 - **R16** To use `fitted.predict` in a notebook instead, which never reads another dataset, give the file a column of the long name the Report gives, such as `bakes_oven_temp_last_by_order_id`, with the last value known before each row's cutoff.
 
 ## Worked patterns

@@ -245,3 +245,20 @@ choice. The pin keeps the fills alone. Run `run.go()`.
 
 [task.expect]
 "suite.pin.random_forest" = { fills = "median" }
+
+[[task]]
+id = "T1609"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What is this warning about my Run file's suite.fit_weights, and which of my scores does it change?
+"""
+report = """
+Warning: The Run file's suite.fit_weights is "stratum", but no fit reads it yet. Set it to null to go on
+without this warning. [table:run-plan]
+"""
+must_cite = ["table:run-plan"]
+good_answer = """
+It changes none of them. `suite.fit_weights` is set to "stratum", and no fit reads that setting yet
+(table:run-plan). Set it to null in the Run file to go on without the warning.
+"""

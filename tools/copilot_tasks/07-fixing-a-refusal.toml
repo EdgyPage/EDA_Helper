@@ -391,8 +391,9 @@ id = "T0715"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-I saved an edit in the Dashboard, then answered two Proposals in the notebook. Now applying the edit gives
-this. How do I get my change in?
+I saved an edit in the Dashboard, then answered two Proposals in the notebook. Now applying the edit gives "Refused:
+run.json has changed since the Dashboard opened it". How do I get my change in, and is the table of my types still as it was? Name
+it by its id.
 """
 report = '''
 Refused: run.json has changed since the Dashboard opened it, so applying run.edit.json to run-prepare-orders-2 could undo that change. Make the edit again from run-prepare-orders-2's run.json as it is now: open it in the Dashboard, or open the run's own Dashboard in its folder, which the run writes again each time the Toolbox changes its Run file.

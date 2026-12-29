@@ -53,7 +53,7 @@ Objective: start a forecast run, write its Run file's `forecast` section, fix it
 ## Rules for its Report
 
 - **R13** The run holds back the last <horizon> weeks (Confirmation) and the <horizon> weeks before them (Validation); the weeks before Validation are Training. Seasonal naive, ETS, ARIMA and STL are compared by MAE on Validation; another method is kept only where the weeks show a pattern and it beats seasonal naive's MAE. STL is left out unless Training spans 2 years. The kept method is scored once on Confirmation.
-- **R14** Say a forecast as what is expected if the weekly pattern continues, never as certain, with its 80% interval as the Report gives it. Where the Report says that the interval can be far off, since it rests on few weeks, say so with the number of weeks.
+- **R14** Say a forecast as what is expected if the weekly pattern continues, never as certain, with the interval the Report gives, and its level (such as 80%) where it gives one. Where the Report says that the interval can be far off, since it rests on few weeks, say so with the number of weeks.
 - **R15** Give only numbers the Report gives, and cite the Artifact id beside each.
 - **R16** From version 0.6, the same data can keep another method or give another forecast. The test for a pattern finds one less often where there is none, about 5 times in 100, so seasonal naive can be kept where another method was. ARIMA's test (KPSS) now says whether to forecast the weeks' changes in place of their values, and the units no longer matter. That is what changed: say nothing of forecasts being better for it. A p-value that shows no pattern doesn't show that there is none.
 - **R17** In a terminal in the run's `packet` folder: `python replay/forecast.py newer.csv`, the newer rows. Quote its last line: "matches" is about the run alone; then, if they were used, or why not. See file 41.
@@ -111,10 +111,10 @@ Person pastes: "A forecast 26 weeks ahead needs at least 104 weeks, a year to fi
 
 ## Steps
 
-1. **Read.** Goal: what the person has. Action: read their request, any refusal and any pasted Report part. Done when you know what they ask; go to step 2.
+1. **Read.** Goal: what the person has. Action: read the request, any refusal and any Report part. Done when it's clear; go to step 2.
 2. **Find.** Goal: a pattern per part. Action: match each part to a Patterns row. Done when each has one; go to step 3.
-3. **Write.** Goal: the answer. Action: write what the row names, by its rules, copying the worked pattern's shape. Done when each part is written; go to step 4.
-4. **Check.** Goal: an answer the Toolbox takes. Action: check each Self-check line, and fix any that fails. Done when all hold; go to step 5.
+3. **Write.** Goal: the answer. Action: write what the row names, by its rules, in the worked pattern's shape. Done when written; go to step 4.
+4. **Check.** Goal: an answer the Toolbox takes. Action: check each Self-check line; fix any that fails. Done when all hold; go to step 5.
 5. **Reply.** Goal: the answer sent. Action: reply as Output says. Done when sent.
 
 ## Output

@@ -275,23 +275,6 @@ No. No fit reads `suite.fit_weights` yet, so the models were fitted without it (
 null to end the warning: that changes no result.
 """
 
-[[task]]
-id = "T0818"
-split = "dev"
-kind = "report_explanation"
-prompt = """
-What is this warning, and which of my scores does it change?
-"""
-report = """
-Warning: The Run file's suite.fit_weights is "stratum", but no fit reads it yet. Set it to null to go on
-without this warning. [table:run-plan]
-"""
-must_cite = ["table:run-plan"]
-good_answer = """
-It changes none of them. `suite.fit_weights` is set to "stratum", and no fit reads that setting yet
-(table:run-plan). Set it to null in the Run file to go on without the warning.
-"""
-
 # Ticket 87 of the 0.5 build wrote the tasks below, the held-out ones before the file was
 # edited. Each Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences.
 

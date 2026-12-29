@@ -86,7 +86,8 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-What does this mean for my estimate, and what do I check?
+My effects run's Report says that the oven's effect on scrap depends on the grade. So if we switch everyone to grade A, the oven
+won't raise scrap any more?
 """
 report = """
 causal-graph-2 draws "Mixing" before "Baking", but the times run the other way for 212 of the 900 Units

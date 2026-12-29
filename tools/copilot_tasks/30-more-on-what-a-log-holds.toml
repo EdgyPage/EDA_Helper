@@ -111,7 +111,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
-Why doesn't the Report lead with cost and cost_per_kg? They go together more than any other pair.
+My describe run's log says weight is lognormal. So I can treat it as lognormal from now on?
 '''
 report = '''
 number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces

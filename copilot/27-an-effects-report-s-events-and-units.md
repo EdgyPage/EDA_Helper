@@ -47,7 +47,7 @@ Objective: explain what an effects run's Report (`overview.html`) says of a Node
 - **R8** "No estimate for" an Exposure within a Segment: the drawn graph says that the Exposure may change which Units are in the Segment, so comparing inside it could mislead. Say that any other table split the same way can have the same fault, comparing inside groups that the Exposure may change, and point to the estimate for every Unit. Under a graph the search found, no Segment has an estimate.
 - **R9** "shows no clear change" means that the interval holds 0: the data fit a rise, a fall or no change. Keep those words, with the estimate and its interval; never write "changes".
 - **R10** Open each claim that one thing changes another with "If the drawn graph is right and complete,". Outside such a sentence, write "is linked to".
-- **R11** Quote only the pasted numbers, each with its Artifact id in brackets; never compute one. Ask for the Report's sentences and ids; never rows of data.
+- **R11** Quote only pasted numbers, each with its pasted Artifact id in brackets; never compute one. Ask for the Report's sentences and ids; never rows of data.
 - **R12** The Run file's `links` can name keys for a dataset, such as site and day. Each Unit then reads the row last known before its outcome with its own keys. Quote the count of each reason for no value: "no row with that site and day at all" (check how the keys are written in both), "only rows known too late" and "only rows with no time".
 - **R13** "n = 600 Units on 12 shared rows of clean-sites-1" means that many Units read each row, so the estimate rests on the 12 rows, not on the 600 Units: say so.
 

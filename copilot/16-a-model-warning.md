@@ -43,6 +43,7 @@ Objective: fix the Run file's (`run.json`) `suite` or `columns.fills` for a warn
 - **R12** `no fit reads it yet` is about `suite.fit_weights`: set it to `null` (W8). It changes no result.
 - **R13** `is pinned to ... can't fit, so it keeps the plain fit's choice there`: this run's search has no such choice for this model, such as class weights `"balanced"` or a list the data can't make. Take that choice out of the model's `suite.pin`, or name one the search has (file `20-the-guided-search.md`).
 - **R14** `has no preparation to choose`: take `preparation` out of that model's pin, or write `"as_is"`. The message names the models that have one; a tree has none (file `37-straightened-columns.md`).
+- **R15** Asked only what a message means, answer in plain sentences with no block. Give each Artifact id pasted with it, such as `table:run-plan`, beside what it says.
 
 ## Always
 

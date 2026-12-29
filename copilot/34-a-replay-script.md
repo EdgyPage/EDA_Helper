@@ -59,7 +59,7 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
   - it reads a column that a script can't make yet, such as one of a Derived set that no link made: use another model if you need a script.
 - **R10** `run.build_scripts("late-logit-full")` builds a model's scripts again from the packet's recipes; for any other Workflow, give the script's name without `.py`. It writes over an edited script, so copy that one to another name first. File `25-a-report-s-views.md` has the rest.
 - **R11** Before the packet is shared, delete the `__pycache__` folder Python makes beside a script: it can hold the name of the folder it ran in.
-- **R12** Quote only pasted numbers; never compute one. Ask for the script's last line and what it printed; never rows of data.
+- **R12** Quote only pasted numbers; never compute one. Give each Artifact id pasted with them, such as `model-card:late-logit-full`, beside what it is about. Ask for the script's last line and what it printed; never rows of data.
 
 ## Worked patterns
 

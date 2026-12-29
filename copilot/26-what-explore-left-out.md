@@ -46,7 +46,7 @@ Objective: explain what an explore run's Report says it left out (a model with n
   - **uncertain**: anything else, such as evidence that is missing.
 - **R6** Asked if a Predictor matters, or can be dropped from the data, give its class and reason. Never turn a class into "it doesn't matter": the choice is the person's.
 - **R7** For a yes/no Target, the Report can warn that the chosen model's chances scored no better on Validation than the Target's own shares, which the baseline gives every row. Use that model to put rows in order, as the warning says, and don't read its chances as how often such rows come out that way. Quote both log losses; lower is better.
-- **R8** Quote only the Report's numbers, each with its Artifact id; never compute one. Say which number asked for the text lacks. Ask for the Report's sentences and ids; never rows.
+- **R8** Quote only the Report's numbers, each with its Artifact id; never compute one, not even a difference or a remainder. Say which number asked for the text lacks. Ask for the Report's sentences and ids; never rows.
 
 ## Worked patterns
 

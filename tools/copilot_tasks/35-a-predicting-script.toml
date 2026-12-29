@@ -78,7 +78,8 @@ id = "T3504"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-Why do all my new orders get the same prediction?
+I'm filling in the new rows for my predicting script. These orders haven't shipped yet, so shipped_at is blank. Do I put today's
+date there?
 """
 report = """
 model-card:order_value-ols-searched-1
