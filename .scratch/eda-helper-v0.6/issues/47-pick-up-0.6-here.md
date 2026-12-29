@@ -77,36 +77,24 @@ Tick each with the commit or the result.
 ## What GitHub's tests caught
 
 These are from run 52200228220 on the first push, `e91f25db`. The user, 2026-12-27: "just get it all pushed for safety now and note
-these issues in your handoff". None is mended on dev. The second push, `dceb30c8`, added 35 and 30's parts and has a run of its own:
+these issues in your handoff". The second push, `dceb30c8`, added 35 and 30's parts and has a run of its own:
 read it too, since it can show more. Each passed here on Windows, with the libraries of `requirements.txt`.
 
-**In the Toolbox.** The first one matters to the user, whose work computer runs near-latest libraries.
+**Mended on 2026-12-29,** in `b7103fe5`, `c342ccbb` and `dda9cacb`. On Linux the standard tests then passed on the newest libraries and on the
+oldest, but for five that read the host's name, which is the plain word "page" there.
 
-- [ ] **Explore stops with an error on pandas 3 where a linked dataset has several rows for one of the Target's.**
-  `ValueError: assignment destination is read-only`, at `links.summaries_of`, `count[count == 0] = np.nan` (over 100 failures and errors, shards
-  3 and 4). pandas 3 gives an array that can't be written to. `to_numpy(copy=True)` mends it. Look for the same shape
-  elsewhere: `to_numpy()` and then a change in place.
-- [ ] **`Series.dt.dayofweek` is going** (pandas 3.1 warns): `replay_functions.add_date_part`, and so every script that reads a date's
-  day (over 200 errors in each job of shard 1). `day_of_week` and `day_of_year` are in every version supported.
-- [ ] **statsmodels 0.15 warns of what `kpss` returns:** `forecasting._differences_of` (70, shards 2 and 4). Leave out its `FutureWarning`
-  where `InterpolationWarning` is. `_, p_value, *_ =` reads the old tuple and the new result alike, checked on 0.15.
-- [ ] **statsmodels 0.15 warns of a design that can't be told apart** (`SingularMatrixWarning`): `designs._least_squares_effects`, in
-  `test_a_term_too_few_combinations_can_test_is_named`. The step already names such a term, so leave the warning out by its words:
-  0.14 has no such class.
+- [x] Explore stopped on pandas 3 where a linked dataset has several rows for one of the Target's (`links.summaries_of`).
+- [x] `dayofweek`, `dayofyear`, and what `kpss` returns: said the newer way, or its warning left out.
+- [x] **Robust regression was there on one processor and missing on another,** where two terms repeat each other, such as two
+  columns missing on the same rows: `np.linalg.inv` of a matrix with no inverse stops or not by rounding. It was behind
+  `test_replay_joined.py`'s failure. Those terms now have no standard error, and every other term its own.
+- [x] The Run summary named the matrix libraries in an order that changed from call to call.
+- [x] Tests that turned on one computer or on pandas 2: times with no zone, a date plus a bare number, kNN's ties, the run log's rows
+  that a second pass withdrew, and two of the nightly's (the log's page after a Dashboard edit, OLS dropped for the baseline).
+  The second of those two reads a full-size walk, so only the nightly can show it passes.
 
-**In the tests.**
-
-- [ ] `test_steps_effects_links.py`, `staffed_run`: a date plus a bare 150. NumPy 2.5 wants its unit.
-- [ ] `test_replay_prepared.py`, two tests of times with no zone: their own check wants pandas to carry a zone from one row to the next, as
-  pandas 2 does. The newest doesn't.
-- [ ] `test_replay_joined.py::test_the_run_read_every_link_and_every_summary`: on Linux no model reads the `count` list. It is pinned to
-  `robust_regression`, which most likely gets no card there. Find out why first: it may be a fault. Else pin another model.
-- [ ] `test_model_weights.py::test_knn_s_files_alone_break_ties_as_its_search_of_every_row_does`, on Python 3.12: 7 of 2,423 predictions
-  differ, by up to 0.25 in 10.7. `model_weights.nearest_of_all` says that another processor can pick another of the rows equally
-  near. Let the test ask that only such rows differ. A user can see it too, so say it in the kNN script's opening if it isn't there.
-
-**Unfinished mends** are on the branch `build/v06-newest-libraries`, pushed: the first, the second and the tests' two first. None was
-run. The other four of the list have no code yet.
+One memory-growth test reads 423 bytes a row on pandas 3 where its bound, set on pandas 2, is a little less. Memory still
+doubles with the rows. CI runs no such test, and the bound stands for the version it was set on.
 
 **To try them here:** WSL has the newest libraries offline: `uv venv --offline --python 3.13`, then
 `uv pip install --offline -r requirements-dev.txt` and the same for `requirements-newest.txt`. Do that before any push that
