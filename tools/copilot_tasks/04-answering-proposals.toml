@@ -154,3 +154,68 @@ run.decide("top_levels:supplier", ["acme", "bolt", "crest"],
 run.go()
 ```
 """
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out ones before the file was tuned.
+
+[[task]]
+id = "T0408"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I do want each supplier analysed apart, and the three parts of the Split alike in suppliers. For the models,
+the levels it offers are fine. Answer these and carry on.
+
+- grouping:supplier, on supplier: proposes {"grouping_column_candidate": true}. It has 63 distinct values, over 50 levels, about 410 values each. As a Grouping column each level makes one Segment, analysed apart from the rest, and the Split tries to balance its three parts by supplier. Grouping by supplier is a Decision of its own: top_levels:supplier decides how models use the column.
+- top_levels:supplier, on supplier: proposes {"top_levels": ["acme", "bolt", "crest"], "other": "other"}. These 3 hold 80% of its values, and the rest are read as "other" in the models.
+"""
+expect_calls = ["decide", "go"]
+expect_strings = ["grouping:supplier", "top_levels:supplier", "accept"]
+good_answer = """
+Accepting the first makes a section for each supplier, and the Split then also tries to balance its parts by it.
+
+```python
+run.decide("grouping:supplier", "accept")
+run.decide("top_levels:supplier", "accept")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0409"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+Don't split the analysis by route: nobody looks at one route alone. The models can keep the top routes it
+picked. What do I run?
+
+- grouping:route, on route: proposes {"grouping_column_candidate": true}. It has 212 distinct values, over 50 levels, about 95 values each. As a Grouping column each level makes one Segment, analysed apart from the rest, and the Split tries to balance its three parts by route. Grouping by route is a Decision of its own: top_levels:route decides how models use the column.
+- top_levels:route, on route: proposes {"top_levels": ["r1", "r2", "r7"], "other": "other"}. These 3 hold 80% of its values, and the rest are read as "other" in the models.
+"""
+expect_calls = ["decide", "go"]
+expect_strings = ["grouping:route", "reject", "top_levels:route", "accept"]
+good_answer = """
+```python
+run.decide("grouping:route", "reject", reason="Nobody looks at one route alone.")
+run.decide("top_levels:route", "accept")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0410"
+split = "dev"
+kind = "report_explanation"
+data_names = ["clinic"]
+prompt = """
+What happens to my data if I accept this one? And if I reject it?
+"""
+report = '''
+grouping:clinic, on clinic: proposes {"grouping_column_candidate": true}. It has 58 distinct values, over 50 levels, about 120 values each. As a Grouping column each level makes one Segment, analysed apart from the rest, and the Split tries to balance its three parts by clinic. Grouping by clinic is a Decision of its own: top_levels:clinic decides how models use the column.
+The column's row of the Types form is in table:types-form.
+'''
+must_cite = ["table:types-form"]
+good_answer = """
+If you accept it, each clinic is analysed on its own, and the Split also tries to balance its three parts by
+clinic. If you reject it, neither happens, and clinic can still be used by the models: another Proposal,
+top_levels:clinic, settles how. No value changes either way (its values are in table:types-form). Which do you choose?
+"""

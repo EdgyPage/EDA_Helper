@@ -51,6 +51,7 @@
 - `38-what-an-effect-depends-on.md`: an effects Report's groups that differ, or an open question; with 06.
 - `39-fewer-predictors.md`: a size group, a smallest list.
 - `40-the-files-and-more-rules.md`: this list, and the Rules from R21 on; with 00 and 24.
+- `41-forecast-periods-and-describe-scripts.md`: those runs' Replay scripts, and forecasting on from newer weeks; with 34.
 
 ## Rules: when two lines seem to fit, from R21
 
@@ -62,7 +63,7 @@
 - **R26** Rows of any run's `run-log.csv`, or who decided what in a run: 28 with 29, or with 30 for a forecast, periods or describe run, even on a dropped model or a column left out. The Report's words on what explore left out: 26.
 - **R27** How a run reads another dataset (its key, known at, the cutoff, values that never change), or a refusal or warning about it: 31 alone, even when the request names a Predictor or a Run file section. What an explore Report says of a link it made, or what each Node adds: 33 alone. A dataset linked in an effects run's Report: 06 with 27.
 - **R28** When a value of the Target's own dataset was known, a Proposal `leave_out:`, or whether the data leak: 32 alone, not 02 or 04.
-- **R29** Running a Replay script, its last line, or why a model has none: 34 alone, for an effects or experiment run's script too. The cell that builds one again: R23.
+- **R29** Running a Replay script, its last line, or why a model has none: 34 alone, for an effects or experiment run's script too. A forecast, periods or describe run's script, or its forecast from newer weeks: 34 with 41. The cell that builds one again: R23.
 - **R30** New rows predicted by a script, without EDA Helper, or the file it wrote: 35 alone. By `run.model` or `fitted.predict` in a notebook: 10 alone (R12).
 - **R31** Which file of a run holds what, which rows a model read, a version, a hash, or a weights file: 36 alone. A row of the run log: R26.
 - **R32** A straightened column in a Report, on a Model card or in a Proposal for a pair: 37 alone. Writing `preparation` in `suite.pin`: 20 (R20).

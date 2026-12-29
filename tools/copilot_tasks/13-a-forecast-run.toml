@@ -245,3 +245,39 @@ ARIMA is chosen: a test now says first whether to forecast the changes from week
 missed by 14.2, against 16.8 for seasonal naive, which is why it was kept
 (table:forecast-methods-orders-all-rows).
 """
+
+[[task]]
+id = "T1311"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I gave the script the last two weeks of orders and it says "matches". So the forecast now includes them?
+"""
+report = '''
+python replay/forecast.py newer.csv, checked against table:forecast-ahead-revenue-all-rows
+matches. The newer weeks in newer.csv weren't used. The file newer.csv has no column named "order_id", which this script needs.
+'''
+must_cite = ["table:forecast-ahead-revenue-all-rows"]
+good_answer = """
+No. "matches" is about the run's own numbers alone (table:forecast-ahead-revenue-all-rows). Your newer weeks
+weren't used: newer.csv has no column named order_id, which the script needs. Add it as the Raw data has it, and run the script again.
+"""
+
+[[task]]
+id = "T1312"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+How do I get a forecast that starts from this week, without making a whole new run? And how will I know that it
+took my new rows?
+"""
+report = '''
+The run's weeks ahead: 13 weeks from 2025-04-07. [table:forecast-ahead-orders-all-rows]
+The Data packet holds replay/forecast.py.
+'''
+must_cite = ["table:forecast-ahead-orders-all-rows"]
+good_answer = """
+Open a terminal in the run's `packet` folder and run `python replay/forecast.py newer.csv`, where newer.csv holds the newer
+rows. Then read its last line: after what it says of the run's own numbers, it says whether the newer weeks were used, and if not, why. The
+run's own forecast stays as it is (table:forecast-ahead-orders-all-rows).
+"""

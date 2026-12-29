@@ -215,28 +215,28 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 353 tasks, by task file (keep these counts as tasks are added):
+The repo holds 380 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
 | `00-start-here` | 44 |
 | `01-studies-and-runs` | 15 |
 | `02-writing-a-run-file` | 15 |
-| `03-a-cleaning-script` | 6 |
-| `04-answering-proposals` | 7 |
+| `03-a-cleaning-script` | 10 |
+| `04-answering-proposals` | 10 |
 | `05-reading-a-report` | 22 |
 | `06-the-causal-graph` | 9 |
-| `07-fixing-a-refusal` | 11 |
+| `07-fixing-a-refusal` | 15 |
 | `08-choosing-models` | 14 |
 | `09-graphs-and-notes` | 7 |
 | `10-a-run-s-models-afterwards` | 9 |
 | `11-describe-and-comparing-runs` | 11 |
 | `12-an-experiment-run` | 10 |
-| `13-a-forecast-run` | 10 |
-| `14-a-split-and-combinations` | 4 |
+| `13-a-forecast-run` | 12 |
+| `14-a-split-and-combinations` | 6 |
 | `15-a-lead` | 2 |
 | `16-a-model-warning` | 8 |
-| `17-what-a-word-means` | 2 |
+| `17-what-a-word-means` | 6 |
 | `18-a-report-s-model-and-data-parts` | 6 |
 | `19-a-model-card` | 14 |
 | `20-the-guided-search` | 14 |
@@ -253,13 +253,14 @@ The repo holds 353 tasks, by task file (keep these counts as tasks are added):
 | `31-linking-datasets` | 4 |
 | `32-when-a-value-was-known` | 4 |
 | `33-reading-links-and-nodes` | 4 |
-| `34-a-replay-script` | 4 |
+| `34-a-replay-script` | 5 |
 | `35-a-predicting-script` | 4 |
 | `36-the-files-behind-a-report` | 4 |
 | `37-straightened-columns` | 4 |
 | `38-what-an-effect-depends-on` | 4 |
 | `39-fewer-predictors` | 2 |
-| `40-the-files-and-more-rules` | 18 |
+| `40-the-files-and-more-rules` | 20 |
+| `41-forecast-periods-and-describe-scripts` | 5 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).

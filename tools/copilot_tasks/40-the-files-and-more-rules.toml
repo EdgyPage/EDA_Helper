@@ -242,3 +242,32 @@ routes_to = ["39"]
 good_answer = """
 39-fewer-predictors.md
 """
+
+[[task]]
+id = "T4019"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+I have the orders of the last two weeks in a CSV file. How do I get my forecast run's script to forecast on
+from them?
+"""
+routes_to = ["34", "41"]
+good_answer = """
+34-a-replay-script.md
+41-forecast-periods-and-describe-scripts.md
+"""
+
+[[task]]
+id = "T4020"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+I ran replay/describe.py and it matches. Which parts of the describe Report doesn't it cover?
+"""
+routes_to = ["34", "41"]
+good_answer = """
+34-a-replay-script.md
+41-forecast-periods-and-describe-scripts.md
+"""

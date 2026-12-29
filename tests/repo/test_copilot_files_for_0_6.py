@@ -13,6 +13,7 @@ file pins what else 0.6 adds:
 - File 37 reads a column a model straightened, and 38, loaded beside 06, an effect that depends
   on another column and a question the data ask of a graph.
 - Files 39 and 40 are parts moved out of 26 and 00, which outgrew their limits.
+- File 41, loaded beside 34, has the scripts of a forecast, periods or describe run.
 - No file says what 0.6 no longer does: that a Target's search stops, or that a fit reads
   `suite.fit_weights`.
 - Each thing these files teach has a dev task and a held-out one.
@@ -28,7 +29,10 @@ import pytest
 import copilot_eval
 from eda_helper import links, predict_functions
 from eda_helper.predict_linked import WITHOUT_STUDY_ROWS
+from eda_helper.replay_forecast import NEWER_FILE
 from eda_helper.replay_functions import replay_verdict_of
+from eda_helper.replay_tables import SCRIPT_FOLDER
+from eda_helper.replay_workflows import FORECAST
 from eda_helper.run_file import SECTION_KEYS, SECTIONS, problems_in_run_file, starting_run_file
 from eda_helper.run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID
 from eda_helper.steps_effects import (ARROW_MISSING, DEPENDENCE_CONFIRMATION_ID,
@@ -44,14 +48,16 @@ PREDICTING = "35-a-predicting-script.md"
 FILES_BEHIND = "36-the-files-behind-a-report.md"
 STRAIGHTENED = "37-straightened-columns.md"
 DEPENDS_ON = "38-what-an-effect-depends-on.md"
+OTHER_SCRIPTS = "41-forecast-periods-and-describe-scripts.md"
 ADDED = (LINKING, KNOWN_TIMES, LINKS_AND_NODES, REPLAY, PREDICTING, FILES_BEHIND, STRAIGHTENED,
-         DEPENDS_ON)
+         DEPENDS_ON, OTHER_SCRIPTS)
 # What 0.6 teaches, by a word an Index line of file 00 sends to the files named.
 TOPICS = {"link it by": "31", "its values never change": "31", "known_times": "32",
           "leakage": "32", "what each node adds": "33", "with the keys shuffled": "33",
           "replay script": "34", "not reproduced": "34", "-predict.py": "35", "as_of": "35",
           "trace.json": "36", "versions.json": "36", "straightened": "37",
-          "is an arrow missing?": "06, 38", "the smallest list": "39"}
+          "is an arrow missing?": "06, 38", "the smallest list": "39",
+          "forecast on from newer weeks": "34, 41"}
 # What a file no longer true of 0.6 said, in the words it said it in.
 NO_LONGER = re.compile(r"(?i)search stopped|stops? (?:a|the|that) Target's search|"
                        r"its search stops|original share of the fit")
@@ -119,6 +125,24 @@ def test_a_replay_script_s_verdicts_are_the_ones_it_prints() -> None:
         assert f'"{verdict}"' in text, verdict
     assert replay_verdict_of([], ["b"], 3).startswith("doesn't match")
     assert has_passage(REPLAY, "doesn't say that the choices were good")
+
+
+@pytest.mark.parametrize("words", [
+    ("`types` lists", "Unit key"), ("ended midweek", "again from both"),
+    ("never shows that they were used",), ("left out", "first week forecast"),
+    ("Validation weeks", "far off"), ("never every number of the Report",),
+    ("no fault by itself",)],
+    ids=["the columns", "the last week", "the last line", "a week left out", "the intervals",
+         "what it lists", "not everything"])
+def test_the_other_scripts_teach_newer_weeks_and_what_they_leave_out(words: tuple[str, ...]
+                                                                     ) -> None:
+    assert has_passage(OTHER_SCRIPTS, *words)
+
+
+def test_the_other_scripts_name_the_files_the_scripts_write() -> None:
+    text = text_of(COPILOT / OTHER_SCRIPTS)
+    assert f"`{SCRIPT_FOLDER}/{NEWER_FILE}`" in text
+    assert f"`{SCRIPT_FOLDER}/{FORECAST}-tables`" in text
 
 
 def test_a_predicting_script_s_columns_and_command_are_the_ones_it_has() -> None:

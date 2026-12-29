@@ -127,3 +127,64 @@ good_answer = """
 "split.unit_key" = "order_id"
 "split.date_column" = "order_date"
 "split.method" = "auto"
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out ones before the file was tuned.
+
+[[task]]
+id = "T1405"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Add to my explore run one category that joins site and shift, named site_and_shift. Leave the column the
+last run made as it is.
+"""
+start_workflow = "explore"
+start_sections = """{"combinations": [
+  {"name": "price_items_product_1a2b3c4d5e6f", "operation": "centered product", "columns": ["price", "items"],
+   "notes": "", "parameters": {"centers": [2.31, 4.5], "straightened": {"price": {"transform": "box_cox", "lambda": 0}}}}]}"""
+good_answer = """
+```json
+{"combinations": [
+  {"name": "price_items_product_1a2b3c4d5e6f", "operation": "centered product", "columns": ["price", "items"],
+   "notes": "", "parameters": {"centers": [2.31, 4.5], "straightened": {"price": {"transform": "box_cox", "lambda": 0}}}},
+  {"name": "site_and_shift", "operation": "combined", "columns": ["site", "shift"], "notes": ""}]}
+```
+"""
+
+[task.expect]
+"combinations.0.name" = "price_items_product_1a2b3c4d5e6f"
+"combinations.0.parameters.centers" = [2.31, 4.5]
+"combinations.0.parameters.straightened.price.transform" = "box_cox"
+"combinations.0.parameters.straightened.price.lambda" = 0
+"combinations.1.name" = "site_and_shift"
+"combinations.1.operation" = "combined"
+"combinations.1.columns" = ["site", "shift"]
+
+[[task]]
+id = "T1406"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+In my explore run, also add the slope of weight_kg in each depot, as weight_by_depot, with nothing else changed.
+"""
+start_workflow = "explore"
+start_sections = """{"combinations": [
+  {"name": "distance_carrier_slope_9f8e7d6c5b4a", "operation": "slope by level", "columns": ["distance_km", "carrier"],
+   "notes": "from the first look", "parameters": {"straightened": {"distance_km": {"transform": "yeo_johnson", "lambda": 0.25}}}}]}"""
+good_answer = """
+```json
+{"combinations": [
+  {"name": "distance_carrier_slope_9f8e7d6c5b4a", "operation": "slope by level", "columns": ["distance_km", "carrier"],
+   "notes": "from the first look", "parameters": {"straightened": {"distance_km": {"transform": "yeo_johnson", "lambda": 0.25}}}},
+  {"name": "weight_by_depot", "operation": "slope by level", "columns": ["weight_kg", "depot"], "notes": ""}]}
+```
+"""
+
+[task.expect]
+"combinations.0.name" = "distance_carrier_slope_9f8e7d6c5b4a"
+"combinations.0.notes" = "from the first look"
+"combinations.0.parameters.straightened.distance_km.transform" = "yeo_johnson"
+"combinations.0.parameters.straightened.distance_km.lambda" = 0.25
+"combinations.1.name" = "weight_by_depot"
+"combinations.1.operation" = "slope by level"
+"combinations.1.columns" = ["weight_kg", "depot"]

@@ -4,7 +4,7 @@
 
 ## Terms
 
-- **Copilot file**: one of the forty-one files; each teaches one task, and `40-the-files-and-more-rules.md` lists them. Their words are in `17-what-a-word-means.md`.
+- **Copilot file**: one of the forty-two files; each teaches one task, and `40-the-files-and-more-rules.md` lists them. Their words are in `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods, describe, experiment or forecast. A **run** is one run of a Workflow, started in a notebook.
 - **Time-to-event** Target: how long each item, such as a customer, waits for an event.
 - **Detectable difference**: the difference a Report's rows would detect 80% of the time.
@@ -50,6 +50,7 @@
 | P35 | "straightened", `as_is`, "by Box–Cox with λ", two Proposals for one pair | 37 |
 | P36 | "Where an effect depends on another column", "Is an arrow missing?", an open question on a graph | 06, 38 |
 | P37 | "fewer Predictors", "a simpler model", a size group, "the smallest list" | 39 |
+| P38 | "forecast on from newer weeks", `newer.csv`, a forecast, periods or describe run's Replay script | 34, 41 |
 
 ## Rules every request keeps
 

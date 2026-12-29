@@ -39,3 +39,74 @@ A censored Unit is one still waiting for the event when last seen; it counts unt
 is not left out. Your Report says 1,615 of the 2,480 customers followed were censored
 (graph:kaplan-meier-churn-plan).
 """
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out ones before the file was tuned.
+
+[[task]]
+id = "T1703"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What do "as_is" and "straightened" mean here? And why is there no line for the random forest?
+"""
+report = '''
+The search tried 2 preparations for ols and kept straightened over as_is. [table:search-stages-cost]
+'''
+must_cite = ["table:search-stages-cost"]
+good_answer = """
+They are the two Preparations, how a model in the Guided search reads its number columns. `as_is` is as they
+are. `straightened` puts each skewed column through a power first, such as a log, which draws in its long tail. Your
+Report says the search tried both for ols and kept straightened (table:search-stages-cost). A forest has no such choice: it splits a
+column at almost the same rows either way.
+"""
+
+[[task]]
+id = "T1704"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What is the "cutoff" in this sentence, and what does "known at" mean?
+"""
+report = '''
+clean-visits-2, linked by order_id: for 640 of 700 Target rows, at least one matching row was known before
+the cutoff. The Run file reads a visit as known at entered_on. [record:links-clean-orders-1]
+'''
+must_cite = ["record:links-clean-orders-1"]
+good_answer = """
+The cutoff is a time of each row: its outcome's time, or an earlier one the Run file names. A row of the other
+dataset is read only if it was known at a time before that. Here a visit is known at entered_on, and 640 of 700 rows
+had at least one visit known before their cutoff (record:links-clean-orders-1). You meet both in a Report on linked datasets.
+"""
+
+[[task]]
+id = "T1705"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What is a Replay script, and how is it different from a predicting script?
+"""
+report = '''
+This Data packet holds replay/late-logit-full.py and predict/late-logit-full-predict.py. [model-card:late-logit-full]
+'''
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+A Replay script is a Python file a run writes that makes a model's scores again without the Toolbox. A predicting
+script predicts new rows without it. The Toolbox writes both and runs neither. Your packet holds one of each for the same model
+(model-card:late-logit-full).
+"""
+
+[[task]]
+id = "T1706"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What are "Weights" on this card? Is it how much each row counts?
+"""
+report = '''
+weight_files: late-logit-full.npz and late-logit-full.json, beside the saved model. [model-card:late-logit-full]
+'''
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+No. Weights are the numbers a fitted model predicts from, kept in two files beside the saved model. Here they are
+late-logit-full.npz and late-logit-full.json (model-card:late-logit-full).
+"""

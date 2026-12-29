@@ -45,7 +45,9 @@ Any other word is defined in `17-what-a-word-means.md`.
 - **R1** forecast: the log doesn't hold each week's value, the weeks ahead after the first or the
   numbers fitted inside a method. The Report has the weeks.
 - **R2** `series_built`: `parts` gives the first and last week of each part, so which weeks were held
-  out; `read_as_other` names the levels read together as one series.
+  out; `read_as_other` names the levels read together as one series. `unit_key`
+  is the data's Unit key, which no forecast reads: the Replay script tells by it which newer rows the
+  run already has.
 - **R3** `forecast_method_kept`: `kept` is the method and `scores` the error of each one tried, `mae` in
   the measure's own units. Another method is kept only where it beats seasonal naive and the weeks
   show a pattern, a `pattern_p_value` below 0.05. So a kept seasonal naive can have a higher error than

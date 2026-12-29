@@ -1,0 +1,108 @@
+# The Copilot evaluation's tasks for copilot/41-forecast-periods-and-describe-scripts.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# text shown is in the words the Toolbox writes, on synthetic data. File 34, which says what any
+# script's last line means, is loaded beside it.
+
+[[task]]
+id = "T4101"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["34"]
+prompt = """
+How sure is the forecast from my newer weeks? And did the script pick the best method again?
+"""
+report = '''
+The forecast from these weeks is in forecast-from-newer-weeks.csv, beside this script. Its intervals reach as many standard errors as in the run. Those widths rest on 4 Validation weeks, so they can be far off. The newer weeks weren't used to choose the method again or to check it.
+Compared with table:forecast-ahead-orders-all-rows
+matches. The newer weeks in newer.csv were used, up to the week of 2025-06-09. The forecast from them is in forecast-from-newer-weeks.csv.
+'''
+must_cite = ["table:forecast-ahead-orders-all-rows"]
+good_answer = """
+Not very sure: the intervals rest on only 4 Validation weeks, so they can be far off. The method wasn't chosen again: the script kept
+the run's own, and the newer weeks don't check it. "matches" is about the run's numbers (table:forecast-ahead-orders-all-rows), not about this
+forecast. Once much has come in, make a new run.
+"""
+
+[[task]]
+id = "T4102"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["34"]
+prompt = """
+My file goes up to yesterday, but the forecast starts at the week of 2 June, which I gave it rows for. Why?
+"""
+report = '''
+Warning: The week of 2025-06-02 isn't whole. No row is known for 2025-06-06, and fewer than 1 in 10 of the run's own weeks have none on those days of the week. So it is left out, with its 84 rows (0 of the Study and 84 newer).
+So the first week forecast is that of 2025-06-02.
+Compared with table:forecast-ahead-orders-all-rows
+matches. The newer weeks in newer.csv were used, up to the week of 2025-05-26. The forecast from them is in forecast-from-newer-weeks.csv. Left out, since not whole: 2025-06-02, each named by its Monday.
+'''
+must_cite = ["table:forecast-ahead-orders-all-rows"]
+good_answer = """
+That week isn't over in your file: no row is known for 2025-06-06, and the run's own weeks nearly always have rows on that day. So the script left the
+week's 84 rows out and forecast it instead. The weeks up to 2025-05-26 were used. "matches" is about the run's own numbers (table:forecast-ahead-orders-all-rows).
+Run it again once the week is over.
+"""
+
+[[task]]
+id = "T4103"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["34"]
+prompt = """
+The periods script matches. So the four Periods are shown to be real, search and all?
+"""
+report = '''
+replay/periods.py, compared with table:in-sample-effects-staffing
+It makes these again: how clear the Periods along each timeline are, and each change between two that were kept, with its interval.
+It doesn't make these again: the search along the timeline, with the distances between weeks it rests on, and the timeline test's p-value; each week's values and spread (the bands), and the control charts.
+matches
+'''
+must_cite = ["table:in-sample-effects-staffing"]
+good_answer = """
+No. The script takes where each Period begins as given, and leaves out the search along the timeline and its p-value. So "matches" says that how clear the
+Periods are, and each change between two, follow from the data and those starts (table:in-sample-effects-staffing). For whether the Periods hold up, go
+by the Report's own test.
+"""
+
+[[task]]
+id = "T4104"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["34"]
+prompt = """
+My describe run's script says "matches". Does that cover every number in the Report, the odd rows too?
+"""
+report = '''
+replay/describe.py, compared with table:associations and the packet's other tables
+It doesn't make these again: the unusual rows; the adjusted graph of the number columns.
+matches
+'''
+must_cite = ["table:associations"]
+good_answer = """
+Not every number. The script leaves out the unusual rows and the adjusted graph of the number columns, so "matches" says nothing of those. It says that the
+numbers and tables it does make, table:associations among them, follow from the data.
+"""
+
+[[task]]
+id = "T4105"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["34"]
+prompt = """
+The run ended on a Wednesday. What do I put in the file of newer rows, and what if some rows are in both?
+"""
+report = '''
+The run's last week starts on 2025-03-31. It can also forecast on from newer weeks. Name a CSV file of the newer rows, with the columns that `types` lists in the steps below, written as the Raw data has them: python forecast.py newer.csv
+The run's weeks ahead are table:forecast-ahead-calls-all-rows.
+'''
+must_cite = ["table:forecast-ahead-calls-all-rows"]
+good_answer = """
+Put in the rest of the week of 2025-03-31, from the Thursday on, then every later week, with each column that `types` lists, written as the Raw data has them. Then the script makes that
+week again from both, in place of the one behind table:forecast-ahead-calls-all-rows. Rows that are in both count once, so you can leave them in. In the packet folder:
+
+```text
+python replay/forecast.py newer.csv
+```
+"""

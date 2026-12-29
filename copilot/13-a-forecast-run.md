@@ -2,7 +2,7 @@
 
 **Follow the steps below in order, as written, and add nothing to them.** Find the request in Patterns, follow what it names, then check the Self-check.
 
-Objective: start a forecast run, write its Run file's `forecast` section, fix its refusals and explain its Report. Load this file alone, in a new chat.
+Objective: start a forecast run, write its Run file's `forecast` section, fix its refusals and explain its Report. Load it alone, in a new chat.
 
 ## Terms
 
@@ -29,7 +29,7 @@ Objective: start a forecast run, write its Run file's `forecast` section, fix it
 | P5 | "why isn't it the same as last version", "why seasonal naive now" | sentences | R16 |
 | P6 | "forecast on from newer weeks" | a command | R17 |
 
-## Rules for the forecast section
+## Rules for the section
 
 - **R1** `forecast.date`: the date column the weeks are counted along, as text, such as `"order_date"`.
 - **R2** `forecast.measures`: a list, one item per measure, each `{"measure": "<column>", "how": "<way>"}`, `how` one of `"sum"`, `"mean"` or `"count"`. Money, units or hours in a week: `"sum"`. A rate or time per row: `"mean"`. How many rows (orders, calls, deliveries): `"count"`, naming the row's id column as `measure`: count counts the week's dated rows, and the column only names the series.
@@ -50,13 +50,13 @@ Objective: start a forecast run, write its Run file's `forecast` section, fix it
 - **R11** For "needs at least <n> weeks" or "needs more than <n> weeks": the run needs 52 weeks plus twice the horizon. Set `forecast.horizon` to (weeks - 52) / 2, rounded down. If that is under 4 (under 60 weeks), set no horizon: tell the person the data needs more history.
 - **R12** For "A forecast reads one Clean dataset": write `inputs.clean_datasets` by R5.
 
-## Rules for reading its Report
+## Rules for its Report
 
 - **R13** The run holds back the last <horizon> weeks (Confirmation) and the <horizon> weeks before them (Validation); the weeks before Validation are Training. Seasonal naive, ETS, ARIMA and STL are compared by MAE on Validation; another method is kept only where the weeks show a pattern and it beats seasonal naive's MAE. STL is left out unless Training spans 2 years. The kept method is scored once on Confirmation.
 - **R14** Say a forecast as what is expected if the weekly pattern continues, never as certain, with its 80% interval as the Report gives it. Where the Report says that the interval can be far off, since it rests on few weeks, say so with the number of weeks.
 - **R15** Give only numbers the Report gives, and cite the Artifact id beside each.
 - **R16** From version 0.6, the same data can keep another method or give another forecast. The test for a pattern finds one less often where there is none, about 5 times in 100, so seasonal naive can be kept where another method was. ARIMA's test (KPSS) now says whether to forecast the weeks' changes in place of their values, and the units no longer matter. That is what changed: say nothing of forecasts being better for it. A p-value that shows no pattern doesn't show that there is none.
-- **R17** From a terminal in the run's `packet` folder: `python replay/forecast.py newer.csv`, the newer rows. Quote its last line: it says if the newer weeks were used, or why not.
+- **R17** In a terminal in the run's `packet` folder: `python replay/forecast.py newer.csv`, the newer rows. Quote its last line: "matches" is about the run alone; then, if they were used, or why not. See file 41.
 
 ## Always
 
@@ -112,7 +112,7 @@ Person pastes: "A forecast 26 weeks ahead needs at least 104 weeks, a year to fi
 ## Steps
 
 1. **Read.** Goal: what the person has. Action: read their request, any refusal and any pasted Report part. Done when you know what they ask; go to step 2.
-2. **Find.** Goal: a pattern per part. Action: match each part to a Patterns row. Done when each part has a row; go to step 3.
+2. **Find.** Goal: a pattern per part. Action: match each part to a Patterns row. Done when each has one; go to step 3.
 3. **Write.** Goal: the answer. Action: write what the row names, by its rules, copying the worked pattern's shape. Done when each part is written; go to step 4.
 4. **Check.** Goal: an answer the Toolbox takes. Action: check each Self-check line, and fix any that fails. Done when all hold; go to step 5.
 5. **Reply.** Goal: the answer sent. Action: reply as Output says. Done when sent.

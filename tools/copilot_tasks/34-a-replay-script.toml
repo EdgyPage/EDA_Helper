@@ -87,3 +87,22 @@ the script made each one again. They are effects only if the graph is right, and
 that. It also leaves out the graph's own check against the data and the graph search. Whether staffing
 changes late orders still rests on your graph.
 """
+
+# Added with file 41.
+
+[[task]]
+id = "T3405"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+The script says that not everything could be checked. Did something go wrong?
+"""
+report = '''
+model-card:cost-ols-full
+matches, but not everything could be checked or is as it was in the run. This started from the Clean dataset, since raw/orders.csv wasn't found, so the cleaning wasn't checked.
+'''
+must_cite = ["model-card:cost-ols-full"]
+good_answer = """
+It is no fault by itself. Every score of model-card:cost-ols-full came out the same. What wasn't checked is the cleaning: raw/orders.csv wasn't
+found, so the script started from the Clean dataset. To check that too, put raw/orders.csv back in the Study and run the script again.
+"""

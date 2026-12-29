@@ -2,7 +2,7 @@
 
 **Follow the steps below in order, as written, and add nothing to them.**
 
-Objective: say what the Replay script of a run of any Workflow but prepare checks, how to run it, what its last line means, what to do when it doesn't match, and why a model has none. Load this file in a new chat. To predict new rows without EDA Helper, load `35-a-predicting-script.md`.
+Objective: say what the Replay script of a run of any Workflow but prepare checks, how to run it, what its last line means, what to do when it doesn't match, and why a model has none. Load this file in a new chat; for a forecast, periods or describe run's script, with `41-forecast-periods-and-describe-scripts.md`. To predict new rows without EDA Helper, load `35-a-predicting-script.md`.
 
 ## Terms
 
@@ -40,12 +40,12 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
   - explore: the search that chose the model, and prediction intervals. A model of the time until an event has no Confirmation score, so its script checks Validation alone. A Bayesian network's script fits one ordinary regression, on the columns the graph points at the Target: that is right;
   - effects: the graph's check against the data, the graph search, the Bayesian network with its what-if answers, and the Markov blankets;
   - experiment: the ANOVA table's sums of squares and F are printed and not compared;
-  - forecast, periods and describe: see the opening. Theirs compare tables too.
+  - forecast, periods and describe: file 41 lists it. Theirs compare tables too.
 - **R3** To run it: open a terminal in the `packet` folder, with Python 3.12 or newer, numpy, pandas, SciPy, scikit-learn and statsmodels. Run `python replay/<name>.py`. If the packet was copied out of its Study, add the Study's folder at the end, in quotes. It runs in a terminal, not through `run`, and never changes the data.
 - **R4** "No module named" and a name ending in `_functions`: that file isn't beside the script. Copy it there from the run's own packet. Any other name is a package to install.
 - **R5** Read the last line:
   - "matches" alone: every number is within 1 part in 1,000,000 of the published one, on the same Raw data and versions;
-  - "matches, but not everything could be checked or is as it was in the run": the numbers agree, and the line says what differs, such as another version of numpy. Where the script says that it started from the Clean dataset, the cleaning wasn't checked: say so. Say that it checks the cleaning only where it says it starts from the Raw data.
+  - "matches, but not everything could be checked or is as it was in the run": no fault by itself: the numbers agree, and the line says what differs, such as another version of numpy. Where the script says that it started from the Clean dataset, the cleaning wasn't checked: say so. Say that it checks the cleaning only where it says it starts from the Raw data.
 - **R6** "doesn't match": the line names one number, says how many differ, and what else differs from the run. The table above it gives each number both ways. In this order:
   1. If the person edited the script, build it again (R10) and run that.
   2. If a Raw data file or a Cleaning script has changed, put back the one the run read: `packet/trace.json` holds each Raw data file's hash. The script can't say which change moved the number.
