@@ -128,8 +128,9 @@ def test_explore_forms_segments_when_the_only_predictor_is_a_period_column(
     with stub_report_in_place(results), fewer_resamples():
         go_to_the_end(run, decide_warned)
     validation = results[-1]["segments_and_leads"]
-    (segments,) = [item.data for item in validation.artifacts
-                   if item.id == "table:segments-order_value-ols-full"]
+    # OLS may not beat the baseline here, and is then dropped, so read whichever model led.
+    segments = next(item.data for item in validation.artifacts
+                    if item.id.startswith("table:segments-order_value-"))
     assert set(segments["segment"]) == {"overall", *[f"period = {name}"
                                                     for name in PERIOD_LEVELS]}
     confirmation = results[-1]["confirmation"]

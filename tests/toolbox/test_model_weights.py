@@ -139,9 +139,12 @@ def assert_same_predictions(alone: np.ndarray, expected: np.ndarray, target_type
 
 
 def check_files_alone(made: Mapping[str, tuple[suite_models.FittedModel,
-                                              suite_models.ModelRows]], folder: Path) -> None:
+                                              suite_models.ModelRows]], folder: Path,
+                      same: Callable[[np.ndarray, np.ndarray, Path], None] | None = None
+                      ) -> None:
     """Write each fit's weights, then hold what its files alone predict for every Validation
-    and Confirmation row to what the Toolbox predicts."""
+    and Confirmation row to what the Toolbox predicts, by `same` where given, which also reads
+    the case's folder."""
     expected = {}
     for name, (fit, rows) in made.items():
         path = folder / "models" / f"{name}-full.pkl"
@@ -154,7 +157,40 @@ def check_files_alone(made: Mapping[str, tuple[suite_models.FittedModel,
         expected[name] = suite_models.predictions_of(fit, rows, positions)
     alone = predicted_alone(folder / "cases")
     for name, (_, rows) in made.items():
-        assert_same_predictions(alone[name], expected[name], rows.target_type, name)
+        if same is None:
+            assert_same_predictions(alone[name], expected[name], rows.target_type, name)
+        else:
+            same(alone[name], expected[name], folder / "cases" / name)
+
+
+def assert_same_but_for_ties(alone: np.ndarray, expected: np.ndarray, case: Path) -> None:
+    """At least 95% of the rows of the kNN `case` agree, and each other row's prediction is one
+    that picking differently among its equally near training rows can give."""
+    with np.load(case / "columns.npz", allow_pickle=False) as held:
+        columns = {name: held[name] for name in held.files}
+    with np.load(case / "model.npz", allow_pickle=False) as held:
+        arrays = {name: held[name] for name in held.files}
+    facts = json.loads((case / "model.json").read_text(encoding="utf-8"))
+    count, target = facts["neighbours"], arrays["training_target"]
+    # Each row's answer as columns: the number itself, or whether it is each class.
+    answers = target[:, None].astype(float)
+    if alone.ndim == 2:
+        answers = (target[:, None] == np.arange(alone.shape[1])).astype(float)
+    alone, expected = alone.reshape(len(alone), -1), expected.reshape(len(expected), -1)
+    agree = np.isclose(alone, expected, rtol=1e-6, atol=1e-12).all(axis=1)
+    assert agree.mean() >= 0.95, f"{case.name}: {agree.mean():.1%} of the rows agree"
+    points = model_weights.neighbour_points_of(arrays, facts, columns)
+    for row in np.flatnonzero(~agree):
+        gaps = ((arrays["training"] - points[row]) ** 2).sum(axis=1)
+        last = np.partition(gaps, count - 1)[count - 1]
+        nearer, near = gaps < last - 1e-9, np.abs(gaps - last) <= 1e-9
+        places = count - nearer.sum()
+        assert near.sum() > places, f"{case.name}, row {row}: no tie explains the difference"
+        tied = np.sort(answers[near], axis=0)
+        certain = answers[nearer].sum(axis=0)
+        for found in (alone[row], expected[row]):
+            assert (found >= (certain + tied[:places].sum(axis=0)) / count - 1e-6).all()
+            assert (found <= (certain + tied[-places:].sum(axis=0)) / count + 1e-6).all()
 
 
 def category(codes: np.ndarray, levels: list[object], *, ordered: bool = False) -> pd.Series:
@@ -267,14 +303,15 @@ def test_knn_s_files_alone_choose_the_same_neighbours_among_equally_near_rows(
 
 def test_knn_s_files_alone_break_ties_as_its_search_of_every_row_does(tmp_path: Path) -> None:
     """The 40 lanes make more design columns than the tree takes, so every row is measured, and
-    rounding decides among the equally near ones."""
+    rounding decides among the equally near ones. On another processor it can pick others,
+    which `assert_same_but_for_ties` allows."""
     made = {}
     for target_type in ("numeric", "categorical"):
         rows = planted_rows(target_type, ["items", "lane"], rows=6_000)
         fit = fitted("knn", rows)
         assert fit.estimator._fit_method == "brute"
         made[target_type] = (fit, rows)
-    check_files_alone(made, tmp_path)
+    check_files_alone(made, tmp_path, same=assert_same_but_for_ties)
 
 
 def test_knn_s_files_alone_read_its_principal_components(tmp_path: Path) -> None:

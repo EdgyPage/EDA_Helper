@@ -323,6 +323,10 @@ def _differences_of(history: np.ndarray, inputs: np.ndarray) -> int:
     with warnings.catch_warnings():
         # Its table of p-values stops at 0.01 and 0.1, on either side of the bar.
         warnings.simplefilter("ignore", InterpolationWarning)
+        # statsmodels 0.15 warns that a later version gives a result object, which this line
+        # reads the same.
+        warnings.filterwarnings("ignore", message="kpss currently returns",
+                                category=FutureWarning)
         _, p_value, *_ = kpss(left, regression="c",
                              nlags=int(3 * np.sqrt(len(left)) / 13))
     return MOST_D if p_value < WANDERING_ALPHA else 0
