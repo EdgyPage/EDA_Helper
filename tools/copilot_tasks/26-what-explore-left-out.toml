@@ -139,7 +139,8 @@ id = "T2607"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-Can I tell a customer that their order has a 30% chance of being late, from this model?
+My explore Report warns about the chances that its chosen model gives. Can I still tell a customer how likely their order is to be
+late?
 """
 report = """
 For late, gradient_boosting (searched 1), the chosen model, ranks rows better than chance on Validation,
@@ -162,8 +163,7 @@ id = "T2608"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-My explore Report warns about the chances that its chosen model gives. Can I still tell a customer how likely their order is to be
-late?
+Why did knn vanish from the leaderboard's ranking? The Report gives it a score.
 """
 report = """
 The search refused k-nearest neighbours for scrap. It predicted the Validation rows no better than chance

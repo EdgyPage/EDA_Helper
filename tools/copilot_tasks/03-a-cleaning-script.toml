@@ -248,8 +248,9 @@ id = "T0309"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-My script orders-1.py keeps a random half of the test rows, and writes the depot name "Málaga" in full. It
-is written and it does what I want on one try. Is there anything to check about it before I run prepare?
+My Cleaning script orders-1.py keeps a random half of the rows, and writes the depot name "Málaga" in full. It is
+written and does what I want on one try. Is there anything to check about it before I run prepare? Name the table you go by, by its
+id.
 """
 report = '''
 The Types form's row for the column the script changes: depot | categorical | Malaga, Leon, Vigo. [table:types-form]

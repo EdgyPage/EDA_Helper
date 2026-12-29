@@ -30,7 +30,8 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["34"]
 prompt = """
-My file goes up to yesterday, but the forecast starts at the week of 2 June, which I gave it rows for. Why?
+I gave my forecast run's script a file of newer rows. The file goes up to yesterday, but the forecast starts at the week of 2 June,
+which I gave it rows for. Why?
 """
 report = '''
 Warning: The week of 2025-06-02 isn't whole. No row is known for 2025-06-06, and fewer than 1 in 10 of the run's own weeks have none on those days of the week. So it is left out, with its 84 rows (0 of the Study and 84 newer).
@@ -91,8 +92,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["34"]
 prompt = """
-I gave my forecast run's script a file of newer rows. The file goes up to yesterday, but the forecast starts at the week of 2 June,
-which I gave it rows for. Why?
+The run ended on a Wednesday. What do I put in the file of newer rows, and what if some rows are in both?
 """
 report = '''
 The run's last week starts on 2025-03-31. It can also forecast on from newer weeks. Name a CSV file of the newer rows, with the columns that `types` lists in the steps below, written as the Raw data has them: python forecast.py newer.csv
@@ -114,7 +114,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["34"]
 prompt = """
-I gave the script the last two weeks of orders and it says "matches". So the forecast now includes them?
+I gave my forecast run's script the last two weeks of orders and it says "matches". So the forecast now includes them?
 """
 report = '''
 python replay/forecast.py newer.csv, checked against table:forecast-ahead-revenue-all-rows
@@ -132,7 +132,8 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["34"]
 prompt = """
-I gave my forecast run's script the last two weeks of orders and it says "matches". So the forecast now includes them?
+How do I get a forecast that starts from this week, without making a whole new run? And how will I know that it
+took my new rows?
 """
 report = '''
 The run's weeks ahead: 13 weeks from 2025-04-07. [table:forecast-ahead-orders-all-rows]

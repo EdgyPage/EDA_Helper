@@ -9,6 +9,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
+This row is from my forecast run's run-log.csv.
 Why did my forecast keep seasonal naive for north when ETS has the lower error?
 '''
 report = '''
@@ -51,6 +52,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
+These rows are from my periods run's run-log.csv.
 My periods run found 4 Periods. So staffing has four seasons?
 '''
 report = '''
@@ -92,7 +94,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
-The log says weight is lognormal. So I can treat it as lognormal from now on?
+My describe run's log says weight is lognormal. So I can treat it as lognormal from now on?
 '''
 report = '''
 number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
@@ -111,7 +113,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
-My describe run's log says weight is lognormal. So I can treat it as lognormal from now on?
+Why doesn't the Report lead with cost and cost_per_kg? They go together more than any other pair.
 '''
 report = '''
 number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces

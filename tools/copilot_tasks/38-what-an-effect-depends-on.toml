@@ -11,7 +11,8 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-So if we switch everyone to grade A, the oven won't raise scrap any more?
+My effects run's Report says that the oven's effect on scrap depends on the grade. So if we switch everyone to grade A, the oven
+won't raise scrap any more?
 """
 report = """
 If the drawn graph is right and complete, on the Confirmation part, scrap changes by 0.67 with grade = B
@@ -86,8 +87,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-My effects run's Report says that the oven's effect on scrap depends on the grade. So if we switch everyone to grade A, the oven
-won't raise scrap any more?
+What does this mean for my estimate, and what do I check?
 """
 report = """
 causal-graph-2 draws "Mixing" before "Baking", but the times run the other way for 212 of the 900 Units

@@ -59,6 +59,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 What happened to order_value-elastic_net-searched-1, start to finish?
 '''
 report = '''
@@ -108,6 +109,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Why was the shallow tree dropped for weight_kg? Did someone on my team do that?
 '''
 report = '''
@@ -151,6 +153,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Who left humidity out of the models for scrap, and why? I never agreed to that.
 '''
 report = '''
@@ -237,6 +240,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Why don't the linear models of scrap read oven_age? Did somebody take it out?
 '''
 report = '''
@@ -281,6 +285,7 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = """
+These rows are from my run-log.csv.
 What does the row say about amount in this model? Was my column changed?
 """
 report = """
@@ -301,11 +306,6 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = """
-These rows are from my run-log.csv.
-These rows are from my run-log.csv.
-These rows are from my run-log.csv.
-These rows are from my run-log.csv.
-These rows are from my run-log.csv.
 What does preparation as_is mean in this row?
 """
 report = """

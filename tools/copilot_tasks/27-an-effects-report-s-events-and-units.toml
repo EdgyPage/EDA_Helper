@@ -218,7 +218,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-600 orders is plenty. Why does the Report warn about 12 rows?
+600 orders is plenty. Why does my effects run's Report warn about 12 shared rows?
 """
 report = """
 If the drawn graph is right and complete, moving crew from 4 to 9, with items held fixed, changes
@@ -240,7 +240,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-600 orders is plenty. Why does my effects run's Report warn about 12 shared rows?
+Why do six orders have no staffing value? Did their staffing come after the delivery?
 """
 report = """
 6 of the 900 Units have no value from staffing. Of these, 2 have no row with that site and day at all, 3

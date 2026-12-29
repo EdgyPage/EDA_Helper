@@ -331,7 +331,8 @@ id = "T0712"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-prepare stopped with this. Can you correct my script?
+prepare refused my Cleaning script orders-1.py: it says that the script "isn't UTF-8 text". Can you correct my script? And did
+it spoil the table it had written? Name that by its id.
 """
 report = '''
 Refused: The Cleaning script orders-1.py isn't UTF-8 text, so the run can't keep a copy of it. Open it in the editor it was written in and save it as UTF-8 in the Study's cleaning/ folder (in Notepad, File, Save As, then UTF-8 under Encoding), then run run.go() again.
@@ -352,7 +353,8 @@ id = "T0713"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What do I do about this one? Do I need to change how the file is read?
+prepare refused orders-march.csv: it says that the file "isn't UTF-8 text". Do I need to change how it is read? And are the
+files it read before still fine? Name them by their id.
 """
 report = '''
 Refused: "orders-march.csv" isn't UTF-8 text, so it can't be read as Raw data. Save it as UTF-8, the usual setting for CSV files (in Excel, Save As "CSV UTF-8"), then run the step again.
@@ -372,7 +374,8 @@ id = "T0714"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-I ran run.apply_edit("run.edit.json") twice by mistake. The second time it said this. Did I break something?
+I ran run.apply_edit("run.edit.json") twice by mistake. The second time I got "Refused: run.json has changed since the
+Dashboard opened it". Did I break something, such as the run's results? Name them by their id.
 """
 report = '''
 Refused: run.json has changed since the Dashboard opened it, so applying run.edit.json to run-explore-late-1 could undo that change. Make the edit again from run-explore-late-1's run.json as it is now: open it in the Dashboard, or open the run's own Dashboard in its folder, which the run writes again each time the Toolbox changes its Run file.

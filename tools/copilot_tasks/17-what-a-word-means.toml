@@ -47,7 +47,7 @@ id = "T1703"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-What do "as_is" and "straightened" mean here? And why is there no line for the random forest?
+What do "as_is" and "straightened" mean in my Report?
 """
 report = '''
 The search tried 2 preparations for ols and kept straightened over as_is. [table:search-stages-cost]

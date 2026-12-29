@@ -8,7 +8,7 @@ id = "T3301"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-882 of my 900 orders found a bake. So order_id is the right key?
+My explore Report says that 882 of my 900 orders found a bake. So order_id is the right key?
 """
 report = """
 clean-bakes-1, linked by order_id: 882 of 900 Target rows have a match. For 869 Target rows, at least
@@ -77,7 +77,7 @@ id = "T3304"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-My explore Report says that 882 of my 900 orders found a bake. So order_id is the right key?
+What does this warning about dates mean for my scores, and what can I do about it?
 """
 report = """
 There are only dates in clean-staffing-1's worked_on, with no time of day, so the order within the day

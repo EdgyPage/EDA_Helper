@@ -8,7 +8,7 @@ id = "T3501"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-Can I plan with this order's prediction and its range?
+This is a row of the file that my predicting script wrote. Can I plan with this order's prediction and its range?
 """
 report = """
 model-card:order_value-ols-full
@@ -57,7 +57,8 @@ id = "T3503"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-My new orders haven't shipped yet, so shipped_at is blank. Do I put today's date there?
+I'm filling in the new rows for my predicting script. These orders haven't shipped yet, so shipped_at is blank. Do I put today's
+date there?
 """
 report = """
 model-card:order_value-ols-full
@@ -78,8 +79,7 @@ id = "T3504"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-I'm filling in the new rows for my predicting script. These orders haven't shipped yet, so shipped_at is blank. Do I put today's
-date there?
+Why do all my new orders get the same prediction?
 """
 report = """
 model-card:order_value-ols-searched-1
