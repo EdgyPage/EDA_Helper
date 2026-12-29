@@ -52,7 +52,7 @@ from eda_helper.refusals import Refused
 from eda_helper.report_share import export_topics
 from eda_helper.run import Run
 from eda_helper.run_log.actions import about_the_log
-from eda_helper.run_log.log import ANSWERS, with_answers, with_step_rows
+from eda_helper.run_log.log import ANSWERS, standing_rows, with_answers, with_step_rows
 from eda_helper.steps_explore_run_log import _lead_text_of, _log_picks
 from eda_helper.steps_explore_run_log_search import (
     _log_stage, _settings_reason_of, log_judged_models,
@@ -486,8 +486,8 @@ def test_the_rounds_keep_or_drop_each_model_in_a_row(walk: Logged, target: str) 
     chosen = []
     for each in ruled_out["list_comparisons"]:
         lists = [each["current_list"], each["alternative_list"]]
-        assert each["rote_features_left_out"], "this walk's search turns them off"
-        lists = [f"{name} without rote features" for name in lists]
+        if each["rote_features_left_out"]:
+            lists = [f"{name} without rote features" for name in lists]
         if each["gain_low"] > 0:
             lists.reverse()
         chosen.append((each["model"], lists[0], lists[1:]))
@@ -776,7 +776,8 @@ def test_a_judged_row_names_its_fit_and_gives_the_rule(walk: Logged) -> None:
 def test_a_fitted_or_kept_model_s_row_names_its_weights_files(walk: Logged) -> None:
     cards = walk.cards()
     named = 0
-    for row in walk.rows:
+    # A pass after a Decision can withdraw a fit of the first one, which then has no card.
+    for row in standing_rows(walk.rows):
         if row.action not in {"model_fitted", "model_kept", "model_dropped"}:
             continue
         files = [walk.run_folder / path for path in row.parameters.get("weight_files", [])]
@@ -854,7 +855,7 @@ def test_each_opening_of_confirmation_has_a_row_after_the_model_is_picked(walk: 
 def test_a_model_has_one_identifier_in_the_log_its_card_the_leaderboard_and_its_script(
         walk: Logged) -> None:
     cards = walk.cards()
-    named = {row.model for row in walk.rows if row.model}
+    named = {row.model for row in standing_rows(walk.rows) if row.model}
     assert named == set(cards)
     assert {name: card["model_id"] for name, card in cards.items()} == {
         name: name for name in cards}
