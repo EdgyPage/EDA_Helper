@@ -1,0 +1,105 @@
+family,plan,sealed,rows,tables,median,highest,says,passes
+rate,"rate, 1 deep",False,1200,10,0.9701,0.9739,root of amount over hours,True
+rate,"rate, 1 deep",False,5000,10,0.9685,0.9722,root of amount over hours,True
+rate,"rate, 2 deep",False,1200,10,0.9775,0.9781,what is past the 40th percentile of the log of (amount over hours),True
+rate,"rate, 2 deep",False,5000,10,0.9765,0.9784,what is past the 40th percentile of the log of (amount over hours),True
+rate,"rate, 3 deep",False,1200,10,0.9781,0.9793,the root of what is past the 40th percentile of ((amount plus amount_second) over hours),True
+rate,"rate, 3 deep",False,5000,10,0.9753,0.9798,the root of what is past the 40th percentile of ((amount plus amount_second) over hours),True
+queue,"queue, 1 deep",True,1200,10,0.8457,0.8738,order_volume over staff_hours,True
+queue,"queue, 1 deep",True,5000,10,0.8536,0.8678,order_volume over staff_hours,True
+queue,"queue, 2 deep",True,1200,10,0.8653,0.8777,"the load over what is left of it, nearly full at the 90th percentile of (order_volume over staff_hours)",True
+queue,"queue, 2 deep",True,5000,10,0.8703,0.8788,"the load over what is left of it, nearly full at the 90th percentile of (order_volume over staff_hours)",True
+queue,"queue, 3 deep",True,1200,10,0.9377,0.9453,"the load over what is left of it, nearly full at the 90th percentile of ((order_volume plus returns_due) over staff_hours)",True
+queue,"queue, 3 deep",True,5000,10,0.9386,0.9409,"the load over what is left of it, nearly full at the 90th percentile of ((order_volume plus returns_due) over staff_hours)",True
+product,"product, 1 deep",False,1200,10,0.9335,0.9478,lines_picked times walk_metres,True
+product,"product, 1 deep",False,5000,10,0.941,0.9636,lines_picked times walk_metres,True
+product,"product, 2 deep",False,1200,10,0.9646,0.9702,what is past the 80th percentile of (lines_picked times walk_metres),True
+product,"product, 2 deep",False,5000,10,0.9602,0.9659,what is past the 80th percentile of (lines_picked times walk_metres),True
+product,"product, 3 deep",False,1200,10,0.9553,0.9662,what is past the 80th percentile of ((lines_picked times walk_metres) over staff_hours),True
+product,"product, 3 deep",False,5000,10,0.9559,0.9653,what is past the 80th percentile of ((lines_picked times walk_metres) over staff_hours),True
+crowding,"crowding, 1 deep",True,1200,10,0.9492,0.9502,"what crowding leaves, half at the 40th percentile of pickers",True
+crowding,"crowding, 1 deep",True,5000,10,0.9481,0.9511,"what crowding leaves, half at the 40th percentile of pickers",True
+crowding,"crowding, 2 deep",True,1200,10,0.9536,0.9556,aisles gap pickers past 4,True
+crowding,"crowding, 2 deep",True,5000,10,0.9535,0.9559,aisles gap pickers past 4,True
+crowding,"crowding, 3 deep",True,1200,10,0.9737,0.9751,"pickers times what crowding leaves, half at the 40th percentile of (pickers over aisles)",True
+crowding,"crowding, 3 deep",True,5000,10,0.973,0.9746,"pickers times what crowding leaves, half at the 40th percentile of (pickers over aisles)",True
+sum,"sum, 1 deep",True,1200,10,0.9236,0.9336,order_volume times pallets,True
+sum,"sum, 1 deep",True,5000,10,0.9297,0.9361,order_volume times pallets,True
+sum,"sum, 2 deep",True,1200,10,0.9704,0.9743,"what is past the 60th percentile of (order_volume and pallets added, each on its own scale)",True
+sum,"sum, 2 deep",True,5000,10,0.9709,0.9778,"what is past the 60th percentile of (order_volume and pallets added, each on its own scale)",True
+sum,"sum, 3 deep",True,1200,10,0.971,0.973,"what is past the 40th percentile of (order_volume and pallets added, each on its own scale) over doors_open",True
+sum,"sum, 3 deep",True,5000,10,0.9688,0.9756,"what is past the 40th percentile of (order_volume and pallets added, each on its own scale) over doors_open",True
+moving break,"moving break, by shift",False,1200,10,0.9318,0.935,one rule for every row,True
+moving break,"moving break, by shift",False,5000,10,0.9309,0.9365,one rule for every row,True
+moving break,"moving break, by staff",False,1200,10,0.8844,0.8992,busy_share over staff_hours,True
+moving break,"moving break, by staff",False,5000,10,0.8857,0.8965,busy_share over staff_hours,True
+moving break,"moving break, by a rate",False,1200,10,0.9717,0.9747,"what is past the 40th percentile of (busy_share and (order_volume over staff_hours) added, each on its own scale)",True
+moving break,"moving break, by a rate",False,5000,10,0.972,0.9746,"what is past the 40th percentile of (busy_share and (order_volume over staff_hours) added, each on its own scale)",True
+kinds inside kinds,"kinds inside kinds, 2",True,1200,10,0.9581,0.9711,what is past the 60th percentile of (lines_picked times walk_metres),True
+kinds inside kinds,"kinds inside kinds, 2",True,5000,10,0.9584,0.968,order_volume over staff_hours,True
+kinds inside kinds,"kinds inside kinds, 3",True,1200,10,0.9576,0.9712,order_volume over staff_hours,True
+kinds inside kinds,"kinds inside kinds, 3",True,5000,10,0.9603,0.9678,order_volume over staff_hours,True
+kinds inside kinds,"kinds inside kinds, 3 deep",True,1200,10,0.9768,0.9794,what is past the 40th percentile of the log of (amount over hours),True
+kinds inside kinds,"kinds inside kinds, 3 deep",True,5000,10,0.9766,0.9798,what is past the 40th percentile of the log of (amount over hours),True
+several at once,"several at once, 2",False,1200,10,0.9608,0.9668,order_volume over staff_hours,True
+several at once,"several at once, 2",False,5000,10,0.961,0.9631,what is past the 60th percentile of (lines_picked times walk_metres),True
+several at once,"several at once, 4",False,1200,10,0.9607,0.9668,order_volume over staff_hours,True
+several at once,"several at once, 4",False,5000,10,0.961,0.9631,what is past the 60th percentile of (lines_picked times walk_metres),True
+several at once,"several at once, 6",False,1200,10,0.9606,0.9666,what is past the 60th percentile of (lines_picked times walk_metres),True
+several at once,"several at once, 6",False,5000,10,0.9611,0.9631,what is past the 60th percentile of (lines_picked times walk_metres),True
+parity,"parity, two flags",False,1200,10,0.016,0.0574,no relation,True
+parity,"parity, two flags",False,5000,10,0.0314,0.0915,no relation,True
+parity,"parity, three flags",False,1200,10,0.0077,0.0533,no relation,True
+parity,"parity, three flags",False,5000,10,0.0256,0.0739,no relation,True
+parity,"parity, two numbers",False,1200,10,0.0477,0.2361,age_days gap order_volume above -198,True
+parity,"parity, two numbers",False,5000,10,0.0448,0.208,"order_volume, turned round where an odd number are off of whether it is above the 50th percentile of busy_share",True
+parity,"parity, flags choose the driver",False,1200,10,0.7082,0.7229,"order_volume, or pallets where an odd number are off of night_shift",True
+parity,"parity, flags choose the driver",False,5000,10,0.694,0.7157,lines,True
+small group,"small group, 10%",True,1200,10,0.1485,0.2204,one rule for every row,True
+small group,"small group, 10%",True,5000,10,0.0737,0.2078,one rule for every row,True
+small group,"small group, 3%",True,1200,10,0.0569,0.3215,one rule for every row,True
+small group,"small group, 3%",True,5000,10,0.0,0.1298,no relation,True
+small group,"small group, 1.5%",True,1200,10,0.0398,0.3415,no relation,True
+small group,"small group, 1.5%",True,5000,10,0.0,0.2407,no relation,True
+reversed slopes,"reversed slopes, by carrier",True,1200,10,0.0229,0.1106,one rule for every row,True
+reversed slopes,"reversed slopes, by carrier",True,5000,10,0.0,0.0169,no relation,True
+reversed slopes,"reversed slopes, a bend by carrier",True,1200,10,0.9455,0.9807,order_volume over staff_hours,True
+reversed slopes,"reversed slopes, a bend by carrier",True,5000,10,0.9527,0.9711,order_volume over staff_hours,True
+reversed slopes,"reversed slopes, by store",True,1200,10,0.9535,0.9711,order_volume over staff_hours,True
+reversed slopes,"reversed slopes, by store",True,5000,10,0.9521,0.968,order_volume over staff_hours,True
+missing,"missing, one meaning",False,1200,10,0.7131,0.7239,without whether order_volume is missing,True
+missing,"missing, one meaning",False,5000,10,0.7163,0.7374,without whether order_volume is missing,True
+missing,"missing, two meanings",False,1200,10,0.8766,0.8834,without whether order_volume is missing,True
+missing,"missing, two meanings",False,5000,10,0.8768,0.8877,without whether order_volume is missing,True
+drift,"drift, past the break",True,1200,10,0.9516,0.9617,order_volume over staff_hours,True
+drift,"drift, past the break",True,5000,10,0.964,0.9698,order_volume over staff_hours,True
+drift,"drift, and a new store",True,1200,10,0.9522,0.9685,order_volume over staff_hours,True
+drift,"drift, and a new store",True,5000,10,0.9629,0.974,order_volume over staff_hours,True
+failing meter,"failing meter, never",False,1200,10,0.9757,0.9779,the root of what is past the 60th percentile of (wait_meter over staff_hours),True
+failing meter,"failing meter, never",False,5000,10,0.9763,0.9768,what is past the 60th percentile of (order_volume over staff_hours),True
+failing meter,"failing meter, from Validation",False,1200,10,0.8276,0.8728,what is past the 60th percentile of (order_volume over staff_hours),True
+failing meter,"failing meter, from Validation",False,5000,10,0.8148,0.8498,what is past the 60th percentile of (order_volume over staff_hours),True
+failing meter,"failing meter, on fresh rows",False,1200,10,0.8276,0.8728,what is past the 60th percentile of (order_volume over staff_hours),True
+failing meter,"failing meter, on fresh rows",False,5000,10,0.8148,0.8498,what is past the 60th percentile of (order_volume over staff_hours),True
+close columns,"close columns, one counts",False,1200,10,0.9702,0.9745,what is past the 60th percentile of orders_promised,True
+close columns,"close columns, one counts",False,5000,10,0.9714,0.9745,what is past the 60th percentile of orders_promised,True
+close columns,"close columns, the gap counts",False,1200,10,0.8221,0.8335,planned_minutes over actual_minutes,True
+close columns,"close columns, the gap counts",False,5000,10,0.8258,0.8376,planned_minutes over actual_minutes,True
+long tails,"long tails, both ways",True,1200,10,0.9586,0.9642,what is past the 60th percentile of (order_volume over staff_hours),True
+long tails,"long tails, both ways",True,5000,10,0.9602,0.963,what is past the 60th percentile of (order_volume over staff_hours),True
+long tails,"long tails, one way",True,1200,10,0.9586,0.9642,what is past the 60th percentile of (order_volume over staff_hours),True
+long tails,"long tails, one way",True,5000,10,0.9602,0.963,what is past the 60th percentile of (order_volume over staff_hours),True
+idle columns,"idle columns, 20",True,1200,10,0.9608,0.9668,order_volume over staff_hours,True
+idle columns,"idle columns, 20",True,5000,10,0.961,0.9631,what is past the 60th percentile of (lines_picked times walk_metres),True
+idle columns,"idle columns, 100",True,1200,10,0.9608,0.9668,order_volume over staff_hours,True
+idle columns,"idle columns, 100",True,5000,10,0.961,0.9631,what is past the 60th percentile of (lines_picked times walk_metres),True
+column order,"column order, useful first",False,1200,10,0.9586,0.9642,what is past the 60th percentile of (order_volume over staff_hours),True
+column order,"column order, useful first",False,5000,10,0.9602,0.963,what is past the 60th percentile of (order_volume over staff_hours),True
+column order,"column order, useful last",False,1200,10,0.9586,0.9642,what is past the 60th percentile of (order_volume over staff_hours),True
+column order,"column order, useful last",False,5000,10,0.9602,0.963,what is past the 60th percentile of (order_volume over staff_hours),True
+a bend faked,"a bend faked, by averages",False,1200,10,0.8321,0.8415,without load_averaged,True
+a bend faked,"a bend faked, by averages",False,5000,10,0.8321,0.8448,without load_averaged,True
+a curve faked,"a curve faked, by errors that spread",True,1200,10,0.0,0.0,no relation,True
+a curve faked,"a curve faked, by errors that spread",True,5000,10,0.0,0.0,no relation,True
+a Segment faked,"a Segment faked, by store levels",False,1200,10,0.9029,0.9087,no store levels,True
+a Segment faked,"a Segment faked, by store levels",False,5000,10,0.8984,0.9064,no store levels,True

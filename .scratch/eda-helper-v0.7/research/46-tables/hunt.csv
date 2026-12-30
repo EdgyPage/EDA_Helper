@@ -1,0 +1,12 @@
+stand-in,plan,share,shift,together,group,by_the_truth,by_the_search,shortfall,hunted_shortfall
+plain regression,"parity, two flags",0.1,0.0,0.0,,98.41,-13.23,111.64,109.62
+plain regression,"moving break, by staff",0.1,0.3,0.0,,97.22,10.43,86.79,87.27
+plain regression,"product, 2 deep",0.1,0.2,0.0,,95.34,9.8,85.54,80.12
+plain regression,"several at once, 4",0.7,0.3,0.0,,99.6,33.59,66.02,64.45
+plain regression,"close columns, one counts",0.1,0.3,0.0,,97.0,31.37,65.64,66.37
+plain regression,"rate, 1 deep",0.1,0.3,0.0,,94.27,40.66,53.61,53.8
+shallow tree,"parity, two flags",0.1,0.0,0.0,,98.41,-39.62,138.03,135.88
+shallow tree,"moving break, by staff",0.1,0.1,0.95,,96.53,-1.87,98.4,145.21
+shallow tree,"several at once, 4",0.1,-0.1,0.0,,93.48,-0.05,93.53,101.05
+shallow tree,"rate, 1 deep",0.1,-0.2,0.0,,96.18,26.02,70.16,87.68
+shallow tree,"product, 2 deep",0.1,-0.2,0.0,,95.84,40.16,55.69,81.59
