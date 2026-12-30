@@ -79,6 +79,7 @@ id = "T3504"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+My predicting script printed this.
 Why do all my new orders get the same prediction?
 """
 report = """

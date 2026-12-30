@@ -292,6 +292,7 @@ id = "T2011"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my explore run's Report.
 The mutual_information list scored better for the boosted trees, so why didn't the search use
 it? And why did the forests get the pruned list?
 """

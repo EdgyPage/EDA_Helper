@@ -61,6 +61,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
+This is from my effects run's Report.
 Why is there no estimate for temperature within reworked parts? Can I read the two groups off some
 other table instead?
 """
@@ -166,7 +167,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-Seven orders vanished from my effects run. Where did they go, and should I do anything?
+Seven orders vanished from my effects run: this is from its Report. Where did they go, and should I do anything?
 """
 report = """
 7 Units have a row at deliveries, the last Node, with no time in dispatched_at, so nothing shows which
@@ -240,6 +241,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
+This is from my effects run's Report.
 Why do six orders have no staffing value? Did their staffing come after the delivery?
 """
 report = """

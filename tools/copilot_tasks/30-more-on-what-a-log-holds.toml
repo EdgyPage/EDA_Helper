@@ -30,6 +30,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
+These rows are from my forecast run's run-log.csv.
 Which weeks did my revenue forecast hold out, and how well did it do on them? Can I see each week's miss here?
 '''
 report = '''
@@ -73,6 +74,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
+These rows are from my periods run's run-log.csv.
 Did oven_temp change between the Periods, and can I count on that size next year?
 '''
 report = '''
@@ -113,6 +115,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
+These rows are from my describe run's run-log.csv.
 Why doesn't the Report lead with cost and cost_per_kg? They go together more than any other pair.
 '''
 report = '''

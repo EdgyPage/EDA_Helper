@@ -158,6 +158,7 @@ id = "T0811"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my explore run's Report.
 Is the Cox model any good at telling which tickets close sooner? Two sentences.
 """
 report = """
@@ -262,6 +263,7 @@ id = "T0815"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is a warning my run gave.
 My Split kept more of the rare strata than the data hold, so I set suite.fit_weights to "stratum". Were
 my models fitted with each stratum at its original share?
 """

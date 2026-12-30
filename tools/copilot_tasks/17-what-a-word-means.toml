@@ -27,6 +27,7 @@ id = "T1702"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my Report.
 What does "censored" mean here? Were those customers left out?
 """
 report = """
@@ -65,6 +66,7 @@ id = "T1704"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my explore run's Report.
 What is the "cutoff" in this sentence, and what does "known at" mean?
 """
 report = '''
@@ -100,6 +102,7 @@ id = "T1706"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is a line of a Model card.
 What does the word "Weights" mean? Is it how much each row counts?
 """
 report = '''

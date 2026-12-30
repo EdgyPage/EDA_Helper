@@ -168,6 +168,7 @@ id = "T1909"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is a Model card from my Report.
 It says "without converging". Is this model wrong? Can I still compare its score with the others?
 """
 report = """
@@ -217,6 +218,7 @@ id = "T1911"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is a Model card from my Report.
 What did this kNN actually read? Is its intrinsic dimension bad?
 """
 report = """
@@ -296,6 +298,7 @@ id = "T1914"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from a Model card.
 What are the two entries under weight_files, and are they the class weights?
 """
 report = """

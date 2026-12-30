@@ -92,7 +92,8 @@ split = "dev"
 kind = "report_explanation"
 loads_with = ["34"]
 prompt = """
-The run ended on a Wednesday. What do I put in the file of newer rows, and what if some rows are in both?
+My forecast run ended on a Wednesday. What do I put in the file of newer rows for its script, and what if some rows are in both?
+And which table holds the run's own weeks ahead, to compare with? Name it by its id.
 """
 report = '''
 The run's last week starts on 2025-03-31. It can also forecast on from newer weeks. Name a CSV file of the newer rows, with the columns that `types` lists in the steps below, written as the Raw data has them: python forecast.py newer.csv
@@ -101,7 +102,7 @@ The run's weeks ahead are table:forecast-ahead-calls-all-rows.
 must_cite = ["table:forecast-ahead-calls-all-rows"]
 good_answer = """
 Put in the rest of the week of 2025-03-31, from the Thursday on, then every later week, with each column that `types` lists, written as the Raw data has them. Then the script makes that
-week again from both, in place of the one behind table:forecast-ahead-calls-all-rows. Rows that are in both count once, so you can leave them in. In the packet folder:
+week again from both. The run's own weeks ahead are in table:forecast-ahead-calls-all-rows. Rows that are in both count once, so you can leave them in. In the packet folder:
 
 ```text
 python replay/forecast.py newer.csv
@@ -132,6 +133,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["34"]
 prompt = """
+This is from my forecast run's Report.
 How do I get a forecast that starts from this week, without making a whole new run? And how will I know that it
 took my new rows?
 """

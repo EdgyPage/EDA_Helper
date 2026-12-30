@@ -28,6 +28,7 @@ id = "T3702"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from a Model card.
 So if we raise order size from 20 to 90, cost goes up by 6.4?
 """
 report = """

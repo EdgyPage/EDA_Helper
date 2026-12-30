@@ -34,6 +34,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Walk me through what this run decided. Which model did it end up with?
 '''
 report = '''
@@ -85,6 +86,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Follow late-logit-searched-1 for me. Is it the same model as late-logit-full?
 '''
 report = '''
@@ -131,6 +133,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Our nearest neighbours model has a score for returned but it is gone from the ranking. Who took it out and why?
 '''
 report = '''
@@ -175,6 +178,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my prepare run's run-log.csv.
 fax_number is missing from our Clean dataset but site is still there. Who decided that?
 '''
 report = '''
@@ -218,6 +222,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 It says yes for the leakage check on late, so which column is leaking? And which other settings did the search try for the tree?
 '''
 report = '''
@@ -262,6 +267,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 region isn't used for the Target returned, and k-nearest neighbours doesn't read weight_kg. Who decided each?
 '''
 report = '''
@@ -306,6 +312,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["29"]
 prompt = """
+This row is from my run-log.csv.
 What does preparation as_is mean in this row?
 """
 report = """

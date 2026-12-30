@@ -31,6 +31,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["05"]
 prompt = """
+This is from my explore run's Report.
 Our spec is one-sided, no more than 9 minutes. Which capability numbers should I report?
 """
 report = """
@@ -108,7 +109,9 @@ No. The blank says that no order was followed for 365 days, so nothing was seen 
 id = "T1806"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["05"]
 prompt = """
+This is from my explore run's Report.
 Why is there no 90-day figure for the north, and what do I tell the team?
 """
 report = """

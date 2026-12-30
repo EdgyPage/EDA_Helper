@@ -265,6 +265,7 @@ id = "T1113"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my describe run's Report.
 depot_code and depot_name are the top pair, at a perfect 1. Is that our big discovery?
 """
 report = """

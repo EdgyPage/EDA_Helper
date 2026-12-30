@@ -70,6 +70,7 @@ id = "T2603"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my explore run's Report.
 The chosen model leaves out oven_temp, belt_speed and humidity. Can I tell the line they don't
 matter?
 """

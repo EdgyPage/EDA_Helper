@@ -9,6 +9,7 @@ id = "T3901"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This table is from my explore run's Report.
 Could we use a model with fewer Predictors than the winner without losing much? My colleague wants
 the smallest one that works.
 """

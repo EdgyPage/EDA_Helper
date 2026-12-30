@@ -28,7 +28,7 @@ id = "T3602"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-My run printed this warning. Is the Clean dataset still fine to use?
+My prepare run printed this warning about raw/orders.csv. Is the Clean dataset still fine to use?
 """
 report = """
 Warning: raw/orders.csv changed while this prepare run was under way, so the Clean dataset, or its
@@ -70,7 +70,7 @@ id = "T3604"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-A colleague wants my model but has no EDA Helper. Can I send the .npz and .json files, and what are
+These lines are from my model's Model card. A colleague wants the model but has no EDA Helper. Can I send the .npz and .json files, and what are
 they?
 """
 report = """
