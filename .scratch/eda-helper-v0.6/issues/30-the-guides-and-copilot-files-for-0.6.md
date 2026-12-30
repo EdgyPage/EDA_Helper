@@ -93,3 +93,22 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
 - 2026-12-27, maintainer. **The finished parts merge to dev for a push, at the user's word; the ticket stays open.** 35's scripts have their lines in files
   34 and 13, in `CHANGES.md` and in the list of changed sentences. Left: the dev rounds, which had not begun when a usage limit stopped them, the
   held-out sweep, and the readers on fresh Reports.
+
+- 2026-12-29. **The personas read 0.6's Reports:** [the report](../reports/30-persona-sweep.md). Round 10 had 275 of 290 answers right. On the 199
+  that 0.5 asked too, 184, against 188 and 179 in 0.5's two rounds. All 91 on what 0.6 added or that were reworded were right.
+  - **The Study** was made at 9021cb07 by `study --every-workflow`, then `tests/toolbox/bakery_runs.py`, which adds two small runs for what the
+    example doesn't show. Rounds 11 to 13 read its mended Reports again. It has to replace the main checkout's
+    `Prototype/report-readability/baseline/` at the merge, or `Prototype/BASELINE.txt` has to name it: until then the two baseline tests fail there.
+  - **The questions:** three Reports have some for the first time (the forecast, and the bakery's explore and effects), and explore, the
+    experiment and describe gained or changed a few. Six old answers follow what 0.6's search now gives, such as a winner that no longer comes
+    first on Confirmation. The test takes up to twelve judge tasks for a persona, and a kind of its own for "why".
+  - **Mended:** eleven sentences, each with a test. Each is in the report, and those that 0.5 had are in the list of changed sentences.
+  - **Found on the way:** `CHANGES.md` said that the intervals of a skewed Target moved little. In the whole example every model now shares one, whose
+    coverage is 90.8%, where 0.5's ran from 88.3% to 89.1% by model. It says so now.
+  - **No Copilot file or task quotes a changed sentence.** 34 or 35 could teach that a match doesn't show good choices, if they don't yet.
+  - **The scorecards quote the replies,** so they aren't in git. A round's folder holds copies of the packets' scripts, which the code audit reads: keep it
+    outside the repo's folder, or that test fails.
+  - A Report built again after a code change keeps each page whose data didn't change, so its old words stay. The rounds forced every page.
+  - Left for the user: six choices on what a Report shows, at the end of the report.
+  - Outside Files: `CHANGES.md`, `predict_script.py`, `predict_script_text.py`, `replay_recipe.py`, `steps_explore_node_gains.py`,
+    `steps_explore_run_log.py` (sentences alone), and the baseline's rows in the report-readability `decisions.md`.
