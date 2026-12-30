@@ -2485,12 +2485,24 @@ def model_scores_of(run: Run, predictor_set: str) -> list[dict[str, str]]:
         return [row for row in csv.DictReader(file) if row["predictor_set"] == predictor_set]
 
 
+@pytest.fixture(scope="module")
+def decided_study(tmp_path_factory: pytest.TempPathFactory
+                  ) -> tuple[Path, list[tuple[object, ...]]]:
+    """The folder of a `design_study` whose run waits at the models step's Decision, and the
+    design of each fit it made on the way. A test that carries the run on copies the folder."""
+    folder = tmp_path_factory.mktemp("decided") / "study"
+    run = design_study(folder)
+    with fewer_resamples(), stub_report_in_place([]), models_step_fits() as made:
+        to_the_models_decision(run)
+    return folder, made
+
+
 def test_the_pass_after_the_models_decision_fits_only_the_lists_it_changed(
-        tmp_path: Path) -> None:
-    run = design_study(tmp_path / "study")
+        decided_study: tuple[Path, list[tuple[object, ...]]], tmp_path: Path) -> None:
+    decided, first = decided_study
+    shutil.copytree(decided, tmp_path / "study")
+    run = opened_run(tmp_path / "study", "explore")
     with fewer_resamples(), stub_report_in_place([]):
-        with models_step_fits() as first:
-            to_the_models_decision(run)
         pruned_before = model_scores_of(run, "pruned")
         for proposal in read_content(run._folder)["proposals"]:
             if proposal["step"] == "models":
@@ -2508,10 +2520,9 @@ def test_the_pass_after_the_models_decision_fits_only_the_lists_it_changed(
     assert model_scores_of(run, "pruned") == pruned_before, "a fit read back, as made before"
 
 
-def test_a_models_step_stopped_mid_step_fits_nothing_it_had_finished(tmp_path: Path) -> None:
-    unstopped = design_study(tmp_path / "unstopped")
-    with fewer_resamples(), stub_report_in_place([]), models_step_fits() as whole:
-        to_the_models_decision(unstopped)
+def test_a_models_step_stopped_mid_step_fits_nothing_it_had_finished(
+        decided_study: tuple[Path, list[tuple[object, ...]]], tmp_path: Path) -> None:
+    _, whole = decided_study
     assert len(whole) > 3, "a models step of more fits than it stops after"
     run = design_study(tmp_path / "stopped")
     with fewer_resamples(), stub_report_in_place([]):

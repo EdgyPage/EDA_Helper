@@ -224,25 +224,36 @@ def test_the_search_holds_at_most_two_fits_a_stand_in_to_compare_and_none_in_hal
     assert set(counts_at_halving) == {0}
 
 
+@pytest.fixture(scope="module")
+def unstopped_search(tmp_path_factory: pytest.TempPathFactory) -> tuple[SearchStageResult, int]:
+    """The search of `clear_list_study` run to its end where no screen keeps a Predictor: its
+    predictors stage, and how many stage fits it made. Each stop is compared with this one."""
+    with pytest.MonkeyPatch.context() as patch:
+        planted_screens(patch, {})
+        recorded = recorded_search(patch)
+        run, _ = searching_run(tmp_path_factory.mktemp("unstopped") / "study", patch,
+                               clear_list_study)
+        with fewer_resamples(), stage_fits_counted() as whole:
+            run.go()
+    return predictors_stage_of(recorded), whole.made
+
+
 @pytest.mark.usefixtures("screens_keep_nothing")
 @pytest.mark.parametrize("stop_after", [1, 2, 3])
 def test_a_search_stopped_within_the_predictors_stage_resumes_to_the_same_comparison(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_after: int) -> None:
-    recorded = recorded_search(monkeypatch)
-    unstopped, _ = searching_run(tmp_path / "unstopped", monkeypatch, clear_list_study)
-    with fewer_resamples(), stage_fits_counted() as whole:
-        unstopped.go()
-    expected = predictors_stage_of(recorded)
+        unstopped_search: tuple[SearchStageResult, int], tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch, stop_after: int) -> None:
+    expected, whole_made = unstopped_search
     assert len(expected.comparisons) == 2
-    assert whole.made == 4, "two lists by two stand-ins, the only stage"
-    recorded.stages.clear()
+    assert whole_made == 4, "two lists by two stand-ins, the only stage"
+    recorded = recorded_search(monkeypatch)
     run, _ = searching_run(tmp_path / "stopped", monkeypatch, clear_list_study)
     with fewer_resamples():
         with stage_fits_counted(stop_after=stop_after), pytest.raises(StoppedSearch):
             run.go()
         with stage_fits_counted() as after:
             run.go()
-    assert after.made == whole.made - stop_after
+    assert after.made == whole_made - stop_after
     assert predictors_stage_of(recorded) == expected
 
 
