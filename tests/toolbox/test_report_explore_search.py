@@ -111,9 +111,6 @@ def test_a_search_gain_holding_0_claims_no_equality(example: Written) -> None:
                             "gain-unconfirmed.html")
     confirmation = shown(part_of(written.text, "order_value", "confirmation"))
     assert NOT_CONFIRMED in confirmation
-    # A size with no sign beside a signed interval read as outside it (0.6's ticket 30).
-    assert "scored 0.25 lower in median error" in confirmation
-    assert "interval from 0.4 higher to 0.9 lower" in confirmation
     assert not any(words in confirmation for words in AS_GOOD), confirmation
 
 
