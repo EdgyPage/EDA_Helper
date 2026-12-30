@@ -18,7 +18,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 [01](research/01-feature-engineering-and-tipping-points.md) and [02](research/02-routing-and-several-breaks.md) of the research.
 
 - **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets that only measure can start sooner on the
-  user's word: 41 and 34 now, and 46 once the user says so. Each checks its claims about the code against current `dev`, and says which commit.
+  user's word: 41, 46 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
