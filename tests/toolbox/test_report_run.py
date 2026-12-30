@@ -353,3 +353,14 @@ def test_the_page_says_why_a_later_sitting_ran_a_piece_again() -> None:
     text = _section_text("sittings")
     assert re.search(r"\b(?:because|since|such as|where|when)\b[^.]*\b(?:Decision|changed)",
                      text), text
+
+
+def test_the_page_says_first_which_steps_the_estimate_leaves_out() -> None:
+    """0.6's beginner reader, stop 4: "under a minute" stood beside a run of an hour."""
+    estimate = ESTIMATE.assign(rates_from=REFERENCE_MACHINE)
+    estimate.loc[estimate["step"] == "models",
+                 ["operations", "seconds", "low_seconds", "high_seconds"]] = float("nan")
+    sections, _ = _rendered(estimate=estimate)
+    text = _text([section for section in sections if section.key == "estimate"])
+    assert ("The Run plan counted 2 of 3 steps, and not the model steps, which take most of "
+            "the time. For those it estimated under a minute") in text

@@ -1,6 +1,6 @@
 """The Report's opening findings and routes into published Topics, read in the three Report
 views. Brief states each Principal finding, in the run's order, with where its detail is.
-Decide groups them by how sure, the verdict in each group's heading, what did not hold up
+Decide groups them by how sure, the verdict in each group's heading, what came out different
 first, with a line under each finding giving its number beside the number the rows set aside
 gave, and where to look; each finding keeps its number from the run's order. Evidence shows
 everything, the run's opening among it; Brief and Decide fold the opening."""
@@ -58,12 +58,13 @@ class WrittenFinding:
 # words (`WrittenFinding`) has no how sure and comes after them all, under no heading.
 HOW_SURE_HEADINGS = {
     "held": f"{HOW_SURE_WORDS['held']} {CHECKED_ON}.",
-    "measured": f"{HOW_SURE_WORDS['measured']} {CHECKED_ON}, with no test of whether it held.",
+    "measured": f"{HOW_SURE_WORDS['measured']} {CHECKED_ON}, with no test of whether it is "
+                "consistent.",
     "not checked": f"{HOW_SURE_WORDS['not checked']} {SET_ASIDE}.",
     "did not hold": f"{HOW_SURE_WORDS['did not hold']} {CHECKED_ON}.",
 }
 # The kind of how sure whose findings Decide brings first, wherever the other views list
-# them: what didn't hold up.
+# them: what the rows set aside gave a different number for.
 DECIDE_FIRST_KIND = "did not hold"
 # Decide's order of the kinds of how sure: each kind's heading and findings are put at its
 # place, DECIDE_FIRST_KIND's before them all (`page.VIEWS_CSS`'s data-first), a finding in
@@ -97,15 +98,21 @@ def finding_of(record: Mapping[str, object]) -> Finding | WrittenFinding:
 
 
 def _how_sure_of(record: Mapping[str, object]) -> HowSure:
-    """How sure a saved finding is, its interval as JSON holds it, a list."""
-    interval = record.get("interval")
-    return HowSure(**{**record, "interval": None if interval is None else tuple(interval)})
+    """How sure a saved finding is, its intervals as JSON holds them, each a list."""
+    fields = {**record}
+    for name in ("interval", "change_interval"):
+        if fields.get(name) is not None:
+            fields[name] = tuple(fields[name])
+    return HowSure(**fields)
 
 
 def _exposure_history(exposures: Sequence[Exposure]) -> str:
     items = []
     for record in exposures:
         details = [f"Run {escaped_text(record.run)}"]
+        if record.is_own:
+            details = [f"Run {escaped_text(record.run)} itself, whose Report was written "
+                       "before this one"]
         if record.dataset is not None:
             details.append(f"dataset {escaped_text(record.dataset)}")
         if record.target is not None:
@@ -142,14 +149,15 @@ def _link_words(finding: Finding, name: str, destination: str) -> tuple[str, str
 
 def _decide_line(finding: Finding) -> str:
     """The line Decide shows under `finding`, adding what its sentence doesn't: its number,
-    called held up or not where a test on the rows set aside said which (`VERDICT_KINDS`);
+    called consistent or different there where a test on the rows set aside said which
+    (`VERDICT_KINDS`);
     beside it the number those rows gave, where they gave one; and where to look. A measured
     or not checked finding's number is the estimate alone, since its group heading and its
     sentence already say so and "measured" would name the wrong number."""
     words = how_sure_words(finding.how_sure, finding.interval)
     label = "Estimate"
     if words is not None and finding.how_sure.kind in VERDICT_KINDS:
-        label = f"Estimate, {words.lower()}"
+        label = f"Estimate, {words.lower()} there"
     claimed = estimate_text(finding.number, finding.interval, finding.unit, level=finding.level)
     parts = [f"<b>{escaped_text(label)}:</b> {escaped_text(claimed)}"]
     if finding.how_sure.number is not None:
@@ -254,14 +262,18 @@ def _declared_tests_text(count: int) -> str:
 
 def _findings_section(claims: list[tuple[str, str]],
                       findings: Sequence[Finding | WrittenFinding],
-                      declared_tests_left_out: int) -> list[ArticleSection]:
+                      declared_tests_left_out: int,
+                      findings_left_out: str) -> list[ArticleSection]:
     """The overview's Principal findings, its `claims` as `_grouped_html` lists them, with
     the line saying why where there are only 1 or 2; or, where the run has no finding,
     the line saying so; or nothing, where its findings are all on pages this copy leaves
-    out. Under them, the line on the declared tests they leave out, where they leave any."""
+    out. Under them, the lines on the declared tests they leave out, where they leave any, and
+    on the results of their kind (`findings_left_out`)."""
     declared = (f"<p>{escaped_text(_declared_tests_text(declared_tests_left_out))}</p>"
                 if declared_tests_left_out else "")
     if claims:
+        if findings_left_out:
+            declared += f"<p>{escaped_text(findings_left_out)}</p>"
         few = (f"<p>{escaped_text(few_findings_text(len(claims)))}</p>"
                if len(claims) < FEWEST_FINDINGS else "")
         return [ArticleSection(anchor="findings", label="Principal findings",
@@ -331,13 +343,15 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
                     elsewhere: Mapping[str, Sequence[str]] | None = None,
                     exposures: Sequence[Exposure] = (),
                     comparisons: Sequence[ArticleSection] = (),
-                    declared_tests_left_out: int = 0) -> str:
+                    declared_tests_left_out: int = 0,
+                    findings_left_out: str = "") -> str:
     """Build the overview alongside the Topic pages, resolving only published claims. Its
     index lists every Topic in `TOPICS`' order: a published one links its page, and
     each other says why this run didn't fill it and what would, a Topic this Workflow never
     fills naming the Workflows `elsewhere` lists for it. Where the run's Principal findings
     leave out `declared_tests_left_out` of its declared tests, a line under them says how
-    many."""
+    many; and `findings_left_out`, where given, is a line that says how many results of their
+    kind they are the first of."""
     statuses = _unpublished(excluded, inapplicable, withheld)
     headings = {plan.key: (plan.name, plan.question) for plan in plans
                 if plan.key not in statuses}
@@ -359,7 +373,7 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
 
     topics = _index_rows(headings, statuses, pages, published,
                          {} if elsewhere is None else elsewhere)
-    sections = _findings_section(claims, findings, declared_tests_left_out)
+    sections = _findings_section(claims, findings, declared_tests_left_out, findings_left_out)
     if exposures:
         sections.append(ArticleSection(anchor="exposure", label="Prior exposure",
                                        finding=_exposure_history(exposures)))

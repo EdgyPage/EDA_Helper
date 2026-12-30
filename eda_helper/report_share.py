@@ -187,7 +187,8 @@ def _write_overview(folder: Path, overview: dict[str, object],
                            opening=opening, assets=assets,
                            # An overview an older Toolbox saved holds no count: its page then
                            # names no declared tests left out, as that Toolbox's page did.
-                           declared_tests_left_out=overview.get("declared_tests_left_out", 0))
+                           declared_tests_left_out=overview.get("declared_tests_left_out", 0),
+                           findings_left_out=overview.get("findings_left_out", ""))
     html = finish_overview(folder, html, overview["warning_page_mib"])
     (folder / OVERVIEW).write_text(html, encoding="utf-8", newline="\n")
     return html

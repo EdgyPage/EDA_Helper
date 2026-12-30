@@ -302,3 +302,19 @@ def test_winner_checks_scale_when_mapped_model_count_doubles() -> None:
 @pytest.mark.scaling
 def test_mapped_model_count_does_not_expand_working_peak() -> None:
     check_peak_flat(mapped_models_at, (4, 8))
+
+
+@pytest.mark.parametrize(("confirmed", "opening"), [
+    ("ols (full)", "Several models are about equally good here"),
+    ("logit (full)", "Other models did as well or better here")])
+def test_a_low_first_share_says_what_it_doesn_t_show(confirmed: str, opening: str) -> None:
+    # 0.6's beginner reader, stop 7.
+    facts = winner_checks.WarningFacts(
+        winner="ols (full)", runner_up="logit (full)", confirmation_winner=confirmed,
+        validation_share=None, confirmation_share=0.164, rows=100, target_type="numeric",
+        distinct_predictions={"ols (full)": 50, "logit (full)": 50})
+    said = winner_checks.warnings_of(
+        facts, pd.DataFrame(columns=winner_checks.LEAD_COLUMNS), {})[0]
+    assert said.startswith(f"{opening}: ols (full), the one picked, came first")
+    assert "in only 16.4% of the Unit resamples on the Confirmation part" in said
+    assert "so this doesn't show that it is the best" in said

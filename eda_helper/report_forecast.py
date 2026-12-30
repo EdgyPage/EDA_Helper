@@ -24,7 +24,7 @@ from .charts_distributions import Chart
 from .charts_findings import weekly_line_chart
 from .charts_models import method_scores_chart
 from .charts_time import forecast_chart
-from .forecasting import LEVELS, Forecast
+from .forecasting import FEW_WEEKS, LEVELS, Forecast
 from .records import ArtifactData, StepInputs
 from .replay_recipe import script_parts
 from .replay_workflows import FORECAST
@@ -41,7 +41,7 @@ from .steps_forecast import (
     scores_of,
 )
 from .split import ALL_ROWS
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 GUIDE_ENTRIES = ("seasonal-naive", "ets", "arima", "stl", "mase", "rolling-origin")
 # The interval a first week ahead is stated with: the one forecast's sentence on it gives, and
@@ -70,18 +70,26 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
              "pattern continues.")
     return report.plan_of(
         inputs, links, scope, notices, levels=LEVELS, graph_seconds=seconds, graphs=graphs,
-        findings=tuple(_principal_findings(inputs, links)),
+        findings=tuple(_principal_findings(inputs, links)[:report_claims.MOST_FINDINGS]),
+        findings_left_out=report_claims.findings_left_out_text(
+            len(scores), "series forecast", "forecast_results",
+            names=[_series_name(score) for score in scores[report_claims.MOST_FINDINGS:]]),
         previews=exposure_scopes(inputs, {dataset: list(read["measure"])}),
         lineage=folder_lineage([clean_folder_of(inputs)]),
         rows_dropped=_rows_dropped(links), data_names=_data_names(links, scores))
 
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[Finding]:
-    """The overview's Principal findings: the first week ahead of each series, in the order
-    forecast made them, at most `report_claims.MOST_FINDINGS`: a forecast's use is the weeks
-    ahead, and the first is the one its intervals were checked for."""
-    return [_ahead_finding(score, links)
-            for score in scores_of(inputs)[:report_claims.MOST_FINDINGS]]
+    """The results the overview's Principal findings are the first of: the first week ahead of
+    each series, in the order forecast made them. A forecast's use is the weeks ahead, and the
+    first is the one its intervals were checked for."""
+    return [_ahead_finding(score, links) for score in scores_of(inputs)]
+
+
+def _series_name(score: dict[str, object]) -> str:
+    """A series as the overview names it: its measure, and its group where it has one."""
+    group = _group_of(score)
+    return f"{score['measure']} at {group}" if group else str(score["measure"])
 
 
 def _ahead_finding(score: dict[str, object], links: report.ReportLinks) -> Finding:
@@ -98,6 +106,9 @@ def _ahead_finding(score: dict[str, object], links: report.ReportLinks) -> Findi
     reason = (f"the week ahead hasn't happened yet. The method was checked instead: of the "
               f"{held} Confirmation weeks held back to check {score['kept']}, "
               f"{int(score[f'inside_{STATED_LEVEL}'])} fell inside its {interval}")
+    if held < FEW_WEEKS:
+        reason += (f". With only {count_of(held, 'week')}, that can't show whether the "
+                   "interval holds its share")
     return Finding(
         topic="forecast_results", evidence=f"forecast_results#{_series_key(score)}",
         what=(f"the expected {_taken_by(links, measure)} of {measure}{where} in the week of "

@@ -467,6 +467,17 @@ def they_are(count: int) -> str:
     return "they are"
 
 
+OTHER_SIGN = "of the other sign"
+
+
+def size_change_words(earlier: float, again: float) -> str:
+    """How an estimate made `again` on other rows compares in size with the `earlier` one:
+    "smaller", "larger" or `OTHER_SIGN`."""
+    if earlier * again < 0:
+        return OTHER_SIGN
+    return "smaller" if abs(again) < abs(earlier) else "larger"
+
+
 def joined_as_list(items: list[str], joining: str = "and") -> str:
     """`items` joined as a sentence lists them, `joining` ("and" or "or") before the last:
     "a", "a and b", "a, b and c". The one function that writes a list in words."""

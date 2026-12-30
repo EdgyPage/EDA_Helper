@@ -256,11 +256,13 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
     for part, share in (("Validation", facts.validation_share),
                         ("Confirmation", facts.confirmation_share)):
         if share is not None and share < threshold:
-            percent = percent_text(share)
-            warnings.append(f"{winner} ranks first by {criterion} in {percent} of the "
-                            f"Unit resamples on the {part} part, under the "
-                            f"{percent_text(threshold)} that suite.winner_min_first_share asks "
-                            "for.")
+            others = "Several models are about equally good here"
+            if part == "Confirmation" and winner != later_winner:
+                others = "Other models did as well or better here"
+            warnings.append(f"{others}: {winner}, the one picked, came first by {criterion} in "
+                            f"only {percent_text(share)} of the Unit resamples on the {part} "
+                            "part, so this doesn't show that it is the best. The Run file's "
+                            f"suite.winner_min_first_share asks for {percent_text(threshold)}.")
     if winner != later_winner:
         warnings.append(_overturn_of(facts))
     small = lead["rows"] < limits["winner_small_bin_share"] * facts.rows

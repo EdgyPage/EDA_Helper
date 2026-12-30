@@ -227,7 +227,7 @@ VIEWED_FINDINGS = (
             how_sure=did_not_hold(6.5, (5.5, 7.5))),
 )
 # The verdict each Decide group's heading opens with, by how sure its findings are.
-VERDICTS = {"held": "held up", "did not hold": "did not hold up", "measured": "measured",
+VERDICTS = {"held": "consistent", "did not hold": "different", "measured": "measured",
             "not checked": "not checked"}
 LONG_OPENING = ("<p>This explore run read the Clean dataset clean-orders-1 for 2 Targets, each "
                 "with its own section: order_value, a number, and late, a yes or no. EDA used "
@@ -465,7 +465,7 @@ def decide_line_of(html: str, finding: Finding) -> str:
 def test_findings_keep_the_run_s_numbers_in_every_view() -> None:
     """05's beginner reader, stops 5 and 6: Decide read 4, 1, 2, 3 and every view had sorted
     the findings by how sure. Each finding keeps its number in the run's order in every view,
-    while Decide brings what did not hold up first."""
+    while Decide brings what came out different first."""
     html = overview_of(RUN_ORDER)
     for view in VIEWS:
         root = report_checks.in_view(html, view)
@@ -496,8 +496,8 @@ def test_decide_s_headings_read_the_how_sure_lines_words() -> None:
                          ids=lambda finding: finding.how_sure.kind)
 def test_decide_s_line_gives_the_checking_number_beside_the_claim_s(finding: Finding) -> None:
     """05's beginner reader, stops 2 and 3: Decide's line repeated the sentence above it and
-    called a number that did not hold up "Estimate", leaving out the number the rows set aside
-    gave. The line gives that number beside the claim's, and doesn't repeat the how-sure
+    called a number that came out different "Estimate", leaving out the number the rows set
+    aside gave. The line gives that number beside the claim's, and doesn't repeat the how-sure
     sentence."""
     line = decide_line_of(viewed_overview(), finding)
     checked = estimate_text(finding.how_sure.number, finding.how_sure.interval, finding.unit,
@@ -508,13 +508,13 @@ def test_decide_s_line_gives_the_checking_number_beside_the_claim_s(finding: Fin
     assert said not in line, line
 
 
-def test_decide_s_line_calls_a_number_that_did_not_hold_up_what_it_is() -> None:
+def test_decide_s_line_calls_a_number_that_came_out_different_what_it_is() -> None:
     finding = VIEWED_FINDINGS[3]
     assert finding.how_sure.kind == "did not hold"
     line = decide_line_of(viewed_overview(), finding)
     claimed = estimate_text(finding.number, finding.interval, finding.unit, level=finding.level)
     assert claimed in line, line
-    assert "did not hold" in line[:line.index(claimed)].lower(), line
+    assert "different there" in line[:line.index(claimed)].lower(), line
 
 
 def test_a_pointer_names_what_its_link_opens() -> None:

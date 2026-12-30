@@ -125,6 +125,7 @@ from .units import (EDGE_TOLERANCE, REACHED_THE_END, SHARE_AGAINST_WARNED,
                     without_end_text)
 from .wording import (
     count_of, graph_conditional_sentence, joined_as_list, level_against_best_text,
+    size_change_words,
 )
 
 # What an estimate compares: the two values a number moves between, or two levels of a
@@ -1424,6 +1425,19 @@ def verdict_of(difference_interval: tuple[float, float]) -> str:
     return NOT_CONSISTENT
 
 
+def verdict_sentence_of(again: float, difference: float, interval: tuple[float, float], *,
+                        level: float, units: str = "") -> str:
+    """The verdict on an estimate that the Confirmation part gave `again`, `difference` from
+    the earlier one with its `interval` at confidence `level`: whether the two are consistent,
+    where not, whether it is smaller there, larger or of the other sign, and by how much they
+    differ."""
+    size = ""
+    if verdict_of(interval) == NOT_CONSISTENT:
+        size = f"it is {size_change_words(again - difference, again)} there, and "
+    differs = differs_text(difference, interval, level=level, units=units)
+    return f"It is {verdict_of(interval)} on the Confirmation part: {size}{differs}."
+
+
 def differs_text(difference: float, interval: tuple[float, float], *, level: float,
                  units: str = "") -> str:
     """By how much an estimate made again and the earlier one differ, `difference` with its
@@ -2436,9 +2450,8 @@ def _dependence_claim(dependence: EffectDependence, graph: CausalGraph, level: f
                          f"with {first} minus the change with {second} was {amount}.")
         if not dependence.why_not_tested:
             change, interval = change_from_earlier_of(dependence, earlier, level)
-            differs = differs_text(change, interval, level=level, units=earlier.units)
-            sentences.append(f"It is {verdict_of(interval)} on the Confirmation part: "
-                             f"{differs}.")
+            sentences.append(verdict_sentence_of(dependence.difference, change, interval,
+                                                 level=level, units=earlier.units))
     sentences.append(f"This doesn't say that changing {modifier} would change these figures: "
                      f"{modifier} may only go with something else that does.")
     if others:

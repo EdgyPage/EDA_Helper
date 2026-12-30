@@ -132,10 +132,10 @@ def test_a_difference_keeps_its_sign_beside_its_direction() -> None:
 
 def test_each_how_sure_line_says_what_the_rows_set_aside_found_with_its_number() -> None:
     assert (report_claims.how_sure_text(HELD, "points", level=0.95)
-            == f"Held up on the rows set aside for checking: {MINUS}1.9 points "
+            == f"Consistent on the rows set aside for checking: {MINUS}1.9 points "
                f"(95% interval {MINUS}3.0 to {MINUS}0.7).")
     assert (report_claims.how_sure_text(DID_NOT_HOLD, "", level=0.95)
-            == "Did not hold up on the rows set aside for checking: 48.2 "
+            == "Different on the rows set aside for checking: 48.2 "
                "(95% interval 43.3 to 53.1).")
     assert (report_claims.how_sure_text(MEASURED, "%", level=0.95)
             == f"Measured on the rows set aside for checking: {MINUS}0.8% "
@@ -163,10 +163,50 @@ def test_each_how_sure_line_opens_with_its_kind_s_words(kind: str) -> None:
     assert report_claims.how_sure_text(how_sure, "%", level=0.95).startswith(words), kind
 
 
-def test_the_how_sure_words_say_held_up_and_did_not_hold_up() -> None:
+def test_the_how_sure_words_say_what_was_seen_never_a_verdict() -> None:
+    """0.6's beginner reader, stop 3: "Did not hold up" stood on an effect that was still
+    large, and "Held up" on one that had doubled."""
     assert set(report_claims.HOW_SURE_WORDS) == set(report_claims.HOW_SURE_KINDS)
-    assert report_claims.HOW_SURE_WORDS["held"] == "Held up"
-    assert report_claims.HOW_SURE_WORDS["did not hold"] == "Did not hold up"
+    assert report_claims.HOW_SURE_WORDS["held"] == "Consistent"
+    assert report_claims.HOW_SURE_WORDS["did not hold"] == "Different"
+    assert "held up" not in " ".join(report_claims.HOW_SURE_WORDS.values()).lower()
+
+
+@pytest.mark.parametrize(("number", "change", "change_interval", "said"), [
+    (48.2, -7.0, (-13.1, -0.9), "48.2 (95% interval 45.0 to 51.0), smaller by 7 (95% "
+                                "interval 1 to 13)."),
+    (-5.0, 7.0, (0.9, 13.1), "smaller by 7 (95% interval 1 to 13)."),
+    (62.2, 7.0, (0.9, 13.1), "larger by 7 (95% interval 1 to 13)."),
+    (-3.0, -7.0, (-13.1, -0.9), "of the other sign and apart by 7 (95% interval 1 to 13)."),
+])
+def test_an_estimate_that_changed_says_which_way_and_by_how_much(
+        number: float, change: float, change_interval: tuple[float, float], said: str) -> None:
+    interval = (45.0, 51.0) if number == 48.2 else (number - 3, number + 3)
+    how_sure = report_claims.compared_again(number, interval, change=change,
+                                            change_interval=change_interval)
+    assert how_sure.kind == "did not hold"
+    line = report_claims.how_sure_text(how_sure, "", level=0.95)
+    assert line.startswith("Different on the rows set aside for checking: ")
+    assert line.endswith(said), line
+
+
+def test_an_estimate_whose_change_holds_zero_is_consistent_with_the_caution() -> None:
+    how_sure = report_claims.compared_again(-1.9, (-3.0, -0.7), change=-0.4,
+                                            change_interval=(-0.9, 0.1))
+    assert how_sure.kind == "held"
+    assert report_claims.how_sure_text(how_sure, "points", level=0.95) == (
+        f"Consistent on the rows set aside for checking: {MINUS}1.9 points (95% interval "
+        f"{MINUS}3.0 to {MINUS}0.7). It differs by {MINUS}0.4 points (95% interval {MINUS}0.9 "
+        "to 0.1), an interval that holds 0. A wide interval holds 0 easily, so this doesn't "
+        "show that the two are the same.")
+
+
+def test_a_miss_beside_the_overall_one_says_which_side_of_it() -> None:
+    above = report_claims.how_sure_text(held(3.0, (2.0, 4.0), overall=1.2), "days", level=0.95)
+    assert above.endswith("(95% interval 2 to 4), above the overall figure there, 1.2 days.")
+    below = report_claims.how_sure_text(did_not_hold(0.5, (0.2, 0.8), overall=1.2), "",
+                                        level=0.95)
+    assert below.endswith("(95% interval 0.2 to 0.8), below the overall figure there, 1.2.")
 
 
 @pytest.mark.parametrize("kind", ["held", "did not hold", "measured"])
@@ -183,19 +223,19 @@ def test_not_checked_needs_its_reason() -> None:
         not_checked("")
 
 
-def test_a_claim_and_a_check_whose_intervals_both_hold_zero_never_say_it_held_up() -> None:
-    # 09's reader, stop 2: a difference that shows no direction can't "hold up" on the
-    # Confirmation part, whose own interval shows none either. The finding says what each gave.
+def test_a_claim_and_a_check_whose_intervals_both_hold_zero_say_no_direction() -> None:
+    # 09's reader, stop 2: a difference that shows no direction can't be called consistent with
+    # the Confirmation part, whose own interval shows none either. It says what each gave.
     unit = "percentage points"
     neither = finding(what="late share, 6 staff less 4", number=0.4, interval=(-0.2, 1.0),
                       unit=unit, difference=True, how_sure=held(0.3, (-0.4, 1.0)))
     text = report_claims.finding_text(neither)
-    assert "held up" not in text.lower()
+    assert "consistent" not in text.lower()
     for number, interval in [(0.4, (-0.2, 1.0)), (0.3, (-0.4, 1.0))]:
         assert report_claims.estimate_text(number, interval, unit, level=0.95) in text
     cleared = finding(what="late share, 6 staff less 4", number=0.9, interval=(0.3, 1.6),
                       unit=unit, difference=True, how_sure=held(0.8, (0.2, 1.4)))
-    assert "Held up" in report_claims.finding_text(cleared)
+    assert "Consistent on" in report_claims.finding_text(cleared)
 
 
 # --- Pointers (D37) ---------------------------------------------------------------------------

@@ -24,7 +24,7 @@ from .run_log.actions import PERSON
 from .run_plan import column_types_of
 from .steps_explore_run_log import log_columns_read, log_link, log_versions
 from .text import number_text
-from .wording import as_sentence, count_of, joined_as_list
+from .wording import as_sentence, count_of, joined_as_list, size_change_words
 
 # Why each model was the one fitted, in effects and in experiment. A category exposure, whose
 # levels are compared instead, has `_why_levels_compared`.
@@ -303,7 +303,8 @@ def log_effects(log: list[LogRow], table: ArtifactData, effects: list[NodeEffect
             change = table.data.iloc[place][["difference", "difference_low",
                                              "difference_high"]]
             parameters |= {"verdict": verdicts[place]} | _change_of(change.tolist())
-            reason = " ".join([reason, *_what_verdict_says(verdicts[place])])
+            reason = " ".join([reason, *_what_verdict_says(
+                verdicts[place], effect.estimate, change["difference"])])
         record_action(log, "effect_estimated", target=effect.target, column=effect.exposure,
                       evidence=table.id, parameters=parameters, reason=reason)
 
@@ -319,17 +320,18 @@ def _change_of(change: list[float]) -> dict[str, float | None]:
     return {name: json_number_of(value) for name, value in zip(names, change, strict=True)}
 
 
-def _what_verdict_says(verdict: str) -> list[str]:
-    """What the `verdict` on an estimate made again rests on, as a sentence; none where there is
-    no earlier estimate."""
+def _what_verdict_says(verdict: str, again: float, change: float) -> list[str]:
+    """What the `verdict` on an estimate made `again` rests on, `change` from the earlier one,
+    as a sentence; none where there is no earlier estimate."""
     if not verdict:
         return []
     if verdict == CONSISTENT:
         return ["It is called consistent since the interval of its change from the earlier "
                 "estimate holds 0. A wide interval holds 0 easily, so that doesn't show that "
                 "the two are the same."]
-    return ["It is called not consistent since the interval of its change from the earlier "
-            "estimate leaves out 0."]
+    size = size_change_words(again - change, again)
+    return [f"Beside the earlier estimate, it is {size}. It is called not consistent since the "
+            "interval of its change from the earlier estimate leaves out 0."]
 
 
 def _ends_of(contrast: tuple[float, float]) -> list[float] | None:
@@ -441,7 +443,8 @@ def log_dependences(log: list[LogRow], table: ArtifactData, tried: list[EffectDe
             parameters |= _change_of(change.tolist())
             why = " ".join(["The earlier parts found that the effect depends on "
                             f"{each.modifier}, so the same two groups are compared again.",
-                            *_what_verdict_says(verdicts[place])])
+                            *_what_verdict_says(verdicts[place], each.difference,
+                                                change["change_from_earlier"])])
         record_action(log, "dependence_tested", target=each.target, column=each.exposure,
                       evidence=table.id, parameters=parameters, reason=why)
 

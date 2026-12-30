@@ -194,24 +194,40 @@ def load_weights(folders: dict[str, Path], *, folder: str, files: dict[str, str]
                  ) -> dict[str, dict[str, object]]:
     """The model's weights, the numbers it predicts from (`arrays`), and their names, settings
     and levels (`facts`). Each of `files`, with its hash in the run, is looked for beside the
-    script, then in the run's `folder`."""
+    script, then in the run's `folder`, then in the `folder` of each run of the Study."""
     weights = {}
     for name, published in files.items():
         places = [folders["script"] / name, folders["run"] / folder / name]
-        found = [path for path in places if path.is_file()]
+        found = ([path for path in places if path.is_file()]
+                 or weights_in_study(folders["study"], f"{folder}/{name}", published))
         if not found:
             raise ValueError(f"The file {name}, which holds the model's weights, was not "
-                             f"found. Copy {' and '.join(files)} beside this script from the "
-                             f"run's {folder}.")
-        with found[0].open("rb") as handle:
-            if hashlib.file_digest(handle, "sha256").hexdigest() != published:
-                print(f"Differs from the run: {name} has changed since the run wrote it.")
+                             "found. Name the Study's folder last, or copy "
+                             f"{' and '.join(files)} beside this script from the run's "
+                             f"{folder}.")
+        if hash_of(found[0]) != published:
+            print(f"Differs from the run: {name} has changed since the run wrote it.")
         if name.endswith(".npz"):
             with np.load(found[0], allow_pickle=False) as arrays:
                 weights["arrays"] = dict(arrays)
         else:
             weights["facts"] = json.loads(found[0].read_text(encoding="utf-8"))
     return weights
+
+
+def weights_in_study(study: Path, file: str, published: str) -> list[Path]:
+    """The `file` of the run in the folder `study` that wrote it as it was `published`: another
+    run's file of the same name holds another model, so only the hash says which it is."""
+    if not study.is_dir():
+        return []
+    held = [run / file for run in sorted(study.iterdir()) if (run / file).is_file()]
+    return [path for path in held if hash_of(path) == published]
+
+
+def hash_of(path: Path) -> str:
+    """The SHA-256 hash of the file at `path`."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def read_new_rows(path: Path, folders: dict[str, Path], unusual: list[Note], *,

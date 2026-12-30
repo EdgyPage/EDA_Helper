@@ -38,12 +38,14 @@ class ExposureScope:
 
 @dataclass(frozen=True, kw_only=True)
 class Exposure:
-    """An earlier run and the evidence for overlap with the current held-out rows."""
+    """An earlier Report's run and the evidence for overlap with the current held-out rows.
+    `is_own` says that it is the current run, whose Report was written before."""
 
     run: str
     dataset: str | None = None
     target: str | None = None
     status: str = "unknown"
+    is_own: bool = False
 
 # A Source line's `made_by` for a graph a person asked for, not one a step drew.
 GRAPH_REQUEST = "Graph request"

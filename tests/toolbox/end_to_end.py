@@ -184,7 +184,8 @@ PARTIAL_COVERAGE = r"( for the [\d,]+ of [\d,]+ steps the shipped rates cover)?"
 RANGE_EXPLANATION = (r"The range in brackets shows the totals at each step's fastest and "
                      r"slowest recorded times per operation\.")
 TOPIC_ESTIMATE = re.compile(
-    rf"The Run plan estimated (?:under a minute\. {STUDY_RATES}"
+    r"(?:The Run plan|For those it) "
+    rf"estimated (?:under a minute\. {STUDY_RATES}"
     rf"|{SHIPPED_SHORT}{PARTIAL_COVERAGE}\. {SHIPPED_RATES}"
     rf"|{STUDY_RANGE}\. {STUDY_RATES} {RANGE_EXPLANATION}"
     rf"|{SHIPPED_RANGE}{PARTIAL_COVERAGE}\. {SHIPPED_RATES} {RANGE_EXPLANATION})"

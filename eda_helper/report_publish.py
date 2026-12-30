@@ -421,11 +421,12 @@ class _Selection:
     applicable: int
 
 
-def _build_overview(topics: TopicPages, selection: _Selection,
+def _build_overview(run: str, topics: TopicPages, selection: _Selection,
                     pages: list[TopicPage], index: EvidenceIndex, opening: str
                     ) -> tuple[str, dict[str, object]]:
-    """The overview's HTML and the record of it a share rebuilds it from, which names every
-    Topic: as published, left out, inapplicable or filled `elsewhere`."""
+    """The overview's HTML of the run named `run` and the record of it a share rebuilds it
+    from, which names every Topic: as published, left out, inapplicable or filled
+    `elsewhere`."""
     plans, excluded = selection.plans, selection.excluded
     navigation = f"<p>{html_page.link_html('library.html', 'Evidence library')}</p>"
     if topics.gallery.evidence:
@@ -436,7 +437,8 @@ def _build_overview(topics: TopicPages, selection: _Selection,
                                  assets=topics.assets, **topics.sizes):
             pages.append(write_page(topics.folder, page))
         navigation += f"<p>{html_page.link_html('gallery.html', 'Graph gallery')}</p>"
-    exposures = prior_exposure_of(topics.inputs.study_folder, list(topics.plan.previews))
+    exposures = prior_exposure_of(topics.inputs.study_folder, list(topics.plan.previews),
+                                  run=run)
     overview_record = {
         "warning_page_mib": topics.sizes["warning_page_mib"],
         "qualifications": topics.plan.qualifications,
@@ -446,6 +448,7 @@ def _build_overview(topics: TopicPages, selection: _Selection,
         "elsewhere": selection.elsewhere,
         "exposures": [asdict(exposure) for exposure in exposures],
         "declared_tests_left_out": topics.plan.declared_tests_left_out,
+        "findings_left_out": topics.plan.findings_left_out,
         "findings": [asdict(item) for item in topics.plan.findings
                      if item.topic in topics.pages]}
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
@@ -454,7 +457,8 @@ def _build_overview(topics: TopicPages, selection: _Selection,
                            elsewhere=selection.elsewhere, findings=topics.plan.findings,
                            exposures=exposures,
                            comparisons=_compared_with_sections(topics.inputs),
-                           declared_tests_left_out=topics.plan.declared_tests_left_out)
+                           declared_tests_left_out=topics.plan.declared_tests_left_out,
+                           findings_left_out=topics.plan.findings_left_out)
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
     html = finish_overview(topics.folder, html, topics.sizes["warning_page_mib"])
     return html, overview_record
@@ -512,10 +516,10 @@ def _page_assets(inputs: StepInputs, plan: report.ReportPlan, links: report.Repo
 
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
-             *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
+             *, run: str, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
              versions: dict[str, str], log: list[LogRow] | None) -> report.ReportLinks:
-    """Write the whole Report to `folder`. Return what its parts link to, which say of each
-    script the run couldn't write why."""
+    """Write the whole Report of the run named `run` to `folder`. Return what its parts link
+    to, which say of each script the run couldn't write why."""
     start = perf_counter()
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
@@ -547,7 +551,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     checking = perf_counter()
     index.verify(folder, [item.key for item in entries])
     verification = perf_counter() - checking
-    overview, overview_record = _build_overview(topics, selection, pages, index, opening)
+    overview, overview_record = _build_overview(run, topics, selection, pages, index, opening)
     (folder / OVERVIEW).write_text(overview, encoding="utf-8", newline="\n")
     checking = perf_counter()
     verify_pages(folder, pages, overview)
@@ -628,7 +632,8 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     entry = destination / OVERVIEW
     folder = Path(tempfile.mkdtemp(prefix=REPORT_PREFIX, dir=destination))
     try:
-        links = _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
+        links = _prepare(folder, inputs, plan, contributions, content, run=run_folder.name,
+                         rebuilt=rebuilt,
                          fillers={} if fillers is None else fillers,
                          versions=_run_versions(run_folder, rebuilt=rebuilt),
                          log=read_log(run_folder / PACKET_FOLDER))

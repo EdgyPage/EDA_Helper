@@ -10,20 +10,20 @@ Objective: explain what a Report view shows, how sure a finding is, where its de
 - **Brief**: shows the findings, with their warnings. **Decide**: shows how sure each finding is. **Evidence**: shows the whole page.
 - **Principal finding**: a claim with one number and its interval that the overview leads with. Every view holds the same Principal findings, numbered in the run's order.
 - **Rows set aside for checking**: the Split's Confirmation part, which none of the run's choices were made on. An experiment sets no rows aside.
-- **Held up**, **Did not hold up**: the run's test on the rows set aside agreed with the claim, or went against it. **Measured**: those rows gave a number that no such test decided. **Not checked**: the run didn't read those rows for the claim, and says why.
+- **Consistent**, **Different**: the run's test on the rows set aside agreed with the claim, or went against it. An estimate is consistent where the interval of the two numbers' difference holds 0. A wide interval holds 0 easily, so that doesn't show that the two are the same. A different one is said to be smaller, larger or of the other sign, and by how much. **Measured**: those rows gave a number with no such test. **Not checked**: the run didn't read those rows for the claim, and says why.
 - **Reader note**: what a reader writes on a page of the Report with its Notes button. It is kept in their browser and in the file they save, never in the Report. An **Analyst note** is part of the Report: file `09-graphs-and-notes.md`.
 - **Data packet**: the folder `packet` inside the Report's folder (`report-` and letters), which sits beside the overview. It holds each table and graph whose caption names a file after "Data packet:".
 
 ## What each view shows
 
-Brief states each finding with its warnings, ending where its detail is: "See the" and a section, a table, or a Data packet file's row. Decide groups the findings under headings in the how-sure words above, what did not hold up first, each keeping its number; under each finding, a line gives its estimate and "Where to look". Where the rows set aside held it up or not, the line names that and the number those rows gave. Evidence adds each part's method and the run's opening.
+Brief states each finding with its warnings, ending where its detail is: "See the" and a section, a table, or a Data packet file's row. Decide groups the findings under headings in the how-sure words above, what came out different first, each keeping its number; under each finding, a line gives its estimate and "Where to look". Where it is consistent or different, the line names that and the number the rows set aside gave. Evidence adds each part's method and the run's opening.
 
 ## Patterns: when the person says X, do Y
 
 | ID | The person says | Do |
 |---|---|---|
 | P1 | a view's name, "what does Decide add", "do we see different findings" | R1, R2 |
-| P2 | "how sure is it", "held up", "did not hold up", "measured", "not checked" | R3 |
+| P2 | "how sure is it", "did it hold up", "consistent", "different", "measured", "not checked" | R3 |
 | P3 | "where is the detail", "See the", "Where to look", the Data packet | R4 |
 | P4 | a link with `?view=`, "the link a colleague sent" | R5 |
 | P5 | "I rebuilt the Report, now share it" | R6 |
@@ -36,7 +36,7 @@ Brief states each finding with its warnings, ending where its detail is: "See th
 
 - **R1** Name the view the person reads and say what it shows, in the words above.
 - **R2** Every view holds the same Principal findings and warnings; never say a view drops one. A finding's number is the same in every view.
-- **R3** Quote a how-sure line word for word, with its numbers: "Held up on the rows set aside for checking: ..." In Decide's line, the estimate is the claim's number and "The rows set aside gave" is the check's; never call one the other. A group heading is not a badge. A badge is a claim's own label, such as Exploratory (R3 of file 05): quote any badge the paste gives too.
+- **R3** Quote a how-sure line word for word, with its numbers: "Consistent on the rows set aside for checking: ..." Never turn "Different" into "failed" or "not real": say which way it differs and by how much. In Decide's line, the estimate is the claim's number and "The rows set aside gave" is the check's; never call one the other. A group heading is not a badge. A badge is a claim's own label, such as Exploratory (R3 of file 05): quote any badge the paste gives too.
 - **R4** Quote a pointer as where the detail is, never its contents; a Data packet file's row names its file.
 - **R5** A link with `?view=` opens the page in that view; without one, in Evidence.
 - **R6** `run.export_topics()` always uses the original publication, even after `run.rebuild_report()`.
@@ -53,10 +53,10 @@ Brief states each finding with its warnings, ending where its detail is: "See th
 
 ### W1: a finding read in Decide
 
-Report: "Did not hold up on the rows set aside for checking.
-2. The returns share: 3.5% (95% interval 2.5% to 4.5%). Did not hold up on the rows set aside for checking: 6.5% (95% interval 5.5% to 7.5%). See the section "Returns". [table:returns] Estimate, did not hold up: 3.5% (95% interval 2.5% to 4.5%) · The rows set aside gave: 6.5% (95% interval 5.5% to 7.5%) · Where to look: Returns"
+Report: "Different on the rows set aside for checking.
+2. The returns share: 3.5% (95% interval 2.5% to 4.5%). Different on the rows set aside for checking: 6.5% (95% interval 5.5% to 7.5%), larger by 3.0% (95% interval 1.6% to 4.4%). See the section "Returns". [table:returns] Estimate, different there: 3.5% (95% interval 2.5% to 4.5%) · The rows set aside gave: 6.5% (95% interval 5.5% to 7.5%) · Where to look: Returns"
 
-Reply: In the Decide view, finding 2 did not hold up on the rows set aside for checking: the run gave a returns share of 3.5% (95% interval 2.5% to 4.5%), and the rows set aside gave 6.5% (95% interval 5.5% to 7.5%) (table:returns). The detail is in the section "Returns".
+Reply: In the Decide view, finding 2 is different on the rows set aside for checking. The run gave a returns share of 3.5% (95% interval 2.5% to 4.5%). The rows set aside gave 6.5% (95% interval 5.5% to 7.5%), larger by 3.0% (95% interval 1.6% to 4.4%) (table:returns). The detail is in the section "Returns".
 
 ## Steps
 

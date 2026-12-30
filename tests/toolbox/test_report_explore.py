@@ -315,8 +315,9 @@ def test_report_applies_edited_winner_limits_to_the_same_confirmation_facts() ->
                                                                after["suite"])
 
     assert len(warnings) == 1
-    assert "in 60.0% of the Unit resamples on the Validation part" in warnings[0]
-    assert "that suite.winner_min_first_share asks for" in warnings[0]
+    assert "in only 60.0% of the Unit resamples on the Validation part" in warnings[0]
+    assert "doesn't show that it is the best" in warnings[0]
+    assert "suite.winner_min_first_share asks for 70.0%" in warnings[0]
     assert len(before_links.drawn) == 3
     assert {key: chart.artifact.svg for key, chart in before_links.drawn.items()} == {
         key: chart.artifact.svg for key, chart in after_links.drawn.items()}

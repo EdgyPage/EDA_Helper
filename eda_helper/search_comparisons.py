@@ -12,6 +12,8 @@ from .text import MINUS, TINY_NUMBER, number_text
 
 # The Predictor list the plain fit reads, which the search keeps unless another is shown better.
 EVERY_PREDICTOR = "full"
+# The largest share of a loss that a computer's rounding of a sum makes.
+ROUNDING_SHARE = 1e-9
 # k-nearest neighbours, the model that compares its Predictor lists with its own scores, and its
 # list of every Predictor read through the principal components of their design.
 NEIGHBOUR_MODEL = "knn"
@@ -66,7 +68,8 @@ def preparation_comparison_of(model: str, alternative: str, gain: PairedGain,
                   f"they are ({AS_IS}) with its skewed ones straightened first "
                   f"({alternative}).{why} So the search kept {AS_IS}.")
     else:
-        measured = _measured_text_of(difference, interval, measure,
+        measured = _measured_text_of(difference, _without_rounding(interval, losses[AS_IS]),
+                                     measure,
                                      f"{number_text(losses[alternative])}",
                                      f"{number_text(losses[AS_IS])}")
         if interval[0] > 0:
@@ -83,10 +86,22 @@ def preparation_comparison_of(model: str, alternative: str, gain: PairedGain,
                            gain=difference, interval=interval, reason=reason)
 
 
+def _without_rounding(interval: tuple[float, float], loss: float) -> tuple[float, float]:
+    """The `interval` of the difference between two fits' losses, one of them `loss`: 0 to 0
+    where it holds 0 and both ends are only the rounding of a computer's sums."""
+    if interval[0] <= 0 and max(map(abs, interval)) <= ROUNDING_SHARE * abs(loss):
+        return 0.0, 0.0
+    return interval
+
+
 def _measured_text_of(gain: float, interval: tuple[float, float], measure: str, lower: str,
                       higher: str) -> str:
     """How much lower one fit's loss, `lower`, was than another's, `higher`, with the paired
     interval, as sentences whose last is left open."""
+    if interval == (0.0, 0.0):
+        return (f"Its Validation loss (the {measure}) was the same on these rows, {lower} "
+                f"against {higher}, but for rounding. The paired Validation interval for the "
+                "difference is 0 to 0")
     return (f"Its Validation loss (the {measure}) was {number_text(gain)} lower on these "
             f"rows, {lower} against {higher}. The paired Validation interval for that "
             f"difference is from {interval_end_text(interval[0])} to "
@@ -116,7 +131,7 @@ def _list_reason(chosen_for: str, alternative: str, gain: float | None,
                 f"smallest loss{made_by.get(alternative, '')}.{why} The {decider} took the "
                 f"{alternative} list on its loss alone.")
     measured = _measured_text_of(
-        gain, interval, measure,
+        gain, _without_rounding(interval, losses[EVERY_PREDICTOR]), measure,
         f"{number_text(losses[alternative])}{made_by.get(alternative, '')}",
         f"{number_text(losses[EVERY_PREDICTOR])}{made_by.get(EVERY_PREDICTOR, '')}")
     if fitted is not None and fitted[EVERY_PREDICTOR] != fitted[alternative]:

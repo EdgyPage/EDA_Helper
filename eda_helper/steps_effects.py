@@ -106,6 +106,7 @@ from .effects_models import (
     node_effects_of,
     units_by_order,
     verdict_of,
+    verdict_sentence_of,
 )
 from .graph import (
     COUNT,
@@ -2881,12 +2882,12 @@ def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, flo
     own interval holds 0 and the earlier one doesn't, that the Confirmation part alone can't
     tell it from 0."""
     amount, interval = difference
-    differs = differs_text(amount, interval, level=level, units=effect.units)
-    verdict = verdict_of(interval)
-    consistent = verdict == CONSISTENT
+    consistent = verdict_of(interval) == CONSISTENT
     if not effect.reaches_target:
+        differs = differs_text(amount, interval, level=level, units=effect.units)
         return _check_consistency_sentence(effect, consistent, differs)
-    sentence = f"It is {verdict} on the Confirmation part: {differs}."
+    sentence = verdict_sentence_of(effect.estimate, amount, interval, level=level,
+                                   units=effect.units)
     if (consistent and intervals.holds_zero(effect.interval)
             and not intervals.holds_zero(earlier_interval)):
         sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "

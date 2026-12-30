@@ -43,11 +43,11 @@ tolerance = 0.01
 from = "table:node-effects-scrap"
 switch_to = "decide"
 
-# contradiction: the estimate held up on the rows set aside, and the data contradict its graph.
+# contradiction: the estimate is consistent on the rows set aside, and the data contradict its graph.
 [[task]]
 id = "director-graph-contradicted"
 persona = "logistics-director"
-request = "The change in scrap held up on the rows set aside. Do the data agree with the drawn graph that the change rests on?"
+request = "The change in scrap was consistent on the rows set aside. Do the data agree with the drawn graph that the change rests on?"
 answer = "no"
 grade = "yes-no"
 from = "check:causal-graph-3"

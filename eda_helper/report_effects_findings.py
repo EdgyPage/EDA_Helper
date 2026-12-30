@@ -13,7 +13,7 @@ from .graph import CausalGraph, column_text, comes_before, event_column_named, i
 from .paths import PACKET_FOLDER
 from .records import ArtifactData
 from .report import ReportLinks
-from .report_claims import MOST_FINDINGS, HowSure, NumberClaim, Pointer
+from .report_claims import HowSure, NumberClaim, Pointer
 from .report_effects_checks import _open_questions_text
 from .report_effects_dependences import _depends_on_text, _finds_on
 from .report_effects_read import (
@@ -22,7 +22,7 @@ from .report_effects_read import (
 from .report_effects_targets import _every_unit_row, _nearly_alike_warnings_of
 from .report_overview import Finding
 from .steps_effects import (
-    CONSISTENT, DEPENDENCE_CONFIRMATION_ID, DEPENDENCE_ID,
+    DEPENDENCE_CONFIRMATION_ID, DEPENDENCE_ID,
 )
 from .text import texts_at_one_precision
 
@@ -35,7 +35,7 @@ PICKED_LIMITATION = ("A dependence picked from many pairs tends to look too larg
 
 
 def _principal_findings(read: _Read, links: ReportLinks) -> list[Finding]:
-    """The overview's Principal findings, the first `MOST_FINDINGS`: each dependence found
+    """The results the overview's Principal findings are the first of: each dependence found
     (`_dependences_found`) after the every-Unit estimate it splits, then the other every-Unit
     estimates under the drawn graphs (`_estimates_found`), those made again on the Confirmation
     part first. Each states what that part gave; however few, the overview says so under 1 or 2
@@ -47,7 +47,7 @@ def _principal_findings(read: _Read, links: ReportLinks) -> list[Finding]:
         findings += [finding for finding in [*estimates, *finds]
                      if (finding.targets, finding.measure) == split]
     findings += [estimate for estimate in estimates if estimate not in findings]
-    return findings[:MOST_FINDINGS]
+    return findings
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -110,9 +110,10 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
             and _has_interval(made_again)):
         number = float(made_again["estimate"])
         interval = (float(made_again["low"]), float(made_again["high"]))
-        checked = (report_claims.held if made_again["verdict"] == CONSISTENT
-                   else report_claims.did_not_hold)
-        how_sure = checked(number, interval)
+        how_sure = report_claims.compared_again(
+            number, interval, change=float(made_again["difference"]),
+            change_interval=(float(made_again["difference_low"]),
+                             float(made_again["difference_high"])))
         again = NumberClaim(what=_estimate_clause_of(row, drawn, "on the Confirmation part"),
                             number=number, interval=interval, unit=unit, level=links.level,
                             pointer=_row_pointer(read.artifacts[str(made_again["artifact_id"])],
@@ -161,8 +162,8 @@ def _dependences_found(read: _Read, links: ReportLinks) -> list[Finding]:
 def _dependence_finding_of(read: _Read, row: dict[str, object], drawn: CausalGraph,
                            links: ReportLinks) -> Finding:
     """The dependence in a node_effects `row` as a Principal finding: the difference between two
-    groups' changes, pointing at its own row, with whether it held up on the Confirmation part
-    by the verdict confirmation gave it, or why it wasn't made again there."""
+    groups' changes, pointing at its own row, with what the Confirmation part gave for it, or
+    why it wasn't made again there."""
     table = read.artifacts[artifact_id_of(DEPENDENCE_ID, str(row["target"]))]
     changes = " minus ".join(texts_at_one_precision(float(row["effect_in_group"]),
                                                     float(row["effect_in_other_group"])))
@@ -183,7 +184,7 @@ def _dependence_finding_of(read: _Read, row: dict[str, object], drawn: CausalGra
 
 
 def _dependence_how_sure_of(read: _Read, row: dict[str, object]) -> HowSure:
-    """Whether the dependence in a node_effects `row` held up on the Confirmation part."""
+    """What the Confirmation part gave for the dependence in a node_effects `row`."""
     table_id = artifact_id_of(DEPENDENCE_CONFIRMATION_ID, str(row["target"]))
     made_again = read.artifacts[table_id].data
     names = ["graph", "node", "exposure", "modifier"]
@@ -192,9 +193,10 @@ def _dependence_how_sure_of(read: _Read, row: dict[str, object]) -> HowSure:
     if _is_written(again["note"]):
         return report_claims.not_checked(
             f"it couldn't be made again there: {_reason_text(again['note'], table_id)}")
-    checked = (report_claims.held if again["verdict"] == CONSISTENT
-               else report_claims.did_not_hold)
-    return checked(float(again["difference"]), (float(again["low"]), float(again["high"])))
+    return report_claims.compared_again(
+        float(again["difference"]), (float(again["low"]), float(again["high"])),
+        change=float(again["change_from_earlier"]),
+        change_interval=(float(again["change_low"]), float(again["change_high"])))
 
 
 def _estimate_clause_of(row: dict[str, object], drawn: CausalGraph, part: str) -> str:

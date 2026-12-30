@@ -1298,3 +1298,20 @@ def test_the_preparation_a_model_chose_has_a_row_with_its_rule_and_the_other_s_l
         assert "unless" in row.reason and "shown better" in row.reason
         assert "takes the smallest loss" not in row.reason
         assert "straighten" in row.reason, "what the choice is, in words"
+
+
+def test_a_lead_is_called_better_only_where_the_intervals_show_it() -> None:
+    # 0.6's beginner reader, stop 29: "which is better", then "this doesn't show ... better".
+    assert "which is better" not in _lead_text_of(board_of([45.0, 45.5], [9, 9], tied=True))
+    assert "which is better" in _lead_text_of(board_of([45.0, 45.5], [9, 9], tied=False))
+
+
+def test_a_choice_a_later_pass_dropped_says_that_no_answer_was_undone() -> None:
+    # 0.6's beginner reader, stop 26.
+    rows = with_step_rows([], "models", judged_rows(3.79), [], ["late"])
+    withdrawn = [row for row in with_step_rows(rows, "models", [], [], ["late"])
+                 if row.action == "choice_withdrawn"]
+    assert withdrawn
+    for row in withdrawn:
+        assert "its later rows hold what it chose" in row.reason
+        assert "undoes no answer you gave" in row.reason
