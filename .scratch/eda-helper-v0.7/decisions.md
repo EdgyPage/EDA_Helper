@@ -584,3 +584,13 @@ The user, 2026-12-30, on a search that tries settings on samples: "Why are we do
 - Today's stages fit on at most 50,000 rows, and the interactions' screen reads at most 200,000. The moves of 0.7 don't inherit either. Their cheap scores are one pass a column, which is what makes reading every row possible.
 - Validation and Confirmation stay apart: a Segment found on the rows that judge it would prove nothing.
 - Where the memory or the time of a million rows doesn't allow it, the ticket says so with its figures, and the user decides. No limit is put in silently, and a page says how many rows a step read.
+## D66 - Each level reads only its own rows, and must prove more
+
+The user, 2026-12-30: "Just run every row without the testing. The segmentation should be indexing the remaining rows at every level such that the raw data should be shrinking at every level causing branch termination against the stricter advancement criteria at every level."
+
+- **No million-row test.** Every Training row is read, as D65 says, and 07, 10 and 14 aren't held for a timing run at that size. Their usual scaling tests stay. The maintainer read "the testing" as this run, and left a model's own settings to be tried on samples as D65 has it.
+- **A child takes its rows from its parent's rows,** never from the whole dataset again. The parts of a split share out the parent's rows, so the rows read at one level never add up to more than the level above.
+- **The bar rises with depth.** 41's search asked the same of every level: a chance of at most 20% that no slope differs. It is now 20% for the first split, 10% for the second, 5% for the third, and half again at each level after. The user set that it tightens; the halving is the maintainer's choice, and not measured.
+- **A branch ends** at the first of these: its bar isn't met on its own Training rows, or it has under the fewest rows for a Segment or under 40 of the rarer outcome. No fixed limit on depth.
+- Pruning on Validation stays as it is (D55, D58). A split that passes its bar and hasn't yet paid on Validation still grows, since a crossed weekend shows only one level down.
+- **What it may cost:** 41 kept 132 of 204 second splits, 6 of 49 third and 1 of 13 deeper. Third and deeper levels have little to lose. A weak second split could be missed, and the failure log (D64) will show it.

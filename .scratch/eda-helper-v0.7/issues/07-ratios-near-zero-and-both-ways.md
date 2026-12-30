@@ -41,4 +41,4 @@ the guide, `CHANGES.md`.
 
 ## Comments
 - 2026-12-30, by [D63](../decisions.md#d63---where-the-search-breaks): **products, sums and differences are kept beside ratios.** Today's Toolbox has them (`rules.json`'s operations) and this ticket spoke of ratios alone. More than one a branch, where 53 shows that it pays.
-- 2026-12-30, by [D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row): a ratio's cheap score, its floor and its fit read every Training row, and not the 200,000 of today's screen (`interactions.SCREEN_ROWS`). Give the time and memory at 50,000, 200,000 and 1,000,000 rows of made data.
+- 2026-12-30, by [D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row): a ratio's cheap score, its floor and its fit read every Training row, and not the 200,000 of today's screen (`interactions.SCREEN_ROWS`).

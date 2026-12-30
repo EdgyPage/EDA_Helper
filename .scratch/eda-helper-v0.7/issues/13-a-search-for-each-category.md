@@ -35,3 +35,4 @@ Design decisions · [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39--
 - A script makes one Segment's model again, and matches.
 
 ## Comments
+- 2026-12-30, by [D66](../decisions.md#d66---each-level-reads-only-its-own-rows-and-must-prove-more): 12's `segments.RowIndex.rows_of` finds a nested rule from the whole dataset's columns. Give it the parent's rows to cut from, so a branch reads no row its parent doesn't have. 14 uses the same call.
