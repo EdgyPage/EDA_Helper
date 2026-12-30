@@ -323,9 +323,9 @@ _README_LINKED = """
 ## Predictions that read other datasets
 
 Some scripts also read rows of other datasets, matched to each new row by its keys, and known
-before its cutoff, as the run did. The keys are the columns the two share, such as a customer's
-number. The cutoff is the time the row's outcome was recorded, or an earlier one the Run file
-names. These are the scripts:
+before its cutoff, or on the cutoff's own day where either time has no hour, as the run did.
+The keys are the columns the two share, such as a customer's number. The cutoff is the time the
+row's outcome was recorded, or an earlier one the Run file names. These are the scripts:
 
 {scripts}
 
@@ -422,8 +422,8 @@ def _times_text_of(links: dict[str, dict[str, object]]) -> str:
     outcome_time, *earlier = [f"`{name}`" for name in times]
     reads = "the row reads every row known by now"
     if earlier:
-        reads = (f"the row reads every row known before its {earlier[0]}, or with none, every "
-                 "row known by now")
+        reads = (f"the row reads every row known before its {earlier[0]}, or on that day where "
+                 "either time has no hour, and with none, every row known by now")
     said = [f"**{outcome_time} in the new rows is the time the outcome was recorded.** "
             f"Where there is no outcome yet, leave it empty: {reads}. The screen says how "
             "many rows had none, and what they read."]
