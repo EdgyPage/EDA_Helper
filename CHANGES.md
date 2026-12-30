@@ -16,12 +16,15 @@ In this version: [when you upgrade](#when-you-upgrade),
 
 ### When you upgrade
 
-- **A Run file from 0.5 opens as it is.** Each setting it lacks is read at its default. Two mean
-  more than they did:
-  - `effects.outcome_time_column`, where it is empty: effects now reads events up to the date that
-    prepare split the Target's dataset on. In 0.5 every event counted. Check that this date is when
-    the outcome was recorded, or name the right column.
-  - `suite.rounds` at `"gate"`: the check now only warns, and the search runs.
+- **Every effects estimate can change: check the outcome's date before you run effects again.**
+  Where `effects.outcome_time_column` is empty, effects now reads events up to the date that
+  prepare split the Target's dataset on. In 0.5 every event counted. Check that this date is when
+  the outcome was recorded, or name the right column there.
+- **A Run file from 0.5 opens as it is.** Each setting it lacks is read at its default. One more
+  setting means something else now: `suite.rounds` at `"gate"`. In 0.5 it skipped the search for a
+  Target that nothing seemed to predict. The check now only warns, and the search runs, so a run can
+  take longer (see "The Target gate warns and stops nothing" in
+  [other numbers that can differ](#other-numbers-that-can-differ)).
 - **A dataset with no times, attached to a Causal graph, is now left out of effects,** with a
   warning. If its values never change, list it in the Run file's `links` with `fixed` set to true.
 - **For Replay scripts, and to trace rows back to the Raw data, run prepare again,** then the run
@@ -39,160 +42,213 @@ In this version: [when you upgrade](#when-you-upgrade),
 
 ### Numbers that were wrong in 0.5
 
+Find your Workflow here, then read the entry the row links to.
+
+| Workflow | What was wrong | Your run is touched if | Start a new run? |
+|---|---|---|---|
+| explore, a time to event | [A Cox model's shares without the event ran too high](#the-cox-models-predicted-shares-ran-too-high) | It gives any share from a Cox model | Yes |
+| explore, a time to event | [Its hazard ratios were pulled toward 1](#the-cox-models-hazard-ratios-were-pulled-toward-1-where-many-events-share-a-day) | Many Units have the event on the same day | Yes |
+| explore, a time to event | [A share was given past the last day anyone was followed](#a-share-was-given-past-the-last-day-anyone-was-followed) | A share at 90 days equals the one at 30, or at 365 the one at 90 | Yes |
+| explore, a time to event | [Its models read rows the Split left out](#models-of-a-time-to-event-read-rows-the-split-left-out) | The Clean dataset has a row with `split_left_out` True | Yes |
+| explore | [A quantile regression could stop short of its best line](#a-quantile-regression-could-stop-short-of-its-best-line) | It has a median or 90th-percentile model, or an interval for a skewed number | Yes |
+| explore | [A Bayesian network's prediction interval had the wrong width](#a-bayesian-networks-prediction-interval-for-a-skewed-target-had-the-wrong-width) | It has such an interval, for a skewed number | Yes, for the intervals alone |
+| explore | [A group that holds one value looked certain](#a-group-that-holds-one-value-looked-certain) | It tests a group whose values are all the same | Yes |
+| explore | [Robust regression could be missing on one computer](#robust-regression-could-be-there-on-one-computer-and-missing-on-another) | Its Report says that robust regression couldn't be fitted | Yes, if you want that model |
+| any with a Run plan: explore, effects, periods | [The Run plan's checks read rows the Split left out](#the-run-plans-checks-read-rows-the-split-left-out) | The Clean dataset has a row with `split_left_out` True | Yes, to read its Run plan |
+| effects | [A category was checked again on two other levels](#effects-could-check-a-category-again-on-two-other-levels) | It checks a category exposure, such as `site`, on the Confirmation part | Yes |
+| describe | [The Split's weight was read as data](#describe-read-the-splits-weight-as-data) | Its Report names `split_stratum_weight` | Yes |
+| describe | [Pairs that go together perfectly were left out of the first findings](#describe-left-out-pairs-that-go-together-perfectly) | Its table of pairs has a Cramér's V of 1 that the first findings don't name | Yes, or read the pair in that table |
+| experiment | [Effects were given that the rows can't settle](#an-experiment-on-a-central-composite-design-could-give-effects-that-its-rows-cant-settle) | The design is a central composite one | Yes, after you leave out the runs it names and prepare again |
+| forecast | [The test for a pattern found one too often](#a-forecasts-test-for-a-pattern-found-one-too-often) | It kept a method other than seasonal naive | Yes |
+| forecast | [ARIMA was chosen by comparing fits that can't be compared](#a-forecasts-arima-was-chosen-by-comparing-fits-that-cant-be-compared) | It has an ARIMA row | No, not for this alone |
+
 Each entry says what was wrong and how to tell whether a result of yours is touched. To correct
 one, start a new run with this version on the same Clean dataset, and don't use the old number
 until you have. Where something else is needed, the entry says so.
 
-- **The Cox model's predicted shares ran too high.** The share of Units still without the event by
-  a day left out the events of that day, or of the last day before it that had any. It now counts
-  them. Where 80 of 200 Units have the event on day 30 and no Predictor matters, 0.5 gave a share
-  of 1.00 at 30 days. It is now 0.60, as the Kaplan-Meier curve's is. The calibration, the Model
-  card and `predict` change with it.
+#### The Cox model's predicted shares ran too high
 
-  *Touched:* every share of a Cox model. It matters most where many events share a day, as when
-  times were written in whole weeks or months. On made Studies, a share at 30 days moved from 0.77
-  to 0.76 where events came on any day, and from 1.00 to 0.76 where they came each 30th day.
-- **The Cox model's hazard ratios were pulled toward 1 where many events share a day.** The Cox
-  models, in the grid of tests and in the models step, took a day's events all at once (Breslow's
-  way). They now take them one after another (Efron's way), as they are fitted and in the shares.
-  On made Studies with a hazard ratio of 1.82, the model's was 1.83 before and after where times
-  were whole days. Where they were whole weeks it rose from 1.79 to 1.83, and where they were
-  months of 30 days, from 1.68 to 1.81.
+The share of Units still without the event by a day left out the events of that day, or of the last
+day before it that had any. It now counts them. Where 80 of 200 Units have the event on day 30 and
+no Predictor matters, 0.5 gave a share of 1.00 at 30 days. It is now 0.60, as the Kaplan-Meier
+curve's is. The calibration, the Model card and `predict` change with it.
 
-  *Touched:* any time-to-event run where many Units have the event on the same day. Count the
-  events on each day in your data: with one a day, nothing changes.
-- **A share was given past the last day anyone was followed.** Where a group was followed for fewer
-  than 30, 90 or 365 days, 0.5 repeated the last share, from the Cox model and the Kaplan-Meier
-  curve alike. The Report, the Model card, the calibration and `predict` now give no share there,
-  and say why. A Kaplan-Meier curve that has fallen to 0 stays at 0.
+*Touched:* every share of a Cox model. It matters most where many events share a day, as when
+times were written in whole weeks or months. On made Studies, a share at 30 days moved from 0.77
+to 0.76 where events came on any day, and from 1.00 to 0.76 where they came each 30th day.
 
-  *Touched:* any share at a day past the longest time in your data. A sign of one is a share at 90
-  days equal to the one at 30, or at 365 equal to the one at 90.
-- **Models of a time to event read rows the Split left out.** The Split leaves out a row that is
-  too close to another part: by its date, or since its Unit has rows in another part too. The Cox
-  model and its baseline were fitted on such rows and scored on them, though no other model was. A
-  Unit held out for Validation could so be learned from in Training, which can make a Validation
-  score too good. The models, and the table of how long until the event in each Segment, now read
-  only the rows the Split kept. A Unit with several rows is followed from the first of its rows
-  that was kept. Harrell's C, the calibration, the hazard ratios and the Segments can differ, for
-  better or worse.
+#### The Cox model's hazard ratios were pulled toward 1 where many events share a day
 
-  *Touched:* a time-to-event run whose Clean dataset has any row with `split_left_out` True. With
-  none, nothing changes.
-- **Effects could check a category again on two other levels.** In 0.4 and 0.5, an estimate for a
-  category, such as `site`, was made again on the Confirmation part between the reference level and
-  the level furthest from it on those rows. They could be other levels than before. The run
-  subtracted the two numbers and called the result consistent or not. So north against south could
-  be set beside east against south, or south against north, which turns the sign around. It is now
-  the two levels of the earlier estimate, whichever do best there. Where the Confirmation part has
-  no Unit at one of them, the Report says so and gives no estimate. The Report also says now that
-  these comparisons take every Unit as independent.
+The Cox models, in the grid of tests and in the models step, took a day's events all at once
+(Breslow's way). They now take them one after another (Efron's way), as they are fitted and in the
+shares. On made Studies with a hazard ratio of 1.82, the model's was 1.83 before and after where
+times were whole days. Where they were whole weeks it rose from 1.79 to 1.83, and where they were
+months of 30 days, from 1.68 to 1.81.
 
-  *Touched:* the Confirmation part's estimate, interval, difference and verdict for a category
-  exposure. In made examples with no direction named as better, 0.5 compared other levels, or the
-  same two the other way round, in at least half of the checks. Numbers, yes/no columns, and every
-  estimate on the Training and Validation parts are as they were.
-- **Describe read the Split's weight as data.** Where prepare took more rows from some groups than
-  their share, the Clean dataset holds each row's weight in `split_stratum_weight`. Describe
-  measured that column like any other: it had a distribution, a weekly chart and a VIF, it could be
-  in the pair the Report leads with, and it changed the overlap of other columns, the groups of
-  rows and the count of columns. In a test of 600 rows, the first pair was `size` and the weight
-  (Pearson r -0.979), and `site` had an infinite VIF. Without the weight, the first pair is `size`
-  and `site` (0.979), and `site` has a VIF of 23.8. Describe now leaves out `part`,
-  `split_left_out` and `split_stratum_weight` everywhere. The Run summary of every run, and a
-  forecast's or an experiment's count of columns, leave them out too.
+*Touched:* any time-to-event run where many Units have the event on the same day. Count the
+events on each day in your data: with one a day, nothing changes.
 
-  *Touched:* a describe run whose Clean dataset has the column `split_stratum_weight`. Look for
-  that name in its Report. The other pairs' own numbers are the same.
-- **Describe left out pairs that go together perfectly.** Where two categories name the same
-  places, rounding put Cramér's V at 1.0000000000000002, outside its own interval of 1 to 1, and
-  the Report left the pair out of its first findings. Cramér's V, and epsilon squared in explore's
-  tests, now stay within 0 to 1 and inside their intervals. The Report says that such a pair often
-  means that one column is made from the other or says the same thing.
+#### A share was given past the last day anyone was followed
 
-  *Touched:* a describe run whose table of pairs has a Cramér's V of 1 that the first findings
-  don't name.
-- **A Bayesian network's prediction interval for a skewed Target had the wrong width.** Such an
-  interval is measured from two fitted lines, one low and one high. The run set the width on the
-  lines of the full list of Predictors, but `predict` added it to lines of the graph's own columns,
-  so the interval wasn't the one that had been checked. The run now sets the width on the network's
-  own two lines, for its published intervals and coverage and for `predict`. On 48 made Studies of
-  400 to 3,000 rows, with an aim of 90%, the old intervals from `predict` held 94.2% of fresh rows
-  on average, and the new ones hold 90.1%. They are 6% narrower in the middle Study.
+Where a group was followed for fewer than 30, 90 or 365 days, 0.5 repeated the last share, from the
+Cox model and the Kaplan-Meier curve alike. The Report, the Model card, the calibration and
+`predict` now give no share there, and say why. A Kaplan-Meier curve that has fallen to 0 stays at
+0.
 
-  *Touched:* only the intervals of a Bayesian network on a skewed number. Its predictions and
-  scores are the same.
-- **An experiment on a central composite design could give effects that its rows can't settle.** In
-  such a design some of one Factor's levels are only run along with another's. The run now stops
-  before any fit and says which runs to leave out with a Cleaning script. It also stops for centre
-  points, runs with every Factor midway at once. 0.5 stopped there too, but only after the fit,
-  with "A p-value must be between 0 and 1".
+*Touched:* any share at a day past the longest time in your data. A sign of one is a share at 90
+days equal to the one at 30, or at 365 equal to the one at 90.
 
-  *Touched:* an experiment run that gave effects on a central composite design. Don't use them.
-  Leave those runs out, prepare again, and run the experiment on the new Clean dataset.
-- **A forecast's test for a pattern found one too often.** It is meant to find a pattern in 5% of
-  series that hold none. In 0.5 it found one in 10% to 17% of made series of 78 to 260 weeks, and
-  now in 4% to 5%. It reads at most a fifth as many lags as there are weeks, and compares its
-  statistic with that of made noise. Seasonal naive can now be kept where another method was.
+#### Models of a time to event read rows the Split left out
 
-  *Touched:* a forecast that kept a method other than seasonal naive. Most at risk is one whose
-  pattern had a p-value not far under 0.05.
-- **A forecast's ARIMA was chosen by comparing fits that can't be compared.** So 0.5 differenced
-  every series tried, and the same weeks in dollars or in thousands of dollars could give different
-  models. A test (KPSS) now says first whether to difference, and the units no longer matter. That
-  is what changed, and not that forecasts got better. On 60 made series of each of 4 kinds, at 91
-  and at 156 weeks, the misses on the last 13 weeks were from 5% smaller to 3% larger by the kind
-  of series, and chance alone could give each of those differences.
+The Split leaves out a row that is too close to another part: by its date, or since its Unit has
+rows in another part too. The Cox model and its baseline were fitted on such rows and scored on
+them, though no other model was. A Unit held out for Validation could so be learned from in
+Training, which can make a Validation score too good. The models, and the table of how long until
+the event in each Segment, now read only the rows the Split kept. A Unit with several rows is
+followed from the first of its rows that was kept. Harrell's C, the calibration, the hazard ratios
+and the Segments can differ, for better or worse.
 
-  *Touched:* the ARIMA row of each forecast's methods, and the forecast itself where ARIMA was
-  kept. An old forecast isn't shown to be worse, so there is no need to redo it for this alone.
-- **The Run plan's checks read rows the Split left out.** They are the check for a Predictor that
-  gives its Target away, the difference in a Target's mean that the data could show, and the counts
-  of Validation rows and Units in each group. Those numbers, and which Predictors the plan proposes
-  leaving out, can change.
+*Touched:* a time-to-event run whose Clean dataset has any row with `split_left_out` True. With
+none, nothing changes.
 
-  *Touched:* any run whose Clean dataset has a row with `split_left_out` True. In our example, the
-  difference the data could show moved from 21.38 to 21.05. Read a new Run plan before you rely on
-  what the old one said was safe.
-- **Robust regression could be there on one computer and missing on another.** Where two terms say
-  the same thing, such as the marks of two columns missing on the same rows, rounding decided
-  whether its standard errors could be worked out. On some processors they couldn't, and the run
-  left the model out. It is now fitted on every computer: those two terms have no standard error,
-  and every other term keeps its own.
+#### Effects could check a category again on two other levels
 
-  *Touched:* a run whose Report says that robust regression couldn't be fitted.
-- **A quantile regression could stop short of its best line.** It stopped at a place that differed
-  between computers by up to 9% of a prediction. When the fit converges, no other line now fits the
-  rows it read (at most 50,000) better, to within rounding. A fit can still stop early, and its
-  Model card then says so. Where several lines fit equally well, a fixed rule picks one; the
-  Statistics guide's entry on quantile regression gives it. When most of a Target is 0, a
-  coefficient that had no standard error can now have one. The prediction intervals of every skewed
-  Target come from quantile regressions, so they can change too. A few of them had the same width
-  at every row, because a fit didn't converge. Where that fit now converges, their width can differ
-  from row to row. With a long Predictor list, the interval's fits can read more Training rows than
-  before, since they need less memory, and that can change the interval too.
+In 0.4 and 0.5, an estimate for a category, such as `site`, was made again on the Confirmation part
+between the reference level and the level furthest from it on those rows. They could be other levels
+than before. The run subtracted the two numbers and called the result consistent or not. So north
+against south could be set beside east against south, or south against north, which turns the sign
+around. It is now the two levels of the earlier estimate, whichever do best there. Where the
+Confirmation part has no Unit at one of them, the Report says so and gives no estimate. The Report
+also says now that these comparisons take every Unit as independent.
 
-  *Touched:* the median and 90th-percentile models, and the intervals of any skewed number. In a
-  small copy of our example the move was small: coverage went from 89.1% to 88.9%, and no model
-  picked changed. In the whole example, 0.5's fits didn't converge, so each model had an interval
-  of its own, of one width, and their coverage of order value ran from 88.3% to 89.1%. The fits now
-  converge, so every model shares one interval, whose coverage is 90.8%. The Report says so there:
-  equal coverage doesn't mean that the models are equally good.
-- **A group that holds one value looked certain.** Some of explore's tests change their result
-  where every value of a group is the same:
-  - The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
-    value. Before, the interval could have no width, which read as certainty. The gap itself is
-    still given, and the note names the groups.
-  - Welch's ANOVA gives no p-value where a group holds one value. Before, rounding could give it
-    one near 0, for a value such as 0.1. The note names the groups and says to read
-    Kruskal-Wallis's test, run beside it. The claim gives that note, and no longer says that the
-    two tests part.
-  - The F-test of two variances, and the test of one standard deviation against a standard, give no
-    p-value and no ratio where rounding once gave them. Two levels where every Unit moves by the
-    same amount but for rounding aren't tested, as where it is exactly the same.
+*Touched:* the Confirmation part's estimate, interval, difference and verdict for a category
+exposure. In made examples with no direction named as better, 0.5 compared other levels, or the
+same two the other way round, in at least half of the checks. Numbers, yes/no columns, and every
+estimate on the Training and Validation parts are as they were.
 
-  *Touched:* a test on a group whose values are all the same, such as a site whose every row reads
-  0.
+#### Describe read the Split's weight as data
+
+Where prepare took more rows from some groups than their share, the Clean dataset holds each row's
+weight in `split_stratum_weight`. Describe measured that column like any other: it had a
+distribution, a weekly chart and a VIF, it could be in the pair the Report leads with, and it
+changed the overlap of other columns, the groups of rows and the count of columns. In a test of 600
+rows, the first pair was `size` and the weight (Pearson r -0.979), and `site` had an infinite VIF.
+Without the weight, the first pair is `size` and `site` (0.979), and `site` has a VIF of 23.8.
+Describe now leaves out `part`, `split_left_out` and `split_stratum_weight` everywhere. The Run
+summary of every run, and a forecast's or an experiment's count of columns, leave them out too.
+
+*Touched:* a describe run whose Clean dataset has the column `split_stratum_weight`. Look for
+that name in its Report. The other pairs' own numbers are the same.
+
+#### Describe left out pairs that go together perfectly
+
+Where two categories name the same places, rounding put Cramér's V at 1.0000000000000002, outside
+its own interval of 1 to 1, and the Report left the pair out of its first findings. Cramér's V, and
+epsilon squared in explore's tests, now stay within 0 to 1 and inside their intervals. The Report
+says that such a pair often means that one column is made from the other or says the same thing.
+
+*Touched:* a describe run whose table of pairs has a Cramér's V of 1 that the first findings
+don't name.
+
+#### A Bayesian network's prediction interval for a skewed Target had the wrong width
+
+Such an interval is measured from two fitted lines, one low and one high. The run set the width on
+the lines of the full list of Predictors, but `predict` added it to lines of the graph's own
+columns, so the interval wasn't the one that had been checked. The run now sets the width on the
+network's own two lines, for its published intervals and coverage and for `predict`. On 48 made
+Studies of 400 to 3,000 rows, with an aim of 90%, the old intervals from `predict` held 94.2% of
+fresh rows on average, and the new ones hold 90.1%. They are 6% narrower in the middle Study.
+
+*Touched:* only the intervals of a Bayesian network on a skewed number. Its predictions and
+scores are the same.
+
+#### An experiment on a central composite design could give effects that its rows can't settle
+
+In such a design some of one Factor's levels are only run along with another's. The run now stops
+before any fit and says which runs to leave out with a Cleaning script. It also stops for centre
+points, runs with every Factor midway at once. 0.5 stopped there too, but only after the fit, with
+"A p-value must be between 0 and 1".
+
+*Touched:* an experiment run that gave effects on a central composite design. Don't use them.
+Leave those runs out, prepare again, and run the experiment on the new Clean dataset.
+
+#### A forecast's test for a pattern found one too often
+
+It is meant to find a pattern in 5% of series that hold none. In 0.5 it found one in 10% to 17% of
+made series of 78 to 260 weeks, and now in 4% to 5%. It reads at most a fifth as many lags as there
+are weeks, and compares its statistic with that of made noise. Seasonal naive can now be kept where
+another method was.
+
+*Touched:* a forecast that kept a method other than seasonal naive. Most at risk is one whose
+pattern had a p-value not far under 0.05.
+
+#### A forecast's ARIMA was chosen by comparing fits that can't be compared
+
+So 0.5 differenced every series tried, and the same weeks in dollars or in thousands of dollars
+could give different models. A test (KPSS) now says first whether to difference, and the units no
+longer matter. That is what changed, and not that forecasts got better. On 60 made series of each of
+4 kinds, at 91 and at 156 weeks, the misses on the last 13 weeks were from 5% smaller to 3% larger
+by the kind of series, and chance alone could give each of those differences.
+
+*Touched:* the ARIMA row of each forecast's methods, and the forecast itself where ARIMA was
+kept. An old forecast isn't shown to be worse, so there is no need to redo it for this alone.
+
+#### The Run plan's checks read rows the Split left out
+
+They are the check for a Predictor that gives its Target away, the difference in a Target's mean
+that the data could show, and the counts of Validation rows and Units in each group. Those numbers,
+and which Predictors the plan proposes leaving out, can change.
+
+*Touched:* any run whose Clean dataset has a row with `split_left_out` True. In a small
+copy of the README's example, the difference that `order_value` could show moved from 21.38 to
+21.05. In the README's example itself, 0.6 gives 5.407. Read a new Run plan before you rely on
+what the old one said was safe.
+
+#### Robust regression could be there on one computer and missing on another
+
+Where two terms say the same thing, such as the marks of two columns missing on the same rows,
+rounding decided whether its standard errors could be worked out. On some processors they couldn't,
+and the run left the model out. It is now fitted on every computer: those two terms have no standard
+error, and every other term keeps its own.
+
+*Touched:* a run whose Report says that robust regression couldn't be fitted.
+
+#### A quantile regression could stop short of its best line
+
+It stopped at a place that differed between computers by up to 9% of a prediction. When the fit
+converges, no other line now fits the rows it read (at most 50,000) better, to within rounding. A
+fit can still stop early, and its Model card then says so. Where several lines fit equally well, a
+fixed rule picks one; the Statistics guide's entry on quantile regression gives it. When most of a
+Target is 0, a coefficient that had no standard error can now have one. The prediction intervals of
+every skewed Target come from quantile regressions, so they can change too. A few of them had the
+same width at every row, because a fit didn't converge. Where that fit now converges, their width
+can differ from row to row. With a long Predictor list, the interval's fits can read more Training
+rows than before, since they need less memory, and that can change the interval too.
+
+*Touched:* the median and 90th-percentile models, and the intervals of any skewed number. In a
+small copy of the README's example the move was small: coverage went from 89.1% to 88.9%, and no
+model picked changed. In the README's example itself, 0.5's fits didn't converge, so each model
+had an interval of its own, of one width, and their coverage of order value ran from 88.3% to
+89.1%. The fits now converge, so every model shares one interval, whose coverage is 90.8%. The
+Report says so there: equal coverage doesn't mean that the models are equally good.
+
+#### A group that holds one value looked certain
+
+Some of explore's tests change their result where every value of a group is the same:
+
+- The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
+  value. Before, the interval could have no width, which read as certainty. The gap itself is
+  still given, and the note names the groups.
+- Welch's ANOVA gives no p-value where a group holds one value. Before, rounding could give it
+  one near 0, for a value such as 0.1. The note names the groups and says to read
+  Kruskal-Wallis's test, run beside it. The claim gives that note, and no longer says that the
+  two tests part.
+- The F-test of two variances, and the test of one standard deviation against a standard, give no
+  p-value and no ratio where rounding once gave them. Two levels where every Unit moves by the
+  same amount but for rounding aren't tested, as where it is exactly the same.
+
+*Touched:* a test on a group whose values are all the same, such as a site whose every row reads
+0.
 
 ### Other numbers that can differ
 
@@ -406,6 +462,10 @@ and the scores can differ from 0.5's.
   which agrees with it to 8 digits there.
 
 ### Scripts, weights and new rows
+
+To predict new rows, use `predict` in a notebook with the Toolbox, for a model on the "full" or
+"pruned" Predictors. Use the model's predicting script where there is no Toolbox, for a model the
+search found, and for one that `predict` refuses, such as one that reads a mean over a group.
 
 - **A Replay script checks a model without EDA Helper.** An explore run now writes one for every
   kind of model it fits, in the Data packet's `replay` folder. It is two files that belong
@@ -628,7 +688,9 @@ and the scores can differ from 0.5's.
     part needs for its score there to be the fairer size.
   - The Proposal to group by a column now says that the Split will try to balance its parts by that
     column.
-  - The README now says which steps run again after a Decision.
+  - The README now says which steps run again after a Decision and how long explore takes, and its
+    numbers are those of a run made by its own steps. It has a few lines on each of the other five
+    Workflows, and sections on new rows, Replay scripts, the run log and notes.
   - The sentence that sets the search's winner beside the best plain fit on Confirmation now says
     which way each end of its interval goes. The number could look outside its own interval.
   - The folded table of prediction coverage in each Segment now names the Segments that warn, where
