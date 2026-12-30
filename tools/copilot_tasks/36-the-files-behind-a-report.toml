@@ -28,7 +28,7 @@ id = "T3602"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-My prepare run printed this warning about raw/orders.csv. Is the Clean dataset still fine to use?
+My prepare run warned that somebody saved raw/orders.csv again while it was running. Is the Clean dataset still fine to use?
 """
 report = """
 Warning: raw/orders.csv changed while this prepare run was under way, so the Clean dataset, or its
@@ -84,4 +84,47 @@ They are the weights of model-card:late-logit-full: the numbers it predicts from
 with `allow_pickle=False`, which runs no code. They can hold Training values, so keep them, and the
 rest of `models/`, out of anything you share unless your colleague may see the data. To predict new rows,
 the run's predicting script reads them and prepares the rows too: see `35-a-predicting-script.md`.
+"""
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T3605"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+This Model card and my run's versions.json don't agree on numpy. Which one was the model fitted with, and
+does it matter?
+"""
+report = """
+model-card:churned-logit-full
+versions: numpy 2.1.3, scikit-learn 1.6.1
+packet/versions.json: numpy 2.3.0, scikit-learn 1.6.1
+"""
+must_cite = ["model-card:churned-logit-full"]
+good_answer = """
+Go by the card: this model was fitted with numpy 2.1.3 (model-card:churned-logit-full).
+`packet/versions.json` holds the versions of the last sitting that ran a step, so the run was carried on
+later with 2.3.0. Another version can change the last digits of a result.
+"""
+
+[[task]]
+id = "T3606"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I have a visits file on my desk. Is it the one this table was made from? My copy's hash starts with e07b.
+"""
+report = """
+packet/trace.json, for packet/table/column-profile.csv [table:column-profile]
+files: table/column-profile.csv, made by column_proposals
+steps: column_proposals, given raw/visits.csv
+raw_data: raw/visits.csv, sha256 starts with a94c
+"""
+must_cite = ["table:column-profile"]
+good_answer = """
+No, it isn't the same file: the run's raw/visits.csv has a hash that starts with a94c, and yours starts
+with e07b. At least one byte differs, and the hash doesn't say what. The step column_proposals, which made
+table:column-profile, was given the file with the first hash.
 """

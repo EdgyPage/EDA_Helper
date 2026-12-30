@@ -28,7 +28,7 @@ id = "T3702"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-This is from a Model card.
+This is from a Model card, on a column that the model reads through a log.
 So if we raise order size from 20 to 90, cost goes up by 6.4?
 """
 report = """

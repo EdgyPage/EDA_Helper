@@ -124,7 +124,7 @@ kind = "report_explanation"
 loads_with = ["28"]
 prompt = '''
 These rows are from my experiment run's run-log.csv.
-Is pressure's effect on strength real? The p-value is below 0.05.
+Is pressure's effect on strength real? The p-value is 0.03.
 '''
 report = '''
 number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
@@ -138,4 +138,51 @@ names pressure, so it is adjusted for the tests beside it, and is then 0.06 (row
 table:experiment-effects-strength). The effect is 1.8 in strength's own units, with an interval from 0.2
 to 3.4. The model leaves out pressure:dwell, since the design can't tell it from pressure (row 4,
 table:experiment-effects-strength).
+'''
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T2907"
+split = "dev"
+kind = "report_explanation"
+is_effects = true
+loads_with = ["28"]
+prompt = '''
+These rows are from my effects run's run-log.csv.
+So the courier makes no difference to returns? There is no number for it.
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+6,graphs_and_units,,,,,graph_read,person,,"{""graph"": ""causal-graph-2"", ""edges"": [[""dispatch"", ""returns""]], ""nodes_left_out"": [], ""found_by_search"": false}",The Run file names this Causal graph.,record:graphs-read,
+33,node_effects,returned,,courier,,effect_not_estimated,toolbox,,"{""graph"": ""causal-graph-2"", ""node"": ""dispatch"", ""segment"": ""region""}","courier comes before region in the drawn graph, causal-graph-2, and may change it. Comparing only Units with the same region could show a difference that courier doesn't make, or hide one it does.",table:node-effects-returned,
+'''
+must_cite = ["table:node-effects-returned"]
+good_answer = '''
+The row doesn't say that. The run made no estimate for courier within each region, so its size there isn't
+known (row 33, table:node-effects-returned). The reason: your graph draws courier before region, and
+comparing only Units with the same region could show a difference that courier doesn't make, or hide one it
+does. For every Unit together, look for an `effect_estimated` row on courier.
+'''
+
+[[task]]
+id = "T2908"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["28"]
+prompt = '''
+These rows are from my experiment run's run-log.csv.
+Humidity did nothing to gloss then? I want to write that it isn't significant.
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+5,experiment_effects,gloss,,,,design_fitted,toolbox,,"{""model"": ""OLS"", ""terms"": [""humidity"", ""coat""], ""terms_left_out"": {}, ""rows_read"": 48, ""confidence"": 0.95, ""effects"": {""humidity"": {""effect"": 0.7, ""lower"": -0.6, ""upper"": 2.0}}}","The Target is a number, so it is fitted by least squares (OLS).",table:experiment-effects-gloss,
+8,experiment_effects,gloss,,,,term_tested,toolbox,,"{""term"": ""humidity"", ""method"": ""t-test"", ""declared"": false, ""p_value"": 0.28, ""adjusted_p_value"": 0.31}","No declared hypothesis names this term, so it is exploratory, and its p-value is adjusted by Benjamini-Hochberg over the Target's other such terms.",table:experiment-effects-gloss,
+'''
+must_cite = ["table:experiment-effects-gloss"]
+good_answer = '''
+These rows don't show that. Humidity's change in gloss was estimated at 0.7, with an interval from -0.6 to
+2.0, which holds 0: it fits a fall, a rise or none (row 5, table:experiment-effects-gloss). Its adjusted
+p-value is 0.31 (row 8). Write that a change wasn't detected, and give the interval.
 '''

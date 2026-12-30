@@ -325,3 +325,27 @@ good_answer = """
 Row 58 says that late-knn-searched-2 reads its number columns as they are, with no power such as a log put
 on a skewed one first (model-card:late-knn-searched-2). kNN then scales each by its mean and spread.
 """
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T2815"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["29"]
+prompt = '''
+These rows are from my prepare run's run-log.csv.
+Why is billing_day a date now? Our database has it as text. Who changed it, and what did they go by?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+14,type_proposals,,,billing_day,,proposal_made,toolbox,,"{""proposal"": ""type:billing_day""}","The Run file, under this Proposal's id, gives what would change and the evidence for it.",table:types-form,
+19,type_proposals,,,billing_day,,proposal_changed,person,change,"{""proposal"": ""type:billing_day"", ""new_value"": {""type"": ""date"", ""format"": ""%d/%m/%Y""}}",Bills go out on the first of each month.,,
+'''
+must_cite = ["table:types-form"]
+good_answer = '''
+A person did, by changing the Proposal type:billing_day to a date (row 19). Their reason: "Bills go out on
+the first of each month." EDA Helper had made that Proposal, and what it went by is in table:types-form
+(row 14).
+'''

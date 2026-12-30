@@ -33,7 +33,7 @@ id = "T3502"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What does this row of my predictions file say? The visits are in another dataset the model reads.
+What does this row of my predictions file say? The script that came with my run wrote it. The visits are in another dataset the model reads.
 """
 report = """
 model-card:late-logit-full

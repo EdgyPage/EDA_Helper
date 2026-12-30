@@ -88,7 +88,7 @@ kind = "report_explanation"
 loads_with = ["06"]
 is_effects = true
 prompt = """
-This is what my effects run's Report says about my drawn graph.
+This is what my effects run's Report says about an arrow in the graph I drew.
 What does this mean for my estimate, and what do I check?
 """
 report = """

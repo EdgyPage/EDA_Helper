@@ -111,7 +111,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["05"]
 prompt = """
-This is from my explore run's Report.
+This is from my explore run's Report, on how long our orders wait to be shipped.
 Why is there no 90-day figure for the north, and what do I tell the team?
 """
 report = """
