@@ -293,6 +293,11 @@ ACTIONS: dict[str, Action] = {
                 "offered is missing, and explore marks that itself.",
         columns=("target", "column"),
         parameters={"marks": "the Predictor whose missing rows it marks"}),
+    "left_out_by_graph": Action(
+        meaning="No model of the Target reads this Predictor, since the Causal graph the Run "
+                "file names puts it at a Node that is neither the Target's own nor upstream of "
+                "it, or doesn't say which Node it is at.",
+        columns=("target", "column", "evidence")),
     "levels_kept": Action(
         meaning="A category is read with its most common levels, and the rest as one level.",
         by=(PERSON,), columns=("target", "column", "evidence"), parameters={

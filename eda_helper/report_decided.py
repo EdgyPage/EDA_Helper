@@ -48,7 +48,7 @@ FILTERS = {"action": "Action", "target": "Target", "model": "Model", "column": "
 # The actions that leave something out, by what they leave out.
 _LEFT_OUT = {"Models": ("model_dropped", "model_refused", "model_not_scored", "model_unranked"),
              "Columns": ("column_left_out", "columns_not_offered", "repeated_mark_left_out",
-                         "predictor_removed"),
+                         "left_out_by_graph", "predictor_removed"),
              "Datasets": ("dataset_left_out",),
              "Rows": ("rows_removed", "rows_left_out")}
 # The actions whose `left_out` gives each column a measurement didn't read, with why.

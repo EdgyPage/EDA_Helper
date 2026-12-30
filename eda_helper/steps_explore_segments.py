@@ -33,7 +33,8 @@ from .segments import (
 from .steps_explore import (
     MEASURE_TYPES, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
     UNUSUAL_ROWS_ID, WITH_INTERACTIONS, YEARS_TO_TEST_PERSISTENCE, _opened_columns,
-    _event_words_of, _for_each_target, _profile_of, _table_artifact, _whose_of,
+    _event_words_of, _for_each_target, _profile_of, _segment_columns_of, _table_artifact,
+    _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile
 from .steps_explore_model_rows import FitCheckpoints, _part_positions_of, _units_at
@@ -99,7 +100,7 @@ def _segments_of_kind(inputs: StepInputs, target: str, *, saved: FitCheckpoints 
     profile = _profile_of(inputs.earlier, target)
     if profile["time_to_event"] is None:
         return _segments_of(inputs, target, saved)
-    grouping = _grouping_of(inputs.run_file)
+    grouping = _grouping_of(inputs.run_file, profile)
     segments = _time_to_event_segments_of(inputs, profile, VALIDATION, grouping)
     return StepResult(artifacts=[_segment_profile_of(target, grouping, {}, segments.n),
                                  segments], sizes={"K": 1})
@@ -156,10 +157,11 @@ def _segments_of(inputs: StepInputs, target: str, saved: FitCheckpoints | None) 
     return replace(result, sizes=gathered_sizes(met))
 
 
-def _grouping_of(run_file: dict[str, object]) -> list[str]:
-    """The Grouping columns the Run file names that aren't also Period columns."""
+def _grouping_of(run_file: dict[str, object], profile: dict[str, object]) -> list[str]:
+    """The Grouping columns the Run file names that aren't also Period columns, and that may
+    make Segments of the Target of `profile`."""
     columns = run_file["columns"]
-    return [name for name in columns["grouping_columns"]
+    return [name for name in _segment_columns_of(profile, columns["grouping_columns"])
             if name not in columns["period_columns"]]
 
 
@@ -199,8 +201,10 @@ def _validation_segment_rows_of(inputs: StepInputs, profile: dict[str, object], 
                                 ) -> tuple[_PartRows, list[str], dict[str, str]]:
     """Open Validation rows with the Grouping, Period and unusual-row marks for discovery."""
     columns = inputs.run_file["columns"]
-    periods = _named_period_columns_of(inputs.study_folder, profile, columns["period_columns"])
-    grouping = [name for name in columns["grouping_columns"] if name not in periods]
+    periods = _named_period_columns_of(
+        inputs.study_folder, profile, _segment_columns_of(profile, columns["period_columns"]))
+    grouping = [name for name in _segment_columns_of(profile, columns["grouping_columns"])
+                if name not in periods]
     unusual = _unusual_row_numbers(inputs, profile)
     validation = _part_rows_of(inputs.study_folder, profile, rows, VALIDATION,
                                grouping, periods, unusual_rows=unusual)
@@ -290,6 +294,9 @@ def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRow
     periods = None
     if date is not None:
         periods = table[date].to_numpy()
+        if not _segment_columns_of(profile, [date]):
+            # The rows' order in time still counts, but no Segment is made from the date.
+            date = None
     unusual = None
     if unusual_rows is not None:
         unusual = unusual_segment_of(np.flatnonzero(np.isin(positions + 1, unusual_rows)))

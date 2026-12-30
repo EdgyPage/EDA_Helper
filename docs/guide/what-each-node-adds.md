@@ -33,6 +33,29 @@ hours before the outcome for the bakes and 6 for the mixes, each a median over t
 Where the graph draws no order between two datasets, time orders them too. A column made from
 several Nodes, such as an interaction, joins with the last of them.
 
+**Which columns a Causal graph lets a Target use.** Where the Run file names a Causal graph, each
+Target's models read the columns of its own Node and of every Node upstream of it, and no others. In
+a process of dispatch, transit and delivery, the delivery's hours can be predicted from the dispatch
+and transit columns. They can't be predicted from the invoice, which comes after the delivery and may
+repeat its answer. The Run plan and the Report name each column left out, with why.
+
+- A column that no Node lists takes its dataset's Node, where the dataset is on one Node alone. Where
+  it is on several, a column of the Target's own dataset is used, with a warning, and any other is
+  left out. A column whose dataset is on no Node is left out.
+- A column that prepare made from others is used only if every one of those columns may be used. A
+  column added by a Cleaning script is placed by the Node that lists it, since the Toolbox can't tell
+  which columns the script read.
+- The limit holds for a Grouping or Period column too: one left out makes no Segment for that Target,
+  and explore makes no column from it.
+- Where several graphs are named, a column needs every graph that has a Node for the Target to allow
+  it. A graph that has none limits nothing, and the Run plan warns of that.
+
+The Report also lists the graph's Nodes that the chosen model reads, and whether each is shown to
+help: whether the model's score gets worse when the values it reads there are shuffled. For a
+time-to-event Target, the list says what the model reads and not whether it helps. In that list a Node
+is the graph's own, not one dataset. A gain is measured another way, by fitting the model again
+without the later Nodes, so a Node can be shown to help in the list and not be shown to add.
+
 ## What it assumes, and how the Toolbox checks
 
 - **The same rows at every step.** Every fit reads the same Training rows and is scored on the same

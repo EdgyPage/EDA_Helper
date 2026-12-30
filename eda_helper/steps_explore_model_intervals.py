@@ -18,7 +18,9 @@ from .conformal import (
     calibrate_intervals, calibrate_sets, quantile_ends_of,
 )
 from .records import ArtifactData, StepInputs
-from .steps_explore import NOT_COMPARED_ROWS, _opened_columns, _table_artifact
+from .steps_explore import (
+    NOT_COMPARED_ROWS, _opened_columns, _segment_columns_of, _table_artifact,
+)
 from .suite_models import (
     NUMBER_TYPES, ModelFits, ModelRows, ModelScores, model_name_of, quantile_model_of,
 )
@@ -79,11 +81,12 @@ def _prediction_intervals_of(inputs: StepInputs, profile: dict[str, object], row
 
 
 def _interval_grouping_of(inputs: StepInputs, profile: dict[str, object]) -> list[str]:
-    """The Run file's Grouping columns the Target's Clean dataset holds, whose levels each
-    get their own calibration."""
+    """The Run file's Grouping columns that the Target's Clean dataset holds and may make its
+    Segments, whose levels each get their own calibration."""
     index = read_column_index(inputs.study_folder / str(profile["dataset"]))
     held = {entry["name"] for entry in index["columns"]}
-    return [name for name in inputs.run_file["columns"]["grouping_columns"] if name in held]
+    named = inputs.run_file["columns"]["grouping_columns"]
+    return [name for name in _segment_columns_of(profile, named) if name in held]
 
 
 def _grouping_table(table: pd.DataFrame, names: list[str]) -> pd.DataFrame | None:

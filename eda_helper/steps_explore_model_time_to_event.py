@@ -23,6 +23,7 @@ from .steps_explore import SEED, _opened_columns, _table_artifact
 from .steps_explore_model_details import (
     _model_warnings_table, _pooled_levels_id, _pruned_sentence_of,
 )
+from .steps_explore_node_gains import graph_nodes_table_of
 from .steps_explore_run_log import log_time_to_event_models
 from .suite_models import (
     FittedModel, TimeToEventScores, complete_follow_up_of, cox_pooled_levels_of, model_row,
@@ -92,7 +93,9 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     leaves it out, fitted on the Training Units and scored on the Validation Units by
     Harrell's C and by their calibration at each horizon, with the leaderboard reading C.
     Each cox fit is saved with its Model card (`_cox_cards_of`) and the levels it pooled.
-    Every model reads the same Units (`_followed_units_of`)."""
+    Every model reads the same Units (`_followed_units_of`). Where a Causal graph limits the
+    Target, the table of the Nodes the leaderboard's first model reads is added
+    (`graph_nodes_table_of`)."""
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
     followed = _followed_units_of(inputs.study_folder, profile)
@@ -104,17 +107,24 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
                                      level=level, seed=SEED)
     result = StepResult(lineage_entries=entries, sizes={
         "baseline_fits": len(sets), "cox_fits": sum(fit.row == "cox" for fit in fits)})
+    saved = [fit.saved for fit in fits if fit.saved is not None]
+    validation = int((~training).sum())
     result.artifacts.extend(_time_to_event_artifacts_of(
-        target, scores, sets, level, int(training.sum()), int((~training).sum())))
+        target, scores, sets, level, int(training.sum()), validation))
+    winner = _time_to_event_leaderboard_of(target, scores.table)["model"].iloc[0]
+    # The baseline is saved as no fit, and reads no Predictor.
+    read_by = {fit.name: fit.predictors for fit in saved}
+    result.artifacts.extend(graph_nodes_table_of(
+        profile, winner, {name: {name} for name in read_by.get(winner, [])}, None,
+        n=validation))
     if warned:
         result.artifacts.append(_model_warnings_table(target, warned))
-    saved = [fit.saved for fit in fits if fit.saved is not None]
     _add_cox_pooling_evidence(result, target, saved)
     result.artifacts.extend(_cox_cards_of(inputs, profile, saved, level, chosen,
                                           result.lineage_entries))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in saved)
     log_time_to_event_models(inputs, profile, {TRAINING: int(training.sum()),
-                                               VALIDATION: int((~training).sum())}, result)
+                                               VALIDATION: validation}, result)
     return result
 
 

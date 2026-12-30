@@ -41,7 +41,8 @@ from .search import EVERY_PREDICTOR, budget_minutes_of, budget_text
 from .search_comparisons import AS_IS
 from .segments import ranked_rows_of
 from .split import unit_codes_for
-from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED, STEP_TWO
+from .steps_explore import (GRAPH_COLUMNS, MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED,
+                            STEP_TWO)
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
@@ -109,10 +110,12 @@ def log_run_plan(inputs: StepInputs, result: StepResult) -> None:
 
 
 def log_datasets(inputs: StepInputs, result: StepResult,
-                 repeated_marks: dict[str, dict[str, str]]) -> None:
+                 repeated_marks: dict[str, dict[str, str]],
+                 left_out_by_graph: dict[str, dict[str, str]]) -> None:
     """Add to the dataset step's `result` a row for each Clean dataset the Run file names, each
     link used, each dataset left out, each Target and each category read by its top levels, and
-    each of a Target's `repeated_marks` (`run_plan.without_repeated_marks`)."""
+    each of a Target's `repeated_marks` (`run_plan.without_repeated_marks`), and each Predictor
+    the Causal graph leaves out for a Target, with why (`left_out_by_graph`)."""
     rows = result.log_rows
     log_clean_datasets(rows, inputs)
     for artifact in result.artifacts:
@@ -129,6 +132,10 @@ def log_datasets(inputs: StepInputs, result: StepResult,
                           reason=f"Prepare made it to mark the rows where {column} is missing, "
                                  f"and {column} is offered too, which says the same. Explore "
                                  f"marks those rows itself where it fills {column}.")
+    for target, whys in left_out_by_graph.items():
+        for column, why in whys.items():
+            record_action(rows, "left_out_by_graph", target=target, column=column,
+                          evidence=artifact_id_of(GRAPH_COLUMNS, target), reason=why)
 
 
 def log_clean_datasets(rows: list[LogRow], inputs: StepInputs) -> None:

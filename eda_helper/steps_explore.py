@@ -157,6 +157,10 @@ MODELS_PROFILE = "profile:models"
 SEARCH_STAGES = "table:search-stages"
 SEARCH_RUNGS = "table:search-rungs"
 SEARCH_PATH = "table:search-path"
+# Which of the columns offered a Target may use by the Causal graphs the Run file names, and
+# the Nodes its chosen model reads.
+GRAPH_COLUMNS = "table:graph-columns"
+GRAPH_NODES = "table:graph-nodes"
 # What each Node adds in turn to a Target's chosen model.
 NODE_GAINS = "table:node-gains"
 # What a Target's search rounds left out, and the record of every Predictor offered, which
@@ -321,6 +325,22 @@ def _raw_columns_of(lineage: list[LineageEntry], name: str) -> list[str]:
 def _profile_of(earlier: dict[str, StepResult], target: str) -> dict[str, object]:
     """What step 2 wrote about `target`."""
     return artifact_of(earlier[STEP_TWO], artifact_id_of(PROFILE, target)).data
+
+
+def _branch_of(profile: dict[str, object]) -> Branch:
+    """The branch of every row that the models of `profile`'s Target search, with only the
+    columns that the Causal graphs the Run file names let it use."""
+    columns = None
+    if "graph_columns" in profile:
+        columns = tuple(profile["graph_columns"]["readable"])
+    return Branch(target=str(profile["target"]), columns=columns)
+
+
+def _segment_columns_of(profile: dict[str, object], names: list[str]) -> list[str]:
+    """Those of `names`, the Grouping and Period columns a Run file names, that make Segments of
+    `profile`'s Target: all but those the Causal graphs it names leave out."""
+    left_out = profile.get("graph_columns", {}).get("left_out", {})
+    return [name for name in names if name not in left_out]
 
 
 def _opened_columns(study_folder: Path, profile: dict[str, object],
