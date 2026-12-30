@@ -42,6 +42,37 @@ Contents: [the ten that matter most](#the-ten-changes-that-matter-most),
 
 ## The overview and findings
 
+- **An estimate checked on the rows set aside, where the two agree**
+  - 0.5: "Held up on the rows set aside for checking: −1.885 percentage points (95% interval ...)."
+  - Now: "Consistent on the rows set aside for checking: −1.885 percentage points (95% interval ...). It differs by
+    −0.957 percentage points (95% interval ...), an interval that holds 0. A wide interval holds 0 easily, so this
+    doesn't show that the two are the same."
+  - Note: Decide's heading and line say "Consistent" too. A Report that 0.5 wrote and that you share again says it
+    without the difference, which 0.5 didn't save.
+- **The same, where they don't**
+  - 0.5: "Did not hold up on the rows set aside for checking: 48.22 (95% interval 43.30 to 53.14)."
+  - Now: "Different on the rows set aside for checking: 48.22 (95% interval 43.30 to 53.14), smaller by 7 (95%
+    interval 1 to 13)."
+  - Note: Or "larger by", or "of the other sign and apart by". A Lead's line gives the overall miss there
+    beside its own.
+- **A model first in few of the resamples**
+  - 0.5: "gradient_boosting (searched 1) ranks first by the leaderboard in 16.4% of the Unit resamples on the
+    Confirmation part, under the 50.0% that suite.winner_min_first_share asks for."
+  - Now: "Several models are about equally good here: gradient_boosting (searched 1), the one picked, came first by
+    the leaderboard in only 16.4% of the Unit resamples on the Confirmation part, so this doesn't show that it is the
+    best. The Run file's suite.winner_min_first_share asks for 50.0%."
+  - Note: It opens "Other models did as well or better here" where another model came first on Confirmation.
+- **An open Proposal**
+  - 0.5: "1 Proposal still open, each waiting for a Decision: graph_search:found-graph. See Decisions so far."
+  - Now: "1 Proposal still open, for a later run: graph_search:found-graph. See Decisions so far. The results here
+    stand without it."
+- **The level of the intervals, where explore made prediction intervals**
+  - 0.5: "Every interval here is a 95% interval. Hypothesis tests are judged at 5%."
+  - Now: The same, then: "A prediction interval is of another kind: it was set to hold 90.0% of the actual values."
+- **Prior exposure, where a run lists itself**
+  - 0.5: "Run run-explore-order-value-1, dataset clean-orders-1, Target order_value — possible"
+  - Now: "Run run-explore-order-value-1 itself, whose Report was written before this one, dataset clean-orders-1,
+    Target order_value — possible"
 - **A model the search dropped, for a number Target**
   - 0.5: "This run dropped ols: its best fit, ols (full), wasn't shown to beat the baseline, which reads no
     Predictor. Its gain on Validation was 0.42 (95% interval -0.1 to 0.9), and a model stays only where the whole
@@ -156,8 +187,25 @@ Contents: [the ten that matter most](#the-ten-changes-that-matter-most),
     to read"
   - Note: It names them only where they are three or fewer.
 
+- **A Lead that interaction features explain**
+  - 0.5: "Lead for site = north. This Segment's larger misses mostly go away when the model includes the interaction
+    features for staff and site. ... a decrease of 7 minutes (95% paired Unit interval 4 to 9 minutes)."
+  - Now: "Lead for site = north. This Segment's misses were smaller when the model included the interaction features
+    for staff and site. ... a decrease of 7 minutes (95% paired Unit interval 4 to 9 minutes). It was picked from 31
+    Segments, so expect less of a decrease on new rows."
+  - Note: Where the interval's low end is under a tenth of the decrease: "That interval nearly reaches 0, so there may
+    be almost no decrease."
+
 ## Effects
 
+- **The overview's opening**
+  - 0.5: "Passing the checks leaves open whether the graph is right and complete."
+  - Now: "A graph that passes its checks can still be wrong or incomplete." Or, where no check was possible: "The data
+    had nothing to check causal-graph-1 against, so nothing here shows whether it is right and complete."
+- **An estimate that differs on Confirmation**
+  - 0.5: "It is not consistent with the earlier estimate on the Confirmation part: the two differ by ..."
+  - Now: "It is not consistent with the earlier estimate on the Confirmation part: it is smaller there, and the two
+    differ by ..."
 - **How an effect is worked out: Units that share a row**
   - 0.5: "Where a Node has no Unit key, every Unit on one day shares that day's values, so the standard errors are
     clustered by day: the Units of one day count together, and the interval rests on the number of days, not of
@@ -238,6 +286,9 @@ changed as in explore.
     own MASE on the Validation weeks need not be 1."
   - Now: The same, then: "The graph below is of the Validation weeks, where the methods were compared, so it doesn't
     show the MAE above. On the Confirmation weeks only the method kept, seasonal naive, was scored."
+- **A first week ahead, on the overview**
+  - 0.5: "... of the 13 Confirmation weeks held back to check seasonal naive, 8 fell inside its 80% interval."
+  - Now: The same, then: "With only 13 weeks, that can't show whether the interval holds its share."
 - **The first week ahead**
   - 0.5: "In the week of 2026-03-02, orders is expected between 410 and 520 (80% interval)."
   - Now: "In the week of 2026-03-02, orders is expected between 410 and 520 (80% interval). The interval rests on 4
@@ -278,6 +329,16 @@ changed as in explore.
 
 ## The Run plan and the Run summary
 
+- **How long the run should take**
+  - 0.5: "For the 3 of this run's 9 steps it can count, the Run plan estimates under a minute on the reference
+    machine."
+  - Now: "Of the run's time, this counts 3 of 9 steps; the model steps aren't estimated yet, and they take most of the
+    time. For the 3 of this run's 9 steps it can count, the Run plan estimates under a minute on the reference
+    machine."
+- **The same, once it has run**
+  - 0.5: "The Run plan estimated under a minute on the reference machine."
+  - Now: "The Run plan counted 3 of 9 steps, and not the model steps, which take most of the time. For those it
+    estimated under a minute on the reference machine."
 - **The last line of the plan**
   - 0.5: "Every check passed."
   - Now: "The checks of each column's role found no problem."
@@ -384,6 +445,28 @@ changed as in explore.
 These are the changes of meaning. The entries whose words only got tighter, or gained a source, are named at the
 end of this part.
 
+- **Comparison with the best level, where it runs**
+  - 0.5: effects, experiment, and "in an explore run, across a Target's Segments".
+  - Now: effects and experiment. No explore run ever made it.
+  - Note: The entry also says which Report shows a level's spread, and that `spread_by` is what an effects run needs to
+    show one.
+- **Comparison with the best level, its overall test**
+  - 0.5: "... the chi-square test for a yes/no Target"
+  - Now: A one-way ANOVA in an effects run, for a yes/no Target too, as its Report said.
+- **Successive halving, what the budget is**
+  - 0.5: "The search plan uses measured work to turn the time Budget into an estimated allowance of operations."
+  - Now: "The Budget's minutes are read as a count of fits, 60 for 20 minutes, the same on every computer ..."
+- **E-value and robustness value, which estimates have one**
+  - 0.5: "with every estimate"
+  - Now: "with each estimate ... whose exposure is a number or yes/no, not a category"
+- **Concordance, the baseline**
+  - 0.5: "Kaplan-Meier over every row"
+  - Now: "Kaplan-Meier over every Training Unit"
+- **Top terms, which rows**
+  - 0.5: "The terms are found on Training alone."
+  - Now: That is explore's. "describe finds them on the rows its run reads ..."
+- **Comparing two runs, which models get a line**
+  - Now, added: "The 90th-percentile quantile regression and the Bayesian network get no line."
 - **Target gate, what a weak answer does**
   - 0.5: "If it doesn't, the search stops for that Target, unless a plain fit (below) is shown to beat the baseline
     on these rows."
@@ -520,7 +603,10 @@ measures, and why no mean for skewed data. All of the entries now name the sourc
 
 ## New in 0.6, with no earlier form
 
-- **Overview:** each effect found to depend on another column.
+- **Overview:** each effect found to depend on another column; under the findings, how many of how many they are and where
+  the rest are, such as "These are the first 5 of 6 series forecast. order_value at harbour is in "Forecasts"."
+- **Effects and experiment, with `spread_by`:** each level's spread across the periods of the column it names. 0.5 took
+  the setting and read nothing by it.
 - **Explore, Confirmation:** that the models of a skewed Target share one prediction interval, so equal coverage doesn't
   say which is better.
 - **Effects:** that the run tried no pair, where the drawn graph gives none.
