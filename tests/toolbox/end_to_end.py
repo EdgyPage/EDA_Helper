@@ -207,13 +207,15 @@ WORKFLOWS_WITH_EXPOSURE = {"explore", "effects", "forecast", "periods"}
 
 
 def assert_prior_exposure(done: Ran, earlier: Ran) -> None:
-    """The overview names the earlier run that showed results for these same rows."""
+    """The overview names the earlier run that showed results for these same rows: this run
+    itself, where its Report is written again."""
     overview = done.report_file.read_text(encoding="utf-8")
     assert '<a href="#exposure">Prior exposure</a>' in overview
     history = overview.split('<section id="exposure">')[1].split("</section>")[0]
     rows = re.findall(r"<li>(.*?)</li>", history)
     assert len(rows) == len(set(rows))
-    assert re.search(rf"<li>Run {re.escape(earlier.folder.name)}, [^<]+ — possible</li>",
+    said = ", " if earlier is not done else " itself, whose Report was written before this one, "
+    assert re.search(rf"<li>Run {re.escape(earlier.folder.name)}{said}[^<]+ — possible</li>",
                      history)
 
 
@@ -241,8 +243,8 @@ def comparable_text_of(done: Ran) -> str:
     text = SEARCH_TIME.sub("<search time> ", text)
     text = ESTIMATE_TABLE.sub(lambda table: ESTIMATE_CELLS.sub("<rates>", table[0]), text)
     text = TOPIC_ESTIMATE.sub(r"The Run plan estimated <time>\1\2.", text)
-    text = re.sub(rf"The Run plan estimated {ESTIMATED_TIME}", "The Run plan estimated <time>",
-                  text)
+    text = re.sub(rf"(The Run plan|For those it) estimated {ESTIMATED_TIME}",
+                  r"\1 estimated <time>", text)
     text = re.sub(rf"(The steps took|Earlier sittings also spent) {DURATION}", r"\1 <time>",
                   text)
     # The time chart, longest pieces, sittings and memory peak vary with the run.
