@@ -1,6 +1,6 @@
 # EDA Helper 0.7 handoff, 2026-12-29
 
-**One map, made from this plan and Codex's (D45).** It is built round [one search that calls itself](map.md#the-one-search) (D46), limited by the Causal graph (D48), and runs three times: readable models, black-box ones, then both (D52). 44 tickets: five done, three that can measure now ([32](issues/32-protect-the-plain-reference.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md)), 25 to build, eight for after and three moved to 0.8 (D50).
+**One map, made from this plan and Codex's (D45).** It is built round [one search that calls itself](map.md#the-one-search) (D46), limited by the Causal graph (D48), and runs three times: readable models, black-box ones, then both (D52). 44 tickets: six done, two that can measure now ([41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md)), 25 to build, eight for after and three moved to 0.8 (D50).
 Building starts with [39](issues/39-join-the-finished-0.6.md), once 0.6 is finished and CI passes on dev (D01), and then the refactor, [40](issues/40-one-search-any-rows-can-run.md) (D47).
 
 Read the [decision log](decisions.md), especially [D36–D44](decisions.md#design-review-of-2026-12-28), and the [working rules](../../docs/agents/working-rules.md). Preserve the [0.6 handoff notes](handoff-notes.md), including dev’s ARIMA note.
@@ -61,7 +61,7 @@ On most single tables the methods tie. The gain is in the search.
 
 ## What is next, in order
 
-1. Measure, as the user agreed (D50): [32](issues/32-protect-the-plain-reference.md), then [41](issues/41-the-one-search-measured-whole.md). [34](issues/34-timed-upstream-forecasts.md) can run beside them. None touches product code.
+1. Measure, as the user agreed (D50): [32](issues/32-protect-the-plain-reference.md) is done, and its rule is D55. Next is [41](issues/41-the-one-search-measured-whole.md). [34](issues/34-timed-upstream-forecasts.md) can run beside them. None touches product code.
 2. When 0.6 is finished: [39](issues/39-join-the-finished-0.6.md), then [40](issues/40-one-search-any-rows-can-run.md).
 3. Then the order in [the map](map.md#the-build). At most two or three tickets in explore at once, and none that share a file.
 4. After 20, decide on each of the rest (D02).
@@ -69,7 +69,7 @@ On most single tables the methods tie. The gain is in the search.
 ## How to use Codex's work
 
 Everything is on `research/v07-transfer` at `85c054f7`, with a guide in its `HANDOFF.md`. The maintainer ran it from a clean copy: its four graph examples, 24 saved runs of its residual loop and both packets came out the same, and
-its 1,159 research tests pass with the evidence archive restored. The archive, `v07-agreed-evidence.zip`, is only in Codex's own app folder.
+its 1,159 research tests pass with the evidence archive restored. The archive, `v07-agreed-evidence.zip`, is in Codex's own app folder, with a copy in `../EDA_Helper-evidence/` beside the repo's folder. 32's raw results are there too, as `v07-32-main-results.zip`.
 
 It is a source and not a base (D47, and the map's Notes). What to take and what to leave is in [the review](research/04-review-of-codex-s-work.md#what-to-take-and-what-not). In its study 51 a plain model on every column often beat its guided search on
 public tables. In its scheduling examples the router is given columns the shared model isn't. 32 and 41 keep both in view.

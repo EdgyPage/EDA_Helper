@@ -43,3 +43,10 @@ study 51, where it beat Codex's guided search in 19 of 20 repeats. Our search ha
 - The procedure is written as steps that 40, 10 and 14 can build from.
 
 ## Comments
+
+- 2026-12-29, from 32, **the rule to start from** ([D55](../decisions.md#d55---when-one-model-replaces-another)): any gain on Validation inside the search, 1 standard error at the end, every gate on Training kept, a split judged once with all under it.
+  - *Count the false finds again.* 32's search had no rounds, one fixed order and a ratio at the first branch only. There 1.2% of empty tables were served a find and 2.2% took one anywhere.
+  - *Try 0.5 for the set, with 1 for the held-back slopes,* on the same runs. In 32 it was ahead by 0.45 where a yes isn't rare, and unconfirmed.
+  - *Set a floor on the number of yeses.* With 24 in Training no search beat the one model, and with 100 it did.
+  - *Read the tables with a yes in 2% apart.* In 32 they alone carried the end rule over its mark.
+  - *4 rows a Unit:* something was taken anywhere in 3.5% of empty tables, with an upper end of 5.6. Watch it.

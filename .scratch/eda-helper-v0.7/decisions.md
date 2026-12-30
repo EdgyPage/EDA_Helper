@@ -488,3 +488,13 @@ to be able to look at/visualize the models directly."
 - 43 draws the search from the Data packet's `run-log.csv`. 44 writes out and draws every model of the final sets, in the Report and from the Replay script.
 - By the maintainer: a black-box model has no equation a person can read, and the page says so and shows its curves, its importances and any of its trees. A Replay script prints and draws the models it makes, beside the published numbers.
 - Both pages start from a prototype the user marks up.
+
+## D55 - When one model replaces another
+
+Measured in [32](issues/32-protect-the-plain-reference.md), 2026-12-29, following the user's lean in D50. The maintainer computed the main figures again from the raw results, by separate code, and they match.
+
+- **Inside the search, any gain on Validation is enough,** once the search's own test on Training has asked for the change. A strict bar costs 4.6 points at 1,200 rows and 1.6 at 5,000, and spares about 1 false find in 200 tables.
+- **At the end, a rival needs a gain of over 1 standard error** to replace the simpler choice. Something was found in 1.2% of 2,000 tables with nothing planted, where any gain finds something in 7.5%.
+- The gain is in log likelihood. Today's ranking (AUC, median error) found something in 22.9% of those tables, so it is reported and doesn't choose the set.
+- **The price at the end:** 0.8 points at 1,200 rows where a yes isn't rare, and next to nothing at 5,000. Where a yes is in 2% it pays.
+- Provisional until 41 has counted the false finds of the whole search.
