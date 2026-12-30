@@ -98,13 +98,13 @@ flowchart TD
 
 ## The build
 
-**44 tickets:** six done, two to measure now, 25 to build, eight for after, three for 0.8. In this order:
+**45 tickets:** six done, two to measure now, 26 to build, eight for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
 | Measure first, before 0.6 is done | [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md) | Whether the parts hold as one search. Whether an earlier step's forecast may join. 34 holds nothing up. |
 | Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, with nothing changed for the user. |
-| Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md) | Every fit has a number, every branch a record, every score its raw counts. |
+| Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md), [45](issues/45-a-performance-log-of-every-model.md) | Every fit has a number, every branch a record, every score its raw counts, and one log says how well each model did. |
 | Controls | [42](issues/42-the-causal-graph-says-which-columns.md), [26](issues/26-alarms-with-nothing-behind-them.md), [12](issues/12-rows-indexed-by-segment.md) | The columns a branch may read, false alarms, and the rows of any branch. |
 | The moves within a branch | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md) | Transforms, ratios, flags, breaks, then curves between the breaks. |
 | The move that calls the search again | [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md) | Splits the user names, then splits the data asks for. |

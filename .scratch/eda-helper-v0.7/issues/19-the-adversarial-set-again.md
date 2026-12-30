@@ -2,7 +2,7 @@
 
 Type: research
 Status: open
-Blocked by: 07, 10, 14, 15, 17, 18, 26, 32, 37, 42
+Blocked by: 07, 10, 14, 15, 17, 18, 26, 32, 37, 42, 45
 
 Design decisions · [D39](../decisions.md#d39---q4), [D40](../decisions.md#d40---q5), [D41](../decisions.md#d41---q6), [D42](../decisions.md#d42---q7), [D43](../decisions.md#d43---q8), [D44](../decisions.md#d44---q9)
 

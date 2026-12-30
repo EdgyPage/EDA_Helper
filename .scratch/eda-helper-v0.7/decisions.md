@@ -498,3 +498,11 @@ Measured in [32](issues/32-protect-the-plain-reference.md), 2026-12-29, followin
 - The gain is in log likelihood. Today's ranking (AUC, median error) found something in 22.9% of those tables, so it is reported and doesn't choose the set.
 - **The price at the end:** 0.8 points at 1,200 rows where a yes isn't rare, and next to nothing at 5,000. Where a yes is in 2% it pays.
 - Provisional until 41 has counted the false finds of the whole search.
+
+## D56 - A performance log, and how much signal a model recovered
+
+The user, 2026-12-29: "we're going to need a performance log of the models. Maintain the regular prediction accuracy suite as relevant for the classes and calculate the amount of recoverable signal recovery for the models."
+
+- [45](issues/45-a-performance-log-of-every-model.md) builds it: one row a model, set and part of the Split, with D42's measures for its kind of Target, and signal recovered.
+- Every measurement from 41 on writes the same log.
+- By the maintainer: with a known truth, signal recovered is D34's percent caught. On a user's data it is an estimate and named as one, and it doesn't choose the model. This adds to D34's last point, which had no such figure for real data.

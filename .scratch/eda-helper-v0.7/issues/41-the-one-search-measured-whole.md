@@ -50,3 +50,9 @@ study 51, where it beat Codex's guided search in 19 of 20 repeats. Our search ha
   - *Set a floor on the number of yeses.* With 24 in Training no search beat the one model, and with 100 it did.
   - *Read the tables with a yes in 2% apart.* In 32 they alone carried the end rule over its mark.
   - *4 rows a Unit:* something was taken anywhere in 3.5% of empty tables, with an upper end of 5.6. Watch it.
+- 2026-12-29, from the user, **a performance log** ([D56](../decisions.md#d56---a-performance-log-and-how-much-signal-a-model-recovered)). The run writes one row for each model fitted, set and rival, on Training, Validation and fresh rows.
+  - *A number:* MAE, RMSE, R², median and 90th percentile miss, bias. *Yes/no:* AUC, log loss, Brier, calibration intercept and slope, and at 0.5 accuracy, balanced accuracy, sensitivity, specificity, precision and F1. A measure that can't be computed is empty with its reason.
+  - *Signal recovered* on fresh rows, as "caught" is. Never clipped at 0, and undefined where nothing is planted.
+  - *The two estimates for a user's data* (45), computed without the truth and set beside it: share of the best found, and share of a ceiling read from repeated rows, on some tables that have them. Say how far off each is, and which way.
+  - The rows of the log stay outside git with the raw results. Its summary by search, kind of Target, size and plan is in `research/41-tables`.
+  - Targets of several classes aren't in this run, since 03, 04 and 28 don't serve them. 45 tests them.
