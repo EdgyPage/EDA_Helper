@@ -18,7 +18,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 [01](research/01-feature-engineering-and-tipping-points.md) and [02](research/02-routing-and-several-breaks.md) of the research.
 
 - **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets that only measure can start sooner on the
-  user's word: 41 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
+  user's word: 41 and 34 now, and 46 once the user says so. Each checks its claims about the code against current `dev`, and says which commit.
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
@@ -98,11 +98,11 @@ flowchart TD
 
 ## The build
 
-**45 tickets:** six done, two to measure now, 26 to build, eight for after, three for 0.8. In this order:
+**46 tickets:** six done, three to measure now, 26 to build, eight for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
-| Measure first, before 0.6 is done | [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md) | Whether the parts hold as one search. Whether an earlier step's forecast may join. 34 holds nothing up. |
+| Measure first, before 0.6 is done | [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md), [46](issues/46-harder-tables-to-break-the-search.md) | Whether the parts hold as one search. Which tables break it. Whether an earlier step's forecast may join. 34 holds nothing up. |
 | Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, with nothing changed for the user. |
 | Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md), [45](issues/45-a-performance-log-of-every-model.md) | Every fit has a number, every branch a record, every score its raw counts, and one log says how well each model did. |
 | Controls | [42](issues/42-the-causal-graph-says-which-columns.md), [26](issues/26-alarms-with-nothing-behind-them.md), [12](issues/12-rows-indexed-by-segment.md) | The columns a branch may read, false alarms, and the rows of any branch. |

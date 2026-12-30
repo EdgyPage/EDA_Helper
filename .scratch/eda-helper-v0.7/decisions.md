@@ -506,3 +506,12 @@ The user, 2026-12-29: "we're going to need a performance log of the models. Main
 - [45](issues/45-a-performance-log-of-every-model.md) builds it: one row a model, set and part of the Split, with D42's measures for its kind of Target, and signal recovered.
 - Every measurement from 41 on writes the same log.
 - By the maintainer: with a known truth, signal recovered is D34's percent caught. On a user's data it is an estimate and named as one, and it doesn't choose the model. This adds to D34's last point, which had no such figure for real data.
+
+## D57 - Harder tables, and some kept sealed
+
+The user, 2026-12-30: "Create a ticket to research and then create adversarial tables. You can look at the tables codex made for itself as it made harder tables with multiple nested transforms."
+
+- [46](issues/46-harder-tables-to-break-the-search.md) reads first, then makes them. Codex's plans and the places its search broke are the start. Transforms round a combination of columns, one to three deep, are what neither set has.
+- By the maintainer: a table counts only where the true form, fitted on Training, catches at least 80%. Otherwise a miss says nothing about the search.
+- By the maintainer: half the families are sealed until 19, so that a search that learned the tables can be told from a better one.
+- 14 waits for it, since what breaks the search should be known before Segments are built.

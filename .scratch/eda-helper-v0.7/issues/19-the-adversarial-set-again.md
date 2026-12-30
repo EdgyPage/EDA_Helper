@@ -2,7 +2,7 @@
 
 Type: research
 Status: open
-Blocked by: 07, 10, 14, 15, 17, 18, 26, 32, 37, 42, 45
+Blocked by: 07, 10, 14, 15, 17, 18, 26, 32, 37, 42, 45, 46
 
 Design decisions · [D39](../decisions.md#d39---q4), [D40](../decisions.md#d40---q5), [D41](../decisions.md#d41---q6), [D42](../decisions.md#d42---q7), [D43](../decisions.md#d43---q8), [D44](../decisions.md#d44---q9)
 
@@ -15,6 +15,7 @@ Design decisions · [D39](../decisions.md#d39---q4), [D40](../decisions.md#d40--
 Does the build at least match the naive grid search, and preferably exceed it, with less search ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)), on tables no ticket has seen?
 
 - 01's generator with fresh seeds, set beside 01's baseline and by the same rules.
+- [46](46-harder-tables-to-break-the-search.md)'s harder tables, the open and the sealed ones apart. The sealed are run here for the first time.
 - The parts together: a ratio with a break inside one kind of store.
 - Preserve three benchmark searches alongside the equally informed controls on the same tables: 0.7's, the same with every sweep run, and 0.6's. Each against the ceiling, the true function.
 - Shapes, breaks, takeoff points and Segments, as rates beside the grid's. At most 5% of tables with nothing planted find something.
