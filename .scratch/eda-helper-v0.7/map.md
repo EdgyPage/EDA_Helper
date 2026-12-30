@@ -55,7 +55,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 ## The one search
 
-One search finds the best model for a Segment, and calls itself for each Segment it finds ([D46](decisions.md#d46---one-search-that-calls-itself)). A **branch** is a set of rows and the model that serves them. The first branch is all rows. A branch may read only the columns the Causal graph allows its Target: those of its own Node and of the Nodes upstream ([D48](decisions.md#d48---guided-search-is-the-graph-search-and-the-causal-graph-is-its-input)).
+One search finds the best model for a Segment, and calls itself for each Segment it finds ([D46](decisions.md#d46---one-search-that-calls-itself)). A **branch** is a set of rows and the model that serves them. The first branch is all rows. A branch may read only the columns the Causal graph allows its Target: those of its own Node and of every Node upstream ([D48](decisions.md#d48---guided-search-is-the-graph-search-and-the-causal-graph-is-its-input)).
 
 **At a branch,** on its own Training rows:
 

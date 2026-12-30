@@ -14,7 +14,7 @@ The script that predicts new rows, from 0.6's ticket 26, does the routing ([D16]
 
 - It reads new data, makes the features by what Training taught, asks the router for each row's model, loads it and predicts.
 - Each output row names its set, decision branch, serving model, rule in plain words and any warning. A refused row records why it has no prediction.
-- `routing="off"` sends every row to the all-rows model.
+- `routing="off"` sends every row to the all-rows model. Another setting picks the readable, any or mixed set ([D51](../decisions.md#d51---round-2-how-far-upstream-which-models-are-readable-and-what-serves)), and each row says which set served it.
 - It closes with how many rows went to each model, and how many had no Segment of their own.
 
 ## Files

@@ -17,7 +17,13 @@ Design decisions · [D36](../decisions.md#d36---q1), [D38](../decisions.md#d38--
 - **mixed:** in every Segment, the better of the two.
 
 Each is ranked, frozen and checked on Confirmation as a set of its own, with the gaps between them and their intervals. A Segment's rule is in readable columns in all three. The one-model rival is
-given in both kinds. The three use the same fits, so a third set costs no third search.
+given in both kinds.
+
+- **Readable** ([D51](../decisions.md#d51---round-2-how-far-upstream-which-models-are-readable-and-what-serves)): the linear, logistic and count regressions, quantile, Gamma, log and robust regression, elastic net, and one shallow tree. **Not readable:** gradient boosting, random forest, nearest neighbours, the support vector
+  machines, LDA, QDA, naive Bayes, the Bayesian network, and anything built on principal components. One table in the Toolbox says which.
+- **What serves:** the mixed set, unless its gain over the readable set is unsure, and then the readable set. A setting forces any of the three.
+- **One set of Segments,** found once. Each set drops those it doesn't need, by the same pruning. 41 says if the kinds do clearly better with their own.
+ The three use the same fits, so a third set costs no third search.
 
 **Choose and freeze one complete model set.** Compare the local candidate with the serving ancestor on the same eligible Validation rows. The supported loser retains that ancestor, including below the first split. An unseen or missing split or inadequate support goes to the flagged all-row fallback. Rank the complete set against plain, best shared, conditional and partially pooled rivals with the same source information. Prefer simpler sets when improvement is uncertain under the rule measured in 32. Record the user override, paired uncertainty, stability, Training gap, support and total complexity. Freeze routing, objective, policy, fits and all-row comparator together.
 

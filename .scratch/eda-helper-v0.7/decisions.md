@@ -452,3 +452,14 @@ what distinguishes a segment?"
 - If 41 shows that recursion adds nothing, the simpler way is built.
 - **33, 36 and 38 move to 0.8:** one row's what-if page, choosing by cost, and the shared copy. This narrows D24, and D40 and D43 wait with them. D42 holds for the thresholds and costs that 0.6 has.
 - 32 may start now, then 41, then 34, at two processes and the lowest priority.
+
+## D51 - Round 2: how far upstream, which models are readable, and what serves
+
+The user, 2026-12-29: "Q10: how could a column not be on any node? All else as you said." The rest is settled as recommended.
+
+- A Target reads the columns of every Node upstream of its own, not of the nearest alone.
+- **A column on no Node.** The graph's file lists each Node's columns one by one (`graph.AttachedDataset`), so a column can be missed though its dataset is on a Node. By the maintainer, answering the question: it takes its dataset's Node where
+  there is only one. What is left is a dataset that measures several Nodes, where the column is used with a warning if it is the Target's own dataset, and a dataset on no Node, which is left out and named.
+- Readable: the regressions, elastic net and one shallow tree. All else isn't, and nothing built on principal components is.
+- The mixed set predicts new rows, unless its gain over the readable set is unsure, and then the readable one. A setting forces any of the three.
+- The three share one set of Segments, and each drops those it doesn't need. This settles D49's provisional point, unless 41 shows that Segments of their own clearly do better.
