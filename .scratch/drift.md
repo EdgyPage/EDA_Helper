@@ -105,6 +105,8 @@ any item is open.
 - [x] D87 | 7eb112f | docstring | `eda_helper/leakage.py` lines 21-22 say a column recorded after the outcome is refused. In an explore run a date Predictor the Run file does not name in `columns.known_times` is only warned of and still used (`run_plan.py`, `_known_times_of` and `_later_warning_of`). - closed by 39562275
 - [x] D88 | 9222641 | docstring | `eda_helper/effects_models.py` line 25 says a category's Segment estimate names the two levels furthest apart within that Segment. It names the level furthest from the reference (`_level_comparison_of`, `_row_estimated`), which is the level with the most rows where no `better` direction is named, so the two need not be furthest apart. - closed by 39562275
 - [x] D89 | d55d494 | docstring | `eda_helper/report_publish.py` lines 82-85 (`_NO_SCRIPT`) tell the reader of any Workflow's Report with no run log to start a new run of prepare and then explore again (lines 158-160 use it whatever the Workflow). For an effects, experiment, forecast, periods or describe run, the run to make again is that Workflow's, not explore. - closed by 014fe01e
+- [ ] D90 | 4ca8bdd | copilot | `copilot/41-forecast-periods-and-describe-scripts.md` line 37 (R6) says that a week that isn't whole is named with the first week forecast and that the last line names it too. Where the newer rows make no whole week and don't complete the run's last one (such as a file holding only part of the next week), `replay_forecast.newer_weeks_of` returns None: the warning names no first week forecast, and the last line says the newer weeks weren't used since there is no whole week, without naming the week (`say_newer_weeks_unused` in `forecast_from_newer_weeks`). Say that both hold only where the newer weeks were used.
+- [ ] D91 | 733ff29 | copilot | `copilot/35-a-predicting-script.md` line 59 (R16) says to give `fitted.predict` a column of the long name the Report gives "with the last value known before each row's cutoff". That holds only for a `_last_` column: a summary column (a mean, lowest, highest, count or time since the last) must hold that summary of the rows known before the cutoff, as `predict`'s docstring and refusal now say (`eda_helper/predictions.py` lines 115-117).
 
 ## Reviewed commits
 
@@ -1104,3 +1106,21 @@ any item is open.
 - cf050a9: clean
 - cbdc3ee: clean
 - ebe3c84: clean
+- 108cc0a: clean
+- b8632bd: clean
+- aeb4fc4: clean
+- d2eac72: clean
+- b7103fe: clean
+- c342ccb: clean
+- 4ca8bdd: D90
+- 3aafd89: clean
+- d3701fb: clean
+- cdfe935: clean
+- a5a4568: clean
+- 7c27f0d: clean
+- 733ff29: D91
+- c3f1489: clean
+- 9fe4d98: clean
+- 014fe01: clean
+- 3956227: clean
+- 6ae83ff: clean
