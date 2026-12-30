@@ -47,6 +47,15 @@ def list_comparison_of(chosen_for: str, alternative: str, gain: PairedGain,
                             fitted))
 
 
+def kept_full_reason(family: str, *, tried_another: bool) -> str:
+    """Why a Family kept the full list where the search compared no two of its fits:
+    `tried_another` says whether a model of its was fitted on another list."""
+    why = ("no fit of its models on another list had a smaller Validation loss"
+           if tried_another else
+           "the search had no scored fit of its models on another list to compare it with")
+    return f"The {family} Family kept the full list (every Predictor): {why}."
+
+
 def _usable_gain_of(gain: PairedGain
                     ) -> tuple[float | None, tuple[float, float] | None]:
     """The gain and its interval that pairing two fits gave, both None where not finite."""
@@ -84,6 +93,18 @@ def preparation_comparison_of(model: str, alternative: str, gain: PairedGain,
                       f"above 0. So the search kept {AS_IS}.")
     return StageComparison(stand_in=model, current=AS_IS, alternative=alternative,
                            gain=difference, interval=interval, reason=reason)
+
+
+def kept_as_is_reason(model: str, losses: dict[str, float]) -> str:
+    """Why `model` kept its number columns as they are where the search compared no two of its
+    preparations, with the Validation loss of each where `losses` has both."""
+    reason = (f"For {model}, {STRAIGHTENED} (each skewed number column straightened first) had "
+              f"no smaller Validation loss than {AS_IS} (every number column as it is), so the "
+              f"search kept {AS_IS}.")
+    if not {AS_IS, STRAIGHTENED} <= losses.keys():
+        return reason
+    return (f"{reason} The losses were {number_text(losses[AS_IS])} for {AS_IS} and "
+            f"{number_text(losses[STRAIGHTENED])} for {STRAIGHTENED}.")
 
 
 def _without_rounding(interval: tuple[float, float], loss: float) -> tuple[float, float]:

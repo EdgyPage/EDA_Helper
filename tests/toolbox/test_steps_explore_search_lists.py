@@ -832,16 +832,17 @@ def test_a_pinned_screen_s_list_survives_a_stopped_and_resumed_run(
     pinned_fits = []
     sittings = []
 
-    def stopped_once(*args: object, fit_pinned: Callable[..., object], **options: object
-                     ) -> object:
+    def stopped_once(branch: object, tried: object, record: object, steps: search.OwnSteps,
+                     **options: object) -> object:
         def fit_and_keep(*fit_args: object) -> object:
             pinned_fits.append(fit_args)
-            return fit_pinned(*fit_args)
-        stages, candidates = run_search(*args, fit_pinned=fit_and_keep, **options)
+            return steps.fit_pinned(*fit_args)
+        candidates = run_search(branch, tried, record,
+                                dataclasses.replace(steps, fit_pinned=fit_and_keep), **options)
         sittings.append(candidates)
         if len(sittings) == 1:
             raise StoppedSearch("stopped once the pinned fit was saved")
-        return stages, candidates
+        return candidates
 
     monkeypatch.setattr(search, "run_search", stopped_once)
     with fewer_resamples():

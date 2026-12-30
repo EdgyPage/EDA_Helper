@@ -21,14 +21,14 @@ import pandas as pd
 import pytest
 from sklearn.tree import DecisionTreeClassifier
 
-from eda_helper import (costs, halving, interactions, missing_data, model_cards,
+from eda_helper import (costs, halving, interactions, missing_data, model_cards, moves,
                         predictor_record, report, report_explore, report_explore_models,
                         run_file, run_plan, run_summary, screens, search, shuffle_test,
                         target_gate, understanding, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_model_sizes, steps_explore_models,
                         steps_explore_search_families, steps_explore_search_fits,
-                        steps_explore_search_halving, steps_explore_search_lists,
+                        steps_explore_search_halving, steps_explore_search_moves,
                         steps_explore_search_rounds, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import PARTS, open_clean_dataset
@@ -90,7 +90,7 @@ def test_the_default_search_ranks_its_candidates_beside_the_plain_fit_with_their
     assert len(found), "the search's candidates, every one in the Data packet table"
     assert board["model"].is_unique
     assert board["slot"].tolist() == list(range(1, len(board) + 1))
-    for stage, options in search.stage_options_of("numeric").items():
+    for stage, options in moves.stage_options_of("numeric").items():
         assert set(found[stage].astype(str)) <= set(options), stage
 
 
@@ -271,24 +271,25 @@ def test_a_pinned_class_kernel_card_keeps_the_run_file_request_and_caps_its_samp
     run_search = search.run_search
     attempts = []
 
-    def resume(*args: object, fit_pinned: Callable[..., object], **options: object) -> object:
+    def resume(branch: object, tried: object, record: object, steps: search.OwnSteps, *,
+               saved: search.SavedSearch, budget_minutes: float) -> object:
         def old_pin(*pin: object) -> None:
             attempts.append("old")
 
         def new_pin(*pin: object) -> object:
             attempts.append("new")
-            return fit_pinned(*pin)
+            return steps.fit_pinned(*pin)
 
-        options["run_folder"] = tmp_path
+        saved = dataclasses.replace(saved, run_folder=tmp_path)
         if not attempts:
             # Before the cap, a refused pin was saved with just the shared inputs.
             with pytest.warns(suite_models.SkippedFitWarning, match="Pinned model"):
-                run_search(*args, models=options["models"], pinned=options["pinned"],
-                           fit_stage=options["fit_stage"], halve=options["halve"],
-                           fit_pinned=old_pin, seed=options["seed"], run_folder=tmp_path,
-                           input_fingerprint=options["input_fingerprint"],
-                           checkpoint_scope=options["checkpoint_scope"])
-        return run_search(*args, fit_pinned=new_pin, **options)
+                run_search(branch, tried, moves.Record(),
+                           dataclasses.replace(steps, fit_pinned=old_pin),
+                           saved=dataclasses.replace(saved, model_inputs=None))
+        return run_search(branch, tried, record,
+                          dataclasses.replace(steps, fit_pinned=new_pin), saved=saved,
+                          budget_minutes=budget_minutes)
 
     monkeypatch.setattr(search, "run_search", resume)
     for _ in range(2):
@@ -367,10 +368,9 @@ def test_kernel_draw_counts_added_training_rows_without_merging_distinct_fits(
                                     search="default", budget="4 minutes")
     # Give halving a known stage choice. Balancing 1,080 against 120 gives
     # 2,160 fitting rows and a limit of 360, so the default keeps all 300.
-    def balanced(*args: object,
-                 halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]],
-                 **kwargs: object) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
-        return [], halve({model: {"class_balance": "random_oversampling"}})
+    def balanced(_branch: object, _tried: object, _record: object, steps: search.OwnSteps,
+                 **_kwargs: object) -> list[SearchCandidate]:
+        return steps.halve({model: {"class_balance": "random_oversampling"}})
 
     fitted_columns = set()
     kernel = suite_models.Nystroem
@@ -495,10 +495,9 @@ def test_the_memory_limit_counts_the_rows_class_balancing_adds(
                                   kinds={"value": "boolean"})
     inputs.run_file["suite"].update(only=[model], add=["random_oversampling"])
 
-    def balanced(*args: object,
-                 halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]],
-                 **kwargs: object) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
-        return [], halve({model: {"class_balance": "random_oversampling"}})
+    def balanced(_branch: object, _tried: object, _record: object, steps: search.OwnSteps,
+                 **_kwargs: object) -> list[SearchCandidate]:
+        return steps.halve({model: {"class_balance": "random_oversampling"}})
 
     monkeypatch.setattr(search, "run_search", balanced)
     kernel_memory_limited_to(monkeypatch, 2_160 * 150, classes=2)
@@ -869,7 +868,7 @@ def test_each_searched_card_records_every_stage_s_choice_as_the_leaderboard_rank
     assert (~plain_rows(board)).any(), "the search's candidates, carded"
     for row in board.to_dict("records"):
         card = card_json_of(result, "value", str(row["model"]))
-        for stage in search.stage_options_of("numeric"):
+        for stage in moves.stage_options_of("numeric"):
             assert str(card["choices"][stage]) == str(row[stage]), (row["model"], stage)
         # The stage's choice caps the interactions read ("10", up to ten): the study may make
         # fewer. Each entry's `made` names the Predictors it makes, such as "<name>=<level>".
@@ -2619,7 +2618,8 @@ def test_a_card_says_a_comparison_was_made_with_the_rote_features_its_model_lack
             interval=(-0.1, 0.9), reason="The linear Family kept the full list.")])
     record = {"candidates": [{"model": "ols", "name": "ols (searched 1)"}],
               "choices": {"ols (searched 1)": {"rote_features": "off"}}}
-    found = SimpleNamespace(lists={}, features=["vendor_frequency"], training=np.arange(100))
+    found = SimpleNamespace(lists={}, features=["vendor_frequency"], training=np.arange(100),
+                            record=moves.Record())
     steps_explore_search_families._add_choice_reasons(record, found, [family_choice], {})
     said = record["list_choices"]["ols (searched 1)"]
     assert "here every Predictor means" not in said
@@ -3062,12 +3062,12 @@ def skewed_rows(columns: int) -> SkewedRows:
 def test_straightening_more_columns_adds_one_copy_of_each_and_no_more() -> None:
     def powers_at(columns: int) -> Callable[[], object]:
         rows = skewed_rows(columns)
-        assert len(steps_explore_search_lists._powers_of(rows, set())) == columns
-        return lambda: steps_explore_search_lists._powers_of(rows, set())
+        assert len(steps_explore_search_moves._powers_of(rows, set())) == columns
+        return lambda: steps_explore_search_moves._powers_of(rows, set())
 
     def rows_at(columns: int) -> Callable[[], object]:
         rows = skewed_rows(columns)
-        powers = steps_explore_search_lists._powers_of(rows, set())
+        powers = steps_explore_search_moves._powers_of(rows, set())
         return lambda: suite_models.straightened_rows_of(rows, powers)
 
     scaling.check_time_scales(powers_at, (4, 8))

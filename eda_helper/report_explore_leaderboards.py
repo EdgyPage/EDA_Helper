@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 
-from . import page, report, search
+from . import moves, page, report, search
 from .report_figures import (
     add_figure, drawn_from, figure_drawn_from, register_drawing, table_or_collapsed_html,
 )
@@ -191,7 +191,7 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
         if stage == search.NEIGHBOUR_STAGE:
             shown += _neighbour_lists_html(stages, rows, profile, links, skipped=skipped)
             continue
-        if stage == search.PREPARATION_STAGE:
+        if stage == moves.PREPARATION_STAGE:
             shown += _preparation_html(stages, rows, profile, links, skipped=skipped)
             continue
         name = str(stage).replace("_", " ")
@@ -274,7 +274,7 @@ def _preparation_html(stages: ArtifactData, rows: pd.DataFrame, profile: dict[st
     table = replace(stages, title="Each model's preparation of its number columns",
                     data=_stage_as_shown(rows), caption=caption)
     return [table_or_collapsed_html(table),
-            *_paragraphs([*profile.get(PREPARATION_REASONS, []), search.PREPARATION_RULE]),
+            *_paragraphs([*profile.get(PREPARATION_REASONS, []), moves.PREPARATION_RULE]),
             f"<p>{report.guide_links(PREPARATION_ENTRIES, links)}</p>"]
 
 
@@ -425,7 +425,7 @@ def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
     frozen = options.str.cat(others=[" (frozen)"] * len(options))
     options = options.where(~rows["chosen"].astype(bool), frozen)
     model = "stand-in model"
-    if rows["stage"].isin([search.NEIGHBOUR_STAGE, search.PREPARATION_STAGE]).all():
+    if rows["stage"].isin([search.NEIGHBOUR_STAGE, moves.PREPARATION_STAGE]).all():
         model = "model"
     table = pd.DataFrame({model: rows["stand_in"].to_numpy(),
                           "option": options.to_numpy(),
@@ -694,7 +694,7 @@ def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.Data
             rows["score_with_fewer"].to_numpy()})
     if searched:
         shown["fit"] = np.where(rows["plain_fit"].astype(bool), "plain fit", "search")
-        for stage in search.STAGE_PINS:
+        for stage in moves.STAGE_PINS:
             if stage in rows:
                 # "Predictors" is the count's header.
                 header = ("Predictor list" if stage == search.PREDICTORS_STAGE else

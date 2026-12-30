@@ -6,6 +6,7 @@ import ast
 import re
 import warnings
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -13,7 +14,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from eda_helper import checkpoints, search
+from eda_helper import checkpoints, search, steps_explore_search
+from eda_helper.moves import OfferedMove, Record
 from eda_helper.records import SearchCandidate, SearchStageResult, StageTrial, StepResult
 from eda_helper.suite_models import ScoreRefusal, SkippedFitWarning
 from tests.toolbox import scaling
@@ -52,6 +54,33 @@ SCORES = {
 }
 
 
+def run_search(target_type: str, options: dict[str, list[str]], training: np.ndarray,
+               validation: np.ndarray, *, models: dict[str, str],
+               fit_stage: Callable[..., object], halve: Callable[..., object],
+               compare_lists: Callable[..., object] | None = None,
+               pinned: dict[str, dict[str, str]] | None = None, seed: int = 0,
+               run_folder: Path | None = None, input_fingerprint: str = "",
+               stage_inputs: dict[str, object] | None = None,
+               model_inputs: Callable[..., object] | None = None,
+               budget_minutes: float = search.DEFAULT_BUDGET_MINUTES, **steps: object
+               ) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
+    """`search.run_search` with explore's moves that the stand-ins try, each with its `options`
+    and `fit_stage` in place of its fits: the stages its record holds, and its candidates.
+    `compare_lists` pairs two Predictor lists, and `steps` are `search.OwnSteps`'s others."""
+    offered = [OfferedMove(move=move, options=options.get(move.name, []), fit=fit_stage,
+                           compare=compare_lists if move.kept_option is not None else None)
+               for move in steps_explore_search.MOVES if not move.by_model]
+    record = Record()
+    candidates = search.run_search(
+        search.SearchRows(target_type=target_type, training=training, validation=validation,
+                          models=models, pinned=pinned or {}, seed=seed),
+        offered, record, search.OwnSteps(halve=halve, **steps),
+        saved=search.SavedSearch(run_folder=run_folder, input_fingerprint=input_fingerprint,
+                                 stage_inputs=stage_inputs or {}, model_inputs=model_inputs),
+        budget_minutes=budget_minutes)
+    return record.stages, candidates
+
+
 def candidate(model: str, family: str, choices: dict[str, str],
               score: float) -> SearchCandidate:
     return SearchCandidate(model=model, family=family, stage_choices=choices, settings={},
@@ -88,7 +117,7 @@ def test_stand_ins_freeze_their_own_choices_in_order_before_halving() -> None:
         assert choices == {"logit": STRAIGHT_CHOICES, "random_forest": TREE_CHOICES}
         return [candidate("logit", "generalized linear", choices["logit"], 0.4)]
 
-    stages, candidates = search.run_search(
+    stages, candidates = run_search(
         "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=MODELS, fit_stage=fit,
         halve=halve)
 
@@ -117,7 +146,7 @@ def test_the_straight_line_stand_in_matches_the_target_type(
         fitted.append(stand_in)
         return 1.0, (0.5, 1.5)
 
-    search.run_search(target_type, {"missing_values": ["mean"]}, FIT_TRAINING, FIT_VALIDATION,
+    run_search(target_type, {"missing_values": ["mean"]}, FIT_TRAINING, FIT_VALIDATION,
                       models={"knn": "neighbours"}, fit_stage=fit, halve=no_candidates)
 
     assert [model for model in fitted if model != "gradient_boosting"] == [explanatory_model]
@@ -141,7 +170,7 @@ def test_a_pinned_model_is_fitted_once_at_its_choices_and_skips_every_stage() ->
         fitted.append(candidate(model, family, choices, 0.5))
         return fitted[-1]
 
-    stages, candidates = search.run_search(
+    stages, candidates = run_search(
         "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION,
         models={"logit": "generalized linear"}, fit_stage=should_skip, halve=should_skip,
         check_runner_up=should_skip, pinned={"logit": pinned_choices}, fit_pinned=fit_pin)
@@ -170,7 +199,7 @@ def test_a_pinned_model_stays_out_of_halving_and_runner_up_checks_during_a_searc
         runner_up_fits.append(baseline.model)
         return replace(baseline, stage_choices=alternative), (-0.5, 0.5)
 
-    _, candidates = search.run_search(
+    _, candidates = run_search(
         "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=MODELS,
         fit_stage=planted_score, halve=halve, check_runner_up=check,
         pinned={"logit": pinned_choices}, fit_pinned=fit_pin,
@@ -203,7 +232,7 @@ def test_only_three_winners_try_the_runner_up_once_and_keep_only_a_paired_gain()
         return trial, {"logit": (0.1, 0.9), "random_forest": (0.0, 1.0),
                        "qda": (-0.2, -0.1)}[baseline.model]
 
-    stages, candidates = search.run_search(
+    stages, candidates = run_search(
         "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=models,
         fit_stage=planted_score, halve=halve, check_runner_up=check)
 
@@ -239,7 +268,7 @@ def work_in_stages(folder: Path, attempts: list[tuple[str, str, str]], *,
         attempts.append((stage, stand_in, choices[stage]))
         return planted_score(stage, stand_in, choices, settings, training, validation)
 
-    return search.run_search(
+    return run_search(
         "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=MODELS, fit_stage=fit,
         halve=no_candidates, run_folder=folder, input_fingerprint="this target and split",
         stage_inputs=stage_inputs,
@@ -300,7 +329,8 @@ def test_search_does_not_import_feature_modules_or_its_workflow_wiring() -> None
         "steps_explore_search", "steps_explore_search_candidates",
         "steps_explore_search_families", "steps_explore_search_fits",
         "steps_explore_search_gate", "steps_explore_search_halving",
-        "steps_explore_search_lists", "steps_explore_search_neighbours",
+        "steps_explore_search_lists", "steps_explore_search_moves",
+        "steps_explore_search_neighbours",
         "steps_explore_search_path", "steps_explore_search_rounds",
         "steps_explore_segments",
     }
@@ -332,7 +362,7 @@ def controlled_search(rows: int, count: int) -> partial:
     options = {"missing_values": [str(number) for number in range(count)]}
     training = np.arange(rows)
     validation = np.arange(rows, rows + rows // 3)
-    return partial(search.run_search, "numeric", options, training, validation,
+    return partial(run_search, "numeric", options, training, validation,
                    models={"ols": "linear", "random_forest": "forests"},
                    fit_stage=controlled_fit, halve=no_candidates, seed=17)
 
@@ -391,7 +421,7 @@ def test_an_edit_to_a_stage_without_options_still_invalidates_later_work(
         return 1.0, (0.5, 1.5)
 
     job = partial(
-        search.run_search, "boolean", {"missing_values": ["mean"], "predictors": ["full"]},
+        run_search, "boolean", {"missing_values": ["mean"], "predictors": ["full"]},
         FIT_TRAINING, FIT_VALIDATION, models=MODELS, fit_stage=fit, halve=no_candidates,
         run_folder=tmp_path,
     )
@@ -420,7 +450,7 @@ def test_a_rejected_runner_up_cannot_mutate_its_baseline_or_the_resumed_choice(
         return replace(baseline, validation_score=0.5), (-0.5, 1.5)
 
     job = partial(
-        search.run_search, "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=MODELS,
+        run_search, "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=MODELS,
         fit_stage=planted_score, halve=halve, check_runner_up=check, run_folder=tmp_path,
     )
     first = job()
@@ -455,7 +485,7 @@ def test_resuming_keeps_late_fits_and_an_accepted_runner_up(
         return candidate(model, family, choices, 1.0)
 
     job = partial(
-        search.run_search, "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=models,
+        run_search, "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=models,
         fit_stage=planted_score, halve=halve, check_runner_up=check, run_folder=tmp_path,
         pinned=pins, fit_pinned=fit_pin,
     )
@@ -494,7 +524,7 @@ def test_a_changed_kernel_cap_rechecks_only_its_runner_ups(tmp_path: Path) -> No
             return {"components": cap}
         return None
 
-    run = partial(search.run_search, "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION,
+    run = partial(run_search, "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION,
                   models=models, fit_stage=stage, halve=halve, check_runner_up=compare,
                   run_folder=tmp_path)
     run()
@@ -564,7 +594,7 @@ def runner_up_search(count: int, *, checked: list[str] | None = None) -> partial
         return baseline, (-1.0, 1.0)
 
     return partial(
-        search.run_search, "boolean", {"interactions": ["none", "top_10"]},
+        run_search, "boolean", {"interactions": ["none", "top_10"]},
         FIT_TRAINING, FIT_VALIDATION, models=models, fit_stage=controlled_fit, halve=halve,
         check_runner_up=check,
     )
@@ -660,7 +690,7 @@ def slow_stage_search(clock: FakeClock, seconds: dict[str, float], *, folder: Pa
             halved.append(choices)
         return []
 
-    return search.run_search(
+    return run_search(
         "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=MODELS, fit_stage=fit,
         halve=halve, run_folder=folder, input_fingerprint="this target and split",
         budget_minutes=budget_minutes,
@@ -767,7 +797,7 @@ def list_search(comparison: Comparison, *, full_scored: bool = True, folder: Pat
             halved.append(choices)
         return [candidate("logit", MODELS["logit"], choices["logit"], 1.0)]
 
-    return partial(search.run_search, "boolean", options, FIT_TRAINING, FIT_VALIDATION,
+    return partial(run_search, "boolean", options, FIT_TRAINING, FIT_VALIDATION,
                    models=MODELS, fit_stage=fit, compare_lists=compare, halve=halve,
                    run_folder=folder, input_fingerprint="this target and split")
 
@@ -958,7 +988,7 @@ def family_search(comparison: Comparison = None, *,
         return [candidate(model, models[model], chosen, 1.0)
                 for model, chosen in choices.items()]
 
-    return partial(search.run_search, "numeric",
+    return partial(run_search, "numeric",
                    {"predictors": ["full", "pruned", "elastic_net"]}, FIT_TRAINING,
                    FIT_VALIDATION, models=models, fit_stage=fit, halve=halve,
                    family_fits=family_fits, compare_family=compare_family, run_folder=folder,
@@ -1141,7 +1171,7 @@ def many_family_search(count: int, *, compared: list[str] | None = None) -> part
         gain = float((validation + 1.0 - validation).mean())
         return gain, (gain - 0.5, gain + 0.5)
 
-    return partial(search.run_search, "numeric", {"predictors": ["full", "pruned"]}, training,
+    return partial(run_search, "numeric", {"predictors": ["full", "pruned"]}, training,
                    validation, models=models, fit_stage=controlled_fit, halve=no_candidates,
                    family_fits=family_fits, compare_family=compare_family)
 

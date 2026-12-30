@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import bayesian_network, intervals
+from . import bayesian_network, intervals, steps_explore_search
 from .artifacts import artifact_id_of, artifact_of
 from .checkpoints import inner_part
 from .clean_dataset import TRAINING
 from .graph import read_causal_graph
 from .model_cards import (
-    feature_recipes_of, fitted_on_list, replay_rote_feature, with_interaction_columns,
+    feature_recipes_of, fitted_on_list, replay_rote_feature,
 )
 from .records import StepInputs, StepResult
 from .refusals import Refused, refuse
@@ -34,7 +34,7 @@ from .steps_explore_model_rows import (
 )
 from .suite_models import (
     QUANTILE_ROWS, FittedModel, ModelFits, ModelRows, fitting_rows_of, merged_fits,
-    model_name_of, model_row, quantile_model_of, with_numbers_beside,
+    model_name_of, model_row, quantile_model_of,
 )
 
 
@@ -230,16 +230,14 @@ def _quantile_coefficients_of(models_result: StepResult, target: str,
 
 def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[str, object],
                     *, reader: TargetFits | None) -> tuple[ModelRows, list[FittedModel]]:
-    """Rebuild the search's rows, interactions, summaries and lists. With a reader, also
+    """Rebuild the search's rows with what each move added, and its lists. With a reader, also
     recover each searched fit, using its saved settings and class balance or quantile
     coefficients where the fit file is unavailable."""
     saved = setup.get("search", {})
     if not saved.get("candidates"):
         return rows, []
-    added = with_interaction_columns(rows, columns, saved["interactions"])
-    if added.refusals:
-        refuse(" ".join(["The search's interactions could not be rebuilt.", *added.refusals]))
-    rows, _ = with_numbers_beside(added.rows, columns, saved.get("summaries", []))
+    for move in steps_explore_search.MOVES:
+        rows = move.replay(rows, columns, saved)
     rows = _with_lists(rows, setup)
     if reader is None:
         return rows, []

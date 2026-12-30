@@ -22,7 +22,7 @@ import pandas as pd
 import pytest
 import scaling
 
-from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan,
+from eda_helper import (artifacts, cache, clean_dataset, graph, moves, run_file, run_plan,
                         run_summary, search, segments, steps_explore_dataset,
                         steps_explore_features, suite_models, wording, workflows)
 from eda_helper.costs import COSTS, model_cost_of
@@ -998,7 +998,7 @@ def test_the_search_plan_shows_each_stage_s_options_fits_and_relative_cost(
     assert plan is not None
     table = plan.data
     assert {"stage", "options", "fits", "relative_cost"} <= set(table.columns)
-    assert set(table["stage"]) <= {*search.STAGES, search.NEIGHBOUR_STAGE, "models"}
+    assert set(table["stage"]) <= {*moves.STAGE_PINS, search.NEIGHBOUR_STAGE, "models"}
     assert "models" in set(table["stage"]) and "interactions" in set(table["stage"])
     assert (table["fits"] >= 0).all()
     assert table["relative_cost"].sum() == pytest.approx(1)
@@ -1251,10 +1251,10 @@ def test_the_search_plan_says_once_that_the_search_can_make_other_fits_than_it_e
 @pytest.mark.parametrize(("model", "told"), [("ols", True), ("shallow_tree", False)])
 def test_the_search_plan_says_that_straightening_can_add_fits_it_doesnt_count(
         model: str, told: bool) -> None:
-    assert search.can_straighten(model) == told
+    assert moves.can_straighten(model) == told
     plan = search_plan_at(25_000, 50_000, model=model)
     assert ("straightened can take one or two more fits" in plan.caption) == told
-    assert search.PREPARATION_STAGE not in set(plan.data["stage"])
+    assert moves.PREPARATION_STAGE not in set(plan.data["stage"])
 
 
 def test_a_search_plan_with_every_model_pinned_says_that_nothing_is_searched() -> None:

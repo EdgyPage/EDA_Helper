@@ -114,7 +114,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import bayesian_network, features, graph_data, search
+from . import bayesian_network, features, graph_data, moves, search
 from .artifacts import (CHECK_METHOD, artifact_id_of, artifact_of, json_number_of,
                         packet_files_of)
 from .augmentation import OVERSAMPLING, RARE_CLASS_SHARE
@@ -1879,7 +1879,7 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
         return _pinned_caption(suite, work, minutes)
     allowance = search.allowance_of(suite.get("budget"))
     preparation_sentence = ""
-    if any(search.can_straighten(model) for model in work.options[MODELS_STAGE]):
+    if any(moves.can_straighten(model) for model in work.options[MODELS_STAGE]):
         preparation_sentence = ("Each model that can try its skewed number columns "
                                 "straightened can take one or two more fits for each Target, "
                                 "which have no row here and aren't counted. ")
@@ -2070,7 +2070,7 @@ def _stage_options_of(suite: dict[str, object], target_type: str, values: pd.Ser
     not_tried.update(name for name in SUMMARY_LISTS if name not in summary_lists)
     if target_type not in NUMBER_TYPES:
         not_tried.add(ELASTIC_NET_LIST)
-    listed = [name for name in search.stage_options_of(target_type)[search.PREDICTORS_STAGE]
+    listed = [name for name in moves.stage_options_of(target_type)[search.PREDICTORS_STAGE]
               if name not in not_tried]
     kept = int(suite.get("interactions", DEFAULT_INTERACTIONS))
     options = {}
@@ -2082,7 +2082,7 @@ def _stage_options_of(suite: dict[str, object], target_type: str, values: pd.Ser
     methods = [method for method in OVERSAMPLING if method in suite.get("add", [])]
     if (methods and target_type in CHANCE_TYPES
             and has_rare_class(values.value_counts().to_numpy())):
-        options[search.CLASS_BALANCE_STAGE] = ["none", *methods]
+        options[moves.CLASS_BALANCE_STAGE] = ["none", *methods]
     return options
 
 

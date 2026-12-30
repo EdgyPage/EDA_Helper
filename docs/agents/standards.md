@@ -369,7 +369,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A budget as the search spends it, operations or a first run's fits | `search.allowance_of` (0.3's 36) |
 | Splitting an allowance over stages by stated cost | `search.split_allowance` (0.3's 36) |
 | The past-budget warning | `search.past_budget_warning` (0.3's 36) |
-| Each search stage's options for a Target type | `search.stage_options_of` (0.3's 36) |
+| Each search stage's options for a Target type | `moves.stage_options_of` (0.3's 36) |
 | This run's seconds per operation from its lines so far | `run_summary.seconds_per_operation_of` (0.3's 36) |
 | The rate a plan spends its budget at, from the latest finished run | `run_plan._latest_step_rate` (0.3's 36) |
 | The Search plan Artifact | `run_plan.search_plan_artifact` (0.3's 36) |
@@ -506,7 +506,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Saving a copy of a Report as a new folder, whole or not at all | `report_share._save_copy` (0.6's 40) |
 | The power that straightens a skewed column, or none | `suite_transforms.straightening_power_of` (0.6's 42) |
 | Numbers read through such a power, in a fit, a pair, the weights and a Replay script | `suite_transforms.straightened_values_of` (0.6's 42) |
-| Whether a model has a preparation to choose | `search.can_straighten` (0.6's 42) |
+| Whether a model has a preparation to choose | `moves.can_straighten` (0.6's 42) |
 | A power in words, and how to work it by hand | `suite_transforms.power_text_of`, `suite_transforms.power_by_hand_text_of` (0.6's 42) |
 | An interval's end that must show which side of 0 it is on | `search_comparisons.interval_end_text` (0.6's 42) |
 | A row of the run log | `run_log.log.record_action` (0.6's 44) |

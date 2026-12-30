@@ -67,7 +67,8 @@ from .refusals import Refused, refuse
 from .run_file import SETTINGS
 from .run_summary import software_versions
 from .reduction import NeighbourSpace
-from .search import CLASS_BALANCE_STAGE, reads_reduced
+from .moves import CLASS_BALANCE_STAGE
+from .search import reads_reduced
 from .split import unit_codes_for
 from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM,
                            TRAINING, CoxCategory, CoxModel, CoxTerms, FittedModel, ModelRows,

@@ -269,7 +269,7 @@ def _predict_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tupl
 
 def _search_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tuple[str, str]:
     """The search's Target, the scope of its Checkpoints, and the Target's type."""
-    return str(kwargs.get("checkpoint_scope", "")), str(args[0])
+    return kwargs["saved"].scope, args[0].target_type
 
 
 def _network_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tuple[str, str]:
@@ -681,7 +681,8 @@ def test_model_timers_add_up_each_models_fits_and_predictions_by_step_and_target
         fitted = suite_models.MODELS[0].fit(rows, "full")
         for _ in range(3):
             suite_models.MODELS[0].predict(fitted, rows, None)
-        search.run_search("boolean", {}, None, None, models={}, fit_stage=None, halve=None)
+        search.run_search(SimpleNamespace(target_type="boolean"), [], None, None,
+                          saved=search.SavedSearch())
         steps_explore_model_time_to_event.time_to_event_fits_of(
             None, {}, {}, {}, None, level=0.95)
 

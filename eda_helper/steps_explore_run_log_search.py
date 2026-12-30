@@ -10,6 +10,7 @@ from itertools import chain
 import numpy as np
 import pandas as pd
 
+from . import steps_explore_search
 from .artifacts import artifact_id_of, artifact_of
 from .comparing import SCORES_PREFIX
 from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
@@ -20,23 +21,15 @@ from .run_log.actions import PERSON, TOOLBOX
 from .run_plan import BASELINE_ROW
 from .search import (
     EVERY_PREDICTOR, FAMILY_STAGE, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE, PINNED_LIST,
-    PREDICTORS_STAGE, PREPARATION_STAGE, REDUCED_LIST, loss_name_of,
+    PREDICTORS_STAGE, REDUCED_LIST, loss_name_of,
 )
 from .steps_explore import MODELS_PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGES
+from .steps_explore_search_moves import ROTE_FEATURES_WORDS
 from .suite_models import ModelRows, model_row
 from .target_gate import TARGET_GATE
 from .text import number_text, signed_number_text
 from .wording import as_sentence, count_of, level_words
 
-_ROTE_FEATURES = "rote features (Predictors made from a column, such as the month of a date)"
-# What each stage of the search chooses, in words, but for those that choose a list.
-_STAGE_WORDS = {"missing_values": "how to fill missing values",
-                "rote_features": f"whether to read the {_ROTE_FEATURES}",
-                "interactions": "how many interactions to read",
-                "class_balance": "how to balance the classes for the fit",
-                PREPARATION_STAGE: "whether to straighten each skewed number column first, by "
-                                   "a power such as a log (straightened), or read every one "
-                                   "as it is (as_is)"}
 # What each list that adds a summary of the linked rows adds to every Predictor.
 _SUMMARY_WORDS = {name: f"the {name} of each linked number column over its rows"
                   for name in NUMBER_SUMMARIES} | {
@@ -47,12 +40,10 @@ _LIST_WORDS = {**LIST_WORDS, PINNED_LIST: "those in the Target's Markov blanket"
                REDUCED_LIST: "every Predictor, read through its principal components",
                **{name: f"every Predictor and {words}"
                   for name, words in _SUMMARY_WORDS.items()}}
-# The rules that choose a Predictor list and a preparation, and the one that keeps a model.
+# The rule that chooses a Predictor list, and the one that keeps a model.
 _LIST_RULE = ("The search keeps the list of every Predictor unless another is shown "
               "better, by an interval for how much lower its loss is that lies wholly above 0. "
               "Where no such interval can be made, it takes the smallest loss.")
-_PREPARATION_RULE = ("The search keeps as_is unless another is shown better, by an interval "
-                     "for how much lower its loss is that lies wholly above 0.")
 _KEEP_RULE = "A model stays only where that whole interval is above 0."
 # Why k-nearest neighbours' check reads more columns than its list has Predictors.
 _COLUMNS_RULE = ("A number Predictor is one of the columns the check read, and a category is "
@@ -225,11 +216,13 @@ def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_
             record_action(log, "predictor_list_chosen", target=target, answer=chosen,
                           evidence=evidence, parameters=parameters, reason=reason)
             continue
-        is_own = stage == PREPARATION_STAGE
-        whose = "itself" if is_own else "the models that take its choice"
-        reason = f"{stand_in} chose {_STAGE_WORDS[stage]}, for {whose}. {scored}"
-        if others and is_own:
-            reason = f"{reason} {_PREPARATION_RULE}"
+        (move,) = [move for move in steps_explore_search.MOVES if move.name == stage]
+        whose = "itself" if move.by_model else "the models that take its choice"
+        reason = f"{stand_in} chose {move.words}, for {whose}. {scored}"
+        if others and move.kept_option is not None:
+            reason = (f"{reason} The search keeps {move.kept_option} unless another is shown "
+                      "better, by an interval for how much lower its loss is that lies "
+                      "wholly above 0.")
         elif others:
             reason = f"{reason} The search takes the smallest loss here."
         if stage == "rote_features" and chosen == "off":
@@ -262,7 +255,7 @@ def _list_text_of(row: pd.Series) -> str:
     """What the Predictor list in a `row` of the stages' table holds, with its count."""
     held = _LIST_WORDS[row["option"]]
     if row["rote_features_left_out"]:
-        held = f"{held}, without the {_ROTE_FEATURES}"
+        held = f"{held}, without the {ROTE_FEATURES_WORDS}"
     return f"{held}: {count_of(int(row['predictor_count']), 'Predictor')}"
 
 

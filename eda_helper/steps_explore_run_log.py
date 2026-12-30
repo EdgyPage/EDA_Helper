@@ -36,8 +36,9 @@ from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_b
                           settled_text, sources_of_link)
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID, column_types_of
 from .run_summary import software_versions
-from .search import (AS_IS, EVERY_PREDICTOR, PREDICTORS_STAGE, PREPARATION_STAGE,
-                     budget_minutes_of, budget_text)
+from .moves import PREDICTORS_STAGE, PREPARATION_STAGE
+from .search import EVERY_PREDICTOR, budget_minutes_of, budget_text
+from .search_comparisons import AS_IS
 from .segments import ranked_rows_of
 from .split import unit_codes_for
 from .steps_explore import MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED, STEP_TWO

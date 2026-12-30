@@ -194,6 +194,7 @@ FILES: tuple[str, ...] = (
     "search_comparisons.py",                            # 42 why the search took an option
     # 0.7's rows (`.scratch/eda-helper-v0.7/`), each with the ticket that writes it.
     "branch.py",                                        # 40 what one search may read and fit
+    "moves.py", "steps_explore_search_moves.py",        # 52 what the search may try, one shape
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -215,8 +216,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "missing_data", "data_quality", "leakage", "model_cards", "winner_checks",
         "features", "encodings", "group_features", "augmentation", "reduction",
         "graphical_models", "bayesian_network", "interactions", "search",
-        "search_comparisons", "branch", "halving", "outliers", "drift", "understanding",
-        "conformal", "error_costs", "capability",
+        "search_comparisons", "branch", "moves", "halving", "outliers", "drift",
+        "understanding", "conformal", "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
@@ -245,9 +246,9 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_explore_search", "steps_explore_search_candidates",
         "steps_explore_search_families", "steps_explore_search_fits",
         "steps_explore_search_gate", "steps_explore_search_halving",
-        "steps_explore_search_lists", "steps_explore_search_neighbours",
-        "steps_explore_search_path", "steps_explore_search_rounds",
-        "steps_explore_segments", "steps_experiment",
+        "steps_explore_search_lists", "steps_explore_search_moves",
+        "steps_explore_search_neighbours", "steps_explore_search_path",
+        "steps_explore_search_rounds", "steps_explore_segments", "steps_experiment",
         "steps_forecast")),
     ("L5 Workflow Reports", (
         "replay_recipe", "replay_script", "replay_estimates", "replay_effects",
