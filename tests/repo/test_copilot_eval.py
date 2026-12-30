@@ -602,6 +602,7 @@ def test_banned_wording_as_a_plain_claim_still_fails(sentence: str) -> None:
     "Set suite.rounds, as file 20 describes.",
     "The test changed in version 0.6.",
     "The share is blank there. It isn't 0.",
+    "The share is blank rather than 0.",
     "Load files 05 and 25 for it.",
     "The interval holds 0, so the data fit a rise or a fall.",
     "The whole interval sits above 0, or wholly below zero.",

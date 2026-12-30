@@ -53,7 +53,7 @@ Any other word is defined in `17-what-a-word-means.md`.
   (`column_left_out`) and what a Cleaning script changed (`cleaning_script_run`). Prepare fills no
   blanks: explore does (`fill_chosen`).
 - **R4** effects: read `graph_read` first. The person drew that graph, and every estimate under it
-  is the exposure's effect only if the graph is right: say so with each one. `units_built` says how many Units there are and how many were left out, and
+  is the exposure's effect only if the graph is right: open each sentence that gives one with "If the drawn graph is right,". `units_built` says how many Units there are and how many were left out, and
   `graph_searched` how far the search for a graph went. The log doesn't hold
   what the Bayesian network worked out, its what-if answers or the Markov blankets.
 - **R5** `adjustment_set_chosen`: `held_fixed` lists the columns, and `reasons` says why for each. One
@@ -94,7 +94,7 @@ Row: "21, adjustment_set_chosen, items, held_fixed staff, reasons staff: It isn'
 bias if the graph is right. It is held since it can make the interval narrower.,
 table:adjustment-sets".
 
-Reply: For the estimate on items, EDA Helper held staff fixed. If your graph is right, that isn't
+Reply: For the estimate on items, EDA Helper held staff fixed. If the drawn graph is right, that isn't
 needed to remove bias: it can make the interval narrower (row 21, table:adjustment-sets).
 
 ### W3: effects, two levels
@@ -102,7 +102,7 @@ needed to remove bias: it can make the interval narrower (row 21, table:adjustme
 Row: "28, effect_estimated, delivery_days, site, levels_compared south, east, better lower,
 estimate 1.53, low 1.45, high 1.62, table:node-effects-delivery_days".
 
-Reply: If your graph is right, delivery_days is 1.53 higher at south than at east, with an interval
+Reply: If the drawn graph is right, delivery_days is 1.53 higher at south than at east, with an interval
 from 1.45 to 1.62. Lower is better, so east is the best site here, and south is the furthest from it
 (row 28, table:node-effects-delivery_days).
 
@@ -146,5 +146,5 @@ speed (row 12, table:best-level-yield-speed).
 ## Self-check
 
 - **C1** Every number, name and reason is in a pasted row.
-- **C2** Each effect is said with "if the graph is right" and its interval.
+- **C2** Each effect is in a sentence that opens "If the drawn graph is right,", with its interval.
 - **C3** No level is called best where `better` is empty.

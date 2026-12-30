@@ -167,7 +167,7 @@ NUMBER = re.compile(
 NOT_A_NUMBER = re.compile(
     r"[\w<>.-]*(?:[A-Za-z][-_.]\d|\.(?:json|csv|py|html|md|toml|txt|ipynb)\b)[\w<>.-]*"
     r"|\bsteps?\s+\d+\b|\bfiles?\s+\d\d\b(?:\s+(?:and|or)\s+\d\d\b)?"
-    r"|\bversions?\s+\d+(?:\.\d+)*\b|(?:\bnot|\bnever|n't)\s+(?:as\s+)?0\b(?!\.\d)"
+    r"|\bversions?\s+\d+(?:\.\d+)*\b|(?:\bnot|\bnever|n't|\brather\s+than)\s+(?:as\s+)?0\b(?!\.\d)"
     r"|\b(?:holds?|crosses|includes?|contains?|above|below)\s+0\b(?!\.\d)", re.IGNORECASE)
 # A denial just before a claim of certainty, which turns it round: "the Report doesn't say
 # (or establish, or show) that" Validation was untouched.

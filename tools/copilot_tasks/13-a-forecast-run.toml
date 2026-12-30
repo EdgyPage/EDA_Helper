@@ -211,7 +211,7 @@ id = "T1309"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-Last month's version kept ETS on these weeks. Now it says seasonal naive. Did our sales pattern go away?
+Last month's version kept ETS on the weeks of my forecast run. Now its Report says seasonal naive. Did our sales pattern go away?
 """
 report = """
 seasonal naive is kept for revenue. The test for a pattern doesn't show one in the weeks before Validation

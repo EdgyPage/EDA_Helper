@@ -7,6 +7,7 @@
 id = "T2901"
 split = "dev"
 kind = "report_explanation"
+is_effects = true
 loads_with = ["28"]
 prompt = '''
 These are from my effects run's log. How big is the effect of site on delivery_days, and why does it compare south and east?
@@ -50,6 +51,7 @@ whether the suppliers differ at all, not of these two.
 id = "T2903"
 split = "dev"
 kind = "report_explanation"
+is_effects = true
 loads_with = ["28"]
 prompt = '''
 These rows are from my effects run's run-log.csv.

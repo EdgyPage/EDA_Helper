@@ -32,7 +32,7 @@ Objective: say what the Replay script of a forecast, a periods or a describe run
 - **R1** In a terminal in the `packet` folder, run `python replay/forecast.py newer.csv`. Give the file's path from that folder, or its full path.
 - **R2** `newer.csv` needs each column that `types` lists in the script, the Unit key among them, named and written as the Raw data has them. One file holds every newer row. A Cleaning script the run used is run on it too.
 - **R3** The file can repeat the Study's own rows: a row of the run's last week that is in both, the same in every column read, counts once, and rows of earlier weeks aren't read. If the run ended midweek, put the rest of that week in the file: the script makes that week again from both.
-- **R4** Read the last line to its end. "matches" and "doesn't match" are about the run's own numbers alone. What follows says whether the newer weeks were used, and if not, why. **"matches" never shows that they were used.**
+- **R4** Read the last line to its end. "matches" and "doesn't match" are about the run's own numbers alone. Say which published table they were compared with, by its id where it was pasted. What follows says whether the newer weeks were used, and if not, why. **"matches" never shows that they were used.**
 - **R5** If they were used, the weeks ahead are in `replay/forecast-from-newer-weeks.csv`. If they weren't, there is no such file: mend what the line names, such as a column the file lacks or a path, and run it again.
 - **R6** A week whose rows don't make it whole is left out, such as the file's newest one before it is over. The script names it at the top of what it prints, with its days that have no row, how many rows that leaves out and the first week forecast, and the last line names it too. To have it counted, give the rows of its other days. Where the run's own weeks often have no row on those days either, such as weekends, the week is read as whole.
 - **R7** A week left out before a later whole one is filled in from the weeks on each side, so the forecast rests partly on that guess. A week with no row counts as 0 for a sum or a count: if there were rows and the file lacks them, add them. A level the run never saw, such as a new site, is in no series.
@@ -61,9 +61,9 @@ python replay/forecast.py newer.csv
 
 ### W2: the newer weeks weren't used
 
-Last line: "matches. The newer weeks in newer.csv weren't used. The file newer.csv has no column named "site", which this script needs."
+Printed for table:forecast-ahead-orders-north, last line: "matches. The newer weeks in newer.csv weren't used. The file newer.csv has no column named "site", which this script needs."
 
-Reply: The run's own numbers came out the same, but your newer weeks weren't used: newer.csv has no column named site. So there is no forecast from them yet. Add site as the Raw data has it, and run the script again.
+Reply: The run's own numbers came out the same (table:forecast-ahead-orders-north), but your newer weeks weren't used: newer.csv has no column named site. So there is no forecast from them yet. Add site as the Raw data has it, and run the script again.
 
 ### W3: a week left out
 
@@ -93,5 +93,5 @@ Reply: No. The script makes the kept method's scores again, and leaves out those
 ## Self-check
 
 - **C1** "matches" is said of the run's numbers, never of the newer weeks or of a part the script leaves out.
-- **C2** Each week and number is as the script printed it.
+- **C2** Each week and number is as the script printed it, and each pasted Artifact id is named.
 - **C3** An interval on newer weeks comes with the number of Validation weeks behind it, where it was pasted.

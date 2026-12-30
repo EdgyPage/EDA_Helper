@@ -50,7 +50,8 @@ Any other word is defined in `17-what-a-word-means.md`.
   run already has.
 - **R3** `forecast_method_kept`: `kept` is the method and `scores` the error of each one tried, `mae` in
   the measure's own units. Another method is kept only where it beats seasonal naive and the weeks
-  show a pattern, a `pattern_p_value` below 0.05. So a kept seasonal naive can have a higher error than
+  show a pattern, a `pattern_p_value` below 0.05 (the row lacks
+  that line, so give the p-value and the `reason` alone). So a kept seasonal naive can have a higher error than
   another method: quote the `reason`. `left_out` says why a method wasn't tried.
 - **R4** `forecast_scored`: the kept method's error on the Confirmation weeks, and how many of those
   `weeks` fell `inside_80` and `inside_95`, its two intervals. Under 20 weeks, those counts can't show

@@ -48,10 +48,10 @@ id = "T3603"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-Row 41 of my file is in Training, but the models didn't read it. Why?
+Row 41 of my file is in Training, but the models didn't read it. Why? And which table shows how those models did?
 """
 report = """
-packet/rows.csv, beside table:leaderboard-late
+packet/rows.csv, whose rows are counted from 0. The models of late are ranked in table:leaderboard-late.
 source: raw/orders.zip
 row: 41
 part: training
