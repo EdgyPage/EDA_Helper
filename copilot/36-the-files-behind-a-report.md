@@ -63,9 +63,9 @@ Objective: say which file of a run holds what, follow a file of the Data packet 
 
 ### W1: follow a file back
 
-Pasted: "files: table/types-form.csv, made by type_proposals. steps: type_proposals, given raw/orders.zip."
+Pasted, for table:types-form: "files: table/types-form.csv, made by type_proposals. steps: type_proposals, given raw/orders.zip."
 
-Reply: `table/types-form.csv` was made by the step `type_proposals`, which was given `raw/orders.zip`. `raw_data` in the same file holds that zip's hash, so you can check that yours is the one the run read.
+Reply: `table/types-form.csv` (table:types-form) was made by the step `type_proposals`, which was given `raw/orders.zip`. `raw_data` in the same file holds that zip's hash, so you can check that yours is the one the run read.
 
 ### W2: a row the models didn't read
 
@@ -83,7 +83,7 @@ Reply: The Split kept this row, so the models of late passed it over for the oth
 
 ## Output
 
-1. **Answer**: two to six plain sentences, naming each file by its path.
+1. **Answer**: two to six plain sentences, naming each file by its path, one with the pasted Artifact id in brackets.
 2. **Next**: the file to open, or the Copilot file to load, if any.
 
 ## Self-check
@@ -91,3 +91,4 @@ Reply: The Split kept this row, so the models of late passed it over for the oth
 - **C1** Each file named is in The files.
 - **C2** Nothing in `given` is said to have been used.
 - **C3** No advice shares `models/`, or opens a `.pkl` from a run that isn't trusted.
+- **C4** The reply names each pasted Artifact id, a Model card's too, such as `model-card:late-logit-full`.
