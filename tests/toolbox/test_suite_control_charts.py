@@ -637,14 +637,14 @@ def _with_a_gap_after(position: int, count: int, *, missing: int = 3) -> np.ndar
     return weeks
 
 
-def test_weeks_with_no_gap_keep_their_limits_to_the_last_digit() -> None:
-    # As version 0.6 gave them for these ten weeks.
+def test_weeks_with_no_gap_keep_their_limits() -> None:
+    # As version 0.6 gave them for these ten weeks. The last digit or two is the computer's.
     chart = _weekly(NIST_FLOW_RATES, np.arange(10))
     value, moving = chart.panels
-    assert (value.center[0], value.lower[0], value.upper[0]) == (
-        50.81, 45.817588319949465, 55.80241168005054)
-    assert (moving.center[0], moving.lower[0], moving.upper[0]) == (
-        1.8777777777777784, 0.0, 6.133821048441526)
+    assert (value.center[0], value.lower[0], value.upper[0]) == pytest.approx(
+        (50.81, 45.817588319949465, 55.80241168005054), rel=1e-12)
+    assert (moving.center[0], moving.lower[0], moving.upper[0]) == pytest.approx(
+        (1.8777777777777784, 0.0, 6.133821048441526), rel=1e-12)
     assert np.flatnonzero(np.isnan(moving.points)).tolist() == [0]
 
 

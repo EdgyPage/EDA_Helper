@@ -571,7 +571,9 @@ def _put_together(columns: dict[str, np.ndarray], names: list[str], together: fl
     lead = stats.norm.ppf((stats.rankdata(first, method="ordinal") - 0.5) / len(first))
     for name in names[1:]:
         follows = together * lead + np.sqrt(1 - together ** 2) * rng.normal(size=len(lead))
-        columns[name] = np.sort(columns[name])[stats.rankdata(follows, method="ordinal") - 1]
+        # The newest scipy gives ranks as floats, which can't be positions.
+        places = stats.rankdata(follows, method="ordinal").astype(int) - 1
+        columns[name] = np.sort(columns[name])[places]
 
 
 def _meter_of(signal: np.ndarray, fails: str, parts: dict[str, slice],
