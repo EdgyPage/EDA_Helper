@@ -33,7 +33,7 @@ name: dev
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, "trial/**"]
   pull_request:
     branches: [dev]
 
