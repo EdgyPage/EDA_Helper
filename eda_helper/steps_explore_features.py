@@ -741,7 +741,9 @@ def _score_numeric_feature(context: RoteInputs, design: _FeatureComparison,
         rows = _model_rows_from(design.columns | values, context.profile, sets,
                                 design.level, design.settings, design.fills, seed=SEED,
                                 generated=design.generated.union(values), unpooled=unpooled)
-        comparison = compare_feature_on_validation(design.plain, rows)
+        made = f"{number_text(count)} {candidate.kind}" if count else candidate.kind
+        comparison = compare_feature_on_validation(
+            design.plain, rows, f"{made} of {joined_as_list(candidate.sources)}")
     except (Refused, ValueError):
         return None
     if comparison is None:

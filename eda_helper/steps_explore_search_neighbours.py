@@ -11,6 +11,7 @@ import numpy as np
 from . import search
 from .fit_numbers import reuse_number
 from .halving import HalvingCandidate
+from .moves import NEIGHBOUR_CHECK_STEP, REFUSAL
 from .records import StepInputs
 from .reduction import NEIGHBOUR_COLUMNS_AS_IS, exceeds_neighbour_memory, fit_neighbour_space
 from .steps_explore import SEED
@@ -27,9 +28,9 @@ from .text import number_text
 
 def _neighbour_lists_of(found: _SearchRows, choices: dict[str, str]) -> list[str]:
     """The Predictor lists kNN compares by its own scores at its stage `choices`: every
-    Predictor, each other list the predictors stage offers that reads different ones, and,
-    where the full design is wide, that design's principal components. A design too wide to
-    reduce keeps the others, which `found.skipped` says."""
+    Predictor, each other list the predictors stage offers that reads different ones, and, where
+    the full design is wide, that design's principal components. A design too wide to reduce
+    keeps the others, which `found.skipped` and the search's record say."""
     lists = {}
     for option in dict.fromkeys([search.EVERY_PREDICTOR,
                                  *found.options.get(search.PREDICTORS_STAGE, [])]):
@@ -40,6 +41,8 @@ def _neighbour_lists_of(found: _SearchRows, choices: dict[str, str]) -> list[str
     if refusal is None:
         return [*lists, search.REDUCED_LIST]
     if refusal.is_too_wide:
+        found.record.add(REFUSAL, NEIGHBOUR_CHECK_STEP, search.NEIGHBOUR_MODEL,
+                         search.REDUCED_LIST, reason=refusal.reason)
         found.skipped.append(
             "The search didn't try k-nearest neighbours' reduced list, its principal "
             f"components. {refusal.reason} The model is still fitted on its other Predictor "
@@ -98,14 +101,16 @@ def _without_refused_neighbours(inputs: StepInputs, found: _SearchRows,
                                 choices: dict[str, dict[str, str]],
                                 planned: list[HalvingCandidate]) -> list[HalvingCandidate]:
     """The `planned` candidates, without kNN's where its check at its stage `choices` refuses
-    it, which `found.neighbour_refusals` then says. Where `suite.rounds` is "off", nothing is
-    checked before the search."""
+    it, which `found.neighbour_refusals` and the search's record then say. Where `suite.rounds`
+    is "off", nothing is checked before the search."""
     if inputs.run_file["suite"]["rounds"] == "off":
         return planned
     check = _neighbour_check_of(inputs, found, choices[search.NEIGHBOUR_MODEL])
     if not check.failed:
         return planned
     found.neighbour_refusals.append(check.neighbour_refusal)
+    found.record.add(REFUSAL, NEIGHBOUR_CHECK_STEP, search.NEIGHBOUR_MODEL, "",
+                     reason=check.neighbour_refusal)
     return [candidate for candidate in planned if candidate.model != search.NEIGHBOUR_MODEL]
 
 

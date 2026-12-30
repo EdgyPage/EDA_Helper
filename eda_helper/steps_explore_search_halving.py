@@ -22,7 +22,7 @@ from .moves import CLASS_BALANCE_STAGE, FIT, HALVING_STEP
 from .records import SearchCandidate, StepInputs
 from .run_file import SETTINGS
 from .steps_explore_search_fits import (
-    _SearchRows, _score_on_validation, _settings_text,
+    _NotFitted, _SearchRows, _score_on_validation, _settings_text,
 )
 from .steps_explore_search_neighbours import _without_refused_neighbours
 from .suite_models import CHANCE_TYPES, KERNEL_SVM, ScoreRefusal
@@ -144,6 +144,8 @@ def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],
     with fits_asked_for() as asked:
         loss = _score_on_validation(found, model, choices, settings, training, validation)
     score, interval = loss if isinstance(loss, tuple) else (None, None)
+    refusal = loss.reason if isinstance(loss, ScoreRefusal) else ""
     found.record.add(FIT, HALVING_STEP, model, _settings_text(settings), score=score,
-                     interval=interval, number=asked.last)
-    return loss
+                     interval=interval, number=asked.last, reason=refusal)
+    # The halving drops a candidate whose scoring was refused, and passes over one not fitted.
+    return None if isinstance(loss, _NotFitted) else loss

@@ -2497,7 +2497,8 @@ def scored_lists_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, list
 
     def fitted(_found: object, model: str, _set_name: str, choices: dict[str, str],
                *_: object) -> tuple[SimpleNamespace, list[str]]:
-        return SimpleNamespace(row=model, count=options.index(choices["predictors"])), []
+        return SimpleNamespace(row=model, number=None,
+                               count=options.index(choices["predictors"])), []
 
     monkeypatch.setattr(steps_explore_search_fits, "predictions_of", predicted)
     patch_where_read(monkeypatch, "_fitted_choice", fitted)
@@ -2507,7 +2508,7 @@ def scored_lists_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, list
 
     def score() -> None:
         found = SimpleNamespace(rows=rows, training=np.arange(100), validation=validation,
-                                plain_fits={}, losses={}, loss_draws={},
+                                plain_fits={}, losses={}, loss_draws={}, numbers={},
                                 neighbour_refusals=[])
         scored = []
         with fewer_resamples():

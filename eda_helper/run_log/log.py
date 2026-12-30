@@ -26,7 +26,7 @@ import numpy as np
 from ..records import Decision, LogRow, Proposal
 from ..refusals import refuse
 from ..wording import joined_as_list
-from .actions import ACTIONS, COLUMNS, PERSON, TOOLBOX
+from .actions import ACTIONS, COLUMNS, PERSON, SEARCH_STEPS, TOOLBOX
 from .lineage import decision_in
 
 LOG_FILE = "run-log.csv"
@@ -41,7 +41,8 @@ _SETTLED = {"accept": "accepted {what}{in_bulk} as it was made",
 # The parameters that say, with a row's columns, which choice it is about.
 _WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family", "graph",
                  "node", "segment", "modifier_node", "modifier", "first_node", "second_node",
-                 "factor", "term", "search", "earlier", "later", "measure", "first", "second")
+                 "branch", "set", "factor", "term", "search", "earlier", "later", "measure",
+                 "first", "second")
 WITHDRAWN = "choice_withdrawn"
 
 
@@ -288,7 +289,8 @@ def follow_model(rows: list[LogRow], model: str) -> list[LogRow]:
     """The `rows` that made the model `model`, by its number or its identifier, in order: its
     own, that of its fit, those about
     a column it reads or one that column was made from, and those about its whole Target or the
-    whole run. A row a later one replaced is left out."""
+    whole run. Of the search's steps and the sets, only those that name its fit are. A row a
+    later one replaced is left out."""
     standing = standing_rows(rows)
     fitted = [row for row in standing if row.action == "model_fitted"
               and model in (row.model, *_numbered_names_in(row))]
@@ -306,7 +308,16 @@ def follow_model(rows: list[LogRow], model: str) -> list[LogRow]:
             if row.parameters["time_to_event"] is not None:
                 columns.update(row.parameters["time_to_event"].values())
     return [row for row in about if row.model in names
-            and (not row.column or row.column in columns)]
+            and (not row.column or row.column in columns)
+            and _may_be_about_fit(row, fitted[0].parameters.get("fit"))]
+
+
+def _may_be_about_fit(row: LogRow, number: int | None) -> bool:
+    """Whether `row` can be about the fit `number`: any row but a step of the search, or a set,
+    that doesn't name it."""
+    if row.action in SEARCH_STEPS:
+        return number is not None and row.parameters.get("fit") == number
+    return row.action != "set_frozen" or number in row.parameters["fits"]
 
 
 # How the name of a numbered fit's files starts.

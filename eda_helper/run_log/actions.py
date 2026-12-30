@@ -61,6 +61,15 @@ _LIST_GAIN = {
     "gain_low": "the lower end of the gain's interval",
     "gain_high": "the upper end of the gain's interval",
     "cycle": "which of the search's passes over its lists compared them, from 1"}
+_OF_A_BRANCH = {
+    "branch": "the id of the branch it is about",
+    "place": "its place in the Target's search, in the order it ran, from 1, across its "
+             "branches",
+    "cycle": "which of the search's passes over its lists it was in, from 1"}
+_AT_A_STAGE = _OF_A_BRANCH | {
+    "stage": "what was being tried or chosen, such as predictors, a list of Predictors",
+    "option": "the option, by its name at that stage: at interactions, the most it may add; at "
+              "the halving, a model's settings, {} where none is set"}
 _CONSTANTS = (
     "each number by its name: seed starts every random draw; sample_rows, quantile_sample_rows "
     "and resamples are how many rows a sampled fit reads, how many quantile regression reads "
@@ -143,12 +152,15 @@ before you share it.
 _HELD_BY_EXPLORE = """\
 It holds the Proposals and your answers, the checks and the plan before the search, what the
 models read, the search's choices, each fit tried, by its number, and each model fitted,
-scored, kept, dropped or picked. It doesn't hold what the steps on tests, Segments and Leads
+scored, kept, dropped or picked. It holds the search step by step too: each branch, each option
+offered, refused, scored or taken, with why, and the set of fits that is each Target's answer.
+It doesn't hold what the steps on tests, Segments and Leads
 chose. A column that prepare left out isn't in the Clean dataset: the prepare run's own log says
 who left it out. `model-register.csv` holds one row for each fit, made from the log: its full
 name, what it read, its scores and whether the run kept it. Its columns are the parameters of
 `model_tried`, but `number` is the log's `fit`, `model` its `row` and `rows` its `rows_read`;
-`kept` is true for a fit that has a Model card, and `sets` names each set of fits it is in."""
+`kept` is true for a fit that has a Model card, `sets` names each set of fits it is in, and
+`stands` is false for a fit that the run's models no longer use since you changed the run."""
 _HELD_BY_PREPARE = """\
 It holds the Proposals and your answers, the type each column was read as, what each Cleaning
 script changed, each column made and what it was made from, each column left out, how many rows
@@ -203,6 +215,11 @@ _HELD_BY = {"explore": _HELD_BY_EXPLORE, "prepare": _HELD_BY_PREPARE,
             "effects": _HELD_BY_EFFECTS, "experiment": _HELD_BY_EXPERIMENT,
             "forecast": _HELD_BY_FORECAST, "periods": _HELD_BY_PERIODS,
             "describe": _HELD_BY_DESCRIBE}
+
+
+# What a Target's search did, step by step: a row for each, a thousand or more in a run.
+SEARCH_STEPS = ("branch_opened", "option_offered", "option_refused", "option_scored",
+                "option_chosen")
 
 
 def log_contents_text(workflow: str) -> str:
@@ -479,6 +496,81 @@ ACTIONS: dict[str, Action] = {
         columns=("target", "column", "evidence"), parameters={
             "cycle": "which of the search's passes over its lists it was removed after, from "
                      "1"}),
+    # The search as a tree of branches, which `run_log.search_of` reads.
+    "branch_opened": Action(
+        meaning="A search of a Target opened a branch: some rows, with the columns and models "
+                "it may use there. The first one is every row, and a split opens others under "
+                "the branch it splits. A search with no split has the first one alone.",
+        columns=("target",), parameters=_OF_A_BRANCH | {
+            "parent": "the id of the branch it was split from; empty for a first one",
+            "depth": "how many splits are above it; 0 for a first one",
+            "rule": "which rows it holds, in words, such as all rows",
+            "rows": "how many of its rows are in each part of the Split",
+            "measure": "the loss its fits are compared by, where smaller is better",
+            "columns": "the columns its models may read; empty where that is every one offered",
+            "graphs": "each Causal graph that limits those columns, by its version",
+            "models": "the models it may fit, by their names in the models table",
+            "models_left_out": "why each other model can't be the answer there, by its name; "
+                               "one of them can still be fitted as a stand-in"},
+        may_fill={"units": "the units of that loss, where it is in the Target's own and the "
+                           "Objective names them",
+                  "not_searched": "true where the search passed the branch by, and the reason "
+                                  "says why"}),
+    "option_offered": Action(
+        meaning="A stage of the search offered an option. An offer is no fit: the models that "
+                "tried it have rows of their own. Where several lists give a model the same "
+                "Predictors, it is fitted on them once, under one list's name: the search's "
+                "table of stages gives the others as `same_list_as`.",
+        columns=("target",), parameters=_AT_A_STAGE | {
+            "score": "its score by a cheap measure, before any fit; empty where it has none"}),
+    "option_refused": Action(
+        meaning="The search refused a model an option before its fit, so none took a number. "
+                "An empty option is the whole model, refused before its settings were tried.",
+        columns=("target",), parameters=_AT_A_STAGE | {
+            "model": "the kind of model, as the models table names it"}),
+    "option_scored": Action(
+        meaning="The search asked for a model's score with an option, from a fit it made then "
+                "or one it had made.",
+        columns=("target",), parameters=_AT_A_STAGE | {
+            "model": "the kind of model, as the models table names it. One in the branch's "
+                     "`models_left_out` can be here as a stand-in, which tries options for "
+                     "other models",
+            "fit": "the fit's number in the run. One option can have several fits, and the "
+                   "model_tried row of each says what it read",
+            "read_back": "true where an earlier row of the search is about the same fit",
+            "score": "its Validation loss, at every digit, where smaller is better; empty "
+                     "where it has none",
+            "low": "the lower end of the loss's interval; empty where the step kept none",
+            "high": "the upper end of the loss's interval; empty where the step kept none"}),
+    "option_chosen": Action(
+        meaning="A stage of the search took one of its options, for a model, for the models of "
+                "a Family, or for the branch. The same choice can have a row of "
+                "search_option_chosen, predictor_list_chosen or settings_chosen too, which "
+                "says more of what it was compared with.",
+        columns=("target",), parameters=_AT_A_STAGE | {
+            "model": "the kind of model or the Family it was chosen for; empty for the branch "
+                     "itself",
+            "decision": "the id of this choice among the search's steps. The register's "
+                        "`decision` is the id of a row of another action, such as "
+                        "search_option_chosen",
+            "fit": "the number of the fit whose score it had; empty where it rests on none",
+            "score": "that fit's Validation loss, at every digit; empty where there is none"},
+        may_fill={
+            "gain": "how much lower the other option's Validation loss was than that of the "
+                    "option the search had, on the same rows, so below 0 where it was "
+                    "higher; empty where only its interval was kept",
+            "gain_low": "the lower end of the gain's interval",
+            "gain_high": "the upper end of the gain's interval",
+            "tolerance": "what the lower end had to be above for the other option to be taken",
+            "opens": "the ids of the branches a split opened",
+            "closes": "the ids of the branches it took away, each with those under it"}),
+    "set_frozen": Action(
+        meaning="A whole answer for a Target was settled: which fit serves which rows.",
+        columns=("target",), parameters={
+            "set": "the set's id",
+            "branches": "the number of the fit that serves each branch, by the branch's id",
+            "fits": "the number of every fit in the set",
+            "fallback": "the number of the fit that serves a row no branch does"}),
     "settings_chosen": Action(
         meaning="A searched model's settings: the search's choice, or the Run file's.",
         by=(TOOLBOX, PERSON), columns=("target", "model", "evidence"),
@@ -510,13 +602,17 @@ ACTIONS: dict[str, Action] = {
             "scores": "its loss on the Validation rows the search scored it on, with the "
                       "interval's ends; empty where it has none. The loss is the measure the "
                       "Target's leaderboard ranks by first, such as the median miss, counted "
-                      "so that smaller is better",
+                      "so that smaller is better. Its training loss is the same measure on the "
+                      "rows it was fitted on, or on a random sample of them where they are "
+                      "more than the Validation rows",
             "hash": "a hash of all it was fitted on and with: the same in two runs that made "
                     "the same fit with the same version"},
         may_fill={
             "predicts": "the column it predicts, where that isn't the Target: a Causal graph's "
                         "Node",
             "failed": "true where the fit came to nothing, and the reason says why",
+            "stands": "false for a fit from before a change of the run that the models step "
+                      "neither made nor read when it last ran; not there for any other",
             "decision": "the id of the choice that kept it or passed it over, which can be the "
                         "one that kept another fit in its place; the other row with the same "
                         "`decision` gives the reason"}),

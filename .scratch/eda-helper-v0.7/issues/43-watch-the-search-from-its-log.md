@@ -36,3 +36,4 @@ A new Report page's module, `charts_models.py`, `report_explore_leaderboards.py`
 ## Comments
 
 - 2026-12-30, by [D59](../decisions.md#d59---a-ranked-top-five-from-each-search): where each of a search's top five was found is marked on its tree and its path.
+- 2026-12-30, from [30's reader](../reports/30-beginner-reader.md): the halving's rows don't say which round of it they are in; `path_to` raises a bare KeyError and `steps_at` gives an empty list for a mistyped branch; and after a run is changed, an out-of-date fit's reason can name an identifier that is now a newer fit's, so a former winner reads as if it lost. Mend them with the page.

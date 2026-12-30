@@ -422,7 +422,8 @@ def comparison_rows_of(competitors: Mapping[str, ModelRows], inside: np.ndarray,
     `competitors` can predict. Each competitor's own rows must hold `inside`, as an all-rows
     model's and an ancestor's hold a specialist's. `columns` are the Clean dataset's as
     opened, not as a branch marks them: a row its Split left out is "marked_left_out", even
-    where it misses a value too, and any other row no model reads is "incomplete"."""
+    where it misses a value too, and any other row that a model can't read is
+    "incomplete"."""
     in_part = np.asarray(columns[PART_COLUMN].array.codes)[inside] == PARTS.index(part)
     rows = inside[in_part]
     unread = np.column_stack([each.part[rows] < 0 for each in competitors.values()])

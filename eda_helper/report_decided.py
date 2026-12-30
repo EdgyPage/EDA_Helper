@@ -30,7 +30,7 @@ from .replay_recipe import scripts_text_of
 from .report_pages import Section, page_pattern
 from .report_topics import Contribution
 from .run_log import ACTIONS
-from .run_log.actions import PERSON, TOOLBOX, log_contents_text
+from .run_log.actions import PERSON, SEARCH_STEPS, TOOLBOX, log_contents_text
 from .run_log.log import number_and_name_of, sources_of_link, standing_rows
 from .run_file import SETTINGS
 from .run_plan import LEADERBOARD_PREFIX, LEAVE_OUT_PREFIX
@@ -130,8 +130,9 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
     if links.log is None:
         return [Section(key="no_log", label="No run log",
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
-    # The register holds the fits tried, a thousand or more, and this page a run's choices.
-    log = [row for row in links.log if row.action != "model_tried"]
+    # The register holds the fits tried, and the log the steps of each search: a thousand or
+    # more of each, where this page shows a run's choices.
+    log = [row for row in links.log if row.action not in ("model_tried", *SEARCH_STEPS)]
     standing = standing_rows(log)
     sections = [_picked_section(standing, links), _linked_section(standing, links),
                 _left_out_section(standing, links), _scripts_section(links),
@@ -438,8 +439,9 @@ def _log_section(rows: list[LogRow], links: report.ReportLinks) -> Section:
            "column filter also finds the rows about several columns, such as a choice that "
            f"left some out.{details} What an answer such as yes or no means "
            "depends on the action: read it under What each action means. The Data packet's "
-           "run-log.csv holds the same rows, with every parameter of each, and a row for each "
-           "model an explore run tried, which its model-register.csv lists by number.</p>")
+           "run-log.csv holds the same rows, with every parameter of each, a row for each "
+           "model an explore run tried, which its model-register.csv lists by number, and a "
+           "row for each step of its search.</p>")
     return Section(key="log", label="The whole log", finding=finding, how_we_know=how)
 
 

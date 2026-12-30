@@ -18,12 +18,14 @@ import numpy as np
 
 from . import fit_numbers, intervals, moves, search
 from .augmentation import balanced_row_count_of
+from .cache import stated_sample
 from .checkpoints import inner_part, rows_fingerprint, write_inner_line
+from .clean_dataset import TRAINING
 from .fit_numbers import DesignFingerprints
 from .model_cards import fitted_on_list
 from .run_file import SETTINGS
 from .steps_explore import SEED
-from .steps_explore_model_rows import _units_at, _weights_at
+from .steps_explore_model_rows import _part_positions_of, _units_at, _weights_at
 from .suite_models import (
     CHANCE_TYPES, KERNEL_SVM, FittedModel, ModelRows, ScoreRefusal, chance_refusal_of,
     effective_settings_of, kernel_column_cap, prediction_ranking_of, predictions_of,
@@ -229,6 +231,11 @@ class _SearchRows(moves.Start):
             for name in self.lists if name != search.PINNED_LIST})
 
 
+@dataclass(frozen=True, kw_only=True)
+class _NotFitted(ScoreRefusal):
+    """Why an option was refused before its fit began, so it has no number."""
+
+
 def _with_duplicates_grouped(lists: dict[str, list[str]]) -> dict[str, list[str]]:
     """Each different list of Predictors in `lists` by its first name, with its others."""
     names_of_list = {}
@@ -300,21 +307,28 @@ def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str]
     key = _fit_key(found, model, choices, settings, training, validation)
     fit = found.plain_fits.get(key)
     if key not in found.losses and known is not None:
-        found.losses[key], found.numbers[key] = known
-        if isinstance(known[0], tuple):
-            fit = _UnheldFit(row=model, number=known[1])
+        score, number = known
+        if number is None and isinstance(score, ScoreRefusal):
+            score = _NotFitted(reason=score.reason)
+        found.losses[key], found.numbers[key] = score, number
+        if isinstance(score, tuple):
+            fit = _UnheldFit(row=model, number=number)
             _keep_if_best(found, key, fit)
             if keep is not None:
                 found.loss_draws[key] = None
     elif key not in found.losses:
         with fit_numbers.fits_asked_for() as asked:
-            fit, _ = _fitted_choice(found, model, "search", choices, settings, training)
+            fit, messages = _fitted_choice(found, model, "search", choices, settings, training)
         found.numbers[key] = asked.last
         draws = []
-        found.losses[key] = None if fit is None else _loss_of(found.rows, validation, [fit],
-                                                              draws=draws)
         if fit is not None:
+            found.losses[key] = _loss_of(found.rows, validation, [fit], draws=draws,
+                                         training=training)
             _keep_if_best(found, key, fit)
+        elif asked.last is None:
+            found.losses[key] = _NotFitted(reason=" ".join(messages))
+        else:
+            found.losses[key] = None
         if keep is not None and draws:
             found.loss_draws[key] = np.concatenate(draws)
     else:
@@ -373,13 +387,15 @@ def _seed_plain_losses(found: _SearchRows, plain: list[FittedModel]) -> None:
 
 
 def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel], *,
-             draws: list[np.ndarray] | None = None
+             draws: list[np.ndarray] | None = None, training: np.ndarray | None = None
              ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """The leading ranking key of `fits[0]` on the rows at `positions`, or, given two fits,
     the first's less the second's (above 0 where the second is better), each with its
     interval resampling whole Units. Missing chances give a ScoreRefusal, a nonfinite
     score or interval gives None. `draws`, where given, gains the loss on each batch of
-    resamples, the same resamples for every fit scored on the same rows."""
+    resamples, the same resamples for every fit scored on the same rows. One fit's loss is kept
+    by its number, with its loss on the rows it was fitted on, those at `training`, or else
+    every Training row (`_training_loss_of`)."""
     keys = _validation_keys(rows, positions, fits)
     if isinstance(keys, ScoreRefusal):
         return keys
@@ -401,8 +417,25 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel], *,
     if not all(np.isfinite([point, low, high])):
         return None
     if len(fits) == 1:
-        fit_numbers.record_loss(fits[0].number, point, (low, high))
+        fit_numbers.record_loss(fits[0].number, point, (low, high), partial(
+            _training_loss_of, rows, fits[0], training, most=len(positions)))
     return point, (low, high)
+
+
+def _training_loss_of(rows: ModelRows, fit: FittedModel, training: np.ndarray | None, *,
+                      most: int) -> float | None:
+    """The leading ranking key of `fit` on the rows at `training`, None for every Training row:
+    on a stated sample past `most` of them, so it costs no more than the Validation loss it
+    stands beside. None where it has none."""
+    if training is None:
+        training = _part_positions_of(rows, TRAINING)
+    if len(training) > most:
+        training = training[stated_sample(len(training), most, SEED).rows]
+    keys = _validation_keys(rows, training, [fit])
+    if isinstance(keys, ScoreRefusal):
+        return None
+    loss = _loss_on_every_unit(rows, training, keys)
+    return loss if np.isfinite(loss) else None
 
 
 def _validation_keys(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]

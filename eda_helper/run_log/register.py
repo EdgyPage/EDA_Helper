@@ -20,10 +20,11 @@ _HELD_AS_JSON = ("settings", "predictors", "sets", "sample", "scores")
 def register_of(rows: list[LogRow]) -> pd.DataFrame | None:
     """The register of the run whose log holds `rows`, a row for each fit in the order they
     began; None for a run from before fits had numbers. `kept` marks a fit that has a Model
-    card. `decision` is the id of what kept or rejected the fit, "" where nothing decided on it,
-    and `reason` why it failed, or else why that was decided. `sets` names each set the fit is
-    in, and `scores` holds its Validation loss in the search and each score the run published
-    of it."""
+    card, and `stands` one the models step made or read when it last ran. `decision` is the id
+    of what kept or rejected the fit, "" where nothing decided on it, and `reason` why it
+    failed, or else why that was decided. `sets` names each set the fit is in, and `scores`
+    holds its Training and Validation loss in the search and each score the run published of
+    it."""
     standing = standing_rows(rows)
     tried = [row for row in standing if row.action == "model_tried"]
     if not tried:
@@ -58,7 +59,8 @@ def register_of(rows: list[LogRow]) -> pd.DataFrame | None:
         "sets": [sets.get(number, []) for number in numbers],
         "sample": [fit["sample"] for fit in fits], "rows": [fit["rows_read"] for fit in fits],
         "scores": [fit["scores"] | published.get(fit["fit"], {}) for fit in fits],
-        "kept": [number in kept for number in numbers], "decision": decisions,
+        "kept": [number in kept for number in numbers],
+        "stands": [fit.get("stands", True) for fit in fits], "decision": decisions,
         "reason": [_reason_of(row, reasons) for row in tried],
         "hash": [fit["hash"] for fit in fits]})
 

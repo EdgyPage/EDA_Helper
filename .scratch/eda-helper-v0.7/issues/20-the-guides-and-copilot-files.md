@@ -27,3 +27,4 @@ Design decisions · [D36](../decisions.md#d36---q1), [D37](../decisions.md#d37--
 - 2026-12-30, from 50: `copilot/15-a-lead.md` teaches the "few rows" mark, which the Report now words "wide interval".
 - 2026-12-30, from 42: `copilot/02-writing-a-run-file.md`, and the text of `inputs.causal_graphs` in `run_file.py` and `run.py`, don't say yet that a named graph limits an explore run's columns (stop 10 of its reader).
 - 2026-12-30, from 05: `copilot/28-the-run-log.md` doesn't know the Model number or the register.
+- 2026-12-30, from 30: `copilot/28-the-run-log.md` doesn't know the search's steps or `run_log.search_of`, and says the page shows the same rows as the log, which now leaves those steps out.

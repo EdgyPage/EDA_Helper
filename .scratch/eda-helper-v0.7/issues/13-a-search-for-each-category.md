@@ -36,3 +36,4 @@ Design decisions · [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39--
 
 ## Comments
 - 2026-12-30, by [D66](../decisions.md#d66---each-level-reads-only-its-own-rows-and-must-prove-more): 12's `segments.RowIndex.rows_of` finds a nested rule from the whole dataset's columns. Give it the parent's rows to cut from, so a branch reads no row its parent doesn't have. 14 uses the same call.
+- 2026-12-30, from 12: no run asks `segments.RowIndex` yet. Hand steps the run's folder, and give each branch its rows from it. `run_plan`'s table of category searches counts every category with a Training row: leave out those under your fewest rows, and change its words where a run now makes these searches.

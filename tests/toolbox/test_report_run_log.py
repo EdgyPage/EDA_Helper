@@ -37,7 +37,7 @@ from eda_helper.report_publish import publish
 from eda_helper.report_topics import TOPICS
 from eda_helper.run_file import starting_run_file
 from eda_helper.run_log import LogRow, record_action
-from eda_helper.run_log.actions import about_the_log
+from eda_helper.run_log.actions import SEARCH_STEPS, about_the_log
 from eda_helper.run_log.log import standing_rows, write_log
 
 NAME = "How this run decided"
@@ -104,12 +104,12 @@ def numbers_of(elements: list[Element]) -> list[int]:
 def how_this_run_decided_problems(run_folder: Path, workflow: str) -> list[str]:
     """What keeps the published Report of the finished run at `run_folder`, a run of the
     Workflow named `workflow`, from showing its run log: a table row for each of the log's
-    rows but those of the fits it tried, which the register lists, a life for each model it
+    rows but those of the fits it tried and of its search's steps, a life for each model it
     names, and what its log leaves out."""
     rows = run_log.read_log(run_folder / "packet")
     if rows is None:
         return ["The run has no log."]
-    rows = [row for row in rows if row.action != "model_tried"]
+    rows = [row for row in rows if row.action not in ("model_tried", *SEARCH_STEPS)]
     roots = pages_of(run_folder)
     problems = []
     shown = numbers_of(table_rows(roots))

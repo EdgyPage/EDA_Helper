@@ -551,6 +551,14 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The name of a numbered fit's files, and the number in it | `run_log.log.numbered_name_of`, `run_log.log.number_in_name` (0.7's 05) |
 | The name of each saved fit's files in a run, by its number | `predictions._saved_files_of` (0.7's 05) |
 | The register of a run's fits, from its log | `run_log.register.register_of` (0.7's 05) |
+| The rows of many Segments of one Clean dataset, each column searched once and kept with the run | `segments.RowIndex.rows_of` (0.7's 12); one rule's rows in any table stay `segments.rows_meeting`'s |
+| A column's rows sorted by level, and kept for a later sitting | `cache.rows_by_level_of`, `cache.write_rows_by_level`, `cache.read_rows_by_level` (0.7's 12) |
+| Each level's row count and its slice of the rows sorted by code | `cache.code_slices_of` (0.7's 12, moved from `segments`) |
+| The rows that models trained on different rows are compared on, and why each other row is left out | `steps_explore_model_rows.comparison_rows_of` (0.7's 12) |
+| What a search for each category of a Grouping column would cost | `run_plan._category_searches_artifact` (0.7's 12) |
+| A run's searches as a tree of branches, from its log | `run_log.search_record.search_of` (0.7's 30) |
+| Writing a branch, its steps and its set to the log | `steps_explore_run_log_search.log_branch`, `steps_explore_run_log_search.log_steps`, `steps_explore_run_log_search.log_set` (0.7's 30) |
+| The feature a fit was made to check | `fit_numbers.feature_check_of`, `fit_numbers.checked_feature_of` (0.7's 30) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
