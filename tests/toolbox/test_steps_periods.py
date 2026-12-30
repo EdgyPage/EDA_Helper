@@ -42,8 +42,9 @@ from eda_helper import (steps_explore, steps_explore_confirmation,
                         steps_explore_search_candidates,
                         steps_explore_search_families, steps_explore_search_fits,
                         steps_explore_search_gate, steps_explore_search_halving,
-                        steps_explore_search_lists, steps_explore_search_neighbours,
-                        steps_explore_search_path, steps_explore_search_rounds,
+                        steps_explore_search_lists, steps_explore_search_moves,
+                        steps_explore_search_neighbours, steps_explore_search_path,
+                        steps_explore_search_rounds,
                         steps_explore_segments)
 from eda_helper import steps_prepare, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
@@ -686,8 +687,9 @@ STEPS = [steps_prepare, steps_explore, steps_explore_confirmation,
          steps_explore_model_time_to_event, steps_explore_node_gains, steps_explore_search,
          steps_explore_search_candidates, steps_explore_search_families,
          steps_explore_search_fits, steps_explore_search_gate, steps_explore_search_halving,
-         steps_explore_search_lists, steps_explore_search_neighbours,
-         steps_explore_search_path, steps_explore_search_rounds, steps_explore_pruning,
+         steps_explore_search_lists, steps_explore_search_moves,
+         steps_explore_search_neighbours, steps_explore_search_path,
+         steps_explore_search_rounds, steps_explore_pruning,
          steps_explore_run_plan, steps_explore_segments, steps_periods, steps_effects]
 STEPS_AND_REPORTS = [*(Path(module.__file__) for module in STEPS),
                      *report_checks.report_modules()]

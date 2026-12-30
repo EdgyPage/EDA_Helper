@@ -6,6 +6,7 @@ stages compare.
 from __future__ import annotations
 
 import datetime
+import json
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -15,11 +16,10 @@ from functools import partial
 
 import numpy as np
 
-from . import intervals, screens, search
+from . import intervals, moves, search
 from .augmentation import balanced_row_count_of
 from .checkpoints import inner_part, rows_fingerprint, write_inner_line
 from .model_cards import fitted_on_list
-from .records import SearchStageResult
 from .run_file import SETTINGS
 from .steps_explore import SEED
 from .steps_explore_model_rows import DesignFingerprints, _units_at, _weights_at
@@ -28,14 +28,6 @@ from .suite_models import (
     effective_settings_of, kernel_column_cap, prediction_ranking_of, predictions_of,
     ranking_keys_of, settings_of,
 )
-
-
-# The search's class balance stage, which only a Target of classes has. Its options are the
-# oversampling methods, each only when named in `suite.add`: balanced weights and the
-# rare-class sample need a fit that reads row weights.
-CLASS_BALANCE = search.CLASS_BALANCE_STAGE
-# The search's last part inside the models step, after its stages.
-HALVING_PART = "halving"
 
 
 class _SearchLines:
@@ -53,7 +45,7 @@ class _SearchLines:
 
     def add_stage(self, stage: str) -> None:
         """Count `stage` too, the last before the halving."""
-        self.parts.insert(self.parts.index(HALVING_PART), stage)
+        self.parts.insert(self.parts.index(moves.HALVING_STEP), stage)
 
     def fitted(self, stage: str, fit: Callable[[], object]) -> object:
         """`fit`'s result, one fit of `stage`, its seconds counted to the stage's line."""
@@ -77,19 +69,17 @@ class _SearchLines:
     def halving(self) -> AbstractContextManager[None]:
         """The halving's part, its line written as it ends, the last stage's first."""
         self.end_stage()
-        return inner_part(self.target, f"search {HALVING_PART}", len(self.parts),
+        return inner_part(self.target, f"search {moves.HALVING_STEP}", len(self.parts),
                           len(self.parts))
 
 
 @dataclass(frozen=True, kw_only=True)
-class _SearchRows:
-    """What one Target's search reads: `rows`, the plain fit's rows with each interaction the
-    search may add held as a Predictor; `plain`, the plain fit's choice at each stage;
-    `options`, each stage's options the search tries (two or more); `features`, the rote
-    features the plain fit made; `interactions`, each interaction's columns, best first by
-    the screen; `lists`, each Predictor list by name (`_predictor_lists_of`), and
-    `missing_lists`, why each other one isn't there, by name; `screen_notes`, what to
-    know of how the screens ran; `pin`, each pinned model's choices by stage; `training` and
+class _SearchRows(moves.Start):
+    """What one Target's search reads: all its moves made from their start (`moves.Start`),
+    `rows` holding every column an option reads; the `tried_moves` themselves, and the `offers`
+    they made, by name; `plain`, the plain fit's choice at each stage; `options`, each stage's
+    options the stand-ins try (two or more); `pin`, each pinned model's choices by stage;
+    `training` and
     `validation`, their rows' positions; and `losses`, each Validation loss measured, by
     what it was fitted on (`_score_on_validation`), so a fit the search asks for again, as
     halving's rounds do when every Training row fits under their row limits, is fitted once;
@@ -98,8 +88,8 @@ class _SearchRows:
     checked, fitted once for all its checks; and `best_fits`, each model's best fit on every
     Training row so far, with what tells it apart and its loss, so the search's winner of each
     model isn't fitted again: one fit for each model, however many candidates the budget buys;
-    `path_losses`, each Validation loss the stages and the halving asked for, in order (None
-    where it had none), and `entered`, how many candidates tried each round by model;
+    `record`, what this cycle of the search offered, fitted and chose, in order, and `entered`,
+    how many candidates tried each round of the halving by model;
     `skipped`, the fits without scores and why; `lines`, the search's lines inside the models
     step; `balanced`, each sample's row count after class balance; `memory_notes`, the sentence
     on the settings the memory limit left out of the kernel SVM's draw, or none; `plain_fits`,
@@ -109,23 +99,12 @@ class _SearchRows:
     many principal components each of kNN's stage fits read, None for one on its columns;
     `loss_draws`, each stage fit's Validation loss on every Unit resample, by what it was
     fitted on, for the paired interval of its model's smallest list (`_loss_draws_of`): a few
-    thousand numbers a fit, however many rows;
-    `stages`, the stand-ins' stages once chosen, for each Family's choice of a list
-    (`_family_fits`);
-    `powers`, the power that straightens each skewed number column of the dataset, by name,
-    learned once on every Training row;
-    `screened`, what each Predictor screen that ran found; `interaction_sources`, the columns
-    each interaction's column is made from, by its name; and `cycle`, which of the search's
-    cycles this is, from 1."""
+    thousand numbers a fit, however many rows."""
 
-    rows: ModelRows
+    tried_moves: tuple[moves.Move, ...]
+    offers: dict[str, moves.Offer]
     plain: dict[str, str]
     options: dict[str, list[str]]
-    features: frozenset[str]
-    interactions: list[list[str]]
-    lists: dict[str, list[str]]
-    missing_lists: dict[str, str]
-    screen_notes: list[str]
     pin: dict[str, dict[str, str]]
     training: np.ndarray
     validation: np.ndarray
@@ -137,7 +116,7 @@ class _SearchRows:
     current: dict[tuple[object, ...], FittedModel | None] = field(default_factory=dict)
     best_fits: dict[str, tuple[tuple[object, ...], float, FittedModel]] = field(
         default_factory=dict)
-    path_losses: list[float | None] = field(default_factory=list)
+    record: moves.Record = field(default_factory=moves.Record)
     entered: dict[str, Counter[int]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     balanced: dict[tuple[int, str], int] = field(default_factory=dict)
@@ -147,11 +126,6 @@ class _SearchRows:
         default_factory=dict)
     component_counts: dict[tuple[object, ...], int | None] = field(default_factory=dict)
     loss_draws: dict[tuple[object, ...], np.ndarray] = field(default_factory=dict)
-    stages: list[SearchStageResult] = field(default_factory=list)
-    powers: dict[str, dict[str, object]] = field(default_factory=dict)
-    screened: dict[str, screens.Screen] = field(default_factory=dict)
-    interaction_sources: dict[str, list[str]] = field(default_factory=dict)
-    cycle: int = 1
 
     def balanced_rows(self, training: np.ndarray, balance: str) -> int:
         """A fit's Training rows, including any added by class balance. Halving samples
@@ -180,7 +154,7 @@ class _SearchRows:
         column limit for a narrowed search. The runner-up check keeps the same balance."""
         if model != KERNEL_SVM or self.rows.target_type not in CHANCE_TYPES:
             return None
-        balance = choices.get(CLASS_BALANCE, "none")
+        balance = choices.get(moves.CLASS_BALANCE_STAGE, "none")
         count = self.balanced_rows(self.training, balance)
         if model not in self.pin:
             cap = kernel_column_cap(count)
@@ -194,39 +168,33 @@ class _SearchRows:
             return effective
         return None
 
-    def listed(self, choices: dict[str, str]) -> list[str]:
-        """The Predictors a candidate with stage `choices` reads, the plain fit's at any stage
-        the choices leave out. Rote features "off" leaves them out of the list; a list that
-        held only rote features, as elastic net's may, is then every Predictor offered but
-        them, as no model is fitted on none."""
+    def reads_of(self, choices: dict[str, str]) -> moves.Reads:
+        """What a candidate with stage `choices` reads: each move's option left in turn, the
+        plain fit's at any stage the choices leave out."""
         choices = self.plain | choices
-        named = choices[search.PREDICTORS_STAGE]
-        # The reduced list is every Predictor, read through its principal components.
-        base = self.lists[search.EVERY_PREDICTOR if named == search.REDUCED_LIST else named]
-        if choices.get("rote_features") == "off":
-            base = ([name for name in base if name not in self.features]
-                    or [name for name in self.lists[search.EVERY_PREDICTOR]
-                        if name not in self.features])
-        added = []
-        for columns in self.interactions[:int(choices["interactions"])]:
-            added += [name for name in columns if name not in base]
-        return list(dict.fromkeys([*base, *added]))
+        reads = moves.Reads(predictors=self.lists[search.EVERY_PREDICTOR], start=self)
+        for move in sorted(self.tried_moves, key=lambda move: not move.replaces_list):
+            reads = move.leave(reads, choices.get(move.name, move.plain))
+        return reads
+
+    def listed(self, choices: dict[str, str]) -> list[str]:
+        """The Predictors a candidate with stage `choices` reads (`reads_of`)."""
+        return list(self.reads_of(choices).predictors)
 
     def straightening_powers(self, choices: dict[str, str]) -> dict[str, dict[str, object]]:
-        """The power of each column a candidate with stage `choices` straightens first: the
-        skewed ones on its list where its preparation is "straightened"."""
-        if (self.plain | choices).get(search.PREPARATION_STAGE) != search.STRAIGHTENED:
-            return {}
-        return {name: self.powers[name] for name in self.listed(choices) if name in self.powers}
+        """The power of each column a candidate with stage `choices` straightens first."""
+        return self.reads_of(choices).straightened
 
     def leaves_out_rote(self, choices: dict[str, str]) -> bool:
         """Whether stage `choices` turn off rote features this search has."""
         return bool(self.features) and choices.get("rote_features") == "off"
 
-    def distinct_lists(self, choices: dict[str, str]) -> list[str]:
-        """The lists a stand-in with stage `choices` tries, no two the same Predictors
-        (`names_by_list`), for `search.run_search`."""
-        return list(self.names_by_list(choices))
+    def distinct_options(self, move: moves.Move, choices: dict[str, str]) -> list[str]:
+        """The options of `move` a stand-in with stage `choices` tries, no two of which leave
+        it the same Predictors."""
+        return list(_with_duplicates_grouped({
+            option: self.listed(choices | {move.name: option})
+            for option in self.options.get(move.name, [])}))
 
     def emptied_lists(self, choices: dict[str, str]) -> list[str]:
         """The lists that stage `choices` leave with nothing: they hold only rote features,
@@ -257,10 +225,10 @@ def _fitted_choice(found: _SearchRows, model: str, set_name: str, choices: dict[
                    ) -> tuple[FittedModel | None, list[str]]:
     """`model` fitted with stage `choices` and its `settings` on the Training rows at
     `training`, its list named `set_name`; None, with the reason, where it can't be."""
-    rows = replace(found.rows, reduce_neighbours=search.reads_reduced(choices))
-    return fitted_on_list(rows, model, set_name, found.listed(choices),
-                          (found.plain | choices).get(CLASS_BALANCE, "none"), settings,
-                          training, straightened=found.straightening_powers(choices))
+    reads = found.reads_of(choices)
+    rows = replace(found.rows, reduce_neighbours=reads.reduced)
+    return fitted_on_list(rows, model, set_name, list(reads.predictors), reads.balance,
+                          settings, training, straightened=reads.straightened)
 
 
 def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
@@ -269,11 +237,11 @@ def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
     """What tells two of the search's fits apart: the model, its Predictors, its class
     balance, its settings, whether kNN reads its reduced list, and the columns straightened
     first."""
-    balance = (found.plain | choices).get(CLASS_BALANCE, "none")
-    read = _search_settings(found, model, settings, balance, training)
-    return (model, tuple(found.listed(choices)), balance,
-            tuple(sorted((name, str(value)) for name, value in read.items())),
-            search.reads_reduced(choices), tuple(found.straightening_powers(choices)))
+    reads = found.reads_of(choices)
+    read = _search_settings(found, model, settings, reads.balance, training)
+    return (model, tuple(reads.predictors), reads.balance,
+            tuple(sorted((name, str(value)) for name, value in read.items())), reads.reduced,
+            tuple(reads.straightened))
 
 
 def _search_settings(found: _SearchRows, model: str, settings: dict[str, int | float | str],
@@ -418,11 +386,11 @@ def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str
                 _settings: dict[str, int], training: np.ndarray, validation: np.ndarray
                 ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """A stand-in's Validation loss at one option of a stage, or kNN's with one of its own
-    lists (`search.run_search`'s `fit_stage`), its settings the search's stand-in's where they
+    lists (`moves.OfferedMove.fit`), its settings the search's stand-in's where they
     are this model's."""
     keep = None
     # The class balance stage comes after the stand-ins' comparison of Predictor lists.
-    if stage != CLASS_BALANCE:
+    if stage != moves.CLASS_BALANCE_STAGE:
         every_predictor = choices | {search.PREDICTORS_STAGE: search.EVERY_PREDICTOR}
         keep = partial(_keep_to_compare, found, stand_in,
                        _fit_key(found, stand_in, every_predictor,
@@ -430,6 +398,11 @@ def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str
     return found.lines.fitted(stage, partial(
         _score_on_validation, found, stand_in, choices, _stand_in_settings(stand_in), training,
         validation, keep=keep))
+
+
+def _settings_text(settings: dict[str, int | float | str]) -> str:
+    """A model's `settings` as the search's record names them."""
+    return json.dumps(settings, sort_keys=True, default=str)
 
 
 def _stand_in_settings(stand_in: str) -> dict[str, int]:
@@ -479,7 +452,7 @@ def _list_gain(found: _SearchRows, stand_in: str, current: dict[str, str],
                validation: np.ndarray
                ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """How much a stand-in's `alternative` choices lower its Validation loss from its
-    `current` ones, with the paired interval (`search.run_search`'s `compare_lists`)."""
+    `current` ones, with the paired interval (`moves.OfferedMove.compare`)."""
     return _stage_gain(found, search.list_stage_of(stand_in), stand_in, (current, alternative),
                        _stand_in_settings(stand_in), training, validation)
 
@@ -498,47 +471,66 @@ def _stage_gain(found: _SearchRows, stage: str, model: str,
     return found.lines.fitted(stage, fits_on_both)
 
 
-# --- Each model's own preparation -------------------------------------------------------------
+# --- The moves each model tries for itself ----------------------------------------------------
 
 
-def _preparation_fits_of(found: _SearchRows) -> search.PreparationFits:
-    """What the preparation stage asks for (`search.run_search`'s `preparations`)."""
-    return search.PreparationFits(training=found.training,
-                                  models=partial(_models_to_straighten, found),
-                                  fit=partial(_preparation_loss, found),
-                                  compare=partial(_preparation_gain, found))
+def _offered_moves_of(found: _SearchRows) -> list[moves.OfferedMove]:
+    """Each of the search's moves with its options and what fits and compares them: the two
+    stand-ins, or each model for itself where the move is tried `by_model`."""
+    offered = []
+    for move in found.tried_moves:
+        offer = found.offers.get(move.name)
+        offer_fields = {} if offer is None else {"reason": offer.reason, "scores": offer.scores}
+        if move.by_model:
+            offered.append(moves.OfferedMove(
+                move=move, options=() if offer is None else offer.options,
+                fit=partial(_own_loss, found, move), compare=partial(_own_gain, found, move),
+                models_of=partial(_models_trying, found, move), **offer_fields))
+            continue
+        offered.append(moves.OfferedMove(
+            move=move, options=found.options.get(move.name, ()),
+            fit=partial(_stage_loss, found), compare=partial(_list_gain, found),
+            options_at=(partial(found.distinct_options, move) if move.merges_same_reads
+                        else None), **offer_fields))
+    return offered
 
 
-def _models_to_straighten(found: _SearchRows, choices: dict[str, dict[str, str]]) -> list[str]:
-    """Those of the models of `choices` that try their skewed columns straightened: each that
-    can gain from it and reads one."""
+def _models_trying(found: _SearchRows, move: moves.Move, choices: dict[str, dict[str, str]]
+                   ) -> list[str]:
+    """Those of the models of `choices` that try `move` for themselves: each that can gain from
+    it and reads something else with another of its options."""
     # Every comparison of Predictor lists is over, so none needs the fits held for one.
     found.fits_to_compare.clear()
-    straightened = {search.PREPARATION_STAGE: search.STRAIGHTENED}
-    return [model for model, chosen in choices.items() if search.can_straighten(model)
-            and found.straightening_powers(chosen | straightened)]
+
+    def has_other_reads(chosen: dict[str, str]) -> bool:
+        kept_reads = found.reads_of(chosen | {move.name: move.kept_option})
+        return any(found.reads_of(chosen | {move.name: option}) != kept_reads
+                   for option in found.offers[move.name].options)
+    return [model for model, chosen in choices.items()
+            if move.for_model(model) and has_other_reads(chosen)]
 
 
-def _preparation_loss(found: _SearchRows, stage: str, model: str, choices: dict[str, str],
-                      _settings: dict[str, int], training: np.ndarray, validation: np.ndarray
-                      ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
-    """`model`'s Validation loss at one preparation, at the Run file's settings as its plain fit
-    has them, both fits held until they are compared."""
+def _own_loss(found: _SearchRows, move: moves.Move, stage: str, model: str,
+              choices: dict[str, str], _settings: dict[str, int], training: np.ndarray,
+              validation: np.ndarray
+              ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+    """`model`'s Validation loss at one option of a `move` it tries for itself, at the Run
+    file's settings as its plain fit has them, both fits held until they are compared."""
     settings = found.rows.settings.get(model, {})
-    as_is = choices | {search.PREPARATION_STAGE: search.AS_IS}
     keep = partial(_keep_to_compare, found, model,
-                   _fit_key(found, model, as_is, settings, training, validation))
+                   _fit_key(found, model, choices | {move.name: move.kept_option}, settings,
+                            training, validation))
     return found.lines.fitted(stage, partial(
         _score_on_validation, found, model, choices, settings, training, validation, keep=keep))
 
 
-def _preparation_gain(found: _SearchRows, model: str, current: dict[str, str],
-                      alternative: dict[str, str], _settings: dict[str, int],
-                      training: np.ndarray, validation: np.ndarray
-                      ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
-    """How much `model`'s `alternative` preparation lowers its Validation loss from its
+def _own_gain(found: _SearchRows, move: moves.Move, model: str, current: dict[str, str],
+              alternative: dict[str, str], _settings: dict[str, int], training: np.ndarray,
+              validation: np.ndarray
+              ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+    """How much `model`'s `alternative` option of `move` lowers its Validation loss from its
     `current` one, with the paired interval. Its two fits are then let go."""
-    gain = _stage_gain(found, search.PREPARATION_STAGE, model, (current, alternative),
+    gain = _stage_gain(found, move.name, model, (current, alternative),
                        found.rows.settings.get(model, {}), training, validation)
     found.fits_to_compare.pop(model, None)
     return gain

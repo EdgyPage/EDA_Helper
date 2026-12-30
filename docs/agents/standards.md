@@ -369,7 +369,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A budget as the search spends it, operations or a first run's fits | `search.allowance_of` (0.3's 36) |
 | Splitting an allowance over stages by stated cost | `search.split_allowance` (0.3's 36) |
 | The past-budget warning | `search.past_budget_warning` (0.3's 36) |
-| Each search stage's options for a Target type | `search.stage_options_of` (0.3's 36) |
+| Each search stage's options for a Target type | `moves.stage_options_of` (0.3's 36) |
 | This run's seconds per operation from its lines so far | `run_summary.seconds_per_operation_of` (0.3's 36) |
 | The rate a plan spends its budget at, from the latest finished run | `run_plan._latest_step_rate` (0.3's 36) |
 | The Search plan Artifact | `run_plan.search_plan_artifact` (0.3's 36) |
@@ -506,7 +506,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Saving a copy of a Report as a new folder, whole or not at all | `report_share._save_copy` (0.6's 40) |
 | The power that straightens a skewed column, or none | `suite_transforms.straightening_power_of` (0.6's 42) |
 | Numbers read through such a power, in a fit, a pair, the weights and a Replay script | `suite_transforms.straightened_values_of` (0.6's 42) |
-| Whether a model has a preparation to choose | `search.can_straighten` (0.6's 42) |
+| Whether a model has a preparation to choose | `moves.can_straighten` (0.6's 42) |
 | A power in words, and how to work it by hand | `suite_transforms.power_text_of`, `suite_transforms.power_by_hand_text_of` (0.6's 42) |
 | An interval's end that must show which side of 0 it is on | `search_comparisons.interval_end_text` (0.6's 42) |
 | A row of the run log | `run_log.log.record_action` (0.6's 44) |
@@ -515,6 +515,28 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Writing the trace | `run_log.trace.write_trace` (0.6's 44) |
 | A link to a model's life in the run log | `report_decided.life_link` (0.6's 45) |
 | Those links pointed at their pages, or left as words, in a page made or shared | `report_decided.resolve_life_links` (0.6's 45) |
+| The columns that count the days since a date's first, by a Lineage | `suite_control_charts.day_count_columns_of` (0.7's 49) |
+| How many weeks after the first each week is | `suite_control_charts.week_places` (0.7's 49) |
+| A control chart whose subgroups are weeks, with their dates, places and how many it holds | `suite_control_charts.chart_of_weeks` (0.7's 49) |
+| Why weeks are missing from a weekly chart, as a sentence | `suite_control_charts.missing_weeks_sentence` (0.7's 49) |
+| The column of a chart's table that holds a run rule's flags for a panel | `suite_control_charts.flag_column_of` (0.7's 49) |
+| A control chart's rows with no value, as a sentence | `charts_findings.no_value_sentence` (0.7's 49) |
+| Why a count of days has no weekly chart, on a page | `report_explore_control_charts.day_counts_html` (0.7's 49) |
+| A weekly control chart as its table Artifact, describe's or explore's | `steps_describe._weekly_chart_artifact` (0.7's 49) |
+| The weeks a dataset's rows fall in, read or kept back by the Split | `steps_describe._weeks_by_part_of` (0.7's 49) |
+| The rows a distribution fit read, in a caption | `steps_describe._fitted_on_text` (0.7's 49) |
+| A noun with the list of Predictors it is of ("pruned models", "models with interactions") | `wording.noun_of_list` (0.7's 50) |
+| Words as they read inside a sentence, the first letter small | `wording.inside_sentence` (0.7's 50) |
+| A measure that is only rounding, as exactly 0 | `suite_models.zero_where_rounding` (0.7's 50) |
+| Permutation importances with rounding as 0 | `suite_models.importances_without_rounding` (0.7's 50) |
+| Which 0s of a coefficients table stand for a term that couldn't be estimated | `suite_models.placeholder_zeros_of` (0.7's 50) |
+| The Run file's combinations for a Target | `steps_explore_interactions.combinations_for` (0.7's 50) |
+| The caption of a calibration curve's table | `steps_explore_model_details.calibration_caption_of` (0.7's 50) |
+| Which Segment is the worst-looking, and by which model | `steps_explore_segments._worst_segment_sentence` (0.7's 50) |
+| Adding what the search offered, fitted or chose to its record | `moves.Record.add` (0.7's 52) |
+| The stages of a search, from its record | `moves.Record.stages` (0.7's 52) |
+| The candidate a search took for each model | `moves.Record.candidates_taken` (0.7's 52) |
+| What a candidate of the search reads at its choices | `steps_explore_search_fits._SearchRows.reads_of` (0.7's 52) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

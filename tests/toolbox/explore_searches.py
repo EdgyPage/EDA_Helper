@@ -8,6 +8,7 @@ import contextlib
 import dataclasses
 import json
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -21,11 +22,13 @@ from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps
                         steps_explore_search, steps_explore_search_candidates,
                         steps_explore_search_families, steps_explore_search_fits,
                         steps_explore_search_gate, steps_explore_search_halving,
-                        steps_explore_search_lists, steps_explore_search_neighbours,
-                        steps_explore_search_path, steps_explore_search_rounds, suite_models)
+                        steps_explore_search_lists, steps_explore_search_moves,
+                        steps_explore_search_neighbours, steps_explore_search_path,
+                        steps_explore_search_rounds, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import PARTS
 from eda_helper.model_cards import card_id_of
+from eda_helper.moves import OfferedMove, Record
 from eda_helper.records import SearchStageResult, StepInputs, StepResult
 from eda_helper.run import Run
 from eda_helper.workflows import Step, Workflow
@@ -44,8 +47,8 @@ SEARCH_MODULES = (steps_explore_model_sizes, steps_explore_search,
                   steps_explore_search_candidates, steps_explore_search_families,
                   steps_explore_search_fits, steps_explore_search_gate,
                   steps_explore_search_halving, steps_explore_search_lists,
-                  steps_explore_search_neighbours, steps_explore_search_path,
-                  steps_explore_search_rounds)
+                  steps_explore_search_moves, steps_explore_search_neighbours,
+                  steps_explore_search_path, steps_explore_search_rounds)
 
 
 def patch_where_read(monkeypatch: pytest.MonkeyPatch, name: str, planted: object) -> None:
@@ -128,22 +131,24 @@ SEARCH_PROFILE = "profile:search"
 @dataclasses.dataclass
 class Recorded:
     """What the search's own functions returned during one models step: each stage result
-    `search.run_search` gave, and each candidate `run_halving` gave."""
+    in the record of `search.run_search`, and each candidate `run_halving` gave."""
 
     stages: list[object] = dataclasses.field(default_factory=list)
     halved: list[object] = dataclasses.field(default_factory=list)
 
 
 def recorded_search(monkeypatch: pytest.MonkeyPatch) -> Recorded:
-    """Record what `search.run_search` and the models step's `run_halving` return."""
+    """Record the stages of `search.run_search`, and what the models step's `run_halving`
+    returns."""
     recorded = Recorded()
     run_search = search.run_search
     run_halving = steps_explore_search_halving.run_halving
 
-    def searched_and_kept(*args: object, **options: object) -> object:
-        stages, candidates = run_search(*args, **options)
-        recorded.stages += stages
-        return stages, candidates
+    def searched_and_kept(branch: object, tried: object, record: Record, *args: object,
+                          **options: object) -> object:
+        candidates = run_search(branch, tried, record, *args, **options)
+        recorded.stages += record.stages
+        return candidates
 
     def halved_and_kept(*args: object, **options: object) -> object:
         candidates = run_halving(*args, **options)
@@ -182,7 +187,7 @@ def path_text(result: StepResult) -> str:
 
 # A searched model's card, as its JSON copy holds it, beyond what `test_model_cards` reads:
 # - `dataset`, the Clean dataset's folder name, whose columns `model_cards.design_of` reads;
-# - `choices`, the choice at each stage of the search (`search.stage_options_of`'s stages), by
+# - `choices`, the choice at each stage of the search (`moves.stage_options_of`'s stages), by
 #   stage, as the leaderboard's columns name it;
 # - `interactions`, one `{"name", ...}` per interaction feature the model reads, and `features`,
 #   one `{"name", ...}` per rote feature, with the values fitted on Training it replays with.
@@ -256,13 +261,17 @@ def stage_fits_counted(stop_after: int | None = None) -> Iterator[StageFits]:
     counted = StageFits()
     real = search.run_search
 
-    def counting(*args: object, fit_stage: Callable[..., object], **kwargs: object) -> object:
-        def fit_and_count(*fit_args: object) -> object:
+    def counting(branch: object, tried: list[OfferedMove], *args: object, **kwargs: object
+                 ) -> object:
+        def fit_and_count(fit: Callable[..., object], *fit_args: object) -> object:
             if counted.made == stop_after:
                 raise StoppedSearch(f"stopped mid-search after {stop_after} stage fits")
             counted.made += 1
-            return fit_stage(*fit_args)
-        return real(*args, fit_stage=fit_and_count, **kwargs)
+            return fit(*fit_args)
+        # A move each model tries for itself isn't counted.
+        tried = [offered if offered.move.by_model else dataclasses.replace(
+            offered, fit=partial(fit_and_count, offered.fit)) for offered in tried]
+        return real(branch, tried, *args, **kwargs)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(search, "run_search", counting)
@@ -458,7 +467,7 @@ def without_screens(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_lists(*_: object) -> tuple[dict[str, list[str]], list[str]]:
         return {}, []
 
-    monkeypatch.setattr(steps_explore_search_lists, "_screen_lists_of", no_lists)
+    monkeypatch.setattr(steps_explore_search_moves, "_screen_lists_of", no_lists)
 
 
 def few_directions_rows(training_rows: int, columns: int, *, validation_rows: int = 0

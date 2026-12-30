@@ -17,7 +17,8 @@ import pandas as pd
 import pytest
 
 import report_checks
-from eda_helper import (intervals, model_cards, report, report_explore, report_explore_cards,
+from eda_helper import (intervals, model_cards, moves, report, report_explore,
+                        report_explore_cards,
                         report_explore_leaderboards, report_explore_pruning, screens, search,
                         segments, steps_explore, suite_models, text)
 from eda_helper.artifacts import artifact_id_of, packet_path_of
@@ -127,7 +128,7 @@ def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
         example: Written) -> None:
     candidates = number_candidates(LONE_WINNER)
     candidates["plain_fit"] = candidates["model"] == "ols (full)"
-    for stage in search.stage_options_of("numeric"):
+    for stage in moves.stage_options_of("numeric"):
         candidates[stage] = "plain fit's"
     candidates["interactions"] = ["0" if plain else "10" for plain in candidates["plain_fit"]]
     board = sized(segments.leaderboard_of(candidates, size=10, yes_no=False))

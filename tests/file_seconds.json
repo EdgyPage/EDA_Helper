@@ -109,6 +109,7 @@
   "tests/toolbox/test_missing_data.py": 4.1,
   "tests/toolbox/test_model_cards.py": 22.5,
   "tests/toolbox/test_model_weights.py": 14.0,
+  "tests/toolbox/test_moves.py": 11.2,
   "tests/toolbox/test_notes.py": 0.0,
   "tests/toolbox/test_outliers.py": 6.6,
   "tests/toolbox/test_page.py": 1.9,

@@ -17,9 +17,12 @@ from .halving import (
     FIT_MEMORY_LIMIT, HALVING_SEED, RUNG_TRAINING_ROWS, HalvingCandidate, round_charges,
     round_samples, run_halving, search_candidates_of,
 )
+from .moves import CLASS_BALANCE_STAGE, FIT, HALVING_STEP
 from .records import SearchCandidate, StepInputs
 from .run_file import SETTINGS
-from .steps_explore_search_fits import CLASS_BALANCE, _SearchRows, _score_on_validation
+from .steps_explore_search_fits import (
+    _SearchRows, _score_on_validation, _settings_text,
+)
 from .steps_explore_search_neighbours import _without_refused_neighbours
 from .suite_models import CHANCE_TYPES, KERNEL_SVM, ScoreRefusal
 from .text import number_text
@@ -42,7 +45,7 @@ def _halve(inputs: StepInputs, found: _SearchRows,
     kernel_rows = len(found.training)
     kernel_first_rows = None
     if KERNEL_SVM in choices:
-        balance = (found.plain | choices[KERNEL_SVM]).get(CLASS_BALANCE, "none")
+        balance = (found.plain | choices[KERNEL_SVM]).get(CLASS_BALANCE_STAGE, "none")
         kernel_rows = found.balanced_rows(found.training, balance)
         if found.rows.target_type in CHANCE_TYPES:
             kernel_first_rows, samples = _kernel_rounds(found, balance)
@@ -135,8 +138,10 @@ def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],
                    validation: np.ndarray
                    ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """A halving candidate's Validation loss: `model` at `settings` with stage `choices`,
-    put on `found.path_losses`, the search's path counting each loss asked for, measured or
-    read, as a fit spent, as the halving charges it."""
+    put in the search's record, whose path counts each loss asked for, measured or read, as a
+    fit spent, as the halving charges it."""
     loss = _score_on_validation(found, model, choices, settings, training, validation)
-    found.path_losses.append(loss[0] if isinstance(loss, tuple) else None)
+    score, interval = loss if isinstance(loss, tuple) else (None, None)
+    found.record.add(FIT, HALVING_STEP, model, _settings_text(settings), score=score,
+                     interval=interval)
     return loss

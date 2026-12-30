@@ -20,6 +20,7 @@ from .artifacts import artifact_id_of
 from .missing_data import Fill
 from .records import ArtifactData, SearchStageResult
 from .run_plan import BASELINE_ROW
+from .moves import STAGE_PINS
 from .search import loss_name_of
 from .segments import ranked_rows_of, ranking_measures_of, resampled_auc_of
 from .steps_explore import SEED, _whose_of
@@ -290,9 +291,9 @@ def _pin_text(model: str, scored: _ScoredList) -> str:
     choices = {search.PREDICTORS_STAGE: scored.option} | scored.choices
     pin = {}
     for stage, option in choices.items():
-        if stage in search.STAGE_PINS:
+        if stage in STAGE_PINS:
             # The Run file names a count of interactions as a number.
-            pin[search.STAGE_PINS[stage]] = int(option) if str(option).isdigit() else option
+            pin[STAGE_PINS[stage]] = int(option) if str(option).isdigit() else option
     return json.dumps({model: pin})[1:-1]
 
 

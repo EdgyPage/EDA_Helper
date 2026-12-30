@@ -14,6 +14,7 @@ import pandas as pd
 from . import intervals, screens, search, understanding
 from .artifacts import artifact_id_of
 from .clean_dataset import TRAINING, VALIDATION
+from .moves import PREPARATION_STAGE
 from .predictor_record import ListComparison, ModelReliance, PredictorRow, predictor_record_of
 from .records import ArtifactData, SearchStageResult, StepInputs
 from .run_plan import BASELINE_ROW
@@ -26,7 +27,7 @@ from .steps_explore_model_rows import (
 )
 from .steps_explore_model_sizes import _smallest_lists_of
 from .steps_explore_search_candidates import (
-    _best_of_each_model, _searched_fits_of, _searched_with_budget,
+    _record_best_of_each_model, _searched_fits_of, _searched_with_budget,
 )
 from .steps_explore_search_families import (
     _add_choice_reasons, _family_lists_of, _stages_with_choices,
@@ -35,7 +36,8 @@ from .steps_explore_search_fits import (
     _SearchRows, _loss_of, _loss_on_every_unit, _seed_plain_losses, _validation_keys,
     _with_duplicates_grouped,
 )
-from .steps_explore_search_lists import _screen_lists_of, _shortened
+from .steps_explore_search_lists import _shortened
+from .steps_explore_search_moves import _screen_lists_of
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
     predictions_of, row_losses_of,
@@ -68,15 +70,14 @@ class _JudgedModel:
 
 @dataclass(frozen=True, kw_only=True)
 class _SearchCycle:
-    """One time the search fitted its lists: what it `found`, its `stages`, the `models` it
-    searched, their `fits` with their saved records in `saved` (`setup["search"]`'s fields),
-    each model's row of SMALLEST_LISTS in `smallest_lists`, each compared model
-    `judged`, the `warnings` it gave, its past-budget warning or None, and the Predictors
-    round 4 `removed` after it. Once a later cycle runs, only the fits and
-    judged models that cycle doesn't replace are left (`_without_replaced_fits`)."""
+    """One time the search fitted its lists: what it `found`, its record among it, the `models`
+    it searched, their `fits` with what is saved of them in `saved` (`setup["search"]`'s
+    fields), each model's row of SMALLEST_LISTS in `smallest_lists`, each compared model
+    `judged`, the `warnings` it gave, its past-budget warning or None, and the Predictors round
+    4 `removed` after it. Once a later cycle runs, only the fits and judged models that cycle
+    doesn't replace are left (`_without_replaced_fits`)."""
 
     found: _SearchRows
-    stages: list[SearchStageResult]
     models: dict[str, str]
     fits: list[FittedModel]
     saved: dict[str, object]
@@ -145,13 +146,13 @@ def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedM
     lists."""
     _seed_plain_losses(found, plain)
     pinned = {model: found.pin[model] for model in models if model in found.pin}
-    stages, candidates, past_budget = _searched_with_budget(inputs, found, models, pinned,
-                                                            saved)
+    candidates, past_budget = _searched_with_budget(inputs, found, models, pinned, saved)
     found.lines.end_stage()
+    stages = found.record.stages
     record = {"lists": lists, "candidates": [], "choices": {}, "taken": {},
               "family_lists": _family_lists_of(stages, found.lists)}
-    fits, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates), plain,
-                                           record)
+    _record_best_of_each_model(found, candidates)
+    fits, fit_warnings = _searched_fits_of(found, plain, record)
     _add_choice_reasons(record, found, stages, pinned)
     smallest_lists = _smallest_lists_of(found, stages, models, fits, record)
     level = inputs.run_file["suite"]["rounds"]
@@ -162,7 +163,7 @@ def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedM
                     and not removed & _columns_read_by(fit.predictors,
                                                        found.interaction_sources)]
         judged = _judged_models_of(found.rows, eligible, level)
-    return _SearchCycle(found=found, stages=stages, models=models, fits=fits, saved=record,
+    return _SearchCycle(found=found, models=models, fits=fits, saved=record,
                         smallest_lists=smallest_lists, judged=judged,
                         warnings=fit_warnings, past_budget=past_budget)
 
@@ -399,7 +400,7 @@ def _rounds_of(level: str, fits: list[FittedModel], cycles: list[_SearchCycle],
                      if fit.name in importances and fit.name not in not_beating},
         screened=cycles[0].found.screened,
         comparisons=list(chain.from_iterable(
-            _list_comparisons_of(cycle.found, cycle.stages, number)
+            _list_comparisons_of(cycle.found, cycle.found.record.stages, number)
             for number, cycle in enumerate(cycles, start=1))),
         interaction_sources=sources,
         measured_then_dropped={fit.name for fit in fits
@@ -430,7 +431,7 @@ def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult], cy
     Predictors the model read from each. A Family's isn't one: two models can have made its
     fits. Nor is a preparation's, whose two fits read one list."""
     for stage, choices_so_far in _stages_with_choices(found, stages):
-        if stage.stage in (search.FAMILY_STAGE, search.PREPARATION_STAGE):
+        if stage.stage in (search.FAMILY_STAGE, PREPARATION_STAGE):
             continue
         for made in stage.comparisons:
             if made.gain is None or made.interval is None:

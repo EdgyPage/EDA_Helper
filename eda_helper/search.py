@@ -1,9 +1,12 @@
-"""Choose model variants in stages on the Validation part."""
+"""The guided search of one branch: choose among the options of the moves it is given
+(`moves.OfferedMove`), then settings, on the Validation part. It knows no move by name but the
+Predictor lists (PREDICTORS_STAGE), which kNN's own step and the Families' choose among.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from heapq import nsmallest
 from itertools import chain
@@ -17,11 +20,14 @@ import numpy as np
 from . import checkpoints, paths
 from .cache import stated_sample
 from .checkpoints import ModelsCheckpoints
+from .moves import (
+    CHOICE, FIT, OFFER, PINNED_STEP, PREDICTORS_STAGE, READ, RUNNER_UP_STEP, OfferedMove,
+    Record,
+)
 from .records import SearchCandidate, SearchStageResult, StageComparison, StageTrial
-from .run_file import ALLOWED_VALUES
 from .search_comparisons import (
-    AS_IS, EVERY_PREDICTOR, NEIGHBOUR_MODEL, REDUCED_LIST, STRAIGHTENED, PairedGain,
-    list_comparison_of, preparation_comparison_of,
+    EVERY_PREDICTOR, NEIGHBOUR_MODEL, REDUCED_LIST, PairedGain, kept_full_reason,
+    list_comparison_of,
 )
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, ScoreRefusal, SkippedFitWarning, scoring_note,
@@ -45,20 +51,11 @@ DEFAULT_BUDGET_MINUTES = 20.0
 SECONDS_IN_A_MINUTE = 60
 MINUTES_IN_AN_HOUR = 60
 
-STAGES = ("missing_values", "rote_features", "interactions", "predictors", "class_balance")
 TREE_FAMILIES = frozenset({"single tree", "forests", "boosted trees"})
 TREE_STAND_IN = "gradient_boosting"
 # The tree stand-in's settings as its stated cost reads them: its trees and the leaves of a
 # balanced tree of its depth.
 TREE_STAND_IN_SETTINGS = {"iterations": STAND_IN_TREES, "leaves": 2 ** STAND_IN_DEPTH}
-# Each stage's options are the choices `suite.pin` allows for it, by the pin's key.
-STAGE_PINS = {"missing_values": "fills", "rote_features": "features",
-              "interactions": "interactions", "predictors": "predictors",
-              "class_balance": "weights", "preparation": "preparation"}
-# Only a Target of classes has a class balance to choose.
-CLASS_BALANCE_STAGE = "class_balance"
-PREDICTORS_STAGE = "predictors"
-RUNNER_UP_STAGE = "interactions"
 # The stage in which kNN compares its Predictor lists with its own scores, after every
 # stand-in's: its choice is one of the predictors stage.
 NEIGHBOUR_STAGE = "knn_predictors"
@@ -80,17 +77,6 @@ LIST_WORDS = {
               "than when they are the same (ReliefF)",
     "stability": "those a lasso keeps choosing on random halves of the rows (stability "
                  "selection)"}
-# The stage in which each model that straightening can change compares, by its own scores, its
-# number columns as they are ("as_is", which a model that scales then scales by mean and
-# spread) with the skewed ones straightened first ("straightened"). It comes after every list
-# is chosen, and the settings follow it.
-PREPARATION_STAGE = "preparation"
-# The option each paired stage keeps unless another is shown better.
-KEPT_OPTIONS = {PREDICTORS_STAGE: EVERY_PREDICTOR, PREPARATION_STAGE: AS_IS}
-# The rule for a preparation, as the Report and the Model cards say it.
-PREPARATION_RULE = (
-    "Choosing a preparation, the search keeps as_is unless straightened is shown better: the "
-    "paired Validation interval for how much lower its loss is must lie wholly above 0.")
 # The rule for every choice of a Predictor list, as the Report and the Model cards say it.
 PREDICTOR_LIST_RULE = (
     "Choosing between Predictor lists, the search keeps every Predictor unless another list is "
@@ -113,25 +99,6 @@ FAMILY_SAMPLE_NOTE = (
     "comparison can set a fit on that sample against one on every row, which favours the full "
     "list.")
 
-# `run_search`'s `family_fits` and `compare_family`.
-FamilyFits = Callable[[str, dict[str, dict[str, str]]], list[StageTrial]]
-FamilyComparison = Callable[[str, StageTrial, StageTrial], PairedGain]
-
-
-@dataclass(frozen=True, kw_only=True)
-class PreparationFits:
-    """What the preparation stage asks for: `models` names those of the models given, each with
-    its choices so far, that have a column to straighten; `fit` and `compare` are `run_search`'s
-    `fit_stage` and `compare_lists` for that stage. Its fits read `training`, every Training
-    row, as each model's plain fit does, so that fit can be one of the two compared."""
-
-    training: np.ndarray
-    models: Callable[[dict[str, dict[str, str]]], list[str]]
-    fit: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-                  tuple[float, tuple[float, float]] | ScoreRefusal | None]
-    compare: Callable[[str, dict[str, str], dict[str, str], dict[str, int], np.ndarray,
-                       np.ndarray], PairedGain]
-
 
 @dataclass(frozen=True, kw_only=True)
 class Allowance:
@@ -139,25 +106,6 @@ class Allowance:
 
     minutes: float
     fits: int
-
-
-def stage_options_of(target_type: str) -> dict[str, list[str]]:
-    """Each stage's options for a Target of `target_type`, in the stages' order: the choices
-    `suite.pin` allows any model for it, the class balance's only for a Target of classes, and
-    the preparation's with what it allows some models alone (`can_straighten`)."""
-    options = {}
-    for stage, key in STAGE_PINS.items():
-        if stage != CLASS_BALANCE_STAGE or target_type in CHANCE_TYPES:
-            options[stage] = [str(option) for option in ALLOWED_VALUES["pin"][key]]
-    options[PREPARATION_STAGE].append(STRAIGHTENED)
-    return options
-
-
-def can_straighten(model: str) -> bool:
-    """Whether `model` has a preparation to choose: one whose predictions straightening a
-    column can change, and that was measured with it."""
-    own = ALLOWED_VALUES["pin_by_model"].get(model, {})
-    return STRAIGHTENED in own.get(STAGE_PINS[PREPARATION_STAGE], [])
 
 
 def budget_minutes_of(budget: str | None) -> float:
@@ -228,72 +176,123 @@ class _FitSeconds:
         self.seconds = 0.0
 
 
-def _saved_fit(saved: ModelsCheckpoints, name: tuple[str, ...], fingerprint: str,
-               fit_fields: Callable[[], dict[str, object]],
-               spent: _FitSeconds) -> dict[str, object]:
+def _saved_fit(sitting: _Sitting, name: tuple[str, ...], fingerprint: str,
+               fit_fields: Callable[[], dict[str, object]]) -> dict[str, object]:
     """Recover a completed fit or save the next fit's fields and elapsed seconds, counting
-    its seconds in `spent` either way."""
-    result = saved.read(name, fingerprint)
+    its seconds as spent either way."""
+    result = sitting.checkpoints.read(name, fingerprint)
     if result is None:
         started = perf_counter()
         result = {**fit_fields(), "seconds": perf_counter() - started}
-        saved.write(name, fingerprint, result)
-    spent.seconds += result["seconds"]
+        sitting.checkpoints.write(name, fingerprint, result)
+    sitting.spent.seconds += result["seconds"]
     return result
 
 
 @dataclass(frozen=True, kw_only=True)
-class _StageFits:
-    """Score stage options against the same Training sample and full Validation part."""
+class SearchRows:
+    """The branch as the search reads it: its Target's type, the positions of its `training` and
+    `validation` rows, and the `models` to search, each with its Family. Each model of `pinned`
+    is fitted once at its choices there and tries no move. `seed` draws the stages' sample."""
 
+    target_type: str
     training: np.ndarray
     validation: np.ndarray
-    # The loss's name (`loss_name_of`), for a comparison's reason.
-    measure: str
-    fit: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-                  tuple[float, tuple[float, float]] | ScoreRefusal | None]
-    compare: Callable[[str, dict[str, str], dict[str, str], dict[str, int], np.ndarray,
-                       np.ndarray], PairedGain] | None
+    models: Mapping[str, str]
+    pinned: Mapping[str, dict[str, str]] = field(default_factory=dict)
+    seed: int = 0
 
-    def trial_fields(self, stage: str, stand_in: str, option: str,
-                     choices: dict[str, str], settings: dict[str, int]) -> dict[str, object]:
+
+@dataclass(frozen=True, kw_only=True)
+class OwnSteps:
+    """What the search's own steps ask for, those that are no move, each left out where None.
+
+    `halve` tries settings of each model at its frozen choices. `check_runner_up` fits a
+    candidate with a move's second-best option, giving the new candidate and the paired interval
+    of the loss reduction. `fit_pinned` fits a pinned model. `neighbour_lists` gives the lists
+    kNN compares at its choices, "full" first. `family_fits` gives the scored fits already made
+    of a Family's models, given each one's choices so far, with the model as each trial's
+    `stand_in`, and `compare_family` the loss of the Family's best fit on every Predictor less
+    that of its best on another list, as `OfferedMove.compare` does."""
+
+    halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]]
+    check_runner_up: Callable[
+        [SearchCandidate, dict[str, str]],
+        tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None] | None = None
+    fit_pinned: Callable[[str, str, dict[str, str]],
+                         SearchCandidate | ScoreRefusal | None] | None = None
+    neighbour_lists: Callable[[dict[str, str]], list[str]] | None = None
+    family_fits: Callable[[str, dict[str, dict[str, str]]], list[StageTrial]] | None = None
+    compare_family: Callable[[str, StageTrial, StageTrial], PairedGain] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class SavedSearch:
+    """Where the search keeps its Checkpoints, and what they rest on: a distinct `scope` for
+    each Target, and an `input_fingerprint` of the data and common fit inputs. JSON values read
+    by just one move go under its name in `stage_inputs`, and final model settings under
+    "models". For a change affecting just one model, `model_inputs` gives its additional inputs
+    at its chosen stages, and None for a model whose previous Checkpoints still apply."""
+
+    run_folder: Path | None = None
+    input_fingerprint: str = ""
+    scope: str = ""
+    stage_inputs: Mapping[str, object] = field(default_factory=dict)
+    model_inputs: Callable[[str, dict[str, str]], object] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Sitting:
+    """What the search keeps as it goes: its `checkpoints`, its `record`, and the seconds its
+    fits have `spent`."""
+
+    checkpoints: ModelsCheckpoints
+    record: Record
+    spent: _FitSeconds
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Stage:
+    """One step that tries `options` and chooses one for each model: the step's `name`, the
+    move it is `of`, whose choice it makes, and the rows every option is fitted and scored on.
+    `measure` is the loss's name (`loss_name_of`), for a comparison's reason."""
+
+    name: str
+    of: OfferedMove
+    options: list[str]
+    training: np.ndarray
+    validation: np.ndarray
+    measure: str
+
+    def trial_fields(self, stand_in: str, option: str, choices: dict[str, str],
+                     settings: dict[str, int]) -> dict[str, object]:
         """The trial's fields, None where it has no usable score, with the refusal that
         stopped its scoring, such as a fit predicting missing values, where one did."""
-        score = self.fit(stage, stand_in, {**choices, _choice_stage_of(stage): option},
-                         settings.copy(), self.training, self.validation)
+        score = self.of.fit(self.name, stand_in, {**choices, self.of.move.name: option},
+                            settings.copy(), self.training, self.validation)
         if isinstance(score, ScoreRefusal):
             return {"trial": None, "refusal": score.reason}
         return {"trial": _trial_fields(option, stand_in, score)}
 
-    def is_paired_stage(self, stage: str, options: list[str]) -> bool:
-        """Whether `stage` compares the option it would keep with the best other before it
-        chooses."""
-        return self.compare is not None and KEPT_OPTIONS.get(_choice_stage_of(stage)) in options
+    @property
+    def is_paired(self) -> bool:
+        """Whether the option kept is compared with the best other before one is chosen."""
+        return self.of.compare is not None and self.of.move.kept_option in self.options
 
-    def comparison_fields(self, stage: str, stand_in: str, alternative: str,
-                          choices: dict[str, str], settings: dict[str, int], *,
-                          losses: dict[str, float]) -> dict[str, object]:
-        """The fields of the StageComparison of the option `stage` keeps with `alternative`,
-        under "comparison", its gain and interval None without a usable paired interval.
-        `losses` is each scored option's Validation loss."""
+    def comparison_fields(self, stand_in: str, alternative: str, choices: dict[str, str],
+                          settings: dict[str, int], *, losses: dict[str, float]
+                          ) -> dict[str, object]:
+        """The fields of the StageComparison of the option kept with `alternative`, under
+        "comparison", its gain and interval None without a usable paired interval. `losses`
+        is each scored option's Validation loss."""
         gain = None
-        choice_stage = _choice_stage_of(stage)
-        kept = KEPT_OPTIONS[choice_stage]
-        if kept in losses:
-            gain = self.compare(stand_in, {**choices, choice_stage: kept},
-                                {**choices, choice_stage: alternative}, settings.copy(),
-                                self.training, self.validation)
-        if stage == PREPARATION_STAGE:
-            comparison = preparation_comparison_of(stand_in, alternative, gain, losses,
-                                                   self.measure)
-        else:
-            comparison = list_comparison_of(stand_in, alternative, gain, losses, self.measure)
-        return {"comparison": asdict(comparison)}
-
-
-def _choice_stage_of(stage: str) -> str:
-    """The stage whose choice `stage` makes: the predictors stage's for kNN's own comparison."""
-    return PREDICTORS_STAGE if stage == NEIGHBOUR_STAGE else stage
+        move = self.of.move
+        if move.kept_option in losses:
+            gain = self.of.compare(stand_in, {**choices, move.name: move.kept_option},
+                                   {**choices, move.name: alternative}, settings.copy(),
+                                   self.training, self.validation)
+        return {"comparison": asdict(move.comparison_of(stand_in, alternative, gain,
+                                                        losses, self.measure))}
 
 
 def list_stage_of(stand_in: str) -> str:
@@ -320,146 +319,86 @@ def stand_in_of(family: str, target_type: str) -> str:
     return TREE_STAND_IN if family in TREE_FAMILIES else EXPLANATORY_ROWS[target_type]
 
 
-def run_search(
-    target_type: str, options: Mapping[str, Sequence[str]], training: np.ndarray,
-    validation: np.ndarray, *,
-    models: Mapping[str, str],
-    fit_stage: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-                        tuple[float, tuple[float, float]] | ScoreRefusal | None],
-    halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]],
-    compare_lists: Callable[
-        [str, dict[str, str], dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-        PairedGain] | None = None,
-    check_runner_up: Callable[
-        [SearchCandidate, dict[str, str]],
-        tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None] | None = None,
-    pinned: Mapping[str, dict[str, str]] | None = None,
-    fit_pinned: Callable[[str, str, dict[str, str]],
-                         SearchCandidate | ScoreRefusal | None] | None = None,
-    seed: int = 0, run_folder: Path | None = None, input_fingerprint: str = "",
-    stage_inputs: Mapping[str, object] | None = None, checkpoint_scope: str = "",
-    model_inputs: Callable[[str, dict[str, str]], object] | None = None,
-    neighbour_lists: Callable[[dict[str, str]], list[str]] | None = None,
-    distinct_lists: Callable[[dict[str, str]], list[str]] | None = None,
-    keep_stages: Callable[[list[SearchStageResult]], None] | None = None,
-    family_fits: FamilyFits | None = None,
-    compare_family: FamilyComparison | None = None,
-    preparations: PreparationFits | None = None,
-    budget_minutes: float = DEFAULT_BUDGET_MINUTES,
-) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
-    """Choose options for each stand-in, hand those choices to halving, and recheck runners-up.
+def run_search(branch: SearchRows, moves: Sequence[OfferedMove], record: Record,
+               steps: OwnSteps, *, saved: SavedSearch,
+               budget_minutes: float = DEFAULT_BUDGET_MINUTES) -> list[SearchCandidate]:
+    """Search `branch` with the `moves`: choose an option of each for each stand-in, hand those
+    choices to halving, and recheck runners-up. Return each candidate's fit, and add what was
+    offered, fitted and chosen, and why, to `record`.
 
-    Smaller Validation loss wins a stage, even when the intervals overlap, in every stage
-    but the predictors stage. There, given `compare_lists`, a stand-in keeps every Predictor
-    (the "full" list) unless the list with the smallest loss is shown better. `compare_lists`
-    is asked once for each stand-in where another list than "full" has the smallest loss. It
-    gets the choices with "full", then those with the other list. It gives the loss of "full"
-    less the other list's and the paired interval of that gain, which must lie wholly above
-    0. Without a score for "full" or a finite paired interval, the smallest loss wins with a
-    warning. `SearchStageResult.comparisons` keeps each comparison with its reason. Each stage
-    fit gets the same Training sample and all Validation rows. A fit can return a ScoreRefusal
-    or None when it cannot be scored. When none of a stand-in's options has a score and
-    interval, that stage adds no choice for it. Ties keep the earlier option. Halving gets one
-    set of frozen choices per unpinned model. Then up to three models check the runner-up for
-    interactions, never one for Predictors. A runner-up fit returns the candidate and an
-    interval for the loss reduction on the same Validation rows.
+    The stand-ins try the moves in order, each at its choices so far, on the same Training
+    sample and all Validation rows. The smallest Validation loss wins, even when the intervals
+    overlap, but for a move with a `kept_option` and a way to `compare`: there a stand-in keeps
+    that option unless the one with the smallest loss is shown better, by a paired interval of
+    the gain that lies wholly above 0. It is compared once for each stand-in where another
+    option has the smallest loss. Without a score for the option kept or a finite paired
+    interval, the smallest loss wins with a warning. A fit can return a ScoreRefusal or None
+    when it cannot be scored. When none of a stand-in's options has a score and interval, it
+    makes no choice there. Ties keep the earlier option.
 
-    Given `neighbour_lists`, an unpinned kNN then chooses its own Predictor list, by its own
-    scores and the predictors stage's rule. `neighbour_lists` gives the lists it compares at
-    its frozen choices, "full" first. That comparison is the stage NEIGHBOUR_STAGE, returned
-    after the stand-ins' stages.
+    Every unpinned model then takes its stand-in's choices, and the search's own steps follow
+    (`OwnSteps`):
 
-    Given `family_fits` and `compare_family`, the unpinned models of each Family then share one
-    Predictor list, in place of the stand-ins' (FAMILY_STAGE, returned after kNN's).
-    `family_fits` gives the scored fits already made of a Family's models, given each model's
-    choices so far, with the model as each trial's `stand_in`. `compare_family` gives the loss
-    of the Family's best fit on every Predictor less that of its best on another list, as
-    `compare_lists` does, and the predictors stage's rule decides. It is asked only where the
-    other list has the smaller loss. A Family with no fit on another list keeps every Predictor.
-    kNN's own comparison is its Family's where it made one. `keep_stages` is given the
-    stand-ins' stages first, made or read back, for `family_fits` to read.
+    - kNN chooses its own Predictor list, by its own scores and the same rule (NEIGHBOUR_STAGE).
+    - The models of each Family share one Predictor list in place of the stand-ins'
+      (FAMILY_STAGE), by the same rule between the Family's best fit on every Predictor and its
+      best on another list. They are compared only where the other has the smaller loss, and a
+      Family with no fit on another list keeps every Predictor. kNN's own comparison is its
+      Family's where it made one.
+    - Each model a move tried `by_model` names then tries it by its own scores on every Training
+      row, keeping `kept_option` unless another is shown better.
+    - Halving gets one set of frozen choices per unpinned model. Then up to three models check
+      the second-best option of each move that asks for it.
 
-    Given `preparations`, each unpinned model it names then chooses whether its skewed number
-    columns are straightened first, by its own scores on every Training row
-    (PREPARATION_STAGE, the last of the stages returned where it runs). It keeps "as_is"
-    unless "straightened" is shown better by the paired interval, and where no such interval can
-    be made too. A model it doesn't name gets no fit and no choice.
-
-    Given `distinct_lists`, a stand-in tries at the predictors stage only the options it names
-    at that stand-in's choices so far, "full" among them: a list that comes to the same
-    Predictors as another asks for no fit.
-
-    For Checkpoints, supply a distinct `checkpoint_scope` per Target and an `input_fingerprint`
-    covering the data and common fit inputs. Put JSON values read by just one stage under its
-    name in `stage_inputs`, and final model settings under "models". For a change affecting
-    just one model, `model_inputs` gives its additional inputs at its chosen stages and
-    None for a model whose previous Checkpoints still apply. Reusing a fingerprint
-    reuses completed fits, including fits within an interrupted stage. Changed stage inputs
-    invalidate that stage and the stages after it. The halving's fits are not saved, so a
-    resumed search runs `halve` again.
+    Reusing a fingerprint reuses completed fits, including fits within an interrupted stage
+    (`SavedSearch`). Changed stage inputs invalidate that stage and the stages after it. The
+    halving's fits are not saved, so a resumed search runs `halve` again.
 
     The search runs to the end whatever it costs. Where its fits took longer than
     `budget_minutes` (a fit saved in an earlier sitting counted at the seconds it took then),
     it warns once, at the end (`past_budget_warning`).
     """
-    if pinned is None:
-        pinned = {}
-    if stage_inputs is None:
-        stage_inputs = {}
-    saved = ModelsCheckpoints(run_folder=run_folder, scope=("search", checkpoint_scope))
-    unpinned = {model: family for model, family in models.items() if model not in pinned}
-    stages: list[SearchStageResult] = []
+    sitting = _Sitting(checkpoints=ModelsCheckpoints(run_folder=saved.run_folder,
+                                                     scope=("search", saved.scope)),
+                       record=record, spent=_FitSeconds())
+    unpinned = {model: family for model, family in branch.models.items()
+                if model not in branch.pinned}
     candidates: list[SearchCandidate] = []
-    fingerprint = input_fingerprint
-    spent = _FitSeconds()
-    if run_folder is not None:
-        fingerprint = _search_fingerprint(input_fingerprint, target_type, training, validation,
-                                          seed)
+    fingerprint = saved.input_fingerprint
+    if saved.run_folder is None:
+        saved = replace(saved, model_inputs=None)
     else:
-        model_inputs = None
-
+        fingerprint = _search_fingerprint(branch, fingerprint)
     if unpinned:
-        explanatory = EXPLANATORY_ROWS[target_type]
-        stage_fits = _StageFits(training=stage_rows_of(training, seed), validation=validation,
-                                measure=loss_name_of(target_type), fit=fit_stage,
-                                compare=compare_lists)
-        stages, choices, earlier = _choose_stages(
-            explanatory, options, stage_fits, saved, fingerprint, stage_inputs, spent,
-            distinct_lists)
-        if keep_stages is not None:
-            keep_stages(stages)
-        model_stand_ins = {model: stand_in_of(family, target_type)
-                           for model, family in unpinned.items()}
-        frozen = {model: choices[stand_in].copy()
-                  for model, stand_in in model_stand_ins.items()}
-        stages += _own_stages(frozen, unpinned, stages, neighbour_lists, family_fits,
-                              compare_family, preparations, stage_fits, saved, earlier, spent)
+        choices, earlier = _choose_stages(branch, moves, sitting, fingerprint,
+                                          saved.stage_inputs)
+        stand_ins = {model: stand_in_of(family, branch.target_type)
+                     for model, family in unpinned.items()}
+        frozen = {model: choices[stand_in].copy() for model, stand_in in stand_ins.items()}
+        _take_own_choices(branch, moves, steps, frozen, unpinned, sitting, earlier)
         started = perf_counter()
-        candidates = halve(frozen)
-        spent.seconds += perf_counter() - started
-        if check_runner_up is not None:
+        candidates = steps.halve(frozen)
+        sitting.spent.seconds += perf_counter() - started
+        if steps.check_runner_up is not None:
             candidates = _with_runner_up_checks(
-                candidates, stages, model_stand_ins, check_runner_up, saved,
-                _fingerprint_after(earlier, "models", inputs=stage_inputs.get("models")),
-                spent, model_inputs,
-            )
+                candidates, moves, stand_ins, steps.check_runner_up, sitting,
+                _fingerprint_after(earlier, "models", inputs=saved.stage_inputs.get("models")),
+                saved.model_inputs)
 
-    candidates += _pinned_candidates(models, pinned, fit_pinned, saved, fingerprint,
-                                     stage_inputs, spent, model_inputs)
-    warning = past_budget_warning(budget_minutes, spent.seconds)
+    candidates += _pinned_candidates(branch, steps, sitting, fingerprint, saved)
+    warning = past_budget_warning(budget_minutes, sitting.spent.seconds)
     if warning is not None:
         warn(warning, stacklevel=2)
-    return stages, candidates
+    return candidates
 
 
-def _search_fingerprint(input_fingerprint: str, target_type: str, training: np.ndarray,
-                        validation: np.ndarray, seed: int) -> str:
+def _search_fingerprint(branch: SearchRows, input_fingerprint: str) -> str:
     """The fingerprint every Checkpoint of one search starts from."""
     return checkpoints.fingerprint_of(
         "search", [input_fingerprint], {
-            "target_type": target_type, "seed": seed,
-            "training": checkpoints.rows_fingerprint(training),
-            "validation": checkpoints.rows_fingerprint(validation),
+            "target_type": branch.target_type, "seed": branch.seed,
+            "training": checkpoints.rows_fingerprint(branch.training),
+            "validation": checkpoints.rows_fingerprint(branch.validation),
         }, paths.toolbox_version(), earlier_fingerprint="",
     )
 
@@ -471,112 +410,150 @@ def stage_rows_of(training: np.ndarray, seed: int) -> np.ndarray:
     return training[stated_sample(len(training), STAGE_TRAINING_ROWS, seed).rows]
 
 
-def _own_stages(
-    frozen: dict[str, dict[str, str]], families: dict[str, str],
-    stages: list[SearchStageResult],
-    neighbour_lists: Callable[[dict[str, str]], list[str]] | None,
-    family_fits: FamilyFits | None, compare_family: FamilyComparison | None,
-    preparations: PreparationFits | None,
-    stage_fits: _StageFits, saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
-) -> list[SearchStageResult]:
-    """The stages after the stand-ins' `stages`, whose choices the models' `frozen` ones then
-    hold: kNN's own comparison of lists, each Family's, then each model's own preparation, each
-    only where it is asked for."""
-    own = []
-    if neighbour_lists is not None and NEIGHBOUR_MODEL in frozen:
-        own += _neighbour_stages(frozen, neighbour_lists, stage_fits, saved, earlier, spent)
-    if family_fits is not None:
-        own += _family_stages(frozen, families, [*stages, *own], family_fits, compare_family,
-                              stage_fits.measure, saved, earlier, spent)
-    if preparations is not None:
-        own += _preparation_stages(frozen, preparations, stage_fits, saved, earlier, spent)
-    return own
+def _choose_stages(branch: SearchRows, moves: Sequence[OfferedMove], sitting: _Sitting,
+                   fingerprint: str, stage_inputs: Mapping[str, object]
+                   ) -> tuple[dict[str, dict[str, str]], str]:
+    """Each stand-in's choice at each of the `moves` they try, in order, and the fingerprint
+    the steps after them start from."""
+    stand_ins = {EXPLANATORY_ROWS[branch.target_type]: {},
+                 TREE_STAND_IN: {"trees": STAND_IN_TREES, "depth": STAND_IN_DEPTH}}
+    training = stage_rows_of(branch.training, branch.seed)
+    choices = {stand_in: {} for stand_in in stand_ins}
+    for offered in moves:
+        if offered.move.by_model:
+            continue
+        name, options = offered.move.name, list(offered.options)
+        own_options = {stand_in: options if offered.options_at is None
+                       else offered.options_at(choices[stand_in].copy())
+                       for stand_in in stand_ins}
+        if sitting.checkpoints.run_folder is not None:
+            # A choice saved before the paired rule must not be read back as one made by it.
+            rule = {}
+            if offered.move.kept_option is not None and offered.compare is not None:
+                rule["choice"] = f"paired with {offered.move.kept_option}"
+            if offered.options_at is not None:
+                rule["lists"] = own_options
+            fingerprint = _fingerprint_after(
+                fingerprint, name, options=options, inputs=stage_inputs.get(name),
+                stand_ins=stand_ins, **rule)
+        if not options:
+            continue
+        stage = _Stage(name=name, of=offered, options=options, training=training,
+                       validation=branch.validation, measure=loss_name_of(branch.target_type))
+        chosen = _stage_choices(stage, stand_ins, choices, sitting, fingerprint, own_options)
+        for stand_in, option in chosen.items():
+            choices[stand_in][name] = option
+    return choices, fingerprint
 
 
-def _neighbour_stages(
-    frozen: dict[str, dict[str, str]], neighbour_lists: Callable[[dict[str, str]], list[str]],
-    stage_fits: _StageFits, saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
-) -> list[SearchStageResult]:
-    """kNN's own comparison of its Predictor lists at its `frozen` choices, which then hold the
-    list it chose; none where it has one list alone."""
-    choices = frozen[NEIGHBOUR_MODEL]
-    options = neighbour_lists(choices.copy())
+def _take_own_choices(branch: SearchRows, moves: Sequence[OfferedMove], steps: OwnSteps,
+                      frozen: dict[str, dict[str, str]], families: dict[str, str],
+                      sitting: _Sitting, earlier: str) -> None:
+    """The choices made after the stand-ins', which the models' `frozen` ones then hold: kNN's
+    own list, each Family's, then each model's own of every move tried `by_model`."""
+    measure = loss_name_of(branch.target_type)
+    if steps.neighbour_lists is not None and NEIGHBOUR_MODEL in frozen:
+        _choose_neighbour_list(branch, moves, steps.neighbour_lists, frozen[NEIGHBOUR_MODEL],
+                               sitting, earlier)
+    if steps.family_fits is not None:
+        _choose_family_lists(frozen, families, steps, measure, sitting, earlier)
+    for offered in moves:
+        if not offered.move.by_model or not offered.options:
+            continue
+        models = offered.models_of({model: choices.copy() for model, choices in frozen.items()})
+        if not models:
+            continue
+        name, options = offered.move.name, list(offered.options)
+        choices = {model: frozen[model] for model in models}
+        fingerprint = _fingerprint_after(earlier, name, options=options, choices=choices)
+        stage = _Stage(name=name, of=offered, options=options, training=branch.training,
+                       validation=branch.validation, measure=measure)
+        chosen = _stage_choices(stage, {model: {} for model in models}, choices, sitting,
+                                fingerprint, dict.fromkeys(models, options))
+        for model in models:
+            frozen[model][name] = chosen[model]
+
+
+def _choose_neighbour_list(branch: SearchRows, moves: Sequence[OfferedMove],
+                           lists_at: Callable[[dict[str, str]], list[str]],
+                           choices: dict[str, str], sitting: _Sitting, earlier: str) -> None:
+    """kNN's own comparison of the Predictor lists of `lists_at` its frozen `choices`, which
+    then hold the list it chose; none where it has one list alone."""
+    options = lists_at(choices.copy())
     if len(options) < 2:
-        return []
+        return
+    (lists,) = [offered for offered in moves if offered.move.name == PREDICTORS_STAGE]
     fingerprint = _fingerprint_after(earlier, NEIGHBOUR_STAGE, options=options, choices=choices)
-    stage = _stage_result(NEIGHBOUR_STAGE, options, {NEIGHBOUR_MODEL: {}},
-                          {NEIGHBOUR_MODEL: choices}, stage_fits, saved, fingerprint, spent,
-                          {NEIGHBOUR_MODEL: options})
-    if NEIGHBOUR_MODEL in stage.choices:
-        choices[PREDICTORS_STAGE] = stage.choices[NEIGHBOUR_MODEL]
-    return [stage]
+    lists = replace(lists, scores={}, reason=(
+        "k-nearest neighbours compares the lists by its own scores, since a Predictor that "
+        "tells it nothing moves its nearest rows too"))
+    stage = _Stage(name=NEIGHBOUR_STAGE, of=lists, options=options,
+                   training=stage_rows_of(branch.training, branch.seed),
+                   validation=branch.validation, measure=loss_name_of(branch.target_type))
+    chosen = _stage_choices(stage, {NEIGHBOUR_MODEL: {}}, {NEIGHBOUR_MODEL: choices}, sitting,
+                            fingerprint, {NEIGHBOUR_MODEL: options})
+    if NEIGHBOUR_MODEL in chosen:
+        choices[PREDICTORS_STAGE] = chosen[NEIGHBOUR_MODEL]
 
 
-def _preparation_stages(
-    frozen: dict[str, dict[str, str]], preparations: PreparationFits, stage_fits: _StageFits,
-    saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
-) -> list[SearchStageResult]:
-    """Each model's choice of a preparation, as the one stage PREPARATION_STAGE, which its
-    `frozen` choices then hold; none where no model has a column to straighten."""
-    models = preparations.models({model: choices.copy() for model, choices in frozen.items()})
-    if not models:
-        return []
-    options = [AS_IS, STRAIGHTENED]
-    choices = {model: frozen[model] for model in models}
-    stage_fits = replace(stage_fits, training=preparations.training, fit=preparations.fit,
-                         compare=preparations.compare)
-    fingerprint = _fingerprint_after(earlier, PREPARATION_STAGE, options=options,
-                                     choices=choices)
-    stage = _stage_result(PREPARATION_STAGE, options, {model: {} for model in models}, choices,
-                          stage_fits, saved, fingerprint, spent,
-                          dict.fromkeys(models, options))
-    for model in models:
-        frozen[model][PREPARATION_STAGE] = stage.choices[model]
-    return [stage]
-
-
-def _family_stages(
-    frozen: dict[str, dict[str, str]], families: dict[str, str],
-    stages: list[SearchStageResult],
-    family_fits: FamilyFits, compare_family: FamilyComparison,
-    measure: str, saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
-) -> list[SearchStageResult]:
+def _choose_family_lists(frozen: dict[str, dict[str, str]], families: dict[str, str],
+                         steps: OwnSteps, measure: str, sitting: _Sitting, earlier: str
+                         ) -> None:
     """Each Family's one choice of a Predictor list, as the one stage FAMILY_STAGE, which the
-    `frozen` choices of its models then hold; none where the `stages` had no lists to choose
+    `frozen` choices of its models then hold; none where the stages had no lists to choose
     between, or only kNN, which compared its own. `families` is each model's Family."""
-    options_by_stage = {stage.stage: stage.options for stage in stages}
+    options_by_stage = {stage.stage: stage.options for stage in sitting.record.stages}
     options = options_by_stage.get(PREDICTORS_STAGE, [])
     if EVERY_PREDICTOR not in options:
-        return []
+        return
     if NEIGHBOUR_STAGE in options_by_stage:
         families = {model: family for model, family in families.items()
                     if model != NEIGHBOUR_MODEL}
     if not families:
-        return []
+        return
     choices_by_family: dict[str, dict[str, dict[str, str]]] = {}
     for model, family in families.items():
         choices_by_family.setdefault(family, {})[model] = frozen[model].copy()
-    trials = {family: family_fits(family, choices)
+    trials = {family: steps.family_fits(family, choices)
               for family, choices in choices_by_family.items()}
     name = ("stage", FAMILY_STAGE)
     fingerprint = _fingerprint_after(
         earlier, FAMILY_STAGE, options=options,
         trials={family: list(map(asdict, made)) for family, made in trials.items()})
-    result = _finished_stage(saved, name, fingerprint, spent)
+    result = _finished_stage(sitting, name, fingerprint)
     if result is None:
         started = perf_counter()
-        result, skipped = _family_stage_result(options, trials, compare_family, measure)
+        result, skipped = _family_stage_result(options, trials, steps.compare_family, measure)
         seconds = perf_counter() - started
-        spent.seconds += seconds
-        _save_stage(saved, name, fingerprint, result, seconds, skipped)
+        sitting.spent.seconds += seconds
+        _save_stage(sitting, name, fingerprint, result, seconds, skipped)
+    _record_family_lists(sitting.record, result, trials)
     for model, family in families.items():
         frozen[model][PREDICTORS_STAGE] = result.choices[family]
-    return [result]
+
+
+def _record_family_lists(record: Record, result: SearchStageResult,
+                         trials: dict[str, list[StageTrial]]) -> None:
+    """Add the Families' choice of a list, `result`, to the `record`: the lists offered, the
+    fits read again and each Family's choice."""
+    for option in result.options:
+        record.add(OFFER, FAMILY_STAGE, "", option,
+                   reason="the models of a Family share one list, by their own fits")
+    for trial in result.trials:
+        record.add(READ, FAMILY_STAGE, trial.stand_in, trial.option,
+                   score=trial.validation_score, interval=trial.validation_interval)
+    comparisons = {comparison.stand_in: comparison for comparison in result.comparisons}
+    for family, option in result.choices.items():
+        comparison = comparisons.get(family)
+        reason = kept_full_reason(family, tried_another=any(
+            trial.option != EVERY_PREDICTOR for trial in trials[family]))
+        record.add(CHOICE, FAMILY_STAGE, family, option, comparison=comparison,
+                   reason=reason if comparison is None else comparison.reason)
 
 
 def _family_stage_result(
     options: list[str], trials: dict[str, list[StageTrial]],
-    compare_family: FamilyComparison, measure: str,
+    compare_family: Callable[[str, StageTrial, StageTrial], PairedGain], measure: str,
 ) -> tuple[SearchStageResult, list[str]]:
     """The result of FAMILY_STAGE from each Family's `trials`, and a message, warned too, for
     each Family whose two best fits have no paired interval."""
@@ -615,157 +592,115 @@ def best_on_full_and_another(trials: list[StageTrial]
             best([trial for trial in trials if trial.option != EVERY_PREDICTOR]))
 
 
-def _choose_stages(
-    explanatory: str, options: Mapping[str, Sequence[str]], stage_fits: _StageFits,
-    saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object],
-    spent: _FitSeconds, distinct_lists: Callable[[dict[str, str]], list[str]] | None,
-) -> tuple[list[SearchStageResult], dict[str, dict[str, str]], str]:
-    stand_ins = _stand_ins_of(explanatory)
-    choices = {stand_in: {} for stand_in in stand_ins}
-    stages: list[SearchStageResult] = []
-    for stage in STAGES:
-        stage_options = list(options.get(stage, ()))
-        own_options = {stand_in: _own_options_of(stage, stage_options, choices[stand_in],
-                                                 distinct_lists) for stand_in in stand_ins}
-        if saved.run_folder is not None:
-            # A choice saved before the paired rule must not be read back as one made by it.
-            rule = ({"choice": "paired with full"}
-                    if stage == PREDICTORS_STAGE and stage_fits.compare is not None else {})
-            if stage == PREDICTORS_STAGE and distinct_lists is not None:
-                rule["lists"] = own_options
-            fingerprint = _fingerprint_after(
-                fingerprint, stage, options=stage_options, inputs=stage_inputs.get(stage),
-                stand_ins=stand_ins, **rule,
-            )
-        if not stage_options:
-            continue
-        result = _stage_result(stage, stage_options, stand_ins, choices, stage_fits, saved,
-                               fingerprint, spent, own_options)
-        stages.append(result)
-        for stand_in, option in result.choices.items():
-            choices[stand_in][stage] = option
-    return stages, choices, fingerprint
-
-
-def _own_options_of(stage: str, options: list[str], choices: dict[str, str],
-                    distinct_lists: Callable[[dict[str, str]], list[str]] | None) -> list[str]:
-    """Those of a stage's `options` a stand-in at `choices` tries: every one, or at the
-    predictors stage those `distinct_lists` names."""
-    if stage != PREDICTORS_STAGE or distinct_lists is None:
-        return options
-    distinct = distinct_lists(choices.copy())
-    return [option for option in options if option in distinct]
-
-
-def _stand_ins_of(explanatory: str) -> dict[str, dict[str, int]]:
-    """The stages' stand-in models, in the order each stage fits them, with their settings."""
-    return {explanatory: {},
-            TREE_STAND_IN: {"trees": STAND_IN_TREES, "depth": STAND_IN_DEPTH}}
-
-
-def stage_fit_losses(
-    target_type: str, stages: list[SearchStageResult],
-    distinct_lists: Callable[[dict[str, str]], list[str]] | None = None,
-) -> list[float | None]:
-    """The Validation loss of each stage fit `run_search` made for `stages`, in the order it
-    made them, None where a fit had no score: a fit read from its Checkpoint counted as one
-    made, so a resumed search gives the same losses as one never stopped. `distinct_lists` is
-    `run_search`'s."""
-    stand_ins = _stand_ins_of(EXPLANATORY_ROWS[target_type])
-    choices = {stand_in: {} for stand_in in (*stand_ins, NEIGHBOUR_MODEL)}
-    losses = []
-    for stage in stages:
-        if stage.stage == FAMILY_STAGE:
-            # It reads fits already made.
-            continue
-        scores = {(trial.stand_in, trial.option): trial.validation_score
-                  for trial in stage.trials}
-        fitted_models = list(stand_ins)
-        if stage.stage == NEIGHBOUR_STAGE:
-            fitted_models = [NEIGHBOUR_MODEL]
-        elif stage.stage == PREPARATION_STAGE:
-            fitted_models = list(stage.choices)
-        for stand_in in fitted_models:
-            asked = _own_options_of(stage.stage, stage.options, choices.get(stand_in, {}),
-                                    distinct_lists)
-            losses += [scores.get((stand_in, option)) for option in asked]
-        for stand_in, option in stage.choices.items():
-            choices.setdefault(stand_in, {})[stage.stage] = option
-    return losses
-
-
 def _fingerprint_after(earlier: str, name: str, **inputs: object) -> str:
     return checkpoints.fingerprint_of(name, [], inputs, "", earlier_fingerprint=earlier)
 
 
-def _stage_result(
-    stage: str, options: list[str], stand_ins: dict[str, dict[str, int]],
-    choices: dict[str, dict[str, str]], stage_fits: _StageFits, saved: ModelsCheckpoints,
-    fingerprint: str, spent: _FitSeconds, own_options: dict[str, list[str]],
-) -> SearchStageResult:
-    """The stage's result, read from its Checkpoint or made, each stand-in trying its
-    `own_options` among `options`."""
-    name = ("stage", stage)
-    finished = _finished_stage(saved, name, fingerprint, spent)
-    if finished is not None:
-        return finished
+def _stage_choices(
+    stage: _Stage, stand_ins: dict[str, dict[str, int]], choices: dict[str, dict[str, str]],
+    sitting: _Sitting, fingerprint: str, own_options: dict[str, list[str]],
+) -> dict[str, str]:
+    """The option each of the `stand_ins` chose at `stage`, each trying its `own_options`: read
+    from the stage's Checkpoint or made, and added to the record either way."""
+    name = ("stage", stage.name)
+    result = _finished_stage(sitting, name, fingerprint)
+    if result is None:
+        within = replace(sitting, spent=_FitSeconds())
+        result, skipped = _stage_result(stage, stand_ins, choices, within, fingerprint,
+                                        own_options)
+        _save_stage(sitting, name, fingerprint, result, within.spent.seconds, skipped)
+        sitting.spent.seconds += within.spent.seconds
+    _record_stage(sitting.record, stage, result, own_options)
+    return result.choices
 
-    stage_spent = _FitSeconds()
-    paired = stage_fits.is_paired_stage(stage, options)
-    trials, skipped = _stage_trials(stage, own_options, stand_ins, choices, stage_fits, saved,
-                                    fingerprint, stage_spent)
+
+def _stage_result(
+    stage: _Stage, stand_ins: dict[str, dict[str, int]], choices: dict[str, dict[str, str]],
+    sitting: _Sitting, fingerprint: str, own_options: dict[str, list[str]],
+) -> tuple[SearchStageResult, list[str]]:
+    """The result of `stage`, made fit by fit, and a message, warned too, for each fit or
+    comparison it skipped."""
+    trials, skipped = _stage_trials(stage, own_options, stand_ins, choices, sitting,
+                                    fingerprint)
     chosen = _best_options(trials, stand_ins)
     comparisons = []
-    if paired:
-        comparisons = _paired_comparisons(stage, trials, chosen, stand_ins, choices, stage_fits,
-                                          saved, fingerprint, stage_spent)
+    if stage.is_paired:
+        comparisons = _paired_comparisons(stage, trials, chosen, stand_ins, choices, sitting,
+                                          fingerprint)
+    shown_better = {}
     for comparison in comparisons:
         if comparison.interval is None:
             skipped.append(comparison.reason)
             warn(comparison.reason, SkippedFitWarning, stacklevel=2)
-        elif comparison.interval[0] <= 0:
+        elif comparison.interval[0] > 0:
+            shown_better[comparison.stand_in] = comparison.alternative
+        else:
             chosen[comparison.stand_in] = comparison.current
-    if stage == PREPARATION_STAGE:
+    if stage.of.move.by_model:
         # Only an interval changes it, so a model whose fits can't be compared keeps it too.
-        shown_better = {comparison.stand_in for comparison in comparisons
-                        if comparison.interval is not None and comparison.interval[0] > 0}
-        chosen = {model: STRAIGHTENED if model in shown_better else AS_IS
+        chosen = {model: shown_better.get(model, stage.of.move.kept_option)
                   for model in stand_ins}
-    stage_result = SearchStageResult(stage=stage, options=options, trials=trials,
-                                     choices=chosen, comparisons=comparisons)
-    _save_stage(saved, name, fingerprint, stage_result, stage_spent.seconds, skipped)
-    spent.seconds += stage_spent.seconds
-    return stage_result
+    return SearchStageResult(stage=stage.name, options=stage.options, trials=trials,
+                             choices=chosen, comparisons=comparisons), skipped
 
 
-def _finished_stage(saved: ModelsCheckpoints, name: tuple[str, ...], fingerprint: str,
-                    spent: _FitSeconds) -> SearchStageResult | None:
-    """A stage's result from its Checkpoint, its seconds counted in `spent` and its messages
-    warned again; None where it has none."""
-    finished = saved.read(name, fingerprint)
+def _record_stage(record: Record, stage: _Stage, result: SearchStageResult,
+                  own_options: dict[str, list[str]]) -> None:
+    """Add what `stage` offered, each fit asked for and each choice to the `record`."""
+    for option in stage.options:
+        record.add(OFFER, stage.name, "", option, score=stage.of.scores.get(option),
+                   reason=stage.of.reason)
+    trials = {(trial.stand_in, trial.option): trial for trial in result.trials}
+    for model, asked in own_options.items():
+        for option in asked:
+            trial = trials.get((model, option))
+            if trial is None:
+                record.add(FIT, stage.name, model, option)
+            else:
+                record.add(FIT, stage.name, model, option, score=trial.validation_score,
+                           interval=trial.validation_interval)
+    comparisons = {comparison.stand_in: comparison for comparison in result.comparisons}
+    for model, option in result.choices.items():
+        comparison = comparisons.get(model)
+        if comparison is None:
+            losses = {trial.option: trial.validation_score for trial in result.trials
+                      if trial.stand_in == model}
+            reason = stage.of.move.reason_of(model, option, losses)
+        else:
+            reason = comparison.reason
+        chosen = trials.get((model, option))
+        record.add(CHOICE, stage.name, model, option, reason=reason, comparison=comparison,
+                   score=None if chosen is None else chosen.validation_score,
+                   interval=None if chosen is None else chosen.validation_interval)
+
+
+def _finished_stage(sitting: _Sitting, name: tuple[str, ...], fingerprint: str
+                    ) -> SearchStageResult | None:
+    """A stage's result from its Checkpoint, its seconds counted and its messages warned
+    again; None where it has none."""
+    finished = sitting.checkpoints.read(name, fingerprint)
     if finished is None:
         return None
-    spent.seconds += finished["seconds"]
+    sitting.spent.seconds += finished["seconds"]
     for message in finished.get("skipped", []):
         warn(message, SkippedFitWarning, stacklevel=2)
     return _stage_from(finished["stage_result"])
 
 
-def _save_stage(saved: ModelsCheckpoints, name: tuple[str, ...], fingerprint: str,
+def _save_stage(sitting: _Sitting, name: tuple[str, ...], fingerprint: str,
                 result: SearchStageResult, seconds: float, skipped: list[str]) -> None:
     """Save a stage's `result` for `_finished_stage`, with the messages it `skipped` fits by."""
-    if saved.run_folder is None:
+    if sitting.checkpoints.run_folder is None:
         return
     payload = {"stage_result": asdict(result), "seconds": seconds}
     if skipped:
         payload["skipped"] = skipped
-    saved.write(name, fingerprint, payload)
+    sitting.checkpoints.write(name, fingerprint, payload)
 
 
 def _stage_trials(
-    stage: str, own_options: dict[str, list[str]], stand_ins: dict[str, dict[str, int]],
-    choices: dict[str, dict[str, str]], stage_fits: _StageFits, saved: ModelsCheckpoints,
-    fingerprint: str, spent: _FitSeconds,
+    stage: _Stage, own_options: dict[str, list[str]], stand_ins: dict[str, dict[str, int]],
+    choices: dict[str, dict[str, str]], sitting: _Sitting, fingerprint: str,
 ) -> tuple[list[StageTrial], list[str]]:
     """The trial of each stand-in with each of its `own_options`, and a message, warned
     too, for each without a score."""
@@ -773,19 +708,18 @@ def _stage_trials(
     skipped = []
     for stand_in, settings in stand_ins.items():
         for option in own_options[stand_in]:
-            fit_name = ("stage", stage, stand_in, option)
-            fields = partial(stage_fits.trial_fields, stage, stand_in, option,
-                             choices[stand_in], settings)
-            fit = _saved_fit(saved, fit_name, fingerprint, fields, spent)
+            fields = partial(stage.trial_fields, stand_in, option, choices[stand_in], settings)
+            fit = _saved_fit(sitting, ("stage", stage.name, stand_in, option), fingerprint,
+                             fields)
             if fit["trial"] is not None:
                 trials.append(_trial_from(fit["trial"]))
             else:
                 refusal = fit.get("refusal", "")
-                place = f"at the {stage.replace('_', ' ')} stage"
+                place = f"at the {stage.name.replace('_', ' ')} stage"
                 scope = " only for this stand-in" if refusal else ""
-                if stage == NEIGHBOUR_STAGE:
+                if stage.name == NEIGHBOUR_STAGE:
                     place, scope = "where it compares its own Predictor lists", ""
-                elif stage == PREPARATION_STAGE:
+                elif stage.of.move.by_model:
                     scope = ""
                 message = (f"{stand_in} has no Validation score and interval with option "
                            f"{option} {place}. The search "
@@ -796,23 +730,22 @@ def _stage_trials(
 
 
 def _paired_comparisons(
-    stage: str, trials: list[StageTrial], best: dict[str, str],
-    stand_ins: dict[str, dict[str, int]],
-    choices: dict[str, dict[str, str]], stage_fits: _StageFits, saved: ModelsCheckpoints,
-    fingerprint: str, spent: _FitSeconds,
+    stage: _Stage, trials: list[StageTrial], best: dict[str, str],
+    stand_ins: dict[str, dict[str, int]], choices: dict[str, dict[str, str]],
+    sitting: _Sitting, fingerprint: str,
 ) -> list[StageComparison]:
     """The option `stage` keeps compared with each stand-in's `best`, where that is another."""
     comparisons = []
-    choice_stage = _choice_stage_of(stage)
+    move = stage.of.move
     for stand_in, option in best.items():
-        if option == KEPT_OPTIONS[choice_stage]:
+        if option == move.kept_option:
             continue
         losses = {trial.option: trial.validation_score for trial in trials
                   if trial.stand_in == stand_in}
-        fields = partial(stage_fits.comparison_fields, stage, stand_in, option,
-                         choices[stand_in], stand_ins[stand_in], losses=losses)
-        saved_fields = _saved_fit(saved, ("stage", choice_stage, stand_in, "comparison"),
-                                  fingerprint, fields, spent)
+        fields = partial(stage.comparison_fields, stand_in, option, choices[stand_in],
+                         stand_ins[stand_in], losses=losses)
+        saved_fields = _saved_fit(sitting, ("stage", move.name, stand_in, "comparison"),
+                                  fingerprint, fields)
         comparisons.append(_comparison_from(saved_fields["comparison"]))
     return comparisons
 
@@ -879,42 +812,43 @@ def _best_model_positions(candidates: list[SearchCandidate]) -> list[int]:
 
 
 def _with_runner_up_checks(
-    candidates: list[SearchCandidate], stages: list[SearchStageResult],
+    candidates: list[SearchCandidate], moves: Sequence[OfferedMove],
     model_stand_ins: dict[str, str],
     fit: Callable[[SearchCandidate, dict[str, str]],
                   tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None],
-    saved: ModelsCheckpoints, fingerprint: str, spent: _FitSeconds,
+    sitting: _Sitting, fingerprint: str,
     model_inputs: Callable[[str, dict[str, str]], object] | None,
 ) -> list[SearchCandidate]:
-    """`candidates` with the runner-up choice of interactions checked for each of the best
-    models. Their Predictor lists aren't: a Family shares its list."""
-    checked = [stage for stage in stages if stage.stage == RUNNER_UP_STAGE]
-    if not checked:
-        return candidates
-    (interactions,) = checked
+    """`candidates` with the runner-up of each move that `checks_runner_up` checked for each of
+    the best models. Their Predictor lists aren't: a Family shares its list."""
+    checked = {offered.move.name for offered in moves if offered.move.checks_runner_up}
     results = candidates.copy()
-    for position in _best_model_positions(candidates):
-        candidate = candidates[position]
-        stand_in = model_stand_ins[candidate.model]
-        runner_up = _best_trial(interactions.trials, stand_in,
-                                exclude_option=interactions.choices.get(stand_in))
-        if runner_up is None:
+    for stage in sitting.record.stages:
+        if stage.stage not in checked:
             continue
-        current = _model_fingerprint(fingerprint, candidate.model, candidate.stage_choices,
-                                     model_inputs)
-        alternative = {**candidate.stage_choices, RUNNER_UP_STAGE: runner_up.option}
-        results[position] = _runner_up_result(candidate, RUNNER_UP_STAGE, alternative, fit,
-                                              saved, current, spent)
+        for position in _best_model_positions(candidates):
+            candidate = results[position]
+            stand_in = model_stand_ins[candidate.model]
+            runner_up = _best_trial(stage.trials, stand_in,
+                                    exclude_option=stage.choices.get(stand_in))
+            if runner_up is None:
+                continue
+            current = _model_fingerprint(fingerprint, candidate.model, candidate.stage_choices,
+                                         model_inputs)
+            results[position] = _runner_up_result(candidate, stage.stage, runner_up.option,
+                                                  fit, sitting, current)
     return results
 
 
 def _runner_up_result(
-    baseline: SearchCandidate, stage: str, alternative: dict[str, str],
+    baseline: SearchCandidate, stage: str, option: str,
     fit: Callable[[SearchCandidate, dict[str, str]],
                   tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None],
-    saved: ModelsCheckpoints, fingerprint: str, spent: _FitSeconds,
+    sitting: _Sitting, fingerprint: str,
 ) -> SearchCandidate:
-    name = ("runner-up", baseline.model, stage)
+    """`baseline`, or the same candidate with the runner-up `option` of `stage` where a paired
+    interval shows it better."""
+    alternative = {**baseline.stage_choices, stage: option}
     current = _fingerprint_after(fingerprint, stage, baseline=asdict(baseline),
                                  alternative=alternative)
 
@@ -929,15 +863,26 @@ def _runner_up_result(
         trial, improvement = comparison
         return {"candidate": asdict(trial), "interval": improvement}
 
-    result = _saved_fit(saved, name, current, comparison_fields, spent)
+    result = _saved_fit(sitting, ("runner-up", baseline.model, stage), current,
+                        comparison_fields)
     interval = result["interval"]
+    words = stage.replace("_", " ")
+    taken, reason = baseline, f"The runner-up for {words} wasn't shown better."
     if interval is None or not all(map(isfinite, interval)):
-        warn(f"{baseline.model} has no paired Validation interval for the runner-up in "
-             f"{stage.replace('_', ' ')}.{scoring_note(result.get('refusal', ''))} "
-             "The search keeps its current choice.", SkippedFitWarning, stacklevel=2)
+        reason = (f"{baseline.model} has no paired Validation interval for the runner-up in "
+                  f"{words}.{scoring_note(result.get('refusal', ''))} "
+                  "The search keeps its current choice.")
+        warn(reason, SkippedFitWarning, stacklevel=2)
     elif interval[0] > 0:
-        return _candidate_from_checkpoint(result["candidate"])
-    return baseline
+        taken = _candidate_from_checkpoint(result["candidate"])
+        reason = f"The runner-up for {words} was shown better by a paired Validation interval."
+    tried = result["candidate"]
+    sitting.record.add(FIT, RUNNER_UP_STEP, baseline.model, option,
+                       score=None if tried is None else tried["validation_score"])
+    sitting.record.add(CHOICE, RUNNER_UP_STEP, baseline.model,
+                       taken.stage_choices.get(stage, ""), score=taken.validation_score,
+                       reason=reason)
+    return taken
 
 
 def _model_fingerprint(earlier: str, model: str, choices: dict[str, str],
@@ -951,23 +896,23 @@ def _model_fingerprint(earlier: str, model: str, choices: dict[str, str],
     return _fingerprint_after(earlier, model, inputs=inputs)
 
 
-def _pinned_candidates(
-    models: Mapping[str, str], pinned: Mapping[str, dict[str, str]],
-    fit_pinned: Callable[[str, str, dict[str, str]],
-                         SearchCandidate | ScoreRefusal | None] | None,
-    saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object],
-    spent: _FitSeconds, model_inputs: Callable[[str, dict[str, str]], object] | None,
-) -> list[SearchCandidate]:
+def _pinned_candidates(branch: SearchRows, steps: OwnSteps, sitting: _Sitting,
+                       fingerprint: str, saved: SavedSearch) -> list[SearchCandidate]:
+    """Each pinned model of `branch` fitted at its choices, but those without a score."""
     candidates = []
-    for model, family in models.items():
-        if model not in pinned:
+    for model, family in branch.models.items():
+        if model not in branch.pinned:
             continue
-        if fit_pinned is None:
+        if steps.fit_pinned is None:
             warn(f"No fit was supplied for pinned model {model}.", stacklevel=3)
             continue
-        current = _model_fingerprint(fingerprint, model, pinned[model], model_inputs)
-        candidate = _pinned_result(model, family, pinned[model], fit_pinned, saved,
-                                   current, stage_inputs, spent)
+        choices = branch.pinned[model]
+        current = _fingerprint_after(
+            _model_fingerprint(fingerprint, model, choices, saved.model_inputs), "pinned",
+            family=family, choices=choices, inputs=dict(saved.stage_inputs))
+        candidate = _pinned_result(model, family, choices, steps.fit_pinned, sitting, current)
+        sitting.record.add(FIT, PINNED_STEP, model, "", reason="The Run file pins its choices.",
+                           score=None if candidate is None else candidate.validation_score)
         if candidate is not None:
             candidates.append(candidate)
     return candidates
@@ -976,19 +921,15 @@ def _pinned_candidates(
 def _pinned_result(
     model: str, family: str, choices: dict[str, str],
     fit: Callable[[str, str, dict[str, str]], SearchCandidate | ScoreRefusal | None],
-    saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object],
-    spent: _FitSeconds,
+    sitting: _Sitting, fingerprint: str,
 ) -> SearchCandidate | None:
-    pin_fingerprint = _fingerprint_after(fingerprint, "pinned", family=family, choices=choices,
-                                         inputs=dict(stage_inputs))
-
     def candidate_fields() -> dict[str, object]:
         candidate = fit(model, family, choices.copy())
         if isinstance(candidate, ScoreRefusal):
             return {"candidate": None, "refusal": candidate.reason}
         return {"candidate": asdict(candidate) if candidate is not None else None}
 
-    result = _saved_fit(saved, ("pinned", model), pin_fingerprint, candidate_fields, spent)
+    result = _saved_fit(sitting, ("pinned", model), fingerprint, candidate_fields)
     if result["candidate"] is None:
         warn(f"Pinned model {model} has no Validation score. The search continues."
              f"{scoring_note(result.get('refusal', ''))}", SkippedFitWarning, stacklevel=2)

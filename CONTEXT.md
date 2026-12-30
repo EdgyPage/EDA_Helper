@@ -724,6 +724,11 @@ made on the Validation part carry forward into later stages.
 In the guided search, the rows, columns and models one search of a Target may use. The first
 branch is every row. A decision tree's own branches are the tree's, and are called so.
 
+**Move**:
+In the guided search, one way to change what a model of a Branch reads, such as leaving out the
+rote features or straightening skewed columns. It offers options, and the search compares them in
+a Stage.
+
 **Stage**:
 In the guided search, one comparison of options for a fitting choice, such as which
 Predictors to offer. It starts from the choices made in earlier stages.

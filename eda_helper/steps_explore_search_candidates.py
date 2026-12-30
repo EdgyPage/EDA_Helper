@@ -9,13 +9,14 @@ from dataclasses import replace
 from functools import partial
 
 from . import search
-from .records import SearchCandidate, SearchStageResult, StepInputs
+from .moves import CHOICE, CLASS_BALANCE_STAGE, HALVING_STEP, PINNED_STEP
+from .records import SearchCandidate, StepInputs
 from .steps_explore import SEED
 from .steps_explore_model_rows import FitCheckpoints
 from .steps_explore_search_families import _family_fits, _family_gain
 from .steps_explore_search_fits import (
-    CLASS_BALANCE, _SearchRows, _choice_key, _fitted_choice, _list_gain, _loss_of,
-    _preparation_fits_of, _search_settings, _stage_loss,
+    _SearchRows, _choice_key, _fitted_choice, _loss_of, _offered_moves_of,
+    _search_settings, _settings_text,
 )
 from .steps_explore_search_halving import _halve
 from .steps_explore_search_neighbours import _neighbour_lists_of
@@ -33,35 +34,35 @@ _PAST_BUDGET = search.past_budget_warning(0.0, 1.0).partition(". ")[2]
 
 def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[str, str],
                           pinned: dict[str, dict[str, str]], saved: FitCheckpoints
-                          ) -> tuple[list[SearchStageResult], list[SearchCandidate],
-                                     str | None]:
-    """`search.run_search`'s stages and candidates for `models`, with the warning it gave
-    where it went past its budget (`search.past_budget_warning`), or None. The stages'
-    losses and skipped fits go on the search's path and other warnings are given again. Its
+                          ) -> tuple[list[SearchCandidate], str | None]:
+    """`search.run_search`'s candidates for `models`, with the warning it gave where it went
+    past its budget (`search.past_budget_warning`), or None. What it tried goes in
+    `found.record`, its skipped fits in `found.skipped`, and other warnings are given again. Its
     Checkpoints are under the Target's name and the search's design (`_SearchRows.design`)."""
     if search.NEIGHBOUR_MODEL in models and search.NEIGHBOUR_MODEL not in pinned:
         found.lines.add_stage(search.NEIGHBOUR_STAGE)
-    if found.powers and any(search.can_straighten(model) for model in models
-                            if model not in pinned):
-        found.lines.add_stage(search.PREPARATION_STAGE)
+    unpinned = [model for model in models if model not in pinned]
+    for move in found.tried_moves:
+        if move.by_model and move.name in found.offers and any(map(move.for_model, unpinned)):
+            found.lines.add_stage(move.name)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        stages, candidates = search.run_search(
-            found.rows.target_type, found.options, found.training, found.validation,
-            models=models, fit_stage=partial(_stage_loss, found),
-            compare_lists=partial(_list_gain, found), halve=partial(_halve, inputs, found),
-            check_runner_up=partial(_runner_up, found),
-            pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
-            run_folder=saved.run_folder, input_fingerprint=found.design(),
-            checkpoint_scope=_checkpoint_scope_of(found), model_inputs=found.model_inputs,
-            neighbour_lists=partial(_neighbour_lists_of, found),
-            distinct_lists=found.distinct_lists, keep_stages=found.stages.extend,
-            family_fits=partial(_family_fits, found),
-            compare_family=partial(_family_gain, found),
-            preparations=_preparation_fits_of(found),
+        candidates = search.run_search(
+            search.SearchRows(target_type=found.rows.target_type, training=found.training,
+                              validation=found.validation, models=models, pinned=pinned,
+                              seed=SEED),
+            _offered_moves_of(found), found.record,
+            search.OwnSteps(halve=partial(_halve, inputs, found),
+                            check_runner_up=partial(_runner_up, found),
+                            fit_pinned=partial(_pinned_candidate, found),
+                            neighbour_lists=partial(_neighbour_lists_of, found),
+                            family_fits=partial(_family_fits, found),
+                            compare_family=partial(_family_gain, found)),
+            saved=search.SavedSearch(run_folder=saved.run_folder,
+                                     input_fingerprint=found.design(),
+                                     scope=_checkpoint_scope_of(found),
+                                     model_inputs=found.model_inputs),
             budget_minutes=search.budget_minutes_of(inputs.run_file["suite"]["budget"]))
-    found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages,
-                                                    found.distinct_lists)
     past_budget = None
     for given in caught:
         if isinstance(given.message, SkippedFitWarning):
@@ -70,21 +71,21 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
         warnings.warn_explicit(given.message, given.category, given.filename, given.lineno)
         if _PAST_BUDGET in str(given.message):
             past_budget = str(given.message)
-    return stages, candidates, past_budget
+    return candidates, past_budget
 
 
 def _checkpoint_scope_of(found: _SearchRows) -> str:
     """The name of the search's Checkpoints: the Target's, each cycle after the first with its
     own, so none replaces an earlier cycle's."""
-    if found.cycle == 1:
+    if found.record.cycle == 1:
         return found.rows.target
-    return f"{found.rows.target} cycle {found.cycle}"
+    return f"{found.rows.target} cycle {found.record.cycle}"
 
 
 def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict[str, str]
                ) -> tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None:
     """`candidate` refitted with a stage's runner-up `alternative`, scored on Validation,
-    with the paired interval of how much it lowers the loss (`search.run_search`'s
+    with the paired interval of how much it lowers the loss (`search.OwnSteps`'s
     `check_runner_up`)."""
     key = _choice_key(found, candidate.model, candidate.stage_choices, candidate.settings)
     kept = found.best_fits.get(candidate.model)
@@ -124,35 +125,44 @@ def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict
                            validation_interval=scored[1])
 
 
-def _best_of_each_model(candidates: list[SearchCandidate]) -> list[SearchCandidate]:
-    """Each model's best candidate: from the last round it reached, the smallest loss."""
+def _record_best_of_each_model(found: _SearchRows, candidates: list[SearchCandidate]) -> None:
+    """Add each model's best candidate to the record as the one taken: from the last round it
+    reached, the smallest loss, or a pinned model's one."""
     best: dict[str, SearchCandidate] = {}
     for candidate in candidates:
         current = best.get(candidate.model)
         if current is None or ((-candidate.rung, candidate.validation_score)
                                < (-current.rung, current.validation_score)):
             best[candidate.model] = candidate
-    return list(best.values())
+    for model, candidate in best.items():
+        step, reason = HALVING_STEP, (
+            "It had the smallest Validation loss in the last round of the halving that any "
+            "settings of the model reached.")
+        if model in found.pin:
+            step, reason = PINNED_STEP, "The Run file pins its choices."
+        found.record.add(CHOICE, step, model, _settings_text(candidate.settings),
+                         score=candidate.validation_score,
+                         interval=candidate.validation_interval, reason=reason,
+                         candidate=candidate)
 
 
-def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
-                      plain: list[FittedModel], record: dict[str, object]
-                      ) -> tuple[list[FittedModel], list[str]]:
-    """Each model's best candidate fitted on every Training row, its list of Predictors
-    named "searched 1" and on, saved in the search's `record` for the later steps, with the loss
-    it was taken by and the search's cycle; an unpinned
-    candidate the plain fit already is (its list, read column by column as it is, default
-    settings and no class balance) adds nothing."""
+def _searched_fits_of(found: _SearchRows, plain: list[FittedModel],
+                      record: dict[str, object]) -> tuple[list[FittedModel], list[str]]:
+    """Each candidate taken (`Record.candidates_taken`) fitted on every Training row, its list
+    of Predictors named "searched 1" and on, saved in the search's `record` for the later
+    steps, with the loss it was taken by and the search's cycle; an unpinned candidate the
+    plain fit already is (its list, read column by column as it is, default settings and no
+    class balance) adds nothing."""
     lists = record["lists"]
     warnings = []
     fitted = []
     plain_lists = {(fit.row, tuple(fit.predictors)) for fit in plain}
-    for candidate in best:
+    for candidate in found.record.candidates_taken:
         choices = found.plain | candidate.stage_choices
         listed = found.listed(choices)
         requested = found.rows.settings.get(candidate.model, {})
         if (candidate.rung > 0 and (candidate.model, tuple(listed)) in plain_lists
-                and choices.get(CLASS_BALANCE, "none") == "none"
+                and choices.get(CLASS_BALANCE_STAGE, "none") == "none"
                 and not search.reads_reduced(choices)
                 and not found.straightening_powers(choices)
                 and _search_settings(found, candidate.model, candidate.settings)
@@ -173,7 +183,7 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
             continue
         lists[set_name] = listed
         saved = {"name": fit.name, "model": candidate.model, "set": set_name,
-                 "class_balance": choices.get(CLASS_BALANCE, "none"),
+                 "class_balance": choices.get(CLASS_BALANCE_STAGE, "none"),
                  "settings": dict(candidate.settings)}
         if search.reads_reduced(choices):
             saved["reduced"] = True
@@ -187,6 +197,6 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
         record["candidates"].append(saved)
         record["choices"][fit.name] = {**choices, "plain_fit": False}
         record["taken"][fit.name] = {"loss": float(candidate.validation_score),
-                                     "cycle": found.cycle}
+                                     "cycle": found.record.cycle}
         fitted.append(fit)
     return fitted, warnings

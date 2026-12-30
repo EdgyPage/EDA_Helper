@@ -13,9 +13,10 @@ from itertools import chain
 
 import pandas as pd
 
-from . import bayesian_network, intervals, search
+from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of
 from .branch import Branch
+from .moves import Record, Start
 from .records import ArtifactData, Proposal, StepInputs, StepResult
 from .run_file import OUT, SHRINK_CYCLES
 from .run_log.lineage import standing_ids_under
@@ -35,9 +36,12 @@ from .steps_explore_model_rows import (
     _named_network_of, _saved_feature_names, _weight_column_of, _with_lists, _without_refusals,
 )
 from .steps_explore_model_sizes import _smallest_lists_tables
-from .steps_explore_search_fits import CLASS_BALANCE
 from .steps_explore_search_gate import _target_gate_artifact, _target_gate_of
-from .steps_explore_search_lists import GRID_STEP, _search_rows_of
+from .steps_explore_search_lists import _search_rows_of
+from .steps_explore_search_moves import (
+    GRID_STEP, ClassBalance, Interactions, MissingValues, PredictorLists, Preparation,
+    RoteFeatures,
+)
 from .steps_explore_search_neighbours import _add_neighbour_refusals
 from .steps_explore_search_path import _search_path_artifacts
 from .steps_explore_search_rounds import (
@@ -48,6 +52,10 @@ from .suite_models import (
 )
 
 
+# The moves the search tries, in order. A new one is a class of `moves.Move` and its place here:
+# the search, its Report, the Run log and Replay read this when they run.
+MOVES = (MissingValues(), RoteFeatures(), Interactions(), PredictorLists(), ClassBalance(),
+         Preparation())
 # The rows of the plain fit the search leaves as they are.
 NOT_SEARCHED = (BASELINE_ROW, *NOT_COMPARED_ROWS, bayesian_network.MODEL)
 PRUNING_STEP = "collinearity_and_pruning"
@@ -59,16 +67,19 @@ class SearchedBranch:
     """What the search of `branch` found: its `rows`, with no model reading a row outside the
     branch in any part, every fit made on them (`fits`, the plain ones, `plain_fits`, first),
     and the `record` of its lists, features, settings and choices, which the later steps
-    replay. `result` holds the evidence and Proposals of its features, interactions and search,
-    `rounds` what its rounds ruled out, `network` the drawn graph's fit, `clusters` the
-    collinear groups importance also shuffles together, `fill_proposal` and `filled_by` the
-    fill Proposal and the Decision that accepted one, and `kept_fits` its fits on disk. Which
-    fit is the branch's model is the leaderboard's to say."""
+    replay (the models step's `setup`). `tried` is the search's own record: what it offered,
+    fitted and chose, in order, and why. `result` holds the evidence and Proposals of its
+    features, interactions and search, `rounds` what its rounds ruled out, `network` the drawn
+    graph's fit, `clusters` the collinear groups importance also shuffles together,
+    `fill_proposal` and `filled_by` the fill Proposal and the Decision that accepted one, and
+    `kept_fits` its fits on disk. Which fit is the branch's model is the leaderboard's to
+    say."""
 
     branch: Branch
     rows: ModelRows
     fits: ModelFits
     record: dict[str, object]
+    tried: Record
     plain_fits: ModelFits
     result: StepResult
     rounds: _Rounds | None
@@ -117,7 +128,7 @@ def search_branch(inputs: StepInputs, branch: Branch, saved: FitCheckpoints) -> 
     rows, plain_fits = _with_interaction_fits(
         inputs, profile, columns, rows, record, result, network, kept_fits)
     clusters = [proposal.columns for proposal in pruning]
-    rows, fits, path, rounds = _with_search(inputs, branch, rows, plain_fits, record,
+    rows, fits, path, rounds, tried = _with_search(inputs, branch, rows, plain_fits, record,
                                             result.proposals, columns, saved, clusters)
     result.artifacts.extend(path)
     result.sizes.update(model_sizes_of(rows, fits.fits))
@@ -125,8 +136,8 @@ def search_branch(inputs: StepInputs, branch: Branch, saved: FitCheckpoints) -> 
     if rows.graph_rows is not None:
         record["causal_graph"] = network.version
     return SearchedBranch(
-        branch=branch, rows=rows, fits=fits, record=record, plain_fits=plain_fits,
-        result=result, rounds=rounds, network=network, clusters=clusters,
+        branch=branch, rows=rows, fits=fits, record=record, tried=tried,
+        plain_fits=plain_fits, result=result, rounds=rounds, network=network, clusters=clusters,
         fill_proposal=fill_proposal, filled_by=filled_by, kept_fits=kept_fits)
 
 
@@ -207,19 +218,19 @@ def _with_search(inputs: StepInputs, branch: Branch, rows: ModelRows, fits: Mode
                  setup: dict[str, object], proposals: list[Proposal],
                  columns: dict[str, pd.Series], saved: FitCheckpoints,
                  clusters: list[list[str]]
-                 ) -> tuple[ModelRows, ModelFits, list[ArtifactData], _Rounds | None]:
+                 ) -> tuple[ModelRows, ModelFits, list[ArtifactData], _Rounds | None, Record]:
     """The plain fit's `fits` with the candidates of the guided search of `branch` beside them,
     on `rows` with each candidate's list of Predictors, the search's path
-    (`_search_path_artifacts`), and what its rounds found (`_Rounds`): no path or rounds where
+    (`_search_path_artifacts`), what its rounds found (`_Rounds`), and the record of every
+    cycle: no path or rounds where
     the Run file's `suite.search` is "off", and no rounds where `suite.rounds` is. Unless
     `suite.rounds` is "off", the Target gate (`_target_gate_of`) comes first, its record beside
     the path. It only warns: a Target it finds weak evidence for is searched like any other.
     Where every model is pinned there is no search to warn about, so it doesn't look. Each
-    model the plain fit fitted is searched: its stages (`search.run_search`) choose the
-    interactions, Predictor list, rote features and class balance on the Validation part, two
-    stand-in models trying each option and kNN its own lists (`_neighbour_lists_of`), each
-    Family takes the one list its own fits show better (`_family_fits`), each model scaling can
-    change tries its skewed columns straightened (`_preparation_fits_of`), then successive
+    model the plain fit fitted is searched (`search.run_search`): two stand-in models choose
+    an option of each of the `MOVES` on the Validation part, kNN chooses among its own lists
+    (`_neighbour_lists_of`), each Family takes the one list its own fits show better
+    (`_family_fits`), each model tries the moves made for it alone, then successive
     halving tries its settings within the `suite.budget`, and the best candidate of each model
     is fitted on every Training row. kNN is refused before the halving where the nearest rows
     on its list show nothing (`_neighbour_check_of`), and its plain fits then join
@@ -234,7 +245,7 @@ def _with_search(inputs: StepInputs, branch: Branch, rows: ModelRows, fits: Mode
     plain = _plain_choices_of(rows, setup)
     setup["search"] = _unsearched_record_of(fits, plain, setup)
     if suite["search"] == "off":
-        return rows, fits, [], None
+        return rows, fits, [], None, Record()
     searched = [fit.row for fit in fits.fits if fit.row not in NOT_SEARCHED]
     search_artifacts = []
     all_pinned = bool(searched) and set(searched) <= set(suite["pin"])
@@ -242,11 +253,12 @@ def _with_search(inputs: StepInputs, branch: Branch, rows: ModelRows, fits: Mode
         search_artifacts.append(_target_gate_artifact(rows, _target_gate_of(inputs, rows)))
     fitted_at_pins = _models_at_pins(suite["pin"], rows.target_type)
     tries_lists = not set(searched) <= set(suite["pin"])
-    found, warnings = _search_rows_of(
-        inputs, branch, rows, setup, proposals, columns, plain,
+    found, warnings = _search_rows_of(MOVES, Start(
+        rows=rows, columns=columns, inputs=inputs, branch=branch, setup=setup,
+        proposals=proposals, features=frozenset(_saved_feature_names(setup["features"])),
         blanket_source=_blanket_source_of(inputs, branch.target),
         listed_by_pins=None if tries_lists else [suite["pin"][model].get("predictors")
-                                                 for model in fitted_at_pins])
+                                                 for model in fitted_at_pins]), plain)
     searched += fitted_at_pins
     models = {model: model_row(model).family for model in dict.fromkeys(searched)}
     importances = {}
@@ -265,19 +277,16 @@ def _with_search(inputs: StepInputs, branch: Branch, rows: ModelRows, fits: Mode
     if level != "off":
         usable = _without_refusals(fits, setup.get("refusals", {})).fits
         rounds = _rounds_of(level, usable, cycles, importances)
-    return _with_lists(last.found.rows, setup), fits, search_artifacts, rounds
+    tried = Record(entries=list(chain.from_iterable(cycle.found.record.entries
+                                                    for cycle in cycles)))
+    return _with_lists(last.found.rows, setup), fits, search_artifacts, rounds, tried
 
 
 def _plain_choices_of(rows: ModelRows, setup: dict[str, object]) -> dict[str, str]:
-    """The plain fit's choice at each stage of the search, as the stage's options name it
-    where one does: its fills, its rote features, no interactions beyond those accepted, every
-    Predictor offered, no class balance, and each number column scaled as it is."""
-    fills = sorted(set(setup["fills"].values())) or ["none"]
-    choices = {"missing_values": fills[0] if len(fills) == 1 else "per column",
-               "rote_features": "on" if setup["features"] else "off",
-               "interactions": "0", "predictors": "full", CLASS_BALANCE: "none",
-               search.PREPARATION_STAGE: search.AS_IS}
-    return {stage: choices[stage] for stage in search.stage_options_of(rows.target_type)}
+    """The plain fit's choice at each move of the search that applies to the Target, as the
+    move's options name it where one does."""
+    return {move.name: move.plain_of(setup) for move in MOVES
+            if move.applies_to(rows.target_type)}
 
 
 def _unsearched_record_of(fits: ModelFits, plain: dict[str, str], setup: dict[str, object]
