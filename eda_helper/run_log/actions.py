@@ -1053,6 +1053,7 @@ ACTIONS: dict[str, Action] = {
         by=(TOOLBOX, PERSON), columns=("evidence",), parameters=_SEED | {
             "method": "how a row was scored: isolation_forest or mahalanobis",
             "columns": "the columns it read", "rows_scored": "how many rows it scored",
+            "rows_left_out": "how many rows it couldn't score, for a value they miss",
             "rows_marked": "how many rows it marked"}),
     "drift_compared": Action(
         meaning="The parts of the Split, and the years where there is a date, were compared "

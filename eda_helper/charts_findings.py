@@ -132,8 +132,8 @@ DIAMOND_HALF = 5
 # and the axis title under every control chart.
 MEASURED_CHARTS = ("i_mr", "xbar_r", "xbar_s")
 SUBGROUP_AXIS = "subgroup, in time order"
-# Each control chart's name as a graph gives it (`suite_control_charts.CHARTS`).
-CONTROL_CHART_WORDS = {"i_mr": "Individuals and moving range chart",
+# Each control chart's name as a sentence gives it (`suite_control_charts.CHARTS`).
+CONTROL_CHART_WORDS = {"i_mr": "individuals and moving range chart",
                        "xbar_r": "X-bar and R chart", "xbar_s": "X-bar and S chart",
                        "p": "p chart", "np": "np chart", "c": "c chart", "u": "u chart"}
 
@@ -1100,42 +1100,42 @@ def control_chart(chart: ControlChart, column: str, artifact_id: str, *,
     another size takes its own. A point beyond its limits (rule 1, always read) is a
     diamond, unusual against the process's own spread and never a defect; a point a named
     run rule flags is ringed, its tooltip saying what the rule looks for. A panel whose points
-    are in `column`'s own units (an individual value, a mean, a range) says its units."""
+    are in `column`'s own units (an individual value, a mean, a range) says its units. Where
+    subgroups are missing between two (the chart's `places`), the lines break and the gap keeps
+    its width; a panel with no point, or a chart with no limits, draws none."""
     words = CONTROL_CHART_WORDS.get(chart.chart, chart.chart)
     title = f"{column} by subgroup: {words}"
     source = source_line_of(drawn_for, [column], chart.n, chart.rows_missing, artifact_id)
-    height = 24 + len(chart.panels) * (CONTROL_PANEL_HEIGHT + 64)
+    drawn = [panel for panel in chart.panels if not np.isnan(panel.points).all()]
+    height = 24 + len(drawn) * (CONTROL_PANEL_HEIGHT + 64)
     parts = [svg_start("control-chart", WIDTH, height, artifact_id, title, source)]
     labels = [str(label) for label in chart.subgroups]
-    rows = []
+    places = chart.places
+    if places is None:
+        places = np.arange(len(labels))
     y_titles = []
-    for position, panel in enumerate(chart.panels):
+    for position, panel in enumerate(drawn):
         y_title = panel.statistic
         if chart.chart in MEASURED_CHARTS:
             y_title = in_units_of(panel.statistic, column, drawn_for)
         y_titles.append(y_title)
         parts += _control_panel_marks(panel, 24 + position * (CONTROL_PANEL_HEIGHT + 64),
-                                      labels, chart.sizes, y_title)
-        rows += _control_rows(panel, labels, chart.sizes)
+                                      labels, places, chart.sizes, y_title)
     parts.append("</svg>")
+    rows = []
     rules = []
     for panel in chart.panels:
+        rows += _control_rows(panel, labels, chart.sizes)
         rules += [rule for rule in panel.signals if rule not in rules]
-    caption = (f"One point for each subgroup of rows, in time order, with the centre line and "
-               f"the dashed limits {LIMIT_SIGMAS} sigma from it, which come from this data "
-               f"itself, not from specification limits. A diamond marks a point beyond its "
-               f"limits: {UNUSUAL}, a subgroup worth a look, not a verdict on the work. A "
-               f"ringed point completes a pattern a named run rule looks for, its tooltip "
-               f"saying which. "
-               f"{' '.join(chart.notes)} "
-               f"{left_out_sentence(chart.rows_missing, 'with no value')}")
-    method = (f"{words}, limits at {LIMIT_SIGMAS} sigma from the data in hand. Its points are "
-              "read against these run rules: "
-              f"{'; '.join(RUN_RULE_METHOD_WORDS[rule] for rule in rules)}")
     data = pd.DataFrame(rows)
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
-                            caption=" ".join(caption.split()), n=chart.n, data=data,
+                            caption=_control_caption(chart), n=chart.n, data=data,
                             svg="".join(parts))
+    method = (f"The {words}, limits at {LIMIT_SIGMAS} sigma from the data in hand. Its points "
+              "are read against these run rules: "
+              f"{'; '.join(RUN_RULE_METHOD_WORDS[rule] for rule in rules)}")
+    if not chart.has_limits:
+        method = f"The {words}, with no limits, so no run rule reads its points"
     table = page.data_preview(data) if reference_preview else page.data_table(data)
     return Chart(artifact=artifact, method=method, data_table=table,
                  css=[FRAME_CSS, CONTROL_CHART_CSS], x_title=SUBGROUP_AXIS,
@@ -1143,71 +1143,95 @@ def control_chart(chart: ControlChart, column: str, artifact_id: str, *,
                  source_line=source)
 
 
+def _control_caption(chart: ControlChart) -> str:
+    """How to read a control chart, with what its notes say of its limits and its gaps, and the
+    rows it left out."""
+    limits = (f"with the centre line and the dashed limits {LIMIT_SIGMAS} sigma from it, which "
+              f"come from this data itself, not from specification limits. A diamond marks a "
+              f"point beyond its limits: {UNUSUAL}, a subgroup worth a look, not a verdict on "
+              f"the work. A ringed point completes a pattern a named run rule looks for, its "
+              f"tooltip saying which.")
+    if not chart.has_limits:
+        limits = "with the centre line."
+    gap = ""
+    if chart.places is not None and chart.places[-1] + 1 > len(chart.places):
+        gap = "Where the line breaks, the subgroups between are missing."
+    caption = (f"One point for each subgroup of rows, in time order, {limits} {gap} "
+               f"{' '.join(chart.notes)} "
+               f"{no_value_sentence(chart)}")
+    return " ".join(caption.split())
+
+
+def no_value_sentence(chart: ControlChart) -> str:
+    """A control chart's sentence on the rows left out for having no value. Where there are
+    none it says only that, since a chart can also miss weeks whose rows weren't read."""
+    if chart.rows_missing == 0:
+        return "Every row read has a value."
+    return left_out_sentence(chart.rows_missing, "with no value")
+
+
 def _control_panel_marks(panel: ChartPanel, top: float, labels: list[str],
-                         sizes: np.ndarray, y_title: str) -> list[str]:
+                         places: np.ndarray, sizes: np.ndarray, y_title: str) -> list[str]:
     """One panel of a control chart from `top`: its heading, axis titled `y_title`, limits,
     centre line, the line through its points, its points, and its subgroups' labels under it.
-    Each subgroup has its place across, in time order; up, the panel's points and lines share
-    one axis."""
+    Each subgroup has its place across, of `places`, in time order; up, the panel's points and
+    lines share one axis."""
     values = np.concatenate([panel.points, panel.center, panel.lower, panel.upper])
     low, high, ticks = nice_range(float(np.nanmin(values)), float(np.nanmax(values)))
     frame = Frame(left=64, top=top, width=WIDTH - 88, height=CONTROL_PANEL_HEIGHT,
-                   x_low=-0.5, x_high=len(labels) - 0.5, y_low=low, y_high=high)
+                   x_low=-0.5, x_high=float(places[-1]) + 0.5, y_low=low, y_high=high)
     statistic = panel.statistic
     parts = [text_mark(frame.left, frame.top - 8, sentence_start(statistic), "heading")]
     parts += y_axis(frame, ticks, y_title)
-    parts += _steps(panel.upper, frame, "limit", "upper limit")
-    parts += _steps(panel.lower, frame, "limit", "lower limit")
-    parts += _steps(panel.center, frame, "center", "centre line")
-    parts += _series_lines(panel.points, frame)
+    parts += _steps(panel.upper, places, frame, "limit", "upper limit")
+    parts += _steps(panel.lower, places, frame, "limit", "lower limit")
+    parts += _steps(panel.center, places, frame, "center", "centre line")
+    parts += _series_lines(panel.points, places, frame)
     flags = _flags_by_point(panel)
     for position, label in enumerate(labels):
         if not math.isnan(panel.points[position]):
             parts.append(_control_point(panel, position, label, int(sizes[position]),
-                                        flags.get(position, []), frame))
-    parts += _subgroup_axis(frame, labels)
+                                        flags.get(position, []), int(places[position]), frame))
+    parts += _subgroup_axis(frame, labels, places)
     return parts
 
 
-def _steps(values: np.ndarray, frame: Frame, line_class: str, name: str) -> list[str]:
+def _steps(values: np.ndarray, places: np.ndarray, frame: Frame, line_class: str,
+           name: str) -> list[str]:
     """A line that is flat across each subgroup's place at its value, as one polyline for each
-    run of subgroups with a value, its tooltip naming it."""
+    run of neighbours with a value, its tooltip naming it."""
     parts = []
-    for run in _runs_with_values(values):
+    for run in _runs_with_values(values, places):
         points = []
         for position in run:
             down = px(y_of(frame, float(values[position])))
-            points.append(f"{px(x_of(frame, position - 0.5))},{down} "
-                          f"{px(x_of(frame, position + 0.5))},{down}")
+            points.append(f"{px(x_of(frame, places[position] - 0.5))},{down} "
+                          f"{px(x_of(frame, places[position] + 0.5))},{down}")
         parts.append(f'<polyline class="{line_class}" points="{" ".join(points)}">'
                      f"<title>{name}</title></polyline>")
     return parts
 
 
-def _series_lines(values: np.ndarray, frame: Frame) -> list[str]:
-    """The line through a panel's points, as one polyline for each run of points with a
+def _series_lines(values: np.ndarray, places: np.ndarray, frame: Frame) -> list[str]:
+    """The line through a panel's points, as one polyline for each run of neighbours with a
     value."""
     parts = []
-    for run in _runs_with_values(values):
-        points = " ".join(f"{px(x_of(frame, position))},"
+    for run in _runs_with_values(values, places):
+        points = " ".join(f"{px(x_of(frame, places[position]))},"
                           f"{px(y_of(frame, float(values[position])))}" for position in run)
         parts.append(f'<polyline class="series" points="{points}"/>')
     return parts
 
 
-def _runs_with_values(values: np.ndarray) -> list[list[int]]:
-    """The positions of `values`, in runs of neighbours that each have a value."""
-    runs = []
-    run = []
-    for position, value in enumerate(values):
-        if math.isnan(value):
-            if run:
-                runs.append(run)
-            run = []
+def _runs_with_values(values: np.ndarray, places: np.ndarray) -> list[list[int]]:
+    """The positions of `values` that have a value, in runs whose `places` follow one
+    another."""
+    runs: list[list[int]] = []
+    for position in np.flatnonzero(~np.isnan(values)).tolist():
+        if runs and places[position] == places[runs[-1][-1]] + 1:
+            runs[-1].append(position)
         else:
-            run.append(position)
-    if run:
-        runs.append(run)
+            runs.append([position])
     return runs
 
 
@@ -1221,15 +1245,16 @@ def _flags_by_point(panel: ChartPanel) -> dict[int, list[str]]:
 
 
 def _control_point(panel: ChartPanel, position: int, label: str, size: int,
-                   rules: list[str], frame: Frame) -> str:
-    """One point of a control chart, with its tooltip: a diamond where it lies beyond its
-    limits, a ringed dot where another run rule flags it, else a dot."""
+                   rules: list[str], place: int, frame: Frame) -> str:
+    """One point of a control chart, at `place` across, with its tooltip: a diamond where it
+    lies beyond its limits, a ringed dot where another run rule flags it, else a dot."""
     value = float(panel.points[position])
-    across = x_of(frame, position)
+    across = x_of(frame, place)
     down = y_of(frame, value)
-    words = (f"{label}: {panel.statistic} {number_text(value)}, {count_of(size, 'row')}; "
-             f"limits {number_text(float(panel.lower[position]))} to "
-             f"{number_text(float(panel.upper[position]))}")
+    words = f"{label}: {panel.statistic} {number_text(value)}, {count_of(size, 'row')}"
+    if not math.isnan(panel.upper[position]):
+        words += (f"; limits {number_text(float(panel.lower[position]))} to "
+                  f"{number_text(float(panel.upper[position]))}")
     for rule in rules:
         words += f"; {RUN_RULE_TOOLTIPS[rule]}"
     tooltip = f"<title>{escaped_text(words)}</title>"
@@ -1246,17 +1271,24 @@ def _control_point(panel: ChartPanel, position: int, label: str, size: int,
             f'r="{radius}">{tooltip}</circle>')
 
 
-def _subgroup_axis(frame: Frame, labels: list[str]) -> list[str]:
-    """The axis under a control chart's panel: about six of its subgroups' labels, evenly
-    spaced, the first and the last among them."""
+def _subgroup_axis(frame: Frame, labels: list[str], places: np.ndarray) -> list[str]:
+    """The axis under a control chart's panel: about six of its subgroups' labels, the first
+    among them, each at its place and, but for the gaps, evenly spaced."""
     bottom = frame.top + frame.height
     parts = [line_mark("axis", frame.left, bottom, frame.left + frame.width, bottom)]
-    step = max(1, math.ceil((len(labels) - 1) / 5))
-    shown = list(range(0, len(labels), step))
-    if shown[-1] != len(labels) - 1 and len(labels) - 1 - shown[-1] < step / 2:
-        shown[-1] = len(labels) - 1
+    last = int(places[-1])
+    step = max(1, math.ceil(last / 5))
+    targets = list(range(0, last + 1, step))
+    if targets[-1] != last and last - targets[-1] < step / 2:
+        targets[-1] = last
+    shown: list[int] = []
+    for target in targets:
+        # The subgroup nearest an even spacing, unless a gap brings two too close to read.
+        nearest = int(np.abs(places - target).argmin())
+        if not shown or places[nearest] - places[shown[-1]] > step / 2:
+            shown.append(nearest)
     for position in shown:
-        parts.append(text_mark(x_of(frame, position), bottom + 15,
+        parts.append(text_mark(x_of(frame, places[position]), bottom + 15,
                                cut_text(labels[position], 12), anchor="middle"))
     parts.append(text_mark(frame.left + frame.width / 2, bottom + 34, SUBGROUP_AXIS,
                        "axis-title", anchor="middle"))
@@ -1574,7 +1606,7 @@ def _weekly_line_svg(means: np.ndarray, counts: np.ndarray, names: list[str],
             dashed = " dashed"
         across = x_of(frame, np.arange(means.shape[1]) * 7 + 3.5)
         down = y_of(frame, np.nan_to_num(means[line]))
-        for run in _runs_with_values(means[line]):
+        for run in _runs_with_values(means[line], np.arange(len(means[line]))):
             points = " ".join(f"{px(across[week])},{px(down[week])}" for week in run)
             parts.append(f'<polyline class="line line-{shade}{dashed}" points="{points}">'
                          f"<title>{escaped_text(name)}</title></polyline>")

@@ -20,8 +20,8 @@ steps publish. The actions, each with the parameters these tests read:
 - `adjusted_graph_fitted`: `columns`, `rows_read`, `penalty` (None where it wasn't fitted, with
   the reason why) and `links` (how many);
 - `row_groups_found`: `columns`, `group_rows` (the rows of each), `sample_rows` and `seed`;
-- `unusual_rows_marked`: `method`, `columns`, `rows_scored`, `rows_marked`; the person's where
-  the Run file names the method;
+- `unusual_rows_marked`: `method`, `columns`, `rows_scored`, `rows_left_out`, `rows_marked`;
+  the person's where the Run file names the method;
 - `drift_compared`, on the whole population only: `columns`, `parts`, `date_column`, `seed` and
   `confidence`;
 - `column_charted`: `chart` and `date_column`;
@@ -423,7 +423,9 @@ def test_each_weekly_chart_has_a_row_with_the_chart_chosen(described: Logged) ->
     assert set(rows) == set(charts) and charts
     for chart_id, row in rows.items():
         assert chart_id == artifact_id_of("table:control-chart", row.column)
-        assert f"on the {row.parameters['chart']} chart" in charts[chart_id].caption
+        assert row.parameters["chart"] == "i_mr"
+        assert "individuals and moving range chart" in charts[chart_id].caption.lower()
+        assert "i_mr" not in charts[chart_id].caption
         assert row.parameters["date_column"] == "order_date"
         # The reason is of this column: how many of its own weeks the other limits would leave.
         weeks = len(charts[chart_id].data)

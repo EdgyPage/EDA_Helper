@@ -595,3 +595,151 @@ def test_no_word_of_defects_or_spec_limits_appears() -> None:
 
 def test_an_unusual_point_is_worded_against_the_process_s_own_spread() -> None:
     assert charts.UNUSUAL == "unusual against this process's own spread"
+
+
+# --- Weeks that aren't next to each other ----------------------------------------------------
+
+# The Monday week 0 of these tests starts on.
+FIRST_WEEK = pd.Timestamp("2024-01-01")
+# Twelve weekly means, six before three missing weeks and six after, and what a hand
+# calculation makes of them: the moving ranges 2, 1, 2, 1, 2 and 1, 2, 1, 2, 1 have the mean
+# 1.5; the mean is 165 / 12 = 13.75; the limits are 13.75 -/+ 3 * 1.5 / 1.128379, and the
+# moving range's upper limit is 1.5 * (1 + 3 * 0.852502 / 1.128379).
+HAND_MEANS = np.array([10, 12, 11, 13, 12, 14, 15, 16, 14, 15, 17, 16], dtype=float)
+HAND_WEEKS = np.array([0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14])
+HAND_LIMITS = (9.7620, 13.75, 17.7380)
+HAND_MOVING_LIMITS = (0.0, 1.5, 4.8998)
+# Twenty weekly means of which week 17 leaps by 4 from the week before, past the moving range's
+# limit, while no mean passes its own.
+LEAPING_MEANS = np.array([-0.5, 0.5] * 7 + [-0.5, -1.0, -2.0, 2.0, 1.0, 0.5])
+LEAP = 17
+
+
+def _weekly(means: np.ndarray, weeks: np.ndarray, rules: list[str] | None = None
+            ) -> charts.ControlChart:
+    """The weekly chart of two rows a week, a half either side of the week's mean, in the
+    weeks numbered `weeks` from FIRST_WEEK."""
+    values = pd.Series(np.repeat(means, 2) + np.tile([-0.5, 0.5], len(means)))
+    dates = pd.Series(FIRST_WEEK + pd.to_timedelta(np.repeat(weeks, 2) * 7, unit="D"))
+    chart = charts.weekly_chart_of(values, dates, rules or [])
+    assert chart is not None
+    return chart
+
+
+def _monday(week: int) -> str:
+    return str((FIRST_WEEK + pd.Timedelta(days=7 * int(week))).date())
+
+
+def _with_a_gap_after(position: int, count: int, *, missing: int = 3) -> np.ndarray:
+    """`count` week numbers, with `missing` weeks left out before the one at `position`."""
+    weeks = np.arange(count)
+    weeks[position:] += missing
+    return weeks
+
+
+def test_weeks_with_no_gap_keep_their_limits_to_the_last_digit() -> None:
+    # As version 0.6 gave them for these ten weeks.
+    chart = _weekly(NIST_FLOW_RATES, np.arange(10))
+    value, moving = chart.panels
+    assert (value.center[0], value.lower[0], value.upper[0]) == (
+        50.81, 45.817588319949465, 55.80241168005054)
+    assert (moving.center[0], moving.lower[0], moving.upper[0]) == (
+        1.8777777777777784, 0.0, 6.133821048441526)
+    assert np.flatnonzero(np.isnan(moving.points)).tolist() == [0]
+
+
+def test_the_first_week_after_a_gap_has_no_moving_range_and_the_limits_leave_the_jump_out(
+        ) -> None:
+    chart = _weekly(HAND_MEANS, HAND_WEEKS)
+    value, moving = chart.panels
+    assert list(chart.subgroups) == [_monday(week) for week in HAND_WEEKS]
+    assert np.flatnonzero(np.isnan(moving.points)).tolist() == [0, 6]
+    assert moving.points[~np.isnan(moving.points)] == pytest.approx(
+        [2, 1, 2, 1, 2, 1, 2, 1, 2, 1])
+    for panel, limits in ((value, HAND_LIMITS), (moving, HAND_MOVING_LIMITS)):
+        lines = (panel.lower, panel.center, panel.upper)
+        for line, expected in zip(lines, limits, strict=True):
+            assert line == pytest.approx(np.full(12, expected), abs=1e-3)
+
+
+def test_the_chart_says_how_many_weeks_it_holds_of_those_in_its_span() -> None:
+    assert "12 of the 15 weeks" in " ".join(_weekly(HAND_MEANS, HAND_WEEKS).notes)
+    assert "of the 12 weeks" not in " ".join(_weekly(HAND_MEANS, np.arange(12)).notes)
+
+
+def test_with_a_gap_after_every_week_there_are_no_limits_and_the_chart_says_so() -> None:
+    chart = _weekly(HAND_MEANS, 2 * np.arange(12))
+    for panel in chart.panels:
+        assert np.isnan(panel.lower).all() and np.isnan(panel.upper).all()
+        assert not any(panel.signals.values())
+    assert chart.panels[0].points == pytest.approx(HAND_MEANS)
+    assert "no limits" in " ".join(chart.notes).lower()
+
+
+def test_limits_need_the_stated_number_of_moving_ranges() -> None:
+    # Pairs of neighbouring weeks, each pair a week from the next, give one moving range each.
+    for ranges, has_limits in ((charts.FEWEST_MOVING_RANGES, True),
+                               (charts.FEWEST_MOVING_RANGES - 1, False)):
+        weeks = np.array([3 * pair + week for pair in range(ranges) for week in (0, 1)])
+        chart = _weekly(np.tile([10.0, 12.0], ranges), weeks)
+        assert np.isfinite(chart.panels[0].upper).all() == has_limits, ranges
+        said = " ".join(chart.notes)
+        assert ("no limits" in said.lower()) != has_limits, ranges
+        if not has_limits:
+            assert number_text(charts.FEWEST_MOVING_RANGES) in said
+
+
+def test_a_short_chart_with_no_gap_keeps_its_limits() -> None:
+    # Five weeks give four moving ranges, 2, 1, 2 and 1: too few only where gaps left them.
+    chart = _weekly(HAND_MEANS[:5], np.arange(5))
+    value, moving = chart.panels
+    assert value.upper == pytest.approx(np.full(5, 11.6 + 3 * 1.5 / 1.128379), abs=1e-3)
+    assert moving.upper == pytest.approx(np.full(5, HAND_MOVING_LIMITS[2]), abs=1e-3)
+    assert "no limits" not in " ".join(chart.notes).lower()
+
+
+def test_a_moving_range_past_its_limit_is_flagged_in_the_chart_s_table() -> None:
+    chart = _weekly(LEAPING_MEANS, np.arange(20))
+    value, moving = chart.panels
+    assert value.signals[RULE_1] == [] and moving.signals[RULE_1] == [LEAP]
+    table = charts.chart_table_of(chart)
+    # Each panel's flags have a column; the first panel's keeps the rule's own name.
+    assert not table[RULE_1].any()
+    assert np.flatnonzero(table[f"moving range {RULE_1}"]).tolist() == [LEAP]
+
+
+# Weekly means that close on a pattern a run rule looks for: the rule, the means of the
+# pattern, how many sigmas from the centre line its points lie beyond, and how many weeks of the
+# pattern come before the gap that breaks it.
+PATTERNS = [("western_electric_2", [5.0, 5.0], 2, 1),
+            ("western_electric_3", [2.6] * 4, 1, 2),
+            ("western_electric_4", [0.8] * 8, 0, 4)]
+
+
+@pytest.mark.parametrize(("rule", "pattern", "sigmas", "before_the_gap"), PATTERNS)
+def test_a_run_rule_reads_no_row_of_points_across_a_gap(rule: str, pattern: list[float],
+                                                        sigmas: int, before_the_gap: int
+                                                        ) -> None:
+    means = np.array([1.0, -1.0] * 10 + pattern)
+    together = _weekly(means, np.arange(len(means)), [rule])
+    assert together.panels[0].signals[rule][-1] == len(means) - 1
+    apart = _weekly(means, _with_a_gap_after(20 + before_the_gap, len(means)), [rule])
+    value = apart.panels[0]
+    # The points still lie where the rule looks: only the gap parts them.
+    sigma = (value.upper[0] - value.center[0]) / 3
+    assert (value.points[20:] > value.center[20:] + sigmas * sigma).all()
+    assert value.signals[rule] == []
+
+
+def test_the_caller_says_what_makes_two_subgroups_neighbours() -> None:
+    # Batch numbers with holes in them: no week is missing, so every range is taken, as before.
+    batches = np.array([1, 2, 3, 7, 8, 20, 21, 22, 40, 41, 42, 43])
+    holed = charts.i_mr_chart(HAND_MEANS, batches, [])
+    whole = charts.i_mr_chart(HAND_MEANS, np.arange(12), [])
+    for one, other in zip(holed.panels, whole.panels, strict=True):
+        for line in ("points", "center", "lower", "upper"):
+            assert np.array_equal(getattr(one, line), getattr(other, line), equal_nan=True)
+    assert holed.notes == whole.notes
+    # Told that neighbours lie 7 apart, as the days of two Mondays do, it takes none across.
+    parted = charts.i_mr_chart(HAND_MEANS, 7 * HAND_WEEKS, [], step=7)
+    assert np.flatnonzero(np.isnan(parted.panels[1].points)).tolist() == [0, 6]

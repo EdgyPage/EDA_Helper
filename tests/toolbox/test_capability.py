@@ -14,7 +14,7 @@ from scipy import stats
 
 from eda_helper import capability
 from eda_helper.refusals import Refused
-from eda_helper.suite_control_charts import c4
+from eda_helper.suite_control_charts import c4, weekly_chart_of
 from eda_helper.suite_distributions import fits_of
 
 FIRST_MONDAY = np.datetime64("2024-01-01")
@@ -364,3 +364,32 @@ def test_the_percentile_method_s_runtime_scales_with_rows() -> None:
 @pytest.mark.scaling
 def test_capability_peak_memory_stays_flat_as_weeks_double() -> None:
     scaling.check_peak_flat(lambda weeks: _capability_job(scaling.ROWS[0], weeks), (52, 104))
+
+
+def test_the_weeks_flagged_are_the_weekly_chart_s_where_weeks_are_missing() -> None:
+    # Pairs of weeks, each pair a week from the next and far from it in level: ranges that
+    # jumped the gaps would make limits so wide that no week is flagged.
+    levels = np.repeat(np.tile([10.0, 14.0], 6), 2)
+    levels += np.tile([0.0, 0.2], 12)
+    week_of_row = np.repeat([3 * pair + week for pair in range(12) for week in (0, 1)], 20)
+    values = np.repeat(levels, 20) + np.tile([-0.5, 0.5], 240)
+    dates = pd.Series(FIRST_MONDAY + 7 * week_of_row.astype("timedelta64[D]"))
+
+    found = capability.capability_of(values, lower=5.0, upper=19.0, dates=dates, seed=11,
+                                     level=LEVEL)
+
+    chart = weekly_chart_of(pd.Series(values), dates, [])
+    assert chart is not None
+    flagged = chart.panels[0].signals["western_electric_1"]
+    assert len(flagged) == 24
+    assert [str(np.datetime64(int(day), "D")) for day in found.shifted_weeks] == [
+        chart.subgroups[position] for position in flagged]
+
+
+def test_capability_reads_no_shift_where_the_weekly_chart_has_no_limits() -> None:
+    values, dates, week_of_row = weekly_rows(12, 50, seed=21)
+    every_other = pd.Series(dates.to_numpy() + 7 * week_of_row.astype("timedelta64[D]"))
+    found = capability.capability_of(values, lower=5.0, upper=15.0, dates=every_other, seed=11,
+                                     level=LEVEL)
+    assert found.shifted_weeks == []
+    assert np.isfinite(found.indices["Ppk"].estimate)

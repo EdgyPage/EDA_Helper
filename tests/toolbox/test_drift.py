@@ -233,3 +233,11 @@ def test_adversarial_importance_keeps_the_only_rare_row_in_its_capped_sample() -
     assert held_out.rows[-1] == 28_000
     assert held_out.seed == 7
     assert "stratified" in held_out.method
+
+
+def test_a_year_has_no_decimal_where_a_row_has_no_date() -> None:
+    dates = pd.Series(pd.to_datetime(["2024-03-01"] * 10 + ["2025-03-01"] * 10 + [None]))
+    site = pd.Series(pd.Categorical(["north", "south"] * 10 + ["north"]))
+    table = drift.psi_between_years({"site": site}, ["site"], dates).table
+    assert [str(year) for year in (*table["reference"], *table["comparison"])] == [
+        "2024", "2025"]

@@ -51,6 +51,7 @@ from eda_helper.run_log.lineage import lineage_of, read_lineage
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
+from eda_helper.suite_control_charts import weekly_chart_of
 
 import scaling
 from test_run_summary import stated_work_not_counted
@@ -764,3 +765,35 @@ def test_a_test_ledger_entry_for_each_ranked_group_reads_its_row() -> None:
                                       (20, 0.01, 0.02, "ols at site = south")]
     assert all(type(entry.n) is int for entry in entries)
 
+
+def test_a_week_with_no_rows_parts_the_control_chart_s_moving_ranges(tmp_path: Path) -> None:
+    table = shifts_table({"north": np.full(7 * 30, 1.0)}, seed=4, weeks=30)
+    days = pd.to_datetime(table["shift_date"])
+    missing = days.between("2024-04-08", "2024-04-28")
+    run = new_periods_run(tmp_path, table[~missing].reset_index(drop=True), grouping=[])
+    with stub_report_in_place():
+        go_until_the_period_columns(run)
+    chart = pd.DataFrame(packet_rows(
+        run, "table:control-chart-clean-shifts-1-shift_date-volume-i_mr"))
+    chart[["point", "center"]] = chart[["point", "center"]].apply(pd.to_numeric)
+    moving = chart[chart["panel"] == "moving range"]
+    assert len(moving) == 27
+    assert moving.loc[moving["point"].isna(), "week"].tolist() == ["2024-01-01", "2024-04-29"]
+    assert moving["center"].iloc[0] == pytest.approx(moving["point"].mean())
+    assert "27 of the 30 weeks" in chart["notes"].iloc[0]
+
+
+@pytest.mark.parametrize(("days_apart", "has_limits"), [(7, True), (14, False)])
+def test_a_control_chart_s_caption_reads_its_limits_only_where_it_has_some(
+        days_apart: int, has_limits: bool) -> None:
+    dates = pd.Series(pd.Timestamp("2024-01-01")
+                      + pd.to_timedelta(days_apart * np.arange(12), unit="D"))
+    chart = weekly_chart_of(pd.Series([10.0, 11.0] * 6), dates, [])
+    assert chart is not None
+    search = period_search.PeriodSearch(
+        key="shifts", clean_dataset="clean-shifts-1", derived_sets=[], date_column="shift_date",
+        target="volume", predictors=["volume"], types={"volume": "numeric"},
+        grouping_column=None, segment=None, rows=12, column_stem="shift_date")
+    caption = steps_periods._chart_artifact(search, "volume", chart, chart.sizes).caption
+    assert ("A point beyond its limits" in caption) == has_limits
+    assert ("no limits" in caption) != has_limits

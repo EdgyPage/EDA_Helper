@@ -33,7 +33,8 @@ The rules assume the points are independent and roughly bell-shaped around the c
 as the chart's limits do. Each extra rule raises the false alarms: with rule 1 alone, a stable
 process flags about 1 point in 371 by chance; with all four, about 1 in 92. That is why only
 rule 1 runs unless you ask. A point with no value (a week of one row has no range) breaks a run
-and counts on neither side.
+and counts on neither side. On a chart of single weekly values, a missing week ends the row too:
+the rules start again after the gap.
 
 ## Its effect size, and how to read it
 

@@ -66,7 +66,8 @@ and Cpk need the normal shape. The share outside spec needs neither.
 **A stable process.** An index describes a process that stays put. Where the weekly I-MR
 chart flags weeks, the section warns that the process shifted during these weeks, so the
 indices describe the past mix, not a stable process. One flagged week is a flag to look into,
-not a shift on its own.
+not a shift on its own. Where too few weeks are next to each other to give that chart limits, it
+flags none, which doesn't show that the process is stable.
 
 Rows with no value, and with a date given, rows with no date, are left out. The Toolbox refuses
 a capability with no limit, or with the lower limit not below the upper.

@@ -103,7 +103,7 @@ TAKEN_AS_GIVEN = {
     "collinearity_measured": ("rows_read",),
     "adjusted_graph_fitted": ("rows_read", "sample_rows"),
     "row_groups_found": ("sample_rows",),
-    "unusual_rows_marked": ("rows_scored", "rows_marked"),
+    "unusual_rows_marked": ("rows_scored", "rows_left_out", "rows_marked"),
     "drift_compared": ("confidence",),
     "capability_read": ("lower", "upper", "target", "confidence", "rows_read"),
     "top_terms_found": ("rows_read", "terms", "confidence"),

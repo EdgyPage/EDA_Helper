@@ -43,7 +43,7 @@ from .intervals import (
     resamples_of,
     unit_codes_of,
 )
-from .period_search import mondays_of
+from .period_search import DAYS_IN_WEEK, mondays_of
 from .refusals import refuse
 from .suite_control_charts import c4, i_mr_chart
 from .suite_distributions import Fit, fit_normal, fits_of, shape_of
@@ -399,13 +399,14 @@ def _best_fit_of(present: np.ndarray, seed: int) -> Fit:
 
 def _shifted_weeks_of(groups: _Groups) -> list[int]:
     """The weeks the I-MR chart of the weekly means flags, as their Mondays' day numbers:
-    none without weeks, with fewer than 2, or where every week's mean is the same."""
+    none without weeks, with fewer than 2, where every week's mean is the same, or where too
+    few weeks are next to each other to give it limits."""
     if groups.kind != "week" or len(groups.labels) < 2:
         return []
     means = groups.sums / groups.counts + groups.shift
     if np.ptp(means) == 0:
         return []
-    location = i_mr_chart(means, groups.labels, []).panels[0]
+    location = i_mr_chart(means, groups.labels, [], step=DAYS_IN_WEEK).panels[0]
     flagged = np.unique(np.concatenate([np.asarray(positions, dtype=np.int64)
                                         for positions in location.signals.values()]))
     return [int(label) for label in groups.labels[flagged]]

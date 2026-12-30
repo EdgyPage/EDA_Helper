@@ -31,6 +31,7 @@ from contextlib import contextmanager
 from itertools import combinations
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -40,9 +41,11 @@ from test_report_overview import published_index_problems, row_of
 from test_report_run import how_this_run_ran_problems
 import eda_helper as eh
 from eda_helper import (
-    charts_quality, report, report_claims, report_describe, report_overview, run_file,
-    workflows,
+    cache, charts_quality, clean_dataset, replay_describe, report, report_claims,
+    report_describe, report_overview, run_file, workflows,
 )
+from eda_helper.report_decided import how_this_run_decided
+from eda_helper.run_log import LogRow
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.report_describe_distributions import LEVELS_SHOWN
 from eda_helper.report_describe_relationships import CLUSTERS_ID, _cluster_questions
@@ -53,7 +56,7 @@ from eda_helper.report_claims import NumberClaim
 from eda_helper.report_pages import CITED, Section, page_pattern
 from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.run_log.lineage import read_lineage
-from eda_helper.records import ArtifactData, StepInputs, StepResult
+from eda_helper.records import ArtifactData, LineageEntry, StepInputs, StepResult
 from eda_helper.report_publish import publish
 from eda_helper.run import RECORD_FILE
 from eda_helper.run_summary import WHOLE_PIECE, RunSummaryRow, run_summary_artifact
@@ -970,3 +973,190 @@ def test_a_training_only_describe_names_the_setting_that_brings_data_stability(
     row = row_of(written.report_file.read_text(encoding="utf-8"), "data_stability")
     assert "analysis.describe" in report_checks.text_of(row)
 
+
+# --- Weeks the Split held out ----------------------------------------------------------------
+
+# A Clean dataset of 40 weeks of which the Split held out ten, whole: of every eight weeks the
+# fourth is Validation and the fifth Confirmation. Of each week's 70 rows, 14 are left out of
+# their part.
+HELD_OUT_DATASET = "clean-loads-1"
+HELD_OUT_WEEKS = 40
+ROWS_A_WEEK = 70
+DAY_COUNT = "order_date_days_since_first"
+WEIGHT_LOG = "weight_log"
+# The weekly level of `weight`: a half either side of 20, but that it leaps by 4 into the week
+# numbered LEAP from the week before, past the moving range's limit, with no week past its own.
+LEAP = 15
+LEAPING_LEVELS = {13: -1.0, 14: -2.0, 15: 2.0, 16: 1.0}
+LEAP_MONDAY = "2024-04-15"
+
+
+def write_loads(folder: Path) -> None:
+    """Write HELD_OUT_DATASET in the Study folder `folder`: `weight`, whose weekly level is
+    LEAPING_LEVELS'; `minutes`, with 1 row in 20 missing; `site`; and two columns prepare made,
+    `weight_log` and the count of days since the first date."""
+    folder.mkdir(parents=True, exist_ok=True)
+    generator = np.random.default_rng(5)
+    rows = HELD_OUT_WEEKS * ROWS_A_WEEK
+    week = np.repeat(np.arange(HELD_OUT_WEEKS), ROWS_A_WEEK)
+    within = np.tile(np.arange(ROWS_A_WEEK), HELD_OUT_WEEKS)
+    day = 7 * week + within % 7
+    levels = np.where(np.arange(HELD_OUT_WEEKS) % 2, 0.5, -0.5)
+    levels[list(LEAPING_LEVELS)] = list(LEAPING_LEVELS.values())
+    weight = 20 + levels[week] + generator.normal(0, 0.1, rows)
+    minutes = generator.normal(30, 3, rows)
+    minutes[within % 20 == 7] = np.nan
+    cached = pd.DataFrame({
+        "order_date": (pd.Timestamp("2024-01-01") + pd.to_timedelta(day, unit="D")).strftime(
+            "%Y-%m-%d"),
+        "site": generator.choice(["north", "south"], rows)})
+    types = {"order_date": {"type": "date", "format": "%Y-%m-%d"},
+             "site": {"type": "categorical"}}
+    cache_folder = folder / "typed-columns-loads"
+    cache.write_column_cache([cached], types, cache_folder)
+    prepare = run_file.starting_run_file("prepare")
+    prepare["split"]["date_column"] = "order_date"
+    prepare_path = folder / "prepare.json"
+    run_file.write_run_file(prepare, prepare_path)
+    entries = [LineageEntry(column=column, step="column_changes", reason="A Proposal made it.",
+                            raw_columns=[source], decision_id=decision)
+               for column, source, decision in (
+                   (DAY_COUNT, "order_date", "days_since_first_date:order_date"),
+                   (WEIGHT_LOG, "weight", "transform:weight"))]
+    clean_dataset.write_clean_dataset(
+        folder / HELD_OUT_DATASET, cache_folder=cache_folder, cached_columns=list(cached),
+        new_columns={"weight": pd.Series(weight), "minutes": pd.Series(minutes),
+                     DAY_COUNT: pd.Series(day), WEIGHT_LOG: pd.Series(np.log(weight)),
+                     clean_dataset.LEFT_OUT_COLUMN: pd.Series(within % 5 == 3)},
+        part=pd.Series(np.select([week % 8 == 3, week % 8 == 4], ["validation", "confirmation"],
+                                 "training")),
+        lineage={"entries": [dataclasses.asdict(entry) for entry in entries],
+                 "cleaning_scripts": []}, profile={}, run_file=prepare_path)
+
+
+@dataclasses.dataclass
+class HeldOut:
+    """The loads' describe run: its Study folder, step results and Report's text."""
+
+    folder: Path
+    content: dict[str, object]
+    results: dict[str, StepResult]
+    text: str
+
+    @property
+    def weekly(self) -> str:
+        """The section of the weekly charts, as its HTML."""
+        return part_of(self.text, "control_charts")
+
+    def made(self, artifact_id: str) -> ArtifactData:
+        (found,) = [artifact for result in self.results.values()
+                    for artifact in result.artifacts if artifact.id == artifact_id]
+        return found
+
+
+@pytest.fixture(scope="module")
+def loads(tmp_path_factory: pytest.TempPathFactory) -> HeldOut:
+    folder = tmp_path_factory.mktemp("loads") / "study"
+    write_loads(folder)
+    content = notes_run_file(grouping=[], dates=["order_date"], capability=[])
+    content["inputs"]["clean_datasets"] = [HELD_OUT_DATASET]
+    results = describe_steps_of(folder, content)
+    run, _ = publish_results(folder, "run-describe-loads-1", content, results)
+    return HeldOut(folder=folder, content=content, results=results,
+                   text=report_checks.published_text(run))
+
+
+def test_the_weekly_page_says_which_weeks_it_holds_and_why_the_others_are_missing(
+        loads: HeldOut) -> None:
+    text = shown(loads.weekly)
+    assert "30 of the 40 weeks" in text
+    assert "Validation" in text and "Confirmation" in text
+
+
+def test_a_leaping_week_is_flagged_in_the_table_on_the_graph_and_in_words(
+        loads: HeldOut) -> None:
+    table = loads.made(artifact_id_of("table:control-chart", "weight")).data
+    flagged = table.loc[table["moving range western_electric_1"], "week"]
+    assert flagged.tolist() == [LEAP_MONDAY]
+    assert not table["western_electric_1"].any()
+    diamonds = re.findall(r'<path class="point flagged"[^>]*><title>([^<]*)</title>',
+                          loads.weekly)
+    assert any(LEAP_MONDAY in title and "moving range" in title for title in diamonds)
+    text = shown(loads.weekly)
+    assert f"the week of {LEAP_MONDAY}" in text
+    assert "No week of weight's 30 weeks lies outside its limits." not in text
+
+
+def test_a_count_of_days_has_no_weekly_chart_and_the_page_says_why(loads: HeldOut) -> None:
+    charts = {artifact.id for artifact in loads.results["weekly_charts"].artifacts}
+    assert artifact_id_of("table:control-chart", "weight") in charts
+    assert artifact_id_of("table:control-chart", DAY_COUNT) not in charts
+    said = [line for line in re.split(r"(?<=[.])\s|\n", shown(loads.weekly))
+            if DAY_COUNT in line]
+    assert any("counts" in line and "days" in line for line in said), said
+
+
+def test_with_no_specification_the_page_says_capability_was_not_measured(
+        loads: HeldOut, example: Written) -> None:
+    assert "no specification" in shown(loads.weekly).lower()
+    assert "no specification" not in shown(part_of(example.text, "control_charts")).lower()
+
+
+def test_describe_says_how_many_training_rows_it_read_and_why_not_the_rest(
+        loads: HeldOut) -> None:
+    text = shown(loads.text)
+    assert "1,680 of the 2,100 Training rows" in text
+    assert re.search(r"the Split left[^.]*\bout\b", text)
+
+
+def test_a_fit_that_left_missing_rows_out_isn_t_said_to_be_on_every_row(loads: HeldOut) -> None:
+    missing = loads.made(artifact_id_of("table:fits", "minutes"))
+    whole = loads.made(artifact_id_of("table:fits", "weight"))
+    # Of each of the 30 weeks' 56 rows read, 4 have no value.
+    assert "1,560" in missing.caption and "every row" not in missing.caption
+    assert "1,680" in whole.caption and "every row" in whole.caption
+
+
+def test_the_weekly_charts_are_named_in_words(loads: HeldOut) -> None:
+    assert "i_mr" not in shown(loads.weekly)
+    assert "individuals and moving range chart" in shown(loads.weekly).lower()
+
+
+def _what_was_left_out(rows: list[LogRow], folder: Path) -> str:
+    """The section of a describe Report that says what the log's `rows` left out, as text."""
+    inputs = StepInputs(run_file=run_file.starting_run_file("describe"), earlier={},
+                        study_folder=folder)
+    links = dataclasses.replace(report.links_of(inputs, []), workflow="describe", log=rows)
+    (section,) = [section for section in how_this_run_decided(inputs, links)
+                  if section.key == "left_out"]
+    return shown(section.finding)
+
+
+def test_the_log_is_said_to_leave_nothing_out_only_where_that_is_so(loads: HeldOut) -> None:
+    rows = [row for result in loads.results.values() for row in result.log_rows]
+    (pairs,) = [row for row in rows if row.action == "pairs_ranked"]
+    (scored,) = [row for row in rows if row.action == "unusual_rows_marked"]
+    (used,) = [row for row in rows if row.action == "dataset_used"]
+    assert WEIGHT_LOG in pairs.parameters["left_out"]
+    assert scored.parameters["rows_scored"] < 1_680
+    nothing = "holds no row that leaves out"
+    assert nothing not in _what_was_left_out([used, pairs], loads.folder)
+    assert WEIGHT_LOG in _what_was_left_out([used, pairs], loads.folder)
+    assert nothing not in _what_was_left_out([used, scored], loads.folder)
+    assert nothing in _what_was_left_out([used], loads.folder)
+
+
+def test_the_replay_script_draws_the_same_limits_and_flags_the_same_weeks(
+        loads: HeldOut) -> None:
+    columns = clean_dataset.open_clean_dataset(
+        loads.folder / HELD_OUT_DATASET,
+        ["weight", "order_date", clean_dataset.PART_COLUMN, clean_dataset.LEFT_OUT_COLUMN])
+    read = clean_dataset.eligible_part_rows(columns, clean_dataset.TRAINING)
+    replayed: dict[str, pd.DataFrame] = {}
+    replay_describe.chart_by_week(
+        {name: columns[name][read].reset_index(drop=True) for name in ("weight", "order_date")},
+        {}, replayed, date="order_date", charts={"weight": "weight.csv"})
+    table = replayed["weight.csv"]
+    assert table.loc[table["moving range western_electric_1"], "week"].tolist() == [LEAP_MONDAY]
+    published = loads.made(artifact_id_of("table:control-chart", "weight")).data
+    pd.testing.assert_frame_equal(table, published[list(table)])

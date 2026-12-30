@@ -200,7 +200,9 @@ def log_unusual_rows(log: list[LogRow], found: UnusualRows, method: str, *, is_n
         reason += f" {found.note}"
     record_action(log, "unusual_rows_marked", by=by, evidence=evidence, reason=reason,
                   parameters={"method": method, "columns": found.predictors,
-                              "rows_scored": found.scored_rows, "rows_marked": len(found.rows),
+                              "rows_scored": found.scored_rows,
+                              "rows_left_out": found.left_out_rows,
+                              "rows_marked": len(found.rows),
                               "seed": seed})
 
 

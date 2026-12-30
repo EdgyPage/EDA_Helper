@@ -2,26 +2,27 @@
 
 from __future__ import annotations
 
-import dataclasses
-
 from . import page, report
 from .artifacts import artifact_id_of, artifact_of
 from .charts_distributions import level_counts_chart_of_counts
-from .charts_findings import BEYOND_THE_LIMITS, control_chart, stability_index_chart
-from .records import ArtifactData, StepInputs
+from .charts_findings import control_chart, stability_index_chart
+from .records import StepInputs
 from .report_describe_shared import (
     CHARTS_DRAWN, MISSING_IDS, artifacts_with_prefix, clean_dataset_of,
 )
 from .report_explore_control_charts import (
-    CONTROL_CHART_ENTRIES, capability_reading_html, control_chart_of, unusual_weeks_html,
+    CONTROL_CHART_ENTRIES, NO_SPECIFICATION_HTML, capability_reading_html, control_chart_of,
+    day_counts_html, unusual_weeks_html,
 )
 from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
 from .report_pages import nothing_to_draw_note
+from .report_results import folder_lineage
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
     CAPABILITY_ID, CAPABILITY_READ_ID, ROW_GROUPS_ID, TOP_TERMS_ID, _capability_reading_of,
 )
 from .steps_explore import PSI_PARTS_ID
+from .suite_control_charts import day_count_columns_of
 from .text import number_text
 from .wording import count_of, joined_as_list
 
@@ -139,7 +140,8 @@ def stability_figure(links: report.ReportLinks) -> str:
 def weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     """Each weekly control chart, the first `CHARTS_DRAWN` drawn from their tables, with a
     sentence for each week beyond its limits; a sentence saying why there is none where there
-    is none."""
+    is none, why a count of days has none, and that capability wasn't measured where the run was
+    given no spec limits."""
     tables = artifacts_with_prefix(inputs, WEEKLY_STEP, CHART_PREFIX)
     reads = artifacts_with_prefix(inputs, WEEKLY_STEP, f"{CAPABILITY_READ_ID}-")
     requests = {str(artifact.data["column"]): artifact.data for artifact in reads}
@@ -150,20 +152,23 @@ def weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                      "You can report the fraction outside specification for the rows observed. "
                      "Before using capability to predict future performance, check that the "
                      "process is stable on a control chart for that measure.</p>")
+    day_counts = _day_count_columns_of(inputs, links)
     if not tables:
         why = ("no column the Run file's period_columns names is a date of the Clean "
                "dataset, so nothing is charted week by week")
         if inputs.earlier[WEEKLY_STEP].sizes.get(WEEKS_SIZE, 0):
-            why = ("no measure or yes/no column holds values in 2 or more weeks of its date, "
-                   "so none is charted week by week")
+            why = (f"no {'other ' if day_counts else ''}measure or yes/no column holds values "
+                   "in 2 or more weeks of its date, so none is charted week by week")
         shown.append(f"<p>There is no weekly chart: {why}.</p>")
     if len(tables) > CHARTS_DRAWN:
         shown.append(f"<p>Of the {count_of(len(tables), 'weekly chart')}, the first "
                      f"{number_text(CHARTS_DRAWN)} are drawn. Each of the others is told by "
                      "its weeks beyond the limits, and its Citation chip opens its table's "
                      "Data packet file, which holds every week.</p>")
+    if day_counts:
+        shown.append(day_counts_html(day_counts))
     for drawn_so_far, (table, name) in enumerate(zip(tables, charted, strict=True)):
-        chart = control_chart_of(_with_weeks_beyond_the_limits(table))
+        chart = control_chart_of(table)
         shown.append(f"<p>{page.escaped_text(table.caption)} "
                      f"{report.guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
         if drawn_so_far < CHARTS_DRAWN:
@@ -177,7 +182,20 @@ def weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
             shown.append(_capability_html(requests[name], inputs, links))
     shown += [_capability_html(request, inputs, links)
               for column, request in requests.items() if column not in charted]
+    if not requests:
+        shown.append(NO_SPECIFICATION_HTML)
     return "\n".join(shown)
+
+
+def _day_count_columns_of(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
+    """The columns that count the days since a date's first, which the weekly charts leave
+    out; none where the run has no date to chart by."""
+    if not inputs.earlier[WEEKLY_STEP].sizes.get(WEEKS_SIZE, 0):
+        return []
+    lineage = folder_lineage([inputs.study_folder / clean_dataset_of(links)])
+    counted = day_count_columns_of(lineage)
+    described = links.artifacts[MISSING_IDS[0]].data["column"].astype(str)
+    return [name for name in described if name in counted]
 
 
 def _capability_html(request: dict[str, object], inputs: StepInputs,
@@ -191,16 +209,3 @@ def _capability_html(request: dict[str, object], inputs: StepInputs,
         inputs.study_folder / clean_dataset_of(links), request, links.level)
     return capability_reading_html(
         values, reading, column, artifact_id_of(CAPABILITY_GRAPH_PREFIX, column), table, links)
-
-
-def _with_weeks_beyond_the_limits(table: ArtifactData) -> ArtifactData:
-    """A weekly chart's table, each week whose point (the first panel's) lies beyond the
-    limits the table holds for it flagged, as the chart draws it: describe's step tabulates
-    the points and limits, not the flags."""
-    data = table.data.copy()
-    statistic = next(column for column in data.columns if f"{column} centre" in data.columns)
-    points = data[statistic].to_numpy(dtype=float)
-    data[BEYOND_THE_LIMITS] = ((points > data[f"{statistic} upper limit"].to_numpy(dtype=float))
-                               | (points < data[f"{statistic} lower limit"]
-                                  .to_numpy(dtype=float)))
-    return dataclasses.replace(table, data=data)

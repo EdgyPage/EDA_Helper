@@ -1397,3 +1397,33 @@ def test_a_weekly_line_shows_its_group_s_levels_escaped() -> None:
 
     check_escaped(charts.weekly_line_chart(dates, minutes, "graph:weekly_line-minutes",
                                            drawn_for=DRAWN_FOR, group=hostile))
+
+
+def test_a_control_chart_draws_missing_weeks_as_a_gap() -> None:
+    # Ten weeks, three missing, and ten more: the line breaks, and the gap has its width.
+    held = np.concatenate([np.arange(10), np.arange(13, 23)])
+    values = pd.Series(np.random.default_rng(9).normal(50.0, 2.0, size=20))
+    dates = pd.Series(np.datetime64("2025-01-06") + 7 * held.astype("timedelta64[D]"))
+    control = suite_control_charts.weekly_chart_of(values, dates, [])
+    assert control is not None
+    tree = drawn(charts.control_chart(control, "minutes", "graph:control-gap",
+                                      drawn_for=DRAWN_FOR))
+    lines = [polyline_points(line) for line in marks(tree, "polyline", "series")]
+    assert [len(line) for line in lines] == [10, 10, 9, 9]
+    points = [element for element in tree.iter() if "point" in element.get("class", "").split()]
+    across = [_centre_of(point)[0] for point in points[:20]]
+    assert across[10] - across[9] > 1.5 * (across[1] - across[0])
+
+
+def test_a_control_chart_with_no_limits_draws_its_points_alone() -> None:
+    values = pd.Series(np.random.default_rng(9).normal(50.0, 2.0, size=12))
+    dates = pd.Series(np.datetime64("2025-01-06") + 14 * np.arange(12).astype("timedelta64[D]"))
+    control = suite_control_charts.weekly_chart_of(values, dates, [])
+    assert control is not None
+    chart = charts.control_chart(control, "minutes", "graph:control-bare", drawn_for=DRAWN_FOR)
+    tree = drawn(chart)
+    assert not marks(tree, "polyline", "limit")
+    assert not re.search(r"\bnan\b", chart.artifact.svg, re.IGNORECASE)
+    assert "no limits" in chart.artifact.caption.lower()
+    # "No row was left out" would read against the weeks missing.
+    assert "Every row read has a value." in chart.artifact.caption

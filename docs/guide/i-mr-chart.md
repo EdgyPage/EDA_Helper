@@ -10,7 +10,7 @@ Source checked: yes
 A pair of control charts for one value per week, in time order: a measure recorded once a week,
 or each week's mean (for a yes-or-no column, its share of yes) when a week holds more than one
 row. The individuals chart plots each value against a centre line at their mean, with limits 3
-sigma either side; the moving range chart plots each value's distance from the one before.
+sigma either side; the moving range chart plots each value's distance from the week before's.
 Sigma, the measure's own week-to-week spread, is estimated from the moving ranges: their mean
 over 1.128 (the constant d2 for two values). It answers "does any week stand apart from the
 spread the measure usually shows?" A point beyond its limits is unusual against this process's
@@ -21,7 +21,8 @@ own spread: a week worth looking at, not a verdict on the work.
 The explore Workflow draws it for every numeric, integer or yes-or-no Target with a date, and
 for a Predictor the Run file (the one file that holds a run's settings) names with
 `control_chart:<name>` in `suite.add`: each week's mean, or a yes-or-no column's share of yes,
-is one value. The periods Workflow draws it for each numeric or integer Predictor it searches:
+is one value. The describe Workflow draws it the same way for every numeric, integer or yes-or-no
+column, by the date the Run file's `period_columns` names. The periods Workflow draws it for each numeric or integer Predictor it searches:
 each week's mean as one value (the value itself, where a week holds one), in place of the X-bar
 and R or X-bar and S chart, however many rows a week holds. A week is a subgroup, the control
 charts' word for the rows one point stands for (never a Segment).
@@ -45,12 +46,26 @@ close to bell-shaped even where the rows are not. Rows with no value are left ou
 The Toolbox refuses a week of more than one value unless it charts the week's mean, as explore
 and periods do, and refuses a measure with no spread.
 
+Weeks can be missing: describe and explore read only Training rows, and the Split can put whole weeks
+in its Validation and Confirmation parts, or the data can hold no row with a value for a week, as
+periods can find. A moving range is taken only between two weeks next to
+each other, so the first week after a gap has none, and no run rule reads across a gap. The page
+says how many weeks the chart holds of those in its span and why the others are missing, and the
+line breaks where they are. Where gaps leave fewer than 8 moving ranges the chart has no limits and
+flags no week, since sigma from so few is often a third or more out.
+
+A column that counts the days since a first date isn't charted: it rises with the calendar,
+whatever the process does.
+
 ## Its effect size, and how to read it
 
 A chart has no effect size; read each flagged week in the measure's own units against the
 limits: "The week of 3 March, 56.4 hours of overtime, is above the upper limit of 55.8 hours
 (centre line 50.8 hours, 10 weeks, so the limits are provisional): unusual against this
 process's own spread."
+
+A flagged moving range is a jump: that week and the week before differ by more than neighbouring
+weeks usually do, even where neither week's mean is outside its own limits.
 
 ## What it can't tell you
 

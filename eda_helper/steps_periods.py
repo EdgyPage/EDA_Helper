@@ -46,10 +46,10 @@ import pandas as pd
 from . import intervals, leads, period_search, period_tests, segments, suite_models
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import read_column_index
-from .charts_distributions import left_out_sentence
+from .charts_findings import CONTROL_CHART_WORDS, no_value_sentence
 from .checkpoints import inner_part
 from .clean_dataset import eligible_part_rows, open_clean_dataset
-from .run_log.lineage import decision_in, stands
+from .run_log.lineage import decision_in, read_lineage, stands
 from .paths import RUN_FILE, derived_set_names
 from .records import (
     ArtifactData,
@@ -73,7 +73,10 @@ from .steps_periods_run_log import (
     log_period_count, log_search_chart, log_searches, log_test,
 )
 from .steps_prepare import LEFT_OUT_COLUMN
-from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
+from .suite_control_charts import (
+    CHARTS, ControlChart, chart_of_weeks, charts_for, day_count_columns_of, i_mr_chart_of_means,
+    missing_weeks_sentence,
+)
 from .suite_tests import ledger_id_of
 from .period_search import (MISSING_DAY, OUTSIDE, PeriodSearch, TimeTable, days_of,
                             id_name_of_parts, percentile_column_of, searches_of,
@@ -874,20 +877,20 @@ def _bands_artifact(search: PeriodSearch, table: period_search.TimeTable) -> Art
 def _control_charts_of(study_folder: Path, search: PeriodSearch, predictor: str
                        ) -> list[tuple[ArtifactData, ControlChart]]:
     """A control chart of `predictor` week by week, as its table and as drawn, on every row of
-    the search's dataset, for each chart its type takes; none for a category, or a Predictor
-    that never varies."""
+    the search's dataset, for each chart its type takes; none for a category, a Predictor that
+    never varies, or one that counts the days since a date's first."""
+    if predictor in day_count_columns_of(read_lineage(study_folder / search.clean_dataset)[0]):
+        return []
     columns = _search_columns(study_folder, search, [search.date_column, predictor])
     days = period_search.days_of(columns[search.date_column], search.date_column)
     dated = days != MISSING_DAY
     values = _chart_values(columns[predictor])[dated]
     mondays = period_search.mondays_of(days[dated])
-    weeks = np.unique(mondays)
-    labels = np.array([_day_text(week) for week in weeks])[np.searchsorted(weeks, mondays)]
     if np.isnan(values).all() or np.nanstd(values) == 0:
         return []
     charts = []
-    for chart_name in charts_for(search.types[predictor], values, labels):
-        chart, rows = _chart_of(chart_name, values, labels)
+    for chart_name in charts_for(search.types[predictor], values, mondays):
+        chart, rows = _chart_of(chart_name, values, mondays)
         if chart is not None:
             charts.append((_chart_artifact(search, predictor, chart, rows), chart))
     return charts
@@ -904,20 +907,22 @@ def _chart_values(series: pd.Series) -> np.ndarray:
 
 
 def _chart_of(chart_name: str, values: np.ndarray,
-              labels: np.ndarray) -> tuple[ControlChart | None, np.ndarray]:
-    """The chart `chart_name` of `values` by week, and each week's rows. A chart for a
+              mondays: np.ndarray) -> tuple[ControlChart | None, np.ndarray]:
+    """The chart `chart_name` of `values` by week, each row's week by its Monday's day number
+    in `mondays`, and each week's rows. A chart for a
     measure, one of `MEASURED_CHARTS`, is drawn as an I-MR chart of each week's mean. None
     where the weekly means never vary."""
     present = ~np.isnan(values)
-    weeks, week_of_row = np.unique(labels[present], return_inverse=True)
+    weeks, week_of_row = np.unique(mondays[present], return_inverse=True)
     rows = np.bincount(week_of_row)
     if chart_name in MEASURED_CHARTS:
         means = np.bincount(week_of_row, weights=values[present]) / rows
         if np.ptp(means) == 0:
             return None, rows
-        return i_mr_chart_of_means(values, labels, []), rows
+        return chart_of_weeks(i_mr_chart_of_means(values, mondays, [],
+                                                  step=period_search.DAYS_IN_WEEK)), rows
     (row,) = [row for row in CHARTS if row.name == chart_name]
-    return row.function(values, labels, []), rows
+    return chart_of_weeks(row.function(values, mondays, [])), rows
 
 
 def _chart_artifact(search: PeriodSearch, predictor: str, chart: ControlChart,
@@ -937,19 +942,22 @@ def _chart_artifact(search: PeriodSearch, predictor: str, chart: ControlChart,
             "rows": rows, "point": panel.points, "center": panel.center,
             "lower": panel.lower, "upper": panel.upper, "flagged": flagged,
             "rows_missing": chart.rows_missing, "notes": " ".join(chart.notes)}))
-    how = f"each week's rows as one subgroup, on the {chart.chart} chart"
+    how = f"each week's rows as one subgroup, on the {CONTROL_CHART_WORDS[chart.chart]}"
     if chart.chart == "i_mr" and rows.max() > 1:
         how = ("each week's mean as one value on an I-MR chart, its limits from how far the "
                "weekly means move from one week to the next. An X-bar chart's limits come from "
                "the spread within weeks only, narrower the more rows a week holds (here up "
                f"to {number_text(rows.max())}), so weeks that differ from one another can "
                "fall outside them")
-    caption = " ".join([
+    limits = ""
+    if chart.has_limits:
+        limits = ("A point beyond its limits is unusual against this process's own spread, a "
+                  "week to look at, never a verdict. The limits are drawn over every week, "
+                  "whatever Periods are found, so a whole Period can fall beyond them.")
+    caption = " ".join(filter(None, [
         f"In {search.clean_dataset}, {predictor} along {search.date_column}, weeks starting "
-        f"on Monday: {how}. A point beyond its limits is unusual against this process's own "
-        "spread, a week to look at, never a verdict. The limits are drawn over every week, "
-        "whatever Periods are found, so a whole Period can fall beyond them.",
-        *chart.notes, left_out_sentence(chart.rows_missing, "with no value")])
+        f"on Monday: {how}.",
+        limits, *chart.notes, missing_weeks_sentence(chart), no_value_sentence(chart)]))
     return ArtifactData(
         id=artifact_id_of("table:control-chart", search.clean_dataset, search.date_column,
                           predictor, chart.chart),

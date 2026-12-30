@@ -3,6 +3,27 @@
 What changed in each version of the EDA Helper Toolbox, in plain words. The newest version
 comes first. The version is the one `eda_helper/version.txt` names.
 
+## 0.7.0
+
+### Weekly charts
+
+- **The limits of describe's and explore's weekly control charts can change, and so can the weeks
+  they flag.** These charts leave out the weeks the Split put in Validation or Confirmation. In 0.6
+  they still took the distance from one week to the next across those gaps, which usually made the
+  limits too wide. Now that distance, the moving range, is taken only between weeks next to
+  each other, and no run rule reads across a gap. In the example Study, `order_value` has 31 of its
+  62 weeks outside the limits, where 0.6 showed 23: narrower limits flag more weeks. So many
+  flagged weeks mean that weeks differ by more than neighbouring weeks usually do, not that each
+  one has a fault. Periods' charts do the same where the data holds no row for a week. Where gaps
+  leave a chart fewer than 8 moving ranges, it has no limits, and says so.
+- **A moving range outside its limits is now flagged,** in the table (the new column
+  `moving range western_electric_1`), on the graph and in words.
+- **The page says which weeks a chart holds,** why the others are missing, and shows each gap.
+- **A count of days since a first date has no weekly chart.** It rises with the calendar, whatever
+  the process does.
+- **Describe says how many rows it read,** what it left out, and that capability wasn't measured
+  where you gave no specification limits.
+
 ## 0.6.0
 
 In this version: [when you upgrade](#when-you-upgrade),

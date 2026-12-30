@@ -19,12 +19,12 @@ from .steps_explore import (
     _check_suite_names, _for_each_target, _profile_of,
 )
 from .steps_explore_control_charts import _charts_and_capabilities
+from .steps_describe import _fitted_on_text
 from .suite_distributions import (
     DistributionFits, fits_of, fits_table_of, levels_table_of, quantiles_table_of,
 )
 from .suite_transforms import numbers_of
 from .text import number_text
-from .wording import sample_size_text
 
 
 def distributions(inputs: StepInputs) -> StepResult:
@@ -55,9 +55,10 @@ def _distributions_of(inputs: StepInputs, target: str) -> StepResult:
     if categories:
         result.artifacts.append(_levels_artifact(target, columns, categories))
     for name in measures:
-        fits = fits_of(numbers_of(columns[name]), profile["types"][name], SEED)
+        values = numbers_of(columns[name])
+        fits = fits_of(values, profile["types"][name], SEED)
         result.artifacts.append(_fits_artifact(
-            target, name, fits,
+            target, name, fits, int(np.isnan(values).sum()),
             is_linked=name in profile.get("linked_columns", {}).values()))
         result.samples.append(fits.sample)
     result.artifacts.extend(_box_artifacts(profile, columns))
@@ -100,10 +101,11 @@ def _levels_artifact(target: str, columns: dict[str, pd.Series],
         data=levels_table_of((name, columns[name]) for name in categories))
 
 
-def _fits_artifact(target: str, name: str, fits: DistributionFits, *, is_linked: bool
-                   ) -> ArtifactData:
+def _fits_artifact(target: str, name: str, fits: DistributionFits, missing: int, *,
+                   is_linked: bool) -> ArtifactData:
     """One measure's distribution fits, each with its AIC and Anderson-Darling misfit, and
-    why each distribution not fitted wasn't. `is_linked` is whether it was read from another
+    why each distribution not fitted wasn't. A fit reads no row with no value, and `missing`
+    rows have none. `is_linked` is whether it was read from another
     dataset, where a row with no match has no value."""
     without_value = ""
     if is_linked:
@@ -113,7 +115,8 @@ def _fits_artifact(target: str, name: str, fits: DistributionFits, *, is_linked:
         id=artifact_id_of("table:fits", target, name), kind="table",
         title=f"Distributions fitted to {name}",
         caption=(f"Each distribution fitted to {name} by maximum likelihood, on "
-                 f"{sample_size_text(fits.sample)}; its skew is {number_text(fits.skew)}. "
+                 f"{_fitted_on_text(fits.sample, missing)}; its skew is "
+                 f"{number_text(fits.skew)}. "
                  "The lower a fit's AIC, the better it fits among fits of its kind; a column "
                  "and its transform are fitted on the same rows."
                  f"{without_value}"),

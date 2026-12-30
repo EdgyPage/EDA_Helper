@@ -196,7 +196,13 @@ Each comparison names the populations it covers.
 
 **Process performance**:
 The Report Topic that uses control charts to examine whether a process is stable
-and capability measures to assess how well it meets specification limits.
+and capability measures to assess how well it meets specification limits. With no
+specification given, it says that capability wasn't measured.
+
+**Moving range**:
+How far a week's mean on a control chart is from the mean of the week before. The chart's
+limits come from these distances. A week that follows a missing week has none. One
+outside its limits is a jump: the two weeks differ by more than neighbouring weeks usually do.
 
 **Stratum**:
 One group the Split keeps in proportion across its three parts, such as a site in a month.
