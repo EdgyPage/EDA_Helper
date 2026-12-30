@@ -607,6 +607,11 @@ EFFECTS_FIELD = field("effects", "The effects Workflow", "object", fields=[
     notes_field(),
 ])
 
+# explore reads the outcome's time alone.
+for _effects_field in EFFECTS_FIELD["fields"]:
+    if _effects_field["key"] not in ("outcome_time_column", "notes"):
+        _effects_field["workflows"] = ["effects"]
+
 PERIODS_FIELD = field("periods", "Periods", "object", fields=[
     field("grain", "Grain", "one_of", '"week" (weeks starting Monday) or "day".',
           allowed="grains"),
@@ -724,7 +729,8 @@ REPORT_FIELD = field("report", "Report", "object", fields=[
 DECISIONS_FIELD = field("decisions", "Decisions", "decisions")
 
 # Each panel, in the Run file's section order: the section it edits, its heading, the
-# sentence under the heading, and the field that edits it.
+# sentence under the heading, and the field that edits it. `in_workflow` gives the heading and
+# the sentence of a Workflow that reads the section for something else.
 PANELS: list[dict[str, object]] = [
     {"section": "objective", "title": "Objective",
      "intro": "The question this run answers, its Targets with the Predictors offered for "
@@ -758,6 +764,11 @@ PANELS: list[dict[str, object]] = [
     {"section": "effects", "title": "The effects Workflow",
      "intro": "How the run follows each Unit to its outcome, and how long the search of the "
               "data for a Causal graph may run.",
+     "in_workflow": {"explore": {
+         "title": "When the outcome was recorded",
+         "intro": "The outcome's time is each row's cutoff for reading other datasets, unless "
+                  "the links name an earlier one. The Run plan also compares it with when each "
+                  "Predictor was known."}},
      "field": EFFECTS_FIELD},
     {"section": "periods", "title": "Periods",
      "intro": "How finely the run measures time when it looks for Periods.",
@@ -4027,13 +4038,16 @@ function drawPanels() {
 // Draw a panel for each section of the open Run file its Workflow reads, from the Run file as
 // it is now edited, then check it.
 function drawRunFilePanels() {
-  const shown = DATA.sections_of_workflows[current.edited.workflow];
+  const workflow = current.edited.workflow;
+  const shown = DATA.sections_of_workflows[workflow];
   library.refreshers = [];
   graphRequests.refreshers = [];
-  const panels = DATA.panels.filter(panel => shown.includes(panel.section)).map(
-    panel => make('section', {className: 'panel'}, [make('h2', {}, [panel.title]),
-      make('p', {className: 'intro'}, [panel.intro]),
-      fieldElement(current.edited, panel.field, panel.section)]));
+  const panels = DATA.panels.filter(panel => shown.includes(panel.section)).map(panel => {
+    const {title, intro} = {...panel, ...(panel.in_workflow || {})[workflow]};
+    return make('section', {className: 'panel'}, [make('h2', {}, [title]),
+      make('p', {className: 'intro'}, [intro]),
+      fieldElement(current.edited, panel.field, panel.section)]);
+  });
   document.getElementById('panels').replaceChildren(...panels);
   updateArtifactLinks();
   refreshProblems();
