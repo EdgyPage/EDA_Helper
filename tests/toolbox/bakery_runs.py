@@ -1,8 +1,8 @@
-"""Two small runs for the persona sweep, of parts of 0.6's Reports that the example Study doesn't
-show (0.6's ticket 30).
+"""Two small runs for the persona sweep, of parts of 0.6's Reports that the example Study
+doesn't show (0.6's ticket 30).
 
-`tools/review_output.py study --every-workflow` makes the example Study's Reports. Then, from the
-repo's folder,
+`tools/review_output.py study --every-workflow` makes the example Study's Reports. Then, from
+the repo's folder,
 
     .venv/Scripts/python tests/toolbox/bakery_runs.py FOLDER/practice
 
@@ -86,7 +86,7 @@ def write_deliveries(study: Path) -> None:
         "refund_usd": refund.round(2), "late": is_late})
     write_clean(study, DELIVERIES, deliveries,
                 {"order_id": IDENTIFIER, "delivered": TIMESTAMP, "line": CATEGORY, "late": FLAG}
-                | {name: NUMBER for name in deliveries.columns[3:-1]},
+                | dict.fromkeys(deliveries.columns[3:-1], NUMBER),
                 unit_key="order_id", date_column="delivered", parts=DELIVERIES_BY_PART)
     bakes = pd.concat([pd.DataFrame({"order_id": keys, "baked_at": delivered - hours * HOUR,
                                      "oven_temp": heat.round(1)})
@@ -141,7 +141,8 @@ def write_batches(study: Path) -> None:
     table = {"batch_id": order_ids(count), "grade": np.where(is_b, "B", "A")}
     types = {"batch_id": IDENTIFIER, "grade": CATEGORY}
     numbers = {"moisture": 38 + 2 * moisture, "speed": 60 + 5 * speed,
-               "temperature": 220 + 10 * temperature, "wrap": 12 + wrap, "scrap": 20 + 3 * scrap}
+               "temperature": 220 + 10 * temperature, "wrap": 12 + wrap,
+               "scrap": 20 + 3 * scrap}
     for name, values in numbers.items():
         table[name], types[name] = values.round(3), NUMBER
     for time_column, days, _ in NODES.values():
