@@ -30,3 +30,6 @@ Blocked by: 40
 ## Comments
 
 - 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): anything hard-coded in Codex's code that is noticed on the way goes in [the running document](../reports/codex-hard-coded-things.md), with its file and line and what it changes.
+
+- 2026-12-30, maintainer, before the tests phase, **how this is built and checked.** 40 is merged: `branch.Branch`, `steps_explore_search.search_branch` and `SearchedBranch`. The phases make no commits, so "one a commit" becomes one stage at a time: move it, then compare the models step's Artifacts, Lineage, Proposals, sizes and
+  Run log rows with those at the base commit on 40's two small Studies, before the next. The maintainer runs the byte check on the finished commit. The order of draws and the names of Checkpoints must not move. If a stage can't go behind the interface without changing a result, leave it, and say here why the shape doesn't fit it: that is a finding, and not a failure.
