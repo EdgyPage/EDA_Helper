@@ -31,3 +31,5 @@ guide, `CHANGES.md`.
 - The beginner reader has read it.
 
 ## Comments
+
+- 2026-12-30, by [D59](../decisions.md#d59---a-ranked-top-five-from-each-search): the Report opens model selection with the three top-five lists side by side, readable, black-box and both, and what a readable answer costs in accuracy. An entry opens to its Segments, or to its one model. A person asked for "interpretable models vs correct models" (D52): this page answers it.

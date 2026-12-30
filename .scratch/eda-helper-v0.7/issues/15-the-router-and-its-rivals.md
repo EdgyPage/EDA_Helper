@@ -19,6 +19,15 @@ Design decisions · [D36](../decisions.md#d36---q1), [D38](../decisions.md#d38--
 Each search finds its own Segments, and what makes a Segment is said in readable columns in all three. Each set is ranked, frozen and checked on Confirmation as one of its own.
 The three are compared on the same rows, with the gaps between them and their intervals.
 
+**Each search gives a ranked top five** ([D59](../decisions.md#d59---a-ranked-top-five-from-each-search)): the five best readable answers, the five best black-box ones, and the five best of both.
+
+- **An entry is a complete answer:** one model for all rows, or a set with its Segments and the model of each. The two kinds are ranked in one list, by the same score on the same Validation rows.
+- **The five are different answers.** Two that differ in their settings alone, or that predict nearly the same for every row, are one entry, by its best, and the entry says how many it stands for. How near is near is measured here and written down.
+- The first is the search's winner by 32's rule. Where a simpler answer wins though another scored better, the list says so in place of looking out of order.
+- Each has its number, full name, Segments, size, scores with their intervals, its gap to the first and the signal it recovered (45).
+- `suite.leaderboard` says how many. It is 10 today, and 5 becomes the default. A search with fewer different answers shows those it has.
+- **All five of each are checked on Confirmation once,** and each is shown beside its Validation score. The winner was fixed before, and no result there changes the order or the pick. The intervals allow for how many are checked.
+
 - **Readable** ([D51](../decisions.md#d51---round-2-how-far-upstream-which-models-are-readable-and-what-serves)): the linear, logistic and count regressions, quantile, Gamma, log and robust regression, elastic net, and one shallow tree. **Black-box:** gradient boosting, random forest, nearest neighbours, the support vector
   machines, LDA, QDA, naive Bayes, the Bayesian network, and anything built on principal components. One table in the Toolbox says which.
 - **What serves:** the set from both kinds, unless its gain over the readable set is unsure, and then the readable set. A setting forces any of the three.
@@ -46,5 +55,6 @@ A new module for the router, `steps_explore_model_leaderboards.py`, `steps_explo
 - Test a three-level path where a supported losing grandchild uses its parent, while an unsupported grandchild uses the root. Exercise equality, a winning specialist, an unchanged simpler set and a shared rival winning overall. Every scorable row has one serving fit inside its domain. Confirmation checks the frozen winner once with the declared comparisons. No later flag may change it.
 - Tests: each scorable row gets exactly one model and a refused row has an explicit reason; each way to the all-rows model; a Segment whose own model is worse isn't routed to it.
 - A script makes the whole Routed model again, and matches.
+- Tests for the lists: three of five each; near copies made one; fewer than five; a single model above a set and below one; a winner that isn't the best score; a better Confirmation score that changes nothing.
 
 ## Comments

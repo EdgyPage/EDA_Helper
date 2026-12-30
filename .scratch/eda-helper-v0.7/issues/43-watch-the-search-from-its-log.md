@@ -34,3 +34,5 @@ A new Report page's module, `charts_models.py`, `report_explore_leaderboards.py`
 - The beginner reader can say why one split was kept and another taken away, from the page alone.
 
 ## Comments
+
+- 2026-12-30, by [D59](../decisions.md#d59---a-ranked-top-five-from-each-search): where each of a search's top five was found is marked on its tree and its path.

@@ -29,3 +29,5 @@ The script that predicts new rows, from 0.6's ticket 26, does the routing ([D16]
 - It runs in a Python without the Toolbox.
 
 ## Comments
+
+- 2026-12-30, by [D59](../decisions.md#d59---a-ranked-top-five-from-each-search): the script can be asked for any answer in the three top-five lists by its number. The weights of all are saved: give what they add to a run's folder.

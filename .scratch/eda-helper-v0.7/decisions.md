@@ -525,3 +525,11 @@ Measured in [41](issues/41-the-one-search-measured-whole.md), 2026-12-30, and co
 - At the end: over 1 standard error for the plain reference and for the held-back slopes (with at least 40 yeses), **over 0.5 for the set,** and over 1.645 for a black-box answer in place of a readable one. This changes D55's 1 for the set, by a test written beforehand.
 - Something was served in 1.3% of 600 tables with nothing planted, over the three searches together. With a line counted it is 5.8%, over the limit. 51 measures what holding to 5% costs.
 - **The refactor is two tickets,** 40 and 52, by the maintainer: the branch first, then the moves.
+
+## D59 - A ranked top five from each search
+
+The user, 2026-12-30: "My intent was to have the best n human readable, non-human readable, and then a combination of both". Asked whether that is a ranked top five for each of the three searches, each entry a complete answer: "yes, a ranked top five for each search. I thought that carried over".
+
+- It should have been in D52. The Leaderboard of 0.6 shows several models, and the three searches had been written as ending in one winner each.
+- [15](issues/15-the-router-and-its-rivals.md) makes the lists, [16](issues/16-segments-side-by-side.md) shows them, [18](issues/18-a-script-for-any-tested-model.md) gives each entry a script and [44](issues/44-look-at-the-models-themselves.md) draws it.
+- By the maintainer: near copies are one entry, so that the five are different. `suite.leaderboard` says how many, and its default goes from 10 to 5. All are checked on Confirmation once, and the pick is fixed before.

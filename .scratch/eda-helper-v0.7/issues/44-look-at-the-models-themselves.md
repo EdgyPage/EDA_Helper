@@ -43,3 +43,5 @@ None of these is called the model itself. The readable set's model for the same 
 - The beginner reader works out one prediction by hand from the page, and says from the script which model serves a given row.
 
 ## Comments
+
+- 2026-12-30, by [D59](../decisions.md#d59---a-ranked-top-five-from-each-search): "every final model" is every answer in the three top-five lists, up to 15, and not the three winners alone.

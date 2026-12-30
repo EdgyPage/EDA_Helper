@@ -15,7 +15,7 @@ Design decisions · [D36](../decisions.md#d36---q1), [D37](../decisions.md#d37--
 [D25](../decisions.md#d25---every-tested-model-has-a-number-and-a-register-holds-its-full-name): a Replay script for every model tested, not the top ones alone.
 
 - One call takes a number and a packet, and writes that model's script. It needs no run and no Study at hand.
-- Shown and confirmed models get theirs with the run, as in 0.6. The rest are built when asked for.
+- Every answer in the three top-five lists gets its script with the run, a set's as one script that makes all its models ([D59](../decisions.md#d59---a-ranked-top-five-from-each-search)). Other shown and confirmed models get theirs too, as in 0.6. The rest are built when asked for.
 - A fit from an early round read a sample of the rows. Its script draws the same sample, or the log holds what is needed to.
 - A script makes the breaks that were kept, and says which `most_breaks` they were found under.
 - 44 makes the scripts show the models they make. Keep each step's fitted numbers where it can read them.
