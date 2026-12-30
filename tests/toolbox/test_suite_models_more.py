@@ -637,3 +637,17 @@ def test_no_sentence_a_user_reads_holds_banned_wording() -> None:
     for sentence in sentences:
         assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == [], (
             sentence)
+
+
+def test_robust_regression_gives_no_standard_error_to_terms_that_repeat_each_other() -> None:
+    """X'X has no inverse then, and rounding, by the processor, says whether numpy finds one.
+    Every other term has the standard error it has without the repeat."""
+    rng = np.random.default_rng(47)
+    size, twice = rng.normal(5000, 900, 400), rng.integers(0, 2, 400).astype(float)
+    design = np.column_stack([np.ones(400), size, twice, twice, np.zeros(400)])
+    target = 3 + 0.01 * size + 2 * twice + rng.normal(size=400)
+    errors = suite_models._huber_fit(target, design).standard_errors
+    alone = suite_models._huber_fit(target, design[:, :3]).standard_errors
+    assert np.isnan(errors).tolist() == [False, False, True, True, True]
+    np.testing.assert_allclose(errors[:2], alone[:2], rtol=0.02)
+    assert np.isfinite(alone).all()

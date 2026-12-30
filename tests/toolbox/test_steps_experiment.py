@@ -409,7 +409,8 @@ def test_the_runs_left_once_the_centre_points_are_out_go_to_the_end(tmp_path: Pa
     assert "The run is done" in printed[-1]
 
 
-@pytest.mark.filterwarnings("ignore:covariance of constraints", "ignore:invalid value")
+@pytest.mark.filterwarnings("ignore:covariance of constraints", "ignore:invalid value",
+                            "ignore:The design matrix is rank-deficient")
 def test_a_term_too_few_combinations_can_test_is_named(tmp_path: Path) -> None:
     settings_run(tmp_path / "study", [(1, 1), (1, 3), (2, 1), (2, 2), (3, 2)])
     with pytest.raises(Refused, match=f"with a value of {TARGET} can't test .*too few"):

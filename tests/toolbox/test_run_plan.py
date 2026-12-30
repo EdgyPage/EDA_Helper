@@ -1248,6 +1248,15 @@ def test_the_search_plan_says_once_that_the_search_can_make_other_fits_than_it_e
         assert reason in caption, reason
 
 
+@pytest.mark.parametrize(("model", "told"), [("ols", True), ("shallow_tree", False)])
+def test_the_search_plan_says_that_straightening_can_add_fits_it_doesnt_count(
+        model: str, told: bool) -> None:
+    assert search.can_straighten(model) == told
+    plan = search_plan_at(25_000, 50_000, model=model)
+    assert ("straightened can take one or two more fits" in plan.caption) == told
+    assert search.PREPARATION_STAGE not in set(plan.data["stage"])
+
+
 def test_a_search_plan_with_every_model_pinned_says_that_nothing_is_searched() -> None:
     for seconds in (None, 1e-15, 1e3):
         caption = search_plan_at(25_000, 50_000, pin={"predictors": "relief"},

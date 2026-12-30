@@ -961,7 +961,10 @@ def _matrix_libraries() -> list[tuple[str, str]]:
         matrix_libraries = []
     else:
         # Its other fields include each library's file, whose path can hold a user's name.
-        matrix_libraries = [each for each in threadpool_info() if each["user_api"] == "blas"]
+        # In one order, since threadpoolctl's own can differ from one call to the next.
+        matrix_libraries = sorted(
+            (each for each in threadpool_info() if each["user_api"] == "blas"),
+            key=lambda each: (each["internal_api"] or "", each["version"] or ""))
     values_by_name = {
         "Matrix library": [" ".join(filter(None, (each["internal_api"], each["version"])))
                            for each in matrix_libraries],

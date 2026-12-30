@@ -253,7 +253,7 @@ def forecast_study(study: MadeForecast, folder: Path, *, last_weekday: int = 6) 
     week ends on `last_weekday`, 0 for Monday."""
     table, names = forecast_table(study)
     days = pd.to_datetime(table["day"])
-    last_monday = days.max() - pd.Timedelta(days=days.max().dayofweek)
+    last_monday = days.max() - pd.Timedelta(days=days.max().day_of_week)
     table = table[days <= last_monday + pd.Timedelta(days=last_weekday)].reset_index(drop=True)
 
     def forecast_the_rows(content: dict[str, object]) -> None:

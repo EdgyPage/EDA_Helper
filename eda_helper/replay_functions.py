@@ -797,7 +797,7 @@ def add_date_part(columns: dict[str, pd.Series], *, name: str, source: str, part
     elif part == "hour":
         values = dates.hour
     else:
-        values = dates.dayofweek >= 5
+        values = dates.day_of_week >= 5
     numbers = pd.Series(values).astype("Float64").to_numpy(dtype=np.float64, na_value=np.nan)
     columns[name] = pd.Series(np.where(columns[source].isna(), np.nan, numbers))
 

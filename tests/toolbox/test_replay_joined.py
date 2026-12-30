@@ -915,6 +915,10 @@ def test_the_packet_says_how_to_give_the_other_datasets_newer_rows(walk: Explore
     assert "has no script that predicts new rows" not in readme
     assert re.search(r"python predict/\S+-predict\.py new_rows\S* \S+ .*clean-\w+-1=", readme)
     assert ALONE in readme
+    # A row of the cutoff's own day is read where nothing shows which came first.
+    words = " ".join(readme.split())
+    assert "or on the cutoff's own day where either time has no hour" in words
+    assert "or on that day where either time has no hour" in words
 
 
 def test_the_recipe_and_the_script_hold_no_key_of_a_linked_row(walk: Explored) -> None:

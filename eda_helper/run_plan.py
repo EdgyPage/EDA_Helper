@@ -1801,9 +1801,10 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                          part_rows: dict[str, dict[str, float]] | None = None,
                          summary_lists: dict[str, list[str]] | None = None,
                          shuffles_units: bool = False) -> ArtifactData:
-    """The Search plan, before anything runs: a row for each stage the search can try (its
-    options over every Target, two stand-in fits each, or kNN's own fit of each of its lists)
-    and one for successive halving over the models `suite` fits and doesn't pin, each with its
+    """The Search plan, before anything runs: a row for each stage the search can try but the
+    preparation's, whose fits turn on the list each model chooses (its options over every
+    Target, two stand-in fits each, or kNN's own fit of each of its lists), and
+    one for successive halving over the models `suite` fits and doesn't pin, each with its
     fits and its relative cost, its share of the search's stated operations at the run's
     `sizes`, never a clock estimate. Each Target's search has the whole budget, read as fits
     (`search.allowance_of`): the stages' fits are fixed, and halving tries the settings that
@@ -1876,6 +1877,11 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
     if suite.get("pin") and not halvings:
         return _pinned_caption(suite, work, minutes)
     allowance = search.allowance_of(suite.get("budget"))
+    preparation_sentence = ""
+    if any(search.can_straighten(model) for model in work.options[MODELS_STAGE]):
+        preparation_sentence = ("Each model that can try its skewed number columns "
+                                "straightened can take one or two more fits for each Target, "
+                                "which have no row here and aren't counted. ")
     time_sentences = ""
     if minutes:
         time_sentences = _search_time_text(allowance.minutes, minutes, work, halvings)
@@ -1893,7 +1899,7 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
             "Where Predictor lists come out the same or empty, the stages make fewer fits and "
             "halving can try more settings. The count can also change where class balancing "
             "adds rows, where k-nearest neighbours fails its own check, or where a model can't "
-            "be fitted. "
+            f"be fitted. {preparation_sentence}"
             "Halving tries as many settings of the models as the budget leaves after the "
             "stages, at least each model's default, so the plan can make more fits than a "
             "small budget's. The plan can make fewer fits than the "

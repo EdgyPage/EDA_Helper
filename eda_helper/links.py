@@ -479,7 +479,8 @@ def summaries_of(matches: Matches, numbers: dict[str, np.ndarray], known_at: pd.
     for column, held in numbers.items():
         values = pd.Series(held[matches.rows])
         present = values.notna()
-        count = present.astype(np.float64).groupby(key_of_row).cumsum().to_numpy()
+        # An array of its own: pandas 3 gives one that can't be written to.
+        count = present.astype(np.float64).groupby(key_of_row).cumsum().to_numpy(copy=True)
         count[count == 0] = np.nan
         total = values.fillna(0.0).groupby(key_of_row).cumsum().to_numpy()
         lowest = values.fillna(np.inf).groupby(key_of_row).cummin().to_numpy()

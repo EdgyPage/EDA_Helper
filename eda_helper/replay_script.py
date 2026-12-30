@@ -536,8 +536,9 @@ STEPS |= {step.function.__name__: step for step in (
           why="Add these rows to the last Node, which holds the outcome."),
     _Step(function=effects.build_units, reads="nodes", gives="units, made",
           why="Build one row for each Unit. It takes from each Node the Unit's last value that "
-              "was known before its cutoff: the time of its outcome, or an earlier one the Run "
-              "file names. `made` will hold what is worked out from them.",
+              "was known before its cutoff, or on the cutoff's own day where either time has "
+              "no hour. The cutoff is the time of its outcome, or an earlier one the Run file "
+              "names. `made` will hold what is worked out from them.",
           cases={"follow_up_days": "An outcome counts only within `follow_up_days` days of the "
                                    "Unit's first row at any Node, and a Unit that started too "
                                    "late to be followed that long is left out.",

@@ -3007,7 +3007,7 @@ def knn_check_job(training_rows: int, columns: int, *, predictors: str
     rows."""
     rows = few_directions_rows(training_rows, columns, validation_rows=10_000)
     inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "target"}]}})
-    found = SimpleNamespace(rows=rows, plain={},
+    found = SimpleNamespace(rows=rows, plain={}, straightening_powers=lambda choices: {},
                             listed=lambda choices: rows.predictor_sets["full"])
 
     def check() -> None:

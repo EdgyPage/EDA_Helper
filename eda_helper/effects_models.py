@@ -22,7 +22,8 @@ Segment:
   `earlier_contrasts` gives one, so an estimate made again on new rows (such as the
   Confirmation part's) compares like with like; a yes/no exposure moves from no to yes. Each
   Segment's estimate of a number uses the every-Unit contrast, so the Segments compare over
-  one span; a category's names the two levels furthest apart within that Segment.
+  one span; a category's is of the level furthest, within that Segment, from the one the
+  others are compared with.
   `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
   difference and its interval, which says whether it is consistent with the earlier
   estimate: where that interval holds 0.

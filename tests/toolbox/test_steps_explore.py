@@ -2839,6 +2839,14 @@ def test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double(
             measured = explored_peaks(tmp_path / folder)
             scaling.keep_smaller_peaks(peaks, rows, measured)
     rows_more = larger - smaller
+    # The search can take other stages at the two sizes, so the pieces of both are compared,
+    # and each step's largest piece, whichever it is.
+    for sizes in peaks.values():
+        for step in {step for step, _ in sizes}:
+            sizes[step, "its largest piece"] = max(
+                peak for (own, _), peak in sizes.items() if own == step)
+    peaks[smaller] = {piece: peak for piece, peak in peaks[smaller].items()
+                      if piece in peaks[larger]}
     grown = {piece: scaling.bytes_a_row_more(small, peaks[larger][piece], rows_more)
              for piece, small in peaks[smaller].items()}
     for (step, piece), bytes_a_row in sorted(grown.items()):
@@ -2952,8 +2960,7 @@ def prediction_intervals_table_at(levels: int) -> Callable[[], ArtifactData]:
                                                 grouping=grouping)
     rows = many_predictor_rows(1_000, 1)
     return lambda: steps_explore_model_intervals._prediction_intervals_artifact(
-        rows, {"ols": calibration}, grouping, 0.9, validation_rows=count, uses_ends=False,
-        unfit="")
+        rows, {"ols": calibration}, grouping, 0.9, validation_rows=count, unfit="")
 
 
 @pytest.mark.scaling

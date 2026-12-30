@@ -366,11 +366,11 @@ def run_search(
 
     Given `neighbour_lists`, an unpinned kNN then chooses its own Predictor list, by its own
     scores and the predictors stage's rule. `neighbour_lists` gives the lists it compares at
-    its frozen choices, "full" first. That comparison is the last of the stages returned,
-    NEIGHBOUR_STAGE unless a Family's choice follows it.
+    its frozen choices, "full" first. That comparison is the stage NEIGHBOUR_STAGE, returned
+    after the stand-ins' stages.
 
     Given `family_fits` and `compare_family`, the unpinned models of each Family then share one
-    Predictor list, in place of the stand-ins' (FAMILY_STAGE, the last of the stages returned).
+    Predictor list, in place of the stand-ins' (FAMILY_STAGE, returned after kNN's).
     `family_fits` gives the scored fits already made of a Family's models, given each model's
     choices so far, with the model as each trial's `stand_in`. `compare_family` gives the loss
     of the Family's best fit on every Predictor less that of its best on another list, as

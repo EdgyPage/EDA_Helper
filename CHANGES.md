@@ -154,6 +154,13 @@ until you have. Where something else is needed, the entry says so.
   *Touched:* any run whose Clean dataset has a row with `split_left_out` True. In our example, the
   difference the data could show moved from 21.38 to 21.05. Read a new Run plan before you rely on
   what the old one said was safe.
+- **Robust regression could be there on one computer and missing on another.** Where two terms say
+  the same thing, such as the marks of two columns missing on the same rows, rounding decided
+  whether its standard errors could be worked out. On some processors they couldn't, and the run
+  left the model out. It is now fitted on every computer: those two terms have no standard error,
+  and every other term keeps its own.
+
+  *Touched:* a run whose Report says that robust regression couldn't be fitted.
 - **A quantile regression could stop short of its best line.** It stopped at a place that differed
   between computers by up to 9% of a prediction. When the fit converges, no other line now fits the
   rows it read (at most 50,000) better, to within rounding. A fit can still stop early, and its
