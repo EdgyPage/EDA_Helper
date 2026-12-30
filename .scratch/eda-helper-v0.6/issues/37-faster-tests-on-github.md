@@ -35,3 +35,8 @@ The 30-minute limit that once cancelled jobs isn't a problem now: 0.5's last pus
 - Spec (a) 2: the 2 minutes are held for each configuration by its own recorded file times. `plan nightly` gives 21.4 for the explore shard from `tests/file_seconds.json`, which keeps the most seconds any log gave, so it plans the slowest job: 0.3 minutes over CI's slowest configuration (21.1), and 1.3, 1.3 and 3.1 over the others (20.1, 20.1 and 18.3).
 - Spec (a) 1, still open: the worksteal trial needs the user's push, or their word that they don't want it. The ticket can't close before one of the two.
 - Finish phase: the job estimate is committed, and the status stays `open`: the second "Done when" is unmet, as no record holds the trial's two times or the user's word that they don't want the push. Set it `resolved` once one of the two is written here. No edits were made outside `## Files`.
+
+- 2026-12-29, maintainer. **Two of the push's 16 jobs were cancelled at the 30-minute limit** (run 52658969931, shard 3), with no test failed. `test_steps_explore_search.py`
+  takes 922 s where `file_seconds.json` said 52, and `test_steps_explore.py` 928 s where it said 302, since a search now always runs. The seconds are measured again from
+  that run's 14 whole logs, and the longest of 4 shards is planned at 18.3 minutes. That is over the 15 a plan aims for, and more shards don't help, as each of
+  the two is one file on one worker. Splitting each file in two would, and is left for whoever next works in them.
