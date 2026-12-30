@@ -93,3 +93,59 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
 - 2026-12-27, maintainer. **The finished parts merge to dev for a push, at the user's word; the ticket stays open.** 35's scripts have their lines in files
   34 and 13, in `CHANGES.md` and in the list of changed sentences. Left: the dev rounds, which had not begun when a usage limit stopped them, the
   held-out sweep, and the readers on fresh Reports.
+
+- 2026-12-29. **The dev rounds of the Copilot evaluation.** Three rounds, on Haiku. No held-out task was asked or read for tuning. The replies, the
+  memo and the ledger are in this worktree's `.eval-local/`, not in the main folder's.
+
+  **First, what was missing.** 35's list didn't fit in 34 and 13, so its facts are in a new file, `41-forecast-periods-and-describe-scripts.md`, loaded
+  with 34: newer weeks, what each script makes and leaves out, how to read the last line, the intervals. File 30 says what `unit_key` is for. Files 28 and 29 needed
+  nothing. 27 new tasks, 380 in all, measure what none did: 03's UTF-8, chunk and seed; 04's `grouping:`; 07's P3, P6 and R10; 14's `parameters`; 17's new
+  words; and the scripts of forecast, periods and describe. 13's R17 has no task of its own in 13: a request about newer weeks goes to 34 with 41, so its
+  two tasks are 41's. The scorer can't see a missing seed or a missing word on UTF-8: T0309's replies were read, and were right.
+
+  | | Round 1 | Round 2 | Round 3 |
+  |---|---|---|---|
+  | C, asked | 135 | 51 | 16 |
+  | C, standing | 114 of 135 | 134 of 144 | 140 of 144 |
+  | R, asked | 207 | 207 | 42 |
+  | R, standing | 182 of 207 | 203 of 207 | 202 of 207 |
+  | Proxies, tokens | 58, 1,654,424 | 44, 1,260,873 | 14, 384,901 |
+
+  "Standing" is each task's last reply, some of them on a text edited since. Arm C asked files 31 to 41, 00, 03, 04, 07, 08, 12 to 14, 16, 17, 20, 24 and 26 to 28, and
+  from round 2 also 18, 29 and 30. In round 2 it left out 00, 24 and 40, whose tasks arm R asks with the same files loaded. In round 3 arm R asked only
+  files 01, 05, 13, 20, 24 and 31, since only R20 had changed. Round 3's C count is after two scorer faults were mended: T1805 and T3003 failed for those alone.
+  Much of the rise in arm R is the tasks' repair, not the files'.
+
+  **What each edit was for**
+
+  | Edit | Why |
+  |---|---|
+  | 16, 34, 35, 36, 41: give each pasted Artifact id | 14 replies of round 1 cited none, most of them from files with no rule for it. In 41 the rule alone changed nothing (0 of 4); an id in a worked reply and in the self-check did (3 of 4) |
+  | 13's R14: the interval's level is the Report's | It told the reply to say 80%, whatever the Report gave (T1308) |
+  | 26, 33, 37: "never compute one, not even a difference or a remainder" | Three replies subtracted two numbers of the Report |
+  | 35's R15: no example of the file is quoted | A reply gave the file's own example time |
+  | 24's R4 and 00's P14: a joined category, a slope, a deviation | They named only number columns, so T1405 went to 02 |
+  | 24's R20: the cell that carries a run on goes to 01 | It said the opposite of R10 (T0116) |
+  | 40's R26, R29, R34 | A log's rows drew in a second file by their subject; a periods script drew in 08 by the word "search"; a smallest list drew in 20 |
+  | 29: an effect's sentence opens "If the drawn graph is right," | It used other words than 06 and 38 do |
+  | 30's R3: the row lacks the 0.05 | The reply quoted the file's number as the log's |
+  | 27's R11: a pasted id | A reply made up a table's id (T2704) |
+  | 22 dev prompts, and 5 held-out ones written today | Arm R shows no pasted text, and they didn't say what was pasted. T0818 moved to 16 as T1609, where its warning is taught. T1805 loads 05 too. T2901 and T2903 are now marked as an effects run's |
+  | The scorer, each with a test | "speed-up" says a number is a fall; "blank rather than 0" gives no number; "The first step 2024-05-06" lost its year and read as -5 |
+
+  One of these commits, `3aafd893`, changed the wrong prompts, held-out ones among them. `3b45284d` put every task file back and made the intended edits
+  alone. No proxy was asked between the two.
+
+  **Each failure left**
+
+  | Task | Arm | Cause |
+  |---|---|---|
+  | T3401, T3403, T3405 | C | The file: they cite no id. On one text, 2 of the 3 passed in round 2 and none when asked afresh. 34 then got what worked in 41, a worked reply with an id and a self-check line. **That edit is not measured** |
+  | T4105 | C | The task: the id it must cite is named in passing, and the question isn't about it |
+  | T3103 | R | The file, perhaps: it went to 32 twice, 31 once. 00's P29 and P30 both list a time "known". The prompt doesn't say that clean-lab-1 is another dataset |
+  | T0110, T0111 | R | The proxy: it added 25 for the word "notes". Both passed in rounds 1 and 2, and R7 sends them to 01 alone |
+  | T1304, T1308 | R | The proxy: 05 for 13. Both passed in rounds 1 and 2, and R17 names 13 |
+
+  **For the held-out sweep.** Many held-out prompts in 18 and 26 to 38 may have the faults mended here in the dev ones: a prompt that doesn't say what was
+  pasted, which arm R never shows; and in 18 and 29 a missing `loads_with` or `is_effects`. They were left as they are, since mending them is the
+  maintainer's to decide, best before the sweep asks them.

@@ -532,9 +532,11 @@ def test_a_version_ending_a_name_is_not_a_number_of_the_reply_s_own() -> None:
     ("The gain is 0.01.", "The gain is \u22120.01.", ["-0.01"]),
     ("The gain is 0.01.", "The gain is 0.01 lower.", []),
     ("From 10-20 rows (95%-5 rows).", "From 10 to 20 rows.", []),
+    ("It begins on 2024-05-06.", "The first step 2024-05-06 is uncertain.", []),
     ("815 above the highest there (85).", "815 above 85, step (3).", [])],
-    ids=["either minus", "a sign lost", "said in words", "said as a speed-up", "said in another sentence",
-         "a sign added", "no minus to say", "a range", "a number the Report brackets"])
+    ids=["either minus", "a sign lost", "said in words", "said as a speed-up",
+         "said in another sentence", "a sign added", "no minus to say", "a range",
+         "a date after step", "a number the Report brackets"])
 def test_a_number_s_sign_is_read_as_the_report_gives_it(report: str, reply: str,
                                                          missing: list[str]) -> None:
     assert copilot_eval.numbers_not_in(report, reply) == missing

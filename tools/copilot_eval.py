@@ -166,7 +166,7 @@ NUMBER = re.compile(
 # to be, as in "it isn't 0".
 NOT_A_NUMBER = re.compile(
     r"[\w<>.-]*(?:[A-Za-z][-_.]\d|\.(?:json|csv|py|html|md|toml|txt|ipynb)\b)[\w<>.-]*"
-    r"|\bsteps?\s+\d+\b|\bfiles?\s+\d\d\b(?:\s+(?:and|or)\s+\d\d\b)?"
+    r"|\bsteps?\s+\d+\b(?!-\d)|\bfiles?\s+\d\d\b(?:\s+(?:and|or)\s+\d\d\b)?"
     r"|\bversions?\s+\d+(?:\.\d+)*\b|(?:\bnot|\bnever|n't|\brather\s+than)\s+(?:as\s+)?0\b(?!\.\d)"
     r"|\b(?:holds?|crosses|includes?|contains?|above|below)\s+0\b(?!\.\d)", re.IGNORECASE)
 # A denial just before a claim of certainty, which turns it round: "the Report doesn't say
@@ -184,7 +184,8 @@ BRACKETED_INTEGER = re.compile(r"\(\d+\)")
 # -0.35 as "0.35 lower" without its sign.
 SAYS_BELOW = re.compile(
     r"\b(?:lower\w*|less|fewer|short\w*|small\w*|below|under|down|minus|negative|worse"
-    r"|f[ae]ll\w*|drop\w*|decreas\w*|declin\w*|reduc\w*|cuts?|faster|sooner|earlier|speed\w*[ -]?up)\b",
+    r"|f[ae]ll\w*|drop\w*|decreas\w*|declin\w*|reduc\w*|cuts?|faster|sooner|earlier"
+    r"|speed\w*[ -]?up)\b",
     re.IGNORECASE)
 # A banned phrase that corrects the person, read from the words just before it in its
 # sentence: "the median, not the average", "rather than" or "instead of" it, or "doesn't

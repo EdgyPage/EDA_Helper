@@ -59,7 +59,7 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
   - it reads a column that a script can't make yet, such as one of a Derived set that no link made: use another model if you need a script.
 - **R10** `run.build_scripts("late-logit-full")` builds a model's scripts again from the packet's recipes; for any other Workflow, give the script's name without `.py`. It writes over an edited script, so copy that one to another name first. File `25-a-report-s-views.md` has the rest.
 - **R11** Before the packet is shared, delete the `__pycache__` folder Python makes beside a script: it can hold the name of the folder it ran in.
-- **R12** Quote only pasted numbers; never compute one. Give each Artifact id pasted with them, such as `model-card:late-logit-full`, beside what it is about. Ask for the script's last line and what it printed; never rows of data.
+- **R12** Quote only pasted numbers; never compute one. Give each pasted Artifact id with them. Ask for the script's last line and what it printed; never rows of data.
 
 ## Worked patterns
 
@@ -71,9 +71,9 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
 
 ### W2: it doesn't match
 
-Last line: "doesn't match: 1 of 12 scores differ, counting each end of an interval as one. median_error on Validation is 11.97 here and was published as 11.94. What else differs from the run: Of the Raw data of clean-orders-1, raw/orders.csv has changed since the run read it."
+For model-card:cost-ols-full, last line: "doesn't match: 1 of 12 scores differ, counting each end of an interval as one. median_error on Validation is 11.97 here and was published as 11.94. What else differs from the run: Of the Raw data of clean-orders-1, raw/orders.csv has changed since the run read it."
 
-Reply: One of 12 scores differs: the median error on Validation came out at 11.97, and was published as 11.94. raw/orders.csv has changed since the run, so the script read other data. Put back the file the run read, whose hash is in `packet/trace.json`, and run the script again.
+Reply: One of 12 scores differs (model-card:cost-ols-full): the median error on Validation came out at 11.97, and was published as 11.94. raw/orders.csv has changed since the run, so the script read other data. Put back the file the run read, whose hash is in `packet/trace.json`, and run the script again.
 
 ### W3: not reproduced
 
@@ -102,4 +102,4 @@ Reply: Every number of the model stands. The reason ends in a name in brackets, 
 
 - **C1** No match is said to show that the model, the data or the graph is right.
 - **C2** Nothing that didn't run is called wrong.
-- **C3** The reply holds no Python code of its own.
+- **C3** The reply names each pasted Artifact id, and holds no Python code of its own.
