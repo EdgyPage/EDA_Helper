@@ -542,3 +542,11 @@ The user, 2026-12-30: "Remember that we have the data from the Codex searches so
 - **The finished search is run on the tables Codex's searches were run on,** its own seeds and plans, and at least matches the better of its searches on each group of tables (D34's limits). [19](issues/19-the-adversarial-set-again.md) holds it, and 14 and 15 run it before they are done. Outside the Toolbox 41's search already caught 95.4 against 92.4 on its plans.
 - On real data too: Codex's loop did as well as a plain model on Wisconsin, where ours failed, so 51 has to close that.
 - [The running document](reports/codex-hard-coded-things.md) is kept as the code is read, and goes to the user when 52 is merged. Part of Codex's score rests on break places that its tables were made with, so a match is judged on its tables and on breaks planted elsewhere.
+
+## D61 - Two safety pushes of dev
+
+The user, 2026-12-30: "Do a safety push once the graph search has been confirmed as functional ie no bugs and matched performance". Asked whether that is after 52, and again when the full search matches Codex's: "Yes".
+
+- **First,** when 52 is merged: the standard tests pass and the byte check finds no difference. **Second,** when 14 and 15 are done and the search at least matches Codex's on its own tables (D60).
+- The maintainer pushes `dev` alone, after the drift review, the usage and CI records, and a look at every commit for a local path or an email. Never `main`, no export, and the version stays.
+- It is for these two pushes. Any other waits for the user's word.
