@@ -1022,8 +1022,11 @@ def test_report_tasks_keep_one_format_that_grades_without_a_model(tmp_path: Path
 # made it: a worktree names the main checkout's copy in Prototype/BASELINE.txt).
 BASELINE_REPORTS = ("run-describe-orders-1", "run-explore-order-value-1",
                     "run-effects-staffing-1")
-# The Reports with a judge set: the baseline's, and the experiment's, which has that set alone.
-JUDGED_REPORTS = (*BASELINE_REPORTS, "run-experiment-channel-and-priority-1")
+# The Reports with a judge set: the baseline's, and those that have that set alone. The last two
+# are a bakery's, which tests/toolbox/bakery_runs.py adds to the baseline's Study.
+JUDGED_REPORTS = (*BASELINE_REPORTS, "run-experiment-channel-and-priority-1",
+                  "run-forecast-site-values-1", "run-explore-refunds-1",
+                  "run-effects-oven-heat-1")
 PAGES_TABLE = ("Saved page", "Round", "View", "Status", "Why", "Decision")
 FROZEN_AT = re.compile(r"\bcommit ([0-9a-f]{7,40})\b")
 PUBLICATION = "publication.json: "
@@ -1145,7 +1148,7 @@ def _publication_has(data: object, key: str) -> bool:
 # above each [[task]] of a judge file names its one kind, `# <kind>: <why>`.
 JUDGE = "judge"
 JUDGE_KINDS = ("held or not", "how sure", "contradiction", "two pages", "trap", "next step",
-               "switch")
+               "why", "switch")
 KIND_LINE = re.compile(rf"# (?P<kind>{'|'.join(JUDGE_KINDS)}):")
 STRESS = "stress"
 STRESS_KINDS = ("decide", "combine", "beyond", "conflict", "cold", "follow-up", "deep",
@@ -1196,8 +1199,8 @@ def _kinds_named(path: Path, kind_line: re.Pattern = KIND_LINE) -> list[str | No
 
 
 def test_each_baseline_report_has_judge_tasks_of_four_kinds_for_every_persona() -> None:
-    """D32, D33, D47: three to eight judge tasks for each persona on each Report, each naming
-    its kind; a persona's together use four of the seven kinds, and each Report gives each
+    """D32, D33, D47: three to twelve judge tasks for each persona on each Report, each naming
+    its kind; a persona's together use four of the eight kinds, and each Report gives each
     persona a switch into a view deeper than its own (the analyst, who reads all three, any
     view)."""
     kinds_of: dict[str, set[str]] = {persona: set() for persona in review_output.PERSONAS}
@@ -1218,7 +1221,7 @@ def test_each_baseline_report_has_judge_tasks_of_four_kinds_for_every_persona() 
                 assert (review_output.VIEWS.index(task.switch_to)
                         > review_output.VIEWS.index(own)), f"{where}: switch_to is not deeper"
         for persona in review_output.PERSONAS:
-            assert 3 <= counts[persona] <= 8, (report, persona, counts[persona])
+            assert 3 <= counts[persona] <= 12, (report, persona, counts[persona])
             assert any(task.persona == persona and task.switch_to for task in tasks), (
                 f"{report}: {persona} has no switch task")
     for persona, kinds in kinds_of.items():

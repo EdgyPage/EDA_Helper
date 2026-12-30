@@ -147,7 +147,8 @@ def _known_times_sentence(linked: list[dict[str, object]], cutoff_column: str | 
     if timed:
         said.append(f"{joined_as_list(timed)} (each the median over the Training rows that "
                     "read a value)")
-    return f"Here, {'; '.join([*said, *same_day, *unread])}. Check that against how your process runs."
+    said += [*same_day, *unread]
+    return f"Here, {'; '.join(said)}. Check that against how your process runs."
 
 
 def _node_gain_sentences(table: pd.DataFrame, title: str, units: str,

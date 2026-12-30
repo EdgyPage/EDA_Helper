@@ -38,8 +38,8 @@ def _dependences_html(read: _Read, target: str, links: ReportLinks) -> list[str]
     shown = [f"<h3>{DEPENDENCE_HEADING}</h3>"]
     if not len(pairs):
         text = (f"The run tried no pair on {target}. A pair is an exposure and another column, "
-                "both in Nodes before the Target's, and no drawn graph has two such columns. So "
-                "this Report can't say whether an effect is larger for some Units than for "
+                "both in Nodes before the Target's, and no drawn graph has two such columns. "
+                "So this Report can't say whether an effect is larger for some Units than for "
                 "others.")
         shown.append(f"<p>{page.escaped_text(text)} {guide_link(DEPENDENCE_ENTRY, links)}</p>")
     if len(tried):
