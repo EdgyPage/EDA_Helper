@@ -149,3 +149,44 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
   **For the held-out sweep.** Many held-out prompts in 18 and 26 to 38 may have the faults mended here in the dev ones: a prompt that doesn't say what was
   pasted, which arm R never shows; and in 18 and 29 a missing `loads_with` or `is_effects`. They were left as they are, since mending them is the
   maintainer's to decide, best before the sweep asks them.
+
+- 2026-12-29. **Before the held-out sweep: the held-out prompts' own faults, and the last edit measured.** No held-out task was asked, and no reply to one was read.
+
+  **The rule for a held-out prompt.** Arm R shows the prompt alone. So where a task pastes text apart from its prompt (`report`), the prompt names what was
+  pasted: a Report, a Model card, a log's rows, a warning or a script's words. Where it didn't, a few words were added. A prompt that already named it stands, and so does one
+  that holds its paste. A script compared each task with its earlier version: in the held-out ones only `prompt`, `loads_with` and `is_effects` moved.
+
+  | Added | Tasks (51) |
+  |---|---|
+  | From my Report, most with the run's Workflow | T0504 to T0507, T0509, T0511, T0512, T0514, T0516, T0603, T0605, T0607, T0811, T1113, T1307, T1310, T1702, T1704, T1802, T1806, T2011, T2603, T2703, T2707, T2710, T3802, T3804, T3901, T4106 |
+  | From a Model card | T1706, T1909, T1911, T1914, T3604, T3702 |
+  | Rows of my `run-log.csv`, with the Workflow where 29 and 30 teach it, and in T2808 | T2802, T2804, T2806, T2808, T2810, T2812, T2814, T2902, T2904, T2906, T3002, T3004, T3006 |
+  | A warning, or what my predicting script printed | T0815, T3602, T3504 |
+  | `loads_with` 05; `is_effects` | T1806; T2902, T2904 |
+
+  T3602 and T3804 were first worded nearer to two lines of 00's Index, which had not been read then. Both were cut back to neutral words once it had.
+
+  **Other faults of held-out tasks, left as they are**
+  - T0815 pastes the warning that moved its dev twin, T0818, to file 16. Its own file is still 08.
+  - T1706 asks for a word on a Model card, so 19 may be named for it, not 17.
+  - T4102 and T4106 must cite an id that is named only in passing, as T4105 did.
+  - Some Run file edits, such as T0819, T2002, T2005, T2009, T2014 and T3102, don't say that a Run file is pasted. No dev one was mended for that.
+
+  **T4105** (dev) now asks for the table whose id it must cite.
+
+  **The dev rounds**, on Haiku: 9 proxies, 236,846 tokens.
+
+  | Arm, file | First | After the mend |
+  |---|---|---|
+  | C, 34 | 1 of 3 | 3 of 3 |
+  | C, 41 | 3 of 4 | 4 of 4 |
+  | C, 36 | not asked | 2 of 2 |
+  | R, 31 | 2 of 2, then 1 of 2 and 2 of 2 asked afresh | |
+  | R, 32 | 2 of 2 | |
+
+  **Why no id was cited.** The files were at fault. T3401, T3405 and T4103 followed the Rules their Patterns row names, and none of those asks for an id. The worked replies
+  with one were of other cases, and the self-check alone wasn't enough. Now Output asks for it in both files, and so do 34's R5 and 41's R10; 41's W4 shows it. To make room, 34's rule on
+  `__pycache__`, which no Patterns row reached, moved to 36's R10, whose row is "can I share this". Each result is of one ask, so a later one can differ.
+
+  **T3103.** 00's P29 now speaks of a dataset's row known at a time, and P30 of a Predictor. It went to 31 in 2 of 3 asks, against 1 of 3 before: too few to call it settled.
+  The third read `released_at` as a Predictor's own date, and the prompt never says that clean-lab-1 is another dataset. The other arm R dev tasks were not asked again on the new 00.

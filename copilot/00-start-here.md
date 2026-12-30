@@ -41,8 +41,8 @@
 | P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
 | P27 | `run-log.csv`, the run log, "who left this out" | 28, 29 |
 | P28 | a forecast, periods or describe run's log | 28, 30 |
-| P29 | "the Predictor is in another dataset", "link it by", "known at", a cutoff, "its values never change", a refusal or warning about `links` | 31 |
-| P30 | `known_times`, "it was known before the outcome", "not known", `leave_out:`, leakage | 32 |
+| P29 | "the Predictor is in another dataset", "link it by", a dataset's row "known at" a time, a cutoff, "its values never change", a refusal or warning about `links` | 31 |
+| P30 | `known_times`, a Predictor "known before the outcome", a Predictor listed as "not known", `leave_out:`, leakage | 32 |
 | P31 | "with the keys shuffled", "Check this link", "no match", "what each Node adds", a gain | 33 |
 | P32 | "Replay script", "matches", "doesn't match", "Not reproduced", "has no Replay script" | 34 |
 | P33 | "predict without EDA Helper", `-predict.py`, `AS_OF`, `--without-study-rows`, a predicting script's file | 35 |

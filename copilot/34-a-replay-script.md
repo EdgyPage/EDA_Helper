@@ -43,7 +43,7 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
   - forecast, periods and describe: file 41 lists it. Theirs compare tables too.
 - **R3** To run it: open a terminal in the `packet` folder, with Python 3.12 or newer, numpy, pandas, SciPy, scikit-learn and statsmodels. Run `python replay/<name>.py`. If the packet was copied out of its Study, add the Study's folder at the end, in quotes. It runs in a terminal, not through `run`, and never changes the data.
 - **R4** "No module named" and a name ending in `_functions`: that file isn't beside the script. Copy it there from the run's own packet. Any other name is a package to install.
-- **R5** Read the last line:
+- **R5** Read the last line, and say what it is about by its pasted Artifact id, as W2 does:
   - "matches" alone: every number is within 1 part in 1,000,000 of the published one, on the same Raw data and versions;
   - "matches, but not everything could be checked or is as it was in the run": no fault by itself: the numbers agree, and the line says what differs, such as another version of numpy. Where the script says that it started from the Clean dataset, the cleaning wasn't checked: say so. Say that it checks the cleaning only where it says it starts from the Raw data.
 - **R6** "doesn't match": the line names one number, says how many differ, and what else differs from the run. The table above it gives each number both ways. In this order:
@@ -58,8 +58,7 @@ Objective: say what the Replay script of a run of any Workflow but prepare check
   - the data was prepared before EDA Helper 0.6: run prepare again, then the run;
   - it reads a column that a script can't make yet, such as one of a Derived set that no link made: use another model if you need a script.
 - **R10** `run.build_scripts("late-logit-full")` builds a model's scripts again from the packet's recipes; for any other Workflow, give the script's name without `.py`. It writes over an edited script, so copy that one to another name first. File `25-a-report-s-views.md` has the rest.
-- **R11** Before the packet is shared, delete the `__pycache__` folder Python makes beside a script: it can hold the name of the folder it ran in.
-- **R12** Quote only pasted numbers; never compute one. Give each pasted Artifact id with them. Ask for the script's last line and what it printed; never rows of data.
+- **R11** Quote only pasted numbers; never compute one. Give each pasted Artifact id with them. Ask for the script's last line and what it printed; never rows of data.
 
 ## Worked patterns
 
@@ -87,7 +86,7 @@ Reply: Every number of the model stands. The reason ends in a name in brackets, 
 
 ## Steps
 
-1. **Read** what was pasted, or ask (R12). Done when you have it; go to 2.
+1. **Read** what was pasted, or ask (R11). Done when you have it; go to 2.
 2. **Find** its Patterns row. Done when it has one; go to 3.
 3. **Write** the answer by its row. Done when written; go to 4.
 4. **Check** each Self-check line; fix any that fails. Done when all hold; go to 5.
@@ -95,7 +94,7 @@ Reply: Every number of the model stands. The reason ends in a name in brackets, 
 
 ## Output
 
-1. **Answer**: two to six plain sentences, or W1's steps with the person's file name.
+1. **Answer**: two to six plain sentences, one with the pasted Artifact id in brackets, or W1's steps with the person's file name.
 2. **Next**: the one thing to do, if any.
 
 ## Self-check

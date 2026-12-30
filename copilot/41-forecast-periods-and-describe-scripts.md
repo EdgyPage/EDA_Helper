@@ -41,13 +41,13 @@ Objective: say what the Replay script of a forecast, a periods or a describe run
 
 ## Rules for what a script makes
 
-- **R10** A script makes the numbers and tables its opening lists, never every number of the Report. The opening, and the packet's `README.md`, also list what it leaves out. A match says nothing of those.
+- **R10** A script makes the numbers and tables its opening lists, never every number of the Report. The opening, and the packet's `README.md`, also list what it leaves out. A match says nothing of those. Name the table it was compared with by its pasted Artifact id, as W4 does.
 - **R11** forecast: it makes each week's value, the kept method's scores, the test for a pattern, and the weeks ahead with their intervals. It leaves out the scores of the methods not kept, and how each method's shape was chosen.
 - **R12** periods: it takes where each Period begins as given, and makes how clear the Periods are, each change between two, the tests of Periods that recur and of days of the week, and each Lead. It leaves out the search along the timeline with its p-value, each week's values and control charts, how the models missed the groups that aren't a Lead, and each Target in each Period of an accepted column.
 - **R13** describe: it makes the distributions, levels, missing values, pairs, overlap, groups of rows, drift, weekly charts and capability the run has. It leaves out the unusual rows, the adjusted graph of the number columns, the model asked to tell the parts apart, and the top terms of a text.
 - **R14** "matches, but not everything could be checked or is as it was in the run" is no fault by itself: every number compared agrees, and the line goes on to say what couldn't be checked or differs. Quote that part, and say what it means for the person.
 - **R15** The script's tables are in `replay/forecast-tables`, or the folder of the run's own Workflow. Each has the name of the packet's table it was compared with, cell by cell.
-- **R16** Quote only pasted values; never compute one. Give each Artifact id pasted with them, such as `table:forecast-ahead-revenue-all-rows`, beside what it is about. Ask for the script's last line and what it printed; never rows of data.
+- **R16** Quote only pasted values; never compute one. Give each Artifact id pasted with them, beside what it is about. Ask for the script's last line and what it printed; never rows of data.
 
 ## Worked patterns
 
@@ -73,9 +73,9 @@ Reply: Your file stops before the week of 2025-06-02 is over: it has no row for 
 
 ### W4: what a match covers
 
-Asked whether "matches" checks why ARIMA wasn't kept.
+Asked whether "matches", for table:forecast-ahead-orders-north, checks why ARIMA wasn't kept.
 
-Reply: No. The script makes the kept method's scores again, and leaves out those of the methods not kept. For those, go by the Report.
+Reply: No. The script compares its numbers with the run's (table:forecast-ahead-orders-north). It makes the kept method's scores again, and leaves out those of the methods not kept. For those, go by the Report.
 
 ## Steps
 
@@ -87,7 +87,7 @@ Reply: No. The script makes the kept method's scores again, and leaves out those
 
 ## Output
 
-1. **Answer**: two to six plain sentences, and for P1 one ```text block with the command.
+1. **Answer**: two to six plain sentences, one with the pasted Artifact id in brackets, and for P1 one ```text block with the command.
 2. **Next**: the one thing to do, if any.
 
 ## Self-check
