@@ -16,8 +16,9 @@ search stages and one set of model settings.
 
 The guided search compares model settings after choosing how to prepare the Predictors and fit each
 group of models. Every eligible model starts with its default settings, but the approximate kernel
-SVM can start with fewer kernel columns (see the memory limit below). The search plan uses measured
-work to turn the time Budget into an estimated allowance of operations. The search draws additional
+SVM can start with fewer kernel columns (see the memory limit below). The Budget's minutes are read
+as a count of fits, 60 for 20 minutes, the same on every computer, and each setting is counted in
+fits of its model at its defaults (see "The search budget"). The search draws additional
 settings from each model's recommended ranges as the first round's allowance covers them. With the
 same seed and unchanged planning choices and data, it repeats the draws. A positive range that spans
 tenfold or more gives equal attention to equal factors, such as 0.1 to 1 and 1 to 10. Other ranges

@@ -15,13 +15,14 @@ south's.
 
 ## When the Toolbox runs or proposes it
 
-It runs for a free-text column beside a Grouping column or a yes/no Target. The terms are
-found on Training alone.
+It runs for a free-text column beside a Grouping column or a yes/no Target. explore finds the
+terms on Training alone. describe finds them on the rows its run reads, which are every part of the
+Split where the run reads the whole dataset.
 
 The words are read as in the bag of words: lower-cased, with digits, emails and web addresses
 replaced by the tokens `_number_`, `_email_` and `_web_address_`, and without English stop
 words or those in the Study's `stop-words.txt`. Each term counts once a row, however often the
-text repeats it. Training is read from a seeded random sample of at most 200,000 rows.
+text repeats it. The rows are read from a seeded random sample of at most 200,000.
 
 ## What it assumes, and how the Toolbox checks
 

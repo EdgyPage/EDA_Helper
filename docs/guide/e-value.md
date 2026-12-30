@@ -19,7 +19,8 @@ likely, and go with the exposure at least 2.4 times as strongly, both at once. A
 
 ## When the Toolbox runs or proposes it
 
-effects gives it with every estimate on a yes/no Target, from the total-effect model's standardized
+effects gives it with each estimate on a yes/no Target whose exposure is a number or yes/no, not
+a category. It is read from the total-effect model's standardized
 shares: the share of yes with the exposure at the contrast's high end over the share at its low end.
 The Report shows that ratio with its interval at the run's confidence level, then the E-value, then
 a second E-value: what it would take for the ratio's interval, at its end nearer 1, to reach 1,

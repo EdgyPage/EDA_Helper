@@ -132,9 +132,9 @@ the Run file names.
 ## What it assumes, and how the Toolbox checks
 
 - That the drawn graph is right and complete, so the adjustment set closes every back route
-  (see the entry on that clause). Nothing in the data can confirm it. Each estimate carries a
-  measure of how strong something left out would have to be to bring it to zero: the E-value
-  for a yes/no Target, the robustness value for a numeric one.
+  (see the entry on that clause). Nothing in the data can confirm it. Each estimate but a category
+  exposure's carries a measure of how strong something left out would have to be to bring it to
+  zero: the E-value for a yes/no Target, the robustness value for a numeric one.
 - A straight line in each column the model holds (on the log-odds scale for the Logit), with no
   product of columns. The Toolbox doesn't test the straight lines. Whether the effect depends on
   another column has a test and an entry of its own; the Test ledger calls it the total-effect model

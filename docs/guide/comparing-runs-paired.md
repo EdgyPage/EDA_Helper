@@ -26,7 +26,8 @@ names an earlier explore run of the same Study that read the same Clean dataset 
 the same Split. For each Target, the first line compares the model each run chose; each line
 after it, a model both runs fitted under the same name on the same Predictor list, whatever
 its settings. A model of one name on other Predictors reads other columns, so it is another
-model and isn't paired. A Target of classes is paired once for each class, against the rest.
+model and isn't paired. The 90th-percentile quantile regression and the Bayesian network get no
+line. A Target of classes is paired once for each class, against the rest.
 Only Validation rows are predicted and measured, never a Confirmation row. The rows are
 rebuilt from the Clean dataset as the run built them, so a Predictor the run made that reads
 every row, such as a lag, reads them as it did when the run fitted its models.
