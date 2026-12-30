@@ -102,3 +102,5 @@ From [the reading of 0.6's finished Reports](../../eda-helper-v0.6/reports/41-wh
 | The Run file's combinations for a Target | `steps_explore_interactions.combinations_for` (0.7's 50) |
 | The caption of a calibration curve's table | `steps_explore_model_details.calibration_caption_of` (0.7's 50) |
 | Which Segment is the worst-looking, and by which model | `steps_explore_segments._worst_segment_sentence` (0.7's 50) |
+
+- 2026-12-30, maintainer, **[the byte check](../../byte-check/accc2997-df985247.md):** 308 of 3,791 files differ, and each kind is one of the items. No leaderboard differs. The baseline's skill against itself goes from 9e-16 to 0, in its scores, its Replay and the Run log. The rest is calibration's bands, blanks, "wide interval", the number graph, cell widths, and words.

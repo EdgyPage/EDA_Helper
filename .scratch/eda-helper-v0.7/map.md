@@ -98,7 +98,7 @@ flowchart TD
 
 ## The build
 
-**50 tickets:** six done, three to measure now, 28 to build, ten for after, three for 0.8. In this order:
+**50 tickets:** eight done, three to measure now, 26 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
