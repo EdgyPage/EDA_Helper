@@ -215,7 +215,7 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 380 tasks, by task file (keep these counts as tasks are added):
+The repo holds 396 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
@@ -227,7 +227,7 @@ The repo holds 380 tasks, by task file (keep these counts as tasks are added):
 | `05-reading-a-report` | 22 |
 | `06-the-causal-graph` | 9 |
 | `07-fixing-a-refusal` | 15 |
-| `08-choosing-models` | 13 |
+| `08-choosing-models` | 14 |
 | `09-graphs-and-notes` | 7 |
 | `10-a-run-s-models-afterwards` | 9 |
 | `11-describe-and-comparing-runs` | 11 |
@@ -235,10 +235,10 @@ The repo holds 380 tasks, by task file (keep these counts as tasks are added):
 | `13-a-forecast-run` | 10 |
 | `14-a-split-and-combinations` | 6 |
 | `15-a-lead` | 2 |
-| `16-a-model-warning` | 9 |
+| `16-a-model-warning` | 10 |
 | `17-what-a-word-means` | 6 |
 | `18-a-report-s-model-and-data-parts` | 6 |
-| `19-a-model-card` | 14 |
+| `19-a-model-card` | 16 |
 | `20-the-guided-search` | 14 |
 | `21-a-clean-dataset-as-a-csv-file` | 3 |
 | `22-a-periods-run-file` | 3 |
@@ -247,19 +247,19 @@ The repo holds 380 tasks, by task file (keep these counts as tasks are added):
 | `25-a-report-s-views` | 3 |
 | `26-what-explore-left-out` | 6 |
 | `27-an-effects-report-s-events-and-units` | 10 |
-| `28-the-run-log` | 14 |
-| `29-what-a-log-holds` | 6 |
+| `28-the-run-log` | 15 |
+| `29-what-a-log-holds` | 8 |
 | `30-more-on-what-a-log-holds` | 6 |
 | `31-linking-datasets` | 4 |
 | `32-when-a-value-was-known` | 4 |
 | `33-reading-links-and-nodes` | 4 |
 | `34-a-replay-script` | 5 |
 | `35-a-predicting-script` | 4 |
-| `36-the-files-behind-a-report` | 4 |
+| `36-the-files-behind-a-report` | 6 |
 | `37-straightened-columns` | 4 |
 | `38-what-an-effect-depends-on` | 4 |
 | `39-fewer-predictors` | 2 |
-| `40-the-files-and-more-rules` | 20 |
+| `40-the-files-and-more-rules` | 27 |
 | `41-forecast-periods-and-describe-scripts` | 7 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two

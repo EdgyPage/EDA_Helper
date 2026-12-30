@@ -170,10 +170,15 @@ NOT_A_NUMBER = re.compile(
     r"|\bversions?\s+\d+(?:\.\d+)*\b|(?:\bnot|\bnever|n't|\brather\s+than)\s+(?:as\s+)?0\b(?!\.\d)"
     r"|\b(?:holds?|crosses|includes?|contains?|above|below)\s+0\b(?!\.\d)", re.IGNORECASE)
 # A denial just before a claim of certainty, which turns it round: "the Report doesn't say
-# (or establish, or show) that" Validation was untouched.
+# (or establish, or show) that" Validation was untouched, or "doesn't let you tell a client
+# that". Only a verb of letting may stand between the "not" and the verb of saying, and only
+# whom it is said to after it, so "you can't go wrong if you tell a client that" stays a claim.
 DENIAL_BEFORE = re.compile(
-    r"\b(?:(?:cannot|can't)\s+(?:say|claim)|(?:does\s+not|doesn't)\s+(?:say|establish|show))"
-    r"\s+(?:that\s+)?$", re.IGNORECASE)
+    r"\b(?:cannot|can't|(?:do|does)\s+not|don't|doesn't)\s+"
+    r"(?:(?:let|allow|permit)\s+(?:you|us|me|anyone)\s+(?:to\s+)?)?"
+    r"(?:(?:say|claim|establish|show)\s+(?:that\s+)?"
+    r"|tell\s+(?:them|him|her|anyone|(?:the|a|an|your|our|my|their)\s+(?:\w+\s+)?\w+)\s+that\s+)$",
+    re.IGNORECASE)
 # A fenced block tagged with one of these languages is code, whose digits are no result; an
 # untagged or text block may show one, so its numbers are read.
 RESULT_BLOCK_LANGUAGES = ("", "text", "output")

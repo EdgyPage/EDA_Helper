@@ -108,6 +108,16 @@ any item is open.
 - [x] D90 | 4ca8bdd | copilot | `copilot/41-forecast-periods-and-describe-scripts.md` line 37 (R6) says that a week that isn't whole is named with the first week forecast and that the last line names it too. Where the newer rows make no whole week and don't complete the run's last one (such as a file holding only part of the next week), `replay_forecast.newer_weeks_of` returns None: the warning names no first week forecast, and the last line says the newer weeks weren't used since there is no whole week, without naming the week (`say_newer_weeks_unused` in `forecast_from_newer_weeks`). Say that both hold only where the newer weeks were used. - closed by 4943876
 - [x] D91 | 733ff29 | copilot | `copilot/35-a-predicting-script.md` line 59 (R16) says to give `fitted.predict` a column of the long name the Report gives "with the last value known before each row's cutoff". That holds only for a `_last_` column: a summary column (a mean, lowest, highest, count or time since the last) must hold that summary of the rows known before the cutoff, as `predict`'s docstring and refusal now say (`eda_helper/predictions.py` lines 115-117). - closed by 4943876
 - [x] D92 | 4943876 | copilot | `copilot/41-forecast-periods-and-describe-scripts.md` line 37 (R6) still says the script names a week left out with "the first week forecast", and limits only the last line for the case with no whole week. There `say_week_is_left_out` returns before naming a first week forecast (`end` is None in `replay_forecast.newer_weeks_of`), since none is made. Say the first week forecast is named only where the newer weeks are used. - closed by 91debff
+- [ ] D93 | 02a8724 | statistics-guide | `docs/guide/columns-from-linked-datasets.md` line 35 says a dataset set to `fixed` in `links` has no `time_since_last`. Where the dataset has a date column and the Target's dataset an outcome time, `links._known_at_of` and `reads_of_datasets` still give it a `known_at`, so it is read by that time and `steps_explore_dataset` adds `time_since_last`. Only a fixed dataset with no times, or one read with no outcome time, has none.
+- [ ] D94 | 4172c39 | statistics-guide | `docs/guide/search-budget.md` line 51 says the plan doesn't read `suite.pin`, so it goes on counting a pinned model as searched. `run_plan`'s Search plan leaves pinned models out (`name not in pinned`) and has its own caption where every model is pinned.
+- [ ] D95 | 0b9695b | statistics-guide | `docs/guide/successive-halving.md` (under "When the Toolbox runs or proposes it") says the search plan uses measured work to turn the Budget into an allowance of operations. No measured speed is read: `search.allowance_of` reads the Budget as 60 fits for 20 minutes, the same on every computer, and `halving.search_candidates_of` counts a setting in fits of its model at its defaults.
+- [ ] D96 | 0a41073 | statistics-guide | `docs/guide/e-value.md` line 22 and `docs/guide/robustness-value.md` line 19 say effects gives the value with every estimate on a yes/no (numeric) Target, and `docs/guide/total-effect-model.md` line 135 that each estimate carries one. A category exposure's estimate (`effects_models._level_comparison_of`, comparison with the best) has neither; only the OLS and Logit contrast estimates do.
+- [ ] D97 | 086d902 | statistics-guide | `docs/guide/concordance.md` line 24 says the baseline is Kaplan-Meier over every row. `suite_models.time_to_event_fits_of` fits the baseline's curve on the Training Units only, as the Cox entry says.
+- [ ] D98 | 175bb68 | docstring | `eda_helper/steps_explore_node_gains.py` line 101 (the Node gains table's caption) says `changes_predictions` says "yes" wherever it doesn't say "no". The first Node's row, and a step with no score or none before it, is empty (`_score_columns_of`, `_compared_with`).
+- [ ] D99 | 2ecc58e | statistics-guide | `docs/guide/comparison-with-the-best.md` (lines 30, 50 to 53 and 107) says a Target's `spread_by` reads each level's spread across periods. No step reads `spread_by`: `run_file.py` checks it and the Dashboard edits it, and no call of `best_level.comparison_with_best` (effects, experiment, Segments) passes it. `best_level.SPREAD_NOTE_FOR_A_RATE`, which a Report writes, and `copilot/02-writing-a-run-file.md` R10 tell the reader to name it too. Wiring it or withdrawing it is a code change, the user's to decide.
+- [ ] D100 | aeab80b | statistics-guide | `docs/guide/top-terms.md` line 18 says the terms are found on Training alone. In describe they are found on the run's selected rows (`steps_describe._top_terms_artifacts`), which are every part where the whole population is chosen. Only explore's are Training alone.
+- [ ] D101 | 2ecc58e | statistics-guide | `docs/guide/comparison-with-the-best.md` line 62 says the overall test is the chi-square test for a yes/no Target. In an effects run the yes/no Target reaches the comparison as adjusted numbers (`effects_models._level_comparison_of`), so its test is a one-way ANOVA, as the Report's sentence there says.
+- [ ] D102 | 36cd74f | statistics-guide | `docs/guide/comparing-runs-paired.md` lines 26 and 27 say each line after the first is a model both runs fitted under one name on one Predictor list. The 90th-percentile model and the Bayesian network get no line (`predictions._paired_cards_of` leaves them out), and the entry doesn't say the 90th-percentile model is left out.
 
 ## Reviewed commits
 
@@ -1130,3 +1140,12 @@ any item is open.
 - 91debff: clean
 - a5ca09c: clean
 - 9662418: clean
+- ad93b7f: clean
+- 7e7502a: clean
+- ad16dd2: clean
+- 91e5144: clean
+- 7ff58a2: clean
+- 6558d63: clean
+- 175bb68: D98
+- 70a2824: clean
+- 7011589: clean

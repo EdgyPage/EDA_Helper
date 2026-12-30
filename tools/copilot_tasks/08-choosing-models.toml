@@ -258,25 +258,6 @@ explore goes on from its models step.
 "suite.interaction_models" = 5
 
 # No fit reads `suite.fit_weights` in 0.6, so the answer is no.
-[[task]]
-id = "T0815"
-split = "held_out"
-kind = "report_explanation"
-prompt = """
-This is a warning my run gave.
-My Split kept more of the rare strata than the data hold, so I set suite.fit_weights to "stratum". Were
-my models fitted with each stratum at its original share?
-"""
-report = """
-Warning: The Run file's suite.fit_weights is "stratum", but no fit reads it yet. Set it to null to go on
-without this warning. [table:run-plan]
-"""
-must_cite = ["table:run-plan"]
-good_answer = """
-No. No fit reads `suite.fit_weights` yet, so the models were fitted without it (table:run-plan). Set it to
-null to end the warning: that changes no result.
-"""
-
 # Ticket 87 of the 0.5 build wrote the tasks below, the held-out ones before the file was
 # edited. Each Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences.
 
@@ -356,3 +337,49 @@ good_answer = """
 
 [task.expect]
 "suite.coverage" = 0.95
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T0820"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I gave my explore run an hour for its search. The Run plan reads that as 240 fits, but then it counts only
+188. Did it lose some of my hour, and will I get all 188?
+"""
+report = """
+The search's budget is 60 minutes for each Target. The search reads it as 240 fits, in every run and on
+every computer. In all, the plan makes 188 model fits. These are the fits the plan expects, and the search
+can make more or fewer. The count can also change where class balancing adds rows, or where a model can't
+be fitted. The plan can make fewer fits than the budget's 240 for a Target, since a setting that makes a
+fit cost more than the model's default counts as more than one; a cheaper one counts as less.
+[table:run-plan-search]
+"""
+must_cite = ["table:run-plan-search"]
+good_answer = """
+Nothing was lost. A setting that makes a fit cost more than the model's default counts as more than one,
+so 188 fits can use a budget of 240 (table:run-plan-search). The 188 is what the plan expects, and the
+search can make more or fewer: the count changes where class balancing adds rows, or where a model can't
+be fitted.
+"""
+
+[[task]]
+id = "T0821"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+This is from the Run plan my explore run printed. Which of these will it fit for wait_minutes, and why
+isn't the random forest one of them?
+"""
+report = """
+For wait_minutes the run fits: baseline, ols, gradient_boosting, shallow_tree, quantile_median,
+quantile_p90. random_forest is proposed: it is fitted once its Proposal is accepted. [table:run-plan]
+"""
+must_cite = ["table:run-plan"]
+good_answer = """
+The run fits these for wait_minutes: baseline, ols, gradient_boosting, shallow_tree, quantile_median and
+quantile_p90 (table:run-plan). The random forest is only proposed so far: the run fits it once you accept
+its Proposal.
+"""

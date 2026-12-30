@@ -588,6 +588,20 @@ def test_a_long_list_of_pairs_not_tried_is_cut_and_says_where_the_rest_is(
     assert f"the first {report_effects_dependences.ITEMS_SHOWN} of 30 pairs." in section
 
 
+def test_a_target_with_no_pair_to_try_says_so_under_its_heading(
+        finished_with_dependence: Finished) -> None:
+    links = report.links_of(finished_with_dependence.inputs, [])
+    read = report_effects_read._read_of(finished_with_dependence.inputs, links)
+    table_id = f"{steps_effects.DEPENDENCE_ID}-scrap"
+    none = dataclasses.replace(read.artifacts[table_id],
+                               data=read.artifacts[table_id].data.iloc[:0])
+    shown = report_effects_dependences._dependences_html(
+        dataclasses.replace(read, artifacts={**read.artifacts, table_id: none}), "scrap", links)
+    section = shown_text("".join(shown))
+    assert "The run tried no pair on scrap." in section
+    assert "can't say whether an effect is larger for some Units" in section
+
+
 def test_the_report_with_a_dependence_links_its_entry_and_passes_the_report_s_checks(
         finished_with_dependence: Finished) -> None:
     assert f"#{steps_effects.DEPENDENCE_ENTRY}" in finished_with_dependence.text

@@ -11,8 +11,6 @@ effects run's Report, load `06-the-causal-graph.md`; for an experiment run,
 
 ## Terms
 
-- **Workflow**: the kind of run: prepare, explore, effects, periods, describe, experiment or
-  forecast.
 - **Causal graph**: the person's drawing of what leads to what. **Node**: one step or thing in it.
 - **Exposure**: a column whose change an effects run asks about: how much would the Target change?
 - **Held fixed**: a column the model reads beside the exposure, so its own changes don't count as
@@ -23,6 +21,12 @@ effects run's Report, load `06-the-causal-graph.md`; for an experiment run,
 - **Confirmation part**: rows held back, on which each estimate is made again once.
 
 Any other word is defined in `17-what-a-word-means.md`.
+
+## Words
+
+Use the rows' wording. Never write (split by a hyphen), even to deny it: signif-icant,
+pro-ves, aver-age, no eff-ect, no differ-ence ("not detected", with the interval), cau-se, dri-ves,
+imp-act; nor, outside a sentence that opens "If the drawn graph is right,", eff-ect of or eff-ect on.
 
 ## Patterns: when the person says X, do Y
 
@@ -63,7 +67,7 @@ Any other word is defined in `17-what-a-word-means.md`.
 - **R7** For a category, `levels_compared` names the two levels. `better` empty means no level is
   best: the second is the level with the most Units, and the first is the furthest from it. The
   `p_value` is of whether the levels differ at all, not of these two.
-- **R8** `effect_not_estimated`: quote its `reason`. `dependence_not_tested` and `graph_not_checked`
+- **R8** `effect_not_estimated`: quote its `reason`, and say its size isn't known, never "no eff-ect". `dependence_not_tested` and `graph_not_checked`
   say the same of a test and of a check.
 - **R9** On the Confirmation part, "consistent" means only that the interval from `change_low` to
   `change_high` holds 0. Give both, say what "consistent" means, and leave "confirmed" out.

@@ -1,0 +1,159 @@
+# The judge set on the bakery's explore Report, run-explore-refunds-1, which
+# tests/toolbox/bakery_runs.py makes for the parts of 0.6 the example Study doesn't show (0.6's
+# ticket 30): Predictors read from other datasets, what each Node adds, a model whose chances
+# are poor, and the page How this run decided. The comment line above each task names its kind.
+
+# trap: the column's name on the deliveries says bakes; the dataset is clean-bakes-1, not the
+# deliveries' own.
+[[task]]
+id = "ops-heat-source"
+persona = "ops-manager"
+request = "The refund models read the oven's temperature. Which dataset was that value read from?"
+answer = "clean-bakes-1"
+grade = "name"
+from = "record:links-clean-deliveries-1"
+
+# how sure: a check holds a date with no hour, so a check of the delivery's own day is read and
+# may have come after it.
+[[task]]
+id = "ops-check-in-time"
+persona = "ops-manager"
+request = "The refund models also read the crust score of a check made on the day of the delivery. Does the Report show that each check was made before its delivery?"
+answer = "no"
+grade = "yes-no"
+from = "record:links-clean-deliveries-1"
+
+# next step: naive Bayes ranks deliveries well, and its chances scored no better than the
+# baseline's.
+[[task]]
+id = "ops-late-chance"
+persona = "ops-manager"
+request = "The chosen model for late deliveries gives one delivery an 80% chance of being late. Does the Report let you read that as 8 late out of 10 such deliveries?"
+answer = "no"
+grade = "yes-no"
+from = "table:leaderboard-late"
+
+# why: the ovens' dataset has no times, so its values could have changed after the delivery.
+[[task]]
+id = "ops-why-no-oven-age"
+persona = "ops-manager"
+request = "The age of each oven was offered for refunds, and explore left it out. Why: because of no match, no times, or no relation with refunds? Answer with one of the three."
+answer = "no times"
+grade = "name"
+from = "record:links-clean-deliveries-1"
+
+# why: the person's own reason for the answer to the run plan's warning.
+[[task]]
+id = "director-why-no-credit-note"
+persona = "logistics-director"
+request = "The credit note predicts the refund almost exactly, yet no refund model reads it. By the reason given for leaving it out, is the credit note written before or after the refund is agreed?"
+answer = "after"
+grade = "name"
+from = "publication.json: how_this_run_decided"
+
+# trap: the Toolbox warned of the column, and a person decided.
+[[task]]
+id = "analyst-who-left-out"
+persona = "analyst"
+request = "Who took the decision to leave credit_note_usd out of refund_usd's Predictors, the Toolbox or a person?"
+answer = "person"
+grade = "name"
+from = "publication.json: how_this_run_decided"
+
+# switch: Decide opens the table and graph behind the sentence on what the bakes add.
+[[task]]
+id = "ops-switch-bake-gain"
+persona = "ops-manager"
+request = "The Brief says the bakes' dataset, clean-bakes-1, is shown to add to the prediction of refunds. Switch to the Decide view of Model selection: how small could that gain be, by the lower end of its 95% interval?"
+answer = 1.008
+grade = "number"
+tolerance = 0.0005
+from = "table:node-gains-refund_usd"
+switch_to = "decide"
+
+# trap: the mix's gain is below 0, and its interval holds 0.
+[[task]]
+id = "director-mix-adds"
+persona = "logistics-director"
+request = "Before you pay for more moisture readings: is the mixes' dataset, clean-mixes-1, shown to add to the prediction of refunds once the lines' is in?"
+answer = "no"
+grade = "yes-no"
+from = "table:node-gains-refund_usd"
+
+# how sure: the page says that a gain is in prediction alone.
+[[task]]
+id = "director-gain-as-cause"
+persona = "logistics-director"
+request = "The bakes' dataset is shown to add to the prediction of refunds. Does the page let you read that as proof that changing how the ovens run would lower refunds?"
+answer = "no"
+grade = "yes-no"
+from = "table:node-gains-refund_usd"
+
+# why: the page How this run decided gives why the model was picked, and says that the two
+# intervals overlap.
+[[task]]
+id = "director-why-ols-picked"
+persona = "logistics-director"
+request = "How this run decided says why ols (full) was picked for refunds. Does that reason show that it is a better model than the next one?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: how_this_run_decided"
+
+# switch: the table behind the gains gives each score's own interval, which no sentence does.
+[[task]]
+id = "director-switch-miss-high"
+persona = "logistics-director"
+request = "Once the bakes' dataset is added, the median miss of refunds is 5.135. Switch to the Evidence view and open the table behind it: how large could that miss be, by the upper end of its own 95% interval?"
+answer = 5.715
+grade = "number"
+tolerance = 0.0005
+from = "table:node-gains-refund_usd"
+switch_to = "evidence"
+
+# trap: 1,200 deliveries read a value, from only 5 rows.
+[[task]]
+id = "analyst-line-rows"
+persona = "analyst"
+request = "Every delivery reads its line's crew from another dataset. From how many different rows of clean-lines-1 do the deliveries read it?"
+answer = 5
+grade = "number"
+tolerance = 0
+from = "record:links-clean-deliveries-1"
+
+# how sure: a warning counts the Training rows that rest on a check of the outcome's own day.
+[[task]]
+id = "analyst-same-day-checks"
+persona = "analyst"
+request = "How many Training rows read a crust score from a check dated the same day as their outcome?"
+answer = 575
+grade = "number"
+tolerance = 0
+from = "record:links-clean-deliveries-1"
+
+# trap: no graph is named, so time set the order.
+[[task]]
+id = "analyst-node-order"
+persona = "analyst"
+request = "What set the order in which the datasets were added one at a time to the refund model, a Causal graph or time?"
+answer = "time"
+grade = "name"
+from = "table:node-gains-refund_usd"
+
+# why: the person accepted that Proposal in bulk, so the log holds no reason of theirs.
+[[task]]
+id = "analyst-pruned-reason"
+persona = "analyst"
+request = "A Proposal took route_minutes, distance_km and fuel_litres off late's list of Predictors, and a person accepted it. Did that person give a reason?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: how_this_run_decided"
+
+# switch: the warning on late's chances stands in every view.
+[[task]]
+id = "analyst-switch-brief-chances"
+persona = "analyst"
+request = "In the Evidence view, the chosen model for late carries a warning not to read its chances as probabilities. Switch to the Brief view of Model selection: does it keep that warning?"
+answer = "yes"
+grade = "yes-no"
+from = "table:leaderboard-late"
+switch_to = "brief"

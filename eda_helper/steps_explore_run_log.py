@@ -30,7 +30,7 @@ from .records import ArtifactData, Decision, LogRow, StepInputs, StepResult
 from .reduction import _WORKING_BYTES as NEAREST_BYTES
 from .run_file import COMBINED, SAMPLE_ROWS_SETTING, read_run_file
 from .run_log import record_action
-from .run_log.actions import CUTOFF_RULE, PERSON, TOOLBOX
+from .run_log.actions import PERSON, TOOLBOX
 from .run_log.lineage import decision_in
 from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_behind,
                           settled_text, sources_of_link)
@@ -203,9 +203,10 @@ def _log_links(rows: list[LogRow], record: ArtifactData, run_file: dict[str, obj
             cutoff = f"{cutoff}, or {record.data['cutoff_column']} where that is earlier"
         log_link(rows, link, is_named=link["dataset"] in named, evidence=record.id,
                  how=f"Its rows are matched to the Target's by {keys}.",
-                 when=(f"{CUTOFF_RULE[0].upper()}{CUTOFF_RULE[1:]}. {link['known_at']} says "
-                       "when a row was known, and the cutoff is the Target row's "
-                       f"{cutoff}."),
+                 when=(f"The cutoff is the Target row's {cutoff}, and {link['known_at']} says "
+                       "when a row was known. Only a row known before the cutoff is read. "
+                       "Where either of the two has no hour, a row dated the cutoff's own day "
+                       "is read too, though it may have come after the cutoff."),
                  parameters=_link_parameters_of(link, record.data))
     for warning in record.data["left_out"]:
         record_action(rows, "dataset_left_out", evidence=record.id,

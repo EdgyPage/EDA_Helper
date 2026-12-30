@@ -77,7 +77,8 @@ id = "T3304"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What does this warning about dates mean for my scores, and what can I do about it?
+My explore run's Report says this about the dates in our staffing, which is in another dataset than our orders.
+What does it mean for my scores, and what can I do about it?
 """
 report = """
 There are only dates in clean-staffing-1's worked_on, with no time of day, so the order within the day

@@ -299,6 +299,18 @@ def test_an_order_set_by_time_shows_the_times_that_set_it(timed_run: Run, drawn_
     assert "was typically known" not in report_words(drawn_run)
 
 
+def test_the_log_names_the_cutoff_before_which_rows_are_read(timed_run: Run) -> None:
+    # 0.6's ticket 30: a floor reader met "the cutoff's own day" before any word on the cutoff.
+    words = report_words(timed_run)
+    assert ("The cutoff is the Target row's shipped, and baked_at says when a row was known. "
+            "Only a row known before the cutoff is read.") in html.unescape(words)
+
+
+def test_the_table_says_what_changes_predictions_means(timed_run: Run) -> None:
+    assert ("changes_predictions says \"no\" where the Node changed no Validation row's "
+            "prediction") in html.unescape(report_words(timed_run))
+
+
 def order_sentence(links: list[dict[str, object]], cutoff_column: str | None = None) -> str:
     return report_explore_node_gains._node_order_sentence(
         steps_explore_node_gains.ORDERED_BY_TIME, [], links, cutoff_column)
@@ -308,6 +320,14 @@ def test_the_times_of_an_order_are_before_the_cutoff_where_the_run_file_names_on
     link = {"dataset": BAKES, "known_at": "baked_at", "typical_lead_hours": 240.0}
     assert (f"{BAKES} was typically known 10 days before the row's cutoff"
             in order_sentence([link], "planned_at"))
+
+
+def test_an_order_says_where_a_date_alone_puts_a_value_on_the_outcome_s_day() -> None:
+    said = order_sentence([
+        {"dataset": BAKES, "known_at": "baked_at", "typical_lead_hours": 12.0},
+        {"dataset": MIXES, "known_at": "mixed_on", "typical_lead_hours": 0.0}])
+    assert f"{MIXES} was typically dated the day of the outcome, with no hour" in said
+    assert "0 hours" not in said
 
 
 def test_an_order_says_which_nodes_never_change_and_which_no_row_reads() -> None:

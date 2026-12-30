@@ -312,3 +312,44 @@ No. `weight_files` gives the hash of each of the two files that hold the model's
 it predicts from: logit-full.npz and logit-full.json (model-card:late-logit-full). How the classes were
 balanced is under `weights`, where `class_balance` is none.
 """
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T1915"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+This is from a Model card. So it's the unloading crew that drives how long a truck waits?
+"""
+report = """
+The Model card of gradient_boosting (full), for wait_minutes. [model-card:wait_minutes-gradient_boosting-full]
+Permutation importance on complete Validation rows, 1,450 rows. Importance (median miss in minutes): crew
+3.4, pallets 1.9, dock 0.2. A positive value means shuffling made the score worse.
+"""
+must_cite = ["model-card:wait_minutes-gradient_boosting-full"]
+good_answer = """
+The card says what this model leans on, not why trucks wait
+(model-card:wait_minutes-gradient_boosting-full). Shuffling crew on the 1,450 Validation rows raised its
+median miss by 3.4 minutes, against 1.9 for pallets and 0.2 for dock. So it relies on crew most.
+"""
+
+[[task]]
+id = "T1916"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Here is a Model card. Is the difference between the two docks significant, and is the 0.8 an average?
+"""
+report = """
+The Model card of ols (pruned), for wait_minutes. [model-card:wait_minutes-ols-pruned]
+Link function is identity. The first level of dock is A. Coefficients: dock B 0.8 (95% interval −0.3 to
+1.9); pallets 0.6 (95% interval 0.5 to 0.7).
+"""
+must_cite = ["model-card:wait_minutes-ols-pruned"]
+good_answer = """
+The 0.8 is dock B's coefficient: this model's prediction of wait_minutes is 0.8 higher at dock B than at
+dock A, the comparison level, with the same pallets (model-card:wait_minutes-ols-pruned). Its 95% interval,
+−0.3 to 1.9, holds 0, so the card doesn't show which dock waits longer.
+"""

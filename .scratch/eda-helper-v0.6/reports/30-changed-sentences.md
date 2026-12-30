@@ -144,6 +144,18 @@ Contents: [the ten that matter most](#the-ten-changes-that-matter-most),
   - 0.5: "A group holds one value, so its spread is 0 and no ratio can be taken."
   - Now: "north holds one value repeated, a spread of 0, so no ratio can be taken."
 
+- **The search's winner beside the best plain fit, on Confirmation**
+  - 0.5: "... scored 0.4845 higher in median error than the best plain fit, gradient_boosting (pruned) (95% interval
+    −1.316 to 0.4517, from the paired difference on the same Unit resamples)."
+  - Now: "... scored 0.4845 higher in median error than the best plain fit, gradient_boosting (pruned) (95% interval from
+    1.316 higher to 0.4517 lower, by the paired difference on the same Unit resamples)."
+  - Note: 0.5 gave the size without its sign beside an interval with one, so the number looked outside its own interval.
+- **Prediction coverage in each Segment, the fold's line**
+  - 0.5: "Prediction set coverage in each Segment: 4 of 36 rows carry a warning, open to read"
+  - Now: "Prediction set coverage in each Segment: 6 of 54 rows carry a warning (site = harbour and site = west), open
+    to read"
+  - Note: It names them only where they are three or fewer.
+
 ## Effects
 
 - **How an effect is worked out: Units that share a row**
@@ -221,6 +233,11 @@ changed as in explore.
     Ljung-Box's test of whether the weeks follow one another and, where they cover two years, a test of the year's
     shape). That doesn't show that there is none, but seasonal naive (the same week a year before), the reference,
     is kept: another method is kept only where its MAE is lower and the test shows a pattern."
+- **Above the Confirmation page's graph**
+  - 0.5: "MASE divides this MAE by seasonal naive's MAE over all the weeks before Confirmation, so seasonal naive's
+    own MASE on the Validation weeks need not be 1."
+  - Now: The same, then: "The graph below is of the Validation weeks, where the methods were compared, so it doesn't
+    show the MAE above. On the Confirmation weeks only the method kept, seasonal naive, was scored."
 - **The first week ahead**
   - 0.5: "In the week of 2026-03-02, orders is expected between 410 and 520 (80% interval)."
   - Now: "In the week of 2026-03-02, orders is expected between 410 and 520 (80% interval). The interval rests on 4
@@ -504,6 +521,12 @@ measures, and why no mean for skewed data. All of the entries now name the sourc
 ## New in 0.6, with no earlier form
 
 - **Overview:** each effect found to depend on another column.
+- **Explore, Confirmation:** that the models of a skewed Target share one prediction interval, so equal coverage doesn't
+  say which is better.
+- **Effects:** that the run tried no pair, where the drawn graph gives none.
+- **Experiment:** how many rows are in no combination of the Factors, on the design's page and the checks'.
+- **Overview, the scripts:** that a match doesn't show that the run's choices were good ones, and which column of the
+  predicting script's file marks a row whose interval isn't to be trusted.
 - **How this run decided:** the whole page, in every Report.
 - **Every page:** the Notes button and its panel.
 - **Explore, opening and Predictors:** which dataset each Predictor is read from, what was checked about each link,

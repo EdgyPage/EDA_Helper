@@ -66,7 +66,7 @@ Any other word is defined in `17-what-a-word-means.md`.
 - **R10** What a log leaves out goes by the run's Workflow: file 29's R1 to R4 say it for each, and file 30's R1, R11 and R15 for a forecast, periods or describe run.
 - **R11** The log holds no row of the data, but it can hold levels of a category and any reason a person typed: tell the person to read it before they share it.
 - **R12** "full" at the end of an identifier is every Predictor offered. "searched", with a number, is a set the search chose, which the row's `predictors` lists.
-- **R13** Quote numbers as the rows give them, with the Artifact id in `evidence`; never compute one.
+- **R13** Quote numbers as the rows give them, with the Artifact id in `evidence`; never compute one. An answer to a Proposal has no `evidence`: give that of its `proposal_made` row.
 - **R14** In a model's parameters, `straightened` names the columns it reads through a power, such as a log, and `preparation` is `as_is` or `straightened`: file `37-straightened-columns.md`.
 
 ## Worked patterns
@@ -85,9 +85,9 @@ Reply: EDA Helper's search dropped late-knn-full: its gain over the baseline was
 
 ### W3: a column left out
 
-Row: "12, proposal_accepted, fax_number, person, drop:fax_number, Nobody sends a fax."
+Rows: "11, proposal_made, pager_code, toolbox, drop:pager_code, table:column-profile", "15, proposal_accepted, pager_code, person, drop:pager_code, Nobody carries a pager."
 
-Reply: A person left fax_number out, by accepting the Proposal drop:fax_number. Their reason: "Nobody sends a fax." (row 12).
+Reply: A person left pager_code out, by accepting the Proposal drop:pager_code. Their reason: "Nobody carries a pager." (row 15). EDA Helper had offered it, on what table:column-profile shows (row 11).
 
 ### W4: no answer in the log
 

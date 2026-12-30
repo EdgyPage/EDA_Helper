@@ -262,3 +262,22 @@ good_answer = """
 It changes none of them. `suite.fit_weights` is set to "stratum", and no fit reads that setting yet
 (table:run-plan). Set it to null in the Run file to go on without the warning.
 """
+
+[[task]]
+id = "T1610"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+This is a warning my run gave.
+My Split kept more of the rare strata than the data hold, so I set suite.fit_weights to "stratum". Were
+my models fitted with each stratum at its original share?
+"""
+report = """
+Warning: The Run file's suite.fit_weights is "stratum", but no fit reads it yet. Set it to null to go on
+without this warning. [table:run-plan]
+"""
+must_cite = ["table:run-plan"]
+good_answer = """
+No. No fit reads `suite.fit_weights` yet, so the models were fitted without it (table:run-plan). Set it to
+null to end the warning: that changes no result.
+"""

@@ -395,6 +395,8 @@ def test_the_confirmation_topic_draws_the_methods_scores_not_the_forecast_again(
     forecasts = set(graph_ids.findall(topic(run, "forecast_results")))
     drawn = set(graph_ids.findall(checked))
     assert drawn and not drawn & forecasts, drawn
+    # 0.6's ticket 30: three readers nearly took the graph's MAE for the Confirmation weeks'.
+    assert "The graph below is of the Validation weeks" in shown_words(checked)
 
 
 def test_the_index_lists_every_topic_filled_or_with_its_reason(example: Forecasted) -> None:

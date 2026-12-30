@@ -26,17 +26,19 @@ from .report_explore_segments import (
 )
 from .steps_explore_confirmation import SEARCH_GAIN
 from .text import number_text
-from .wording import count_of, level_words
+from .wording import count_of, joined_as_list, level_words
 from .report_explore_shared import (
     CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _measure_words,
     _openings_count_of, _openings_sentence, _packet_pointer, _row_estimate_of, how_computed,
 )
-from .steps_explore_model_intervals import _interval_kind
+from .steps_explore_model_intervals import NETWORK, PREDICTION_INTERVALS, _interval_kind
 from .text import percent_text
 from .steps_explore_model_costs import CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION
 
 # What a finding on the chosen model's Validation score says beside it.
 # What a coverage row's Warning says where no confidence interval was measured.
+# How many Segments that warn a folded coverage table's line names.
+MOST_SEGMENTS_NAMED = 3
 UNDECIDED = "Undecided: no confidence interval, for the reason the coverage column gives."
 SELECTION_LIMITATION = ("Choosing the best of several models on the Validation part can make "
                         "its score there optimistic.")
@@ -147,26 +149,30 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
 
 def _search_gain_html(gain: ArtifactData, links: report.ReportLinks) -> str:
     """How much better each view's winner, a search's candidate, scored than the best plain
-    fit on the Confirmation part, with its paired interval; where that holds 0, that no
+    fit on the Confirmation part, with its paired interval, each end saying its own way as the
+    gain does ("from 1.32 higher to 0.45 lower"); where that holds 0, that no
     difference was shown, never that the two do as well; where it lies wholly below 0, that
     the plain fit did better."""
     sentences = []
     for row in gain.data.to_dict("records"):
         measure = "median error" if row["measure"] == "median_error" else "AUC"
-        lower = row["measure"] == "median_error"
-        better = "lower" if lower == (row["gain"] >= 0) else "higher"
+        better, worse = ("lower", "higher") if row["measure"] == "median_error" else (
+            "higher", "lower")
+        gain_said, low_said, high_said = (
+            f"{number_text(abs(row[name]))} {better if row[name] >= 0 else worse}"
+            for name in ("gain", "gain_low", "gain_high"))
         sentence = (f"On the Confirmation part, the winner, {row['winner']}, a candidate of "
-                    f"the guided search, scored {number_text(abs(row['gain']))} {better} in "
+                    f"the guided search, scored {gain_said} in "
                     f"{measure} than the best plain fit, {row['plain_fit']} "
                     f"({level_words(links.level, 'interval')} "
-                    f"{number_text(row['gain_low'])} to {number_text(row['gain_high'])}, from "
+                    f"from {low_said} to {high_said}, by "
                     "the paired difference on the same Unit resamples).")
         if row["gain_low"] <= 0 <= row["gain_high"]:
             sentence += (" Its interval includes 0, so the search's gain wasn't confirmed: "
                          "no difference was shown between the two on the Confirmation part.")
         elif row["gain_high"] < 0:
-            sentence += (" Its interval lies wholly below 0: the plain fit did better on the "
-                         "Confirmation part than the search's winner.")
+            sentence += (" The whole interval is on the plain fit's side: the plain fit did "
+                         "better on the Confirmation part than the search's winner.")
         sentences.append(page.escaped_text(sentence))
     return (f"<p>{' '.join(sentences)} {report.citation_chips([gain.id], links)} "
             f'(<span class="n">n = {number_text(gain.n)}</span> Confirmation rows).</p>')
@@ -215,7 +221,8 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
              "Units, or the Unit resamples give no spread, a share has no confidence "
              "interval: its coverage says which, and its warning is left undecided. Evidence: "
              f"{report.citation_chips([coverage.id], links)} "
-             f"{report.available_guide_links(entry, links)}</p>")
+             f"{report.available_guide_links(entry, links)}</p>"
+             f"{_shared_ends_html(str(profile['target']), links)}")
     table = pd.DataFrame({
         "Model": data["model"], "Segment": data["segment"], "Rows": data["rows"],
         f"Prediction {kind} coverage": data["sentence"],
@@ -231,18 +238,44 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
         summary = f"Prediction {kind} coverage in each Segment"
         if len(by_segment) > LONG_TABLE_ROWS:
             segments = page.collapsed(
-                f"{summary}: {_warned_text(by_segment['Warning'])}, open to read", segments)
+                f"{summary}: {_warned_text(by_segment['Warning'], by_segment['Segment'])}, "
+                "open to read", segments)
         shown.append(segments)
     return "\n".join(shown)
 
 
-def _warned_text(warnings: pd.Series) -> str:
-    """How many coverage rows carry a warning in `warnings`, and apart from them how many are
-    undecided, where nothing was measured."""
+def _shared_ends_html(target: str, links: report.ReportLinks) -> str:
+    """For a skewed `target`, whose intervals are measured from two quantile regressions that
+    its models share, that the coverage is therefore the same for each model; "" for any other,
+    and where fewer than two models share them."""
+    table = links.artifacts.get(artifact_id_of(PREDICTION_INTERVALS, target))
+    if table is None or "quantile_ends" not in table.data:
+        return ""
+    models = table.data.loc[table.data["quantile_ends"].astype(bool), "model"].unique()
+    sharing = [model for model in models if model != NETWORK]
+    if len(sharing) < 2:
+        return ""
+    but = f", {NETWORK} aside," if NETWORK in models else ""
+    text = (f"{target} is skewed, so an interval's two ends come from two quantile "
+            "regressions, one for its low values and one for its high ones. Every model "
+            f"here{but} shares those two, so its interval doesn't depend on its own "
+            "predictions, and its coverage is the same as the others'. The shares below don't "
+            "say which model is better.")
+    return f"<p>{page.escaped_text(text)}</p>"
+
+
+def _warned_text(warnings: pd.Series, segments: pd.Series) -> str:
+    """How many coverage rows carry a warning in `warnings`, with which of the `segments`, one a
+    row, where they are few, and apart from them how many are undecided, where nothing was
+    measured."""
     undecided = int(warnings.eq(UNDECIDED).sum())
-    warned = int(warnings.ne("").sum()) - undecided
+    is_warned = warnings.ne("") & warnings.ne(UNDECIDED)
+    warned = int(is_warned.sum())
     text = (f"{number_text(warned)} of {count_of(len(warnings), 'row')} "
             f"{'carries' if warned == 1 else 'carry'} a warning")
+    named = list(segments[is_warned].unique())
+    if 0 < len(named) <= MOST_SEGMENTS_NAMED:
+        text += f" ({joined_as_list(named)})"
     if undecided:
         text += f" and {number_text(undecided)} {'is' if undecided == 1 else 'are'} undecided"
     return text
