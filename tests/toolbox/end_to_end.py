@@ -214,7 +214,9 @@ def assert_prior_exposure(done: Ran, earlier: Ran) -> None:
     history = overview.split('<section id="exposure">')[1].split("</section>")[0]
     rows = re.findall(r"<li>(.*?)</li>", history)
     assert len(rows) == len(set(rows))
-    said = ", " if earlier is not done else " itself, whose Report was written before this one, "
+    said = ", "
+    if earlier is done:
+        said = " itself, whose Report was written before this one, "
     assert re.search(rf"<li>Run {re.escape(earlier.folder.name)}{said}[^<]+ — possible</li>",
                      history)
 
