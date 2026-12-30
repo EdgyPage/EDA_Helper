@@ -1,7 +1,7 @@
 # 30: The guide, the Copilot files and the readers for 0.6
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
 
 ## What to build
@@ -299,3 +299,8 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
     again: the sweep has to run again before an export anyway.
   - **Report tasks:** four requests used the old words ("hold up", "mostly go away"), so they ask in the new ones. Their answers are the same.
   - Outside Files: the modules above and their tests, `CONTEXT.md`'s entry "Held up", now "Consistent", and ADR 0003's list of Decide's groups.
+
+- 2026-12-29, maintainer. **The ticket is done.** The Copilot files, the guide, the README and `CHANGES.md` say what 0.6 does; the held-out sweep, the
+  personas and the beginner reader have run, and what they found is mended or in 0.7's notes. On `c2c24320` the standard tests ran whole:
+  four failures, all in tests of old words or a heading, mended and passing. **Before an export** the held-out sweep runs once more, after the
+  user raises the version.

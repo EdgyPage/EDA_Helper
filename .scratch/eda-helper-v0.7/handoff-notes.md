@@ -150,3 +150,15 @@ Found by 0.6's [34](../eda-helper-v0.6/issues/34-effects-and-experiments-replay.
 change the model. On 60 made series of each kind the misses changed by chance alone, but on the example's West series they went from
 442 to 601, and South's from 928 to 1,013. Try choosing among a few d by the held-out weeks themselves, which are comparable across
 d, and measure it on series of many lengths. A new row with no date also has no history in a predicting script (26).
+
+## The speeds, on an idle computer (0.6's 38)
+
+The shipped `eda_helper/rates.json` is 21 December's, from before 0.5's search was finished. Measure the Runtime profile as
+`docs/runtime-growth.md` says, once 0.7's steps are settled, with nothing else running (other sessions and Codex too), and refresh the rates
+from it. Ask the user for the time first. Check the load before, during and after, and throw the run away if anything else ran.
+
+## `predict` in the Toolbox takes fewer models than the scripts do
+
+Found at 0.6's end: `run.model(...).predict(...)` refuses a model that reads a mean over a group, which is nearly every one once those features
+are accepted, and can't open a model that the search found, which is what explore picks. The predicting script does both. Either teach
+`predict` the same, or have it run the script's own functions.

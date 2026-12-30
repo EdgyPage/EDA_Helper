@@ -32,14 +32,14 @@ Tick each with the commit or the result.
 - [x] **The growth tests,** whole, on 2026-12-29 at `bd418ef8`: 12 failures. Eight were timing alone, and each passed in the two last of
   three runs on their own. Four had fallen behind the search, mended in `c0962b55`, and pass. Nothing in the Toolbox grows faster than it did.
 - [x] **A drift review of what came after the review,** up to `6ae83ff3`: D90 and D91, mended in `49438765`. What comes after goes before the next push.
-- [ ] **A closer drift review.** The changed modules' words, the Dashboard's form and the Copilot tasks' answers were read on 2026-12-29 (D82 to
-  D89, all mended), and the changed Copilot files (D90, D91). Left: the Statistics guide's entries, after 30's readers, who change words.
+- [x] **A closer drift review.** Every changed module's words, the Dashboard's form, the Copilot tasks' answers, the changed Copilot files and the
+  Statistics guide's entries were read on 2026-12-29: D82 to D104, all mended but D94, a false alarm.
 - [x] **The standard tests, whole,** on Linux on 2026-12-29, on the newest libraries and on the oldest: they pass but for five that read the host's name.
 - [ ] **The nightly's tests** (`tools/run_tests.py nightly`), but for the full-size walks, which need the user's OK here.
   GitHub's nightly runs them from `main`'s workflow: read its first run on the pushed code.
 - [x] **The usage and CI records,** in `2e06d4c7`. Run from a worktree, `claude_usage.py` needs `--transcripts` with the main folder's transcripts.
   Once more at the end.
-- [ ] **The README walk** by the beginner reader, once 30's words are settled.
+- [x] **The README walk:** [the beginner reader's report](../reports/30-beginner-reader.md), each stop answered in 30's Comments.
 - [x] **The small speed miss** in the `mutual_information` screen: it passed in three runs on its own.
 
 ## What is left, in this order
