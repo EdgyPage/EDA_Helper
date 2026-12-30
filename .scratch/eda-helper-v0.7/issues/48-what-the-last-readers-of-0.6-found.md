@@ -1,0 +1,27 @@
+# 48 · What the last readers of 0.6 found
+
+Type: task
+Status: open
+Blocked by: 11, 16, 43, 44
+
+From 0.6's 30, by its [beginner reader](../../eda-helper-v0.6/reports/30-beginner-reader.md) and its [persona sweep](../../eda-helper-v0.6/reports/30-persona-sweep.md), as
+[the handoff notes](../handoff-notes.md#what-the-last-readings-of-06-left) list them. It comes after the tickets that change the same pages, since some of these pages will be new by then.
+
+## What to build
+
+**Mend, no decision needed:** stops 22, 23, 24, 27, 33 and 34 of the reader. 34, a model's three names, is 05's: check that it is gone. 33 is 44's: check too.
+
+**Ask the user, with a prototype of each** (`docs/agents/prototypes.md`): what tops the overview, links to headings inside a page, what the question about a missing arrow says, Forecast's repeated warning, and the four longest pages.
+
+**The best level across explore's Segments** (`segments_best_level.py`): built in 0.4, tested, and called by no step, so no Report has shown it. Wire it to a Segment graph or take it out. The user decides.
+
+## Files
+
+`report_explore*.py`, `report_overview*.py`, `report_forecast.py`, `run_plan.py`, `segments_best_level.py`, the README template, tests, `CHANGES.md`.
+
+## Done when
+
+- Each stop and choice is mended, or answered here with why not.
+- The beginner reader and the persona readers have read the pages again.
+
+## Comments

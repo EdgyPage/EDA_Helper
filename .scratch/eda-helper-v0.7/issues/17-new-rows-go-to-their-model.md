@@ -16,10 +16,11 @@ The script that predicts new rows, from 0.6's ticket 26, does the routing ([D16]
 - Each output row names its set, decision branch, serving model, rule in plain words and any warning. A refused row records why it has no prediction.
 - `routing="off"` sends every row to the all-rows model. Another setting picks the readable, black-box or both-kinds set ([D51](../decisions.md#d51---round-2-how-far-upstream-which-models-are-readable-and-what-serves)), and each row says which set served it.
 - It closes with how many rows went to each model, and how many had no Segment of their own.
+- **`run.model(...).predict(...)` does the same.** Today it refuses a model that reads a mean over a group, and can't open a model the search found, where the script does both (0.6's last note). One path through the script's own functions, and not a second one.
 
 ## Files
 
-0.6's module for that script, `replay_functions.py`, `replay_script.py`, tests, the guide, `CHANGES.md`.
+`predict_script.py`, `predict_recipe.py`, `predict_learned.py`, `predict_script_text.py`, `predict_functions.py`, `predict_linked.py`, `predict_notes.py`, `predictions.py`, `replay_functions.py`, tests, the guide, `CHANGES.md`.
 
 ## Done when
 

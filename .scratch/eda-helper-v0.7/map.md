@@ -98,7 +98,7 @@ flowchart TD
 
 ## The build
 
-**46 tickets:** six done, three to measure now, 26 to build, eight for after, three for 0.8. In this order:
+**48 tickets:** six done, three to measure now, 26 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
@@ -111,7 +111,7 @@ flowchart TD
 | One set of models | [15](issues/15-the-router-and-its-rivals.md), [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) | Chosen once and frozen, new rows served, any fit or branch made again. |
 | Said and shown | [37](issues/37-independent-relationship-checks.md), [11](issues/11-breaks-in-the-report.md), [16](issues/16-segments-side-by-side.md), [43](issues/43-watch-the-search-from-its-log.md), [44](issues/44-look-at-the-models-themselves.md) | Which parts held up, the shapes, the Segments, how the search went, and the models themselves. |
 | Checked whole | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) | The finished build against its rivals, then the guides. |
-| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md), [35](issues/35-arima-differencing.md) | Each decided on its own. |
+| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md), [35](issues/35-arima-differencing.md), [47](issues/47-the-speeds-on-an-idle-computer.md), [48](issues/48-what-the-last-readers-of-0.6-found.md) | Each decided on its own. |
 | 0.8 (D50) | [33](issues/33-explain-one-prediction.md), [36](issues/36-business-cost-and-decision-policies.md), [38](issues/38-unified-report-and-sharing.md) | One row's what-if page, choosing by cost, the shared copy. |
 | Done | [01](issues/01-the-adversarial-set.md), [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md), [28](issues/28-ratios-for-yes-no-targets.md), [32](issues/32-protect-the-plain-reference.md) | The six measurements the build rests on. |
 

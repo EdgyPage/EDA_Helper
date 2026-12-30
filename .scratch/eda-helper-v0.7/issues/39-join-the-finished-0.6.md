@@ -24,3 +24,9 @@ This folder's tickets, `tests/toolbox/shaped_studies.py`, and whatever the merge
 - Every ticket from 05 to 20 names files that exist.
 
 ## Comments
+
+- 2026-12-30, preparing, on `build/v07-39`, from dev at `c5ef8efd`. The user set the goal: "Monitor the .6 Session and begin the remainder of the .7 map in phased builds as relevant." The merge into dev waits for 0.6 to say that it is closed.
+  - *The merge:* one conflict, in the handoff notes, where 0.6 added two notes at the end. Both are kept.
+  - *Every file named exists.* The names not found are Codex's, on its branch, or files a ticket makes. 17 named "0.6's module", which became seven, now listed.
+  - *What the tickets say of the search still holds.* Its modules changed by 11 lines in `search.py`, 19 in `search_comparisons.py` and nothing in the other `steps_explore_search*` ones.
+  - *What 0.6 left* has tickets: `predict` in 17, the speeds in [47](47-the-speeds-on-an-idle-computer.md), and the last readers' findings in [48](48-what-the-last-readers-of-0.6-found.md).
