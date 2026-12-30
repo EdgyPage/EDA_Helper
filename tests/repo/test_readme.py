@@ -75,14 +75,14 @@ QUOTED_PRINTS = [
     "No Proposal waits for a Decision now",
 ]
 # What the README says explore's second stop makes, by the kind each Proposal's id starts with
-# and its Target. They are a person's run, at the floor pins (requirements.txt) and the Toolbox's
-# own `intervals.RESAMPLES`. The walk's few resamples (`explore_walks.RESAMPLES`) give other
-# intervals, so it also makes MADE_AT_FEW_RESAMPLES, and prints FLOOR_COUNTS. All are held only at
-# the floor, since newer libraries may make one or two more or fewer (user decision 2026-12-14; at
-# the newest, the interaction screen passes one more Interaction feature).
+# and its Target. They are a person's run, at the floor pins (requirements.txt) and the
+# Toolbox's own `intervals.RESAMPLES`. The walk's few resamples (`explore_walks.RESAMPLES`) give
+# other intervals, so it also makes MADE_AT_FEW_RESAMPLES, and prints FLOOR_COUNTS. All are held
+# only at the floor, since newer libraries may make one or two more or fewer (user decision
+# 2026-12-14; at the newest, the interaction screen passes one more Interaction feature).
 README_COUNTS = {("feature", "order_value"): 8, ("interaction", "order_value"): 8,
-                 ("model", "order_value"): 5, ("feature", "late"): 5, ("interaction", "late"): 3,
-                 ("model", "late"): 0}
+                 ("model", "order_value"): 5, ("feature", "late"): 5,
+                 ("interaction", "late"): 3, ("model", "late"): 0}
 LATE_FOREST = "model:late:random_forest"
 MADE_AT_FEW_RESAMPLES = ["feature:late:splines:distance_km_log", LATE_FOREST]
 FLOOR_COUNTS = [f"Proposals accepted in bulk: "
@@ -101,9 +101,9 @@ REPORT_HEADINGS = {
 SHIPPED = ["eda_helper/", "eda_helper/guide.html", "copilot/", "copilot/00-start-here.md",
            "CHANGES.md", "LICENSE", "requirements.txt"]
 SHIPPED_FOLDERS = ("eda_helper/", "copilot/")
-# The model Proposals explore's step 7 makes and waits for, which the README's step 19
-# accepts at that stop and its step 21 reads (0.2 ticket 19, Q8). The walk makes LATE_FOREST too,
-# which the README says a person may see.
+# The model Proposals explore's step 7 makes and waits for, which the README's step 19 accepts
+# at that stop and its step 21 reads (0.2 ticket 19, Q8). The walk makes LATE_FOREST too, which
+# the README says a person may see.
 MODELS_ACCEPTED = ["model:order_value:gamma_regression", "model:order_value:log_ols",
                    "model:order_value:robust_regression", "model:order_value:elastic_net",
                    "model:order_value:random_forest"]
@@ -115,13 +115,13 @@ SMALL_LATE_GAPS = ("There the miss is only a little larger than overall, while a
 # File names the brief sections give as examples, which the walk doesn't make.
 EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1",
                        "packet/cleaning/", "new-orders.csv", "predictions.csv"]
-# Why every shared-gap Lead of the example is partial, as the README's step 20 says it: two years
-# of data, and a Lead's persistence is tested only from three
+# Why every shared-gap Lead of the example is partial, as the README's step 20 says it: two
+# years of data, and a Lead's persistence is tested only from three
 # (`leads.YEARS_TO_TEST_PERSISTENCE`). It quotes how the page opens each.
 PARTIAL_LEAD_OPENS = "Lead that didn't pass every check"
-EVERY_LEAD_PARTIAL = (f'opens "{PARTIAL_LEAD_OPENS}". With two years of data, as here, every one '
-                      "of them does: whether a Lead's extra miss persists into later data is "
-                      "tested only with three years or more.")
+EVERY_LEAD_PARTIAL = (f'opens "{PARTIAL_LEAD_OPENS}". With two years of data, as here, every '
+                      "one of them does: whether a Lead's extra miss persists into later data "
+                      "is tested only with three years or more.")
 # What the periods paragraph says of the Period set a periods run may not write.
 PERIOD_SET_ONLY_WHEN_KEPT = ("writes a **Period set**, the Derived set holding its Period "
                              "column, only when it keeps a Period, which the example may not")
