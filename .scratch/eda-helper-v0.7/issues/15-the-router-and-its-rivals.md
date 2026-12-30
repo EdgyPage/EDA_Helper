@@ -26,6 +26,8 @@ The three are compared on the same rows, with the gaps between them and their in
 - The first is the search's winner by 32's rule. Where a simpler answer wins though another scored better, the list says so in place of looking out of order.
 - Each has its number, full name, Segments, size, scores with their intervals, its gap to the first and the signal it recovered (45).
 - **Each family's best stays beside the lists, wherever it ranks,** as today, so that no family hides behind the winner (`family_best`). A family is readable or black-box, so it stands beside its own search's list. A set is no family: its models are named with theirs.
+- **And each family's top five** (D59): the family's best is shown, and opens to its five best different models, by the same rule for near copies. They are fits the search has made and scored, so nothing is fitted for this. Each has its number, scores, size and signal recovered, and a script when asked for (18). Only a family's best is
+  checked on Confirmation with the lists. The others say that they weren't, and why.
 - `suite.leaderboard` says how many. It is 10 today, and 5 becomes the default. A search with fewer different answers shows those it has.
 - **All five of each are checked on Confirmation once,** and each is shown beside its Validation score. The winner was fixed before, and no result there changes the order or the pick. The intervals allow for how many are checked.
 
@@ -56,6 +58,6 @@ A new module for the router, `steps_explore_model_leaderboards.py`, `steps_explo
 - Test a three-level path where a supported losing grandchild uses its parent, while an unsupported grandchild uses the root. Exercise equality, a winning specialist, an unchanged simpler set and a shared rival winning overall. Every scorable row has one serving fit inside its domain. Confirmation checks the frozen winner once with the declared comparisons. No later flag may change it.
 - Tests: each scorable row gets exactly one model and a refused row has an explicit reason; each way to the all-rows model; a Segment whose own model is worse isn't routed to it.
 - A script makes the whole Routed model again, and matches.
-- Tests for the lists: three of five each; near copies made one; fewer than five; a single model above a set and below one; a winner that isn't the best score; a better Confirmation score that changes nothing.
+- Tests for the lists: three of five each; a family of one model, and one of twenty; near copies made one; fewer than five; a single model above a set and below one; a winner that isn't the best score; a better Confirmation score that changes nothing.
 
 ## Comments
