@@ -665,9 +665,9 @@ search found, and for one that `predict` refuses, such as one that reads a mean 
   rows set aside, read as a failure. The Report now says "Consistent" or "Different", and for a
   difference whether it is smaller, larger or of the other sign, by how much, with its interval.
   It adds that a wide interval calls almost anything consistent. The rule itself is the same.
-- **An overview says what it leaves out.** Where it shows the first 5 of 6 series, it names the
-  other and its page, and the same for effects, experiment and periods. A time estimate says first
-  which steps it doesn't count. A graph the data had nothing to check isn't said to pass a check.
+- **An overview says what it leaves out.** Where it shows the first 5 of 6 findings, it says so and
+  where the rest are, in forecast, effects, experiment and periods. A forecast's names the series
+  left out, up to three of them. A time estimate says first which steps it doesn't count. A graph the data had nothing to check isn't said to pass a check.
 - **Write notes on a Report as you read it.** Each page of a Report now has a small Notes button.
   Choose it, then select text or pick a heading, graph, table or Model card, and write a Reader
   note. You can edit, delete and list a page's notes, save them to a file, one for each page, and
