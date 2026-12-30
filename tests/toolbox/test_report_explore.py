@@ -794,8 +794,8 @@ def test_each_weekly_control_chart_is_drawn_with_its_unusual_weeks_said(
     for chart_id in ("graph:control-chart-order_value",
                      "graph:control-chart-order_value-distance_km"):
         assert f"<b>{chart_id}</b>" in control
-    assert html.escape("Unusual against this process's own spread: the week of") in (
-        control)
+    assert html.escape(
+        "Unusual against this process's own spread: the mean of the week of") in control
     assert "not from specification limits" in control
 
 

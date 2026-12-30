@@ -52,14 +52,17 @@ from .associations import (MATRIX_COLUMNS, association_matrix, interval_holds,
                            strength_sentence_of)
 from .capability import Capability, capability_of
 from .cache import MEASURE_TYPES, count_levels, read_column_index, stated_sample
-from .charts_distributions import left_out_sentence
-from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, data_columns_of, open_clean_dataset,
+from .charts_findings import CONTROL_CHART_WORDS, no_value_sentence
+from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, VALIDATION,
+                            data_columns_of, eligible_part_rows, open_clean_dataset,
                             population_parts, read_split_units, rows_in_parts)
 from .collinearity import VIF_FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
 from .missing_data import MOST_PATTERNS, missing_patterns, unlisted_rows_sentence
 from .run_log.lineage import read_lineage
-from .records import ArtifactData, Claim, LineageEntry, LogRow, StepInputs, StepResult
+from .records import (
+    ArtifactData, Claim, LineageEntry, LogRow, Sample, StepInputs, StepResult,
+)
 from .refusals import refuse
 from .report_results import TRANSFORM_PROPOSAL_PREFIX
 from .run_file import capability_limits, population_text, whole_population
@@ -77,7 +80,11 @@ from .steps_explore import (
 )
 from .steps_explore import SEED as EXPLORE_SEED
 from .steps_prepare import TEXT_TYPE, WAS_MISSING_PREFIX
-from .suite_control_charts import ControlChart, chart_table_of, weekly_chart_of
+from .period_search import mondays_of
+from .suite_control_charts import (
+    ControlChart, WeeksOfRows, chart_table_of, day_count_columns_of, missing_weeks_sentence,
+    weekly_chart_of,
+)
 from .suite_distributions import (
     DistributionFits,
     fits_of,
@@ -86,7 +93,7 @@ from .suite_distributions import (
     quantiles_table_of,
 )
 from .suite_models import MOST_LEVELS
-from .suite_transforms import days_since_first_date, numbers_of
+from .suite_transforms import numbers_of
 from .text import number_text
 from .text_features import TEXT_SAMPLE_ROWS
 from .text_features import (PRIVACY_ROWS, PRIVACY_UNITS, TOP_TERM_RATIOS, stop_words_of,
@@ -156,7 +163,7 @@ def distributions(inputs: StepInputs) -> StepResult:
     for name in measures:
         values = numbers_of(_column_at(dataset.folder, name, rows))
         fits = fits_of(values, dataset.types[name], SEED)
-        result.artifacts.append(_fits_artifact(name, fits))
+        result.artifacts.append(_fits_artifact(name, fits, int(np.isnan(values).sum())))
         log_distribution(result.log_rows, name, fits, SEED, result.artifacts[-1].id)
         result.samples.append(fits.sample)
     if categories:
@@ -460,8 +467,9 @@ def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.
 def weekly_charts(inputs: StepInputs) -> StepResult:
     """Chart each measure and yes/no column week by week (control charts), on the selected
     rows, when the data has a date: the first of the Run file's period columns that is a date
-    of the Clean dataset. Its weeks (`W`) are the weeks that date holds, or 0 with none. Then
-    read the capability of each measure the Run file's `suite.add` names a
+    of the Clean dataset. Its weeks (`W`) are the weeks that date holds, or 0 with none. A
+    column that counts the days since a date's first follows the calendar and isn't charted.
+    Then read the capability of each measure the Run file's `suite.add` names a
     `capability:<column>:<LSL>:<USL>[:<target>]` for, against its spec limits."""
     dataset = _clean_dataset_of(inputs)
     sizes = {"p": len(dataset.types), "W": 0}
@@ -474,10 +482,16 @@ def weekly_charts(inputs: StepInputs) -> StepResult:
     if date is not None:
         days = _column_at(dataset.folder, date, rows)
         sizes["W"] = weeks_of(days)
+        weeks = _weeks_by_part_of(dataset.folder, date, rows)
+        day_counts = day_count_columns_of(dataset.lineage)
         for name in _names_of(dataset, CHARTED_TYPES):
+            if name in day_counts:
+                continue
             chart = weekly_chart_of(_column_at(dataset.folder, name, rows), days, [])
             if chart is not None:
-                artifacts.append(_chart_artifact(name, chart))
+                artifacts.append(_weekly_chart_artifact(
+                    artifact_id_of("table:control-chart", name), name, chart, weeks,
+                    rows_read="the selected rows"))
                 log_chart(log, dataset.folder.name, name, chart, date, artifacts[-1].id)
     level = intervals.confidence_of(inputs.run_file)
     for name in inputs.run_file["suite"]["add"]:
@@ -721,16 +735,28 @@ def _quantiles_artifact(dataset: _CleanDataset, measures: list[str]) -> Artifact
         data=quantiles_table_of((name, _column_at(folder, name, rows)) for name in measures))
 
 
-def _fits_artifact(name: str, fits: DistributionFits) -> ArtifactData:
+def _fitted_on_text(sample: Sample, missing: int) -> str:
+    """The rows describe's or explore's distribution fits read of a column, of the `sample`
+    drawn for them: those with a value, where `missing` of the column's rows have none."""
+    if not missing:
+        return sample_size_text(sample)
+    if sample.size < sample.population:
+        return f"the rows with a value among {sample_size_text(sample)}"
+    return (f"n = {number_text(sample.size - missing)} rows (those with a value, of the "
+            f"{number_text(sample.size)} read)")
+
+
+def _fits_artifact(name: str, fits: DistributionFits, missing: int) -> ArtifactData:
     """One measure's distribution fits, each with its AIC and Anderson-Darling misfit, and
-    why each distribution not fitted wasn't, as explore's steps tabulate them."""
+    why each distribution not fitted wasn't, as explore's steps tabulate them. A fit reads no
+    row with no value, and `missing` rows have none."""
     return ArtifactData(
         id=artifact_id_of("table:fits", name), kind="table",
         title=f"Distributions fitted to {name}",
         caption=(f"Each distribution fitted to {name} by maximum likelihood, on "
-                 f"{sample_size_text(fits.sample)} of the selected population; its skew is "
-                 f"{number_text(fits.skew)}. The lower a fit's AIC, the better it fits among "
-                 "fits of its kind."),
+                 f"{_fitted_on_text(fits.sample, missing)} of the selected "
+                 f"population; its skew is {number_text(fits.skew)}. The lower a "
+                 "fit's AIC, the better it fits among fits of its kind."),
         n=fits.sample.size, data=fits_table_of(fits))
 
 
@@ -801,18 +827,14 @@ def _tied_by_construction(lineage: list[LineageEntry]) -> Callable[[str, str], b
     """Whether two columns go together by construction, by the `lineage` of the Clean dataset
     they are in: one made from the other, or both made from one Raw column (a column only cast
     or cleaned is made from itself), or both counts of the days since a date's first
-    (`suite_transforms.days_since_first_date`, whose Proposals' ids start with its name), as
-    the dates of one order go together."""
+    (`suite_control_charts.day_count_columns_of`), as the dates of one order go together."""
     made: dict[str, set[str]] = {}
-    day_counts = set()
-    day_count_ids = f"{days_since_first_date.__name__}:"
+    day_counts = day_count_columns_of(lineage)
     for entry in lineage:
         if entry.left_as_it_was:
             continue
         if entry.column not in entry.raw_columns:
             made.setdefault(entry.column, set()).update(entry.raw_columns)
-        if entry.decision_id is not None and entry.decision_id.startswith(day_count_ids):
-            day_counts.add(entry.column)
 
     def tied(first: str, second: str) -> bool:
         if {first, second} <= day_counts:
@@ -836,13 +858,37 @@ def _pair_claim(row: dict[str, object], level: float, *, part: str) -> Claim:
         standardized_measure=row["measure"], guide_entries=[MEASURE_ENTRIES[row["measure"]]])
 
 
-def _chart_artifact(name: str, chart: ControlChart) -> ArtifactData:
-    """A weekly control chart as its table (`suite_control_charts.chart_table_of`)."""
+def _weeks_by_part_of(folder: Path, date: str, rows: np.ndarray) -> WeeksOfRows:
+    """The weeks, by the date `date`, of the Clean dataset in `folder`: those of the rows at
+    positions `rows`, which a chart reads, and those of the others, by their part of the Split
+    or, where the Split left them out, by `LEFT_OUT_COLUMN`."""
+    columns = open_clean_dataset(folder, [date, PART_COLUMN, LEFT_OUT_COLUMN])
+    days = columns[date].to_numpy().astype("datetime64[D]")
+    is_read = np.zeros(len(days), dtype=bool)
+    is_read[rows] = True
+
+    def weeks_of_rows(marks: np.ndarray) -> np.ndarray:
+        return np.unique(mondays_of(days[marks & ~np.isnat(days)].astype(np.int64)))
+
+    not_read = {part: weeks_of_rows(eligible_part_rows(columns, part) & ~is_read)
+                for part in (VALIDATION, CONFIRMATION)}
+    if LEFT_OUT_COLUMN in columns:
+        not_read[LEFT_OUT_COLUMN] = weeks_of_rows(
+            columns[LEFT_OUT_COLUMN].isin([True]).to_numpy())
+    return WeeksOfRows(read=weeks_of_rows(is_read), not_read=not_read)
+
+
+def _weekly_chart_artifact(artifact_id: str, name: str, chart: ControlChart, weeks: WeeksOfRows,
+                           *, rows_read: str) -> ArtifactData:
+    """The weekly control chart of the column `name`, describe's or explore's, as its table
+    (`suite_control_charts.chart_table_of`), made from `rows_read`, whose caption says why
+    weeks are missing, by the dataset's `weeks`."""
+    limits = ", with limits at 3 sigma" if chart.has_limits else ""
+    caption = (f"{name} each week on the {CONTROL_CHART_WORDS[chart.chart]}, the week's mean "
+               f"(for yes/no, its share of yes) as one point, from {rows_read}{limits}.")
     return ArtifactData(
-        id=artifact_id_of("table:control-chart", name), kind="table",
-        title=f"{name} week by week",
-        caption=" ".join([f"{name} each week on the {chart.chart} chart, the week's mean (for "
-                          "yes/no, its share of yes) as one point, from the selected rows, "
-                          "with limits at 3 sigma.", *chart.notes,
-                          left_out_sentence(chart.rows_missing, "with no value")]),
+        id=artifact_id, kind="table", title=f"{name} week by week",
+        caption=" ".join(filter(None, [
+            caption, *chart.notes, missing_weeks_sentence(chart, weeks),
+            no_value_sentence(chart)])),
         n=chart.n, data=chart_table_of(chart))

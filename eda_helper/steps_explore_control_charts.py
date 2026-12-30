@@ -16,17 +16,17 @@ import pandas as pd
 
 from .artifacts import artifact_id_of
 from .capability import Capability, capability_of
-from .charts_distributions import left_out_sentence
 from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, eligible_part_rows,
                             open_clean_dataset, read_split_units)
 from .records import ArtifactData
 from .refusals import refuse
 from .run_file import capability_limits
-from .steps_describe import _capability_table_of
+from .run_log.lineage import read_lineage
+from .steps_describe import _capability_table_of, _weekly_chart_artifact, _weeks_by_part_of
 from .steps_explore import (
     MEASURE_TYPES, SEED, YES_NO_TYPES, _arguments_of,
 )
-from .suite_control_charts import RUN_RULES, ControlChart, chart_table_of, weekly_chart_of
+from .suite_control_charts import RUN_RULES, day_count_columns_of, weekly_chart_of
 from .suite_transforms import numbers_of
 
 
@@ -45,7 +45,7 @@ def _charts_and_capabilities(added: list[str], profile: dict[str, object],
     """The weekly control charts (`_control_chart_artifacts`) and, beside them, the
     capability of each column a `capability:` name in `added` asks for, read on `columns`
     (the eligible Training rows) at confidence `level`; with the sizes they cost."""
-    artifacts = _control_chart_artifacts(added, profile, columns)
+    artifacts = _control_chart_artifacts(added, profile, columns, study_folder)
     asked = _capabilities_asked(added, profile)
     units = None
     if asked:
@@ -59,9 +59,11 @@ def _charts_and_capabilities(added: list[str], profile: dict[str, object],
 
 
 def _control_chart_artifacts(added: list[str], profile: dict[str, object],
-                             columns: dict[str, pd.Series]) -> list[ArtifactData]:
+                             columns: dict[str, pd.Series], study_folder: Path
+                             ) -> list[ArtifactData]:
     """The weekly control chart of a number or yes/no Target, and of each Predictor
-    `control_chart:` names, where the Target has a date; none without one."""
+    `control_chart:` names, where the Target has a date; none without one, nor of a column
+    that counts the days since a date's first."""
     date = profile["date_column"]
     if date is None:
         return []
@@ -75,28 +77,36 @@ def _control_chart_artifacts(added: list[str], profile: dict[str, object],
     for parts in _arguments_of(added, CONTROL_CHART):
         if parts[1] in profile["predictors"]:
             charted.append((parts[1], artifact_id_of("table:control-chart", target, parts[1])))
+    folder = study_folder / profile["dataset"]
+    not_charted = _uncharted_day_counts(added, profile, study_folder)
+    split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    weeks = _weeks_by_part_of(folder, date, np.flatnonzero(eligible_part_rows(split, TRAINING)))
     artifacts = []
     for name, artifact_id in charted:
+        if name in not_charted:
+            continue
         if profile["types"][name] not in chartable:
             refuse(f"A control chart charts a number or yes/no column, and {name} is a "
                    f"{profile['types'][name]} column. Take control_chart:{name} out of "
                    "suite.add.")
         chart = weekly_chart_of(columns[name], columns[date], rules)
         if chart is not None:
-            artifacts.append(_chart_artifact(artifact_id, name, chart))
+            artifacts.append(_weekly_chart_artifact(artifact_id, name, chart, weeks,
+                                                    rows_read="the eligible Training rows"))
     return artifacts
 
 
-def _chart_artifact(artifact_id: str, name: str, chart: ControlChart) -> ArtifactData:
-    """A weekly control chart as its table (`suite_control_charts.chart_table_of`)."""
-    each_week = "the week's mean (for yes/no, its share of yes) as one point"
-    return ArtifactData(
-        id=artifact_id, kind="table", title=f"{name} week by week",
-        caption=" ".join([f"{name} each week on the {chart.chart} chart, {each_week}, from the "
-                          "eligible Training rows, with limits at 3 sigma.",
-                          *chart.notes, left_out_sentence(chart.rows_missing,
-                                                          "with no value")]),
-        n=chart.n, data=chart_table_of(chart))
+def _uncharted_day_counts(added: list[str], profile: dict[str, object], study_folder: Path
+                     ) -> list[str]:
+    """The Target and the Predictors `control_chart:` names in `added` that would be charted
+    but only count the days since a date's first; none where the Target has no date."""
+    if profile["date_column"] is None:
+        return []
+    lineage, _ = read_lineage(study_folder / profile["dataset"])
+    day_counts = day_count_columns_of(lineage)
+    asked = [parts[1] for parts in _arguments_of(added, CONTROL_CHART)
+             if parts[1] in profile["predictors"]]
+    return [name for name in dict.fromkeys([profile["target"], *asked]) if name in day_counts]
 
 
 @dataclass(frozen=True, kw_only=True)

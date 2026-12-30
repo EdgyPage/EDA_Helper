@@ -6,6 +6,7 @@ can't explain.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -18,8 +19,12 @@ from .charts_findings import BEYOND_THE_LIMITS, control_chart, segment_gaps_char
 from .period_search import SHORTEST_WEEKS, PeriodSearch
 from .period_search import id_name_of_parts
 from .records import ArtifactData, StepInputs
+from .report_explore_control_charts import day_counts_html
 from .report_periods_shared import _artifact, _artifacts_starting, _claims_citing
-from .suite_control_charts import CHARTS, ChartPanel, ControlChart
+from .report_results import folder_lineage
+from .suite_control_charts import (
+    CHARTS, ChartPanel, ControlChart, day_count_columns_of, week_places,
+)
 from .text import number_text
 from .wording import count_of
 
@@ -168,7 +173,8 @@ def _chart_of(artifact: ArtifactData, chart_name: str) -> ControlChart:
                                  upper=rows["upper"].to_numpy(dtype=float), signals=signals))
     first = data[data["panel"] == panels[0].statistic]
     rows_missing, notes = chart_notes_of(first)
-    return ControlChart(chart=chart_name, subgroups=first["week"].astype(str).to_numpy(),
+    weeks = first["week"].astype(str).to_numpy()
+    return ControlChart(chart=chart_name, subgroups=weeks, places=week_places(weeks),
                         sizes=first["rows"].to_numpy(dtype=np.int64), panels=panels,
                         n=artifact.n, rows_missing=rows_missing, notes=notes)
 
@@ -178,10 +184,24 @@ def _chart_name_of(artifact: ArtifactData) -> str:
     return artifact.id.rsplit("-", 1)[1]
 
 
-def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch]) -> str:
+def _day_counts_html(study_folder: Path, searches: list[PeriodSearch]) -> str:
+    """Which Predictors of `searches` aren't charted for counting the days since a date's
+    first, and why."""
+    names: dict[str, None] = {}
+    for search in searches:
+        day_counts = day_count_columns_of(folder_lineage([study_folder / search.clean_dataset]))
+        names |= dict.fromkeys(name for name in search.predictors if name in day_counts)
+    return day_counts_html(list(names))
+
+
+def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch],
+                       study_folder: Path) -> str:
     """Each measured, counted or yes/no Predictor's control chart, week by week, on every
-    row."""
+    row, and why a count of days has none."""
     charts = _control_charts_of(links, searches)
+    not_charted = _day_counts_html(study_folder, searches)
+    if not charts and not_charted:
+        return not_charted
     if not charts:
         return ("<p>No Predictor here is measured, counted or a yes or no with values that "
                 "vary, so none is charted week by week.</p>")
@@ -200,19 +220,27 @@ def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch]) 
                      f"{_beyond_html(artifact.data)} "
                      f"{report.guide_links([guides[name], RUN_RULES_ENTRY], links)}</p>"
                      f"{figure}")
-    return "\n".join(shown)
+    return "\n".join([*shown, not_charted])
 
 
 def _beyond_html(data: pd.DataFrame) -> str:
     """How many weeks lie beyond the limits of a control chart's first panel, and what many
-    of them mean."""
+    of them mean; then how many lie beyond another panel's, where any does; or that the chart
+    has no limits."""
     first = data[data["panel"] == data["panel"].iloc[0]]
+    if first["upper"].isna().all():
+        return ("It has no limits, so no week can be said to lie beyond them.")
     beyond = int(_beyond_the_limits(first).sum())
     said = (f"{number_text(beyond)} of its {count_of(len(first), 'week')} lie beyond the "
             f"limits of its {page.escaped_text(str(first['panel'].iloc[0]))} panel.")
     if beyond * MANY_BEYOND > len(first):
         said = (f"{said} That many weeks beyond the limits means the weeks differ by more "
                 "than their own week-to-week spread, as Periods would make them.")
+    for statistic, panel in list(data.groupby("panel", sort=False))[1:]:
+        count = int(_beyond_the_limits(panel).sum())
+        if count:
+            said += (f" {count_of(count, 'week')} {'lies' if count == 1 else 'lie'} beyond the "
+                     f"limits of its {page.escaped_text(str(statistic))} panel.")
     return said
 
 
@@ -250,7 +278,7 @@ def _spikes_html(predictor: str, artifact: ArtifactData, links: report.ReportLin
     beyond = _beyond_the_limits(location)
     jumps = _beyond_the_limits(panels[MOVING_RANGE])
     shown = []
-    for run in _runs_of(beyond):
+    for run in _runs_of(beyond, week_places(location["week"].astype(str).to_numpy())):
         after = run[-1] + 1
         if len(run) >= SHORTEST_WEEKS or after == len(jumps):
             continue
@@ -280,11 +308,12 @@ def _beyond_the_limits(panel: pd.DataFrame) -> np.ndarray:
     return flagged.str.contains(named, regex=True).to_numpy(dtype=bool)
 
 
-def _runs_of(flags: np.ndarray) -> list[list[int]]:
-    """The positions of `flags` that are set, in runs of neighbours."""
+def _runs_of(flags: np.ndarray, places: np.ndarray) -> list[list[int]]:
+    """The positions of `flags` that are set, in runs whose weeks, by their `places`, follow
+    one another."""
     runs: list[list[int]] = []
     for position in np.flatnonzero(flags):
-        if runs and runs[-1][-1] == position - 1:
+        if runs and places[runs[-1][-1]] == places[position] - 1:
             runs[-1].append(int(position))
         else:
             runs.append([int(position)])

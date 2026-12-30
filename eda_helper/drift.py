@@ -86,6 +86,8 @@ def psi_between_years(columns: Mapping[str, pd.Series], predictors: Sequence[str
                       dates: pd.Series) -> Stability:
     """Compare each later calendar year with the earliest year in the supplied dates."""
     codes, years = pd.factorize(dates.dt.year, sort=True)
+    # A missing date makes every year a float, which would print as 2024.0.
+    years = years.astype(np.int64)
     selected = codes >= 0
     if selected.all():
         selected = None

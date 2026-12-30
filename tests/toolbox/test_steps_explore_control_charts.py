@@ -8,6 +8,7 @@ control chart reads, with every index and its interval; with no date, only Pp an
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -15,9 +16,10 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import cache, clean_dataset, run_file, workflows
+from eda_helper import (cache, clean_dataset, run_file, steps_explore_distributions,
+                        suite_distributions, workflows)
 from eda_helper.artifacts import artifact_id_of
-from eda_helper.records import ArtifactData, StepInputs, StepResult
+from eda_helper.records import ArtifactData, LineageEntry, StepInputs, StepResult
 from eda_helper.refusals import Refused
 
 from explore_walks import fewer_resamples
@@ -28,6 +30,7 @@ TARGET = "fill_time"
 MEASURE = "pressure"
 CATEGORY = "site"
 DATE = "order_date"
+DAY_COUNT = "order_date_days_since_first"
 ROWS = 4_000
 DAYS = 280
 # The weeks (by day of the data) the Target's mean shifts up for, and by how much: about ten
@@ -50,12 +53,15 @@ DISTRIBUTIONS = "distributions"
 Explored = tuple[Path, dict[str, object], dict[str, StepResult]]
 
 
-def write_fills(folder: Path, *, dated: bool = True, seed: int = 19) -> None:
+def write_fills(folder: Path, *, dated: bool = True, weeks_held_out: bool = False,
+                seed: int = 19) -> None:
     """Write the Clean dataset DATASET in the Study folder `folder`: the Target `fill_time`,
     normal around 10, its mean SHIFT higher in the SHIFTED_DAYS; `pressure`, normal around 50
     and steady; `site`, a category; and, where `dated`, the date `order_date` over DAYS days
     (40 weeks), which the prepare run it copies split by. Of every 20 rows, 18 are Training,
-    one Validation and one Confirmation."""
+    one Validation and one Confirmation; or, where `weeks_held_out`, of every eight weeks the
+    fourth is Validation and the fifth Confirmation, and DAY_COUNT, a column prepare made,
+    counts each row's days since the first date."""
     eh.new_study(folder)
     generator = np.random.default_rng(seed)
     day = np.arange(ROWS) % DAYS
@@ -74,6 +80,16 @@ def write_fills(folder: Path, *, dated: bool = True, seed: int = 19) -> None:
     twentieth = np.arange(ROWS) % 20
     part = np.select([twentieth == 18, twentieth == 19], ["validation", "confirmation"],
                      "training")
+    made = {TARGET: pd.Series(fill_time),
+            MEASURE: pd.Series(generator.normal(50, 5, size=ROWS))}
+    entries = []
+    if weeks_held_out:
+        week = day // 7 % 8
+        part = np.select([week == 3, week == 4], ["validation", "confirmation"], "training")
+        made[DAY_COUNT] = pd.Series(day)
+        entries.append(dataclasses.asdict(LineageEntry(
+            column=DAY_COUNT, step="column_changes", reason="A Proposal made it.",
+            raw_columns=[DATE], decision_id=f"days_since_first_date:{DATE}")))
     prepare = run_file.starting_run_file("prepare")
     if dated:
         prepare["split"]["date_column"] = DATE
@@ -81,9 +97,8 @@ def write_fills(folder: Path, *, dated: bool = True, seed: int = 19) -> None:
     run_file.write_run_file(prepare, prepare_path)
     clean_dataset.write_clean_dataset(
         folder / DATASET, cache_folder=cache_folder, cached_columns=list(cached),
-        new_columns={TARGET: pd.Series(fill_time),
-                     MEASURE: pd.Series(generator.normal(50, 5, size=ROWS))},
-        part=pd.Series(part), lineage={"entries": [], "cleaning_scripts": []}, profile={},
+        new_columns=made, part=pd.Series(part),
+        lineage={"entries": entries, "cleaning_scripts": []}, profile={},
         run_file=prepare_path)
 
 
@@ -207,3 +222,16 @@ def test_with_no_date_capability_gives_pp_and_ppk_alone(
     assert {"Pp", "Ppk", SHARE_OUTSIDE} <= measures_of(table)
     assert not {"Cp", "Cpk"} & measures_of(table)
     assert "these values have no date" in table.caption
+
+
+def test_a_fit_s_caption_counts_only_the_rows_with_a_value() -> None:
+    values = np.random.default_rng(3).normal(10, 1, size=400)
+    whole = suite_distributions.fits_of(values, "numeric", seed=1)
+    values[:25] = np.nan
+    fits = suite_distributions.fits_of(values, "numeric", seed=1)
+    made = steps_explore_distributions._fits_artifact(TARGET, MEASURE, fits, 25,
+                                                      is_linked=False)
+    assert "n = 375 rows" in made.caption and "every row" not in made.caption
+    made = steps_explore_distributions._fits_artifact(TARGET, MEASURE, whole, 0,
+                                                      is_linked=False)
+    assert "n = 400 rows (every row" in made.caption

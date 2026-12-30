@@ -105,7 +105,7 @@ def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Se
             parts.append(Part(key=f"days-{search.key}", heading=_where_long(search), body=body))
     parts.extend([
         Part(key="week-by-week", heading="Each Predictor week by week",
-             body=_week_by_week_html(links, searches)),
+             body=_week_by_week_html(links, searches, inputs.study_folder)),
         Part(key="not-explained", heading="Weeks the data can't explain",
              body=_calendar_html(links, searches))])
     return report_shared_topics.temporal_structure(parts)

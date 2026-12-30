@@ -25,23 +25,32 @@ chart's limits come from the spread within the subgroups, over the square root
 of their rows, so narrow with the hundreds of rows a week business data hold that most weeks
 would fall beyond them, while the I-MR chart of the means takes its limits from the spread
 between them.
+
+A weekly chart knows which weeks are missing. The caller says how far apart two neighbours'
+labels lie (`step`): the I-MR chart then takes a moving range only between neighbours, and no
+run rule reads across a gap. `chart_of_weeks` says how many weeks a chart holds of those in its
+span, and `missing_weeks_sentence` why the others are missing.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
 from scipy import integrate, special
 
-from .period_search import mondays_of
+from .clean_dataset import CONFIRMATION, LEFT_OUT_COLUMN, VALIDATION
+from .period_search import DAYS_IN_WEEK, mondays_of
+from .records import LineageEntry
 from .refusals import refuse
 from .run_file import RUN_RULE_NAMES
-from .suite_transforms import is_yes_no, numbers_of
+from .suite_transforms import days_since_first_date, is_yes_no, numbers_of
 from .text import number_text, percent_text
+from .wording import count_of, joined_as_list
 
 # How a point beyond its limits is worded, wherever a claim names one.
 UNUSUAL = "unusual against this process's own spread"
@@ -54,6 +63,10 @@ LARGEST_RANGE_SUBGROUP = 10
 # Shewhart wanted at least 25 subgroups before trusting a chart's limits (NIST 6.3.2); with
 # fewer, the limits are provisional.
 FEWEST_SUBGROUPS_FOR_FIRM_LIMITS = 25
+# The fewest moving ranges a chart with gaps takes its limits from: sigma, estimated from fewer,
+# is often a third or more out, which would flag weeks, or miss them, by chance. A chart with
+# no gap keeps its limits however short it is, and its note calls them provisional.
+FEWEST_MOVING_RANGES = 8
 # Below this average count per subgroup, the normal shape that 3-sigma limits lean on fits
 # counts poorly (NIST 6.3.3.1).
 SMALLEST_MEAN_COUNT = 5
@@ -93,7 +106,9 @@ class ControlChart:
     panel if it has one. `n` is the rows charted, `rows_missing` the rows left out for having
     no value, and `notes` what a reader must know to read the limits. On an I-MR chart of
     subgroups' means, `outside_within_limits` is how many of them would fall outside an X-bar
-    chart's limits, made from the spread within the subgroups; None where there is none."""
+    chart's limits, made from the spread within the subgroups; None where there is none.
+    `places` is how many steps each subgroup is after the first, where some can be missing
+    between two (weeks); None where each is the neighbour of the one before."""
 
     chart: str
     subgroups: np.ndarray
@@ -103,6 +118,22 @@ class ControlChart:
     rows_missing: int
     notes: list[str]
     outside_within_limits: int | None = None
+    places: np.ndarray | None = None
+
+    @property
+    def has_limits(self) -> bool:
+        """Whether the location panel has limits: too few moving ranges leave none."""
+        return bool(np.isfinite(self.panels[0].upper).any())
+
+
+@dataclass(frozen=True, kw_only=True)
+class WeeksOfRows:
+    """The Mondays, as day numbers, of the weeks a dataset's rows fall in: of the rows a chart
+    reads (`read`), and of the others (`not_read`), by their part of the Split, or by
+    `LEFT_OUT_COLUMN` where the Split left them out."""
+
+    read: np.ndarray
+    not_read: dict[str, np.ndarray]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -212,26 +243,65 @@ def _check_size(size: int) -> None:
 # The charts
 
 
-def i_mr_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+def i_mr_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str], *,
+               step: int | None = None) -> ControlChart:
     """The individuals and moving range (I-MR) chart, for one measured value per subgroup:
     each value against the mean plus or minus 3 sigma, where sigma is the mean moving range
     (each value's distance from the one before) over d2 for 2 values; and the moving ranges
-    against the mean moving range, up to D4 times it (NIST 6.3.2.2)."""
+    against the mean moving range, up to D4 times it (NIST 6.3.2.2).
+
+    `step` is how far apart the labels of two neighbours lie, such as 7 for the day numbers of
+    two Mondays. Labels further apart have a gap between them: the value after it has no moving
+    range, no run rule reads across it, and where gaps leave fewer than
+    `FEWEST_MOVING_RANGES` moving ranges there are no limits. With no `step`, each subgroup is
+    the neighbour of the one before."""
     grouped = _subgroups_of(values, subgroups)
     if np.any(grouped.sizes > 1):
         refuse("The I-MR chart takes one value per subgroup, and some subgroups hold more; "
                "the xbar_r or xbar_s chart takes them, or i_mr_chart_of_means charts each "
                "subgroup's mean as one value.")
-    moving_ranges = np.abs(np.diff(grouped.means))
-    sigma = moving_ranges.mean() / d2(2)
-    _check_spread(sigma)
+    _check_spread(np.ptp(grouped.means))
+    moving_ranges = np.concatenate([[np.nan], np.abs(np.diff(grouped.means))])
+    gaps: list[int] = []
+    if step is not None:
+        gaps = (np.flatnonzero(np.diff(grouped.labels) > step) + 1).tolist()
+        moving_ranges[gaps] = np.nan
+    taken = moving_ranges[~np.isnan(moving_ranges)]
+    notes = _notes_of(grouped)
+    sigma = np.nan
+    why_no_limits = _why_no_limits(taken) if gaps else ""
+    if why_no_limits:
+        notes = [why_no_limits]
+    else:
+        sigma = taken.mean() / d2(2)
+        if gaps:
+            notes.append("A moving range is taken only between two points next to each other, "
+                         "so the first point after a gap has none, and no run of points is "
+                         "read across a gap.")
     count = len(grouped.labels)
     individuals = _panel_of("value", grouped.means, np.full(count, grouped.values.mean()),
-                            np.full(count, LIMIT_SIGMAS * sigma), rules, floor_at_zero=False)
-    moving = _panel_of("moving range", np.concatenate([[np.nan], moving_ranges]),
-                       np.full(count, d2(2) * sigma),
-                       np.full(count, LIMIT_SIGMAS * d3(2) * sigma), rules, floor_at_zero=True)
-    return _chart_of("i_mr", grouped, [individuals, moving], _notes_of(grouped))
+                            np.full(count, LIMIT_SIGMAS * sigma), rules, floor_at_zero=False,
+                            gaps=gaps)
+    moving = _panel_of("moving range", moving_ranges, np.full(count, d2(2) * sigma),
+                       np.full(count, LIMIT_SIGMAS * d3(2) * sigma), rules, floor_at_zero=True,
+                       gaps=gaps)
+    return _chart_of("i_mr", grouped, [individuals, moving], notes)
+
+
+def _why_no_limits(moving_ranges: np.ndarray) -> str:
+    """Why the `moving_ranges` between neighbours give a chart with gaps no limits, as its
+    note; empty where they give some."""
+    if len(moving_ranges) < FEWEST_MOVING_RANGES:
+        return ("This chart has no limits, so it can't say whether a point is unusual. Limits "
+                "come from the distances between neighbouring points, and they need at least "
+                f"{number_text(FEWEST_MOVING_RANGES)}. Here there "
+                f"{'is' if len(moving_ranges) == 1 else 'are'} "
+                f"{number_text(len(moving_ranges))}.")
+    if moving_ranges.max() == 0:
+        return ("This chart has no limits, so it can't say whether a point is unusual. Limits "
+                "come from the distances between neighbouring points, and here no two "
+                "neighbours differ.")
+    return ""
 
 
 def weekly_chart_of(values: pd.Series, dates: pd.Series,
@@ -249,16 +319,88 @@ def weekly_chart_of(values: pd.Series, dates: pd.Series,
     monday_day_numbers = mondays_of(days[dated].astype(np.int64))
     if len(np.unique(monday_day_numbers[~np.isnan(numbers)])) < 2:
         return None
-    chart = i_mr_chart_of_means(numbers, monday_day_numbers, rules)
-    labels = chart.subgroups.astype("datetime64[D]").astype(str)
-    return replace(chart, subgroups=labels)
+    return chart_of_weeks(i_mr_chart_of_means(numbers, monday_day_numbers, rules,
+                                              step=DAYS_IN_WEEK))
+
+
+def chart_of_weeks(chart: ControlChart) -> ControlChart:
+    """`chart`, whose subgroups are weeks labelled by their Mondays' day numbers, with each
+    week's date as its label and its place in the span; and, where weeks are missing between
+    its first and its last, a note of how many it holds."""
+    weeks = chart.subgroups.astype("datetime64[D]")
+    places = week_places(weeks)
+    notes = chart.notes
+    if places[-1] + 1 > len(weeks):
+        notes = [f"It holds {number_text(len(weeks))} of the {number_text(places[-1] + 1)} "
+                 "weeks from its first to its last.", *notes]
+    return replace(chart, subgroups=weeks.astype(str), places=places, notes=notes)
+
+
+def week_places(weeks: np.ndarray) -> np.ndarray:
+    """How many weeks after the first each of `weeks` is, their Mondays as dates or as the
+    text of dates, in time order."""
+    days = weeks.astype("datetime64[D]").astype(np.int64)
+    return (days - days[0]) // DAYS_IN_WEEK
+
+
+def missing_weeks_sentence(chart: ControlChart, weeks: WeeksOfRows | None = None) -> str:
+    """Why weeks are missing between the first and the last of a weekly `chart`: they hold only
+    rows the Split kept from being read, by the dataset's `weeks`, or no row with a value. With
+    no `weeks`, every row was read. Empty where no week is missing."""
+    held = chart.subgroups.astype("datetime64[D]").astype(np.int64)
+    missing = np.setdiff1d(np.arange(held[0], held[-1], DAYS_IN_WEEK), held)
+    if len(missing) == 0:
+        return ""
+    where = {VALIDATION: "put in its Validation part",
+             CONFIRMATION: "put in its Confirmation part",
+             LEFT_OUT_COLUMN: "left out altogether"}
+    parts = []
+    kept_back: set[int] = set()
+    if weeks is not None:
+        not_read = np.setdiff1d(missing, weeks.read)
+        for part, words in where.items():
+            in_part = np.intersect1d(not_read, weeks.not_read.get(part, []))
+            if len(in_part):
+                parts.append(words)
+                kept_back.update(in_part.tolist())
+    split_count = len(kept_back)
+    reasons = []
+    if split_count:
+        reasons.append(f"{_weeks_hold(split_count)} only rows the Split "
+                       f"{joined_as_list(parts, 'or')}, which weren't read here")
+    if split_count < len(missing):
+        reasons.append(f"{_weeks_hold(len(missing) - split_count)} no row with a value")
+    return f"Of the weeks missing, {', and '.join(reasons)}."
+
+
+def _weeks_hold(count: int) -> str:
+    """"10 weeks hold", or "1 week holds"."""
+    return f"{count_of(count, 'week')} {'holds' if count == 1 else 'hold'}"
+
+
+def day_count_columns_of(lineage: Iterable[LineageEntry]) -> set[str]:
+    """The columns that count the days since a date's first
+    (`suite_transforms.days_since_first_date`, whose Proposals' ids start with its name), by a
+    Clean dataset's `lineage`. Such a column follows the calendar, not the process, so no
+    weekly chart is made of it."""
+    prefix = f"{days_since_first_date.__name__}:"
+    return {entry.column for entry in lineage
+            if not entry.left_as_it_was and entry.decision_id is not None
+            and entry.decision_id.startswith(prefix)}
+
+
+def flag_column_of(position: int, statistic: str, rule: str) -> str:
+    """The column of a chart's table that says which points the run rule `rule` flags in the
+    panel at `position`, which draws `statistic`: the first panel's is named by the rule alone,
+    another's by its statistic too."""
+    return rule if position == 0 else f"{statistic} {rule}"
 
 
 def chart_table_of(chart: ControlChart) -> pd.DataFrame:
     """A control chart as a table: each subgroup's rows and points, each panel's centre line
-    and limits, and whether each run rule flags the subgroup; with, on every row, the rows
-    left out for having no value (`rows_missing`) and what a reader must know to read the
-    limits (`notes`), as the chart holds them."""
+    and limits, and whether each run rule flags its point (`flag_column_of`); with, on every
+    row, the rows left out for having no value (`rows_missing`) and what a reader must know to
+    read the limits (`notes`), as the chart holds them."""
     table = pd.DataFrame({"week": chart.subgroups, "rows": chart.sizes,
                           "rows_missing": chart.rows_missing, "notes": " ".join(chart.notes)})
     for panel in chart.panels:
@@ -266,8 +408,10 @@ def chart_table_of(chart: ControlChart) -> pd.DataFrame:
         table[f"{panel.statistic} centre"] = panel.center
         table[f"{panel.statistic} lower limit"] = panel.lower
         table[f"{panel.statistic} upper limit"] = panel.upper
-    for rule, flagged in chart.panels[0].signals.items():
-        table[rule] = np.isin(np.arange(len(table)), flagged)
+    for position, panel in enumerate(chart.panels):
+        for rule, flagged in panel.signals.items():
+            table[flag_column_of(position, panel.statistic, rule)] = np.isin(
+                np.arange(len(table)), flagged)
     return table
 
 
@@ -277,19 +421,20 @@ def _mean_text(mean: float, yes_no: bool) -> str:
     return f"{number_text(mean)} ({percent_text(mean)} yes)" if yes_no else number_text(mean)
 
 
-def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,
-                        rules: list[str]) -> ControlChart:
+def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray, rules: list[str], *,
+                        step: int | None = None) -> ControlChart:
     """Each subgroup's mean (for a yes-or-no value, its share of yes) as one value on the I-MR
     chart, as explore and periods chart every week of a measure, in place of an X-bar chart: the
     limits come from the spread between the subgroups' means (the I-MR chart of the means,
     `i_mr_chart`), not from the spread within them, which an X-bar chart divides by the square
     root of the subgroup's rows, so narrow with hundreds of rows a week that most weeks would
-    fall beyond them. It takes what every chart function takes; `sizes` are the rows behind
+    fall beyond them. It takes what every chart function takes, and `step` as `i_mr_chart`
+    does; `sizes` are the rows behind
     each mean, `n` the rows charted and `rows_missing` those with no value, left out. Its
     centre line is the mean of the subgroups' means, each counting once whatever its rows;
     where that reads otherwise than the mean over every row, a note gives both."""
     grouped = _subgroups_of(values, subgroups)
-    chart = i_mr_chart(grouped.means, grouped.labels, rules)
+    chart = i_mr_chart(grouped.means, grouped.labels, rules, step=step)
     notes = list(chart.notes)
     centre, every_row = (_mean_text(float(mean), is_yes_no(grouped.values))
                          for mean in (grouped.means.mean(), grouped.values.mean()))
@@ -536,16 +681,21 @@ def _spread_panel_of(statistic: str, grouped: _Subgroups, points: np.ndarray,
 
 
 def _panel_of(statistic: str, points: np.ndarray, center: np.ndarray, half_width: np.ndarray,
-              rules: list[str], *, floor_at_zero: bool) -> ChartPanel:
+              rules: list[str], *, floor_at_zero: bool, gaps: Sequence[int] = ()
+              ) -> ChartPanel:
     """A panel with limits at `center` plus or minus `half_width` (3 sigma), the lower one set
     at 0 where it would fall below 0 if `floor_at_zero`, read by rule 1 and the `rules`
-    named."""
+    named, apart on each side of the `gaps`: the positions of the points that follow one."""
     lower = center - half_width
     if floor_at_zero:
         lower = np.maximum(lower, 0.0)
     with np.errstate(invalid="ignore", divide="ignore"):
         sigmas_from_center = (points - center) / (half_width / LIMIT_SIGMAS)
-    signals = {rule.name: rule.function(sigmas_from_center) for rule in _rules_named(rules)}
+    signals: dict[str, list[int]] = {rule.name: [] for rule in _rules_named(rules)}
+    for start, end in pairwise([0, *gaps, len(points)]):
+        for rule in _rules_named(rules):
+            signals[rule.name] += [start + position for position in
+                                   rule.function(sigmas_from_center[start:end])]
     return ChartPanel(statistic=statistic, points=np.asarray(points, dtype=float),
                       center=center, lower=lower, upper=center + half_width, signals=signals)
 
@@ -649,7 +799,9 @@ def _windows_ending(sigmas_from_center: np.ndarray, *, sigmas: float, count: int
                     length: int) -> list[int]:
     """The last position of each run of `length` points in a row of which at least `count`
     lie beyond `sigmas` on the same side of the centre line. A point with no value (NaN) lies
-    on neither side."""
+    on neither side, and fewer than `length` points hold no such run."""
+    if len(sigmas_from_center) < length:
+        return []
     flagged = set()
     for side in (sigmas_from_center > sigmas, sigmas_from_center < -sigmas):
         in_window = np.convolve(side.astype(int), np.ones(length, dtype=int), mode="valid")

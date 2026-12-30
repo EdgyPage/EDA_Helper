@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from . import page, report, report_shared_topics
 from .artifacts import artifact_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import CSS as FINDINGS_CSS
+from .clean_dataset import (
+    LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset, population_parts, rows_in_parts,
+)
 from .records import StepInputs
 from .report_describe_distributions import (
     data_names, distributions_html, missing_shares_figure, missingness_html,
@@ -28,9 +33,10 @@ from .report_prepare import preparation_id, register_preparation
 from .report_results import exposure_scopes, folder_lineage
 from .report_shared_topics import Part, impact_graph, impact_html
 from .report_topics import setting_reason, unmade_reason
-from .run_file import population_text, whole_population
+from .run_file import whole_population
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import ROW_GROUPS_ID, VIF_ID
+from .text import number_text
 
 # Stable section keys keep notes attached to their findings.
 DISTRIBUTIONS = ("distributions", "Each column's distribution")
@@ -48,8 +54,8 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
     """Record possible exposure across all columns when Describe used held-out rows."""
     links = report.links_of(inputs, _columns_of(inputs))
     whole = whole_population(inputs.run_file)
-    context = (f"<p>Describe used the {page.escaped_text(population_text(whole))}. Findings "
-               "are exploratory.")
+    rows_read = _rows_read_text(inputs.study_folder / clean_dataset_of(links), whole)
+    context = f"<p>{rows_read} Findings are exploratory."
     previews = ()
     qualifications = ()
     if whole:
@@ -85,6 +91,23 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS])
 
 
+def _rows_read_text(folder: Path, whole: bool) -> str:
+    """How many rows of the Clean dataset in `folder` describe read, of its Training rows or,
+    where `whole`, of them all, and that the Split left out the others. It opens every page,
+    so why the Split did is said where the rows are counted (`data_quality`)."""
+    split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    parts = population_parts(whole)
+    of_parts = int(split[PART_COLUMN].isin(parts).sum())
+    read = int(rows_in_parts(split, parts).sum())
+    kind = "rows" if whole else "Training rows"
+    if read == of_parts:
+        return (f"Describe read all {number_text(read)} {kind}, which this Report calls the "
+                "selected rows.")
+    return (f"Describe read {number_text(read)} of the {number_text(of_parts)} {kind}, which "
+            "this Report calls the selected rows: the Split left the rest out, for the reason "
+            "Data quality gives.")
+
+
 def _columns_of(inputs: StepInputs) -> list[str]:
     """Every column describe read, in the Clean dataset's order, as `missingness` lists them:
     each is given its Lineage on the page."""
@@ -114,7 +137,10 @@ def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[F
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     source = ("<p>See Data quality in the Prepare Report for the source checks on "
               f"<code>{page.escaped_text(clean_dataset_of(links))}</code>. "
-              "The counts below cover only the rows Describe used.</p>")
+              "The counts below cover only the rows Describe used. A row the Split left out "
+              "falls within days of a week held out for another part, or belongs to a Unit "
+              "(one thing followed over time, such as a customer) held out in another "
+              "part.</p>")
     return report_shared_topics.data_quality(
         [part_of(MISSINGNESS, f"{source}{missingness_html(links)}",
                  graph=missing_shares_figure(links))])

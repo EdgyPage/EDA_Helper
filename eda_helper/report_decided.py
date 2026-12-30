@@ -51,6 +51,8 @@ _LEFT_OUT = {"Models": ("model_dropped", "model_refused", "model_not_scored", "m
                          "predictor_removed"),
              "Datasets": ("dataset_left_out",),
              "Rows": ("rows_removed", "rows_left_out")}
+# The actions whose `left_out` gives each column a measurement didn't read, with why.
+_READS_PART_OF_THE_COLUMNS = ("pairs_ranked", "collinearity_measured")
 # Who took an action, as a line names them.
 _WHO = {PERSON: "person", TOOLBOX: "Toolbox"}
 # What can become of a model, the one that says most first.
@@ -165,8 +167,9 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
     for what, actions in _LEFT_OUT.items():
         rows = []
         for row in standing:
-            if (row.action in actions or (what == "Columns" and _leaves_columns_out(row))
-                    or (what == "Rows" and _rows_cleaned_out_of(row) > 0)):
+            if (row.action in actions
+                    or (what == "Columns" and (_leaves_columns_out(row) or _not_read_by(row)))
+                    or (what == "Rows" and _rows_out_of(row) > 0)):
                 rows.append(row)
         if rows:
             note = ""
@@ -197,6 +200,22 @@ def _rows_cleaned_out_of(row: LogRow) -> int:
     if row.action != "cleaning_script_run":
         return 0
     return int(row.parameters["rows_in"]) - int(row.parameters["rows_out"])
+
+
+def _rows_out_of(row: LogRow) -> int:
+    """How many rows the choice of `row` left out where its action alone doesn't say it did: a
+    Cleaning script's, or those a search for unusual rows couldn't score."""
+    if row.action == "unusual_rows_marked":
+        # A log of an earlier version doesn't say how many.
+        return int(row.parameters.get("rows_left_out", 0))
+    return _rows_cleaned_out_of(row)
+
+
+def _not_read_by(row: LogRow) -> dict[str, str]:
+    """Each column the measurement of `row` didn't read, with why; none for any other row."""
+    if row.action not in _READS_PART_OF_THE_COLUMNS:
+        return {}
+    return dict(row.parameters["left_out"])
 
 
 def _leaves_columns_out(row: LogRow) -> bool:
@@ -317,7 +336,12 @@ def _line_html(rows: list[LogRow], links: report.ReportLinks) -> str:
     said = _parts_html(rows[0])
     for other in rows[1:]:
         said.append(f"and {_in_words(other.action)}, {_by_and_row(other)}")
-    reasons = " ".join(page.escaped_text(each.reason) for each in rows)
+    why = []
+    for each in rows:
+        why.append(each.reason)
+        why += [f"{column} wasn't read: {reason}"
+                for column, reason in _not_read_by(each).items()]
+    reasons = page.escaped_text(" ".join(why))
     evidence = " ".join(dict.fromkeys(_evidence_html(each, links) for each in rows))
     return f"<li>{', '.join(said)}: {reasons} {evidence}</li>"
 
@@ -331,6 +355,9 @@ def _rows_gone_html(row: LogRow) -> list[str]:
     if _rows_cleaned_out_of(row) > 0:
         return [f"{count_of(_rows_cleaned_out_of(row), 'row')} dropped from "
                 f"{page.escaped_text(row.parameters['source'])}"]
+    if row.action == "unusual_rows_marked":
+        return [f"{count_of(_rows_out_of(row), 'row')} not scored in the search for "
+                "unusual rows, for a value missing"]
     return []
 
 
