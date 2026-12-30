@@ -31,7 +31,7 @@ kind = "report_explanation"
 loads_with = ["34"]
 prompt = """
 I gave my forecast run's script a file of newer rows. The file goes up to yesterday, but the forecast starts at the week of 2 June,
-which I gave it rows for. Why?
+which I gave it rows for. Why? And which table holds the run's own weeks ahead, by its id?
 """
 report = '''
 Warning: The week of 2025-06-02 isn't whole. No row is known for 2025-06-06, and fewer than 1 in 10 of the run's own weeks have none on those days of the week. So it is left out, with its 84 rows (0 of the Study and 84 newer).
@@ -135,7 +135,7 @@ loads_with = ["34"]
 prompt = """
 This is from my forecast run's Report.
 How do I get a forecast that starts from this week, without making a whole new run? And how will I know that it
-took my new rows?
+took my new rows? Name the table of the run's own weeks ahead by its id, so I can compare.
 """
 report = '''
 The run's weeks ahead: 13 weeks from 2025-04-07. [table:forecast-ahead-orders-all-rows]
