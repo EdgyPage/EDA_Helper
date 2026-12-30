@@ -39,3 +39,27 @@ Today explore's guided search is written for one set of rows: all of Training. I
 - The scaling tests pass, and fits and memory are no more than before.
 
 ## Comments
+
+- 2026-12-30, maintainer, **a design to start from,** read from dev at `c5ef8efd`. 41's answer can change it: check it against 41's steps before the tests phase, and write what changed here.
+
+  **What is there already.**
+  - *A branch's rows.* `suite_models.ModelRows.part` is -1 for a row no model reads, and every fit, score and interval honours it. `fitting_rows_of` makes such rows for a part of Training. A branch needs the same for Training, Validation and
+    Confirmation at once, with its samples drawn again from its own rows. The arrays are shared, so a branch costs one small array.
+  - *Where a fit begins.* `suite_models.fit_with_warnings` begins nearly every fit. Called from eight places, some outside the search (the Bayesian network, learning curves, a question in `understanding.py`). The baseline and time-to-event fits have paths of their own: bring them in or
+    say why not.
+  - *What a search reads.* `steps_explore_search_fits._SearchRows` holds one Target's rows, lists and choices, and 20 fields of what the search has fitted so far. The first is what a branch is given, and the second is the search's own record. Part them.
+  - *The stages.* `search.run_search` takes 22 arguments, 13 of them functions, one for each kind of thing it may try. That is the shape to end: a new move adds an argument, a stage and a comparison today.
+
+  **The seams.**
+  1. `Branch`: the rule that says which rows, in readable columns ("all rows" for the first), its `ModelRows`, the columns it may read, the kinds of model it may use, and the model it starts from. Frozen. It knows nothing of the search.
+  2. `Move`: one deep interface. What it offers a branch and why, its cheap score, the fit it asks for, the branch it leaves, and its Replay step. Missing values, rote features, interactions, lists, class balance and straightening are the first six behind it.
+  3. `search_branch(branch, moves, record)`: gives back the branch with its model. It never names a move, and knows of no explore step.
+  4. The record: offers, fits, choices and reasons, in order. `setup["search"]`, the path, the stages' table and the Run log are read from it, as they are now, byte for byte.
+
+  **Watch for.**
+  - *The order of draws.* Any change to it changes fits, and the byte check fails. Move one stage at a time, and run the check on explore after each.
+  - *Checkpoints* are named by fingerprints of what a stage reads. A resumed run must still find them, and a branch's rule joins the fingerprint.
+  - *Features made before the search* (`_rote_features_of`, the interactions' screen, the Predictor lists) are learned on all of Training. A branch must learn its own, on its own rows. That is what "a Study of those rows alone gets" tests.
+  - *Halving, the runner-up check, kNN's own lists and the Family's list* aren't moves. They choose settings and lists among fits. Leave them as steps of the search.
+
+  **In commits:** the branch and its rows; one place where a fit begins; the record parted from what is read; then the moves, one a commit; then what is left over is taken out.
