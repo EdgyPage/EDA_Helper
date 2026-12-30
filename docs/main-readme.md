@@ -121,10 +121,14 @@ Once you have followed this page, `<work folder>` holds:
         cleaning/                   cleaning_template.py
         dashboard.html              the page that edits a run (step 15)
         overview.html               every run in the Study, and what each read
+        typed-columns-orders-.../   the Toolbox's own copy of the typed columns (step 11)
         run-prepare-orders-1/       the prepare run (steps 5 to 13)
         clean-orders-1/             the data it wrote, typed and cleaned (step 11)
         run-explore-order-value-1/  the explore run (steps 14 to 21)
 ```
+
+The name of `typed-columns-orders-...` ends in digits and letters of its own. Leave the folder
+there: a prepare run you go on with reads the typed columns from it.
 
 ## A first Study: the example
 
@@ -169,9 +173,12 @@ step 5.
 ## prepare: from Raw data to typed columns
 
 There are seven Workflows: prepare, explore, effects, periods, **describe**, which explores
-data with nothing to predict, **experiment**, which measures a planned experiment, and **forecast**,
-which forecasts week by week. prepare reads Raw data and, column by column, makes a **Proposal**: a change the Toolbox offers, with the evidence for it,
-such as a column's type or a column to drop. Your **Decision** is your answer to it: accept it,
+data with nothing to predict, **experiment**, which measures a planned experiment, and
+**forecast**, which forecasts week by week. This page walks through prepare and explore, and says
+a little of the other five after the steps.
+
+prepare reads Raw data and, column by column, makes a **Proposal**: a change the Toolbox offers,
+with the evidence for it, such as a column's type or a column to drop. Your **Decision** is your answer to it: accept it,
 change it to another value, or reject it, with your reason. **Nothing changes your data until a
 Decision accepts or changes a Proposal.** Once each has a Decision, prepare writes a
 **Clean dataset**: the typed, cleaned data, with the record of every Decision that made it.
@@ -267,7 +274,8 @@ to look for the Toolbox two folders up from there: in `<work folder>`, where `ed
 sits. It doesn't move the notebook: `eh.open_study("../../practice")` then opens the Study by
 its path from the run's folder, two folders up and into `practice`.
 
-You get: `Opened the run run-prepare-orders-1.`, then the run's 7 steps, none done yet.
+You get: `Opened the run run-prepare-orders-1.`, then
+`None of this run's 8 steps is done yet`, and the list of the 8.
 
 Done when it prints that; go to step 8.
 
@@ -361,51 +369,40 @@ Done when it prints that; go to step 11.
 Goal: prepare's other steps run, the Split has your Decision, and prepare writes the Clean
 dataset.
 
-Action: run the notebook's step 3 cell again. Each time it stops, run the notebook's step 4
-cell, then the step 3 cell again. At the third stop, decide the Split in the notebook's step 5
-cell, as below, before you run the step 3 cell once more.
+Action: do these in order.
+
+1. Run the notebook's step 3 cell again.
+2. At the first and the second stop, run the notebook's step 4 cell, then its step 3 cell again.
+3. At the third stop, `Step 7 of 8`, run the step 4 cell. It leaves the Split for you.
+4. Accept the Split, with your reason, in the notebook's step 5 cell, as below.
+5. Run the step 3 cell once more.
 
 ```python
 # In run-prepare-orders-1.ipynb, its step 3 cell, run again at each stop after its step 4 cell
 run.go()
 ```
 
-At the third stop, `Step 7 of 8`, the step 4 cell leaves the Split for you. At `Step 4 of 8` you
-accepted `grouping:supplier`, which marks `supplier` as a column to group by. The Split tries to
-balance its parts by such a column. The Run file's `split.floors`, 100 rows unless you change it,
-asks for at least that many rows of each supplier in every part. Here six small suppliers fall a
-few rows short in the Validation or Confirmation part, with 74 to 99 rows each, so the Split
-carries a warning, and only you can say whether that is close enough. It is close enough here: a
-few rows short, for a few small suppliers. Accept it, with your reason, in the notebook's step 5
-cell:
-
 ```python
 # In run-prepare-orders-1.ipynb, its step 5 cell, filled in
 run.decide("split", "accept", reason="Six small suppliers fall a few rows short of the 100-row floor in one part; close enough for a first look.")
 ```
-
-Then run the notebook's step 3 cell once more:
 
 ```python
 # In run-prepare-orders-1.ipynb, its step 3 cell
 run.go()
 ```
 
-You get: three more stops. A step's **Checkpoint** is what it saves of its work, so that a run
-carries on after the last step it finished. Steps 1 to 3 aren't run again: each prints
-`done before, kept from its Checkpoint`. A step does run again when something it reads has
-changed. Steps 4 to 7 read your Decisions, so after each stop those done so far run again, in a
-few seconds. The stops are:
+You get: three more stops.
 
 - `Step 4 of 8`: a "was missing" column beside `distance_km` and `late`, each with at least 1%
   of its rows missing; `currency` to drop, since it never changes; `supplier` as a column
   to group by, and which suppliers the models keep apart; and `order_id` as the **Unit key**. A
   **Unit** is one thing the data follows, here an order; its Unit key is the identifier that
-  names the same Unit in every dataset that tracks it. The step 4 cell accepts them.
+  names the same Unit in every dataset that tracks it.
 - `Step 6 of 8`: transforms, each a new column beside its raw one, such as `distance_km_log`,
   the log of a skewed column. Each date also gets its day of the week, such as
   `order_date_day_of_week`, and its days since the first date, such as
-  `order_date_days_since_first`. The step 4 cell accepts them.
+  `order_date_days_since_first`.
 - `Step 7 of 8`: the Split, which states how many rows each part holds. The step 4 cell prints
   `Proposals accepted in bulk: 0` and
   `Skipped, since each carries a warning or a refusal, and left open for your Decision: 1 Proposal.`,
@@ -422,6 +419,22 @@ Done when the notebook's step 3 cell prints `The run is done`; go to step 12.
 - If you judge the Split not close enough, change `split.floors` in `run.json` instead of
   accepting it, such as to `{"rows": 70, "units": 5}`, then run the notebook's step 2 cell and
   the step 3 cell again: the Split is drawn again, and the stop shows it.
+
+Why the Split waits for you:
+
+- Its warning is one long sentence. What it says is that 6 suppliers fall short of 100 rows in the
+  Validation or Confirmation part, the lowest with 74 rows and the highest with 99.
+- The 100 is the Run file's `split.floors`: the rows of each supplier that every part should
+  hold. The Split tries to balance its parts by `supplier`, since you accepted
+  `grouping:supplier` at the first stop.
+- Only you can say whether that is close enough. Here it is: a few small suppliers are a few
+  rows short.
+
+Why some steps run again: a step's **Checkpoint** is what it saves of its work, so that a run
+carries on after the last step it finished. Steps 1 to 3 each print
+`done before, kept from its Checkpoint`. A step runs again when something it reads has changed.
+Steps 4 to 7 read your Decisions, so those done so far run again after each stop, in a few
+seconds.
 
 ### Step 12. Write the Clean dataset as a CSV file
 
@@ -482,32 +495,12 @@ the Artifacts the Report cites and the data behind graphs. For example, open
 run used: `packet/versions.json` lists every version, and `packet/requirements.txt` holds the
 library versions in the form `pip` installs.
 
-The packet also shows which step made each of its files, and what that step could have read:
-
-- `packet/trace.json` gives each packet file's **hash**, a fingerprint that changes if one byte
-  does. Compare a file's hash with the saved one to check that it is the file the run read or
-  wrote. `files` names the step that made each file (`report` for a file written with the
-  Report). Under `steps`, `given` lists what each step was given, which can be more than it used.
-  `raw_data` holds each Raw data file's hash.
-- To follow a file back, look it up in `files`, then look up its step in `steps`, and so on. For
-  example, `table/types-form.csv` was made by `type_proposals`; that step was given
-  `raw/orders.zip`; and `raw_data` holds the hash of `raw/orders.zip`.
-- `packet/run-log.csv` lists, in order, the decisions the run logged, yours and the Toolbox's, and
-  `packet/run-log-actions.csv` says what each kind of row means. `packet/README.md` says what a
-  log leaves out. The Report's page **How this run decided** shows the same
-  log, with filters.
-- `packet/rows.csv` gives each row's Raw data source, its number there and its Split part. The
-  number counts from 0 at the first row under the header, and in a folder or zip of CSV files it
-  runs on from file to file, in name order.
-- If prepare ran a Cleaning script, `packet/cleaning/` holds each one as it ran.
-
-If a Raw data file changes while a prepare run is under way, the run prints a warning that names
-it, and its Report shows the same warning. The Clean dataset may then mix two versions of the file, so
-start a new prepare run. `trace.json` holds the hash of the version the Clean dataset was read
-from last.
+What else the packet holds is in "The files of a Data packet", after the steps.
 
 Done when you have read each part; go to step 14.
 
+- If the run or its Report warns that a Raw data file changed while the run was under way, start a
+  new prepare run: the Clean dataset may mix two versions of the file.
 - If a Citation opens nothing, check that the run's overview and its linked `report-…`
   folder are together and that the folder still holds its Data packet.
 - If a card says a Proposal is still open, decide it as step 10 does, then run the notebook's
@@ -557,17 +550,9 @@ choose `practice/run-explore-order-value-1/run.json`. Then fill in its panels:
   `order_value` in "Target", and in "Predictors offered" the seven Predictors below, one per
   line. Click "Add a Target" again; write `late`, whether the order arrived late (`yes` or
   `no`), in "Target", and in "Predictors offered" its five Predictors in the block below.
-  `late` is offered one distance column, `distance_km_log`, the log of `distance_km` made by
-  prepare's step 6, and none of `distance_km`, `travel_minutes` or `fuel_cost`, which say
-  nearly the same thing: so the run shows one Target whose overlapping Predictors it prunes,
-  and one with nothing to prune.
   Click "Add a hypothesis"; write `order_value` in "Target", `priority` in "Predictors it
   names", and the claim below in "Claim". Leave "Direction" at `two-sided`, which tests for a
-  difference either way. `priority` has three levels, so its claim is tested with Welch's
-  ANOVA, which tests whether the levels' mean order values differ at all and has no one-way
-  form. The Report shows the direction by the largest gap between two levels' means: on this
-  run High's mean is above Low's by about 104 (95% interval about 96 to 113). That gap is one
-  pair, not the order of all three levels: where Medium sits is not tested by it.
+  difference either way.
 - "Inputs": in "Clean datasets", write `clean-orders-1`.
 - "Columns": in "Grouping columns", write `site`.
 
@@ -599,6 +584,18 @@ Done when `run.edit.json` is in the run's folder; go to step 16.
   `run.edit.json` as you move it.
 - If you would rather use a text editor, write the same values into `run.json` as step 6 does,
   and in step 16 run the notebook's step 2 cell as it is written.
+
+Why these values:
+
+- `late` is offered one distance column, `distance_km_log`, the log of `distance_km` made at
+  prepare's `Step 6 of 8`. `order_value` is offered `distance_km`, `travel_minutes` and
+  `fuel_cost`, which say nearly the same thing. So the run shows one Target whose overlapping
+  Predictors it prunes, and one with nothing to prune.
+- `priority` has three levels, so its claim is tested with Welch's ANOVA, which tests whether the
+  levels' mean order values differ at all and has no one-way form. The Report shows the
+  direction by the largest gap between two levels' means: on this run High's mean is above
+  Low's by about 96 (95% interval about 86 to 107). That gap is one pair, not the order of all
+  three levels: where Medium sits is not tested by it.
 
 ### Step 16. Apply the edit
 
@@ -651,11 +648,15 @@ run.go()
 You get: one Proposal, `run-plan`, the run's **Run plan**: the list of what the run will make,
 by Target, Grouping column and **Period** (a span of time whose Predictors are distributed
 differently from the spans beside it, which the periods Workflow finds), with the checks on
-each column's role. When earlier finished runs give consistent rates and the Run plan counts
-work, it estimates how long that counted work should take. It comes after
-`Step 1 of 9: Propose the Run plan`, and here it says
-`The checks of each column's role found no problem.` It then lists what is known of when each
-Predictor became known, and which leakage checks ran.
+each column's role. It comes after `Step 1 of 9: Propose the Run plan`. It is one long
+paragraph, and three of its sentences matter here:
+
+- `The checks of each column's role found no problem.` You can accept it.
+- Its estimate, under a minute here, counts 3 of the run's 9 steps. Fitting the models, which
+  takes most of the time, isn't among them: step 19 says how long the whole run takes.
+- It says that when each Predictor became known is "not known". That is no fault: nobody has said
+  yet. Leave it so here. With your own data, name in `columns.known_times` when each was
+  known, since a value recorded after the outcome can give the answer away.
 
 Done when it prints `the run waits here for your Decision`; go to step 18.
 
@@ -687,62 +688,68 @@ Done when it prints that; go to step 19.
 
 Goal: explore tests, models and searches the Clean dataset for each Target.
 
-Action: run the notebook's step 3 cell again; each time it stops, run the notebook's step 4
-cell, then the step 3 cell again, until it prints that the run is done. On this example it takes
-several minutes, longer on a smaller computer; it prints each step and each Target as it goes.
+Action: do these in order.
+
+1. Run the notebook's step 3 cell, and leave it running.
+2. When it stops, run the notebook's step 4 cell, then its step 3 cell again.
+3. Do the same at the next stop. There are two, at steps 6 and 7.
+
+**It takes over an hour on this example.** On the computer this page was checked on, it took about
+75 minutes: 1 minute to the first stop, 26 more to the second, and 48 from there to the end. A
+slower computer takes longer. With twice the rows, expect up to about twice the time. While it
+works, it prints a line for each model it fits. If you have to stop it, run the step 3 cell again
+later: it carries on after the last step it finished.
 
 ```python
 # In run-explore-order-value-1.ipynb, its step 3 cell, run again at each stop after its step 4 cell
 run.go()
 ```
 
-You get: the Workflow's steps 2 to 9 in turn, each step run for `order_value` and then for
-`late` before the next step starts, with two stops on the way, at steps 6 and 7, each
-answered by the notebook's step 4 cell:
+You get: the Workflow's steps 2 to 9 in turn, each run for `order_value`, then for `late`. The two
+stops are:
 
-- `Step 6 of 9: Measure how much the Predictors overlap`. Here `distance_km`, `travel_minutes`
-  and `fuel_cost` say nearly the same thing, so it proposes to drop `distance_km` and
-  `fuel_cost` and keep `travel_minutes`, by their variance inflation factor (VIF): the number
-  of times the overlap multiplies the variance of each one's estimated effect. `late` is
-  offered one distance column only, `distance_km_log`, so it has nothing to overlap with and
-  nothing is pruned for it. The step 4 cell
-  accepts the Proposal.
-- `Step 7 of 9: Fit the models`. It fits the models it always runs, among them the
-  straight-line model: OLS for `order_value`, and Logit for `late`, a straight line on the
-  log-odds that an order is late. Then it checks for reasons to fit more models. OLS's misses grow
-  with order value, so it proposes `model:order_value:gamma_regression` and
-  `model:order_value:log_ols`. A few large misses pull OLS, so it proposes
-  `model:order_value:robust_regression`. The Predictor list has at least 20 terms (a number
-  Predictor is one term, a category one for each level after the first), so it proposes
-  `model:order_value:elastic_net`. On Validation, gradient boosting's interval for skill against
-  the baseline lies above OLS's. The run proposes `model:order_value:random_forest` to check
-  whether another tree model also improves on OLS. For `late`, gradient boosting's interval
-  lies above Logit's in the same way, so it proposes `model:late:random_forest`. For both
-  Targets, it also proposes new Predictors made from those offered, such as bins of `items`
-  and the mean of `items` at each site, and **Interaction features**:
-  Predictors made from two Predictors together, such as `items` with `priority`. In all, 31
-  Proposals: for `order_value` 8 new Predictors, 8 Interaction features and 5 models, and for
-  `late` 6 new Predictors, 3 Interaction features and 1 model.
-  Each Proposal carries its check's evidence. The step 4 cell accepts them all, printing
-  `Proposals accepted in bulk: 31`, and when you run the step 3 cell again, step 7 runs again
-  and fits them too. That 31 is what the run makes with each library at the version
-  `requirements.txt` gives. The check that proposes Interaction features tests each candidate
-  pair on Validation against a cutoff for its adjusted p-value, and with newer library
-  versions a candidate near that cutoff can come out the other way: you may see a Proposal
-  more or fewer, such as a ninth Interaction feature for `order_value` and
-  `Proposals accepted in bulk: 32`. That is expected, not an error, and the later numbers
-  shift with it: the Report's "Candidate comparison" and the other parts step 20 reads, and the
-  comparisons in step 21. To count the Proposals of each kind, read the list the step 3 cell
-  prints at this stop: each Proposal's name starts with its kind, `feature:`, `interaction:`
-  or `model:`.
+- `Step 6 of 9: Measure how much the Predictors overlap`, with one Proposal: drop `distance_km`
+  and `fuel_cost`, and keep `travel_minutes`.
+- `Step 7 of 9: Fit the models`, with 29 Proposals. Each one's name starts with its kind:
+
+  | Kind | What it adds | `order_value` | `late` |
+  |---|---|---|---|
+  | `feature:` | a new Predictor made from one offered, such as bins of `items` | 8 | 5 |
+  | `interaction:` | an **Interaction feature**, a Predictor made from two together, such as `items` with `priority` | 8 | 3 |
+  | `model:` | a model beyond those a run always fits | 5 | 0 |
+
+  The step 4 cell prints `Proposals accepted in bulk: 29`. When you run the step 3 cell again,
+  step 7 runs again and fits them too.
 
 Only then do steps 8 and 9 run: the Segments, and the chosen models scored once on the
 Confirmation part. Then `The run is done`.
 
 Done when the notebook's step 3 cell prints `The run is done`; go to step 20.
 
+- If your count isn't 29, carry on: that is expected, not an error. Each check compares a result
+  with a cutoff, and a result near it can fall on the other side with other library versions or on
+  another computer. The 29 is what the run made with each library at the version
+  `requirements.txt` gives. The numbers in steps 20 and 21 can then differ a little too.
+- If you see `model:late:random_forest`, that is one of these: accept it with the others. Step 21
+  says how to read it.
 - If the notebook's step 4 cell lists a Proposal under `Left for you`, decide it as step 10
   does, then run the notebook's step 3 cell again.
+
+Why it proposes these:
+
+- **The drop** goes by the variance inflation factor (VIF): the number of times the overlap
+  between Predictors multiplies the variance of each one's estimated effect. `late` is offered
+  one distance column, so nothing is dropped for it.
+- `model:order_value:gamma_regression` and `model:order_value:log_ols`: the misses of OLS, the
+  straight-line model for `order_value`, grow with order value.
+- `model:order_value:robust_regression`: a few large misses pull OLS.
+- `model:order_value:elastic_net`: the Predictor list has at least 20 terms. A number Predictor is
+  one term, and a category one for each level after the first.
+- `model:order_value:random_forest`: on Validation, gradient boosting's interval for skill against
+  the baseline lies above OLS's. The random forest checks whether another tree model also
+  improves on OLS.
+- For `late`, gradient boosting's interval overlaps that of Logit, a straight line on the
+  log-odds that an order is late. So no more models are proposed for it.
 
 ### Step 20. Read explore's Report
 
@@ -775,35 +782,30 @@ open.
   closes at least half the gap with its overall median miss.
   **Segments where models miss** is the Topic that shows the Segments the run found and the
   Leads among them. Open it for "Segments" and "Leads".
-- Open "Confirmation" for "The Confirmation part".
+- Open "Confirmation" for "The Confirmation part": in the page's Contents, follow
+  "order_value — The Confirmation part". The heading there gives the picked model's score, such as
+  a median error of 49.66.
   **Checked on Confirmation** tells you which rows the Toolbox used to score
   the model. If the run picked the model after comparing results, treat its
   score as exploratory. Read the separate test of a Declared hypothesis for
   a question you specified in advance.
 
-Read "Leads" closely. The Report words each Lead as a pointer to something the data may not
-measure, to follow up outside the Toolbox, never as a broken model, and says which of its
-checks it could not make. With two years of data, as here, every Lead is marked Partial:
-whether a Lead's extra miss persists into later data is tested only with three years or more.
-Several of `order_value`'s Leads name the site `harbour`, where the example hides
-something no column holds. The Data packet holds `order_value`'s Leads in
-`packet/table/leads-order_value.csv`, each with its 90th-percentile miss there and overall.
-Compare them with `late`'s Leads, in `packet/table/leads-late.csv`. There the miss is only
-a little larger than overall, while at `harbour` it reaches several times the overall miss.
-Both kinds passed the same checks, so read the two misses side by side before you follow
-a Lead up: a small gap is a weaker reason to look.
+Read "Leads" closely:
 
-An explore run's `packet/rows.csv` adds which rows each Target's models read. In its
-`models_read:order_value` column, True means the models were fitted on the row or scored on it.
-False means the Split left the row out, or the row lacks a value the models need. A model
-fitted from a graph you drew can read other rows, so it has a column of its own:
-`models_read:order_value:bayesian_network`. If prepare kept exact copies of a row and a feature
-is learned from other Units' rows, such as a category's mean Target, `split_unit:order_value`
-numbers each row's Unit, the same for a row and its copies. A describe run that read a capability
-numbers each row's Unit too, in a column named `split_units`. A **Replay script**, the
-Python script that makes a run's numbers again without the Toolbox, reads these columns. If a run
-reads several Clean datasets, `rows.csv` holds the rows of all of them, with a `clean_dataset` column that names each row's, and
-`packet/cleaning/` has a folder for each.
+- Each Lead points to something the data may not measure, to follow up outside the Toolbox. None
+  says that a model is broken.
+- A Lead from the shared gap opens "Lead that didn't pass every check". With two years of data, as
+  here, every one of them does: whether a Lead's extra miss persists into later data is tested only
+  with three years or more. The Data packet's tables call the same Leads "Partial Lead".
+- A Lead from the separate check of interactions opens "Lead for" and the Segment. It carries no
+  such mark, and that doesn't make it surer: read how close its interval comes to 0.
+- Several of `order_value`'s Leads name the site `harbour`, where the example hides something no
+  column holds. The Data packet holds them in `packet/table/leads-order_value.csv`, each with its
+  90th-percentile miss there and overall.
+- Compare them with `late`'s Leads, in `packet/table/leads-late.csv`. There the miss is only
+  a little larger than overall, while at `harbour` it reaches several times the overall miss.
+  Both kinds passed the same checks, so read the two misses side by side before you follow
+  a Lead up: a small gap is a weaker reason to look.
 
 Done when you have read each part; go to step 21.
 
@@ -824,19 +826,19 @@ scored beside OLS or Logit. The Workflow's step 7 waits for these Decisions, so 
 was chosen before the Confirmation part was opened: it was opened once for each Target, and
 no choice was made after seeing its scores.
 
-In "Model checks" for `late`, the check for `random_forest` reads `not proposed`. At step 19's
-second stop, gradient boosting's skill against the baseline lay above Logit's, interval
-apart. When step 7 ran again with the new Predictors you accepted, Logit's skill rose, and
-the two intervals overlap, so that check no longer proposes the random forest: the check's
-line, and `packet/table/model-checks-late.csv`, give the later numbers. The Proposal
-`model:late:random_forest` stays beside the check, with its evidence from step 19's second
-stop and the line `The step that made this Proposal ran again`. Your Decision to accept it
-stands, so the random forest stays fitted and scored. To take it back, run
-`run.decide("model:late:random_forest", "reject", reason="...")` with your reason, then the
-notebook's step 3 cell, which runs step 7 again without it.
+In "Model checks" for `late`, the check for `random_forest` reads `not proposed`: gradient
+boosting's skill against the baseline is 0.079 (95% interval 0.066 to 0.092) and Logit's is 0.062
+(0.051 to 0.071), so the two intervals overlap. `packet/table/model-checks-late.csv` holds these
+numbers. The run then fits no random forest for `late`.
 
 Done when you have read each model's evidence and scores; go to step 22.
 
+- If you accepted `model:late:random_forest` at step 19, it stays fitted and scored. When step 7 ran
+  again with your new Predictors, the two intervals can have come to overlap: the Proposal then
+  stays beside the check, with its first evidence and the line
+  `The step that made this Proposal ran again`. To take the model back, run
+  `run.decide("model:late:random_forest", "reject", reason="...")` with your reason, then the
+  notebook's step 3 cell, which runs step 7 again without it.
 - If you would rather not fit a proposed model, decide it at the `Step 7 of 9` stop before
   running the step 4 cell, which then accepts the others, such as
   `run.decide("model:order_value:gamma_regression", "reject", reason="OLS and the robust model are enough for this question.")`.
@@ -864,40 +866,6 @@ Done when the guide is open; go to step 23.
 
 - If you want one entry, open it from a Report: each method a Report uses links its entry.
 
-## Choose what to run, read and share
-
-- For a new run, choose the work in the Run file before step 3 of its notebook.
-  Keep `analysis.explore` at `"full"` for models or choose `"eda"` for Training
-  relationships alone. Keep `analysis.describe` at `"training"` for future testing.
-  Choose `"whole_population"` for a description of all eligible rows only if you
-  accept potential exposure of Validation and Confirmation findings.
-- To limit pages, find the Topic keys in the Dashboard's Report section.
-  Set `report.topics` to the keys you want, such as `["eda"]`. This leaves
-  the analysis unchanged. To limit sharing, set `report.export_topics` separately
-  to published keys. Each defaults to `null` for all available Topics.
-  An empty `report.topics` list publishes no Topic pages. An empty
-  `report.export_topics` list is refused: name at least one Topic to export.
-  Apply Dashboard edits as in step 16 and check `run.json`.
-- To edit elsewhere, take the **Take-away Dashboard**, the run's own Dashboard
-  with its inputs embedded, such as `dashboard-run-explore-order-value-1.html`.
-  Bring back the saved edit and apply it as in step 16.
-- To annotate a finding, write below its existing heading in the run's `notes.md`.
-  Keep the heading intact. Run `run.go()` to publish the notes and page choices.
-  Check that your words appear beside the finding.
-- To keep the current publication before revising it, save a **Report snapshot**,
-  a named copy with notes and evidence. In the run's notebook, use
-  `run.snapshot_report("baseline")` with a fresh name. Open the returned overview.
-- To share the published selection, use `run.export_topics("review-copy")` with a
-  new destination. Open the returned overview. Check the selected questions,
-  warnings, notes and linked evidence for sensitive details before sending the
-  **whole folder**. The Data packet alone lacks the pages that explain the results.
-- To read an older run in the current layout, use `run.rebuild_report()` and
-  open the returned overview. This uses saved results and current notes. If results
-  are incompatible, keep reading the original. Snapshots and Topic exports need
-  the original published overview and the pages and evidence it points to.
-  If the original Report consists of a single HTML file, neither action is
-  available, even after a rebuild.
-
 ### Step 23. Start a Study of your own
 
 Goal: a Study for your own business problem, beside `eda_helper/`.
@@ -913,7 +881,8 @@ You get: `q3-review/`, beside `practice/`, with an empty `q3-review/raw/` folder
 `cleaning/` folder and Dashboard.
 
 Done when the folder is there; copy your Raw data files into `q3-review/raw/`, then follow
-steps 5 to 21 with your own names. Go to the self-check.
+steps 5 to 21 with your own names. That was the last step: go to the self-check, at the end of
+this page. The sections before it are for when you need them.
 
 - If a column needs a fix no Proposal offers, such as its own mark for a missing value, write a
   Cleaning script from `q3-review/cleaning/cleaning_template.py`: its text says how to write
@@ -922,11 +891,26 @@ steps 5 to 21 with your own names. Go to the self-check.
   `copilot/00-start-here.md` into a new Copilot chat: it says which other Copilot file to load
   for each task.
 
-## The other two Workflows, in brief
+## The other five Workflows
 
 Each starts as steps 14 to 16 do, with `study.new_run`, and its Workflow notebook's text says
-what to write in its Run file.
+what to write in its Run file. Each reads a Clean dataset, named in `inputs.clean_datasets`. On the
+example's 50,000 orders, the steps of each took under 3 minutes.
 
+- **describe** shows each column's distribution and which columns go together, with nothing to
+  predict. Name your category columns in `columns.grouping_columns`, and a date column in
+  `columns.period_columns` for a chart of each column week by week; both can stay empty. Start
+  one with `study.new_run("describe", "orders")`.
+- **experiment** measures how much each **Factor** changes a Target. A Factor is a column that was
+  set at random, such as which pick list each picker was given. Name the Factors in
+  `experiment.factors`, and write at least one Declared hypothesis: the run stops without one.
+  The example holds no experiment, so use this one with data of your own. Start one with
+  `study.new_run("experiment", "pick-list-trial")`.
+- **forecast** forecasts a weekly total, mean or count some weeks ahead, with intervals. Name the
+  date column in `forecast.date`, and in `forecast.measures` what to forecast, such as
+  `[{"measure": "order_value", "how": "sum"}]`. `forecast.group`, such as `"site"`, gives one
+  forecast for each site, and `forecast.horizon` says how many weeks. Start one with
+  `study.new_run("forecast", "site-values")`.
 - **periods** finds Periods, spans of time that differ from the spans beside them, such as the
   weeks after a staffing change; your data may have none. It
   reads a dated Clean dataset, named in `inputs.clean_datasets`, along the date column in
@@ -950,12 +934,147 @@ what to write in its Run file.
   into the Study's folder, `practice/`; then name it in the effects run's
   `inputs.causal_graphs`. Start one with `study.new_run("effects", "staffing")`.
 
-## Estimate a sweep relative to a baseline
+## Predict new rows
 
-A runtime profile is a JSON file with measurements from an earlier sweep. Ask whoever
-prepares the Toolbox release to generate one from the dev checkout. Copy it next to the
-`eda_helper` folder. Check the profile's `settings` for each run before comparing it with
-your planned sweep. Give the preview the proposed number of Raw orders and Raw columns.
+An explore run writes a **predicting script** for each model whose weights it saves: a Python file
+that predicts new rows with that model and never fits it again. It doesn't need the Toolbox, only
+Python and the libraries of step 3.
+
+1. Save the new rows as a CSV file in UTF-8, with the column names of your Raw data, such as
+   `new-orders.csv`, in the run's `packet/` folder. The Target's column isn't needed.
+2. Open a terminal in that folder, and run the script of the model you want. This one is for the
+   model the example picked for `order_value`; `packet/README.md` gives the command for the models
+   your run picked.
+
+   ```text
+   python predict/order_value-gradient_boosting-searched-1-predict.py new-orders.csv predictions.csv
+   ```
+
+3. Open the file it wrote, here `predictions.csv`. It holds your rows, each with its prediction
+   and, for a number, a 90% interval.
+4. Filter on `outside_training`. Where it says `yes`, the row holds a value that the Training rows
+   didn't, and the interval was never checked on such rows: don't rely on it there.
+5. Read `check_this_row`, which says what to know about a row, such as why it has no prediction.
+
+- If you want to predict in the run's notebook with the Toolbox, use
+  `run.model("order_value", "ols").predict("packet/new-orders.csv")`. It takes only a model whose
+  Predictors the Leaderboard calls full or pruned.
+- If it refuses with `This model reads group aggregates`, use the model's script: the model reads a
+  mean over a group, such as the mean of `items` at each site. Nearly every model of the example
+  does, since step 19 accepted those means.
+- If you want to run a script away from its Study, read "Where to run it" in `packet/README.md`
+  first: it says which files to take along.
+
+## Check a run's numbers without the Toolbox
+
+A **Replay script** is a Python file that makes a run's numbers again, without the Toolbox, and
+compares them with the published ones. The Toolbox writes it and never runs it, so running one is a
+check of your own. Every Workflow but prepare writes them, in `packet/replay/`: explore one for each
+model, effects one for each Target, and the others one for the run.
+
+1. Open a terminal in the run's `packet/` folder, and run a script, such as this one for OLS:
+
+   ```text
+   python replay/order_value-ols-full.py
+   ```
+
+2. Read its last line. `matches` alone means that every number it checks is the published one, to
+   within rounding. `Not reproduced` means that it couldn't go on, and says what is missing.
+   Otherwise the line says what differs.
+
+## See what the run decided, and why
+
+Each Report has a page called **How this run decided**. Open it from the "Topic index". It shows the
+**Run log**, one row for each decision the run logs, yours and the Toolbox's:
+
+- First comes the model picked for each Target, then what was left out, each with who decided and
+  why. "By the person" covers what your Run file settled too, such as a column you didn't offer.
+- Under them is the whole log. Filter it by action, Target, model, column or who decided.
+- A row marked "choice withdrawn" comes from a step that ran again, as step 7 does here. The later
+  rows say what stands now.
+
+The same log is in `packet/run-log.csv`, and `packet/run-log-actions.csv` says what each kind of row
+means. It holds no row of your data, but can hold a category's levels: read it before you share it.
+
+## Write notes on a page
+
+- To note something as you read, choose "Notes" at the bottom right of any page of a Report, then
+  select text or pick a heading, graph or table. This is a **Reader note**: it stays in your
+  browser and never changes the Report. Use "Save to file" to keep it: clearing the browser's data
+  deletes notes you haven't saved. Someone else can open that file on their copy of the Report.
+- To put your words in the Report itself, write an **Analyst note**: text below an existing heading
+  in the run's `notes.md`. Keep the heading intact. Run `run.go()` to publish it, and check that
+  your words appear beside the finding.
+
+## Choose what to run, read and share
+
+- For a new run, choose the work in the Run file before step 3 of its notebook.
+  Keep `analysis.explore` at `"full"` for models or choose `"eda"` for Training
+  relationships alone. Keep `analysis.describe` at `"training"` for future testing.
+  Choose `"whole_population"` for a description of all eligible rows only if you
+  accept potential exposure of Validation and Confirmation findings.
+- To limit pages, find the Topic keys in the Dashboard's Report section.
+  Set `report.topics` to the keys you want, such as `["eda"]`. This leaves
+  the analysis unchanged. To limit sharing, set `report.export_topics` separately
+  to published keys. Each defaults to `null` for all available Topics.
+  An empty `report.topics` list publishes no Topic pages. An empty
+  `report.export_topics` list is refused: name at least one Topic to export.
+  Apply Dashboard edits as in step 16 and check `run.json`.
+- To edit elsewhere, take the **Take-away Dashboard**, the run's own Dashboard
+  with its inputs embedded, such as `dashboard-run-explore-order-value-1.html`.
+  Bring back the saved edit and apply it as in step 16.
+- To keep the current publication before revising it, save a **Report snapshot**,
+  a named copy with notes and evidence. In the run's notebook, use
+  `run.snapshot_report("baseline")` with a fresh name. Open the returned overview.
+- To share the published selection, use `run.export_topics("review-copy")` with a
+  new destination. Open the returned overview. Check the selected questions,
+  warnings, notes and linked evidence for sensitive details before sending the
+  **whole folder**. The Data packet alone lacks the pages that explain the results.
+- To read an older run in the current layout, use `run.rebuild_report()` and
+  open the returned overview. This uses saved results and current notes. If results
+  are incompatible, keep reading the original. Snapshots and Topic exports need
+  the original published overview and the pages and evidence it points to.
+  If the original Report consists of a single HTML file, neither action is
+  available, even after a rebuild.
+
+## The files of a Data packet
+
+The Data packet of each run is its `packet/` folder. `packet/README.md` says how to read it.
+
+- `packet/trace.json` gives each packet file's **hash**, a fingerprint that changes if one byte
+  does. Compare a file's hash with the saved one to check that it is the file the run read or
+  wrote. `files` names the step that made each file (`report` for a file written with the
+  Report). Under `steps`, `given` lists what each step was given, which can be more than it used.
+  `raw_data` holds each Raw data file's hash, for prepare as it was when the Clean dataset was
+  last read from it.
+- To follow a file back, look it up in `files`, then look up its step in `steps`, and so on. For
+  example, prepare's `table/types-form.csv` was made by `type_proposals`; that step was given
+  `raw/orders.zip`; and `raw_data` holds the hash of `raw/orders.zip`.
+- `packet/rows.csv` gives each row's Raw data source, its number there and its Split part. The
+  number counts from 0 at the first row under the header, and in a folder or zip of CSV files it
+  runs on from file to file, in name order.
+- `packet/cleaning/` holds each Cleaning script that prepare ran, as it ran.
+
+A Replay script reads more columns of `packet/rows.csv`:
+
+- An explore run's `models_read:order_value` says which rows that Target's models read. True means
+  the models were fitted on the row or scored on it. False means the Split left the row out, or
+  the row lacks a value the models need. A model fitted from a graph you drew can read other
+  rows, so it has a column of its own: `models_read:order_value:bayesian_network`.
+- If prepare kept exact copies of a row and a feature is learned from other Units' rows, such as a
+  category's mean Target, `split_unit:order_value` numbers each row's Unit, the same for a row
+  and its copies.
+- A describe run that read a capability numbers each row's Unit too, in `split_units`.
+- If a run reads several Clean datasets, `rows.csv` holds the rows of all of them, with a
+  `clean_dataset` column that names each row's, and `packet/cleaning/` has a folder for each.
+
+## Only if you were given a runtime profile
+
+You need none to use the Toolbox. A sweep is every Workflow run one after another on the same data.
+A runtime profile is a JSON file with the times of an earlier sweep, the baseline, and it lets you
+estimate how long another would take. Only whoever prepares the Toolbox release can make one. Copy
+it next to the `eda_helper` folder. Check the profile's `settings` for each run before comparing
+it with your planned sweep. Give the preview the proposed number of Raw orders and Raw columns.
 
 Run `python -m eda_helper.runtime_growth runtime-profile.json --rows 20000 --columns 40`
 in a terminal.
@@ -983,7 +1102,7 @@ data distributions or a change in model sampling can change the trend.
   `The run is done`.
 - In prepare's `run.json`, each Proposal in `proposals` has a Decision in `decisions`, and the
   Decisions on `type:billing_date` and `split` hold your reasons. In explore's, each has one,
-  the six model Proposals among them.
+  the five model Proposals of step 19 among them.
 - Each run's `overview.html` opens in a browser and a Citation opens the evidence
   in the linked Data packet.
 - The notebook's step 2 cell of the explore run's Workflow notebook has the `# ` back at the
