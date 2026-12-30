@@ -411,3 +411,30 @@ def test_the_report_shows_how_this_run_ran(example: Forecasted) -> None:
     """D12: forecast's small walk publishes "How this run ran", its numbers the Run
     summary's."""
     assert how_this_run_ran_problems(example.run_folder, "forecast") == []
+
+
+# --- 0.6's beginner reader, stops 10 and 11 ---------------------------------------------------
+
+
+def test_the_overview_says_how_many_series_it_shows_and_where_the_rest_are(
+        noisy: Forecasted, example: Forecasted) -> None:
+    scores = steps_forecast.scores_of(noisy.inputs)
+    left_out = scores[report_claims.MOST_FINDINGS:]
+    assert len(left_out) == 3
+    overview = shown_text(report_checks.report_path(noisy.run_folder).read_text(
+        encoding="utf-8"))
+    (said,) = re.findall(r"These are the first 5 of (\d+) series forecast\. (.*?)\.",
+                         overview)
+    assert said[0] == str(len(scores))
+    for score in left_out:
+        assert str(score["series"]) in said[1]
+    assert said[1].endswith(f'in "{TOPICS["forecast_results"].name}"')
+    if len(steps_forecast.scores_of(example.inputs)) <= report_claims.MOST_FINDINGS:
+        assert report_forecast.forecast_report(example.inputs).findings_left_out == ""
+
+
+def test_a_count_of_few_weeks_says_what_it_can_t_show(example: Forecasted) -> None:
+    for finding, score in zip(report_forecast.forecast_report(example.inputs).findings,
+                              steps_forecast.scores_of(example.inputs), strict=False):
+        assert score["held_out_weeks"] < forecasting.FEW_WEEKS
+        assert "can't show whether the interval holds its share" in finding.how_sure.reason

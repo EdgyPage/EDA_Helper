@@ -36,7 +36,7 @@
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | writing a periods Run file, "Periods along", "day by day", `periods.grain` | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
-| P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=`, "Notes" | 05, 25 |
+| P24 | Brief, Decide or Evidence, "how sure", "consistent" or "different" "on the rows set aside", "See the", "Where to look", `?view=`, "Notes" | 05, 25 |
 | P25 | "what explore left out", "the evidence was weak", "no rank", noise, redundant, "don't read its chances" | 26 |
 | P26 | an effects Report's "each further visit", "having been to", keys "written two ways", "no time", "No estimate" | 06, 27 |
 | P27 | `run-log.csv`, the run log, "who left this out" | 28, 29 |

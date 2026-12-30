@@ -645,6 +645,36 @@ def test_without_the_weights_it_names_them_and_writes_nothing(explored: Explored
     assert arrays.name in left.printed
 
 
+def test_a_packet_copied_out_finds_its_weights_in_the_study_it_is_given(
+        small_walk: Explored, tmp_path: Path) -> None:
+    """0.6's beginner reader, stop 6: the README says to name the Study's folder last, and the
+    script then said that the weights weren't found. Another run's weights go by the same name,
+    so the script takes the ones its own run wrote."""
+    packet, study = tmp_path / "copied" / "packet", tmp_path / "study"
+    shutil.copytree(small_walk.run_folder / "packet" / "predict", packet / "predict")
+    for run in ("run-another-1", small_walk.run_folder.name):
+        (study / run / "models").mkdir(parents=True)
+    for path in small_walk.weights(VALUE_TREE):
+        (study / "run-another-1" / path.relative_to(small_walk.run_folder)).parent.mkdir(
+            parents=True, exist_ok=True)
+        (study / "run-another-1" / path.relative_to(small_walk.run_folder)).write_text("other")
+        here = study / small_walk.run_folder.name / path.relative_to(small_walk.run_folder)
+        here.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, here)
+    new, away = new_orders(), tmp_path / "away"
+    away.mkdir()
+    new.to_csv(away / "new.csv", index=False)
+    script = small_walk.script(VALUE_TREE, packet)
+    alone, given = predicted_by_each([
+        [script, away / "new.csv", away / "alone.csv"],
+        [script, away / "new.csv", away / "given.csv", study]], tmp_path / "started")
+    assert alone.table is None
+    assert "Name the Study's folder last" in alone.printed
+    assert "Differs from the run" not in given.printed
+    assert_as_the_toolbox_predicts(small_walk, VALUE_TREE, given.table, new,
+                                   tmp_path / "toolbox")
+
+
 def test_another_version_is_a_warning(explored: Explored, tmp_path: Path) -> None:
     script = explored.script(VALUE_LINE)
     assert script.is_file(), f"The packet has no script {script.name}."

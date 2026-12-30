@@ -22,7 +22,7 @@ from .report import (
     ReportLinks, ReportPlan, citation_chips, guide_link, links_of, predictor_link,
     target_anchor_of, target_sections,
 )
-from .report_claims import NumberClaim
+from .report_claims import MOST_FINDINGS, NumberClaim, findings_left_out_text
 from .report_effects_checks import (
     GRAPH_CHECK_ENTRY, SEARCH_ENTRY, _check_sentence_html, _checks_html, _search_html,
 )
@@ -45,13 +45,13 @@ from .report_statements import proposal_html
 from .report_topics import setting_reason
 from .rules import sentence_of
 from .steps_effects import (
-    ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, DRAWN_GRAPH_ID, GRAPHS_READ_ID,
-    ROBUSTNESS_ID, SEARCH_METHOD, WHAT_IF_ID,
+    ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, DRAWN_GRAPH_ID, GRAPH_CHECK_ID,
+    GRAPHS_READ_ID, ROBUSTNESS_ID, SEARCH_METHOD, WHAT_IF_ID,
 )
 from .suite_models import model_row
 from .text import number_text, percent_text
 from .units import EDGES_ARTIFACT_ID, MAKE_KEYS_ALIKE, NODES_ARTIFACT_ID, REACHED_THE_END
-from .wording import count_of, graph_conditional_sentence
+from .wording import count_of, graph_conditional_sentence, joined_as_list
 
 
 # The Workflow's own sections, by anchor and heading, in the page's order.
@@ -83,8 +83,8 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
     graphs, notices, seconds = requested_graphs(inputs, links)
     previews = exposure_scopes(
         inputs, dict.fromkeys(read.record["clean_datasets"], read.targets))
-    scope = ("Effects compares estimates under the drawn graphs. Passing the checks "
-             "leaves open whether the graph is right and complete.")
+    findings = _principal_findings(read, links)
+    scope = f"Effects compares estimates under the drawn graphs. {_graph_scope_text(read)}"
     reasons = {}
     if not inputs.run_file["effects"]["what_if"]:
         reasons["what_if_analysis"] = setting_reason(
@@ -93,7 +93,25 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
         inputs, links, scope, notices, graph_seconds=seconds, graphs=graphs, previews=previews,
         inapplicable=reasons, lineage=lineage, method_entries=_method_entries_of(inputs),
         rows_dropped=_rows_dropped_of(read, links), data_names=_data_names_of(read),
-        css=list(CHART_CSS), findings=tuple(_principal_findings(read, links)))
+        css=list(CHART_CSS), findings=tuple(findings[:MOST_FINDINGS]),
+        findings_left_out=findings_left_out_text(
+            len(findings), "estimates over every Unit and dependences found",
+            "effect_estimation"))
+
+
+def _graph_scope_text(read: _Read) -> str:
+    """What the checks of the graphs leave open: that a graph can pass them and be wrong, and
+    which graphs the data had nothing to check against."""
+    unchecked = [graph.version for graph in read.graphs
+                 if not read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, graph.version)
+                                       ].data["tested"]]
+    said = []
+    if len(unchecked) < len(read.graphs):
+        said.append("A graph that passes its checks can still be wrong or incomplete.")
+    if unchecked:
+        said.append(f"The data had nothing to check {joined_as_list(unchecked)} against, so "
+                    "nothing here shows whether it is right and complete.")
+    return " ".join(said)
 
 
 @dataclass(frozen=True, kw_only=True)

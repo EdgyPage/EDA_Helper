@@ -38,7 +38,7 @@ Use the Report's wording; "effect size" is allowed. Never write (split by a hyph
 | P8 | the leaderboard, the search, a model's score, "how accurate" | R11, R14 |
 | P9 | "how long it took", the Run summary | R12 |
 | P10 | importance, a curve, coverage, a threshold, drift, the blanket, unusual rows, capability, Cpk, "which site is best", a level's reading, Kaplan-Meier, censored Units, time-to-event shares | R14 |
-| P11 | a view, "how sure", "held up", a pointer ("See the", "Where to look"), a `?view=` link | R15 |
+| P11 | a view, "how sure", "consistent" or "different" there, a pointer ("See the", "Where to look"), a `?view=` link | R15 |
 | P12 | weak evidence, "left out", noise, redundant, "fewer Predictors" | R16, R17 |
 
 ## Rules

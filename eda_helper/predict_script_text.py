@@ -366,8 +366,9 @@ def _opening_of(recipe: dict[str, object], name: str, module: str, packages: lis
 
 def _needed_text_of(steps: list[dict[str, object]]) -> str:
     """Whether a script of `steps` needs the Study's own data, and where to keep it."""
-    weights = ("It finds the model's weights in the run's folder. To run it elsewhere, copy "
-               "the two weights files too, which that file names under `files`.")
+    weights = ("It finds the model's weights in the run's folder. To run it elsewhere, name "
+               "the Study's folder last, or copy the two weights files too, which that file "
+               "names under `files`.")
     made: dict[str, None] = {}
     for step in steps:
         if step["function"] in READS_EARLIER:

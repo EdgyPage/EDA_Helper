@@ -41,7 +41,7 @@ import pandas as pd
 from scipy import stats
 
 from .artifacts import artifact_id_of, artifact_of, json_number_of
-from .best_level import BestLevelComparison, comparison_with_best
+from .best_level import BestLevelComparison, comparison_with_best, refuse_absent_spread_by
 from .clean_dataset import data_columns_of, open_clean_dataset
 from .designs import (Balance, Design, DesignEffects, SampleRatio, _cell_name, _codes_of,
                       balance_of, design_of, effects_of, factors_of, read_at_text,
@@ -56,10 +56,11 @@ from .intervals import (
 )
 from .records import ArtifactData, Claim, LedgerEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
-from .run_file import better_of, is_time_to_event, one_clean_dataset, target_units_of
+from .run_file import (better_of, is_time_to_event, one_clean_dataset, spread_by_of,
+                       target_units_of)
 from .run_log import record_action
 from .run_log.actions import PERSON
-from .steps_effects_run_log import WHY_MODEL, best_level_text
+from .steps_effects_run_log import WHY_MODEL, WHY_SPREAD_BY, best_level_text
 from .steps_explore_run_log import log_clean_datasets, log_columns_read, log_versions
 from .suite_tests import ledger_id_of
 from .text import number_text
@@ -208,8 +209,13 @@ def experiment_effects(inputs: StepInputs) -> StepResult:
     hypotheses = objective["hypotheses"]
     artifacts, entries, effects = [], [], []
     log: list[LogRow] = []
-    log_columns_read(log, inputs.study_folder / one_clean_dataset(inputs.run_file),
-                     targets_of(objective), _columns_read(section, targets_of(objective)))
+    dataset = one_clean_dataset(inputs.run_file)
+    for target in targets_of(objective):
+        spread_by = spread_by_of(objective, target)
+        if spread_by is not None and spread_by not in columns:
+            refuse_absent_spread_by(target, spread_by, dataset)
+    log_columns_read(log, inputs.study_folder / dataset, targets_of(objective),
+                     _columns_read(section, objective))
     log_versions(log, targets_of(objective))
     for target in targets_of(objective):
         result = fitted_effects(columns, design, section, target, level)
@@ -254,7 +260,11 @@ def best_levels(inputs: StepInputs) -> StepResult:
     artifacts, claims = [], []
     looks_as_planned = _looks_as_planned(inputs)
     log: list[LogRow] = []
+    most_periods = 1
     for target in targets_of(objective):
+        spread_by = spread_by_of(objective, target)
+        if spread_by is not None:
+            most_periods = max(most_periods, columns[spread_by].nunique())
         fit = artifact_of(inputs.earlier["experiment_effects"],
                           artifact_id_of(FIT_PREFIX, target)).data
         values = _target_values(columns, target).to_numpy(dtype=float)
@@ -263,24 +273,27 @@ def best_levels(inputs: StepInputs) -> StepResult:
         present = ~np.isnan(values) & (codes >= 0).all(axis=1)
         better = better_of(objective, target)
         for factor_index, factor in enumerate(design.factors):
-            comparison = _comparison_of(values[present], codes[present], factor_index, design,
-                                        better=better, level=level, yes_no=fit["yes_no"])
+            comparison = _comparison_of(
+                values[present], codes[present], factor_index, design, better=better,
+                level=level, yes_no=fit["yes_no"],
+                periods=None if spread_by is None else columns[spread_by].array[present])
             table_id = artifact_id_of(BEST_PREFIX, target, factor)
             artifacts.append(_best_level_artifact(comparison, table_id, factor, target,
-                                                  int(present.sum())))
+                                                  int(present.sum()), spread_by))
             held_fixed = [] if fit["yes_no"] else [name for name in design.factors
                                                    if name != factor]
-            _log_levels(log, artifacts[-1], comparison, factor, target, better, held_fixed)
+            _log_levels(log, artifacts[-1], comparison, factor, target, better, held_fixed,
+                        spread_by)
             if comparison.best is not None:
                 claims.append(_best_level_claim(
                     comparison, table_id, factor, target, better, int(present.sum()),
                     fit["intent_to_treat"], looks_as_planned=looks_as_planned))
-    # Each level's spread is read over its rows, not across periods: one period, in the costs.
+    # A spread read over a level's rows, not across periods, is one period in the costs.
     return StepResult(artifacts=artifacts, claims=claims, log_rows=log,
                       sizes={"n": _row_count(columns), "c": len(data_columns_of(columns)),
                              "mcb_calls": len(artifacts),
                              "k": max(len(levels) for levels in design.levels.values()),
-                             "spread_periods": 1})
+                             "spread_periods": most_periods})
 
 
 def _balance_artifact(balances: Mapping[tuple[str, str], Balance], rows: int) -> ArtifactData:
@@ -299,15 +312,22 @@ def _balance_artifact(balances: Mapping[tuple[str, str], Balance], rows: int) ->
 # --- The run log ------------------------------------------------------------------------------
 
 
-def _columns_read(section: Mapping[str, object], targets: list[str]) -> dict[str, str]:
-    """Why the experiment reads each column it does, by the Run file's experiment `section`."""
+def _columns_read(section: Mapping[str, object], objective: Mapping[str, object]
+                  ) -> dict[str, str]:
+    """Why the experiment reads each column it does, by the Run file's experiment `section` and
+    its `objective`."""
+    targets = targets_of(objective)
     reasons = dict.fromkeys(section["factors"], "The Run file names it as a Factor.")
     reasons |= dict.fromkeys(section["balance_columns"], "The Run file says it was measured "
                                                          "before treatment.")
     if section["randomized_by"] is not None:
         reasons.setdefault(section["randomized_by"], "The Run file says it is what was "
                                                      "assigned at random.")
-    return reasons | dict.fromkeys(targets, "It is a Target.")
+    reasons |= dict.fromkeys(targets, "It is a Target.")
+    for target in targets:
+        if spread_by_of(objective, target) is not None:
+            reasons.setdefault(spread_by_of(objective, target), WHY_SPREAD_BY)
+    return reasons
 
 
 def _log_design(log: list[LogRow], design: Design) -> None:
@@ -433,9 +453,12 @@ def _log_term_tests(log: list[LogRow], entries: list[LedgerEntry]) -> None:
 
 
 def _log_levels(log: list[LogRow], table: ArtifactData, comparison: BestLevelComparison,
-                factor: str, target: str, better: str | None, held_fixed: list[str]) -> None:
+                factor: str, target: str, better: str | None, held_fixed: list[str],
+                spread_by: str | None) -> None:
     """Add a row for one Factor's levels compared with the best, as the published `table`
-    holds them; `held_fixed` are the other Factors each level's adjusted spread takes out."""
+    holds them; `held_fixed` are the other Factors each level's adjusted spread takes out, and
+    `spread_by` the column of periods the spread is read across, named only where there is
+    one."""
     if better is None:
         why = ("The Run file doesn't say which way is better, so each level is compared with "
                f"the one with the most rows, {comparison.reference}, and none is called best.")
@@ -444,9 +467,10 @@ def _log_levels(log: list[LogRow], table: ArtifactData, comparison: BestLevelCom
                f"one here, {comparison.best}. {best_level_text(comparison)}")
     levels = table.data.set_index("level")[["estimate", "difference", "low", "high", "spread",
                                             "spread_low", "spread_high", "adjusted_spread"]]
+    across = {} if spread_by is None else {"spread_by": spread_by}
     record_action(log, "levels_compared", target=target, column=factor, evidence=table.id,
                   reason=why,
-                  parameters={"better": better, "best": comparison.best,
+                  parameters=across | {"better": better, "best": comparison.best,
                               "reference": comparison.reference, "held_fixed": held_fixed,
                               "rows_read": table.n, "levels": levels.to_dict("index"),
                               "folded_into_other": comparison.folded,
@@ -831,20 +855,25 @@ def claimed_term(effects: pd.DataFrame, factor: str) -> str:
 
 
 def _comparison_of(values: np.ndarray, codes: np.ndarray, factor_index: int, design: Design, *,
-                   better: str | None, level: float, yes_no: bool) -> BestLevelComparison:
+                   better: str | None, level: float, yes_no: bool,
+                   periods: pd.api.extensions.ExtensionArray | None = None
+                   ) -> BestLevelComparison:
     """One Factor's levels against the best, over the rows with the Target and every Factor:
     a yes/no Target as a rate; a number Target's spread also read with the other Factors held
-    fixed, each row less its combination's mean plus its level's."""
+    fixed, each row less its combination's mean plus its level's. Each spread is read across
+    `periods`, each row's, where given."""
     factor = design.factors[factor_index]
     levels = np.asarray(design.levels[factor], dtype=object)[codes[:, factor_index]]
     if yes_no:
-        return comparison_with_best(values.astype(bool), levels, better=better, level=level)
+        return comparison_with_best(values.astype(bool), levels, better=better, level=level,
+                                    spread_by=periods)
     sizes = [len(design.levels[name]) for name in design.factors]
     cells = np.ravel_multi_index(codes.T, sizes)
     cell_means = _means_by(values, cells)
     level_means = _means_by(values, codes[:, factor_index])
     adjusted = values - cell_means + level_means
-    return comparison_with_best(values, levels, better=better, level=level, adjusted=adjusted)
+    return comparison_with_best(values, levels, better=better, level=level, adjusted=adjusted,
+                                spread_by=periods)
 
 
 def _means_by(values: np.ndarray, groups: np.ndarray) -> np.ndarray:
@@ -856,18 +885,22 @@ def _means_by(values: np.ndarray, groups: np.ndarray) -> np.ndarray:
 
 
 def _best_level_artifact(comparison: BestLevelComparison, table_id: str, factor: str,
-                         target: str, n: int) -> ArtifactData:
+                         target: str, n: int, spread_by: str | None) -> ArtifactData:
     table = comparison.table.copy()
     table["level"] = table["level"].astype(str)
     notes = " ".join(warning.rstrip(".") + "." for warning in comparison.warnings)
     if comparison.spread_note:
         notes += f" {comparison.spread_note}"
+    across = ""
+    if spread_by is not None:
+        across = (f" across the periods of {spread_by} (the standard deviation of its means "
+                  "over them),")
     return ArtifactData(
         id=table_id, kind="table",
         title=f"Each level of {factor} against the reference level, for {target}",
         caption=("Each level's mean (a rate for a yes/no Target) against that of the "
                  f"reference level, {comparison.reference}, by Hsu's multiple comparisons "
-                 "with the best, with its spread raw "
+                 f"with the best, with its spread{across} raw "
                  f"and with the other Factors held fixed. {notes}").strip(),
         n=n, data=table)
 

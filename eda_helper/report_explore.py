@@ -52,7 +52,10 @@ from .run_file import fits_models, target_name
 from .steps_explore import MODELS_PROFILE, _target_columns_of
 from .steps_explore_dataset import LINKS_RECORD
 from .steps_explore_grid import MISSINGNESS, MISSINGNESS_ENTRY
+from .steps_explore_model_intervals import PREDICTION_INTERVALS
+from .suite_models import NUMBER_TYPES
 from .suite_tests import STANDARD_TESTS, TESTS
+from .text import percent_text
 from .wording import count_of
 
 
@@ -101,8 +104,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
         inapplicable["diagnostics"] = "No model checks were recorded for these Target types."
     artifact_topics = _preparation_topics(inputs, links, list(datasets))
     graphs, notices, seconds = requested_graphs(inputs, links)
-    opening = "<p>EDA only. Findings use eligible Training rows.</p>"
-    context = opening
+    opening = context = "<p>EDA only. Findings use eligible Training rows.</p>"
     qualifications = []
     if full:
         context = ("<p>EDA uses eligible Training rows. Validation compares models. "
@@ -113,7 +115,8 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
             warnings = _winner_warnings_of(target, links, inputs.run_file["suite"])
             qualifications.extend(warnings)
             opening += "".join(_winner_warnings_html(warnings, links))
-    opening += report.topic_notices(inputs, links) + notices
+    opening += report.topic_notices(
+        inputs, links, other_intervals=_coverage_text(inputs, links, profiles)) + notices
     principal = _principal_findings(inputs, profiles, links, full)
     return report.ReportPlan(
         graph_seconds=seconds,
@@ -146,6 +149,19 @@ def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
                 saved, data={"quality": saved.data["quality"]},
                 caption="Data quality findings saved by Prepare before the Split.")
     return artifact_topics
+
+
+def _coverage_text(inputs: StepInputs, links: report.ReportLinks,
+                   profiles: list[dict[str, object]]) -> str:
+    """What share of actual values a number Target's prediction intervals were set to hold,
+    which isn't the level of the Report's other intervals; "" where the run made none."""
+    made = [profile["target_type"] for profile in profiles
+            if artifact_id_of(PREDICTION_INTERVALS, str(profile["target"])) in links.artifacts]
+    if set(NUMBER_TYPES).isdisjoint(made):
+        return ""
+    share = percent_text(float(inputs.run_file["suite"]["coverage"]))
+    return (f"A prediction interval is of another kind: it was set to hold {share} of the "
+            "actual values.")
 
 
 @dataclass(frozen=True, kw_only=True)

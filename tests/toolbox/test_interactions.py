@@ -14,7 +14,8 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from eda_helper import (clean_dataset, interactions, intervals, steps_explore_model_replay,
+from eda_helper import (clean_dataset, interactions, intervals, search_comparisons,
+                        steps_explore_model_replay,
                         steps_explore_model_rows, suite_models, suite_transforms)
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import Proposal
@@ -1090,3 +1091,17 @@ def test_making_a_pair_in_both_forms_scales_with_rows() -> None:
     # value of its sample, at most 200,000, so 33,333 more here: 20 bytes a row. Drawing the
     # sample holds three numbers of 8 for each Training value, two rows in three: 16 a row.
     check_peak_grows_at_most(job_at, ROWS, 37)
+
+
+def test_a_difference_of_rounding_alone_is_said_as_none() -> None:
+    # 0.6's beginner reader, stop 28: "from -0.0000000000005684 to 0.0000000000004832".
+    losses = {search_comparisons.AS_IS: 44.26, search_comparisons.STRAIGHTENED: 44.26}
+
+    def reason_of(gain: search_comparisons.PairedGain) -> str:
+        return search_comparisons.preparation_comparison_of(
+            "ols", search_comparisons.STRAIGHTENED, gain, losses=losses,
+            measure="median miss").reason
+    said = reason_of((1e-14, (-5.684e-13, 4.832e-13)))
+    assert "was the same on these rows" in said and "but for rounding" in said
+    assert "0.0000" not in said and "is 0 to 0, not wholly above 0" in said
+    assert "but for rounding" not in reason_of((0.2, (-0.1, 0.5)))

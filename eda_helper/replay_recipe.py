@@ -1194,7 +1194,8 @@ with the ones the Report gives. It takes as given what the run chose (the Split,
 each column, the list of Predictors and every setting), and works out again the cleaned values,
 the Predictors made from them, the fit, the predictions and the scores.
 
-It doesn't need EDA Helper. The Toolbox hasn't run it. Where prepare ran a Cleaning script, it
+It doesn't need EDA Helper. The Toolbox hasn't run it, so running it is a check of its own.
+Where prepare ran a Cleaning script, it
 runs the copy in this packet's `cleaning` folder. A script's name gives the Target, the
 model and its set of Predictors: "full" is every Predictor explore offered the models, and
 "searched" a list and settings the search chose. The number after "searched" tells a model's
@@ -1244,7 +1245,7 @@ _README_ESTIMATES = """
 
 {what_each_makes}
 
-It doesn't need EDA Helper. The Toolbox hasn't run it.
+It doesn't need EDA Helper. The Toolbox hasn't run it, so running it is a check of its own.
 
 1. Open a terminal in this folder, with Python 3.12 or newer, numpy, pandas, SciPy, scikit-learn
    and statsmodels installed. `requirements.txt` lists the versions the run used. The script
@@ -1429,7 +1430,8 @@ def _replay_html(models: dict[str, ReplayedModel | str], reasons: dict[str, str]
             held = f"each of {len(ready)} models, named after its model, such as {named[0]}"
         sentences.append(f"The Data packet has one for {held}. The packet's {README_FILE} says "
                          "how to run one. Each is two files: the script, which is the one to "
-                         "read, and the functions it calls. The Toolbox hasn't run any. Where "
+                         "read, and the functions it calls. The Toolbox hasn't run any, so "
+                         "running one is a check of its own. Where "
                          "one says that its scores match, they follow from the data and the "
                          "run's choices. That doesn't show that the choices were good ones.")
     names_lacking: dict[str, list[str]] = {}
@@ -1460,7 +1462,8 @@ def script_text_of(links: ReportLinks, name: str) -> str:
                 "again without EDA Helper. It doesn't make "
                 "every number of this Report: it opens by listing those it makes and those it "
                 f"doesn't. {recipes[name]['about']['starts']} The packet's {README_FILE} says "
-                "how to run it. The Toolbox hasn't run it.")
+                "how to run it. The Toolbox hasn't run it, so running it is a check of its "
+                "own.")
     if name in reasons:
         return f"{name} {_HAS_NONE} {reasons[name]}."
     return ""
@@ -1502,16 +1505,16 @@ def _paragraphs_on_scripts(recipes: dict[str, dict[str, object]], reasons: dict[
     if recipes:
         noun = _noun_of(next(iter(recipes)))
         named = [f"{PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py" for name in recipes]
-        one, each, any_run = "one", "Each", "any"
+        one, each, unrun = "one", "Each", "any, so running one"
         if len(named) == 1:
-            one, each, any_run = "it", "It", "it"
+            one, each, unrun = "it", "It", "it, so running it"
         paragraphs.append(
             f"A Replay script makes {noun} again without EDA Helper, and compares them with "
             "this Report's. It opens by listing which it makes again, and what it doesn't. The "
             "Data packet has "
             f"{joined_as_list(named)}. The packet's {README_FILE} says how to run {one}. "
             f"{each} is two files: the script, which is the one to read, and the functions it "
-            f"calls. The Toolbox hasn't run {any_run}.")
+            f"calls. The Toolbox hasn't run {unrun} is a check of its own.")
     return paragraphs + [f"{name} {_HAS_NONE} {reason}." for name, reason in reasons.items()]
 
 

@@ -270,10 +270,14 @@ def _log_not_offered(rows: list[LogRow], inputs: StepInputs, read: dict[str, obj
     index = read_column_index(inputs.study_folder / str(read["dataset"]))
     columns = [entry["name"] for entry in index["columns"] if entry["name"] not in needed]
     if columns:
+        still_read = ""
+        if read["date_column"] in columns:
+            still_read = (f" {read['date_column']} is still read as the date of each row, and "
+                          "Predictors can be made from it.")
         record_action(rows, "columns_not_offered", by=PERSON, target=target,
                       dataset=read["dataset"], parameters={"columns": columns},
                       reason=f"The Run file's Objective doesn't name them as Predictors of "
-                             f"{target}.")
+                             f"{target}.{still_read}")
 
 
 # --- The models -------------------------------------------------------------------------------
@@ -694,7 +698,8 @@ def _log_what_is_read(log: list[LogRow], target: str, result: StepResult,
                           reason=f"Of {count_of(row['rows'], 'row')} of the {row['part']} "
                                  f"part, {number_text(row['incomplete'])} lack a value and "
                                  f"{number_text(row['marked_left_out'])} were marked left out "
-                                 "by the Split.")
+                                 "by the Split, since a row beside a held-out span, or of a "
+                                 "Unit in another part, could carry what that part holds.")
     tried = artifact_of(result, artifact_id_of(INTERACTION_TESTS, target), missing_ok=True)
     if tried is not None:
         kept = tried.data.loc[tried.data["kept"].astype(bool), "name"].tolist()
@@ -894,9 +899,11 @@ def _lead_text_of(board: pd.DataFrame) -> str:
     apart = signed_number_text(abs(first[column] - second[column]))
     better = "higher" if larger_is_better else "lower"
     text = (f"Its {words} is {own}. The next model, {name}, has {number_text(second[column])}, "
-            f"so the first is {apart} {better}, which is better.")
-    if second["tied_with_winner"]:
-        text = (f"{text} Their intervals overlap, so this doesn't show that the first is the "
+            f"so the first is {apart} {better}")
+    if not second["tied_with_winner"]:
+        text = f"{text}, which is better."
+    else:
+        text = (f"{text}. Their intervals overlap, so this doesn't show that the first is the "
                 "better model.")
     return text
 

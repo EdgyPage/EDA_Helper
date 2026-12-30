@@ -16,7 +16,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import NoReturn
 
 from .artifacts import id_name_of
@@ -33,8 +33,8 @@ from .replay_experiment import (EVERY_ROW, LEVEL_NUMBERS, balance_name_of, effec
                                 level_name_of, term_name_in)
 from .run_log.actions import ACTIONS
 from .run_log.log import standing_rows
-from .steps_effects import (_date_read_of, _DatasetRead, _is_left_out, _keys_of,
-                            _known_no_earlier_than, _Links, _measured_nodes_of, _unit_edges_of)
+from .steps_effects import (_date_read_of, _DatasetRead, _keys_of, _known_no_earlier_than,
+                            _Links, _nodes_read_of, _unit_edges_of)
 from .steps_experiment import ANOVA_PREFIX, EFFECTS_PREFIX
 from .units import REACHED_THE_END, NodeEvents
 from .wording import joined_as_list
@@ -276,12 +276,7 @@ def _drawn_in(rows: list[LogRow], columns: dict[str, dict[str, dict[str, object]
         dates.update(name for name, read in held.items() if read["read_as"] in DATE_TYPES)
     links = _links_in(rows, graphs)
     target_node = graphs[0].nodes[-1].name
-    nodes = {}
-    for name, node in _measured_nodes_of(graphs).items():
-        datasets = [each for each in node.datasets
-                    if name == target_node or not _is_left_out(each, links)]
-        if datasets:
-            nodes[name] = replace(node, datasets=datasets)
+    nodes = _nodes_read_of(graphs, links)
     target_key = nodes[target_node].datasets[0].unit_key
     events = {name: _events_as_read(node, dates, links, target_key,
                                     is_target_node=name == target_node)
@@ -378,7 +373,16 @@ def _effects_of_target(rows: list[LogRow], target: str) -> Estimates:
         about={"makes": f"Make each estimate of an effect on {named} listed below again, "
                         "and compare it with the run's:",
                "given": _EFFECTS_GIVEN, "parts": parts,
-               "covered": _effects_covered_in(own), "not_covered": list(_EFFECTS_NOT_COVERED)})
+               "covered": _effects_covered_in(own),
+               "not_covered": [*_EFFECTS_NOT_COVERED, *_spreads_left_out(estimated)]})
+
+
+def _spreads_left_out(estimated: list[LogRow]) -> list[str]:
+    """What the script of the effects `estimated` says of each level's spread, which it doesn't
+    make again: a line for each column of periods one was read across."""
+    across = dict.fromkeys(row.parameters.get("spread_by") for row in estimated)
+    return [f"each level's spread across the periods of {column}" for column in across
+            if column is not None]
 
 
 def _effects_covered_in(own: list[LogRow]) -> list[str]:
@@ -650,17 +654,19 @@ def _experiment_of(rows: list[LogRow]) -> Estimates:
     (confidence,) = _required_of(_first_row(rows, "design_fitted"), "confidence")
     checks = _rows_of(rows, "randomization_checked")
     fits = _rows_of(rows, "design_fitted")
+    compared = _rows_of(rows, "levels_compared")
     after = [_step("build_design", factors=factors)]
     published = []
     for steps, numbers in (
             _check_steps_and_numbers_of(checks), _fit_steps_and_numbers_of(fits, factors),
             _test_steps_and_numbers_of(_rows_of(rows, "term_tested"), confidence),
-            _level_steps_and_numbers_of(_rows_of(rows, "levels_compared"), confidence)):
+            _level_steps_and_numbers_of(compared, confidence)):
         after += steps
         published += numbers
     after.append(_step("numbers_by_part"))
     wanted = [*factors, *(row.column for row in checks), *(row.target for row in fits),
-              *(_required_of(row, "randomized_by")[0] for row in fits)]
+              *(_required_of(row, "randomized_by")[0] for row in fits),
+              *(row.parameters.get("spread_by") for row in compared)]
     return Estimates(
         name=EXPERIMENT, before=[], datasets=[DatasetNeeded(
             name=dataset, used=_datasets_used_in(rows)[dataset],
@@ -670,7 +676,8 @@ def _experiment_of(rows: list[LogRow]) -> Estimates:
         about={"makes": "Make each number of an experiment listed below again, and compare it "
                         "with the run's:",
                "given": _EXPERIMENT_GIVEN, "parts": _EXPERIMENT_PARTS,
-               "covered": _experiment_covered_in(checks), "not_covered": _left_out_of(fits)})
+               "covered": _experiment_covered_in(checks),
+               "not_covered": _left_out_of(fits, compared)})
 
 
 def _experiment_covered_in(checks: list[LogRow]) -> list[str]:
@@ -739,25 +746,30 @@ def _level_steps_and_numbers_of(compared: list[LogRow], confidence: float
                                 ) -> _StepsAndNumbers:
     """The step that compares the Factors' levels on each Target again, and each number of a
     level published in the rows `compared`."""
-    better_of = {}
+    settings_of = {}
     published = []
     for row in compared:
-        better_of[row.target], levels = _required_of(row, "better", "levels")
+        better, levels = _required_of(row, "better", "levels")
+        settings_of[row.target] = {"better": better, "confidence": confidence} | _only_given(
+            spread_by=row.parameters.get("spread_by"))
         for level, numbers in levels.items():
             published += _published(numbers, LEVEL_NUMBERS, EVERY_ROW,
                                     level_name_of(row.target, row.column, level))
-    steps = [_step("compare_levels", target=target, better=better, confidence=confidence)
-             for target, better in better_of.items()]
+    steps = [_step("compare_levels", target=target, **settings)
+             for target, settings in settings_of.items()]
     return steps, published
 
 
-def _left_out_of(fits: list[LogRow]) -> list[str]:
-    """What the script of an experiment with these `fits` doesn't make again."""
+def _left_out_of(fits: list[LogRow], compared: list[LogRow]) -> list[str]:
+    """What the script of an experiment with these `fits` and levels `compared` doesn't make
+    again."""
+    across_periods = {row.target for row in compared if row.parameters.get("spread_by")}
     left_out = []
     for row in fits:
         model, pse = _required_of(row, "model", "lenth_pse")
         if model != OLS:
-            left_out.append(_SPREAD_NOT_COVERED)
+            if row.target not in across_periods:
+                left_out.append(_SPREAD_NOT_COVERED)
         elif pse is None:
             left_out.append(_ANOVA_NOT_COVERED)
     return [*dict.fromkeys(left_out), _CELLS_NOT_COVERED]

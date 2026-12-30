@@ -2238,7 +2238,10 @@ def test_a_first_explore_estimate_says_how_many_steps_it_counts_and_that_the_mod
     assert not math.isfinite(table.loc["models", "operations"])
     said = " ".join(result.proposals[0].evidence.split())
     assert f"this counts {counted} of {len(table)} steps" in said.replace("This", "this")
-    assert "the model steps aren't estimated yet" in said
+    # 0.6's beginner reader, stop 4: "under a minute" came sentences before what it leaves out.
+    models_wait = "the model steps aren't estimated yet, and they take most of the time."
+    assert models_wait in said
+    assert said.index(models_wait) < said.index("the Run plan estimates")
     assert "the work counted in the Run plan" not in said
 
 

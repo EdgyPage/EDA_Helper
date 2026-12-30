@@ -134,6 +134,8 @@ RATES_FILE = "rates.json"
 SHIPPED_COLUMNS = {"median": "seconds", "low": "low_seconds", "high": "high_seconds"}
 # Where the shipped rates were measured, the only machine the Toolbox names.
 REFERENCE_MACHINE = "the reference machine"
+# explore's step that fits and searches the models, most of its time.
+MODELS_STEP = "models"
 # The estimate table's column saying whose rates its seconds use: the reference machine's,
 # shipped, before the Study has finished runs of the Workflow, then those runs'.
 RATES_FROM = "rates_from"
@@ -628,12 +630,14 @@ def _measured_sentence(lines: list[RunSummaryRow], estimate: pd.DataFrame | None
 
 def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame,
                                   estimated: str) -> str:
-    """How the historical rates estimate the plan's counted work."""
+    """How the historical rates estimate the plan's counted work, after which steps it left
+    out."""
+    said = estimate_opening(estimate)
     if "projected_work" in estimate:
         if estimated == CANT_ESTIMATE:
             return (f"The Run plan said it {CANT_ESTIMATE} because earlier rates "
                     "varied widely. Its estimates cover counted work only.")
-        return (f"The Run plan estimated {estimated} for counted work only. "
+        return (f"{said} {estimated} for counted work only. "
                 "The measured time includes all work that ran.")
     if estimated == CANT_ESTIMATE:
         return (f"The Run plan said it {CANT_ESTIMATE}, as at each step's slowest "
@@ -641,10 +645,23 @@ def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFr
                 f"{number_text(MOST_RATE_SPREAD)} times as long as at each step's fastest.")
     counted = estimate.dropna(subset=["operations"])
     if len(counted) == len(estimate):
-        return f"The Run plan estimated {estimated}."
+        return f"{said} {estimated}."
     counted_seconds = sum(row.seconds for row in rows if row.step in set(counted["step"]))
-    return (f"The Run plan estimated {estimated} for the steps it could count, which "
-            f"took {time_text(counted_seconds)}.")
+    return f"{said} {estimated}, and they took {time_text(counted_seconds)}."
+
+
+def estimate_opening(estimate: pd.DataFrame) -> str:
+    """How a sentence on what the Run plan estimated opens: first how many of its steps the
+    `estimate` table counts, where it doesn't count them all, and that model fitting, most of
+    an explore run's time, isn't among them, so the time never stands alone."""
+    is_counted = estimate["operations"].notna()
+    if is_counted.all():
+        return "The Run plan estimated"
+    models = ""
+    if MODELS_STEP in set(estimate.loc[~is_counted, "step"]):
+        models = ", and not the model steps, which take most of the time"
+    return (f"The Run plan counted {number_text(int(is_counted.sum()))} of "
+            f"{count_of(len(estimate), 'step')}{models}. For those it estimated")
 
 
 def estimate_text(estimate: pd.DataFrame) -> str | None:

@@ -24,7 +24,7 @@ from .run_log.actions import PERSON
 from .run_plan import column_types_of
 from .steps_explore_run_log import log_columns_read, log_link, log_versions
 from .text import number_text
-from .wording import as_sentence, count_of, joined_as_list
+from .wording import as_sentence, count_of, joined_as_list, size_change_words
 
 # Why each model was the one fitted, in effects and in experiment. A category exposure, whose
 # levels are compared instead, has `_why_levels_compared`.
@@ -32,6 +32,8 @@ WHY_MODEL = {OLS: "The Target is a number, so it is fitted by least squares (OLS
              LOGIT: "The Target is yes or no, so it is fitted by a Logit."}
 _CLUSTERED = "clustered"
 _MATCHING = "It says which rows are of the same Unit, or go together by a link."
+WHY_SPREAD_BY = ("The Run file's spread_by names it: each level's spread is read across its "
+                 "values.")
 
 
 # --- What was read ----------------------------------------------------------------------------
@@ -65,10 +67,11 @@ def _node_as_logged(node: Node) -> dict[str, object]:
 
 
 def log_columns(log: list[LogRow], study_folder: Path, record: dict[str, object],
-                graphs: list[CausalGraph]) -> None:
+                graphs: list[CausalGraph], spread_by: list[str]) -> None:
     """Add a row for each column the Unit table is built from, and what prepare did to it, for
     each Target of the step's `record`, with the software versions: what a Replay script needs
-    to read the data again. A dataset the links leave out isn't read, so it has no row."""
+    to read the data again. A dataset the links leave out isn't read, so it has no row.
+    `spread_by` are the columns the Objective reads a spread across."""
     links = record["links"]
     reasons: dict[str, dict[str, str]] = {}
     for node in chain.from_iterable(graph.nodes for graph in graphs):
@@ -85,7 +88,8 @@ def log_columns(log: list[LogRow], study_folder: Path, record: dict[str, object]
                             "It gives each Unit's cutoff: only what was known by then is read.")
     for dataset in graphs[0].nodes[-1].datasets:
         held = column_types_of(read_column_index(study_folder / dataset.dataset))
-        for column, reason in (cutoffs | keys_named).items():
+        periods = dict.fromkeys(spread_by, WHY_SPREAD_BY)
+        for column, reason in (periods | cutoffs | keys_named).items():
             if column in held:
                 reasons[dataset.dataset].setdefault(column, reason)
     for name, why in reasons.items():
@@ -290,12 +294,17 @@ def log_effects(log: list[LogRow], table: ArtifactData, effects: list[NodeEffect
             "minimal_high": effect.minimal_interval[1],
             "sensitivity": effect.sensitivity,
             "interval_sensitivity": effect.interval_sensitivity}
+        if effect.spread_by is not None:
+            levels = effect.comparison.table.set_index("level")
+            parameters |= {"spread_by": effect.spread_by, "spreads": levels[
+                ["spread", "spread_low", "spread_high"]].to_dict("index")}
         reason = _why_estimated(effect, better.get(effect.target))
         if verdicts is not None:
             change = table.data.iloc[place][["difference", "difference_low",
                                              "difference_high"]]
             parameters |= {"verdict": verdicts[place]} | _change_of(change.tolist())
-            reason = " ".join([reason, *_what_verdict_says(verdicts[place])])
+            reason = " ".join([reason, *_what_verdict_says(
+                verdicts[place], effect.estimate, change["difference"])])
         record_action(log, "effect_estimated", target=effect.target, column=effect.exposure,
                       evidence=table.id, parameters=parameters, reason=reason)
 
@@ -311,17 +320,18 @@ def _change_of(change: list[float]) -> dict[str, float | None]:
     return {name: json_number_of(value) for name, value in zip(names, change, strict=True)}
 
 
-def _what_verdict_says(verdict: str) -> list[str]:
-    """What the `verdict` on an estimate made again rests on, as a sentence; none where there is
-    no earlier estimate."""
+def _what_verdict_says(verdict: str, again: float, change: float) -> list[str]:
+    """What the `verdict` on an estimate made `again` rests on, `change` from the earlier one,
+    as a sentence; none where there is no earlier estimate."""
     if not verdict:
         return []
     if verdict == CONSISTENT:
         return ["It is called consistent since the interval of its change from the earlier "
                 "estimate holds 0. A wide interval holds 0 easily, so that doesn't show that "
                 "the two are the same."]
-    return ["It is called not consistent since the interval of its change from the earlier "
-            "estimate leaves out 0."]
+    size = size_change_words(again - change, again)
+    return [f"Beside the earlier estimate, it is {size}. It is called not consistent since the "
+            "interval of its change from the earlier estimate leaves out 0."]
 
 
 def _ends_of(contrast: tuple[float, float]) -> list[float] | None:
@@ -433,7 +443,8 @@ def log_dependences(log: list[LogRow], table: ArtifactData, tried: list[EffectDe
             parameters |= _change_of(change.tolist())
             why = " ".join(["The earlier parts found that the effect depends on "
                             f"{each.modifier}, so the same two groups are compared again.",
-                            *_what_verdict_says(verdicts[place])])
+                            *_what_verdict_says(verdicts[place], each.difference,
+                                                change["change_from_earlier"])])
         record_action(log, "dependence_tested", target=each.target, column=each.exposure,
                       evidence=table.id, parameters=parameters, reason=why)
 

@@ -35,7 +35,7 @@ Objective: write the command that predicts new rows with a saved model's script,
 - **R1** Save the new rows as a CSV file in UTF-8, with the Raw data's column names, not the Clean dataset's. The Target isn't needed.
 - **R2** In a terminal in the `packet` folder, run `python predict/<identifier>-predict.py new_rows.csv predictions.csv`: the script, the file to read, then the file to write. It runs in a terminal, not in the notebook through `run`.
 - **R3** Keep the script beside its second file, whose name ends in `_predict_functions.py`.
-- **R4** The script's opening says whether it needs the Study's data. If it doesn't, copy the script, its second file and the two weights files that `files` names in it, from the run's `models` folder, into one folder. If it does, leave it in the packet, and name the Study's folder last where the packet has moved. Weights can hold Training values: keep them out of anything shared.
+- **R4** The script's opening says whether it needs the Study's data. If it doesn't, copy the script, its second file and the two weights files that `files` names in it, from the run's `models` folder, into one folder. Or name the Study's folder last, and it finds them. If it does, leave it in the packet, and name that folder last where the packet has moved. Weights can hold Training values: keep them out of anything shared.
 
 ## Rules for reading the file it writes
 

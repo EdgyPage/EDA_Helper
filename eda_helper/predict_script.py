@@ -313,11 +313,11 @@ doesn't can run on another computer: copy the script, the file beside it whose n
 `_predict_functions.py`, and the two weights files from the run's `models` folder into one
 folder. The `_predict_functions.py` file names the two under `files`. One that does reads the
 Study's own rows, so leave it in this packet. Where the packet isn't in the Study any more, name
-the Study's folder last:
+the Study's folder last, and any of these scripts finds the weights there too:
 
        python predict/<script>.py new_rows.csv predictions.csv <the Study's folder>
 
-Without the Study's rows those values are missing, and it says so.
+Without the Study's rows those values are missing, and it says so. Without the weights it stops.
 """
 _README_LINKED = """
 ## Predictions that read other datasets

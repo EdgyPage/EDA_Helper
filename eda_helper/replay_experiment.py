@@ -112,17 +112,20 @@ def add_tests_of_terms(design: Design, fits: dict[str, object],
 
 def compare_levels(columns: dict[str, pd.Series], design: Design, fits: dict[str, object],
                    numbers: dict[str, dict[str, float]], *, target: str, better: str | None,
-                   confidence: float) -> None:
+                   confidence: float, spread_by: str | None = None) -> None:
     """Add, for each Factor, each level's mean of `target`, its difference from the best level,
-    or from the one with the most rows where neither way is `better`, and its spread, by the
-    Toolbox's own comparison with the best."""
+    or from the one with the most rows where neither way is `better`, and its spread, across
+    the periods of the column `spread_by` where one is named, by the Toolbox's own comparison
+    with the best."""
     values = _target_values(columns, target).to_numpy(dtype=float)
     codes = np.column_stack([_codes_of(columns[factor], design.levels[factor])
                              for factor in design.factors])
     present = ~np.isnan(values) & (codes >= 0).all(axis=1)
+    periods = None if spread_by is None else columns[spread_by].array[present]
     for place, factor in enumerate(design.factors):
         table = _comparison_of(values[present], codes[present], place, design, better=better,
-                               level=confidence, yes_no=fits[target].yes_no).table
+                               level=confidence, yes_no=fits[target].yes_no,
+                               periods=periods).table
         for row in table.to_dict("records"):
             numbers[level_name_of(target, factor, str(row["level"]))] = {
                 name: float(row[name]) for name in LEVEL_NUMBERS}

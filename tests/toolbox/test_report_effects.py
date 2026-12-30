@@ -1195,6 +1195,21 @@ def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
     assert "percentage points" in late and " days (95% interval" not in late
 
 
+def test_the_opening_says_what_a_graph_s_checks_leave_open(finished: Finished) -> None:
+    # 0.6's beginner reader, stop 12: "Passing the checks" where no check was possible.
+    read, _ = _read_with(finished, {})
+    assert ("A graph that passes its checks can still be wrong or incomplete."
+            in shown_text(overview_of(finished)))
+    unchecked = [report_effects_read._graph_version_id_of(steps_effects.GRAPH_CHECK_ID,
+                                                          graph.version)
+                 for graph in read.graphs]
+    artifacts = {key: dataclasses.replace(artifact, data=artifact.data | {"tested": 0})
+                 if key in unchecked else artifact for key, artifact in read.artifacts.items()}
+    said = report_effects._graph_scope_text(dataclasses.replace(read, artifacts=artifacts))
+    assert said.startswith("The data had nothing to check causal-graph-1")
+    assert "passes" not in said
+
+
 # --- The run's confidence level ---------------------------------------------------------------
 
 
@@ -1417,8 +1432,11 @@ def test_the_overview_carries_a_find_with_both_figures(
                                       f"{steps_effects.DEPENDENCE_CONFIRMATION_ID}-scrap"
                                       ).iloc[0]
     assert finding.number == again["earlier_difference"]
-    assert finding.how_sure == report_claims.held(again["difference"],
-                                                  (again["low"], again["high"]))
+    assert finding.how_sure == report_claims.compared_again(
+        again["difference"], (again["low"], again["high"]),
+        change=again["change_from_earlier"],
+        change_interval=(again["change_low"], again["change_high"]))
+    assert finding.how_sure.kind == "held"
     shown = findings_section_of(overview_of(finished_with_dependence))
     assert finding.text in shown
     for words in ("grade = B", "grade = A", "temperature", "scrap"):
@@ -1468,10 +1486,11 @@ def _read_with(finished: Finished, changes: dict[str, dict[str, object]]
 
 
 @pytest.mark.parametrize(("changes", "kind"), [
-    ({"verdict": "not consistent with the earlier estimate"}, "did not hold"),
+    ({"verdict": "not consistent with the earlier estimate", "change_from_earlier": -0.3,
+      "change_low": -0.5, "change_high": -0.1}, "did not hold"),
     ({"verdict": "", "difference": math.nan, "low": math.nan, "high": math.nan,
       "note": "temperature's effect wasn't split by grade: too few Units."}, "not checked")])
-def test_the_overview_says_whether_a_find_held_up(
+def test_the_overview_says_whether_a_find_is_consistent(
         finished_with_dependence: Finished, changes: dict[str, object], kind: str) -> None:
     table_id = f"{steps_effects.DEPENDENCE_CONFIRMATION_ID}-scrap"
     read, links = _read_with(finished_with_dependence, {table_id: changes})

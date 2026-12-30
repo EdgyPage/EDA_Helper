@@ -21,7 +21,7 @@ share seen to set beside it.
 ## When the Toolbox runs or proposes it
 
 explore scores a time-to-event model with both on the Validation part, with Kaplan-Meier over
-every row as the baseline a model must beat.
+every Training Unit as the baseline a model must beat.
 
 ## What it assumes, and how the Toolbox checks
 

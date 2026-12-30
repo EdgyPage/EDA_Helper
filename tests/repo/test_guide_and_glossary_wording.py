@@ -232,10 +232,10 @@ def test_the_glossary_says_provenance_only_to_avoid_it() -> None:
     assert all(line.startswith("_Avoid_:") for line in lines), lines
 
 
-def test_the_glossary_says_what_held_up_needs_that_measured_doesn_t() -> None:
-    # Build ticket 16 (05's reader, stop 4): Decide's headings rest on "held up", "measured"
-    # and "did not hold up", which no entry defined.
-    text = glossary_entry("Held up")
+def test_the_glossary_says_what_consistent_needs_that_measured_doesn_t() -> None:
+    # Build ticket 16 (05's reader, stop 4): Decide's headings rest on "consistent", "measured"
+    # and "different", which no entry defined.
+    text = glossary_entry("Consistent")
     assert "rows set aside" in text, text
     assert re.search(r"\bmeasured\b", text, re.IGNORECASE), text
     assert re.search(r"\btest", text), text

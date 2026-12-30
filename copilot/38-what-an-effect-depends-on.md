@@ -29,7 +29,7 @@ Objective: explain two parts of an effects run's Report: where an estimate diffe
 
 ## Rules for an effect that depends on another column
 
-- **R1** Give the Confirmation part's figure first, as the Report does: each group's change, the difference between them, and its interval. Then give the figure where it was found. A find picked from many tends to look too large where it was picked. Say whether it "Held up".
+- **R1** Give the Confirmation part's figure first, as the Report does: each group's change, the difference between them, and its interval. Then give the figure where it was found. A find picked from many tends to look too large where it was picked. Say whether it is "Consistent" there or "Different", and how.
 - **R2** A find says that the groups differ. It doesn't say that changing the modifier would change anything: the modifier may only go with something else that does. Say so with each find.
 - **R3** Where the Report says "This is one figure for every Unit", the estimate mixes groups that differ. Give the groups' figures beside it. Where an exposure goes with two columns, both can be found though only one matters.
 - **R4** No find doesn't mean that there is none. Quote the true difference that the run would find at least 80% of the time: a smaller one could have been missed. "That interval holds 0" on the Confirmation part means that those rows alone don't show the difference.

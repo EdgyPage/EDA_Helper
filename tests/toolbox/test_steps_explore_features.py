@@ -291,8 +291,9 @@ def test_explore_points_a_segment_lead_to_the_kept_interaction(tmp_path: Path) -
     report_file = report_checks.report_path(run._folder)
     text = report_checks.published_text(run._folder)
     assert "Lead for site = north." in text
-    assert "This Segment's larger misses mostly go away" in text
-    assert "when the model includes the interaction features for staff and site." in text
+    assert "This Segment's misses were smaller when the model included the interaction " in text
+    assert "features for staff and site." in text
+    assert re.search(r"It was picked from [\d,]+ Segments, so expect less of a decrease", text)
     assert "Each extra unit of staff was associated with" in text
     assert "Validation slope contrast" in text
     assert "Unit-clustered interval" in text

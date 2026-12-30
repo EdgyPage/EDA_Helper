@@ -88,8 +88,8 @@ BEST_MODELS_PREFIX = "table:best-models"
 # detectable difference, the best level and time to event.
 READINGS = (segments_detectable, segments_best_level, segments_survival)
 # Those of `READINGS` whose columns `segment_table_of` adds, read from its table alone. The
-# best level's columns need the Target's `better` direction, so its caller adds them
-# (`segments_best_level.columns_of`).
+# best level's columns need the Target's `better` direction, so a caller adds them
+# (`segments_best_level.columns_of`). No step does yet.
 TABLE_READINGS = (segments_detectable, segments_survival)
 CONTRAST_COLUMNS = ["column", "group median", "rest median", "description"]
 WHOLE_GROUP_TEXT = "The group contains every row in the comparison."

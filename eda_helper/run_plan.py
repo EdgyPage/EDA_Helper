@@ -159,8 +159,9 @@ from .interactions import DEFAULT_INTERACTIONS, EXPANDED_INTERACTIONS
 from .run_file import (LATER_KEYS, OUT, RUN_PLAN_ID, SETTINGS, SHRINK_CYCLES, fits_models,
                        is_time_to_event, models_fitted_by, read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RATES_FROM,
-                          REFERENCE_MACHINE, STUDY_RUNS, EarlierRun, component_estimate,
+from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MODELS_STEP, MOST_RATE_SPREAD,
+                          RATES_FROM, REFERENCE_MACHINE, STUDY_RUNS, EarlierRun,
+                          component_estimate,
                           dataset_dimensions_of, dataset_sizes_of, earlier_rates,
                           estimate_has_range, estimate_text, gathered_sizes,
                           is_from_shipped_rates, projected_work_of,
@@ -2233,28 +2234,28 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
         needs = "needs" if len(uncounted) == 1 else "need"
         why = (f"the other {count_of(len(uncounted), 'step')} {needs} sizes known only during "
                "the run.")
-        if "models" in uncounted:
-            why = ("the model steps aren't estimated yet, since they need sizes known only "
-                   "during the run.")
-        left_out = (f" In all, this counts {number_text(len(counted))} of "
-                    f"{count_of(len(estimate), 'step')}; {why}")
+        if MODELS_STEP in uncounted:
+            why = "the model steps aren't estimated yet, and they take most of the time."
+        left_out = (f"Of the run's time, this counts {number_text(len(counted))} of "
+                    f"{count_of(len(estimate), 'step')}; {why} ")
         whose = (f"the {number_text(len(counted))} of this run's "
                  f"{count_of(len(estimate), 'step')} it can count")
+    extra = ""
     if "projected_work" in estimate:
-        left_out += " Extra work is shown in the projected_work column."
+        extra = " Extra work is shown in the projected_work column."
     estimated = estimate_text(estimate)
     shares = ", ".join(f"{step}: {percent_text(share)} of the work counted"
                        for step, share in zip(counted["step"], counted["share"]))
     by_cost = f"The shares use rough operation counts at this run's sizes ({shares})."
     unrated = ", ".join(counted.loc[counted["seconds"].isna(), "step"])
     if estimated is None:
-        return f"{_no_total_sentence(counted, whose)} {by_cost}{left_out} "
+        return f"{left_out}{_no_total_sentence(counted, whose)} {by_cost}{extra} "
     if estimated == CANT_ESTIMATE:
-        return (f"The Run plan {estimated}. For {whose}, the slowest historical rates give "
-                f"more than {number_text(MOST_RATE_SPREAD)} times the estimate at the "
-                f"fastest rates. {by_cost}{left_out} ")
-    return _rates_sentence(estimated, whose, unrated, left_out,
-                           shipped=is_from_shipped_rates(estimate))
+        return (f"{left_out}The Run plan {estimated}. For {whose}, the slowest historical "
+                f"rates give more than {number_text(MOST_RATE_SPREAD)} times the estimate at "
+                f"the fastest rates. {by_cost}{extra} ")
+    return left_out + _rates_sentence(estimated, whose, unrated, extra,
+                                      shipped=is_from_shipped_rates(estimate))
 
 
 def _no_total_sentence(counted: pd.DataFrame, whose: str) -> str:
@@ -2270,9 +2271,10 @@ def _no_total_sentence(counted: pd.DataFrame, whose: str) -> str:
             f"estimate the time for {whose}.")
 
 
-def _rates_sentence(estimated: str, whose: str, unrated: str, left_out: str, *,
+def _rates_sentence(estimated: str, whose: str, unrated: str, extra: str, *,
                     shipped: bool) -> str:
-    """How the Proposal explains its time estimate, the rates used and any missing steps."""
+    """How the Proposal explains its time estimate and the rates used, then `extra`, what it
+    says of any extra work."""
     has_range = estimate_has_range(estimated)
     middle = "The middle multiplies" if has_range else "It multiplies"
     if not shipped:
@@ -2280,7 +2282,7 @@ def _rates_sentence(estimated: str, whose: str, unrated: str, left_out: str, *,
         return (f"The Run plan estimates {estimated} for {whose}. {middle} each step's "
                 "operations by the median of its seconds per operation in this Workflow's "
                 f"last finished runs in the Study (up to {number_text(EARLIER_RUNS)})"
-                f"{spread}.{left_out} ")
+                f"{spread}.{extra} ")
     no_rate = f" The shipped rates have none for {unrated}." if unrated else ""
     spread = ("; the range runs from the fastest to the slowest of that profile's measured "
               "runs, a spread, not a confidence interval and not a range for this computer"
@@ -2289,7 +2291,7 @@ def _rates_sentence(estimated: str, whose: str, unrated: str, left_out: str, *,
             "operations by the median of its seconds per operation in the Runtime profile, "
             f"measured on the reference machine{spread}.{no_rate} A slower "
             "or busier computer takes longer. The Study holds no finished run of this "
-            f"Workflow yet; once it does, its runs' rates replace these.{left_out} ")
+            f"Workflow yet; once it does, its runs' rates replace these.{extra} ")
 
 
 def _sections_words(section_count: int, roles: _Roles, workflow: str) -> str:
@@ -3207,7 +3209,9 @@ def _date_check_of(target: str, compared: list[str], outcome: str | None) -> _Ch
         why = (f"The date of {joined_as_list(compared)} was compared with {outcome} on the "
                "Training rows.")
     elif outcome is None:
-        why = "effects.outcome_time_column names no outcome time to compare a date with."
+        why = ("The Run file's effects.outcome_time_column names no outcome time to compare a "
+               "date with. Explore and effects both read that key. Name a column in it where "
+               "the data say when the outcome was known.")
     else:
         why = (f"No Predictor of the Target's own dataset has a date there to compare with "
                f"{outcome}.")

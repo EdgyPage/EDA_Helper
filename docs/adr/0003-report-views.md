@@ -16,8 +16,9 @@ rewrites the page, would triple the wording to check and let the readers' copies
 
 - **Brief** leads with the Principal findings in plain words, each with its number, its
   interval and where its detail is.
-- **Decide** groups the findings by how sure they are: held up on the rows set aside, did
-  not hold, measured there, or not checked and why. The verdict is in each group's heading.
+- **Decide** groups the findings by how sure they are: consistent on the rows set aside,
+  different there, measured there, or not checked and why. The words are in each group's
+  heading.
 - **Evidence** shows everything a page holds, each Topic as its question, its answer and
   the trail of evidence beneath.
 

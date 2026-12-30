@@ -117,7 +117,8 @@ def with_step_rows(rows: list[LogRow], step: str, made: list[LogRow],
     replaced_numbers = {row.number for row in replaced if row is not None}
     for old in changed:
         if old.number not in replaced_numbers:
-            _withdraw(added, old, "The step ran again and no longer made this choice.")
+            _withdraw(added, old, "The step ran again, and its later rows hold what it chose "
+                                  "then. This undoes no answer you gave.")
     return added
 
 

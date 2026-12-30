@@ -24,11 +24,11 @@ tolerance = 0
 from = "table:leads-order_value"
 switch_to = "decide"
 
-# next step: the one Lead whose misses mostly go away with interaction features, not harbour.
+# next step: the one Lead whose misses were smaller with interaction features, not harbour.
 [[task]]
 id = "ops-interaction-lead-site"
 persona = "ops-manager"
-request = "One Lead for order value is said to mostly go away when the model adds interaction features. At which site is it?"
+request = "One Lead for order value has smaller misses when the model adds interaction features. At which site is it?"
 answer = "east"
 grade = "name"
 from = "table:interaction-segments-order_value"

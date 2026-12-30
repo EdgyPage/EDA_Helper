@@ -260,3 +260,42 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
   - Left for the user: six choices on what a Report shows, at the end of the report.
   - Outside Files: `CHANGES.md`, `predict_script.py`, `predict_script_text.py`, `replay_recipe.py`, `steps_explore_node_gains.py`,
     `steps_explore_run_log.py` (sentences alone), and the baseline's rows in the report-readability `decisions.md`.
+
+- 2026-12-29. **The Toolbox and the guide are mended after the two readings.** The README, `CHANGES.md` and `test_readme.py` are another builder's.
+  - **D99, the setting nothing read.** An experiment and an effects run now read each level's spread across the periods of a Target's `spread_by`. The
+    column is one of the Clean dataset's, or in an effects run one a Node holds. A row with no period is left out of the spread alone, and counted. A column
+    the data lacks is refused before anything is fitted. The log says why it is read, an experiment's Replay script follows it, and an effects one says that
+    it leaves the spread out. An effects run's Report never showed a spread, so it shows one only where the setting is named.
+    Without the setting, [the byte check](../../byte-check/6598aa96-7bd33108.md) finds 6 of 3,791 files changed. All six are the Replay scripts' files of
+    functions, which hold copies of the Toolbox's own code.
+  - **Found on the way:** no step of explore ever compared Segments with the best level, though 0.4 built it and the guide said so. The guide no longer
+    says it. Wiring it or taking it out is in 0.7's notes, for the user.
+  - **The drift items:** D93, D95 to D98 and D100 to D102 are fixed. D94 was a false alarm: explore's plan never reads `suite.pin`, as the guide says.
+  - **The reader's stops,** by number:
+
+  | Stop | Answer |
+  |---|---|
+  | 3 | "Consistent", with the difference, its interval and the caution on a wide one; or "Different", smaller, larger or of the other sign, by how much. A Lead gives the overall miss beside its own. The same in Decide, the effects sentences and the log |
+  | 4 | The plan and the run's page say first how many steps are counted, and that the model steps take most of the time and aren't |
+  | 6 | The script looks for the weights in the Study it is given, and takes the ones its own run wrote, by their hash. Its error and the README say both ways |
+  | 7 | As the reader asked, with the part and the limit. Where another model came first on Confirmation: "Other models did as well or better here" |
+  | 8 | A run never lists the Report being written: that one has no record yet. It lists a Report it wrote before, which had shown its held-out results. That exposure is true, so it stays, and the line now says so |
+  | 10 | "These are the first 5 of 6 series forecast", with the names of the others and their page. The same for effects, experiment and periods |
+  | 11 | Under 20 weeks, the count says that it can't show whether the interval holds its share |
+  | 12 | Where the data had nothing to check a graph against, the opening says that. No opening says "Passing the checks" |
+  | 13 | The row says that the date column is still read and can make Predictors. It stays the person's choice: the Objective doesn't name them |
+  | 25 | The row says why the Split leaves rows out |
+  | 26 | "The step ran again, and its later rows hold what it chose then. This undoes no answer you gave." |
+  | 28 | Where both ends are rounding, the loss "was the same on these rows", and the interval is 0 to 0 |
+  | 29 | "which is better" only where the intervals don't overlap |
+  | 30 | The row says that explore and effects both read the setting, and when to name a column |
+  | 31 | An open Proposal is "for a later run", and the results stand without it |
+  | 32 | "so running one is a check of its own" |
+  | 35 | The line on the level says that a prediction interval is of another kind, and the share it was set to hold |
+  | Interaction Leads | "were smaller", not "mostly go away"; how many Segments it was picked from; and a caution where the interval nearly reaches 0 |
+
+  - **Left for 0.7,** in its [handoff notes](../../eda-helper-v0.7/handoff-notes.md): stops 22 to 24, 27, 33 and 34, and the sweep's six choices.
+  - **Copilot files:** 00, 05, 15, 25, 35, 38 and 40 follow the new words, and so does dev task T2501's Report. No held-out task changed. None was measured
+    again: the sweep has to run again before an export anyway.
+  - **Report tasks:** four requests used the old words ("hold up", "mostly go away"), so they ask in the new ones. Their answers are the same.
+  - Outside Files: the modules above and their tests, `CONTEXT.md`'s entry "Held up", now "Consistent", and ADR 0003's list of Decide's groups.

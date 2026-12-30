@@ -15,19 +15,20 @@ be the best, or is it clearly worse?
 
 Beside the result, the Toolbox reads each level's spread, because a level can give the best
 result and still vary widely. The level with the smallest spread is the most consistent level.
-Where the best level and the most consistent level are clearly different levels, the Report
-points to the pair as worth investigating.
+Where the best level and the most consistent level are clearly different levels, the pair is
+worth investigating.
 
 ## When the Toolbox runs or proposes it
 
 It runs wherever a category's levels are compared:
 
 - in an effects run, for a category exposure;
-- in an experiment run, for each Factor's levels;
-- in an explore run, across a Target's Segments.
+- in an experiment run, for each Factor's levels.
 
-It reads a number Target (each level's mean) and a yes/no Target (each level's rate). Spread
-for a yes/no Target is read only when the Run file names a period column in `spread_by`.
+It reads a number Target (each level's mean) and a yes/no Target (each level's rate). An
+experiment's Report shows each level's spread. For a yes/no Target it does so only where the Run
+file names a period column in the Target's `spread_by`. An effects run's Report shows spread, for
+either kind of Target, only where `spread_by` is named.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -48,8 +49,10 @@ for a yes/no Target is read only when the Run file names a period column in `spr
   (a yes/no column's standard deviation is the square root of p(1 - p)), so it says nothing
   about consistency. Name any column that groups rows into periods, such as
   a batch, a shift or a date part, in `spread_by`, and the spread is each level's rate across
-  those periods. Without one, the Report says spread can't be read and how to name a column.
-  A number Target can name one too, which reads spread across periods in place of across rows.
+  those periods. Without one, an experiment's Report says spread can't be read and how to name a
+  column. A number Target can name one too, which reads spread across periods in place of across
+  rows. The column is one of the Clean dataset's, or in an effects run one that a Node holds. A
+  row with no period is left out of the spread alone, and the Report counts those rows.
 
 ## Its effect size, and how to read it
 
@@ -58,13 +61,12 @@ an interval at the run's confidence level. For example: "Orders from site B ran 
 later than orders from site D, the best site (1.5 to 5.1)." A level whose interval reaches 0
 is **tied for best**: the data can't tell it apart from the best.
 
-Alongside, one overall test answers "do the levels differ at all?" (one-way ANOVA for a
-number Target, the chi-square test for a yes/no Target), and the Report says how many
-comparisons it made.
+Alongside, an effects run's Report gives one overall test of "do the levels differ at all?": a
+one-way ANOVA on the Target with what is held fixed taken out, for a yes/no Target too.
 
-Each level's spread is its standard deviation, with an interval. The adjusted spread is the
-spread left after the run's adjustment: the columns the drawn graph says to adjust for in
-effects, the Factors and blocks in experiment, and the Target's explanatory model in explore.
+Each level's spread is its standard deviation, with an interval. An experiment gives a number
+Target's spread twice: raw, and adjusted, with the other Factors held fixed. An effects run gives
+it once, with the columns the drawn graph says to adjust for taken out.
 A level whose spread interval overlaps the most consistent level's is **tied for most
 consistent**.
 
@@ -79,9 +81,9 @@ Each level then gets one of four readings, as Cpk sets shift against Cp's spread
 "Off target" here means off the best level's result, not the Target column. "Other" gets a
 reading too, but it mixes several levels, so its reading names no one process.
 
-A **mismatch** is flagged only when the best level and the most consistent level are clearly
-different: the most consistent level isn't tied for best, and the best level isn't tied for
-most consistent. With few rows or periods, the ties are wide, so noise is seldom flagged.
+The two are a **mismatch** only when they are clearly different: the most consistent level isn't
+tied for best, and the best level isn't tied for most consistent. An effects run's Report then
+says so. With few rows or periods, the ties are wide, so noise is seldom read as one.
 
 ## What it can't tell you
 

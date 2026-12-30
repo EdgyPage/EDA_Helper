@@ -70,6 +70,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import asdict, dataclass, replace
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -77,6 +78,7 @@ import pandas as pd
 
 from . import bayesian_network, graph_data, intervals, suite_models
 from .artifacts import artifact_id_of, artifact_of, json_number_of
+from .best_level import refuse_absent_spread_by
 from .cache import DATE_TYPES, read_column_index, read_levels
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
                             open_clean_dataset)
@@ -104,6 +106,7 @@ from .effects_models import (
     node_effects_of,
     units_by_order,
     verdict_of,
+    verdict_sentence_of,
 )
 from .graph import (
     COUNT,
@@ -323,7 +326,9 @@ class _Units:
     - `day_columns`: each Node with no Unit key, and its column of the day each Unit took its
       values on, or of the row it read where the dataset has no times;
     - `keyless_days`: each keyless Node's columns, one row per day;
-    - `nominal`: the columns that are categories with no order.
+    - `nominal`: the columns that are categories with no order;
+    - `spread_by`: the column of `table` whose periods each level's spread is read across, by
+      the Target the Objective names one for (`spread_by`).
     """
 
     table: pd.DataFrame
@@ -334,6 +339,7 @@ class _Units:
     day_columns: dict[str, str]
     keyless_days: dict[str, pd.DataFrame]
     nominal: list[str]
+    spread_by: dict[str, str]
 
 
 # --- The steps --------------------------------------------------------------------------------
@@ -374,6 +380,7 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
     if not _is_first_target(inputs, target):
         return StepResult(sizes={"u": 0})
     links, link_warnings = _links_of(inputs, graphs)
+    _check_spread_by(inputs, graphs, links)
     read = _Read(versions=versions, effects=dict(inputs.run_file["effects"]), links=links)
     built = _units_of(inputs.study_folder, graphs, read)
     copies = {graph.version: json.loads(causal_graph_text(graph)) for graph in graphs}
@@ -413,7 +420,8 @@ def _log_what_was_read(log: list[LogRow], inputs: StepInputs, graphs: list[Causa
     modelled = _modelled_graphs_of(inputs.study_folder, graphs, links)
     named = [entry["dataset"] for entry in inputs.run_file["links"]["datasets"]]
     log_clean_datasets(log, inputs)
-    log_columns(log, inputs.study_folder, record, graphs)
+    log_columns(log, inputs.study_folder, record, graphs,
+                list(_spread_by_of(inputs.run_file["objective"]).values()))
     log_graphs(log, graphs, modelled, GRAPHS_READ_ID)
     log_links(log, record, modelled, named, GRAPHS_READ_ID)
     log_units(log, record, GRAPHS_READ_ID)
@@ -611,7 +619,8 @@ def node_effects(inputs: StepInputs) -> StepResult:
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read, with_times=True)
+    built = _units_of(inputs.study_folder, graphs, read, with_times=True,
+                      spread_by=_spread_by_of(inputs.run_file["objective"]))
     modelled = _modelled_graphs_of(inputs.study_folder, graphs, read.links)
     drawn = [graph for graph in modelled if not is_searched(graph)]
     rows = built.parts.isin([TRAINING, VALIDATION])
@@ -945,7 +954,8 @@ def confirmation(inputs: StepInputs) -> StepResult:
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read)
+    built = _units_of(inputs.study_folder, graphs, read,
+                      spread_by=_spread_by_of(inputs.run_file["objective"]))
     rows = built.parts == CONFIRMATION
     targets = _targets_estimated(inputs, target, built, rows)
     earlier = _earlier_estimates_of(inputs.earlier, targets)
@@ -1239,6 +1249,27 @@ def _check_target_held(graphs: list[CausalGraph], target: str) -> None:
 # --- One row per Unit -------------------------------------------------------------------------
 
 
+def _spread_by_of(objective: dict[str, object]) -> dict[str, str]:
+    """The column each level's spread is read across, by each Target the Objective names one
+    for (`spread_by`)."""
+    return {str(entry["target"]): entry["spread_by"] for entry in objective["targets"]
+            if "spread_by" in entry}
+
+
+def _check_spread_by(inputs: StepInputs, graphs: list[CausalGraph], links: _Links) -> None:
+    """Refuse a `spread_by` column that neither a Node the run reads nor the Target's datasets
+    hold."""
+    dates = _date_columns_of(inputs.study_folder, graphs)
+    held = _node_columns_read(_nodes_read_of(graphs, links), dates)
+    for target, column in _spread_by_of(inputs.run_file["objective"]).items():
+        if column in held:
+            continue
+        for dataset in graphs[0].nodes[-1].datasets:
+            if column not in column_types_of(
+                    read_column_index(inputs.study_folder / dataset.dataset)):
+                refuse_absent_spread_by(target, column, dataset.dataset)
+
+
 def _links_of(inputs: StepInputs, graphs: list[CausalGraph]) -> tuple[_Links, _LinkWarnings]:
     """How the Run file's `links` read the dataset of each Node before the Target's, with a
     warning for each dataset left out and for each date of one later than when its rows are read
@@ -1335,12 +1366,9 @@ def _keys_of(dataset: AttachedDataset, links: _Links, target_key: str | None
     return None, read.keys
 
 
-def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
-              with_times: bool = False) -> _Units:
-    """One row per Unit from every Node any of `graphs` measures, each Node's columns named
-    as the graph names them, with each Unit's part of the Split; `with_times`, each Node's
-    times too, which only the test of dependences reads."""
-    links = read.links
+def _nodes_read_of(graphs: list[CausalGraph], links: _Links) -> dict[str, Node]:
+    """Every measured Node of `graphs` by name (`_measured_nodes_of`), without the datasets that
+    `links` leaves out."""
     target_node = _target_node_of(graphs)
     nodes = {}
     for name, node in _measured_nodes_of(graphs).items():
@@ -1348,13 +1376,35 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
                     if name == target_node or not _is_left_out(dataset, links)]
         if datasets:
             nodes[name] = replace(node, datasets=datasets)
+    return nodes
+
+
+def _node_columns_read(nodes: dict[str, Node], dates: set[str]) -> set[str]:
+    """Every column of `nodes` the Unit table holds: all but the `dates`."""
+    return set(chain.from_iterable(map(columns_of, nodes.values()))) - dates
+
+
+def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
+              with_times: bool = False, spread_by: dict[str, str] | None = None) -> _Units:
+    """One row per Unit from every Node any of `graphs` measures, each Node's columns named
+    as the graph names them, with each Unit's part of the Split; `with_times`, each Node's
+    times too, which only the test of dependences reads; and, for each column of `spread_by`
+    that no Node holds, its value on the row of the Unit's outcome."""
+    links = read.links
+    if spread_by is None:
+        spread_by = {}
+    target_node = _target_node_of(graphs)
+    nodes = _nodes_read_of(graphs, links)
     dates = _date_columns_of(study_folder, graphs)
+    held = _node_columns_read(nodes, dates)
+    at_outcome = [column for column in dict.fromkeys(spread_by.values()) if column not in held]
     target_key = nodes[target_node].datasets[0].unit_key
     events = {name: _node_events_of(study_folder, node, dates, links, target_key)
               for name, node in nodes.items() if name != target_node}
     if with_times:
         events = {name: _with_its_time(node_events) for name, node_events in events.items()}
-    target_events = _target_events_of(study_folder, nodes[target_node], dates, links)
+    target_events = _target_events_of(study_folder, nodes[target_node], dates, links,
+                                      at_outcome)
     events[target_node] = target_events
     cutoffs = None
     if links.cutoff_column is not None:
@@ -1362,7 +1412,7 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
     built = unit_table_of(list(events.values()), _unit_edges_of(graphs, events),
                           target_node=target_node,
                           targets=[column for column in columns_of(nodes[target_node])
-                                   if column not in dates],
+                                   if column not in dates] + at_outcome,
                           outcome_time_column=links.outcome,
                           follow_up_days=read.effects["follow_up_days"],
                           keyless_lag_days=read.effects["keyless_lag_days"],
@@ -1383,7 +1433,8 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
         nominal += _nominal_columns_of(frame)
     return _Units(table=table, parts=pd.Categorical.from_codes(built.part_codes, PARTS),
                   unit_table=built, node_columns=node_columns, node_times=node_times,
-                  day_columns=built.day_columns, keyless_days=keyless_days, nominal=nominal)
+                  day_columns=built.day_columns, keyless_days=keyless_days, nominal=nominal,
+                  spread_by=spread_by)
 
 
 def _times_taken_from(built: UnitTable, events: dict[str, NodeEvents]
@@ -1475,10 +1526,11 @@ def _target_node_of(graphs: list[CausalGraph]) -> str:
     return graphs[0].nodes[-1].name
 
 
-def _target_events_of(study_folder: Path, node: Node, dates: set[str],
-                      links: _Links) -> NodeEvents:
+def _target_events_of(study_folder: Path, node: Node, dates: set[str], links: _Links,
+                      at_outcome: list[str]) -> NodeEvents:
     """The Target's Node's events, its datasets joined row by row, at the outcome time, with the
-    columns its Units' cutoffs and the other Nodes' links are read by."""
+    columns its Units' cutoffs and the other Nodes' links are read by, and those of
+    `at_outcome`, which each Unit takes from the row of its outcome."""
     first = node.datasets[0]
     attached_dates = [column for column in first.columns if column in dates]
     time_column = links.outcome
@@ -1492,8 +1544,8 @@ def _target_events_of(study_folder: Path, node: Node, dates: set[str],
     link_keys = [entry["name"] for entry in held if entry["name"] in keys_named]
     wanted = [column for column in first.columns if column not in dates]
     wanted += [column for column in (time_column, links.cutoff_column) if column is not None]
-    events = _joined_events_of(study_folder, node, [*wanted, *link_keys], None, time_column,
-                               links)
+    events = _joined_events_of(study_folder, node, [*wanted, *link_keys, *at_outcome], None,
+                               time_column, links)
     return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
                       time_column=time_column,
                       key_folders=_key_folders_of(study_folder, node, first.unit_key),
@@ -2431,7 +2483,8 @@ def _estimates_with_columns(disagreements: list[_Disagreement], inputs: StepInpu
             day_columns=built.day_columns, dropped_out_share=built.unit_table.dropped_out_share,
             has_unmatched_units=built.unit_table.has_unmatched_units, segments={},
             level=intervals.confidence_of(inputs.run_file), earlier_contrasts=contrasts,
-            units_of=target_units_of(objective), better_of=_better_of(objective))
+            units_of=target_units_of(objective), better_of=_better_of(objective),
+            spread_by_of=built.spread_by)
         estimates.append(estimate)
     return estimates
 
@@ -2608,7 +2661,7 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
                               segments=segments, column_of_segment=column_of_segment,
                               level=level, earlier_contrasts=earlier_contrasts,
                               units_of=target_units_of(objective),
-                              better_of=_better_of(objective))
+                              better_of=_better_of(objective), spread_by_of=built.spread_by)
     unreached = table[table[REACHED_THE_END].to_numpy() == 0]
     compared = "the Units that did and the Units that didn't can't be compared on it."
     if built.unit_table.has_unmatched_units:
@@ -2622,7 +2675,7 @@ def _rows_table_of(built: _Units, targets: list[str], rows: np.ndarray,
     """The Units `rows` marks, numbered from zero, with the columns a model of `targets`
     reads: each model takes rows from this copy, so the other Targets are left out of it."""
     needed = {*built.unit_table.graph_names, *built.day_columns.values(),
-              *targets, REACHED_THE_END, *segment_columns}
+              *targets, REACHED_THE_END, *segment_columns, *built.spread_by.values()}
     columns = {name: series.array[rows] for name, series in built.table.items()
                if name in needed}
     return pd.DataFrame(columns, copy=False)
@@ -2829,12 +2882,12 @@ def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, flo
     own interval holds 0 and the earlier one doesn't, that the Confirmation part alone can't
     tell it from 0."""
     amount, interval = difference
-    differs = differs_text(amount, interval, level=level, units=effect.units)
-    verdict = verdict_of(interval)
-    consistent = verdict == CONSISTENT
+    consistent = verdict_of(interval) == CONSISTENT
     if not effect.reaches_target:
+        differs = differs_text(amount, interval, level=level, units=effect.units)
         return _check_consistency_sentence(effect, consistent, differs)
-    sentence = f"It is {verdict} on the Confirmation part: {differs}."
+    sentence = verdict_sentence_of(effect.estimate, amount, interval, level=level,
+                                   units=effect.units)
     if (consistent and intervals.holds_zero(effect.interval)
             and not intervals.holds_zero(earlier_interval)):
         sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "

@@ -26,6 +26,8 @@ Validation. This method is called conformalized quantile regression (CQR). Model
 same Target can share the two Training fits. The fits still give each row its own
 interval based on that row's Predictor values. A Bayesian network has two fits of its own, on
 the columns its Causal graph gives it, and its interval is adjusted and measured from those.
+Where the two fits don't converge, the Report says so, and each interval is the model's own
+prediction plus or minus one half width, from its absolute misses on Validation.
 Wide designs can use a smaller Training sample to fit within memory. If the sample would
 hold fewer rows than the fit needs, use a shorter Predictor list.
 

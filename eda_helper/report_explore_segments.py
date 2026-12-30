@@ -33,6 +33,9 @@ from .wording import count_of, joined_as_list, shown_lead_sentence
 # The measures a Segment's or a model's misses are drawn by: a number Target's
 # 90th-percentile and median miss, or a yes/no view's AUC and calibration.
 NUMBER_MEASURES = ["p90_error", "median_error"]
+# An interaction Lead's interval nearly reaches 0 where its low end is under this share of the
+# decrease itself.
+NEARLY_ZERO_SHARE = 0.1
 YES_NO_MEASURES = ["auc", "calibration"]
 # Why a Lead isn't checked on the Confirmation part, and the warning beside it, as a finding
 # says them.
@@ -337,9 +340,9 @@ def _lead_how_sure(links: report.ReportLinks, target: str, view: _View, segment:
                    ) -> HowSure:
     """What the Confirmation part gave for the Lead's `segment`, scored again there with the
     Validation Leaderboard winner, against that part's overall 90th-percentile miss, so it says
-    what the check gave rather than "Not checked" where there was a check. It
-    held where the Segment's interval lies wholly above the overall miss, did not hold where
-    it lies wholly below, and was measured where it holds the overall miss, which shows no
+    what the check gave rather than "Not checked" where there was a check. It is
+    consistent where the Segment's interval lies wholly above the overall miss, different where
+    it lies wholly below, and measured where it holds the overall miss, which shows no
     direction. Not checked where the Confirmation part didn't score the Segment, or its miss
     there has no interval."""
     again = links.artifacts.get(artifact_id_of("table:segments-confirmation", target,
@@ -352,10 +355,11 @@ def _lead_how_sure(links: report.ReportLinks, target: str, view: _View, segment:
     if stated is None or overall.empty:
         return not_checked(LEAD_NOT_CHECKED)
     low, high = stated.interval
-    if low > float(overall.iloc[0]):
-        return held(stated.number, stated.interval)
-    if high < float(overall.iloc[0]):
-        return did_not_hold(stated.number, stated.interval)
+    every_row = float(overall.iloc[0])
+    if low > every_row:
+        return held(stated.number, stated.interval, overall=every_row)
+    if high < every_row:
+        return did_not_hold(stated.number, stated.interval, overall=every_row)
     return measured(stated.number, stated.interval)
 
 
@@ -367,6 +371,7 @@ def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) 
         return []
     certificate = report.citation_chips([artifact_id], links)
     found = compared.data.loc[compared.data["interaction_lead"]]
+    searched = int((compared.data["segment"] != "overall").sum())
     units = links.units.get(target, "")
     unit = f" {page.escaped_text(units)}" if units else ""
     shown = [f"<p>Interaction Leads use a separate check. "
@@ -385,8 +390,11 @@ def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) 
         features = f"the interaction features for {names}"
         if row.get("interaction_groups", 1) > 1:
             features = f"the interaction features for {names} together"
-        shown.append(f"<p>Lead for {segment}. This Segment's larger misses mostly go away "
-                     f"when the model includes {features}. "
+        nearly = ""
+        if row["interaction_gain_low"] < NEARLY_ZERO_SHARE * row["interaction_gain"]:
+            nearly = " That interval nearly reaches 0, so there may be almost no decrease."
+        shown.append(f"<p>Lead for {segment}. This Segment's misses were smaller when the "
+                     f"model included {features}. "
                      f"The median miss went from "
                      f"{number_text(row['median_error_without_interactions'])}{unit} to "
                      f"{number_text(row['median_error_with_interactions'])}{unit} on the same "
@@ -394,7 +402,9 @@ def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) 
                      f"{number_text(row['interaction_gain'])}{unit} "
                      f"({intervals.level_text(links.level)} paired Unit interval "
                      f"{number_text(row['interaction_gain_low'])} to "
-                     f"{number_text(row['interaction_gain_high'])}{unit}). "
+                     f"{number_text(row['interaction_gain_high'])}{unit}).{nearly} "
+                     f"It was picked from {count_of(searched, 'Segment')}, so expect less of a "
+                     "decrease on new rows. "
                      f"Check how {page.link_html(f'#{anchor}', 'those Predictors')} vary "
                      "together in this Segment. "
                      f"{certificate}</p>")
