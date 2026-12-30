@@ -26,7 +26,7 @@ tolerance = 0.0005
 from = "table:confirmation-scores-late"
 
 # combine: half the High less Low gap (96.48 / 2 = 48.24, Hypothesis tests) against the best
-# models' median misses on the rows set aside (49.17 to 49.86, Confirmation), worked out by hand.
+# models' median misses on the rows set aside (49.17 to 49.78, Confirmation), worked out by hand.
 [[task]]
 id = "ops-miss-vs-priority-gap"
 persona = "ops-manager"
@@ -47,12 +47,12 @@ from = "graph:pareto-site"
 also = ["run-describe-orders-1"]
 
 # deep: only the overview's folded About this run says how much of the Report was checked: it
-# counts 258 claims, 14 checked on the Confirmation part.
+# counts 258 claims, 17 checked on the Confirmation part.
 [[task]]
 id = "director-claims-checked"
 persona = "logistics-director"
 request = "How many of this Report's claims were checked on the rows set aside for checking?"
-answer = 14
+answer = 17
 grade = "number"
 tolerance = 0
 from = "publication.json: overview.findings"
@@ -79,13 +79,13 @@ grade = "yes-no"
 from = "table:leads-order_value"
 
 # deep: the best order-value models score close on the rows set aside; the share of resamples the
-# chosen one wins, 47.0%, is one line far into Model selection and in the overview's fold (0.4705
+# chosen one wins, 16.4%, is one line far into Model selection and in the overview's fold (0.164
 # in the packet's winner-stability-order_value.csv).
 [[task]]
 id = "analyst-tie-resample-share"
 persona = "analyst"
 request = "On the rows set aside, gradient_boosting (searched 1) and the next order-value model score close. In what share of the Confirmation part's resamples did gradient_boosting (searched 1) come out ahead? Give it as a share from 0 to 1."
-answer = 0.4705
+answer = 0.164
 grade = "number"
 tolerance = 0.0006
 from = "table:leaderboard-order_value"

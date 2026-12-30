@@ -64,7 +64,7 @@ grade = "yes-no"
 from = "table:missing-by-column"
 
 # conflict: the weekly late chart's centre line is 0.1743, the mean of weekly shares; the share
-# of orders that are late is 19.4%, which Patterns and the chart's own caption give.
+# of orders that are late is 19.4%, which the chart's own caption gives.
 [[task]]
 id = "director-late-share-vs-centre"
 persona = "logistics-director"
@@ -72,7 +72,7 @@ request = "The weekly late chart's centre line sits at 0.1743. What share of the
 answer = 19.4
 grade = "number"
 tolerance = 0.05
-from = "graph:pareto-late"
+from = "graph:control-chart-late"
 
 # across: Describe's 19.4% is of Training rows; Explore's late confusion matrices on the
 # Confirmation part count 2,415 late of 10,330: 23.4%, worked out by hand.

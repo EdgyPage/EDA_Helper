@@ -1,5 +1,5 @@
 # The persona tasks on the baseline's explore Report: the frozen run run-explore-order-value-1,
-# which `study` made at cb7edef5 (D25, D26, D47). Each answer is on a page a reader sees.
+# which `study` made at 9021cb07 (D25, D26, D47). Each answer is on a page a reader sees.
 
 [[task]]
 id = "ops-priority-value"
@@ -49,7 +49,7 @@ from = "test:grid-order_value-priority-welch_anova"
 id = "director-winner-held"
 persona = "logistics-director"
 request = "Among the models compared for first place on the rows set aside for checking, did the model ranked first for order_value on the Validation part come first there too?"
-answer = "yes"
+answer = "no"
 grade = "yes-no"
 from = "table:confirmation-scores-order_value"
 
@@ -74,8 +74,8 @@ from = "test:grid-order_value-priority-welch_anova"
 [[task]]
 id = "analyst-confirmation-miss"
 persona = "analyst"
-request = "On the Confirmation part, what is gradient_boosting (with interactions)'s median miss of order_value?"
-answer = 49.86
+request = "On the Confirmation part, what is quantile_median (with interactions)'s median miss of order_value?"
+answer = 53.96
 grade = "number"
 tolerance = 0.05
 from = "table:confirmation-scores-order_value"

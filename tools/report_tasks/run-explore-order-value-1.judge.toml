@@ -29,7 +29,7 @@ switch_to = "decide"
 id = "ops-interaction-lead-site"
 persona = "ops-manager"
 request = "One Lead for order value is said to mostly go away when the model adds interaction features. At which site is it?"
-answer = "north"
+answer = "east"
 grade = "name"
 from = "table:interaction-segments-order_value"
 
@@ -95,12 +95,12 @@ tolerance = 5e-06
 from = "table:confirmation-scores-late"
 
 # trap: the overview gives the chosen model's Validation miss, 44.26, and the Confirmation page
-# gives this one's there, 49.86.
+# gives this one's there, 53.96.
 [[task]]
 id = "analyst-validation-miss"
 persona = "analyst"
-request = "On the Validation part, what is gradient_boosting (with interactions)'s median miss of order_value?"
-answer = 44.55
+request = "On the Validation part, what is quantile_median (with interactions)'s median miss of order_value?"
+answer = 50.38
 grade = "number"
 tolerance = 0.005
 from = "table:leaderboard-order_value"
@@ -176,7 +176,7 @@ answer = "no"
 grade = "yes-no"
 from = "table:leads-order_value"
 
-# contradiction: 0.5. The page How this run ran gives an estimate of under a minute beside 40
+# contradiction: 0.5. The page How this run ran gives an estimate of under a minute beside 49
 # minutes taken.
 [[task]]
 id = "director-time-estimate"
@@ -216,13 +216,67 @@ answer = "no"
 grade = "yes-no"
 from = "table:search-stages-late"
 
-# trap: 0.5. The page How this run ran gives 34 minutes for every step and 33 for the last
+# trap: 0.5. The page How this run ran gives 49 minutes for every step and 48 for the last
 # sitting beside it.
 [[task]]
 id = "analyst-fit-minutes"
 persona = "analyst"
 request = "How many minutes did the step that fits the models take, as the run is now?"
-answer = 30
+answer = 43
 grade = "number"
 tolerance = 0.5
 from = "table:run-summary"
+
+# why: 0.6. The page How this run decided says that the Run file's Objective doesn't name it.
+[[task]]
+id = "ops-why-no-supplier"
+persona = "ops-manager"
+request = "No order-value model reads supplier. Why: the Run file didn't name it, it had too many missing values, or it showed no relation? Answer with one of the three."
+answer = "Run file"
+grade = "name"
+from = "publication.json: how_this_run_decided"
+
+# why: 0.6. The three columns overlap; the Proposal kept travel_minutes and dropped the rest.
+[[task]]
+id = "director-why-distance-pruned"
+persona = "logistics-director"
+request = "distance_km and fuel_cost were taken off the shorter list for order value because they overlap with a column that was kept. Which column was kept?"
+answer = "travel_minutes"
+grade = "name"
+from = "table:collinearity-order_value"
+
+# how sure: 0.6. The Report says that the Toolbox hasn't run any.
+[[task]]
+id = "director-scripts-run"
+persona = "logistics-director"
+request = "The Data packet has Replay scripts that make the models' scores again. Does the Report say that anyone has run them yet?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: overview.findings"
+
+# next step: 0.6. The interval of the gain from straightening holds 0, so as_is was kept.
+[[task]]
+id = "analyst-ols-straightened"
+persona = "analyst"
+request = "For order_value, was straightening the skewed columns shown to help ols, so that the search kept it?"
+answer = "no"
+grade = "yes-no"
+from = "table:search-stages-order_value"
+
+# trap: 0.6. A match says that the scores follow from the run's own choices.
+[[task]]
+id = "analyst-script-choices"
+persona = "analyst"
+request = "A Replay script ends with the verdict matches. Does that show that the settings the search chose were good ones?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: overview.findings"
+
+# next step: 0.6. The packet's README gives the columns the predicting script writes.
+[[task]]
+id = "analyst-new-row-warning"
+persona = "analyst"
+request = "You predict new rows with the Data packet's script. Which column of the file it writes should you filter on first, since an interval isn't to be trusted where it says yes?"
+answer = "outside_training"
+grade = "name"
+from = "publication.json: overview.findings"
