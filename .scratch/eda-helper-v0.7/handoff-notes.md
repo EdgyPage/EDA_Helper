@@ -171,3 +171,9 @@ Mend these with new dev tasks when a Copilot file is edited anyway, since any ed
 - Routing: R23's "how sure" against R6 (T0506); R33's "estimates differ" and two graphs (T0605); R18, R19 and R24 on a censored Unit's word (T1702); R12 and R19 on a
   word on a Model card (T1706); R27 for 31 and 33 (T3304); R26's "a dropped model" against 37 (T3704).
 - The scorer: a denial at some distance (T0520), "in 0.6" with no "version" before it (T1310), a banned word of the pasted text's own (T3504), 95% for 0.95 (T2906).
+
+## What two finished Reports got wrong
+
+Three readers went through 0.6.0's explore and describe Reports page by page: [what they found](../eda-helper-v0.6/reports/41-what-the-reading-found.md), with what the
+maintainer checked. Take first what a person would act on: the weekly charts' limits across missing weeks, the moving ranges never flagged, calibration bands of tied
+chances, "improved" with no interval, a 0 for a coefficient that couldn't be estimated, and "left out" said of a column the chosen model reads.
