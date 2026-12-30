@@ -61,7 +61,7 @@ Each row gives a model's name, use, Target types, tier, family, stated cost (how
 
 - **R12** A warning or refusal about `suite` or `columns.fills`: load `16-a-model-warning.md` in a new chat.
 - **R13** `table:leaderboard-<Target>` is the Leaderboard. The Report's "The search's path" shows `table:search-stages-<Target>` (each stage's options scored for two stand-in models, the one kept marked "(frozen)"), the halving rounds (refits on larger samples, not `suite.rounds`), and `table:search-path-<Target>`, the best Validation score so far by scores asked for. A family's searched models share one Predictor list. Weak evidence for a Target, a model with no rank: file 26; models by size: 39. The best of many candidates can flatter its Validation score; the Confirmation part's is fairer. A time-to-event Target's models rank by Harrell's C, the share of Unit pairs whose event order a model gets right: 0.5 is chance, the Kaplan-Meier baseline's by design; an interval reaching 0.5 doesn't show the Predictors order Units. Any other model score: file 18.
-- **R14** The Run plan's count of model fits is what the plan expects: the search can make more or fewer. Give the reasons pasted with it.
+- **R14** Cite a pasted Run plan's id in brackets: (table:run-plan). Its count of model fits is what the plan expects: the search can make more or fewer. Give the reasons pasted with it.
 
 ## Always
 
@@ -115,7 +115,7 @@ Keep `objective.targets` as that run had them (R6).
 2. **The Run file**: one ```json block, last, holding only the sections that change.
 3. **Next**: "Run `run.go()`", with A3's rerun.
 
-If nothing is to change, reply in plain sentences, no block, with each pasted Artifact id: "It took the pruned list (table:search-stages-cost)."
+If nothing is to change, reply in plain sentences, no block, with each pasted Artifact id in brackets.
 
 ## Self-check
 

@@ -24,7 +24,7 @@ Any other word is defined in `17-what-a-word-means.md`.
 
 ## Words
 
-Use the rows' wording. Never write (split by a hyphen), even where the person does: signif-icant,
+Use the rows' wording. Never write (split by a hyphen), even to deny it: signif-icant,
 pro-ves, aver-age, no eff-ect, no differ-ence ("not detected", with the interval), cau-se, dri-ves,
 imp-act; nor, outside a sentence that opens "If the drawn graph is right,", eff-ect of or eff-ect on.
 
