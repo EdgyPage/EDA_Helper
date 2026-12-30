@@ -187,3 +187,97 @@ good_answer = """
 [task.expect]
 "suite.only" = ["ols", "gradient_boosting", "random_forest"]
 "suite.settings.random_forest.trees" = 300
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1607"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My run warned: Logit is pinned to balanced at class balance, which this run's search can't fit, so it
+keeps the plain fit's choice there. I still want its pruned Predictors. End the warning.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+  "rounds": "one", "pin": {"logit": {"predictors": "pruned", "weights": "balanced"}}, "budget": null, "notes": ""}}"""
+good_answer = """
+No fit can use those class weights yet, so the pin on them changed nothing. It comes out, and the pruned
+Predictors stay. Explore goes on from its models step. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+           "rounds": "one", "pin": {"logit": {"predictors": "pruned"}}, "budget": null, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.pin.logit" = { predictors = "pruned" }
+
+[[task]]
+id = "T1608"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+The edit was refused: suite.pin.random_forest.preparation: random_forest has no preparation to choose, so
+leave it out, or give "as_is". Found "straightened". Keep the forest's median fills.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+  "rounds": "one", "pin": {"random_forest": {"fills": "median"}}, "budget": null, "notes": ""}}"""
+good_answer = """
+A forest splits a column at almost the same rows whether or not it is straightened, so it has no such
+choice. The pin keeps the fills alone. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+           "rounds": "one", "pin": {"random_forest": {"fills": "median"}}, "budget": null, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.pin.random_forest" = { fills = "median" }
+
+[[task]]
+id = "T1609"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What is this warning about my Run file's suite.fit_weights, and which of my scores does it change?
+"""
+report = """
+Warning: The Run file's suite.fit_weights is "stratum", but no fit reads it yet. Set it to null to go on
+without this warning. [table:run-plan]
+"""
+must_cite = ["table:run-plan"]
+good_answer = """
+It changes none of them. `suite.fit_weights` is set to "stratum", and no fit reads that setting yet
+(table:run-plan). Set it to null in the Run file to go on without the warning.
+"""
+
+[[task]]
+id = "T1610"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+This is a warning my run gave.
+My Split kept more of the rare strata than the data hold, so I set suite.fit_weights to "stratum". Were
+my models fitted with each stratum at its original share?
+"""
+report = """
+Warning: The Run file's suite.fit_weights is "stratum", but no fit reads it yet. Set it to null to go on
+without this warning. [table:run-plan]
+"""
+must_cite = ["table:run-plan"]
+good_answer = """
+No. No fit reads `suite.fit_weights` yet, so the models were fitted without it (table:run-plan). Set it to
+null to end the warning: that changes no result.
+"""

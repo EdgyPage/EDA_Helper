@@ -135,7 +135,8 @@ def test_moved_historical_run_only_rebuilds_on_request_from_saved_results(
         entry = reopened.rebuild_report()
         assert entry.name == "overview.html"
         published_orders(entry.parent, 3)
-        assert f"Run {folder.name} — unknown" in entry.read_text(encoding="utf-8")
+        assert (f"Run {folder.name} itself, whose Report was written before this one — unknown"
+                in entry.read_text(encoding="utf-8"))
     assert calls.steps_called() == ["measure"]
     for path, content in originals.items():
         assert path.read_bytes() == content

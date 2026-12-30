@@ -32,7 +32,8 @@ has the number columns `oven_temp` and `trays`, `mean` adds the mean of each.
 - `mean`, `lowest` and `highest`: of each number column, over the values that are present;
 - `count`: how many rows there are, 0 where there are none;
 - `time_since_last`: how long before the cutoff the last row was known, in hours, or in whole
-  days where a time has only a date. A dataset set to `fixed` in `links` has no `time_since_last`.
+  days where a time has only a date. A dataset has no `time_since_last` where nothing says when
+  its rows were known: it has no date column, or the Target's dataset has no outcome time.
 
 The search tries each list, and a Family takes one where it is shown better than `full` on the
 Validation rows. Where the two can't be compared, such as when no fit on `full` could be scored,

@@ -296,6 +296,8 @@ def test_the_page_s_words_pass_the_banned_wording_check() -> None:
     stack = []
     for panel in page_data()["panels"]:
         words += [panel["title"], panel["intro"]]
+        words += [text for said in panel.get("in_workflow", {}).values()
+                  for text in said.values()]
         stack.append(panel["field"])
     while stack:
         field = stack.pop()
@@ -739,6 +741,28 @@ def test_the_fills_show_only_in_a_run_of_a_workflow_that_reads_them() -> None:
     fills = fields_by_key(panels_by_section()["columns"])["fills"]
     assert fills["workflows"] == run_file.READ_IN["columns.fills"]
     assert "prepare" not in fills["workflows"]
+
+
+def test_an_explore_run_is_shown_only_the_effects_settings_it_reads() -> None:
+    fields = fields_by_key(panels_by_section()["effects"])
+    explore, effects = (
+        [key for key, field in fields.items() if workflow in field.get("workflows", [workflow])]
+        for workflow in ("explore", "effects"))
+    assert explore == ["outcome_time_column", "notes"]
+    assert effects == list(run_file.EFFECTS_KEYS)
+    read = {read for step in workflows.WORKFLOWS["explore"].steps for read in step.reads
+            if read.partition(".")[0] == "effects"}
+    assert read == {"effects.outcome_time_column"}
+
+
+def test_the_effects_panel_says_what_it_does_for_an_explore_run() -> None:
+    panel = next(each for each in page_data()["panels"] if each["section"] == "effects")
+    said = panel["in_workflow"]
+    assert list(said) == ["explore"]
+    assert "effects" not in said["explore"]["title"]
+    assert "graph" not in said["explore"]["intro"] and "cutoff" in said["explore"]["intro"]
+    # The page draws the heading and the sentence of the run's own Workflow.
+    assert "panel.in_workflow" in page_script()
 
 
 def test_the_rounds_field_explains_each_level_and_tells_them_from_halving_s() -> None:
@@ -1502,6 +1526,8 @@ PAGE_REQUEST_IDS = [
      "graph:effects-node-effects-delivery_days-training"],
     [graph_request("box", "order value (£)", "site name", parts=("validation",)),
      "graph:box-order-value-by-site-name-validation"],
+    # Node 22 gave the page's id of it.
+    [graph_request("bar", "名前 é"), "graph:bar-1d4e28fc"],
 ]
 
 

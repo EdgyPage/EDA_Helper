@@ -1128,7 +1128,8 @@ def _add_top_terms(context: RoteInputs, result: _RoteResult, name: str,
         caption=(f"For each level of {target}, the words of {name} its Training rows hold more "
                  "often than the other level's: the log-odds ratio with its "
                  f"{intervals.level_text(level)} interval, at most "
-                 f"{number_text(text_features.TERMS_PER_LEVEL)} a level. A word held by fewer "
+                 f"{number_text(text_features.TERMS_PER_LEVEL)} a level. "
+                 f"{text_features.TOP_TERM_RATIOS} A word held by fewer "
                  f"than {number_text(text_features.PRIVACY_ROWS)} rows of "
                  f"{number_text(text_features.PRIVACY_UNITS)} Units is never shown."),
         n=int(context.training.sum()), data=table))

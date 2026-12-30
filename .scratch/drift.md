@@ -95,6 +95,31 @@ any item is open.
 - [x] D77 | 460c8d0 | glossary | The search's "rounds" (`suite.rounds`: off, gate, one, shrink) and a "cycle" (one pass of the whole search, as the ruled-out table's caption, the Guided search guide entry and Copilot file 20 use it) have no entry in CONTEXT.md, which also needs to keep them apart from successive halving's rounds; add the terms beside **Guided search** and **Stage** (from line 594). Fixed in b6918cf.
 - [x] D78 | 2c3ffa5 | glossary | "smallest list" and "size group" (the leaderboard's `size group` column, `table:size-groups`, `table:smallest-lists`, the guide's one-standard-error entry, Copilot file 26) have no entry in CONTEXT.md; add them near **Leaderboard** (line 587). Fixed in b6918cf.
 - [x] D79 | 69f621f | docstring | `eda_helper/steps_explore_search_fits.py` lines 292-293 (`_score_on_validation`) now say a fit whose loss is measured here has its loss on each resample held in `found.loss_draws`. The code holds them only where `keep` is given (`if keep is not None and draws`, line 303); the halving's fits (`steps_explore_search_halving.py` line 179) pass none. Say it holds them for a fit measured here where `keep` is given. Fixed in 7178a6b.
+- [x] D80 | 7e5b625 | standing-docs | `docs/adr/0004-run-log.md` lines 3-6 say only explore and prepare log the choices inside their steps, and that the other Workflows log "not yet the choices inside their steps". Effects, experiment (f9c1ca1) and forecast, periods and describe (7e5b625) now log them, as `CONTEXT.md`'s Run log and `CHANGES.md` say. Say that every Workflow logs the choices inside its steps. - closed by 108cc0a
+- [x] D81 | 80bbcbd | docstring | `eda_helper/steps_explore_models.py` line 297, a comment, says a path is missing for "A pinned model of a Target whose search the Target gate stopped". The Target gate now warns and stops no search. Say when the path is really missing, or drop the clause. - closed by 108cc0a
+- [x] D82 | 1bd0e7d | docstring | The Dashboard now shows an explore run the whole panel "The effects Workflow" (`eda_helper/dashboard.py`, `EFFECTS_FIELD`, about line 591, and its `PANELS` entry about line 758), since explore reads `effects.outcome_time_column`. None of its fields is limited by `workflows`, so explore is offered "What if questions", which the Run file check refuses there (`run_file.READ_IN["effects.what_if"]` is effects alone), and follow-up days, lag days and the graph-search limit, which explore does not read (`eda_helper/workflows.py`, explore's `reads`). Limit those fields to effects, as `SPLIT_FIELD`'s are limited to prepare. - closed by 7c27f0d3
+- [x] D83 | 1ace002 | docstring | `eda_helper/predictions.py` lines 114-116 (`predict`) and 1021-1023 (its refusal) say a column explore read from another dataset goes in holding the last value known before each new row's cutoff. Explore also makes summary columns (mean, lowest, highest, count, time since the last row) that models can read (`steps_explore_dataset.py` about lines 463-509, `steps_explore_search_lists.py` lines 89-90). Such a column must hold its summary of those rows, not the last value. - closed by 733ff299
+- [x] D84 | 0e9b1bd | docstring | `eda_helper/run_plan.py` lines 1804 and 1886 (the Search plan's docstring and caption) say there is a row for each stage the search can try, tried by two stand-in models, and give the fits the plan makes in all. The preparation stage (`search._preparation_stages`; fits in `steps_explore_search_fits.py` about lines 504-544, each model on its own) has no row and its fits are not counted. Count it, or say it is left out. - closed by c3f14899
+- [x] D85 | 393c09a | docstring | `eda_helper/search.py` lines 369-373 (`run_search`) say kNN's list comparison is the last stage returned unless a Family's choice follows, and that FAMILY_STAGE is the last. The preparation stage is appended after both (`_own_stages`, about line 492), as the same docstring says at line 384. Say neither is last where the preparation stage runs. - closed by 39562275
+- [x] D86 | e051301 | docstring | Same-day rows are read where either time has no hour (`units.py` about line 1602, `predict_linked.py`), but two generated texts say only rows known before the cutoff are read: the comment on `build_units` in every effects Replay script (`eda_helper/replay_script.py` lines 538-540, d44d24f) and the Data packet README's "Predictions that read other datasets" (`eda_helper/predict_script.py` lines 322-325, and `_times_text_of` about line 418). Add the dates-with-no-hour case. - closed by 9fe4d98e
+- [x] D87 | 7eb112f | docstring | `eda_helper/leakage.py` lines 21-22 say a column recorded after the outcome is refused. In an explore run a date Predictor the Run file does not name in `columns.known_times` is only warned of and still used (`run_plan.py`, `_known_times_of` and `_later_warning_of`). - closed by 39562275
+- [x] D88 | 9222641 | docstring | `eda_helper/effects_models.py` line 25 says a category's Segment estimate names the two levels furthest apart within that Segment. It names the level furthest from the reference (`_level_comparison_of`, `_row_estimated`), which is the level with the most rows where no `better` direction is named, so the two need not be furthest apart. - closed by 39562275
+- [x] D89 | d55d494 | docstring | `eda_helper/report_publish.py` lines 82-85 (`_NO_SCRIPT`) tell the reader of any Workflow's Report with no run log to start a new run of prepare and then explore again (lines 158-160 use it whatever the Workflow). For an effects, experiment, forecast, periods or describe run, the run to make again is that Workflow's, not explore. - closed by 014fe01e
+- [x] D90 | 4ca8bdd | copilot | `copilot/41-forecast-periods-and-describe-scripts.md` line 37 (R6) says that a week that isn't whole is named with the first week forecast and that the last line names it too. Where the newer rows make no whole week and don't complete the run's last one (such as a file holding only part of the next week), `replay_forecast.newer_weeks_of` returns None: the warning names no first week forecast, and the last line says the newer weeks weren't used since there is no whole week, without naming the week (`say_newer_weeks_unused` in `forecast_from_newer_weeks`). Say that both hold only where the newer weeks were used. - closed by 4943876
+- [x] D91 | 733ff29 | copilot | `copilot/35-a-predicting-script.md` line 59 (R16) says to give `fitted.predict` a column of the long name the Report gives "with the last value known before each row's cutoff". That holds only for a `_last_` column: a summary column (a mean, lowest, highest, count or time since the last) must hold that summary of the rows known before the cutoff, as `predict`'s docstring and refusal now say (`eda_helper/predictions.py` lines 115-117). - closed by 4943876
+- [x] D92 | 4943876 | copilot | `copilot/41-forecast-periods-and-describe-scripts.md` line 37 (R6) still says the script names a week left out with "the first week forecast", and limits only the last line for the case with no whole week. There `say_week_is_left_out` returns before naming a first week forecast (`end` is None in `replay_forecast.newer_weeks_of`), since none is made. Say the first week forecast is named only where the newer weeks are used. - closed by 91debff
+- [x] D93 | 02a8724 | statistics-guide | `docs/guide/columns-from-linked-datasets.md` line 35 says a dataset set to `fixed` in `links` has no `time_since_last`. Where the dataset has a date column and the Target's dataset an outcome time, `links._known_at_of` and `reads_of_datasets` still give it a `known_at`, so it is read by that time and `steps_explore_dataset` adds `time_since_last`. Only a fixed dataset with no times, or one read with no outcome time, has none. - closed by ba515ffa
+- [x] D94 | 4172c39 | statistics-guide | `docs/guide/search-budget.md` line 51 says the plan doesn't read `suite.pin`, so it goes on counting a pinned model as searched. `run_plan`'s Search plan leaves pinned models out (`name not in pinned`) and has its own caption where every model is pinned. - closed by ba515ffa (No-drift)
+- [x] D95 | 0b9695b | statistics-guide | `docs/guide/successive-halving.md` (under "When the Toolbox runs or proposes it") says the search plan uses measured work to turn the Budget into an allowance of operations. No measured speed is read: `search.allowance_of` reads the Budget as 60 fits for 20 minutes, the same on every computer, and `halving.search_candidates_of` counts a setting in fits of its model at its defaults. - closed by ba515ffa
+- [x] D96 | 0a41073 | statistics-guide | `docs/guide/e-value.md` line 22 and `docs/guide/robustness-value.md` line 19 say effects gives the value with every estimate on a yes/no (numeric) Target, and `docs/guide/total-effect-model.md` line 135 that each estimate carries one. A category exposure's estimate (`effects_models._level_comparison_of`, comparison with the best) has neither; only the OLS and Logit contrast estimates do. - closed by ba515ffa
+- [x] D97 | 086d902 | statistics-guide | `docs/guide/concordance.md` line 24 says the baseline is Kaplan-Meier over every row. `suite_models.time_to_event_fits_of` fits the baseline's curve on the Training Units only, as the Cox entry says. - closed by ba515ffa
+- [x] D98 | 175bb68 | docstring | `eda_helper/steps_explore_node_gains.py` line 101 (the Node gains table's caption) says `changes_predictions` says "yes" wherever it doesn't say "no". The first Node's row, and a step with no score or none before it, is empty (`_score_columns_of`, `_compared_with`). - closed by ba515ffa
+- [x] D99 | 2ecc58e | statistics-guide | `docs/guide/comparison-with-the-best.md` (lines 30, 50 to 53 and 107) says a Target's `spread_by` reads each level's spread across periods. No step reads `spread_by`: `run_file.py` checks it and the Dashboard edits it, and no call of `best_level.comparison_with_best` (effects, experiment, Segments) passes it. `best_level.SPREAD_NOTE_FOR_A_RATE`, which a Report writes, and `copilot/02-writing-a-run-file.md` R10 tell the reader to name it too. Wiring it or withdrawing it is a code change, the user's to decide. - closed by 7bd33108
+- [x] D100 | aeab80b | statistics-guide | `docs/guide/top-terms.md` line 18 says the terms are found on Training alone. In describe they are found on the run's selected rows (`steps_describe._top_terms_artifacts`), which are every part where the whole population is chosen. Only explore's are Training alone. - closed by ba515ffa
+- [x] D101 | 2ecc58e | statistics-guide | `docs/guide/comparison-with-the-best.md` line 62 says the overall test is the chi-square test for a yes/no Target. In an effects run the yes/no Target reaches the comparison as adjusted numbers (`effects_models._level_comparison_of`), so its test is a one-way ANOVA, as the Report's sentence there says. - closed by ba515ffa
+- [x] D102 | 36cd74f | statistics-guide | `docs/guide/comparing-runs-paired.md` lines 26 and 27 say each line after the first is a model both runs fitted under one name on one Predictor list. The 90th-percentile model and the Bayesian network get no line (`predictions._paired_cards_of` leaves them out), and the entry doesn't say the 90th-percentile model is left out. - closed by ba515ffa
+- [x] D103 | 57d853c | change-notes | `CHANGES.md` line 418 (under 0.6.0, "Effects tests whether an effect depends on another column") still says the Report "says whether it held up there". The Report now says "Consistent" or "Different" on the rows set aside, with how the two differ, and the glossary lists "held up" to avoid. Say whether it is consistent there. - closed by 8515343
+- [x] D104 | 8515343 | change-notes | `CHANGES.md` under "Reports and smaller mends", "An overview says what it leaves out", says that where it shows the first 5 of 6 series it names the other and its page, "and the same for effects, experiment and periods". Only forecast names what it cut (`report_forecast.py` passes `names`, at most 3 and the rest counted). Effects, experiment and periods say how many of how many and that the rest are on the Topic's page, naming none. Say that they count them and name the page. - closed by e7587f3
 
 ## Reviewed commits
 
@@ -942,3 +967,201 @@ any item is open.
 - b6918cf: clean
 - 69f621f: D79
 - 7178a6b: clean
+- ff486ad: clean
+- 88b2ca1: clean
+- f6a63f4: clean
+- 1cc99ea: clean
+- bc8b568: clean
+- b76b115: clean
+- d2c2176: clean
+- d4afd70: clean
+- 4407d99: clean
+- 80bbcbd: D81
+- cd11109: clean
+- 6233427: clean
+- c23d347: clean
+- 5434479: clean
+- 32a3cdf: clean
+- 297b5d9: clean
+- 4f0b112: clean
+- d1d5e56: clean
+- 9787d9c: clean
+- 410198b: clean
+- d408ed8: clean
+- 59ab013: clean
+- c769605: clean
+- 0182e3c: clean
+- 816dfd6: clean
+- 2194d6f: clean
+- 85c8d12: clean
+- 13daf08: clean
+- f8aac3d: clean
+- 90bebe5: clean
+- e1d384e: clean
+- c7ca19e: clean
+- 9d0006d: clean
+- b25cd37: clean
+- 48514b8: clean
+- a293636: clean
+- d9c7526: clean
+- a9f22a0: clean
+- 2592a3e: clean
+- 9476e24: clean
+- 77b3d87: clean
+- fc9d601: clean
+- 1ace002: clean
+- 788ef18: clean
+- 6d35052: clean
+- c4cbeaf: clean
+- 3088cf6: clean
+- 1bd0e7d: clean
+- 3e677d8: clean
+- 69079b8: clean
+- 7a45a43: clean
+- 400047b: clean
+- 62ac250: clean
+- 0b9695b: clean
+- 4172c39: clean
+- d2ef68c: clean
+- 2130b5e: clean
+- c2f9068: clean
+- e072230: clean
+- 6a0d5b7: clean
+- 171490b: clean
+- 58ab3ed: clean
+- 67474b3: clean
+- c6faadc: clean
+- 6829fba: clean
+- 099a268: clean
+- 5dfa6ba: clean
+- 4c397b6: clean
+- 18d7216: clean
+- 8bd5079: clean
+- b373c94: clean
+- a4978bf: clean
+- e34fc27: clean
+- 7d29d7f: clean
+- c331a2f: clean
+- 23a4701: clean
+- 051642d: clean
+- 9759d2c: clean
+- d85010f: clean
+- 31cb986: clean
+- fe8c353: clean
+- b537726: clean
+- ecec64c: clean
+- 5b7616a: clean
+- 02a8724: clean
+- 4b6905c: clean
+- 26a5d07: clean
+- f9f39ef: clean
+- 962b1c8: clean
+- 1445537: clean
+- d55d494: clean
+- 1b0a738: clean
+- 6fb796c: clean
+- 0320242: clean
+- 9d52638: clean
+- ceeb531: clean
+- ae23ec6: clean
+- e229ace: clean
+- c3bd468: clean
+- d04abdf: clean
+- 3282bb2: clean
+- becad28: clean
+- 393c09a: clean
+- 8e6a3b1: clean
+- ab89044: clean
+- 6647edf: clean
+- f9c1ca1: clean
+- 47737fc: clean
+- 9222641: clean
+- 090214e: clean
+- b5fd43e: clean
+- 37ee21a: clean
+- 5d994a4: clean
+- 7063efe: clean
+- 7e6eabc: clean
+- 67b9516: clean
+- 74f6b4f: clean
+- 7e5b625: D80
+- 4174179: clean
+- 2165868: clean
+- 6b08c25: clean
+- dccf6fb: clean
+- d44d24f: clean
+- e051301: clean
+- 017227e: clean
+- 5757fed: clean
+- 06a2216: clean
+- 44af653: clean
+- f4461c7: clean
+- 7420242: clean
+- 4f42695: clean
+- e206fcd: clean
+- 0c1811a: clean
+- 5c12b63: clean
+- f759021: clean
+- b8f7e5f: clean
+- aa7aec9: clean
+- c788627: clean
+- 39500e1: clean
+- 2ef1152: clean
+- 26911a7: clean
+- f0a507c: clean
+- e91f25d: clean
+- 7735e2d: clean
+- 926e42d: clean
+- 3b60326: clean
+- 3cc72de: clean
+- 4ce2cf7: clean
+- 7089294: clean
+- cf050a9: clean
+- cbdc3ee: clean
+- ebe3c84: clean
+- 108cc0a: clean
+- b8632bd: clean
+- aeb4fc4: clean
+- d2eac72: clean
+- b7103fe: clean
+- c342ccb: clean
+- 4ca8bdd: D90
+- 3aafd89: clean
+- d3701fb: clean
+- cdfe935: clean
+- a5a4568: clean
+- 7c27f0d: clean
+- 733ff29: D91
+- c3f1489: clean
+- 9fe4d98: clean
+- 014fe01: clean
+- 3956227: clean
+- 6ae83ff: clean
+- 4943876: D92
+- 2e06d4c: clean
+- 91debff: clean
+- a5ca09c: clean
+- 9662418: clean
+- ad93b7f: clean
+- 7e7502a: clean
+- ad16dd2: clean
+- 91e5144: clean
+- 7ff58a2: clean
+- 6558d63: clean
+- 175bb68: D98
+- 70a2824: clean
+- 7011589: clean
+- 3f042ac: clean
+- 5bb01b6: clean
+- 11ea8e6: clean
+- 7bd3310: clean
+- ba515ff: clean
+- cdb2548: clean
+- 57d853c: D103
+- 482e4ce: clean
+- 8515343: D104
+- e7587f3: clean
+- 798681f: clean
+- da72655: clean
+- 8033cdc: clean
+- 5544c98: clean

@@ -565,6 +565,10 @@ def test_the_leads_models_leave_out_the_rows_the_split_left_out(tmp_path: Path) 
                 if artifact.id == "table:leads-clean-shifts-1-staffing-site"]
     kept_validation_rows = int(((part == "validation") & ~left_out).sum())
     assert found.n == kept_validation_rows
+    # The grid says that Leads are measured on the rows it counts, so it counts the same.
+    (grid,) = [artifact for artifact in result.artifacts
+               if artifact.id == "table:grid-clean-shifts-1-shift_date-site"]
+    assert grid.data["validation_rows"].sum() == kept_validation_rows
 
 
 def test_a_run_with_no_date_column_to_search_along_is_refused(tmp_path: Path) -> None:
@@ -740,9 +744,12 @@ def test_two_searches_named_alike_take_their_date_columns_and_are_left_as_they_w
 def test_a_lead_s_misses_are_written_as_every_number_a_person_reads() -> None:
     lead = leads.Lead(segment="site = south", error_here=1234.5678, error_overall=0.123456,
                       gap_closed_by_columns=0.0, not_passed=[], data_problems=[])
-    sentence = steps_periods._lead_text(lead)
+    sentence = steps_periods._lead_text(lead, steps_periods.LeadBasis(
+        share=0.283, low=0.221, high=0.345, overall=0.1, largest_p_value=0.0123, level=0.9))
     assert "1,235" in sentence
     assert "0.1235" in sentence
+    assert "28.3% of its rows" in sentence and "(90% interval 22.1% to 34.5%)" in sentence
+    assert "10.0% of all rows" in sentence and "is 0.012." in sentence
 
 
 def test_a_test_ledger_entry_for_each_ranked_group_reads_its_row() -> None:

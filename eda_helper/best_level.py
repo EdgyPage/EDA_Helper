@@ -1,7 +1,7 @@
 """The best level: which level of a category gives the best Target, the levels tied for best
 with it, and the most consistent level.
 
-`comparison_with_best` is the one function effects, experiment and explore call. It compares
+`comparison_with_best` is the one function effects and experiment call. It compares
 each level with the best level by Hsu's multiple comparisons with the best (MCB), reads each
 level's spread raw and after the caller's adjustment, and gives each level one of the four
 shift and spread readings. The sentences built from it are written by its callers through
@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from .refusals import refuse
 from .wording import count_of, joined_as_list
 
 # The levels a reading shows: the most rows' levels, the rest gathered as one "Other".
@@ -41,6 +42,8 @@ SPREAD_NOTE_FOR_A_RATE = (
     "deviation is fixed by its rate (the square root of p(1 - p)). Name a column that "
     "groups rows into periods, such as a batch, a shift or a date part, as `spread_by` in "
     "the Run file, and each level's rate is read across those periods.")
+NO_SPREAD_ACROSS_PERIODS = ("No level has rows in two or more periods, so no spread is read "
+                            "across them.")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -54,7 +57,8 @@ class BestLevelComparison:
     `adjusted_spread`, `tied_for_consistent` and
     `reading` (one of the four readings, "" where one can't be given). `best` is the best
     level, None with no `better`; `reference` is the level each is compared with: the best
-    level, or with no `better` the level with the most rows. "Other" gets a reading too, but it
+    level, or with no `better` the level with the most rows, or the one the caller names.
+    "Other" gets a reading too, but it
     mixes levels, so its reading names no one process. `most_consistent` is None where no
     spread is read. `overall_p` is the p-value of one overall test of whether the levels differ
     at all, not corrected for the comparisons; `comparisons` counts the levels compared with
@@ -74,20 +78,31 @@ class BestLevelComparison:
     spread_note: str
     folded: list[Hashable]
 
+    @property
+    def others_tied_for_best(self) -> list[str]:
+        """The levels tied for best with `best`, itself left out: none where none is best."""
+        tied = self.table.loc[self.table["tied_for_best"], "level"]
+        return [str(level) for level in tied if level != self.best]
+
 
 def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str | None,
                          level: float, adjusted: np.ndarray | None = None,
-                         spread_by: np.ndarray | None = None,
-                         keep_levels: list[str] | None = None) -> BestLevelComparison:
+                         spread_by: np.ndarray | pd.api.extensions.ExtensionArray | None = None,
+                         keep_levels: list[str] | None = None,
+                         reference: Hashable | None = None) -> BestLevelComparison:
     """Each level of `levels` against the best level of the Target `values` (a bool array is a
     yes/no Target, read as a rate), in the direction `better` ("higher" or "lower"), by Hsu's
     MCB at the confidence level `level` (such as 0.95, not a level of `levels`), with each
     level's spread.
 
     With no `better`, each level is compared with the level with the most rows, no level is
-    called best, and a warning says so. Spread is each level's standard deviation over its
-    rows, or across the periods of `spread_by` when it is given; a rate's spread is read only
-    across periods. `adjusted` is the Target with what the caller's adjustment explains taken
+    called best, and a warning says so. `reference`, where given, names the level each is
+    compared with instead, one of those shown, such as the one an estimate on other rows
+    compared with; no level is called best then either, whatever `better` is. Spread is each
+    level's standard deviation over its rows, or across the periods of `spread_by` when it is
+    given; a rate's spread is read only
+    across periods. A row missing its period counts everywhere but in the spread, with a
+    warning. `adjusted` is the Target with what the caller's adjustment explains taken
     out, each level's own effect left in, and its spread is read the same way. At most
     `LEVELS_SHOWN` levels are shown: the levels `keep_levels` lists (else those with the most
     rows) and the rest folded into "Other", with a warning naming them. A row missing its
@@ -105,18 +120,17 @@ def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str 
     rows = np.array([sample.size for sample in samples])
     estimates = np.array([sample.mean() for sample in samples])
 
-    reference = _reference_of(names, rows[:kept_count], estimates[:kept_count], better,
-                              warnings)
-    low, high = _mcb_intervals(samples, estimates, reference, better, level)
-    if better is None:
-        tied_for_best = np.zeros(len(names), dtype=bool)
-    else:
-        tied_for_best = (low <= 0) & (high >= 0)
+    if reference is not None:
+        better = None
+    compared_with = _reference_of(names, rows[:kept_count], estimates[:kept_count], better,
+                                  warnings, reference)
+    low, high = _mcb_intervals(samples, estimates, compared_with, better, level)
+    tied_for_best = (low <= 0) & (high >= 0) & (better is not None)
 
     period_samples = None
     if spread_by is not None:
-        periods = pd.factorize(spread_by[present])[0]
-        period_samples = _samples_of(periods, place_of_row, len(names))
+        period_samples = _samples_of(_period_codes_of(spread_by[present], warnings),
+                                     place_of_row, len(names))
     spread, spread_low, spread_high = _spreads(samples, period_samples, is_rate, level)
     adjusted_spread = np.full(len(names), np.nan)
     if adjusted is not None:
@@ -126,22 +140,49 @@ def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str 
     most_consistent, tied_for_consistent = _most_consistent(spread, spread_low, spread_high,
                                                             kept_count)
 
-    best = None if better is None else reference
+    best = None if better is None else compared_with
     table = pd.DataFrame({
         "level": names, "rows": rows, "estimate": estimates,
-        "difference": estimates - estimates[reference], "low": low, "high": high,
+        "difference": estimates - estimates[compared_with], "low": low, "high": high,
         "tied_for_best": tied_for_best, "spread": spread, "spread_low": spread_low,
         "spread_high": spread_high, "adjusted_spread": adjusted_spread,
         "tied_for_consistent": tied_for_consistent,
         "reading": _readings(tied_for_best, tied_for_consistent, spread, best is not None)})
     return BestLevelComparison(
-        table=table, best=None if best is None else names[best], reference=names[reference],
+        table=table, best=None if best is None else names[best],
+        reference=names[compared_with],
         most_consistent=None if most_consistent is None else names[most_consistent],
         overall_p=_overall_p(samples, is_rate), comparisons=len(names) - 1,
         mismatch=_is_mismatch(best, most_consistent, tied_for_best, tied_for_consistent),
         warnings=warnings,
-        spread_note=SPREAD_NOTE_FOR_A_RATE if is_rate and spread_by is None else "",
+        spread_note=_spread_note_of(spread, is_rate, period_samples is not None),
         folded=folded)
+
+
+def refuse_absent_spread_by(target: str, column: str, dataset: str) -> None:
+    """Refuse the column `spread_by` names for `target`, which the Clean `dataset` lacks."""
+    refuse(f"The Objective's spread_by for {target} names {column}, which the Clean dataset "
+           f"{dataset} doesn't hold. Name one of its columns that groups rows into periods, "
+           "such as a batch, a shift or a date part, or leave spread_by out, and call run.go() "
+           "again.")
+
+
+def _period_codes_of(periods: np.ndarray | pd.api.extensions.ExtensionArray,
+                     warnings: list[str]) -> np.ndarray:
+    """Each row's period as a code, −1 where it is missing, with a warning counting those."""
+    codes = pd.factorize(periods)[0]
+    without = int(np.count_nonzero(codes < 0))
+    if without:
+        warnings.append(f"{count_of(without, 'row')} with no period "
+                        f"{'is' if without == 1 else 'are'} left out of each level's spread.")
+    return codes
+
+
+def _spread_note_of(spread: np.ndarray, is_rate: bool, across_periods: bool) -> str:
+    """Why no `spread` is read, "" where one is."""
+    if across_periods:
+        return NO_SPREAD_ACROSS_PERIODS if np.isnan(spread).all() else ""
+    return SPREAD_NOTE_FOR_A_RATE if is_rate else ""
 
 
 def _samples_of(values: np.ndarray, place_of_row: np.ndarray, count: int
@@ -151,10 +192,13 @@ def _samples_of(values: np.ndarray, place_of_row: np.ndarray, count: int
 
 
 def _reference_of(names: list[Hashable], rows: np.ndarray, estimates: np.ndarray,
-                  better: str | None, warnings: list[str]) -> int:
+                  better: str | None, warnings: list[str], named: Hashable | None) -> int:
     """The place of the level each is compared with, among the levels kept (`rows` and
-    `estimates` leave out "Other"): the best in the direction `better`, else the level with the
-    most rows, with a warning that no level is called best."""
+    `estimates` leave out "Other"): the one `named`, where given, else the best in the
+    direction `better`, else the level with the most rows, with a warning that no level is
+    called best."""
+    if named is not None:
+        return names.index(named)
     if better is not None:
         return int(np.argmax(estimates) if better == "higher" else np.argmin(estimates))
     reference = int(np.argmax(rows))
@@ -241,8 +285,10 @@ def _mcb_intervals(samples: list[np.ndarray], estimates: np.ndarray, reference: 
     """Each level's interval for its estimate less the reference's, at the confidence `level`,
     the reference's own being 0 to 0. With a `better` direction this is Hsu's MCB: scipy's
     one-sided Dunnett critical value, with the best level as the control, set on both sides of
-    each difference, so a level whose interval reaches 0 could be the best. With none, it is
-    the two-sided Dunnett interval against the reference."""
+    each difference, so a level whose interval reaches 0 could be the best. The rule is Hsu's
+    exactly only where the levels have equal rows: with unequal rows, his critical value differs
+    from level to level, and this takes the one with the best level as the control. With none,
+    it is the two-sided Dunnett interval against the reference."""
     low, high = np.zeros(len(samples)), np.zeros(len(samples))
     others = [place for place in range(len(samples)) if place != reference]
     if not others:
@@ -291,10 +337,11 @@ def _spreads(samples: list[np.ndarray], period_samples: list[np.ndarray] | None,
         if period_samples is None:
             points = sample
         else:
-            in_level = period_samples[place]
+            has_period = period_samples[place] >= 0
+            in_level = period_samples[place][has_period]
             rows_in = np.bincount(in_level)
             had = rows_in > 0
-            points = np.bincount(in_level, weights=sample)[had] / rows_in[had]
+            points = np.bincount(in_level, weights=sample[has_period])[had] / rows_in[had]
         if points.size > 1:
             spread[place], degrees[place] = points.std(ddof=1), points.size - 1
     tail = (1 - level) / 2

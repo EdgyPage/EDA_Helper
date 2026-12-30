@@ -34,7 +34,8 @@ both. It is fitted on the stated, seeded sample of at most 200,000 Training rows
   where the line passes exactly through over half the rows. Their misses are then 0, so the usual
   miss is 0 too, which leaves the solver nothing to measure the large misses against, and the
   standard errors are missing. The Model card says when a fit stopped without converging. Its scores
-  still measure the model as it was fitted. Compare its coefficients with OLS's before you use them.
+  still measure the model as it was fitted. Two terms that say the same thing, such as two columns
+  missing on the same rows, share one effect between them, and neither has a standard error. Compare its coefficients with OLS's before you use them.
   Where one lies outside OLS's interval, it is a sign that a few rows with large misses pull the
   straight line, or that misses spread more on one side, as with a skewed Target. Look at the rows
   with large misses first.

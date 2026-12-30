@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `steps_explore_model_sizes._smallest_lists_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -21,7 +21,7 @@ A model scored on one list only has that list as both its best and its smallest.
 
 The smallest list is never the pick. The leaderboard, the models Checked on Confirmation and every
 other choice stay as they are without it. In the Toolbox's own trials, on 160 made-up samples, how
-often a smallest list held up on the Confirmation part differed between the models, on few samples
+often a smallest list did as well on the Confirmation part differed between the models, on few samples
 each. Where it was shorter than the best list, it scored more than one standard error worse about 1
 time in 4 for gradient boosting (14 of 55) and 1 in 3 for k-nearest neighbours (11 of 31). The
 logistic model's (Logit's) was shorter only 10 times. It held in all 10, too few to show that it
@@ -67,12 +67,21 @@ the plain fit's choice.
 
 Breiman and others proposed the rule for choosing how far to prune a tree: take the simplest
 tree within one standard error of the best. It favours a simple model where scores are close.
+There the standard error comes from cross-validation, which scores the model on several parts of
+the rows in turn. Here it comes from resampling the one Validation part. A later study found that
+the rule's pick often predicts a little worse than the best score's.
 The Toolbox reports the list and leaves the choice of model to the Validation score.
 
 ## Sources
 
-- Hastie, Tibshirani and Friedman, "The Elements of Statistical Learning", 2nd edition, section
-  7.10: the one-standard-error rule, which takes the most parsimonious model whose error is no
-  more than one standard error above the best model's.
-- Breiman, Friedman, Olshen and Stone (1984), "Classification and Regression Trees": the rule's
-  origin, for choosing the size of a tree.
+- Therneau, T. M., & Atkinson, E. J. An Introduction to Recursive Partitioning Using the RPART
+  Routines, cran.r-project.org/web/packages/rpart/vignettes/longintro.pdf, section 4.2: the
+  1-SE rule, which takes the simplest model whose error is within one standard error of the
+  smallest.
+- Chen, Y., & Yang, Y. (2021). The One Standard Error Rule for Model Selection: Does It Work?
+  Stats, 4(4), 868-892. Freely readable at www.mdpi.com/2571-905X/4/4/51. The rule's origin in
+  Breiman and others' work on trees, and that it often predicts no better than the best score's
+  model, or worse.
+- Cochrane Handbook for Systematic Reviews of Interventions, chapter 6, section 6.3.1,
+  www.cochrane.org/authors/handbooks-and-manuals/handbook/current/chapter-06: a standard error
+  as a 95% interval's width divided by 3.92.

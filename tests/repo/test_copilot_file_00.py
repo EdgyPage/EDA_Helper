@@ -17,10 +17,11 @@ This file pins what 0.3 adds to file 00:
 - Its task set gains 2 to 4 routing tasks to the files 0.3 changed, held-out ones among them.
 - Each release's Index sends each thing it teaches to the file that teaches it: one test over
   the releases `tools/test_registry.py` lists, 0.4's topics read from
-  `test_copilot_file_00_for_0_4.py` and 0.5's from `test_copilot_files_for_0_5.py`.
+  `test_copilot_file_00_for_0_4.py`, 0.5's from `test_copilot_files_for_0_5.py` and 0.6's from
+  `test_copilot_files_for_0_6.py`.
 
-00's Rules, all but R8 and R9, moved to file 24, which a person loads beside 00, so its rules
-are read from the two together.
+00's Rules, all but R8 and R9, moved to file 24, and those from R21 on to file 40 with the
+list of files. A person loads the two beside 00, so its rules are read from the three together.
 """
 
 from __future__ import annotations
@@ -34,12 +35,14 @@ import copilot_eval
 import test_registry
 from test_copilot_file_00_for_0_4 import TOPICS as TOPICS_IN_0_4
 from test_copilot_files_for_0_5 import TOPICS as TOPICS_IN_0_5
+from test_copilot_files_for_0_6 import TOPICS as TOPICS_IN_0_6
 
 ROOT = Path(__file__).resolve().parents[2]
 COPILOT = ROOT / "copilot"
 START_HERE = COPILOT / "00-start-here.md"
 # The Rules 00 split into, R1 to R7 and R10 on, loaded beside 00; R8 and R9 stay in 00.
-ROUTING_RULES = COPILOT / "24-when-two-index-lines-fit.md"
+ROUTING_RULES = (COPILOT / "24-when-two-index-lines-fit.md",
+                 COPILOT / "40-the-files-and-more-rules.md")
 # The files 0.3 changed, which its new routing tasks send a person to.
 CHANGED_IN_0_3 = ("02", "05", "06", "08", "10", "11")
 # The words 0.3 added to the glossary (CONTEXT.md), which 00's Terms define.
@@ -83,8 +86,8 @@ def text_of(path: Path) -> str:
 
 
 def rules_text() -> str:
-    """00's text and that of its Rules, file 24, which a person loads beside it."""
-    return text_of(START_HERE) + "\n" + text_of(ROUTING_RULES)
+    """00's text and that of its Rules, files 24 and 40, which a person loads beside it."""
+    return "\n".join(map(text_of, (START_HERE, *ROUTING_RULES)))
 
 
 def section_of(text: str, heading: str) -> str:
@@ -129,7 +132,8 @@ def test_start_here_s_terms_define_each_0_3_word(word: str) -> None:
 # What each release teaches, by its name in test_registry.COPILOT_INDEXES. A release joins the
 # test below by being registered there and its topics named here; a release registered with
 # no topics here fails the test's collection.
-TOPICS_OF = {"0.3": TOPICS, "0.4": TOPICS_IN_0_4, "0.5": TOPICS_IN_0_5}
+TOPICS_OF = {"0.3": TOPICS, "0.4": TOPICS_IN_0_4, "0.5": TOPICS_IN_0_5,
+             "0.6": TOPICS_IN_0_6}
 
 
 def topics_in(releases: dict[str, tuple[str, ...]]) -> list[object]:

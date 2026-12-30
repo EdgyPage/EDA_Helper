@@ -57,7 +57,7 @@ from .cache import (
     typed_column,
 )
 from .checkpoints import fingerprint_of
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, WEIGHT_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, UNIT_KEY_PREFIX, ColumnProfile, column_profiles
 from .features import FEATURE_CATALOG, TEXT_TYPE
@@ -126,7 +126,6 @@ SPLIT_PROPOSAL_ID = "split"
 # The key of the Split Proposal's change that holds what its Confirmation score will mean.
 CONFIRMATION_SENTENCE_KEY = "confirmation_sentence"
 # The Split's column for the weight of each row in its stratum.
-WEIGHT_COLUMN = "split_stratum_weight"
 # A column with at least this share of its rows missing, once read, is offered a "was
 # missing" column beside it.
 WAS_MISSING_SHARE = 0.01
@@ -330,21 +329,18 @@ def data_quality(inputs: StepInputs) -> StepResult:
     rules = [quality.read_rule(str(entry["rule"])) for entry in entries]
     columns = open_clean_dataset(folder)
     rows = read_column_index(folder)["rows"]
-    failures = quality.rule_failures(rules, columns)
+    faulty = quality.faulty_rows_of(columns, rules, _unit_keys_of(inputs.earlier, decisions))
+    failures, duplicates, repeats_by_key = faulty.failures, faulty.copies, faulty.repeats
     _check_failing_rules(entries, failures.counts)
-    left_out = failures.rows
-    duplicates = quality.duplicate_rows(columns)
     proposals = []
     if duplicates.any():
         proposals.append(_duplicates_proposal(int(duplicates.sum())))
-        if _is_going_ahead(DUPLICATES_ID, decisions):
-            left_out = left_out | duplicates
-    repeats_by_key = _repeated_unit_keys(columns, duplicates,
-                                         _unit_keys_of(inputs.earlier, decisions))
     for column, repeats in repeats_by_key.items():
         proposals.append(_repeated_key_proposal(column, int(repeats.sum())))
-        if _is_going_ahead(f"{REPEATED_KEY_PREFIX}{column}", decisions):
-            left_out = left_out | repeats
+    left_out = faulty.left_out(
+        copies=_is_going_ahead(DUPLICATES_ID, decisions),
+        repeated=[column for column in repeats_by_key
+                  if _is_going_ahead(f"{REPEATED_KEY_PREFIX}{column}", decisions)])
     kept_name = typed_name
     seed_name = _typed_columns_name(inputs.earlier, decided, SEED_VERSION)
     study_items = []
@@ -720,19 +716,6 @@ def _check_failing_rules(entries: list[dict[str, object]], counts: list[int]) ->
                    "stops here. Correct those rows with a Cleaning script, change the rule, "
                    'or mark it "leave_out" to leave its failing rows out with a count, and '
                    "call run.go() again.")
-
-
-def _repeated_unit_keys(columns: dict[str, pd.Series], duplicates: np.ndarray,
-                        unit_keys: list[str]) -> dict[str, np.ndarray]:
-    """Each of `unit_keys` that repeats, with whether each row repeats it: holds a key an
-    earlier row holds, the `duplicates` rows never counted."""
-    repeated = {}
-    for column in unit_keys:
-        repeats = np.zeros(len(duplicates), dtype=bool)
-        repeats[~duplicates] = quality.repeated_keys(columns[column][~duplicates])
-        if repeats.any():
-            repeated[column] = repeats
-    return repeated
 
 
 def _data_quality_artifacts(entries: list[dict[str, object]],

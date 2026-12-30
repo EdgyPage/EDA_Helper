@@ -11,7 +11,7 @@ the two files:
 - 10 teaches the prediction table's new columns by the names `predict` writes: the
   prediction interval (`prediction_interval_low`, `prediction_interval_high`), worded as a
   prediction interval, `prediction_set`, `decision` from the stated costs, and the
-  `uncertain_because` reason for a level that gets the pooled interval or set.
+  `check_this_row` reason for a level that gets the pooled interval or set.
 - 11 teaches describe's Gaussian graphical model, unusual rows and drift by the Artifacts the
   Report cites; the paired difference on the Validation rows, with its caveat that both runs
   chose on them; and the Report's sentence when the runs can't be compared row by row.
@@ -36,7 +36,7 @@ MODELS_AFTERWARDS = ROOT / "copilot" / "10-a-run-s-models-afterwards.md"
 DESCRIBE_AND_COMPARING = ROOT / "copilot" / "11-describe-and-comparing-runs.md"
 # The prediction table's columns 0.3 adds, as `Fitted.predict` writes them.
 INTERVAL_COLUMNS = ("prediction_interval_low", "prediction_interval_high")
-NEW_COLUMNS = (*INTERVAL_COLUMNS, "prediction_set", "decision", "uncertain_because")
+NEW_COLUMNS = (*INTERVAL_COLUMNS, "prediction_set", "decision", "check_this_row")
 # describe's parts 0.3 adds, by the Artifact ids its Report cites: any one will do.
 DESCRIBE_PARTS = {
     "the Gaussian graphical model": (GGM_ID,),
@@ -105,7 +105,7 @@ def test_models_afterwards_says_a_decision_comes_from_the_stated_costs() -> None
 
 
 def test_models_afterwards_explains_the_pooled_interval_reason() -> None:
-    passages = passages_naming(MODELS_AFTERWARDS, "`uncertain_because`")
+    passages = passages_naming(MODELS_AFTERWARDS, "`check_this_row`")
     assert any("pooled" in passage.lower() for passage in passages), passages
 
 
@@ -115,7 +115,7 @@ def test_models_afterwards_new_tasks_cover_the_interval_or_set_the_decision_and_
     assert any(column in text for text in shown
                for column in (*INTERVAL_COLUMNS, "prediction_set")), shown
     assert any("decision" in text for text in shown), shown
-    assert any("uncertain_because" in text and "pooled" in text for text in shown), shown
+    assert any("check_this_row" in text and "pooled" in text for text in shown), shown
 
 
 # File 11, describe and comparing runs.

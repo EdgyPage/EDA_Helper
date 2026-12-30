@@ -33,8 +33,8 @@ from test_steps_explore_links import (AFTER_THE_OUTCOME, BAKES, CATEGORY, DATE, 
                                       IDENTIFIER, NUMBER, ORDERS, SITES, TIMESTAMP,
                                       linked_explore_run, order_ids, report_words, run_plan_of,
                                       shipped_hourly, write_clean)
-from test_steps_explore_search import (model_warnings_of, pinned_to, searched,
-                                       yes_no_list_study)
+from test_steps_explore_search_lists import model_warnings_of, pinned_to
+from explore_searches import searched, yes_no_list_study
 
 # The five lists, by the name each has at the search's predictors stage.
 SUMMARIES = ["mean", "lowest", "highest", "count", "time_since_last"]

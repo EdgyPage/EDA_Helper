@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `designs.sample_ratio_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -22,7 +22,8 @@ such as 70% control and 30% treatment.
 That the planned shares are the ones the assignment used, and that each row is one assigned
 unit. A p-value below 0.001 flags an unusually large
 departure from the plan. Check assignment and logging before reading effects. The cutoff is strict
-because with many rows a tiny, harmless gap would otherwise be flagged.
+so that chance alone seldom flags a sound experiment: about 1 time in 1,000, where a cutoff of
+0.05 would flag 1 in every 20. With many rows even a small gap passes it, and is still worth tracing.
 
 ## Its effect size, and how to read it
 
@@ -37,7 +38,14 @@ are alike: read the balance check too.
 
 ## Sources
 
-- Fabijan, A. and others, Diagnosing Sample Ratio Mismatch in Online Controlled Experiments,
-  KDD 2019. What a sample ratio mismatch is, why one happens, and the p-value below 0.001.
-- Kohavi, R., Tang, D. and Xu, Y., Trustworthy Online Controlled Experiments. The sample ratio
-  check as a guardrail run before any effect is read.
+- Harness's documentation at developer.harness.io, the page "Sample ratio check": the chi-square
+  test of the groups' sizes against the planned ratio, the p-value below 0.001 to keep false alarms
+  to about 1 in 1,000, and smaller gaps being flagged with more rows.
+- Microsoft Research, "Diagnosing Sample Ratio Mismatch in A/B Testing",
+  www.microsoft.com/en-us/research/articles/diagnosing-sample-ratio-mismatch-in-a-b-testing/: the
+  chi-square test before any effect is read, a cutoff of 0.0005 there, and how a mismatch comes
+  about, from assignment to logging.
+- Fabijan, A., and others (2019). Diagnosing Sample Ratio Mismatch in Online Controlled
+  Experiments. KDD. Its abstract, at
+  www.lukasvermeer.nl/publications/papers/2019/07/25/diagnosing-sample-ratio-mismatch-in-online-controlled-experiments.html:
+  a mismatch as a symptom of many different faults in the data.

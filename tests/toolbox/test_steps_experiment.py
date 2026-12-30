@@ -38,10 +38,12 @@ from eda_helper import (
     workflows,
 )
 from eda_helper.report_results import RUN_RECORD
-from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.clean_dataset import data_columns_of, open_clean_dataset
 from eda_helper.intervals import holm_adjusted
 from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
+from eda_helper.refusals import Refused
 from explore_walks import edit_run_file, go_to_the_end, prepared_study, printed_by
+from test_steps_explore_links import write_clean
 
 # The factorial's Factors, its Target and the column measured before each run.
 FACTORS = ["temperature", "pressure"]
@@ -341,3 +343,87 @@ def test_the_best_level_of_each_factor_is_the_one_with_the_shorter_cycle(
         table = best_level_table(factorial.inputs.earlier, factor)
         assert bool(table.loc[best, "tied_for_best"]), factor
         assert not bool(table.loc[worse, "tied_for_best"]), factor
+
+
+# --- Runs the experiment can't fit ------------------------------------------------------------
+
+
+def settings_run(folder: Path, runs: list[tuple[float, float]]) -> None:
+    """Start the experiment run `settings` of temperature and pressure at `runs`, each made 10
+    times, in a new Study in `folder` whose Clean dataset is written with no prepare run."""
+    settings = np.array(runs * 10)
+    rng = np.random.default_rng(5)
+    rows = pd.DataFrame({
+        "run_id": [f"r{number}" for number in range(len(settings))],
+        "run_date": "2024-01-01", "temperature": settings[:, 0], "pressure": settings[:, 1],
+        TARGET: settings[:, 0] / 10 + rng.normal(0, 1, len(settings))})
+    eh.new_study(folder)
+    number = {"type": "numeric"}
+    write_clean(folder, "clean-runs-1", rows, {
+        "run_id": {"type": "identifier"}, "run_date": {"type": "date", "format": "%Y-%m-%d"},
+        "temperature": number, "pressure": number, TARGET: number},
+        unit_key="run_id", date_column="run_date")
+    printed_by(lambda: eh.open_study(folder).new_run("experiment", "settings"))
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["clean_datasets"] = ["clean-runs-1"]
+        content["objective"]["targets"] = [
+            {"target": TARGET, "predictors": FACTORS, "notes": ""}]
+        content["experiment"]["factors"] = FACTORS
+
+    edit_run_file(folder / "run-experiment-settings-1", name_the_data)
+
+
+CORNERS = [(150, 2), (150, 4), (180, 2), (180, 4)]
+
+
+@pytest.mark.parametrize(("others", "said"), [
+    ([(165, 3)], ["clean-runs-1 has 10 runs with every Factor at a third level at once "
+                  "(temperature 165.0, pressure 3.0), as centre points are",
+                  "can't fit them", "no run has one Factor alone at that level",
+                  "doesn't check for a curve"]),
+    ([(165, 3), (144, 3), (186, 3), (165, 1.6), (165, 4.4)],
+     ["can't tell temperature and pressure apart", "central composite design"])],
+    ids=["centre points", "central composite"])
+def test_runs_at_a_middle_setting_of_every_factor_are_refused_before_any_fit(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: list[tuple[float, float]],
+        said: list[str]) -> None:
+    """It stopped after the fit with "A p-value must be between 0 and 1", which says neither
+    what the design has nor what to do."""
+    settings_run(tmp_path / "study", CORNERS + others)
+    fitted = []
+    monkeypatch.setattr(steps_experiment, "effects_of", lambda *_, **__: fitted.append(1))
+    with pytest.raises(Refused) as refusal:
+        eh.open_study(tmp_path / "study").open_run("settings").go()
+    message = str(refusal.value)
+    for part in [*said, "with a Cleaning script", "run prepare again", "run.go() again"]:
+        assert part in message, message
+    assert fitted == []
+
+
+def test_the_runs_left_once_the_centre_points_are_out_go_to_the_end(tmp_path: Path) -> None:
+    settings_run(tmp_path / "study", CORNERS)
+    with experiment_report_kept([]):
+        printed = go_to_the_end(eh.open_study(tmp_path / "study").open_run(
+            "settings"))
+    assert "The run is done" in printed[-1]
+
+
+@pytest.mark.filterwarnings("ignore:covariance of constraints", "ignore:invalid value",
+                            "ignore:The design matrix is rank-deficient")
+def test_a_term_too_few_combinations_can_test_is_named(tmp_path: Path) -> None:
+    settings_run(tmp_path / "study", [(1, 1), (1, 3), (2, 1), (2, 2), (3, 2)])
+    with pytest.raises(Refused, match=f"with a value of {TARGET} can't test .*too few"):
+        go_to_the_end(eh.open_study(tmp_path / "study").open_run("settings"))
+
+
+# --- What the experiment's columns are --------------------------------------------------------
+
+
+def test_no_step_counts_the_split_s_own_columns(factorial: Experimented) -> None:
+    held = open_clean_dataset(factorial.clean_folder)
+    assert "part" in held
+    counted = {factorial.inputs.earlier[step.__name__].sizes["c"] for step in (
+        steps_experiment.experiment_design, steps_experiment.experiment_checks,
+        steps_experiment.experiment_effects, steps_experiment.best_levels)}
+    assert counted == {len(data_columns_of(held))} != {len(held)}

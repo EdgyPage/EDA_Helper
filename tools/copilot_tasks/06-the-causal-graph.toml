@@ -55,6 +55,7 @@ id = "T0603"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my effects run's Report.
 Bottom line: does a promotion cause more late orders? And how sure can we be?
 """
 report = """
@@ -109,6 +110,7 @@ id = "T0605"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my effects run's Report.
 The two graphs give different numbers. Which one is the real effect of the promotion?
 """
 report = """
@@ -162,6 +164,7 @@ id = "T0607"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my effects run's Report.
 So if we staffed 8 hours everywhere, deliveries would take 3.4 days? Can I promise that?
 """
 report = """

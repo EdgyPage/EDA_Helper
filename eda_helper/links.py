@@ -32,7 +32,7 @@ Cleaning script.
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterator
+from collections.abc import Container, Iterator, Mapping
 from dataclasses import dataclass, replace
 from itertools import chain
 from typing import NoReturn
@@ -47,8 +47,9 @@ from .refusals import refuse
 from .shuffle_test import ALPHA, p_value
 from .text import duration_text, number_text, percent_text
 from .units import (
-    SECONDS, SPELLING_SET_ASIDE, KeyedRows, KeysWrittenTwoWays, LastRows, NodeEvents,
-    SecondSpelling, codes_present, ends_of, event_codes_and_keys_of, keyed_rows_of,
+    SECONDS, SPELLING_SET_ASIDE, KeyedRows, KeysWrittenTwoWays, LastRows,
+    SecondSpelling, _codes_shared_by, _column_key_of, _used_levels_of, codes_present, ends_of,
+    keyed_rows_of,
     keys_written_two_ways_of, merged_keys_texts, offsets_of, only_dates_text,
     second_spellings_of, seconds_known_of, spelling_codes_of, start_and_end_of)
 from .wording import count_of, joined_as_list
@@ -430,6 +431,17 @@ def matches_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs:
     return _matches_among(keyed, codes.targets, cutoffs)
 
 
+def rows_at(column: pd.Series, rows: np.ndarray | None) -> pd.Series:
+    """`column` at the positions `rows`, missing where one is -1; all of it, not copied, where
+    `rows` is None."""
+    if rows is None:
+        return column
+    values = column.array
+    if not isinstance(column.dtype, pd.CategoricalDtype):
+        values = column.to_numpy()
+    return pd.Series(pd.api.extensions.take(values, rows, allow_fill=True), name=column.name)
+
+
 def has_summaries(matches: Matches, training: np.ndarray) -> bool:
     """Whether any Target row that `training` marks reads more than one row: with one at most,
     a summary says nothing the last value doesn't."""
@@ -467,7 +479,8 @@ def summaries_of(matches: Matches, numbers: dict[str, np.ndarray], known_at: pd.
     for column, held in numbers.items():
         values = pd.Series(held[matches.rows])
         present = values.notna()
-        count = present.astype(np.float64).groupby(key_of_row).cumsum().to_numpy()
+        # An array of its own: pandas 3 gives one that can't be written to.
+        count = present.astype(np.float64).groupby(key_of_row).cumsum().to_numpy(copy=True)
         count[count == 0] = np.nan
         total = values.fillna(0.0).groupby(key_of_row).cumsum().to_numpy()
         lowest = values.fillna(np.inf).groupby(key_of_row).cummin().to_numpy()
@@ -516,7 +529,7 @@ def evidence_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame, cutoffs
     marks = []
     for key_column in _key_columns_of(link, targets, linked):
         marks += _written_two_ways_marks(link, key_column)
-        codes = _joint_codes_of(codes, key_column.codes)
+        codes = _paired_codes_of(codes, key_column.codes)
     del key_column
     rows_per_key = np.bincount(codes.linked[codes.linked >= 0], minlength=codes.count)
     rows_matched, rows_without_cutoff = _matched_counts(rows_per_key, codes.targets, cutoffs)
@@ -643,10 +656,16 @@ def is_timed_by_day(home: LinkableDataset, dataset: LinkableDataset, reads: Link
                     read: LinkedRead) -> bool:
     """Whether the time from a row of `dataset` to a cutoff of `home` is known only in whole
     days, since the rows, the outcome or the cutoff's own column hold dates with no hour."""
-    dated = [dataset.columns[read.known_at]]
-    dated += [home.columns[name] for name in (reads.outcome, reads.cutoff_column)
+    times = [dataset.columns[read.known_at]]
+    times += [home.columns[name] for name in (reads.outcome, reads.cutoff_column)
               if name is not None]
-    return any(holds_only_dates(column.to_numpy(dtype=SECONDS)) for column in dated)
+    return any_holds_only_dates(times)
+
+
+def any_holds_only_dates(times: list[pd.Series]) -> bool:
+    """Whether any of the columns `times` holds dates with no hour, so that the time between
+    two of them is known only in whole days."""
+    return any(holds_only_dates(column.to_numpy(dtype=SECONDS)) for column in times)
 
 
 def on_a_date_text(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,
@@ -925,26 +944,48 @@ def check_key_held(dataset: str, column: str, holder: str, columns: Container[st
 def _key_columns_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame
                     ) -> Iterator[_KeyColumn]:
     """Each key column of `link`, numbered alike in both datasets, one at a time."""
+    _check_keys_held(link, targets, linked)
     for column in link.keys:
-        for name, table in ((TARGET_DATASET, targets), (link.dataset, linked)):
-            check_key_held(link.dataset, column, name, table)
-        by_dataset, keys = event_codes_and_keys_of([
-            NodeEvents(node=name, events=table, unit_key=column, time_column=None)
-            for name, table in ((TARGET_DATASET, targets), (link.dataset, linked))])
-        codes = _KeyCodes(targets=by_dataset[TARGET_DATASET], linked=by_dataset[link.dataset],
-                          count=len(keys))
+        codes, keys = _key_codes_of(targets[column], linked[column])
         yield _KeyColumn(column=column, codes=codes, keys=keys)
 
 
 def _codes_of(link: Link, targets: pd.DataFrame, linked: pd.DataFrame) -> _KeyCodes:
     """Each row's keys in both datasets as one code, over all of `link`'s key columns."""
+    _check_keys_held(link, targets, linked)
+    return link_codes_of(targets, linked, link.keys)
+
+
+def _check_keys_held(link: Link, targets: pd.DataFrame, linked: pd.DataFrame) -> None:
+    """Refuse a key column of `link` that either dataset lacks."""
+    for column in link.keys:
+        for name, table in ((TARGET_DATASET, targets), (link.dataset, linked)):
+            check_key_held(link.dataset, column, name, table)
+
+
+def link_codes_of(targets: Mapping[str, pd.Series], linked: Mapping[str, pd.Series],
+                  keys: list[str]) -> _KeyCodes:
+    """The columns `keys` of each row of `targets`, and of each of `linked`, together as one
+    code, the same in both where every key is the same."""
     codes = None
-    for key_column in _key_columns_of(link, targets, linked):
-        codes = _joint_codes_of(codes, key_column.codes)
+    for key in keys:
+        # Only which rows share a key is read, never which key has which number.
+        key_codes, _ = _key_codes_of(targets[key], linked[key], in_level_order=True)
+        codes = _paired_codes_of(codes, key_codes)
     return codes
 
 
-def _joint_codes_of(joint: _KeyCodes | None, further: _KeyCodes) -> _KeyCodes:
+def _key_codes_of(targets: pd.Series, linked: pd.Series, *, in_level_order: bool = False
+                  ) -> tuple[_KeyCodes, np.ndarray]:
+    """The codes of one key column, as each dataset holds it, in one numbering, and each code's
+    key, numbered as they first appear or `in_level_order` (`_used_levels_of`)."""
+    (target_codes, linked_codes), keys = _codes_shared_by([
+        _used_levels_of(*_column_key_of(column), in_level_order=in_level_order)
+        for column in (targets, linked)])
+    return _KeyCodes(targets=target_codes, linked=linked_codes, count=len(keys)), keys
+
+
+def _paired_codes_of(joint: _KeyCodes | None, further: _KeyCodes) -> _KeyCodes:
     """One code for each different pair of a code of `joint` and one of `further`, -1 where
     either is missing; `further` itself where `joint` is None, at a link's first key."""
     if joint is None:

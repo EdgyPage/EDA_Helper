@@ -16,7 +16,8 @@ left in each; a value of 2% means very little would do.
 
 ## When the Toolbox runs or proposes it
 
-effects gives it with every estimate on a numeric Target, from the OLS total-effect model's
+effects gives it with each estimate on a numeric Target whose exposure is a number or yes/no, not
+a category. It is read from the OLS total-effect model's
 t-statistic for the exposure and its residual degrees of freedom. The Data packet's effects
 table also holds a second one, for the interval at the run's confidence level to reach zero.
 

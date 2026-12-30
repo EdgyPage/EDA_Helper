@@ -1,0 +1,113 @@
+# The judge set on the baseline's forecast Report, run-forecast-site-values-1 (0.6's ticket 30):
+# tasks on what a forecast rests on, its few Validation weeks among them, graded as the find set
+# is. The comment line above each task names its kind. Each answer is in the frozen baseline
+# (D47).
+
+# how sure: the week's low end by the 80% interval, not the expected 6,301.
+[[task]]
+id = "ops-south-low"
+persona = "ops-manager"
+request = "You staff south for the week of 2026-01-05. How low could that week's order value be, by the lower end of its 80% interval?"
+answer = 600
+grade = "number"
+tolerance = 1
+from = "table:forecast-ahead-order_value-south"
+
+# why: STL needs 2 years of Training weeks, and Training holds 79.
+[[task]]
+id = "ops-why-no-stl"
+persona = "ops-manager"
+request = "The Report left out a method called STL, since there were too few weeks. How many years of Training weeks does it say STL needs?"
+answer = 2
+grade = "number"
+tolerance = 0
+from = "test:forecast-scores-order_value-south"
+
+# switch: Decide sets the interval beside the finding on its own line.
+[[task]]
+id = "ops-switch-west-high"
+persona = "ops-manager"
+request = "The Brief expects order value of 4,219 at west in the week of 2026-01-05. Switch to the Decide view: what is the upper end of its 80% interval?"
+answer = 7086
+grade = "number"
+tolerance = 1
+from = "table:forecast-ahead-order_value-west"
+switch_to = "decide"
+
+# how sure: the interval rests on 13 Validation weeks, not on the 105 weeks of the series.
+[[task]]
+id = "director-weeks-behind"
+persona = "logistics-director"
+request = "How many weeks does the 80% interval for south's first week ahead rest on?"
+answer = 13
+grade = "number"
+tolerance = 0
+from = "table:forecast-ahead-order_value-south"
+
+# how sure: the page says that so few weeks leave the interval far off, maybe.
+[[task]]
+id = "director-interval-settled"
+persona = "logistics-director"
+request = "You set next year's budget by these forecasts. Does the Report say you can count on the 80% intervals to hold 80% of the weeks ahead?"
+answer = "no"
+grade = "yes-no"
+from = "table:forecast-ahead-order_value-south"
+
+# held or not: 8 of 13, against the 10 or so that an 80% interval would hold.
+[[task]]
+id = "director-west-inside"
+persona = "logistics-director"
+request = "Of the 13 weeks held back to check west's forecast, how many fell inside its 80% interval?"
+answer = 8
+grade = "number"
+tolerance = 0
+from = "test:forecast-scores-order_value-west"
+
+# switch: the table of the methods' misses, open in Evidence.
+[[task]]
+id = "director-switch-south-ets"
+persona = "logistics-director"
+request = "For south, seasonal naive was kept. Switch to the Evidence view of Model selection and open the table of the methods compared: what was ETS's MAE there?"
+answer = 20173
+grade = "number"
+tolerance = 1
+from = "table:forecast-methods-order_value-south"
+switch_to = "evidence"
+
+# trap: Validation gives 3,876 and Confirmation 2,468.
+[[task]]
+id = "analyst-south-confirmation-mae"
+persona = "analyst"
+request = "What was seasonal naive's MAE for south on the Confirmation weeks?"
+answer = 2468
+grade = "number"
+tolerance = 1
+from = "test:forecast-scores-order_value-south"
+
+# two pages: four sites keep the reference, and east and harbour another method.
+[[task]]
+id = "analyst-east-method"
+persona = "analyst"
+request = "Which method was kept for east?"
+answer = "ARIMA"
+grade = "name"
+from = "table:forecast-methods-order_value-east"
+
+# why: no method had a lower MAE than the reference.
+[[task]]
+id = "analyst-why-naive"
+persona = "analyst"
+request = "Why was seasonal naive kept for south: did any other method have a lower MAE than it on the Validation weeks?"
+answer = "no"
+grade = "yes-no"
+from = "table:forecast-methods-order_value-south"
+
+# switch: the sentence on the few weeks stands in every view.
+[[task]]
+id = "analyst-switch-brief-weeks"
+persona = "analyst"
+request = "In the Evidence view, south's forecast says that its interval rests on 13 Validation weeks and can be far off. Switch to the Brief view of Forecasts: does it keep that caution?"
+answer = "yes"
+grade = "yes-no"
+from = "table:forecast-ahead-order_value-south"
+switch_to = "brief"

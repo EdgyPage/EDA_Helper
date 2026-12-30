@@ -349,8 +349,36 @@ def test_the_top_terms_are_read_on_training_rows_with_no_confirmation_check(
         ranked: pd.DataFrame) -> None:
     # Both of its callers keep Confirmation for later, so the terms carry no Confirmation
     # measure and the function takes no Confirmation positions.
-    assert list(ranked.columns) == ["group", "term", "log_odds", "lower", "upper"]
+    assert list(ranked.columns) == ["group", "term", "share_ratio", "log_odds", "lower",
+                                    "upper"]
     assert "confirmation" not in inspect.signature(text_features.top_terms_of).parameters
+
+
+def worded(counts: dict[str, dict[str, int]]) -> pd.DataFrame:
+    """The top terms of one-word rows: each level's words, each with the rows that hold it."""
+    rows = [(level, word) for level, words in counts.items() for word, count in words.items()
+            for _ in range(count)]
+    groups, text = (pd.Series(values, dtype=object) for values in zip(*rows, strict=True))
+    return text_features.top_terms_of(text, groups, np.arange(len(rows)), np.arange(len(rows)))
+
+
+def test_the_plain_ratio_of_the_shares_is_beside_the_pulled_log_odds() -> None:
+    """The guide's example: "frostbite" is 800 of north's 10,000 words and 200 of the others'
+    10,000, so it is 4 times as large a share of north's words. The pulled ratio, which orders
+    the list, stays as it was."""
+    ranked = worded({"north": {"frostbite": 800, "parcel": 9_200},
+                     "other": {"frostbite": 200, "parcel": 9_800}})
+    (found,) = ranked[ranked["term"] == "frostbite"].to_dict("records")
+    assert found["group"] == "north"
+    assert found["share_ratio"] == pytest.approx(4.0)
+    assert found["log_odds"] == pytest.approx(0.43, abs=0.005)
+    assert (found["lower"], found["upper"]) == pytest.approx((0.35, 0.50), abs=0.006)
+
+
+def test_a_word_only_one_level_holds_has_an_endless_ratio() -> None:
+    ranked = worded({"north": {"glacier": 400, "parcel": 1_600}, "other": {"parcel": 2_000}})
+    (found,) = ranked[ranked["term"] == "glacier"].to_dict("records")
+    assert found["share_ratio"] == np.inf
 
 
 def test_a_yes_no_target_is_ranked_as_a_group(table: pd.DataFrame) -> None:

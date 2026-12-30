@@ -1,0 +1,99 @@
+# The Copilot evaluation's tasks for copilot/35-a-predicting-script.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# text shown is in the words the Toolbox writes, on synthetic data.
+
+[[task]]
+id = "T3501"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+This is a row of the file that my predicting script wrote. Can I plan with this order's prediction and its range?
+"""
+report = """
+model-card:order_value-ols-full
+order_id: B-204
+prediction: 412.5
+prediction_interval_low: 301.2
+prediction_interval_high: 540.9
+prediction_interval_level: 0.9
+outside_training: yes
+check_this_row: outside Training: distance_km 900, 815 above the highest there (85)
+"""
+must_cite = ["model-card:order_value-ols-full"]
+good_answer = """
+Not with that range. `outside_training` is yes: this order's distance_km is 900, which is 815 above the
+highest Training row's, 85. The interval, 301.2 to 540.9, is no wider for such a row, and the run never
+checked it on one (model-card:order_value-ols-full). The prediction of 412.5 reaches past what the
+model has seen, so treat it as a guess.
+"""
+
+[[task]]
+id = "T3502"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What does this row of my predictions file say? The script that came with my run wrote it. The visits are in another dataset the model reads.
+"""
+report = """
+model-card:late-logit-full
+order_id: C-77
+chance_no: 0.71
+chance_yes: 0.29
+outside_training: yes
+check_this_row: clean-visits-1 has no row of the same order_id known by now, so visit_minutes is
+filled with 22, the Training median
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+The model gives this order a 0.29 chance of being late (model-card:late-logit-full). But
+`outside_training` is yes: clean-visits-1 has no row for it, so visit_minutes was filled with 22, the
+Training median. So don't lean on this chance. Check whether the order had a visit, and whether the two
+files write its key the same way.
+"""
+
+[[task]]
+id = "T3503"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I'm filling in the new rows for my predicting script. These orders haven't shipped yet, so shipped_at is blank. Do I put today's
+date there?
+"""
+report = """
+model-card:order_value-ols-full
+shipped_at in the new rows is the time the outcome was recorded. Where there is no outcome yet, leave it
+empty: the row reads every row known by now. The screen says how many rows had none, and what they read.
+To predict as things stood at an earlier time, write it after AS_OF at the top of the script. Then no
+new row reads anything known later.
+"""
+must_cite = ["model-card:order_value-ols-full"]
+good_answer = """
+No, leave it empty. The script of model-card:order_value-ols-full then reads every row of the other
+dataset known by now, and says on the screen how many rows had no shipped_at. Use `AS_OF` at the
+script's top only to predict as things stood at an earlier time.
+"""
+
+[[task]]
+id = "T3504"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My predicting script printed this.
+Why do all my new orders get the same prediction?
+"""
+report = """
+model-card:order_value-ols-searched-1
+Every row got the same prediction. No new row has the order_id of a row of clean-bakes-1. Unless it
+holds nothing for these rows yet, the likely cause is that the two files write it in different ways: a
+new row has order_id 'A-17', and clean-bakes-1 has order_id 'A17'.
+Wrote 600 rows to predictions.csv. 600 of 600 got a prediction. The prediction is 41.7.
+600 of 600 rows are outside what the Training rows held, or got nothing from another dataset
+(outside_training is yes).
+"""
+must_cite = ["model-card:order_value-ols-searched-1"]
+good_answer = """
+None of your 600 rows found its bakes (model-card:order_value-ols-searched-1). The likely reason is the
+key: a new row has A-17, and clean-bakes-1 has A17. Write them alike and run the script again. If
+clean-bakes-1 holds nothing for these orders yet, give the script a file of its newer rows.
+"""

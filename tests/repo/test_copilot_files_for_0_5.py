@@ -7,8 +7,9 @@ the whole folder in `test_copilot_files.py`, and every task's good answer passes
 
 - File 20 teaches the search's rounds (`suite.rounds`, its four values) and each Predictor list
   a pin takes: what it holds, and when the search takes one.
-- File 26, new, reads what explore left out (a Target whose search stopped, a model dropped,
-  kNN refused, each Predictor's class) and how few Predictors do about as well.
+- File 26, new, reads what explore left out (a model dropped, kNN refused, each Predictor's
+  class) and a Target with weak evidence, whose search 0.6 no longer stops. Its part on how few
+  Predictors do about as well is file 39's since 0.6.
 - File 19 reads a Model card with no importance, one whose fit didn't converge, and kNN's.
 - File 27, new, loaded beside 06, reads an effects Report's events and Units: a Node's count,
   whether any happened and its hours, ids written two ways, what is left out for time, and an
@@ -48,10 +49,11 @@ A_MODEL_WARNING = "16-a-model-warning.md"
 MODEL_CARD = "19-a-model-card.md"
 GUIDED_SEARCH = "20-the-guided-search.md"
 LEFT_OUT = "26-what-explore-left-out.md"
+FEWER_PREDICTORS = "39-fewer-predictors.md"
 EVENTS_AND_UNITS = "27-an-effects-report-s-events-and-units.md"
 # What 0.5 teaches, by a word an Index line of file 00 sends to the files named.
 TOPICS = {"what does this card say": "19", "written two ways": "06, 27", "rounds": "20",
-          "left out": "26", "search stopped": "26", "fewer predictors": "26"}
+          "left out": "26", "evidence was weak": "26", "fewer predictors": "39"}
 # What each Predictor list holds, by a word its passage in file 20 must use. The lists 0.4 had
 # too, `full`, `pruned` and `elastic_net`, are taught with them.
 LISTS = {"full": "every Predictor", "pruned": "prun", "elastic_net": "elastic net",
@@ -149,14 +151,14 @@ def test_the_guided_search_says_when_a_list_is_taken_and_that_a_family_shares_on
 
 
 @pytest.mark.parametrize("name", [CHOOSING_MODELS, A_MODEL_WARNING])
-def test_the_files_on_models_send_a_stopped_search_to_the_file_that_reads_it(name: str) -> None:
-    assert has_passage(name, "stopped", "26"), name
+def test_the_files_on_models_send_weak_evidence_to_the_file_that_reads_it(name: str) -> None:
+    assert has_passage(name, "weak evidence", "26"), name
 
 
 # File 26: what explore left out, and the leaderboard's sizes.
 
-def test_what_explore_left_out_reads_a_target_whose_search_stopped() -> None:
-    assert has_passage(LEFT_OUT, "Target gate", "stop")
+def test_what_explore_left_out_reads_a_target_with_weak_evidence() -> None:
+    assert has_passage(LEFT_OUT, "Target gate", "weak evidence", "stops nothing")
     assert has_passage(LEFT_OUT, "plain fit")
     assert has_passage(LEFT_OUT, "can miss", "weak")
     assert has_passage(LEFT_OUT, "`suite.rounds`", '"off"')
@@ -177,16 +179,17 @@ def test_what_explore_left_out_reads_a_dropped_model_and_a_refused_knn() -> None
     assert has_passage(LEFT_OUT, "knn", '"knn": {}', "suite.pin")
 
 
-def test_what_explore_left_out_reads_the_leaderboard_s_sizes() -> None:
-    assert has_passage(LEFT_OUT, "size group")
-    assert has_passage(LEFT_OUT, "smallest list", "one standard error")
-    assert has_passage(LEFT_OUT, "smallest list", "never", "pick")
+def test_fewer_predictors_reads_the_leaderboard_s_sizes() -> None:
+    assert has_passage(FEWER_PREDICTORS, "size group")
+    assert has_passage(FEWER_PREDICTORS, "smallest list", "one standard error")
+    assert has_passage(FEWER_PREDICTORS, "smallest list", "never", "pick")
 
 
-@pytest.mark.parametrize("artifact", [RULED_OUT, PREDICTOR_RECORD, TARGET_GATE, SIZE_GROUPS,
-                                      SMALLEST_LISTS])
-def test_what_explore_left_out_names_the_artifacts_it_reads(artifact: str) -> None:
-    assert f"`{artifact}" in text_of(LEFT_OUT), artifact
+@pytest.mark.parametrize(("name", "artifact"), [
+    (LEFT_OUT, RULED_OUT), (LEFT_OUT, PREDICTOR_RECORD), (LEFT_OUT, TARGET_GATE),
+    (FEWER_PREDICTORS, SIZE_GROUPS), (FEWER_PREDICTORS, SMALLEST_LISTS)])
+def test_what_explore_left_out_names_the_artifacts_it_reads(name: str, artifact: str) -> None:
+    assert f"`{artifact}" in text_of(name), artifact
 
 
 # File 19: a Model card.
@@ -279,7 +282,7 @@ TASKS_0_5_NEEDS = {
     "a pin to a new list": edit_matcher_of("suite.pin.", "grid", "mutual_information",
                                            "relief", "stability", "reduced"),
     "when a list is taken": report_matcher_of("was shown better than the full list"),
-    "a search that stopped": report_matcher_of("search stopped"),
+    "weak evidence for a Target": report_matcher_of("search ran anyway"),
     "the record's classes": report_matcher_of(f"{PREDICTOR_RECORD}-"),
     "the leaderboard's sizes": lambda task: (report_matcher_of(f"{SIZE_GROUPS}-")(task)
                                              or report_matcher_of(f"{SMALLEST_LISTS}-")(task)),

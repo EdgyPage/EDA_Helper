@@ -1,0 +1,107 @@
+# The Copilot evaluation's tasks for copilot/38-what-an-effect-depends-on.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# Report's text is in the words the Toolbox writes, on synthetic data. File 06, whose rules on a
+# claim's wording hold here too, is loaded beside it.
+
+[[task]]
+id = "T3801"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+My effects run's Report says that the two grades differ. So if we switch everyone to grade A, the oven won't raise scrap any
+more?
+"""
+report = """
+If the drawn graph is right and complete, on the Confirmation part, scrap changes by 0.67 with grade = B
+and by 0.00 with grade = A, a difference of 0.67 (95% interval 0.58 to 0.76; n = 1,600 Units), as
+temperature goes from 195 to 209, its 25th to 75th percentile on the Training and Validation parts, with
+the columns the graph calls for held fixed. This doesn't say that changing grade would change these
+figures: grade may only go with something else that does. The drawn graph is causal-graph-1.
+[table:dependence-confirmation-scrap]
+"""
+must_cite = ["table:dependence-confirmation-scrap"]
+good_answer = """
+The Report doesn't say that. If the drawn graph is right and complete, going from 195 to 209 changes
+scrap by 0.67 with grade B and by 0.00 with grade A, a difference of 0.67, with an interval from 0.58 to
+0.76 (table:dependence-confirmation-scrap). So the two grades differ. Whether switching the grade would
+change anything is another question: grade may only go with something else that does.
+"""
+
+[[task]]
+id = "T3802"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+This is from my effects run's Report.
+No dependence was found, so staffing works the same at every depot?
+"""
+report = """
+Each pair asks whether an exposure's effect is larger for some Units than for others, by a column settled
+before the exposure. No dependence was found among the 6 pairs tried, after Benjamini-Hochberg over all
+of them. The pair that needs the largest difference to be found is staffing by depot. A true difference
+of 3.031 (in delivery_days's own units) between the two groups compared would be found at least 80% of
+the time. One smaller than 3.031 could have been missed more often, so not finding one doesn't mean there
+is none. [table:effect-dependence-delivery_days]
+"""
+must_cite = ["table:effect-dependence-delivery_days"]
+good_answer = """
+Not shown. The run tried 6 pairs and found no dependence, but for staffing by depot it would find a true
+difference of 3.031 at least 80% of the time, and a smaller one could have been missed
+(table:effect-dependence-delivery_days). So the depots can still differ by less than that.
+"""
+
+[[task]]
+id = "T3803"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+The Report asks me "Is an arrow missing?" Which of the two estimates do I put in my slides?
+"""
+report = """
+causal-graph-1 draws no arrow between "Material" (moisture) and "Inspection", but the two stay related in
+the Validation part. Is an arrow missing? If the drawn graph is right and complete, on the Training and
+Validation parts, the change in scrap with temperature is 0.62 (95% interval 0.53 to 0.71). With moisture
+held fixed as well as grade, the change is 0.41 (95% interval 0.30 to 0.52). The second estimate is 0.21
+below the first, outside the first's interval, so the result depends on the answer. Until you answer, use
+causal-graph-1's estimate, the first, and give the second beside it. [table:graph-questions-scrap]
+"""
+must_cite = ["table:graph-questions-scrap"]
+good_answer = """
+Until you answer the question, use causal-graph-1's own estimate and give the second beside it. If the
+drawn graph is right and complete, the change in scrap with temperature is 0.62 (95% interval 0.53 to
+0.71). With moisture held fixed too it is 0.41 (0.30 to 0.52), outside the first's interval, so the
+result depends on your answer (table:graph-questions-scrap). Does moisture act on scrap in your process?
+If so, draw that arrow in the graph's next version and run effects again.
+"""
+
+[[task]]
+id = "T3804"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["06"]
+is_effects = true
+prompt = """
+This is what my effects run's Report says about an arrow in the graph I drew.
+What does this mean for my estimate, and what do I check?
+"""
+report = """
+causal-graph-2 draws "Mixing" before "Baking", but the times run the other way for 212 of the 900 Units
+with both. Is the arrow drawn the wrong way round, are rows matched to the wrong Unit by their key, or is
+a dataset attached to the wrong Node? Until you answer the question about viscosity, neither
+causal-graph-2's estimate nor a second one can be relied on: the times run against the arrow for 212 of
+the 900 Units with both times. [table:graph-questions-crumb]
+"""
+must_cite = ["table:graph-questions-crumb"]
+good_answer = """
+For now, neither estimate can be relied on: for 212 of the 900 Units, Baking comes before Mixing, against
+the arrow you drew (table:graph-questions-crumb). Check three things: whether the arrow is the wrong way
+round, whether the key matches rows to the right Unit, and whether each dataset is attached to its own
+Node. Mend what is wrong, then run effects again.
+"""

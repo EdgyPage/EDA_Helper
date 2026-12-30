@@ -6,8 +6,9 @@ pages, measures them and records the generation.
 The packet also says where it came from, from what prepare saved with each Clean dataset, never
 from the Study's files as they are now: each Cleaning script (`_write_cleaning_scripts`), each
 row's place in the Raw data (`_write_rows`), the run log, from which the Replay scripts that
-make a model again are written (`replay_recipe.write_replay_scripts`), and the trace, which
-leads every packet file back to the Raw data's hashes (`_write_trace`)."""
+make a model again are written (`replay_recipe.write_replay_scripts`), and those that predict
+new rows with one (`predict_script.write_predict_scripts`), and the trace, which leads every
+packet file back to the Raw data's hashes (`_write_trace`)."""
 
 import json
 import re
@@ -29,18 +30,22 @@ from .report_figures import register_drawing
 from .report_results import RUN_RECORD, claims_of, ledger_entries_of, proposals_of
 from .artifacts import artifact_id_of, artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index
-from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION,
-                            CleanOrigin, open_clean_dataset, read_clean_origin)
+from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, SPLIT_COLUMNS,
+                            VALIDATION, WEIGHT_COLUMN, CleanOrigin, open_clean_dataset,
+                            read_clean_origin, read_split_units)
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .intervals import confidence_of
+from .model_cards import CARD_PREFIX
 from .paths import CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RUN_FILE
+from .predict_script import (PREDICT_FOLDER, no_script_lines, say_what_helps,
+                             write_predict_scripts)
 from .read import SOURCE_ROWS_FILE, sources_and_rows
 from .records import LineageEntry, LogRow, StepInputs, StepResult
 from .refusals import refuse
-from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, modelled_targets,
-                            rows_mark_of, write_replay_scripts)
-from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT
+from .replay_recipe import (GUIDE_ENTRY, README_FILE, REPLAY_FOLDER, _artifact_data_of,
+                            modelled_targets, rows_mark_of, write_replay_scripts)
+from .replay_script import REPORT_PREFIX, ROWS_FILE, SPLIT_UNIT, SPLIT_UNITS
 from .report_decided import NO_LOG, page_of_each_life, resolve_life_links
 from .report_decided import KEY as DECIDED
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
@@ -61,12 +66,12 @@ from .run_log.trace import REPORT_STEP, write_trace
 from .run_file import hash_of_file
 from .run_summary import (REQUIREMENTS_FILE, VERSIONS_FILE, requirements_text,
                           software_versions)
+from .steps_describe import CAPABILITY_READ_ID
 from .steps_explore import SEED
 from .steps_explore_model_replay import _model_rows_again_of, _network_curve_rows_of
 from .steps_explore_model_rows import _shared_scoring_rows
 from .steps_explore_model_time_to_event import followed_rows_mark_of
 from .steps_explore_run_log import CONFIRMED_SCORES, units_with_copies_of
-from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import BAYESIAN_NETWORK_ROW
 from .text import number_text
 
@@ -74,10 +79,13 @@ from .text import number_text
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
-# What the Report of a run that holds no run log says of its Replay scripts.
-_NO_SCRIPT = ("A Replay script is made from the log, so none of its models has one. A new run "
-              "writes a log. To get a Replay script, start a new run of prepare, and then "
-              "explore again in a new run.")
+def _no_script_text(workflow: str) -> str:
+    """What the Report of a run of `workflow` that holds no run log says of its Replay scripts.
+    prepare writes none itself, so its Report names explore."""
+    then = "explore" if workflow == "prepare" else workflow
+    return ("A Replay script is made from the log, so none of its models has one. A new run "
+            "writes a log. To get a Replay script, start a new run of prepare, and then "
+            f"{then} again in a new run.")
 
 
 def _run_versions(run_folder: Path, *, rebuilt: bool) -> dict[str, str]:
@@ -138,12 +146,13 @@ def _clean_origins_of(inputs: StepInputs, links: report.ReportLinks,
 def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPlan,
                         links: report.ReportLinks, content: dict[str, object],
                         versions: dict[str, str], log: list[LogRow] | None
-                        ) -> tuple[list[CleanOrigin], report.ReportPlan]:
+                        ) -> tuple[list[CleanOrigin], report.ReportPlan, report.ReportLinks]:
     """Make the folder `packet` and write to it the software `versions`, the Cleaning scripts
-    and rows of each Clean dataset the run made or read, the run's `log`, and the Replay scripts
-    of its models. Return what prepare saved with each Clean dataset, for the trace, and `plan`
-    with its opening ending in what the Report says of the Replay scripts, or that the run has
-    no log."""
+    and rows of each Clean dataset the run made or read, the run's `log`, and of its models the
+    Replay scripts and the scripts that predict new rows. Return what prepare saved with each
+    Clean dataset, for the trace, `plan` with its opening ending in what the Report says of
+    those scripts, or that the run has no log, and `links` with each model's scripts and why
+    one has none."""
     packet.mkdir()
     _write_versions(packet, versions)
     origins = _clean_origins_of(inputs, links, content)
@@ -151,12 +160,18 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
     _write_rows(packet, inputs, origins)
     if log is None:
         guide = report.guide_link(GUIDE_ENTRY, links, fallback="")
-        replay_html = f"<p>{html_page.escaped_text(f"{NO_LOG} {_NO_SCRIPT}")} {guide}</p>"
+        text = f"{NO_LOG} {_no_script_text(content['workflow'])}"
+        replay_html = f"<p>{html_page.escaped_text(text)} {guide}</p>"
     else:
         write_log(packet, log)
         replay_html = write_replay_scripts(packet, log, links,
                                            workflow=content["workflow"])
-    return origins, replace(plan, opening=f"{plan.opening}{replay_html}")
+        # The packet is in the Report's new folder, inside the run's.
+        scripts, predict_html = write_predict_scripts(
+            packet, packet.parents[1], log, _artifact_data_of(inputs), origins, links)
+        links = replace(links, scripts=scripts)
+        replay_html += predict_html + say_what_helps(packet, links)
+    return origins, replace(plan, opening=f"{plan.opening}{replay_html}"), links
 
 
 def _write_cleaning_scripts(packet: Path, origins: list[CleanOrigin]) -> None:
@@ -177,14 +192,21 @@ def _write_rows(packet: Path, inputs: StepInputs, origins: list[CleanOrigin]) ->
     data source, its number there from 0, its part of the Split, whether the Split left it out
     (`left_out`) and its `weight`, where the Split has them, and, for each Target explore
     modelled, whether its models read the row, whether its Bayesian network did, and the row's
-    Unit by number, where a model needs it and the Unit key doesn't give it. It holds no value
-    of the data. A Clean dataset with no saved row numbers, as an older version wrote,
-    has no rows here. The dataset's name is a column only where the run read several. Each
-    dataset's rows are written before the next's are read."""
+    Unit by number, where a model needs it and the Unit key doesn't give it, or a describe run
+    read a capability, whose interval draws whole Units. It holds no value of the data. A Clean
+    dataset with no saved row numbers, as an older version wrote, has no rows here. The
+    dataset's name is a column only where the run read several. Each dataset's rows are written
+    before the next's are read."""
     numbered = [origin for origin in origins if origin.holds_rows()]
     modelled = modelled_targets(inputs, [origin.folder.name for origin in numbered])
+    charted = inputs.earlier.get("weekly_charts", StepResult())
+    reads_capability = any(artifact.id.startswith(CAPABILITY_READ_ID)
+                           for artifact in charted.artifacts)
     for position, origin in enumerate(numbered):
         rows = _row_places_of(origin, inputs, modelled)
+        units = read_split_units(origin.folder, len(rows)) if reads_capability else None
+        if units is not None:
+            rows[SPLIT_UNITS] = units
         if len(origins) > 1:
             rows.insert(0, "clean_dataset", origin.folder.name)
         rows.to_csv(packet / ROWS_FILE, mode="a", header=position == 0, index=False,
@@ -200,7 +222,7 @@ def _row_places_of(origin: CleanOrigin, inputs: StepInputs,
     codes, rows = sources_and_rows(places_read)
     columns_there = {entry["name"] for entry in read_column_index(origin.folder)["columns"]}
     split = open_clean_dataset(origin.folder, [
-        name for name in (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)
+        name for name in SPLIT_COLUMNS
         if name in columns_there])
     places = pd.DataFrame({
         "source": pd.Categorical.from_codes(
@@ -399,11 +421,12 @@ class _Selection:
     applicable: int
 
 
-def _build_overview(topics: TopicPages, selection: _Selection,
+def _build_overview(run: str, topics: TopicPages, selection: _Selection,
                     pages: list[TopicPage], index: EvidenceIndex, opening: str
                     ) -> tuple[str, dict[str, object]]:
-    """The overview's HTML and the record of it a share rebuilds it from, which names every
-    Topic: as published, left out, inapplicable or filled `elsewhere`."""
+    """The overview's HTML of the run named `run` and the record of it a share rebuilds it
+    from, which names every Topic: as published, left out, inapplicable or filled
+    `elsewhere`."""
     plans, excluded = selection.plans, selection.excluded
     navigation = f"<p>{html_page.link_html('library.html', 'Evidence library')}</p>"
     if topics.gallery.evidence:
@@ -414,7 +437,8 @@ def _build_overview(topics: TopicPages, selection: _Selection,
                                  assets=topics.assets, **topics.sizes):
             pages.append(write_page(topics.folder, page))
         navigation += f"<p>{html_page.link_html('gallery.html', 'Graph gallery')}</p>"
-    exposures = prior_exposure_of(topics.inputs.study_folder, list(topics.plan.previews))
+    exposures = prior_exposure_of(topics.inputs.study_folder, list(topics.plan.previews),
+                                  run=run)
     overview_record = {
         "warning_page_mib": topics.sizes["warning_page_mib"],
         "qualifications": topics.plan.qualifications,
@@ -424,6 +448,7 @@ def _build_overview(topics: TopicPages, selection: _Selection,
         "elsewhere": selection.elsewhere,
         "exposures": [asdict(exposure) for exposure in exposures],
         "declared_tests_left_out": topics.plan.declared_tests_left_out,
+        "findings_left_out": topics.plan.findings_left_out,
         "findings": [asdict(item) for item in topics.plan.findings
                      if item.topic in topics.pages]}
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
@@ -432,7 +457,8 @@ def _build_overview(topics: TopicPages, selection: _Selection,
                            elsewhere=selection.elsewhere, findings=topics.plan.findings,
                            exposures=exposures,
                            comparisons=_compared_with_sections(topics.inputs),
-                           declared_tests_left_out=topics.plan.declared_tests_left_out)
+                           declared_tests_left_out=topics.plan.declared_tests_left_out,
+                           findings_left_out=topics.plan.findings_left_out)
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
     html = finish_overview(topics.folder, html, topics.sizes["warning_page_mib"])
     return html, overview_record
@@ -490,8 +516,10 @@ def _page_assets(inputs: StepInputs, plan: report.ReportPlan, links: report.Repo
 
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
-             *, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
-             versions: dict[str, str], log: list[LogRow] | None) -> None:
+             *, run: str, rebuilt: bool, fillers: Mapping[str, Sequence[str]],
+             versions: dict[str, str], log: list[LogRow] | None) -> report.ReportLinks:
+    """Write the whole Report of the run named `run` to `folder`. Return what its parts link
+    to, which say of each script the run couldn't write why."""
     start = perf_counter()
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
@@ -500,7 +528,8 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     links = _links_with_log(inputs, plan, content, log)
     dependencies = {item.key: item.depends_on for item in contributions}
     packet = folder / PACKET_FOLDER
-    origins, plan = _write_reproduction(packet, inputs, plan, links, content, versions, log)
+    origins, plan, links = _write_reproduction(packet, inputs, plan, links, content, versions,
+                                               log)
     notes = folder.parent / NOTES_FILE
     if notes.is_file():
         shutil.copyfile(notes, packet / NOTES_FILE)
@@ -522,7 +551,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     checking = perf_counter()
     index.verify(folder, [item.key for item in entries])
     verification = perf_counter() - checking
-    overview, overview_record = _build_overview(topics, selection, pages, index, opening)
+    overview, overview_record = _build_overview(run, topics, selection, pages, index, opening)
     (folder / OVERVIEW).write_text(overview, encoding="utf-8", newline="\n")
     checking = perf_counter()
     verify_pages(folder, pages, overview)
@@ -540,6 +569,21 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     show_metrics(folder, metrics)
     write_publication(folder, topics=topics.records(), overview=overview_record,
                       artifact_topics=plan.artifact_topics, evidence=entries, metrics=metrics)
+    return links
+
+
+def _scripts_in(old: Path) -> list[str]:
+    """The README and each script of the packet of the Report's folder `old`, by its path there,
+    and the file each Replay script leaves its result in. One of an earlier Report would be read
+    as the new one's."""
+    packet = old / PACKET_FOLDER
+    files = [packet / README_FILE, *(packet / CLEANING_FOLDER).rglob("*.py"),
+             *(packet / PREDICT_FOLDER).glob("*.*")]
+    for path in (packet / REPLAY_FOLDER).glob("*.*"):
+        files.append(path)
+        if path.suffix == ".py":
+            files.append(path.with_name(f"{path.stem}-result.json"))
+    return [path.relative_to(old).as_posix() for path in files]
 
 
 def _refresh_packet(folder: Path) -> None:
@@ -552,8 +596,7 @@ def _refresh_packet(folder: Path) -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             if hash_of_file(destination) != hash_of_file(source):
                 shutil.copyfile(source, destination)
-    # Python's own copy of each functions file a Replay script imported when it was run.
-    shutil.rmtree(working / REPLAY_FOLDER / "__pycache__", ignore_errors=True)
+    _remove_stale_cards_and_cache(working, current)
     for old in folder.parent.iterdir():
         manifest = publication_of(old)
         if old == folder or not manifest:
@@ -561,19 +604,21 @@ def _refresh_packet(folder: Path) -> None:
         entries = saved_evidence(manifest)
         cited = EvidenceIndex(entries).files([entry.key for entry in entries])
         files = [name for name in cited if name.startswith(f"{PACKET_FOLDER}/")]
-        files += [script.relative_to(old).as_posix()
-                  for script in (old / PACKET_FOLDER / CLEANING_FOLDER).rglob("*.py")]
-        # A script of an earlier Report would be read as this one's, with its result.
-        files += [f"{PACKET_FOLDER}/{README_FILE}"]
-        for path in (old / PACKET_FOLDER / REPLAY_FOLDER).glob("*.*"):
-            files.append(path.relative_to(old).as_posix())
-            if path.suffix == ".py":
-                files.append(path.with_name(f"{path.stem}-result.json")
-                             .relative_to(old).as_posix())
-        for name in files:
+        for name in [*files, *_scripts_in(old)]:
             if not (folder / name).exists():
                 (folder.parent / name).unlink(missing_ok=True)
         shutil.rmtree(old)
+
+
+def _remove_stale_cards_and_cache(working: Path, current: Path) -> None:
+    """Remove from the packet `working` each Model card that isn't in `current`, of a fit that a
+    later go of the models step no longer made, and Python's own copy of each functions file a
+    Replay script imported when it was run."""
+    for card in (working / CARD_PREFIX).glob("*.json"):
+        if not (current / CARD_PREFIX / card.name).exists():
+            card.unlink()
+    for scripts in (REPLAY_FOLDER, PREDICT_FOLDER):
+        shutil.rmtree(working / scripts / "__pycache__", ignore_errors=True)
 
 
 def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
@@ -582,15 +627,16 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
             fillers: Mapping[str, Sequence[str]] | None = None) -> Path:
     """The only switch is the overview. Record exposure first to cover interruption.
     `fillers` names the Workflows that fill each Topic, for the index's rows of the Topics
-    this Workflow never fills."""
+    this Workflow never fills. Each script the run couldn't write is printed, with why."""
     destination = run_folder if output is None else output
     entry = destination / OVERVIEW
     folder = Path(tempfile.mkdtemp(prefix=REPORT_PREFIX, dir=destination))
     try:
-        _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
-                 fillers={} if fillers is None else fillers,
-                 versions=_run_versions(run_folder, rebuilt=rebuilt),
-                 log=read_log(run_folder / PACKET_FOLDER))
+        links = _prepare(folder, inputs, plan, contributions, content, run=run_folder.name,
+                         rebuilt=rebuilt,
+                         fillers={} if fillers is None else fillers,
+                         versions=_run_versions(run_folder, rebuilt=rebuilt),
+                         log=read_log(run_folder / PACKET_FOLDER))
         record_exposure(run_folder, list(plan.previews), replacing=has_report(run_folder))
         (folder / OVERVIEW).replace(entry)
     except BaseException:
@@ -603,6 +649,8 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     except OSError as error:
         warnings.warn(f"Report published. Call run.go() again to finish cleanup. {error}",
                       stacklevel=2)
+    for line in no_script_lines(links):
+        print(line)
     return entry
 
 

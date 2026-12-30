@@ -16,19 +16,23 @@ and where do I find the detail?
 """
 report = """
 View: Brief Decide Evidence
-Held up on the rows set aside for checking.
+Consistent on the rows set aside for checking.
 1. Delivery days, harbour less the other sites: higher, at 1.1 days (95% interval 0.8 to 1.4
-days). Held up on the rows set aside for checking: 0.9 days (95% interval 0.6 to 1.2 days).
+days). Consistent on the rows set aside for checking: 0.9 days (95% interval 0.6 to 1.2 days).
+It differs by −0.2 days (95% interval −0.6 to 0.2), an interval that holds 0. A wide interval
+holds 0 easily, so this doesn't show that the two are the same.
 See the table "Delivery days by site". [table:delivery-days-by-site]
-Estimate, held up: 1.1 days (95% interval 0.8 to 1.4 days) · The rows set aside gave: 0.9
+Estimate, consistent there: 1.1 days (95% interval 0.8 to 1.4 days) · The rows set aside gave: 0.9
 days (95% interval 0.6 to 1.2 days) · Where to look: Delivery days by site
 """
 must_cite = ["table:delivery-days-by-site"]
 good_answer = """
 Your colleague's link opens the overview in the Decide view, which shows how sure each finding
-is. This finding held up on the rows set aside for checking: delivery days at the harbour
+is. This finding is consistent on the rows set aside for checking: delivery days at the harbour
 site are higher than at the other sites by 1.1 days (95% interval 0.8 to 1.4 days), and the
-rows set aside gave 0.9 days (95% interval 0.6 to 1.2 days) (table:delivery-days-by-site).
+rows set aside gave 0.9 days (95% interval 0.6 to 1.2 days). The interval of the difference
+between the two holds 0, which a wide one does easily, so this doesn't show that they are the
+same (table:delivery-days-by-site).
 The detail is in the table "Delivery days by site", where the finding points.
 """
 

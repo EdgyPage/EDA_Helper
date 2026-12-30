@@ -215,8 +215,9 @@ def past_budget_warning(budget_minutes: float, seconds: float) -> str | None:
     took = f"{seconds / SECONDS_IN_A_MINUTE:.1f} minutes"
     return (f"The search took {took}, past its budget of {budget_text(budget_minutes)}. "
             "It still ran every stage to the end: the budget guides how much the search "
-            "tries and never stops it. Give a larger suite.budget for the search to plan "
-            "for more time (the Statistics guide's \"The search budget\" entry).")
+            "tries and never stops it, so nothing was cut short. A larger suite.budget can "
+            "only make a search try more settings and take longer (the Statistics guide's "
+            "\"The search budget\" entry).")
 
 
 class _FitSeconds:
@@ -365,11 +366,11 @@ def run_search(
 
     Given `neighbour_lists`, an unpinned kNN then chooses its own Predictor list, by its own
     scores and the predictors stage's rule. `neighbour_lists` gives the lists it compares at
-    its frozen choices, "full" first. That comparison is the last of the stages returned,
-    NEIGHBOUR_STAGE unless a Family's choice follows it.
+    its frozen choices, "full" first. That comparison is the stage NEIGHBOUR_STAGE, returned
+    after the stand-ins' stages.
 
     Given `family_fits` and `compare_family`, the unpinned models of each Family then share one
-    Predictor list, in place of the stand-ins' (FAMILY_STAGE, the last of the stages returned).
+    Predictor list, in place of the stand-ins' (FAMILY_STAGE, returned after kNN's).
     `family_fits` gives the scored fits already made of a Family's models, given each model's
     choices so far, with the model as each trial's `stand_in`. `compare_family` gives the loss
     of the Family's best fit on every Predictor less that of its best on another list, as

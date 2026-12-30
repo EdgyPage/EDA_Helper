@@ -70,6 +70,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import asdict, dataclass, replace
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -77,6 +78,7 @@ import pandas as pd
 
 from . import bayesian_network, graph_data, intervals, suite_models
 from .artifacts import artifact_id_of, artifact_of, json_number_of
+from .best_level import refuse_absent_spread_by
 from .cache import DATE_TYPES, read_column_index, read_levels
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
                             open_clean_dataset)
@@ -87,6 +89,7 @@ from .effects_models import (
     NOT_CONSISTENT,
     SENSITIVITY_FORMULAS_CHECKED,
     TIMES_AGAINST_ARROW,
+    Contrast,
     EffectDependence,
     NodeEffect,
     change_from_earlier_of,
@@ -103,6 +106,7 @@ from .effects_models import (
     node_effects_of,
     units_by_order,
     verdict_of,
+    verdict_sentence_of,
 )
 from .graph import (
     COUNT,
@@ -136,6 +140,7 @@ from .records import (
     ArtifactData,
     Claim,
     LedgerEntry,
+    LogRow,
     Proposal,
     StepInputs,
     StepResult,
@@ -143,6 +148,11 @@ from .records import (
 from .refusals import Refused, refuse
 from .run_file import read_run_file, target_units_of
 from .run_plan import column_types_of, run_plan_result
+from .steps_effects_run_log import (
+    log_adjustment_set, log_columns, log_data_warnings, log_dependences, log_effects,
+    log_graph_checks, log_graph_question, log_graph_search, log_graphs, log_links, log_units,
+)
+from .steps_explore_run_log import log_clean_datasets
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text, texts_at_one_precision
@@ -283,6 +293,15 @@ class _Links:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _LinkWarnings:
+    """What the links warn of: why each dataset `left_out` is, by its name, and each date read
+    `later` than when its rows are read as known."""
+
+    left_out: dict[str, str]
+    later: list[str]
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Read:
     """What `graphs_and_units` read, as its record keeps it for the later steps: the Causal
     graphs' versions, the Run file's `effects` options and how its links read each dataset."""
@@ -307,7 +326,9 @@ class _Units:
     - `day_columns`: each Node with no Unit key, and its column of the day each Unit took its
       values on, or of the row it read where the dataset has no times;
     - `keyless_days`: each keyless Node's columns, one row per day;
-    - `nominal`: the columns that are categories with no order.
+    - `nominal`: the columns that are categories with no order;
+    - `spread_by`: the column of `table` whose periods each level's spread is read across, by
+      the Target the Objective names one for (`spread_by`).
     """
 
     table: pd.DataFrame
@@ -318,6 +339,7 @@ class _Units:
     day_columns: dict[str, str]
     keyless_days: dict[str, pd.DataFrame]
     nominal: list[str]
+    spread_by: dict[str, str]
 
 
 # --- The steps --------------------------------------------------------------------------------
@@ -358,6 +380,7 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
     if not _is_first_target(inputs, target):
         return StepResult(sizes={"u": 0})
     links, link_warnings = _links_of(inputs, graphs)
+    _check_spread_by(inputs, graphs, links)
     read = _Read(versions=versions, effects=dict(inputs.run_file["effects"]), links=links)
     built = _units_of(inputs.study_folder, graphs, read)
     copies = {graph.version: json.loads(causal_graph_text(graph)) for graph in graphs}
@@ -368,7 +391,8 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
               "units_left_out": built.unit_table.units_left_out,
               "units_without_outcome_time": built.unit_table.units_without_outcome_time,
               "untimed_outcomes_warning": built.unit_table.untimed_outcomes_warning,
-              "warnings": [*link_warnings, *built.unit_table.warnings]}
+              "warnings": [*link_warnings.left_out.values(), *link_warnings.later,
+                           *built.unit_table.warnings]}
     caption = (f"What this run read: a copy of each Causal graph as it was read "
                f"({', '.join(versions)}), the Clean datasets attached to its Nodes, the Run "
                f"file's effects options, how each dataset is linked and which column says when "
@@ -379,9 +403,28 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
     artifact = ArtifactData(id=GRAPHS_READ_ID, kind="test result",
                             title="The Causal graphs and datasets this run read",
                             caption=caption, n=len(built.table), data=record)
-    return StepResult(artifacts=[artifact, *built.unit_table.artifacts],
-                      lineage_entries=built.unit_table.lineage_entries,
-                      sizes={"u": len(built.table)})
+    result = StepResult(artifacts=[artifact, *built.unit_table.artifacts],
+                        lineage_entries=built.unit_table.lineage_entries,
+                        sizes={"u": len(built.table)})
+    _log_what_was_read(result.log_rows, inputs, graphs, links, record)
+    log_data_warnings(result.log_rows, link_warnings.left_out,
+                      [*link_warnings.later, *built.unit_table.warnings], record["targets"],
+                      GRAPHS_READ_ID)
+    return result
+
+
+def _log_what_was_read(log: list[LogRow], inputs: StepInputs, graphs: list[CausalGraph],
+                       links: _Links, record: dict[str, object]) -> None:
+    """Add to the run `log` each Clean dataset, each of `graphs`, each of `links` and how the
+    Unit table was built, as the step's `record` keeps them."""
+    modelled = _modelled_graphs_of(inputs.study_folder, graphs, links)
+    named = [entry["dataset"] for entry in inputs.run_file["links"]["datasets"]]
+    log_clean_datasets(log, inputs)
+    log_columns(log, inputs.study_folder, record, graphs,
+                list(_spread_by_of(inputs.run_file["objective"]).values()))
+    log_graphs(log, graphs, modelled, GRAPHS_READ_ID)
+    log_links(log, record, modelled, named, GRAPHS_READ_ID)
+    log_units(log, record, GRAPHS_READ_ID)
 
 
 def graph_checks(inputs: StepInputs) -> StepResult:
@@ -398,8 +441,11 @@ def graph_checks(inputs: StepInputs) -> StepResult:
     artifacts = []
     ledger = []
     proposals = []
+    log = []
     for graph in graphs:
-        graph_rows, summary = _graph_check_of(graph, table)
+        checked, untested, summary = _graph_check_of(graph, table)
+        graph_rows = [_check_row(graph.version, claim) for claim in checked]
+        log_graph_checks(log, graph.version, checked, untested, GRAPH_CHECKS_ID)
         rows += graph_rows
         artifacts.append(summary)
         ledger += [_check_ledger_entry(graph.version, row) for row in graph_rows
@@ -421,6 +467,7 @@ def graph_checks(inputs: StepInputs) -> StepResult:
                                      title="Each graph checked against the data",
                                      caption=caption, n=len(built.table), data=checks))
     return StepResult(artifacts=artifacts, ledger_entries=ledger, proposals=proposals,
+                      log_rows=log,
                       sizes={"u": len(built.table), "basis": _basis_of(table),
                              "independences": len(rows)})
 
@@ -438,7 +485,8 @@ def graph_search(inputs: StepInputs) -> StepResult:
     training = _cross_product_table_of(built, TRAINING, level)
     validation = _cross_product_table_of(built, VALIDATION, level)
     drawn = {graph.version: _drawn_edges_of(graph, training) for graph in graphs}
-    limit = float(inputs.run_file["effects"]["search_time_limit_minutes"]) * 60
+    limit_minutes = inputs.run_file["effects"]["search_time_limit_minutes"]
+    limit = float(limit_minutes) * 60
     found = graph_data.graph_search(training, validation, drawn=drawn,
                                     time_limit_seconds=limit)
     found_pairs = {(link.cause, link.effect) for link in found.node_links}
@@ -472,7 +520,10 @@ def graph_search(inputs: StepInputs) -> StepResult:
                           note=f"{count_of(found.tests, 'test')} on the Training part, "
                                f"{count_of(len(found.node_links), 'link')} found between "
                                "Nodes.")]
+    log = []
+    log_graph_search(log, found, limit_minutes, GRAPH_SEARCH_ID)
     return StepResult(artifacts=artifacts, proposals=proposals, ledger_entries=ledger,
+                      log_rows=log,
                       sizes={"u": len(built.table),
                              "basis": max(_basis_of(training), _basis_of(validation)),
                              "search_tests": found.tests})
@@ -539,9 +590,10 @@ def adjustment_sets(inputs: StepInputs) -> StepResult:
     graphs = _modelled_graphs_of(inputs.study_folder,
                                  _graphs_of(inputs.study_folder, read.versions), read.links)
     rows = []
+    log = []
     for graph in graphs:
         for node in graph.nodes:
-            rows += [_adjustment_row(graph, node, exposure) for exposure in node.exposures]
+            rows += [_adjustment_row(graph, node, exposure, log) for exposure in node.exposures]
     table = pd.DataFrame(rows, columns=["graph", "node", "exposure", "held_fixed",
                                         "held_fixed_nodes", "minimal_held_fixed",
                                         "same_node_columns_left_out", "reaches_target",
@@ -555,6 +607,7 @@ def adjustment_sets(inputs: StepInputs) -> StepResult:
     return StepResult(artifacts=[ArtifactData(
         id=ADJUSTMENT_SETS_ID, kind="table", title="What each estimate holds fixed",
         caption=caption, n=len(table), data=table)],
+        log_rows=log,
         sizes={"nodes": max((len(graph.nodes) for graph in graphs), default=0)})
 
 
@@ -566,7 +619,8 @@ def node_effects(inputs: StepInputs) -> StepResult:
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read, with_times=True)
+    built = _units_of(inputs.study_folder, graphs, read, with_times=True,
+                      spread_by=_spread_by_of(inputs.run_file["objective"]))
     modelled = _modelled_graphs_of(inputs.study_folder, graphs, read.links)
     drawn = [graph for graph in modelled if not is_searched(graph)]
     rows = built.parts.isin([TRAINING, VALIDATION])
@@ -587,6 +641,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
         ledger_entries=[_effect_ledger_entry(effect, _node_effects_id_of(effect.target), "")
                         for effect in made],
         sizes=_effects_sizes_of(made, built) | {"bayesian_network_fits": 0, "what_if_calls": 0})
+    _log_estimates(result, targets, effects, inputs, [TRAINING, VALIDATION])
     if drawn:
         dependences = _add_dependences(result, inputs, drawn, targets, built, rows)
         _add_graph_questions(result, inputs, drawn, targets, built, rows, effects,
@@ -629,10 +684,10 @@ def _add_dependences(result: StepResult, inputs: StepInputs, graphs: list[Causal
     """Add to `result`, and return, whether each exposure's effect on each of `targets` depends
     on another column under each of `graphs`: a table and a Test ledger entry for every pair
     tried. The finds' claims wait for the confirmation step, whose figure leads them."""
+    level = intervals.confidence_of(inputs.run_file)
     dependences = effect_dependences_of(
         _rows_table_of(built, targets, rows, []), graphs, targets=targets,
-        day_columns=built.day_columns, node_times=built.node_times[rows],
-        level=intervals.confidence_of(inputs.run_file),
+        day_columns=built.day_columns, node_times=built.node_times[rows], level=level,
         units_of=target_units_of(inputs.run_file["objective"]))
     caption = ("Whether each exposure's effect changes with another column that was settled "
                "before it, on the Training and Validation parts: one row for each pair, or, "
@@ -647,11 +702,14 @@ def _add_dependences(result: StepResult, inputs: StepInputs, graphs: list[Causal
     for target in targets:
         on_target = [each for each in dependences if each.target == target]
         table_id = artifact_id_of(DEPENDENCE_ID, target)
-        result.artifacts.append(ArtifactData(
+        artifact = ArtifactData(
             id=table_id, kind="table",
             title=f"Whether an effect depends on another column, for {target}",
             caption=caption, n=int(rows.sum()),
-            data=dependences_table_of(_with_graph_named(on_target))))
+            data=dependences_table_of(_with_graph_named(on_target)))
+        result.artifacts.append(artifact)
+        log_dependences(result.log_rows, artifact, on_target, parts=[TRAINING, VALIDATION],
+                        level=level)
         result.ledger_entries.extend(_dependence_ledger_entry(each, table_id, "")
                                      for each in on_target if not each.why_not_tested)
     return dependences
@@ -896,12 +954,12 @@ def confirmation(inputs: StepInputs) -> StepResult:
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
-    built = _units_of(inputs.study_folder, graphs, read)
+    built = _units_of(inputs.study_folder, graphs, read,
+                      spread_by=_spread_by_of(inputs.run_file["objective"]))
     rows = built.parts == CONFIRMATION
     targets = _targets_estimated(inputs, target, built, rows)
     earlier = _earlier_estimates_of(inputs.earlier, targets)
-    contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
-                 for key, row in earlier.items() if row["note"] == ""}
+    contrasts = {key: _contrast_in(row) for key, row in earlier.items() if row["note"] == ""}
     effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs, read.links),
                           targets, rows, [], inputs.run_file["objective"], level,
                           contrasts)
@@ -913,7 +971,9 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "beside its estimate on the Training and Validation parts (earlier_estimate, "
                "earlier_low and earlier_high, on earlier_n Units; 0 where a graph the search "
                "found has no earlier estimate). Each moves the exposure between the same two "
-               "values as its earlier estimate did. The Confirmation part is opened once, so "
+               "values as its earlier estimate did, or, for a category exposure, compares the "
+               "same two levels, and says so where the Confirmation part lacks one of them. "
+               "The Confirmation part is opened once, so "
                "it is a fair check of the estimates made before it. Its verdict says whether "
                f"each is {CONSISTENT}: \"{CONSISTENT}\" where the "
                f"{intervals.level_text(level)} interval of the "
@@ -937,6 +997,7 @@ def confirmation(inputs: StepInputs) -> StepResult:
         ledger_entries=[_effect_ledger_entry(effect, _confirmation_id_of(effect.target),
                                              ", Confirmation part") for effect, _ in made],
         sizes=_effects_sizes_of([effect for effect, _ in made], built))
+    _log_estimates(result, targets, effects, inputs, [CONFIRMATION])
     _add_dependences_again(result, inputs, graphs, targets, built, rows)
     return result
 
@@ -971,10 +1032,12 @@ def _add_dependences_again(result: StepResult, inputs: StepInputs, graphs: list[
         table["change_high"] = [interval[1] for _, interval in changes]
         table["verdict"] = [verdict_of(interval) for _, interval in changes]
         table_id = artifact_id_of(DEPENDENCE_CONFIRMATION_ID, target)
-        result.artifacts.append(ArtifactData(
+        artifact = ArtifactData(
             id=table_id, kind="table",
             title=f"Each dependence found for {target}, made again on the Confirmation part",
-            caption=DEPENDENCE_CONFIRMATION_CAPTION, n=int(rows.sum()), data=table))
+            caption=DEPENDENCE_CONFIRMATION_CAPTION, n=int(rows.sum()), data=table)
+        result.artifacts.append(artifact)
+        log_dependences(result.log_rows, artifact, again, parts=[CONFIRMATION], level=level)
         result.claims.extend(_dependence_claim_of(each, find, table_id)
                              for each, find in zip(again, finds) if not each.listed_with)
         result.ledger_entries.extend(
@@ -1015,6 +1078,16 @@ def _basis_of(table: graph_data.CrossProductTable) -> int:
 def _effects_on(effects: list[NodeEffect], target: str) -> list[NodeEffect]:
     """The effects of `effects` on `target`."""
     return [effect for effect in effects if effect.target == target]
+
+
+def _log_estimates(result: StepResult, targets: list[str], effects: list[NodeEffect],
+                   inputs: StepInputs, parts: list[str]) -> None:
+    """Add each of `effects`, estimated on `parts`, to the run log of `result`, whose Artifacts
+    are so far a table for each of `targets`, in order."""
+    for artifact, target in zip(result.artifacts, targets, strict=True):
+        log_effects(result.log_rows, artifact, _effects_on(effects, target), parts=parts,
+                    level=intervals.confidence_of(inputs.run_file),
+                    better=_better_of(inputs.run_file["objective"]))
 
 
 def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
@@ -1176,7 +1249,28 @@ def _check_target_held(graphs: list[CausalGraph], target: str) -> None:
 # --- One row per Unit -------------------------------------------------------------------------
 
 
-def _links_of(inputs: StepInputs, graphs: list[CausalGraph]) -> tuple[_Links, list[str]]:
+def _spread_by_of(objective: dict[str, object]) -> dict[str, str]:
+    """The column each level's spread is read across, by each Target the Objective names one
+    for (`spread_by`)."""
+    return {str(entry["target"]): entry["spread_by"] for entry in objective["targets"]
+            if "spread_by" in entry}
+
+
+def _check_spread_by(inputs: StepInputs, graphs: list[CausalGraph], links: _Links) -> None:
+    """Refuse a `spread_by` column that neither a Node the run reads nor the Target's datasets
+    hold."""
+    dates = _date_columns_of(inputs.study_folder, graphs)
+    held = _node_columns_read(_nodes_read_of(graphs, links), dates)
+    for target, column in _spread_by_of(inputs.run_file["objective"]).items():
+        if column in held:
+            continue
+        for dataset in graphs[0].nodes[-1].datasets:
+            if column not in column_types_of(
+                    read_column_index(inputs.study_folder / dataset.dataset)):
+                refuse_absent_spread_by(target, column, dataset.dataset)
+
+
+def _links_of(inputs: StepInputs, graphs: list[CausalGraph]) -> tuple[_Links, _LinkWarnings]:
     """How the Run file's `links` read the dataset of each Node before the Target's, with a
     warning for each dataset left out and for each date of one later than when its rows are read
     as known. The Target's own dataset is linked to nothing, unless the Run file lists it."""
@@ -1201,7 +1295,7 @@ def _links_of(inputs: StepInputs, graphs: list[CausalGraph]) -> tuple[_Links, li
                              if column not in attached_dates]))
     found = reads_of_datasets(run_file, home, wanted, graphs)
     datasets = {name: _DatasetRead() for name in own}
-    warnings = [each.warning for each in found.left_out]
+    later: list[str] = []
     for each in found.left_out:
         datasets[each.dataset] = _DatasetRead(is_left_out=True)
     for read in found.reads:
@@ -1209,10 +1303,13 @@ def _links_of(inputs: StepInputs, graphs: list[CausalGraph]) -> tuple[_Links, li
         datasets[read.link.dataset] = _DatasetRead(
             keys=named["keys"], known_at=read.known_at, is_fixed=read.link.fixed,
             is_known_at_named=named["known_at"] is not None)
-        warnings += [text for text in read.later_dates if text not in warnings]
+        later += [text for text in read.later_dates if text not in later]
     # The Report shows a warning as plain words, with no name set as code.
     return _Links(outcome=found.outcome, cutoff_column=found.cutoff_column,
-                  datasets=datasets), [text.replace("`", "") for text in warnings]
+                  datasets=datasets), _LinkWarnings(
+                      left_out={each.dataset: each.warning.replace("`", "")
+                                for each in found.left_out},
+                      later=[text.replace("`", "") for text in later])
 
 
 def _check_link_keys(run_file: dict[str, object], dataset: LinkableDataset,
@@ -1269,12 +1366,9 @@ def _keys_of(dataset: AttachedDataset, links: _Links, target_key: str | None
     return None, read.keys
 
 
-def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
-              with_times: bool = False) -> _Units:
-    """One row per Unit from every Node any of `graphs` measures, each Node's columns named
-    as the graph names them, with each Unit's part of the Split; `with_times`, each Node's
-    times too, which only the test of dependences reads."""
-    links = read.links
+def _nodes_read_of(graphs: list[CausalGraph], links: _Links) -> dict[str, Node]:
+    """Every measured Node of `graphs` by name (`_measured_nodes_of`), without the datasets that
+    `links` leaves out."""
     target_node = _target_node_of(graphs)
     nodes = {}
     for name, node in _measured_nodes_of(graphs).items():
@@ -1282,13 +1376,35 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
                     if name == target_node or not _is_left_out(dataset, links)]
         if datasets:
             nodes[name] = replace(node, datasets=datasets)
+    return nodes
+
+
+def _node_columns_read(nodes: dict[str, Node], dates: set[str]) -> set[str]:
+    """Every column of `nodes` the Unit table holds: all but the `dates`."""
+    return set(chain.from_iterable(map(columns_of, nodes.values()))) - dates
+
+
+def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
+              with_times: bool = False, spread_by: dict[str, str] | None = None) -> _Units:
+    """One row per Unit from every Node any of `graphs` measures, each Node's columns named
+    as the graph names them, with each Unit's part of the Split; `with_times`, each Node's
+    times too, which only the test of dependences reads; and, for each column of `spread_by`
+    that no Node holds, its value on the row of the Unit's outcome."""
+    links = read.links
+    if spread_by is None:
+        spread_by = {}
+    target_node = _target_node_of(graphs)
+    nodes = _nodes_read_of(graphs, links)
     dates = _date_columns_of(study_folder, graphs)
+    held = _node_columns_read(nodes, dates)
+    at_outcome = [column for column in dict.fromkeys(spread_by.values()) if column not in held]
     target_key = nodes[target_node].datasets[0].unit_key
     events = {name: _node_events_of(study_folder, node, dates, links, target_key)
               for name, node in nodes.items() if name != target_node}
     if with_times:
         events = {name: _with_its_time(node_events) for name, node_events in events.items()}
-    target_events = _target_events_of(study_folder, nodes[target_node], dates, links)
+    target_events = _target_events_of(study_folder, nodes[target_node], dates, links,
+                                      at_outcome)
     events[target_node] = target_events
     cutoffs = None
     if links.cutoff_column is not None:
@@ -1296,7 +1412,7 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
     built = unit_table_of(list(events.values()), _unit_edges_of(graphs, events),
                           target_node=target_node,
                           targets=[column for column in columns_of(nodes[target_node])
-                                   if column not in dates],
+                                   if column not in dates] + at_outcome,
                           outcome_time_column=links.outcome,
                           follow_up_days=read.effects["follow_up_days"],
                           keyless_lag_days=read.effects["keyless_lag_days"],
@@ -1317,7 +1433,8 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph], read: _Read, *,
         nominal += _nominal_columns_of(frame)
     return _Units(table=table, parts=pd.Categorical.from_codes(built.part_codes, PARTS),
                   unit_table=built, node_columns=node_columns, node_times=node_times,
-                  day_columns=built.day_columns, keyless_days=keyless_days, nominal=nominal)
+                  day_columns=built.day_columns, keyless_days=keyless_days, nominal=nominal,
+                  spread_by=spread_by)
 
 
 def _times_taken_from(built: UnitTable, events: dict[str, NodeEvents]
@@ -1409,10 +1526,11 @@ def _target_node_of(graphs: list[CausalGraph]) -> str:
     return graphs[0].nodes[-1].name
 
 
-def _target_events_of(study_folder: Path, node: Node, dates: set[str],
-                      links: _Links) -> NodeEvents:
+def _target_events_of(study_folder: Path, node: Node, dates: set[str], links: _Links,
+                      at_outcome: list[str]) -> NodeEvents:
     """The Target's Node's events, its datasets joined row by row, at the outcome time, with the
-    columns its Units' cutoffs and the other Nodes' links are read by."""
+    columns its Units' cutoffs and the other Nodes' links are read by, and those of
+    `at_outcome`, which each Unit takes from the row of its outcome."""
     first = node.datasets[0]
     attached_dates = [column for column in first.columns if column in dates]
     time_column = links.outcome
@@ -1426,8 +1544,8 @@ def _target_events_of(study_folder: Path, node: Node, dates: set[str],
     link_keys = [entry["name"] for entry in held if entry["name"] in keys_named]
     wanted = [column for column in first.columns if column not in dates]
     wanted += [column for column in (time_column, links.cutoff_column) if column is not None]
-    events = _joined_events_of(study_folder, node, [*wanted, *link_keys], None, time_column,
-                               links)
+    events = _joined_events_of(study_folder, node, [*wanted, *link_keys, *at_outcome], None,
+                               time_column, links)
     return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
                       time_column=time_column,
                       key_folders=_key_folders_of(study_folder, node, first.unit_key),
@@ -1470,22 +1588,38 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], links: _Lin
         wanted.append(time_column)
     date_read = _date_read_of(node, attached_dates)
     events = _joined_events_of(study_folder, node, wanted, date_read, time_column, links)
+    return _node_events_from(
+        events, node=node.name, dataset=first.dataset, unit_key=unit_key, link_keys=link_keys,
+        time_column=time_column, columns=named,
+        start_and_end=attached_dates if has_duration else [], known_at=read.known_at,
+        known_no_earlier_than=_known_no_earlier_than(read, date_read), is_fixed=read.is_fixed,
+        key_folders=_key_folders_of(study_folder, node, unit_key))
+
+
+def _node_events_from(events: pd.DataFrame, *, node: str, dataset: str, unit_key: str | None,
+                      link_keys: list[str], time_column: str | None, columns: list[str],
+                      start_and_end: list[str], known_at: str | None,
+                      known_no_earlier_than: str | None, is_fixed: bool,
+                      key_folders: list[Path]) -> NodeEvents:
+    """The events of the Node `node` from its table `events` (`_events_of_columns`, with each
+    row's part), of the dataset `dataset`: the rest is as `NodeEvents` holds it, and
+    `start_and_end` are its two dates where it names the hours between them, else none."""
     known_from, known_times = _known_bounds_taken_from(events)
     start_column, end_column = None, None
-    if has_duration:
-        start_column, end_column = start_and_end_of(events, attached_dates)
+    if start_and_end:
+        start_column, end_column = start_and_end_of(events, start_and_end)
     last_rows_before = None
     if link_keys:
         last_rows_before = _last_rows_before_of(
-            first.dataset, events, link_keys, known_times if known_from is None else known_from)
-    return NodeEvents(node=node.name, events=events, unit_key=unit_key,
-                      time_column=time_column, columns=named,
+            dataset, events, link_keys, known_times if known_from is None else known_from)
+    return NodeEvents(node=node, events=events, unit_key=unit_key,
+                      time_column=time_column, columns=columns,
                       start_column=start_column, end_column=end_column,
-                      key_folders=_key_folders_of(study_folder, node, unit_key),
+                      key_folders=key_folders,
                       part_codes=events.pop(PART_COLUMN).to_numpy(), known_times=known_times,
-                      known_from=known_from, known_at=read.known_at,
-                      known_no_earlier_than=_known_no_earlier_than(read, date_read),
-                      is_fixed=read.is_fixed, link_keys=link_keys,
+                      known_from=known_from, known_at=known_at,
+                      known_no_earlier_than=known_no_earlier_than,
+                      is_fixed=is_fixed, link_keys=link_keys,
                       last_rows_before=last_rows_before)
 
 
@@ -1579,22 +1713,35 @@ def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDatase
     parts = opened.pop(PART_COLUMN).cat.codes
     if LEFT_OUT_COLUMN in opened:
         parts = parts.mask(opened.pop(LEFT_OUT_COLUMN).isin([True]), -1)
-    columns = {name: _event_values_of(opened[name]) for name in names if name in wanted}
-    if read.known_at is not None:
-        if stands_in:
-            columns[time_column] = opened[read.known_at]
-        known_from = opened[read.known_at].to_numpy(dtype=SECONDS)
-        known = seconds_known_of(opened[read.known_at])
-        later_date = _known_no_earlier_than(read, date_read)
-        if later_date is not None:
-            # A time missing on either side stays missing.
-            known_from = np.maximum(known_from, opened[later_date].to_numpy(dtype=SECONDS))
-            known = np.maximum(known, seconds_known_of(opened[later_date]))
-        columns[KNOWN] = known
-        if not np.array_equal(known_from, known, equal_nan=True):
-            columns[KNOWN_FROM] = known_from
+    columns = _events_of_columns(opened, [name for name in names if name in wanted],
+                                 time_column=time_column, known_at=read.known_at,
+                                 no_earlier_than=_known_no_earlier_than(read, date_read))
     columns[PART_COLUMN] = parts
     return pd.DataFrame(columns, copy=False)
+
+
+def _events_of_columns(opened: dict[str, pd.Series], wanted: list[str], *,
+                       time_column: str | None, known_at: str | None,
+                       no_earlier_than: str | None) -> dict[str, pd.Series | np.ndarray]:
+    """The columns of one dataset's events, from those `opened`: each of `wanted`, its
+    `time_column`, which `known_at` stands in for where the dataset has none, and, where
+    `known_at` names a column, when each row was known: no earlier than `no_earlier_than`, and,
+    where a date has no hour, the earliest it may have been too."""
+    columns = {name: _event_values_of(opened[name]) for name in wanted}
+    if known_at is None:
+        return columns
+    if time_column is not None and time_column not in opened:
+        columns[time_column] = opened[known_at]
+    known_from = opened[known_at].to_numpy(dtype=SECONDS)
+    known = seconds_known_of(opened[known_at])
+    if no_earlier_than is not None:
+        # A time missing on either side stays missing.
+        known_from = np.maximum(known_from, opened[no_earlier_than].to_numpy(dtype=SECONDS))
+        known = np.maximum(known, seconds_known_of(opened[no_earlier_than]))
+    columns[KNOWN] = known
+    if not np.array_equal(known_from, known, equal_nan=True):
+        columns[KNOWN_FROM] = known_from
+    return columns
 
 
 def _event_values_of(series: pd.Series) -> pd.Series:
@@ -1689,9 +1836,10 @@ def _cached_form_of(series: pd.Series) -> np.ndarray:
 
 
 def _graph_check_of(graph: CausalGraph, table: graph_data.CrossProductTable
-                    ) -> tuple[list[dict[str, object]], ArtifactData]:
-    """`graph`'s check on `table`: a row for each pair of Nodes it leaves unjoined, and its
-    summary, with the sentence on the whole graph."""
+                    ) -> tuple[list[graph_data.CheckedIndependence],
+                               list[tuple[ImpliedIndependence, str]], ArtifactData]:
+    """`graph`'s check on `table`: each pair of Nodes it leaves unjoined that the data can test,
+    each pair they can't, with why, and its summary, with the sentence on the whole graph."""
     independences = implied_independences(graph)
     testable = [claim for claim in independences
                 if claim.why_not_testable is None
@@ -1699,8 +1847,8 @@ def _graph_check_of(graph: CausalGraph, table: graph_data.CrossProductTable
                                  table)]
     checked = graph_data.graph_check(
         table, [(claim.first_node, claim.second_node, claim.given_nodes) for claim in testable])
-    rows = [_check_row(graph.version, claim) for claim in checked.independences]
-    untested = [_untested_sentence(claim) for claim in independences if claim not in testable]
+    untested = [(claim, _untested_sentence(claim)) for claim in independences
+                if claim not in testable]
     contradicted = len([claim for claim in checked.independences if claim.contradicted])
     measured = len([claim for claim in checked.independences
                     if claim.measured.why_not_testable is None])
@@ -1708,12 +1856,13 @@ def _graph_check_of(graph: CausalGraph, table: graph_data.CrossProductTable
     summary = {"graph": graph.version, "sentence": sentence, "pairs": len(independences),
                "tested": measured, "contradicted": contradicted,
                "independences": [claim.sentence for claim in checked.independences],
-               "untested": untested}
+               "untested": [why for _, why in untested]}
     caption = (f"The check of {graph.version} against the Validation part: the sentence on "
                "the whole graph, and one for each pair of Nodes it leaves unjoined.")
-    return rows, ArtifactData(id=_graph_check_id_of(graph.version), kind="test result",
-                              title=f"{graph.version} checked against the data",
-                              caption=caption, n=_table_rows(table), data=summary)
+    return checked.independences, untested, ArtifactData(
+        id=_graph_check_id_of(graph.version), kind="test result",
+        title=f"{graph.version} checked against the data", caption=caption,
+        n=_table_rows(table), data=summary)
 
 
 def _table_rows(table: graph_data.CrossProductTable) -> int:
@@ -1871,8 +2020,10 @@ def _found_graph_proposal(proposal: Proposal, study_folder: Path) -> Proposal:
 # --- Adjustment sets and effects --------------------------------------------------------------
 
 
-def _adjustment_row(graph: CausalGraph, node: Node, exposure: str) -> dict[str, object]:
-    """One exposure's adjustment set under `graph`, as a row of its table."""
+def _adjustment_row(graph: CausalGraph, node: Node, exposure: str,
+                    log: list[LogRow]) -> dict[str, object]:
+    """One exposure's adjustment set under `graph`, as a row of its table; one that allows an
+    estimate is added to the run `log` too."""
     row = {"graph": graph.version, "node": node.name, "exposure": exposure, "held_fixed": "",
            "held_fixed_nodes": "", "minimal_held_fixed": "", "same_node_columns_left_out": "",
            "reaches_target": False, "why_not_estimated": "", "notes": ""}
@@ -1889,6 +2040,8 @@ def _adjustment_row(graph: CausalGraph, node: Node, exposure: str) -> dict[str, 
                 "notes": " ".join(found.notes)})
     if found.why_not_estimable is not None:
         row["why_not_estimated"] = found.why_not_estimable
+    else:
+        log_adjustment_set(log, graph, found, ADJUSTMENT_SETS_ID)
     return row
 
 
@@ -2003,6 +2156,10 @@ def _add_graph_questions(result: StepResult, inputs: StepInputs, graphs: list[Ca
             data=pd.DataFrame([row for row, each in zip(question_rows, disagreements)
                                if each.effect.target == target],
                               columns=GRAPH_QUESTION_COLUMNS)))
+    for each, second, row in zip(disagreements, second_estimates, question_rows, strict=True):
+        table_id = artifact_id_of(GRAPH_QUESTIONS_ID, each.effect.target)
+        log_graph_question(result.log_rows, each.effect, each.columns, row, second,
+                           each.observed, table_id)
     made = [each for each in second_estimates
             if each is not None and not each.why_not_estimated]
     sizes = _effects_sizes_of(made, built)
@@ -2326,7 +2483,8 @@ def _estimates_with_columns(disagreements: list[_Disagreement], inputs: StepInpu
             day_columns=built.day_columns, dropped_out_share=built.unit_table.dropped_out_share,
             has_unmatched_units=built.unit_table.has_unmatched_units, segments={},
             level=intervals.confidence_of(inputs.run_file), earlier_contrasts=contrasts,
-            units_of=target_units_of(objective), better_of=_better_of(objective))
+            units_of=target_units_of(objective), better_of=_better_of(objective),
+            spread_by_of=built.spread_by)
         estimates.append(estimate)
     return estimates
 
@@ -2488,7 +2646,7 @@ def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
 def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
                 rows: np.ndarray, segment_columns: list[str], objective: dict[str, object],
                 level: float,
-                earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
+                earlier_contrasts: dict[tuple[str, str, str, str], Contrast]
                 | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
     `rows` marks, for every Unit and each level of `segment_columns`, in the units
@@ -2503,7 +2661,7 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
                               segments=segments, column_of_segment=column_of_segment,
                               level=level, earlier_contrasts=earlier_contrasts,
                               units_of=target_units_of(objective),
-                              better_of=_better_of(objective))
+                              better_of=_better_of(objective), spread_by_of=built.spread_by)
     unreached = table[table[REACHED_THE_END].to_numpy() == 0]
     compared = "the Units that did and the Units that didn't can't be compared on it."
     if built.unit_table.has_unmatched_units:
@@ -2517,7 +2675,7 @@ def _rows_table_of(built: _Units, targets: list[str], rows: np.ndarray,
     """The Units `rows` marks, numbered from zero, with the columns a model of `targets`
     reads: each model takes rows from this copy, so the other Targets are left out of it."""
     needed = {*built.unit_table.graph_names, *built.day_columns.values(),
-              *targets, REACHED_THE_END, *segment_columns}
+              *targets, REACHED_THE_END, *segment_columns, *built.spread_by.values()}
     columns = {name: series.array[rows] for name, series in built.table.items()
                if name in needed}
     return pd.DataFrame(columns, copy=False)
@@ -2555,12 +2713,16 @@ def _with_reached_note(effect: NodeEffect, unreached: pd.DataFrame,
 
 
 def _effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
-    """`effects_models.effects_table_of`, with each effect's model, its contrast's two ends,
-    its claim and the sentences a Report shows after it."""
+    """`effects_models.effects_table_of`, with each effect's model, its contrast's two ends or,
+    for a category exposure, the level it is of and the one that is compared with, its claim
+    and the sentences a Report shows after it."""
     table = effects_table_of(effects)
     table["model"] = [effect.model for effect in effects]
     table["contrast_low"] = [effect.contrast_values[0] for effect in effects]
     table["contrast_high"] = [effect.contrast_values[1] for effect in effects]
+    levels = [effect.levels_compared or ("", "") for effect in effects]
+    table["contrast_level"] = [level for level, _ in levels]
+    table["contrast_reference"] = [reference for _, reference in levels]
     table["claim"] = [_claim_text(effect) for effect in effects]
     table["sentences"] = [_effect_notes(effect) for effect in effects]
     return table
@@ -2660,6 +2822,14 @@ def _earlier_estimates_of(earlier: dict[str, StepResult],
     return found
 
 
+def _contrast_in(row: dict[str, object]) -> Contrast:
+    """What an estimate of node_effects' table compared: a category's two levels, or the two
+    values a number moved between."""
+    if row["contrast_level"] != "":
+        return row["contrast_level"], row["contrast_reference"]
+    return float(row["contrast_low"]), float(row["contrast_high"])
+
+
 def _earlier_value(earlier: EarlierEstimates, effect: NodeEffect, column: str,
                    missing: float) -> float:
     """`effect`'s value of `column` in node_effects' table, or `missing` where it has
@@ -2691,8 +2861,12 @@ def _confirmation_sentence(effect: NodeEffect, earlier: EarlierEstimates,
                            level=level, units=effect.units)
     consistency = _consistency_sentence(effect, earlier_interval,
                                         _difference_of(effect, earlier, level), level)
-    step = "the same change" if effect.is_from_events else f"the same step of {effect.exposure}"
-    return (f"Estimated again on the Confirmation part, over {step} as before "
+    step = f"over the same step of {effect.exposure}"
+    if effect.is_from_events:
+        step = "over the same change"
+    elif effect.levels_compared is not None:
+        step = f"comparing the same two levels of {effect.exposure}"
+    return (f"Estimated again on the Confirmation part, {step} as before "
             f"({row['contrast']}, on the Training and Validation "
             f"parts): {here}, against {before} there. {consistency}")
 
@@ -2708,12 +2882,12 @@ def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, flo
     own interval holds 0 and the earlier one doesn't, that the Confirmation part alone can't
     tell it from 0."""
     amount, interval = difference
-    differs = differs_text(amount, interval, level=level, units=effect.units)
-    verdict = verdict_of(interval)
-    consistent = verdict == CONSISTENT
+    consistent = verdict_of(interval) == CONSISTENT
     if not effect.reaches_target:
+        differs = differs_text(amount, interval, level=level, units=effect.units)
         return _check_consistency_sentence(effect, consistent, differs)
-    sentence = f"It is {verdict} on the Confirmation part: {differs}."
+    sentence = verdict_sentence_of(effect.estimate, amount, interval, level=level,
+                                   units=effect.units)
     if (consistent and intervals.holds_zero(effect.interval)
             and not intervals.holds_zero(earlier_interval)):
         sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "

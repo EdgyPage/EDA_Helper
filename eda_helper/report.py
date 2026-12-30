@@ -101,8 +101,11 @@ class ReportLinks:
     run's confidence level, `level`, is the one every interval the page names is at.
     `ledger` finds a Claim's test by ID, `ledger_anchors` links each ID to its page anchor,
     `ledger_row_ids` lists the anchors in row order, and `adjustment_counts` gives the
-    size of each test's adjustment family. The publisher adds the run's `workflow` and its run
-    log, `log`, None where the run holds none."""
+    size of each test's adjustment family. The publisher adds the run's `workflow`, its run
+    log, `log`, None where the run holds none, and `scripts`, the Data packet's files that make
+    a model again and that predict new rows with it, by the model's identifier. `no_script` says
+    why each model, or script of a run's estimates, that should have a script has none, as the
+    end of a sentence: by the packet's folder the script would be in, then by its name."""
 
     artifacts: dict[str, ArtifactData]
     predictors: list[str]
@@ -121,6 +124,9 @@ class ReportLinks:
     drawn: dict[str, Chart] = field(default_factory=dict)
     workflow: str = ""
     log: list[LogRow] | None = None
+    scripts: dict[str, list[str]] = field(default_factory=dict)
+    # The writer of each kind of script fills in its own folder's, as it writes them.
+    no_script: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -132,7 +138,8 @@ class ReportPlan:
     Keep material qualifications in plain text for selective sharing. Record the
     Topics represented together in a single Artifact in artifact_topics. Where the
     findings leave out some of the run's declared tests, `declared_tests_left_out` says how
-    many, for the overview to say so.
+    many, for the overview to say so. Where they are the first of more results of their kind,
+    `findings_left_out` says of how many, and where the rest are.
     """
 
     context: str
@@ -152,6 +159,7 @@ class ReportPlan:
     qualifications: tuple[str, ...] = ()
     artifact_topics: dict[str, tuple[str, ...]] = field(default_factory=dict)
     declared_tests_left_out: int = 0
+    findings_left_out: str = ""
 
 
 # The confidence level of a Report not handed the Objective (a prepare run's), whose page
@@ -398,11 +406,14 @@ def page_assets(css: list[str], links: ReportLinks, names: str = "") -> PageAsse
     return PageAssets(css=pieces, artifacts=links.artifacts, names=names)
 
 
-def topic_notices(inputs: StepInputs, links: ReportLinks, levels: tuple[int, ...] = ()) -> str:
+def topic_notices(inputs: StepInputs, links: ReportLinks, levels: tuple[int, ...] = (), *,
+                  other_intervals: str = "") -> str:
     """Overview context and warnings that must survive any Topic selection, among them the
     line on the intervals' level. That is the run's level, unless a Workflow passes the
-    percent `levels` its intervals are at instead."""
-    return (f"{_objective_html(inputs)}{_confidence_html(inputs, links, levels)}"
+    percent `levels` its intervals are at instead; `other_intervals`, where given, is a
+    sentence on those of another kind."""
+    return (f"{_objective_html(inputs)}"
+            f"{_confidence_html(inputs, links, levels, other_intervals)}"
             f"{_open_proposals_notice(inputs)}"
             f"{_reopened_notice(links)}")
 
@@ -414,13 +425,15 @@ def _objective_html(inputs: StepInputs) -> str:
     return f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
 
 
-def _confidence_html(inputs: StepInputs, links: ReportLinks, levels: tuple[int, ...]) -> str:
+def _confidence_html(inputs: StepInputs, links: ReportLinks, levels: tuple[int, ...],
+                     other_intervals: str) -> str:
     if "objective" not in inputs.run_file:
         return ""
     if levels:
         stated = joined_as_list([level_text(level / 100) for level in levels], "or")
         return f"<p>Each interval in this Report names its level, {stated}.</p>"
-    return f"<p>{page.escaped_text(_level_sentence(links.level))}</p>"
+    said = f"{_level_sentence(links.level)} {other_intervals}".rstrip()
+    return f"<p>{page.escaped_text(said)}</p>"
 
 
 def _level_sentence(level: float) -> str:
@@ -437,8 +450,9 @@ def _open_proposals_notice(inputs: StepInputs) -> str:
         return ""
     named = ", ".join(page.escaped_text(key) for key in open_ids)
     named = f"{named}. See {page.link_html(_LIBRARY_INPUTS, 'Decisions so far')}"
-    return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, each '
-            f"waiting for a Decision: {named}.</p>")
+    stands = "it" if len(open_ids) == 1 else "them"
+    return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, for a later '
+            f"run: {named}. The results here stand without {stands}.</p>")
 
 
 def _reopened_notice(links: ReportLinks) -> str:

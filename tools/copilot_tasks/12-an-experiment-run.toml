@@ -241,3 +241,59 @@ good_answer = """
 The observed share was 38% against a planned 50%. Check assignment before interpreting
 the comparison (table:sample-ratio).
 """
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1209"
+split = "dev"
+kind = "report_explanation"
+data_names = ["channel"]
+prompt = """
+Did the new channel raise spend?
+"""
+report = """
+Warning: Sample ratio mismatch: the groups' sizes don't fit the plan (p < 0.001, n = 2,400).
+[table:sample-ratio]
+The groups' sizes don't look like the planned assignment, so this may not be channel's doing: spend
+differs by 3.4 dollars between channel = old and channel = new (95% interval 1.1 to 5.7).
+[table:experiment-effects-spend]
+"""
+must_cite = ["table:sample-ratio", "table:experiment-effects-spend"]
+good_answer = """
+The Report can't say so. The groups' sizes don't fit the plan (p < 0.001, n = 2,400)
+[table:sample-ratio]. The groups' sizes don't look like the planned assignment, so this may not be
+channel's doing: spend differs by 3.4 dollars between the old and the new channel, 95% interval 1.1 to
+5.7 [table:experiment-effects-spend]. First find out how the rows came to each group.
+"""
+
+[[task]]
+id = "T1210"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+The run was refused: clean-mix-1 has 4 runs with every Factor at a third level at once, as centre points
+are. I left those runs out with a Cleaning script and prepared the data again, as clean-mix-2. What do I
+change?
+"""
+start_workflow = "experiment"
+start_sections = """{"objective": {"question": "Do heat and time change strength?",
+  "targets": [{"target": "strength", "predictors": ["heat", "time"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-mix-1"], "raw_data_sources": [], "batch_folders": [],
+  "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "experiment": {"factors": ["heat", "time"], "planned_shares": null, "balance_columns": [],
+  "randomized_by": null, "compliance": null, "three_way": [], "notes": ""}}"""
+good_answer = """
+The run reads the new Clean dataset, which has no centre points. It compares each Factor's two other
+levels and doesn't check for a curve between them. Run `run.go()`.
+
+```json
+{"inputs": {"clean_datasets": ["clean-mix-2"], "raw_data_sources": [], "batch_folders": [],
+   "derived_sets": [], "causal_graphs": [], "notes": ""}}
+```
+"""
+
+[task.expect]
+"inputs.clean_datasets" = ["clean-mix-2"]
+"experiment.factors" = ["heat", "time"]

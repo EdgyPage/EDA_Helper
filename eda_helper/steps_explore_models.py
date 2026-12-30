@@ -38,9 +38,7 @@ from .steps_explore_model_details import (
 from .steps_explore_model_fills import (
     _FillProposal, _fill_proposal_of, _fills_of, _fills_result,
 )
-from .steps_explore_model_intervals import (
-    _fitted_quantile_ends, _prediction_intervals_of, _quantile_ends_record,
-)
+from .steps_explore_model_intervals import _ends_fitted_on, _prediction_intervals_of
 from .steps_explore_model_leaderboards import (
     _leaderboards_of, _mapped_model_names_of, _models_shown_of, _saved_ranking_draws,
 )
@@ -242,8 +240,7 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
                     for board in _leaderboards_of(inputs, rows, plain, scores, setup)]
     setup["ranking_draws"] = _saved_ranking_draws(scores, _mapped_model_names_of(
         scores, [artifact.data for artifact in leaderboards]))
-    ends, unfit = _fitted_quantile_ends(rows, float(inputs.run_file["suite"]["coverage"]))
-    setup["quantile_ends"] = _quantile_ends_record(ends)
+    ends, unfit = _ends_fitted_on(rows, float(inputs.run_file["suite"]["coverage"]), setup)
     result.artifacts.extend([
         _model_setup_artifact(rows, setup), _model_score_table_of(rows, scores),
         *_score_details_of(rows, scores), *leaderboards])
@@ -297,7 +294,7 @@ def _with_refusals_recorded(fits: ModelFits, refusals: dict[str, str],
     skipped = _drop_refused_candidates(setup["search"], refusals)
     path = artifact_of(result, artifact_id_of(SEARCH_PROFILE, target), missing_ok=True)
     if path is None:
-        # A pinned model of a Target whose search the Target gate stopped has no path.
+        # A pinned model of a Target that had no search has no path.
         return replace(fits, warnings=[*fits.warnings, *skipped])
     if skipped:
         path.data.setdefault("skipped", []).extend(skipped)

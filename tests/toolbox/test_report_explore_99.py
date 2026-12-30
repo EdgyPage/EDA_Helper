@@ -11,7 +11,8 @@ import pytest
 import report_checks
 from test_report import claim_blocks_of
 from explore_walks import (Written, written_at_99)
-from test_report_explore import (_tested_predictor_claims, shown)
+from test_report_explore import _tested_predictor_claims
+from explore_report_parts import shown
 
 
 # --- The Test ledger, numbers and escaping ----------------------------------------------------

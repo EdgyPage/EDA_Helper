@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `charts_quality.pareto_chart`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -51,11 +51,13 @@ the most frequent defect may not be the most costly one.
 
 ## Sources
 
-- Juran, J. M. and Godfrey, A. B., Juran's Quality Handbook, 5th ed. (1999). The Pareto
-  principle and the chart of the vital few.
-- Montgomery, D. C., Introduction to Statistical Quality Control, 7th ed. (2012), 5.4. The
-  Pareto chart among the basic tools, by count or by cost.
-- Wilson, E. B., Probable Inference, the Law of Succession, and Statistical Inference, Journal
-  of the American Statistical Association 22 (1927). The interval of each bar's share.
-- Kish, L., Survey Sampling (1965). The effective rows of a share of a sum: how many plain rows
-  would make the share as sure as it is.
+- Wikipedia, "Pareto chart", en.wikipedia.org/wiki/Pareto_chart: bars in descending order, the
+  line of the cumulative share, bars by count or by cost, and the chart as one of the seven basic
+  tools of quality.
+- Wikipedia, "Pareto principle", en.wikipedia.org/wiki/Pareto_principle: Juran's use of the idea
+  in quality work, and his "vital few".
+- Wikipedia, "Binomial proportion confidence interval",
+  en.wikipedia.org/wiki/Binomial_proportion_confidence_interval: the Wilson interval of a share.
+- Wikipedia, "Design effect", en.wikipedia.org/wiki/Design_effect: Kish's effective sample size,
+  the number of plainly sampled rows that would give an estimate the same variance. Reading the
+  Wilson interval at that number is the Toolbox's choice.

@@ -18,8 +18,8 @@ rounds run once, in ticket 35. This file pins what 0.4 adds to file 00:
 - Its task set gains routing tasks to 12, to 13 and to the files 0.4 changed, in dev and in
   held-out.
 
-00's Rules, all but R8 and R9, moved to file 24, which a person loads beside 00, so its rules
-are read from the two together.
+00's Rules, all but R8 and R9, moved to file 24, and those from R21 on to file 40 with the
+list of files. A person loads the two beside 00, so its rules are read from the three together.
 """
 
 from __future__ import annotations
@@ -34,7 +34,10 @@ import copilot_eval
 ROOT = Path(__file__).resolve().parents[2]
 START_HERE = ROOT / "copilot" / "00-start-here.md"
 # The Rules 00 split into, R1 to R7 and R10 on, loaded beside 00; R8 and R9 stay in 00.
-ROUTING_RULES = ROOT / "copilot" / "24-when-two-index-lines-fit.md"
+ROUTING_RULES = (ROOT / "copilot" / "24-when-two-index-lines-fit.md",
+                 ROOT / "copilot" / "40-the-files-and-more-rules.md")
+# The list of every file, which 00 held before it outgrew its limit.
+THE_FILES = ROUTING_RULES[1]
 # The files 0.4 adds, by number and full name.
 NEW_FILES = {"12": "12-an-experiment-run.md", "13": "13-a-forecast-run.md"}
 # The files 0.4 changed (ticket 32), which 00 points to for what they now teach.
@@ -65,8 +68,8 @@ def text_of(path: Path) -> str:
 
 
 def rules_text() -> str:
-    """00's text and that of its Rules, file 24, which a person loads beside it."""
-    return text_of(START_HERE) + "\n" + text_of(ROUTING_RULES)
+    """00's text and that of its Rules, files 24 and 40, which a person loads beside it."""
+    return "\n".join(map(text_of, (START_HERE, *ROUTING_RULES)))
 
 
 def section_of(text: str, heading: str) -> str:
@@ -103,7 +106,7 @@ def tasks_added() -> list[copilot_eval.Task]:
 
 @pytest.mark.parametrize("number", NEW_FILES)
 def test_start_here_s_files_list_each_new_file(number: str) -> None:
-    files = section_of(text_of(START_HERE), "The files")
+    files = section_of(text_of(THE_FILES), "The files")
     assert f"`{NEW_FILES[number]}`" in files, number
 
 

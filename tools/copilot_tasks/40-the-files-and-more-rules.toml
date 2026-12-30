@@ -1,0 +1,370 @@
+# The Copilot evaluation's tasks for copilot/40-the-files-and-more-rules.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# File 40 lists the files and holds the Rules from R21 on, and is loaded with 00 and 24. Ticket 30
+# of the 0.6 build wrote these, the held-out ones before the file was tuned: a dev and a held-out
+# task for each of R27 to R34.
+
+[[task]]
+id = "T4001"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+My Predictor humidity is in another Clean dataset, by line and day. How do I have explore read it?
+"""
+routes_to = ["31"]
+good_answer = """
+31-linking-datasets.md
+"""
+
+[[task]]
+id = "T4002"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+My run warned that clean-sites-1 has no times, so its values could have changed after the outcome, and
+it is left out. A site's floor area never changes. How do I tell the run?
+"""
+routes_to = ["31"]
+good_answer = """
+31-linking-datasets.md
+"""
+
+[[task]]
+id = "T4003"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+My explore Report says that the bakes were known before the cutoff in 85% of the pairs, and in 51% with
+the keys shuffled. Is my key right?
+"""
+routes_to = ["33"]
+good_answer = """
+33-reading-links-and-nodes.md
+"""
+
+[[task]]
+id = "T4004"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+The Report shows what each dataset adds in turn, and the last one has the biggest gain. Is it the most
+important?
+"""
+routes_to = ["33"]
+good_answer = """
+33-reading-links-and-nodes.md
+"""
+
+[[task]]
+id = "T4005"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+The Run plan lists three of my Predictors as not known. Is that a problem?
+"""
+routes_to = ["32"]
+good_answer = """
+32-when-a-value-was-known.md
+"""
+
+[[task]]
+id = "T4006"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+The run proposes leave_out:late:pallets, since pallets predicts late almost alone. How do I decide?
+"""
+routes_to = ["32"]
+good_answer = """
+32-when-a-value-was-known.md
+"""
+
+[[task]]
+id = "T4007"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+I ran the script in packet/replay, and its last line says doesn't match. Now what?
+"""
+routes_to = ["34"]
+good_answer = """
+34-a-replay-script.md
+"""
+
+[[task]]
+id = "T4008"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+Can someone without EDA Helper check the numbers of my experiment again from our files?
+"""
+routes_to = ["34"]
+good_answer = """
+34-a-replay-script.md
+"""
+
+[[task]]
+id = "T4009"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+How do I run the script in packet/predict on a file of new orders, on a computer without EDA Helper?
+"""
+routes_to = ["35"]
+good_answer = """
+35-a-predicting-script.md
+"""
+
+[[task]]
+id = "T4010"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+In the file my predicting script wrote, outside_training is yes for half the rows. What does that mean?
+"""
+routes_to = ["35"]
+good_answer = """
+35-a-predicting-script.md
+"""
+
+[[task]]
+id = "T4011"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+What is trace.json in the Data packet for?
+"""
+routes_to = ["36"]
+good_answer = """
+36-the-files-behind-a-report.md
+"""
+
+[[task]]
+id = "T4012"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+Which version of scikit-learn did my run use, and where do I find it?
+"""
+routes_to = ["36"]
+good_answer = """
+36-the-files-behind-a-report.md
+"""
+
+[[task]]
+id = "T4013"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+The Model card says that amount was straightened first, by Box–Cox with λ 0.2. What does that do?
+"""
+routes_to = ["37"]
+good_answer = """
+37-straightened-columns.md
+"""
+
+[[task]]
+id = "T4014"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+The run offers the same pair of columns twice, once straightened. Which Proposal do I take?
+"""
+routes_to = ["37"]
+good_answer = """
+37-straightened-columns.md
+"""
+
+[[task]]
+id = "T4015"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+My effects Report asks whether an arrow is missing between Material and Inspection. What do I do?
+"""
+routes_to = ["06", "38"]
+good_answer = """
+06-the-causal-graph.md
+38-what-an-effect-depends-on.md
+"""
+
+[[task]]
+id = "T4016"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+Does my effects run's Report say whether the oven matters more for one supplier's parts?
+"""
+routes_to = ["06", "38"]
+good_answer = """
+06-the-causal-graph.md
+38-what-an-effect-depends-on.md
+"""
+
+[[task]]
+id = "T4017"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+Which model does nearly as well with only a few Predictors?
+"""
+routes_to = ["39"]
+good_answer = """
+39-fewer-predictors.md
+"""
+
+[[task]]
+id = "T4018"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+What is a model's smallest list in the explore Report, and did the run use it?
+"""
+routes_to = ["39"]
+good_answer = """
+39-fewer-predictors.md
+"""
+
+[[task]]
+id = "T4019"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+I have the orders of the last two weeks in a CSV file. How do I get my forecast run's script to forecast on
+from them?
+"""
+routes_to = ["34", "41"]
+good_answer = """
+34-a-replay-script.md
+41-forecast-periods-and-describe-scripts.md
+"""
+
+[[task]]
+id = "T4020"
+split = "held_out"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+I ran replay/describe.py and it matches. Which parts of the describe Report doesn't it cover?
+"""
+routes_to = ["34", "41"]
+good_answer = """
+34-a-replay-script.md
+41-forecast-periods-and-describe-scripts.md
+"""
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T4021"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+My explore Report says that 140 of our 900 pumps are censored. Did the run throw those pumps away?
+"""
+routes_to = ["05", "18"]
+good_answer = """
+05-reading-a-report.md
+18-a-report-s-model-and-data-parts.md
+"""
+
+[[task]]
+id = "T4022"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+My forecast run keeps seasonal naive this month. Before we moved to the new version of EDA Helper it kept
+ARIMA, on the same weeks. What changed?
+"""
+routes_to = ["13"]
+good_answer = """
+13-a-forecast-run.md
+"""
+
+[[task]]
+id = "T4023"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+Which version of pandas did my experiment run use? I want the same one on my laptop.
+"""
+routes_to = ["36"]
+good_answer = """
+36-the-files-behind-a-report.md
+"""
+
+[[task]]
+id = "T4024"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+The explore Report has a Lead at our Leeds depot. What is that, and should I send somebody there?
+"""
+routes_to = ["15"]
+good_answer = """
+15-a-lead.md
+"""
+
+[[task]]
+id = "T4025"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+I want my explore run's intervals to hold 80% of outcomes, not 90%. Where do I write that?
+"""
+routes_to = ["08"]
+good_answer = """
+08-choosing-models.md
+"""
+
+[[task]]
+id = "T4026"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+My explore Report has a table that says which models read their number columns as they are and which took
+them through a power. How do I read it?
+"""
+routes_to = ["37"]
+good_answer = """
+37-straightened-columns.md
+"""
+
+[[task]]
+id = "T4027"
+split = "dev"
+kind = "routing"
+loads_with = ["00", "24"]
+prompt = """
+The Run plan of my explore run counts 310 fits. Is that exact, or can it end up with more?
+"""
+routes_to = ["08"]
+good_answer = """
+08-choosing-models.md
+"""

@@ -16,9 +16,10 @@ card, and for the baseline of a time to event, which has none. `<model>` is the 
 - **What a model reads that explore made** (a feature, a fill, an interaction, a list of
   Predictors) is made again by the script from the Training rows. What it learned there, such as
   a bin's edges or a fill's value, is in no recipe.
-- A model that waits for part 2c, one that needs a column joined from another dataset, has no
-  script, and the Report says "<model> has no Replay script yet, because ...". No model of this
-  run waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b).
+- A model that needs a column no script can make, such as one of a Derived set, has no script,
+  and the Report says "<model> has no Replay script, because ...". No model of this run
+  waits. `test_replay_prepared.py` holds the columns prepare changed or made (part 2b), and
+  `test_replay_joined.py` those read from another dataset (part 2c).
 
 The orders' Targets fit every kind of model on few columns. The visits' `cost`
 (`replayed_visits.py`) reads a Predictor of every kind explore makes. All the scripts run one
@@ -53,7 +54,9 @@ from eda_helper import (cache, features, replay_functions, replay_recipe, replay
 from eda_helper.artifacts import id_name_of
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, CleanOrigin, open_clean_dataset
 from eda_helper.clean_dataset import write_clean_dataset as write_dataset_folder
+from eda_helper.clean_dataset import write_derived_set
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
+from eda_helper.predict_script import write_predict_script
 from eda_helper.records import ArtifactData, LineageEntry, LogRow, StepInputs
 from eda_helper.report_history import published_generation
 from eda_helper.run_file import starting_run_file, target_name
@@ -61,6 +64,9 @@ from eda_helper.steps_explore_model_replay import _network_curve_rows_of
 from eda_helper.steps_explore_model_time_to_event import followed_rows_mark_of
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, prepared_study)
+from test_predict_script import (Predicted, assert_it_predicts, numbers_of, predicted_alone,
+                                 predicted_by_each, published_predictions_of, raw_rows_of,
+                                 weights_of)
 from replayed_visits import (FILLS, VISIT_COST, VISITS_FILE, decided, explore_the_visits,
                              prepare_visits, visits, write_side_files)
 from test_replay_script import (RAW_FILE, TOLERANCE, Replayed, fresh_python,
@@ -472,7 +478,7 @@ def test_each_model_shown_or_confirmed_has_a_script_and_none_is_said_to_wait(
     assert sorted((named | set(walk.cards())) - set(walk.scripts)) == []
     readme = (walk.packet / "README.md").read_text(encoding="utf-8")
     for text in (report_text_of(walk.run_folder), readme):
-        assert "no Replay script yet" not in text
+        assert "no Replay script, because" not in text
 
 
 def report_text_of(run_folder: Path) -> str:
@@ -518,10 +524,11 @@ def orders_dataset(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
                name: str = "distance_km",
                lineage: list[LineageEntry] | None = None, top_levels: object = None,
-               types: dict[str, str] | None = None) -> list[LogRow]:
+               types: dict[str, str] | None = None,
+               derived_set: str | None = None) -> list[LogRow]:
     """The run log's rows of an OLS of `order_value` on the column `name` of the Clean dataset
     in `folder`, with these parts of its Model card, of prepare's Lineage and types, and of the
-    levels explore read."""
+    levels explore read. `derived_set` holds the column where one does."""
     kinds = {"order_value": "numeric"} | (types or {})
     origin = CleanOrigin(folder=folder, sources=[], scripts=[],
                          types={column: {"type": kind} for column, kind in kinds.items()},
@@ -532,14 +539,15 @@ def logged_ols(folder: Path, card: dict[str, object] | None = None, *,
     fitted = {"model_id": "order_value-ols-full", "target": "order_value", "model": "ols",
               "predictor_set": "full", "predictors": [{"name": name}], "settings": []}
     rows: list[LogRow] = []
-    saved = steps_explore_run_log._saved_columns_of(origin)
+    prepared = steps_explore_run_log._PreparedColumns(
+        origin=origin, saved=steps_explore_run_log._saved_columns_of(origin), made={})
     steps_explore_run_log._log_dataset(rows, folder, is_one_of_several=False)
     steps_explore_run_log._log_target(rows, ArtifactData(
         id="profile:explore-order_value", kind="test result", title="", caption="", n=2,
         data=profile))
-    for column in ("order_value", name):
-        steps_explore_run_log._log_column(rows, origin, profile, column, saved, made=None,
-                                          reason="It was so.")
+    for column, held_by in (("order_value", None), (name, derived_set)):
+        steps_explore_run_log._log_column(rows, prepared, profile, column, made=None,
+                                          reason="It was so.", derived_set=held_by)
     steps_explore_run_log._log_constants(
         rows, StepInputs(run_file=starting_run_file("explore")), "order_value")
     steps_explore_run_log._log_fit(rows, fitted | (card or {}), {}, {"training": 2})
@@ -586,13 +594,28 @@ def test_the_reason_says_what_a_column_a_script_cannot_read_is(orders_dataset: P
     assert "visits_last" in added and "after prepare" in added
 
 
+def test_the_reason_names_the_derived_set_that_holds_a_column_and_what_to_do(
+        orders_dataset: Path) -> None:
+    study = orders_dataset.parent
+    write_derived_set(study / "periods-weekly-1", orders_dataset,
+                      {"period": pd.Series(pd.Categorical(["a", "b"]))}, lineage={})
+    profile = {"derived_sets": ["periods-weekly-1"]}
+    assert steps_explore_run_log._derived_sets_of(study, profile) == {
+        "period": "periods-weekly-1"}
+    model = waiting_model(orders_dataset, name="period", derived_set="periods-weekly-1",
+                          types={"period": "categorical"})
+    reason = replay_recipe.reason_without_script_of(model)
+    assert "it is a column of the Derived set periods-weekly-1, made after prepare" in reason
+    assert ("run explore again on clean-orders-1 without periods-weekly-1 in the Run file's "
+            "inputs.derived_sets and without period among the Predictors") in reason
+
+
 def test_a_class_balance_no_script_does_is_named(orders_dataset: Path) -> None:
     """No run fits one yet, so this is for a balance the search is given later."""
     card = {"weights": {"class_balance": "balanced"}}
     model = waiting_model(orders_dataset, card, types={"distance_km": "numeric"})
-    for reason in (replay_recipe.reason_without_script_of(model),
-                   replay_recipe.reason_in_the_card_of(card)):
-        assert "'balanced'" in reason and "can't do yet" in reason
+    reason = replay_recipe.reason_without_script_of(model)
+    assert "'balanced'" in reason and "can't do yet" in reason
 
 
 def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(
@@ -601,8 +624,170 @@ def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(
     reason = replay_recipe.reason_without_script_of(model)
     replay_recipe._write_replay_files(tmp_path, {"order_value-ols-full": model})
     readme = " ".join((tmp_path / "README.md").read_text(encoding="utf-8").split())
-    assert f"`order_value-ols-full` has no Replay script yet, because {reason}." in readme
+    assert f"`order_value-ols-full` has no Replay script, because {reason}." in readme
     assert "python replay/" not in readme
+
+
+# --- The scripts that predict new rows (ticket 26) --------------------------------------------
+
+
+def predicting_scripts_of(walk: Explored) -> dict[str, Path]:
+    """Each script of the packet that predicts new rows, by its model."""
+    return {path.stem.removesuffix("-predict"): path
+            for path in sorted((walk.packet / "predict").glob("*-predict.py"))}
+
+
+@pytest.fixture(scope="module")
+def new_files(walk: Explored, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """The Raw data of each of the run's datasets as a new file, its Targets left out, by the
+    dataset's name."""
+    folder = tmp_path_factory.mktemp("new")
+    held = {"clean-orders-": orders().drop(columns=[*TARGETS, "closed_date"]),
+            "clean-visits-": visits().drop(columns=VISIT_COST)}
+    files = {}
+    for start, table in held.items():
+        (dataset,) = walk.study_folder.glob(f"{start}*")
+        files[dataset.name] = folder / f"{dataset.name}.csv"
+        table.to_csv(files[dataset.name], index=False)
+    return files
+
+
+@pytest.fixture(scope="module")
+def predicted(walk: Explored, new_files: dict[str, Path],
+              tmp_path_factory: pytest.TempPathFactory) -> dict[str, Predicted]:
+    """What every predicting script of the walk gave for its dataset's new file, by model."""
+    folder = tmp_path_factory.mktemp("predicted")
+    cards = walk.cards()
+    scripts = predicting_scripts_of(walk)
+    left = predicted_by_each([[script, new_files[dataset_of(walk, cards[model])],
+                               folder / f"{model}.csv"]
+                              for model, script in scripts.items() if model in cards], folder)
+    return dict(zip([model for model in scripts if model in cards], left, strict=True))
+
+
+def dataset_of(walk: Explored, card: dict[str, object]) -> str:
+    """The name of the Clean dataset that the model of `card` was fitted on."""
+    start = "clean-visits-" if card["target"] == VISIT_COST else "clean-orders-"
+    (dataset,) = walk.study_folder.glob(f"{start}*")
+    return dataset.name
+
+
+@pytest.mark.parametrize("row", [row.name for row in FITTED if row.name != "cox"])
+def test_every_kind_of_model_predicts_the_rows_held_back_as_the_run_did(
+        walk: Explored, predicted: dict[str, Predicted], row: str) -> None:
+    """A model added to the Model library fails here until a script can predict with it."""
+    places = table_at(walk.packet / "rows.csv")
+    published = {model: published_predictions_of(walk.run_folder, card)
+                 for model, card in walk.cards().items()
+                 if card["model"] == row and "weight_files" in card}
+    assert published
+    assert min(len(expected) for expected in published.values()) > 100
+    assert_each_predicts(list(published), predicted)
+    for model, expected in published.items():
+        own = places[places["clean_dataset"] == dataset_of(walk, walk.cards()[model])]
+        rows = own["row"].astype(int).to_numpy()[expected.index]
+        assert_it_predicts(predicted[model].table.iloc[rows], expected, model)
+
+
+def assert_each_predicts(models: list[str], predicted: dict[str, Predicted]) -> None:
+    """Each of `models` has a script that wrote its predictions."""
+    assert [model for model in models if model not in predicted] == [], (
+        "The packet has no script that predicts with them.")
+    assert {model: predicted[model].printed for model in models
+            if predicted[model].table is None} == {}
+
+
+def test_cox_predicts_the_shares_the_toolbox_does(
+        walk: Explored, new_files: dict[str, Path], predicted: dict[str, Predicted]) -> None:
+    model = model_of(UNTIL_CLOSED, "cox (full)")
+    written = opened_run(walk.study_folder, "models").model(
+        UNTIL_CLOSED, "cox", "full").predict(new_files[dataset_of(walk, walk.cards()[model])])
+    expected = table_at(written)
+    shares = [name for name in expected if name.startswith("share_without_event_")]
+    assert shares
+    assert_each_predicts([model], predicted)
+    assert_it_predicts(predicted[model].table,
+                       expected[shares].replace("", "nan").astype(float), model)
+
+
+def test_cox_s_script_says_which_day_no_training_unit_was_followed_to(
+        walk: Explored, new_files: dict[str, Path], tmp_path: Path) -> None:
+    """The walk's recipe, with the step a card with no share at 365 days gives."""
+    folder = tmp_path / "study"
+    shutil.copytree(walk.study_folder, folder)
+    model = model_of(UNTIL_CLOSED, "cox (full)")
+    copied = Explored(study_folder=folder, run_folder=folder / walk.run_folder.name)
+    recipe = predicting_scripts_of(copied)[model].with_suffix(".json")
+    content = json.loads(recipe.read_text(encoding="utf-8"))
+    assert "note_no_share" not in {step["function"] for step in content["steps"]}
+    content["steps"].append({"function": "note_no_share", "parameters": {"days": [365]}})
+    recipe.write_text(json.dumps(content), encoding="utf-8")
+    script, _ = write_predict_script(recipe)
+    new = new_files[dataset_of(walk, walk.cards()[model])]
+    (left,) = predicted_by_each([[script, new, tmp_path / "written.csv"]], tmp_path / "away")
+    assert left.table is not None, left.printed
+    has_shares = left.table["share_without_event_30_days"] != ""
+    assert has_shares.any()
+    said = left.table["check_this_row"].str.contains(
+        "no share at 365 days, which is past the last day a Training Unit was followed")
+    assert (said == has_shares).all()
+
+
+@pytest.mark.parametrize("target", ["order_value", "items"])
+def test_each_interval_is_the_toolbox_s(
+        walk: Explored, new_files: dict[str, Path], predicted: dict[str, Predicted],
+        target: str) -> None:
+    """On every row, those with a missing value and no prediction among them."""
+    ends = ["prediction_interval_low", "prediction_interval_high"]
+    by_the_toolbox = {}
+    for model, card in walk.cards().items():
+        if (card["target"] == target and card["predictor_set"] == "full"
+                and "weight_files" in card and card.get("conformal")):
+            written = opened_run(walk.study_folder, "models").model(
+                target, card["model"], "full").predict(new_files[dataset_of(walk, card)])
+            by_the_toolbox[model] = table_at(written)[ends].replace("", "nan").astype(float)
+    assert by_the_toolbox
+    assert_each_predicts(list(by_the_toolbox), predicted)
+    for model, expected in by_the_toolbox.items():
+        assert_it_predicts(predicted[model].table, expected, model)
+
+
+@pytest.mark.parametrize("row", [NETWORK, "ols"])
+def test_a_skewed_target_s_interval_holds_the_share_it_was_calibrated_for(
+        walk: Explored, predicted: dict[str, Predicted], row: str) -> None:
+    """The width has to be calibrated on the same two lines a prediction's interval is measured
+    from. The network's are lines of the columns its graph gives it, and no other model's."""
+    model = model_of("order_value", f"{row} (full)")
+    own = walk.table("prediction-intervals", "order_value").set_index("model").loc[
+        [f"{row} (full)"]]
+    assert set(own["quantile_ends"]) == {"True"}, "The study's own check: the Target is skewed."
+    assert set(own.loc[own["grouping_column"] != "", "uses_pooled"]) == {"True"}
+    pooled = own[own["grouping_column"] == ""].iloc[0]
+    rows, columns, _ = rows_and_columns_of(walk, ["order_value"])
+    mark = "models_read:order_value" + (f":{NETWORK}" if row == NETWORK else "")
+    validation = np.flatnonzero((rows["part"] == "validation") & rows[mark])
+    assert len(validation) == int(pooled["validation_rows"])
+    table = predicted[model].table.iloc[rows["row"].astype(int).to_numpy()[validation]]
+    low, high = (table[f"prediction_interval_{end}"].astype(float).to_numpy()
+                 for end in ("low", "high"))
+    actual = columns["order_value"].to_numpy(dtype=float)[validation]
+    is_held = (low - 1e-9 <= actual) & (actual <= high + 1e-9)
+    assert is_held.sum() == math.ceil(
+        (len(validation) + 1) * float(pooled["target_coverage"]))
+
+
+def test_a_model_with_no_predicting_script_is_named_with_the_reason(walk: Explored) -> None:
+    """One the run saved no weights of: a fit the search ruled out, or the baseline of a time
+    until an event."""
+    without = set(walk.scripts) - set(predicting_scripts_of(walk))
+    assert without < set(walk.scripts), "The packet has no script that predicts."
+    assert not {model for model, card in walk.cards().items()
+                if "weight_files" in card} & without
+    lines = (walk.packet / "README.md").read_text(encoding="utf-8").splitlines()
+    unnamed = {model for model in without if not [
+        line for line in lines if f"`{model}`" in line and "predict" in line
+        and "because" in line]}
+    assert unnamed == set()
 
 
 # --- Cox, which has no Confirmation score -----------------------------------------------------
@@ -1046,9 +1231,7 @@ def straightened(tmp_path_factory: pytest.TempPathFactory
 def test_a_model_that_straightens_its_columns_replays(
         straightened: tuple[Explored, dict[str, Replayed]], row: str, target: str) -> None:
     explored, ran = straightened
-    models = [model for model, card in explored.cards().items()
-              if (card["model"], card["target"]) == (row, target)
-              and card.get("choices", {}).get("preparation") == "straightened"]
+    models = straightened_models_of(explored, row, target)
     assert_each_replays(models, ran)
     logged = [found for found in run_log.read_log(explored.packet)
               if found.action == "model_fitted" and found.model in models]
@@ -1063,6 +1246,86 @@ def test_a_model_that_reads_a_pair_of_straightened_columns_replays(
                          if [item for item in card.get("interactions", [])
                              if item["name"] == pair and item["parameters"]["straightened"]]],
                         ran)
+
+
+def straightened_models_of(explored: Explored, row: str, target: str) -> list[str]:
+    """Each model of the kind `row` of `target` that reads its columns through a power."""
+    models = [model for model, card in explored.cards().items()
+              if (card["model"], card["target"]) == (row, target)
+              and card.get("choices", {}).get("preparation") == "straightened"]
+    assert models, "The study's own check: the run fitted none."
+    return models
+
+
+@pytest.fixture(scope="module")
+def predicted_straightened(straightened: tuple[Explored, dict[str, Replayed]],
+                           tmp_path_factory: pytest.TempPathFactory) -> dict[str, Predicted]:
+    """What every predicting script of the skewed Study gave of all its orders, by model."""
+    explored, _ = straightened
+    folder = tmp_path_factory.mktemp("predicted")
+    skewed_orders().drop(columns=["cost", "late"]).to_csv(folder / "new.csv", index=False)
+    scripts = predicting_scripts_of(explored)
+    left = predicted_by_each([[script, folder / "new.csv", folder / f"{model}.csv"]
+                              for model, script in scripts.items()], folder)
+    return dict(zip(scripts, left, strict=True))
+
+
+def assert_predicts_as_the_run_did(explored: Explored, models: list[str],
+                                   predicted: dict[str, Predicted]) -> None:
+    """The script of each of `models` gives the rows held back what the run published."""
+    assert models, "The study's own check: no model of the run reads it."
+    assert_each_predicts(models, predicted)
+    for model in models:
+        card = explored.cards()[model]
+        expected = published_predictions_of(explored.run_folder, card)
+        rows = raw_rows_of(explored.run_folder, card, expected.index)
+        assert_it_predicts(predicted[model].table.iloc[rows], expected, model)
+
+
+@pytest.mark.parametrize(("row", "target"), STRAIGHTENING)
+def test_a_model_that_straightens_its_columns_predicts_as_the_run_did(
+        straightened: tuple[Explored, dict[str, Replayed]],
+        predicted_straightened: dict[str, Predicted], row: str, target: str) -> None:
+    explored, _ = straightened
+    assert_predicts_as_the_run_did(explored, straightened_models_of(explored, row, target),
+                                   predicted_straightened)
+
+
+@pytest.mark.parametrize("pair", [item["name"] for item in STRAIGHTENED_PAIRS])
+def test_a_model_that_reads_a_pair_of_straightened_columns_predicts_as_the_run_did(
+        straightened: tuple[Explored, dict[str, Replayed]],
+        predicted_straightened: dict[str, Predicted], pair: str) -> None:
+    explored, _ = straightened
+    assert_predicts_as_the_run_did(explored, [
+        model for model, card in explored.cards().items()
+        if [item for item in card.get("interactions", [])
+            if item["name"] == pair and item["parameters"]["straightened"]]],
+        predicted_straightened)
+
+
+@pytest.mark.parametrize(("row", "target"), STRAIGHTENING)
+def test_a_straightened_model_predicts_with_no_study_and_reads_a_number_too_low_for_its_power(
+        straightened: tuple[Explored, dict[str, Replayed]], tmp_path: Path, row: str,
+        target: str) -> None:
+    """Box-Cox takes no number at or below 0. The run reads one below the smallest of Training
+    as that smallest, which the script has to hold, with the power."""
+    explored, _ = straightened
+    model = straightened_models_of(explored, row, target)[0]
+    card = explored.cards()[model]
+    assert "box_cox" in json.dumps(card), "The study's own check: amount is read by its log."
+    places = table_at(explored.packet / "rows.csv")
+    used = places[(places["part"] == "training") & (places[f"models_read:{target}"] == "True")]
+    raw = skewed_orders().drop(columns=["cost", "late"])
+    lowest = min(raw["amount"].iloc[used["row"].astype(int)], key=float)
+    new = raw.iloc[[3] * 4].reset_index(drop=True).assign(amount=["-5", "0", lowest, "60"])
+    script = predicting_scripts_of(explored).get(model)
+    assert script is not None, f"The packet has no script that predicts with {model}."
+    table = predicted_alone(script, weights_of(explored.run_folder, card), new,
+                            tmp_path / "alone")
+    values = numbers_of(table, ["prediction" if target == "cost" else "chance_yes"]).ravel()
+    np.testing.assert_allclose(values[:2], values[2], rtol=1e-9)
+    assert abs(values[3] - values[2]) > 1e-3 * abs(values[2])
+    assert table["outside_training"].tolist() == ["yes", "yes", "no", "no"]
 
 
 def test_a_pair_the_search_straightened_is_logged_without_what_it_learned() -> None:

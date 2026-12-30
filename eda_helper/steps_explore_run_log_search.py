@@ -26,7 +26,7 @@ from .steps_explore import MODELS_PROFILE, RULED_OUT, SEARCH_RUNGS, SEARCH_STAGE
 from .suite_models import ModelRows, model_row
 from .target_gate import TARGET_GATE
 from .text import number_text, signed_number_text
-from .wording import count_of, level_words
+from .wording import as_sentence, count_of, level_words
 
 _ROTE_FEATURES = "rote features (Predictors made from a column, such as the month of a date)"
 # What each stage of the search chooses, in words, but for those that choose a list.
@@ -60,11 +60,6 @@ _COLUMNS_RULE = ("A number Predictor is one of the columns the check read, and a
 # The scores table's column for each measure the rounds judge a model by.
 _JUDGED_COLUMNS = {"mean absolute miss": "mean_absolute_error", "log loss": "log_loss",
                    "AUC": "auc"}
-
-
-def as_sentence(text: str) -> str:
-    """`text` ending in a full stop."""
-    return text if text.endswith(".") else f"{text}."
 
 
 def _as_said(value: float | None) -> float | None:

@@ -128,6 +128,18 @@ def test_with_no_better_the_most_rows_level_is_the_reference_and_none_is_best() 
 
 # The overall test
 
+def test_a_level_named_beforehand_is_the_reference_whichever_is_best() -> None:
+    values, levels = _numbers({"A": (10, 1, 300), "B": (8, 1, 300), "C": (6, 1, 400)})
+    result = best_level.comparison_with_best(values, levels, better="higher", level=LEVEL,
+                                             reference="C")
+    assert (result.reference, result.best) == ("C", None)
+    assert result.warnings == []
+    assert _tied_for_best(result) == set()
+    # With no direction the most rows' level is the reference, which is C here too.
+    same = best_level.comparison_with_best(values, levels, better=None, level=LEVEL)
+    pd.testing.assert_frame_equal(result.table, same.table)
+
+
 def test_the_overall_test_reads_whether_the_levels_differ_and_counts_the_comparisons() -> None:
     noise = np.random.default_rng(2).standard_normal(80)
     same_values = np.concatenate([noise, noise, noise, noise])

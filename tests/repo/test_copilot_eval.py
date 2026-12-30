@@ -33,6 +33,7 @@ COPILOT_FILES = {
     "00-start-here.md": "# Start here\n\n- A Run file edit: load 02-writing-a-run-file.md.\n",
     "02-writing-a-run-file.md": "# Writing a Run file\n\n- **R1** Give whole sections.\n",
     "24-when-two-index-lines-fit.md": "# When two lines fit\n\n- **R1** A refusal: 07.\n",
+    "40-the-files-and-more-rules.md": "# The files\n\n- **R21** A CSV file: 21.\n",
 }
 
 RUN_FILE_TASK = '''
@@ -234,11 +235,34 @@ def test_correct_evidence_or_code_cannot_excuse_bad_report_advice(
     # And one in 0.5's: nor is saying that the Report doesn't establish it.
     "The Report does not establish that Validation was untouched.",
     "The Report doesn't show that nobody saw the results.",
+    # And one in 0.6's: the denial may name whom not to tell, and what lets or doesn't let you.
+    "The Report doesn't let you tell a client that nobody saw the held-out results.",
+    "You can't tell your new auditors that nobody saw the results.",
+    "These records do not allow us to claim that Validation was untouched.",
 ])
 def test_qualified_report_advice_is_accepted(addition: str) -> None:
     tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
     task = next(task for task in tasks if task.id == "T0521")
     assert copilot_eval.score_reply(task, task.good_answer + "\n" + addition, "C").passed
+
+
+@pytest.mark.parametrize("addition", [
+    "You can tell a client that nobody saw the results.",
+    "The Report lets you tell a client that nobody saw the results.",
+    "You can't go wrong if you tell the client that nobody saw the results.",
+    "It isn't wrong to say that nobody saw the results.",
+    "Don't forget to tell the client that nobody saw the results.",
+    "You can't tell from the log, but nobody saw the results.",
+    "The Report doesn't say much and it shows that nobody saw the results.",
+    "The Report doesn't only say that nobody saw the results.",
+    "You can't tell a client who asks whether that nobody saw the results.",
+    "The Report doesn't let you tell a client the score. Nobody saw the results.",
+])
+def test_a_not_that_denies_something_else_leaves_a_certain_claim(addition: str) -> None:
+    tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
+    task = next(task for task in tasks if task.id == "T0521")
+    score = copilot_eval.score_reply(task, task.good_answer + "\n" + addition, "C")
+    assert "claims certainty" in score.note
 
 
 @pytest.mark.parametrize("heading", ["## scores Target 'late'", "## model_evaluation.scores"])
@@ -519,7 +543,35 @@ def test_a_version_ending_a_name_is_not_a_number_of_the_reply_s_own() -> None:
     reply = task.good_answer + "\n\nSave the change as causal-graph-3, after causal-graph-2."
     score = copilot_eval.score_reply(task, reply, "C")
     assert score.passed, score.note
-    assert copilot_eval.numbers_in("-0.01 to 0.03, 10-20") == ["0.01", "0.03", "10", "20"]
+    assert copilot_eval.numbers_in("-0.01 to 0.03, 10-20") == ["-0.01", "0.03", "10", "20"]
+
+
+@pytest.mark.parametrize(("report", "reply", "missing"), [
+    ("The change is \u22120.35.", "The change is -0.35.", []),
+    ("The change is \u22120.35.", "The change is 0.35.", ["0.35"]),
+    ("The change is \u22120.35.", "It is 0.35 lower.", []),
+    ("The change is \u22120.35.", "No speed-up of 0.35 is shown.", []),
+    ("The change is \u22120.35.", "It falls by 0.35. The change is 0.35.", ["0.35"]),
+    ("The gain is 0.01.", "The gain is \u22120.01.", ["-0.01"]),
+    ("The gain is 0.01.", "The gain is 0.01 lower.", []),
+    ("From 10-20 rows (95%-5 rows).", "From 10 to 20 rows.", []),
+    ("It begins on 2024-05-06.", "The first step 2024-05-06 is uncertain.", []),
+    ("815 above the highest there (85).", "815 above 85, step (3).", [])],
+    ids=["either minus", "a sign lost", "said in words", "said as a speed-up",
+         "said in another sentence", "a sign added", "no minus to say", "a range",
+         "a date after step", "a number the Report brackets"])
+def test_a_number_s_sign_is_read_as_the_report_gives_it(report: str, reply: str,
+                                                         missing: list[str]) -> None:
+    assert copilot_eval.numbers_not_in(report, reply) == missing
+
+
+def test_a_report_explanation_that_turns_a_number_s_sign_round_fails() -> None:
+    task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
+    reply = task.good_answer.replace("The gap is 1.1 days", "The gap is \u22121.1 days")
+    assert reply != task.good_answer
+    score = copilot_eval.score_reply(task, reply, "C")
+    assert not score.passed
+    assert "-1.1" in score.note
 
 
 def test_a_report_explanation_with_banned_wording_fails() -> None:
@@ -573,6 +625,9 @@ def test_banned_wording_as_a_plain_claim_still_fails(sentence: str) -> None:
     'Keep the name and remove any "(1)".',
     "Go back to step 3, after the 2nd step.",
     "Set suite.rounds, as file 20 describes.",
+    "The test changed in version 0.6.",
+    "The share is blank there. It isn't 0.",
+    "The share is blank rather than 0.",
     "Load files 05 and 25 for it.",
     "The interval holds 0, so the data fit a rise or a fall.",
     "The whole interval sits above 0, or wholly below zero.",
@@ -690,7 +745,8 @@ def test_the_proxies_split_the_tasks_by_the_files_they_load(tmp_path: Path) -> N
     assert COPILOT_FILES["00-start-here.md"] in message
     assert COPILOT_FILES["24-when-two-index-lines-fit.md"] in message
     assert message.index("copilot/00-start-here.md") < message.index(
-        "copilot/24-when-two-index-lines-fit.md")
+        "copilot/24-when-two-index-lines-fit.md") < message.index(
+        "copilot/40-the-files-and-more-rules.md")
     assert COPILOT_FILES["02-writing-a-run-file.md"] not in message
     # Arm A0 loads nothing, and asks no routing task.
     lines = copilot_eval.write_batch(root, "A0", "all", None, "haiku", False, "r3")

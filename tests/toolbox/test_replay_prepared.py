@@ -49,6 +49,8 @@ from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_
                            narrowed_run_file, new_explore_run, new_run, opened_run,
                            read_content)
 from replayed_visits import decided
+from test_predict_script import (UNUSUAL, assert_it_predicts, numbers_of, predicted_by_each,
+                                 published_predictions_of, table_at)
 from test_replay_models import Explored, ran_without_the_toolbox, report_text_of
 from test_replay_script import (RAW_FILE, Replayed, assert_every_score_is_made_again,
                                 finished, functions_file_of)
@@ -125,8 +127,8 @@ def orders() -> pd.DataFrame:
     is_missing = rng.random(ROWS) < 0.08
     site = rng.choice(["Łódź", "north", "east"], ROWS)
     value = (300 + 12 * np.log(distance) + 3 * np.sqrt(volume) - 20 / crates + 2 * fuel ** 0.3
-             + 4 * np.log1p(balance + 12) + 3 * (days.dayofweek == 0) + days.dayofyear / 40
-             + 12 * (scans.dayofweek == 2) + scans.dayofyear / 40 + price / boxes / 4
+             + 4 * np.log1p(balance + 12) + 3 * (days.day_of_week == 0) + days.day_of_year / 40
+             + 12 * (scans.day_of_week == 2) + scans.day_of_year / 40 + price / boxes / 4
              + (taken - planned) + 3 * length * width + 2 * (drivers + loaders)
              + 2 * weight + 15 * is_missing + 9 * (supplier % 4 == 0) + 6 * (site == "north")
              + rng.normal(0, 6, ROWS))
@@ -280,6 +282,28 @@ def test_a_model_of_prepared_columns_replays_without_the_toolbox(
     assert_every_score_is_made_again(replays[model].result)
 
 
+@pytest.mark.parametrize("model", MODELS)
+def test_new_rows_are_cleaned_and_prepared_as_prepare_did_and_then_predicted(
+        walk: Explored, tmp_path: Path, model: str) -> None:
+    """The whole Raw data file as a new one (ticket 26), since a time with no zone is read by
+    the row before it. A row the Cleaning script takes out keeps its place, with no
+    prediction."""
+    expected = published_predictions_of(walk.run_folder, walk.cards()[model])
+    rows = table_at(walk.packet / "rows.csv")["row"].astype(int).to_numpy()[expected.index]
+    new = orders().drop(columns=TARGET)
+    source = tmp_path / "new.csv"
+    new.to_csv(source, index=False)
+    script = walk.packet / "predict" / f"{model}-predict.py"
+    (left,) = predicted_by_each([[script, source, tmp_path / "out.csv"]], tmp_path / "away")
+    assert left.table is not None, left.printed
+    assert left.table[list(new)].to_numpy().tolist() == new.to_numpy().tolist()
+    assert_it_predicts(left.table.iloc[rows], expected, model)
+    tests = left.table[new["site"] == "TEST"]
+    assert len(tests) == TEST_ORDERS
+    assert np.isnan(numbers_of(tests, expected)).all()
+    assert all(SCRIPT_FILE in reason for reason in tests[UNUSUAL])
+
+
 def test_every_script_of_the_run_matches(walk: Explored, replays: dict[str, Replayed]) -> None:
     assert set(walk.cards()) == set(replays)
     differing = {model: ran.printed if ran.result is None else ran.result["differences"]
@@ -299,7 +323,7 @@ def test_no_model_waits_for_what_prepare_did(walk: Explored) -> None:
     assert sorted(set(walk.cards()) - set(walk.scripts)) == []
     readme = (walk.packet / "README.md").read_text(encoding="utf-8")
     for text in (report_text_of(walk.run_folder), readme):
-        assert "no Replay script yet" not in text
+        assert "no Replay script, because" not in text
 
 
 def test_each_script_is_made_again_from_the_log_alone(walk: Explored, tmp_path: Path) -> None:
@@ -527,6 +551,48 @@ def test_a_cleaning_script_that_reads_its_chunk_s_mean_gets_prepare_s_chunks(
     assert differences == []
 
 
+REVERSED_SCRIPT = """import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    return chunk.iloc[::-1]
+"""
+
+
+def test_a_cleaning_script_that_puts_rows_in_another_order_gives_each_row_its_own_values(
+        tmp_path: Path) -> None:
+    """A time with no zone is read by the row before it, so the order that prepare read the
+    cleaned rows in decides its value."""
+    rows = 500
+    for name in ("raw", "cleaning"):
+        (tmp_path / name).mkdir()
+    source = tmp_path / "raw" / RAW_FILE
+    table = mixed_times(rows, 6, repeated=False).assign(amount=np.arange(rows))
+    table.to_csv(source, index=False)
+    file = tmp_path / "cleaning" / SCRIPT_FILE
+    file.write_text(REVERSED_SCRIPT, encoding="utf-8")
+    types = MIXED | {"amount": {"type": "numeric"}}
+    chunks = [chunk for _, chunk in cleaning.cleaned_raw_chunks(
+        [source], file.parent, [SCRIPT_FILE])]
+    kept_rows = np.concatenate([chunk.index.to_numpy() for chunk in chunks])
+    # The test's own check: prepare gets the rows the other way round.
+    assert kept_rows[0] == rows - 1
+    cache.write_column_cache(chunks, types, tmp_path / "cache")
+    split = {"source": np.zeros(rows, dtype=int), "row": kept_rows}
+    replay_functions.load_cleaning_scripts(tmp_path, split, [], scripts={
+        RAW_FILE: {"file": f"cleaning/{SCRIPT_FILE}",
+                   "sha256": sha256(file.read_bytes()).hexdigest()}})
+    found = replay_functions.cleaned_raw_columns(
+        source.parent, split, {RAW_FILE: {RAW_FILE: ""}}, types)
+    # And in the file's own order some times would have been read another way.
+    unturned = cache.typed_column(table["seen"], MIXED["seen"]).to_numpy()[kept_rows]
+    changed = (unturned != cache.cached_column(tmp_path / "cache", "seen")).any()
+    assert changed or not zones_carry_over()
+    for name in types:
+        np.testing.assert_array_equal(found[name].to_numpy(),
+                                      cache.cached_column(tmp_path / "cache", name))
+
+
 def test_without_the_raw_data_the_prepared_columns_are_made_from_the_clean_dataset(
         explored: Explored, tmp_path: Path) -> None:
     (explored.study_folder / "raw" / RAW_FILE).unlink()
@@ -586,6 +652,14 @@ def mixed_times(rows: int, seed: int, *, repeated: bool = True) -> pd.DataFrame:
         times.strftime("%Y-%m-%dT%H:%M:%S"), zones, strict=True)]})
 
 
+def zones_carry_over() -> bool:
+    """Whether this pandas reads a time with no zone by the zone of the time before it. Pandas 2
+    does, and the newest reads it as it is written."""
+    bare = "2025-01-02T03:04:05"
+    read_after = cache.typed_column(pd.Series([f"{bare}+09:00", bare]), MIXED["seen"])
+    return read_after.to_numpy()[1] != np.datetime64(bare)
+
+
 def prepared_and_replayed(folder: Path, source: Path, files: list[str]
                           ) -> tuple[np.ndarray, np.ndarray]:
     """The times of the Raw data `source` as prepare writes them and as a script reads them,
@@ -616,7 +690,8 @@ def test_a_time_with_no_zone_is_read_as_prepare_reads_it(tmp_path: Path, repeate
     # The study's own check: some time with no zone was read by another row's.
     kept = rows[rows.index % 3 != 1].reset_index(drop=True)
     bare = kept.str.fullmatch(r"[^T]+T[\d:]+", na=False)
-    assert (pd.to_datetime(kept[bare]).to_numpy() != expected[bare]).any()
+    changed = (pd.to_datetime(kept[bare]).to_numpy() != expected[bare]).any()
+    assert changed or not zones_carry_over()
     np.testing.assert_array_equal(found, expected)
 
 
@@ -702,6 +777,66 @@ def test_a_column_and_the_mark_prepare_made_of_it_are_read_once_and_replay(
         assert names.count("weight_kg_was_missing") == names.count("weight_kg") == 1
     assert set(both.cards()) == set(both.scripts)
     for name, ran in ran_without_the_toolbox(both.scripts.values(), tmp_path / "away").items():
+        assert ran.result is not None, ran.printed
+        assert ran.result["verdict"] == "matches", (name, ran.result["differences"])
+
+
+def test_an_eda_run_reads_a_column_and_the_mark_prepare_made_of_it_once(explored: Explored
+                                                                        ) -> None:
+    """It fits no model, and still measures how the Predictors overlap."""
+    folder = explored.study_folder
+    run = new_explore_run(folder, {TARGET: [*PREDICTORS, "weight_kg"]}, slug="eda")
+
+    def fit_nothing(content: dict[str, object]) -> None:
+        with_weight_and_its_mark(content)
+        content["analysis"]["explore"] = "eda"
+
+    edit_run_file(run._folder, fit_nothing)
+    go_to_the_end(opened_run(folder, "eda"), decide_warned)
+    packet = run._folder / "packet"
+    rows = run_log.read_log(packet)
+    (left_out,) = [row for row in rows if row.action == "repeated_mark_left_out"]
+    assert left_out.column == "weight_kg_was_missing"
+    assert not [row for row in rows if row.action == "model_fitted"]
+    assert not (packet / "replay").exists()
+
+
+def test_a_category_and_the_mark_prepare_made_of_it_replay(tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    eh.new_study(folder)
+    rng = np.random.default_rng(9)
+    rows = 600
+    grade = rng.choice(["low", "middle", "high"], rows)
+    is_missing = rng.random(rows) < 0.1
+    amount = rng.normal(50, 10, rows)
+    value = amount + 9 * (grade == "high") + 14 * is_missing + rng.normal(0, 4, rows)
+    pd.DataFrame({
+        "order_id": [f"A{number:04d}" for number in range(rows)],
+        "grade": np.where(is_missing, "", grade), "amount": amount.round(3),
+        TARGET: value.round(3)}).to_csv(folder / "raw" / RAW_FILE, index=False)
+    run = new_run(folder, "prepare", "first")
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = [RAW_FILE]
+        content["split"]["unit_key"] = "order_id"
+
+    edit_run_file(run._folder, name_the_data)
+    go_to_the_end(run, decide_warned)
+    run = new_explore_run(folder, {TARGET: ["amount", "grade", "grade_was_missing"]},
+                          slug="grades")
+
+    def fill_the_grade(content: dict[str, object]) -> None:
+        narrowed_run_file(content, ["ols", "shallow_tree"])
+        content["columns"]["fills"] = {"grade": "missing_level"}
+
+    edit_run_file(run._folder, fill_the_grade)
+    with fewer_resamples():
+        go_to_the_end(opened_run(folder, "grades"), decide_warned)
+    made = Explored(study_folder=folder, run_folder=run._folder)
+    assert "grade" in {each["name"] for card in made.cards().values()
+                       for each in card["predictors"]}
+    assert set(made.cards()) == set(made.scripts)
+    for name, ran in ran_without_the_toolbox(made.scripts.values(), tmp_path / "away").items():
         assert ran.result is not None, ran.printed
         assert ran.result["verdict"] == "matches", (name, ran.result["differences"])
 

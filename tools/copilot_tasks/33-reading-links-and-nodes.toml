@@ -1,0 +1,99 @@
+# The Copilot evaluation's tasks for copilot/33-reading-links-and-nodes.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# Report's text is one the Toolbox makes on planted data, shortened by whole sentences.
+
+[[task]]
+id = "T3301"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My explore Report says that 882 of my 900 orders found a bake. So order_id is the right key?
+"""
+report = """
+clean-bakes-1, linked by order_id: 882 of 900 Target rows have a match. For 869 Target rows, at least
+one matching row was known before the cutoff. The next two shares count pairs, not Target rows. Of the
+pairs where the cutoff and the matching row's time are both there, the matching row was known before
+the cutoff in 85.2%. The share is 51.4% with the keys shuffled, so that rows are paired at random: the
+mean of 19 shuffles. The share as linked is more than in any of the 19 shuffles. Finding a match
+doesn't show that a key is right: two unrelated datasets both numbered from 1 match in full.
+[record:links-clean-orders-1]
+"""
+must_cite = ["record:links-clean-orders-1"]
+good_answer = """
+The match alone doesn't show it: two unrelated datasets both numbered from 1 match in full
+(record:links-clean-orders-1). The times do run the right way: in 85.2% of the matched pairs the bake
+was known before the cutoff, against 51.4% with the keys shuffled, more than in any of the 19 shuffles.
+Ask whoever keeps the bakes whether their order_id names the same order.
+"""
+
+[[task]]
+id = "T3302"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+The Report says to check this link before I use its columns. What is wrong, and where do I fix it?
+"""
+report = """
+Check this link before you use its columns.
+Linked by batch, the matching rows of clean-tests-2 were known before the cutoff in 48.7% of the pairs,
+and in 49.1% with the keys shuffled, the mean of 19 shuffles. The share as linked is no more than in at
+least one of the 19 shuffles, so the match could be chance. Check batch at its source: does it name the
+same thing in both datasets? If not, put the right key in with a Cleaning script.
+[record:links-clean-parts-1]
+"""
+must_cite = ["record:links-clean-parts-1"]
+good_answer = """
+The key batch does no better than chance here: the matching rows were known before the cutoff in 48.7%
+of the pairs, and in 49.1% with the keys shuffled (record:links-clean-parts-1). Ask at the source
+whether batch names the same thing in both datasets. If it doesn't, put the right key in with a
+Cleaning script, then run prepare and explore again. The Run file isn't the place to mend it.
+"""
+
+[[task]]
+id = "T3303"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Should we stop collecting the bake data? The Report says it adds nothing.
+"""
+report = """
+What each Node adds in turn. The order is the one in which the Nodes' values were known. clean-sites-1
+comes first. Median miss on its columns alone: 9.041 (95% interval 8.185 to 10.05).
+clean-bakes-1 is not shown to add to the prediction: its gain is −0.04582 (95% interval −0.6413 to
+1.177), and that interval holds 0. The median miss goes from 9.041 to 9.087.
+A gain depends on its place in the order. A gain is in prediction alone. [table:node-gains-value]
+"""
+must_cite = ["table:node-gains-value"]
+good_answer = """
+The Report says less than that: the bakes are not shown to add to the prediction. Their gain is
+−0.04582, with an interval from −0.6413 to 1.177, which holds 0 (table:node-gains-value). A gain inside
+that interval fits these rows too. It also depends on the bakes' place in the order, after
+clean-sites-1. So it doesn't say that the bakes are useless, and stopping is your choice.
+"""
+
+[[task]]
+id = "T3304"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My explore run's Report says this about the dates in our staffing, which is in another dataset than our orders.
+What does it mean for my scores, and what can I do about it?
+"""
+report = """
+There are only dates in clean-staffing-1's worked_on, with no time of day, so the order within the day
+isn't known: 400 of the 400 Training rows read a row of clean-staffing-1 from the day of their outcome,
+and the date alone doesn't show that it was known before it. If it was written after the outcome, the
+scores can look better here than they would on new rows. To be surer, attach times of day: name a
+column that holds them as known_at for clean-staffing-1 in the Run file's links.datasets. Or, where an
+earlier day's value is what mattered, link it by that day in the Run file's links.datasets, in a column
+that both datasets have. [record:links-clean-orders-1]
+"""
+must_cite = ["record:links-clean-orders-1"]
+good_answer = """
+All 400 of the 400 Training rows read a staffing row from their outcome's own day, and worked_on has no
+time of day, so nothing shows that the row was known first (record:links-clean-orders-1). The run read
+them all the same. If they were written after the outcome, the scores can look better than on new rows.
+To be surer, name a staffing column with times of day as `known_at`, or link the staffing by an earlier
+day: file `31-linking-datasets.md` writes either.
+"""

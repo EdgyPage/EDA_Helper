@@ -180,3 +180,104 @@ def clean(chunk: pd.DataFrame) -> pd.DataFrame:
     return chunk
 ```
 """
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out ones before the file was tuned.
+
+[[task]]
+id = "T0307"
+split = "dev"
+kind = "cleaning_script"
+prompt = """
+My Raw data source crates.csv has crate_id, weight_kg and depot. A weight more than twice the mean of
+weight_kg is a typo: make it missing. Over the whole file that mean is 12.4.
+"""
+raw_source = "crates.csv"
+raw_data = """crate_id,weight_kg,depot
+1,20.5,north
+2,26.1,north
+3,NULL,south
+4,58,south
+5,24.8,south
+"""
+compare_rows = true
+good_answer = """
+```python
+import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    weight = pd.to_numeric(chunk["weight_kg"], errors="coerce")
+    chunk["weight_kg"] = chunk["weight_kg"].mask(weight > 2 * 12.4)
+    return chunk
+```
+"""
+
+[[task]]
+id = "T0308"
+split = "held_out"
+kind = "cleaning_script"
+prompt = """
+In my Raw data source ovens.csv, with the columns reading_id, temp_c and line, leave out the rows whose
+temp_c is more than 30 below the average temperature: the probe had come loose. Keep the rows with no
+temp_c. The average of the year's file is 201.5.
+"""
+raw_source = "ovens.csv"
+raw_data = """reading_id,temp_c,line
+1,150.5,a
+2,171.5,a
+3,,b
+4,168,b
+5,172,b
+"""
+compare_rows = true
+good_answer = """
+```python
+import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    temp = pd.to_numeric(chunk["temp_c"], errors="coerce")
+    is_loose = temp < 201.5 - 30
+    chunk = chunk[~is_loose]
+    return chunk
+```
+"""
+
+[[task]]
+id = "T0309"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My Cleaning script orders-1.py keeps a random half of the rows, and writes the depot name "Málaga" in full. It is
+written and does what I want on one try. Is there anything to check about it before I run prepare? Name the table you go by, by its
+id.
+"""
+report = '''
+The Types form's row for the column the script changes: depot | categorical | Malaga, Leon, Vigo. [table:types-form]
+Script orders-1.py: is_kept = np.random.random(len(chunk)) < 0.5
+'''
+must_cite = ["table:types-form"]
+good_answer = """
+Two things. The random draw has no seed, so each run would keep other rows: set one, such as with
+`np.random.default_rng` and a seed of your choice. And "Málaga" isn't plain English letters, so save the script as UTF-8, or
+prepare refuses it. The Types form writes the depot as Malaga (table:types-form), so check which spelling you want.
+"""
+
+[[task]]
+id = "T0310"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Every time I run prepare again, the rows my Cleaning script samples are different ones, and my colleague's editor saved the
+script as "ANSI". What do I change in the script or its file? Name the table you go by, by its id.
+"""
+report = '''
+Script visits-2.py: chunk = chunk[chunk["site"].ne("TEST") | (np.random.random(len(chunk)) < 0.1)]
+The column it reads, from the Types form: site | categorical | north, south, TEST. [table:types-form]
+'''
+must_cite = ["table:types-form"]
+good_answer = """
+Set the seed of the random draw, so that each run keeps the same rows: draw from
+`np.random.default_rng` with a seed you choose. Then save the script as UTF-8, not ANSI, or prepare refuses it. The
+column site it reads can stay as the Types form has it (table:types-form).
+"""

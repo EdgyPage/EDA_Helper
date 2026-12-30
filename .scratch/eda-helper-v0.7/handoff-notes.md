@@ -42,6 +42,34 @@ stops there. For 0.7, one funnel from a raw column to the forms worth trying, ea
 - Making an experiment's design, where today the Toolbox reads one the person made.
 - Reading events as rows, or in sequence, in place of one row a Unit.
 
+## What the last readings of 0.6 left
+
+From 0.6's [30](../eda-helper-v0.6/issues/30-the-guides-and-copilot-files-for-0.6.md): the
+[beginner reader's walk](../eda-helper-v0.6/reports/30-beginner-reader.md), by its stop numbers, and the
+[persona sweep](../eda-helper-v0.6/reports/30-persona-sweep.md). The rest of the reader's stops were mended in 0.6.
+
+- **Stop 22:** the Split's warning repeats its floors for each supplier. One line with the lowest, then a table.
+- **Stop 23:** the README's step 19 holds two stops in two bullets. A list of what to do, with the reasons after it.
+- **Stop 24:** the Run plan's Proposal is one long paragraph. "12 of the 12 listed are not known" reads as a fault.
+- **Stop 27:** each model's life lists its parameters as raw JSON, above nothing a reader needs. Fold them.
+- **Stop 33:** say on the page which numbers a Replay script leaves out, in place of only in the script.
+- **Stop 34:** a model has three names: on the page, its identifier, and its weights files' (with a space).
+
+Choices for the user on what a Report shows, from the sweep:
+
+- **The overview's top:** the warnings on the chosen models, the claims checked and the scripts sit in a fold above the
+  findings. Put each warning with its finding, and give the fold a link.
+- **Links inside a page:** several headings can't be linked to, and three of explore's tables share one id. Many asked.
+- **The question about a missing arrow:** say which way it would run, from the two Nodes' times. Three asked.
+- **Forecast's overview:** the warning that STL was left out is the same under every site. Say it once.
+- **Page length:** Model selection, Process performance, Segments and Confirmation. Behind 9 of round 10's 15 misses.
+- **0.5's list still stands:** each whole site's scores under a Segment graph, each site's late share in describe, a group's
+  planned rows in the experiment, the penalty of describe's adjusted graph, and the E-value on the rows set aside.
+
+**The best level across explore's Segments.** 0.4 built it (`segments_best_level.py`) and its tests pass, but no step of
+explore calls it, so no Report has ever shown it. Either wire it, which adds a comparison to each Grouping column's
+Segments, or take it out. The guide no longer says that explore runs it.
+
 ## Leads that may only reflect a row's size
 
 The user, 2026-12-25, on 0.6's [39](../eda-helper-v0.6/issues/39-v1s-release-findings.md): "Go in .7 notes".
@@ -122,3 +150,15 @@ Found by 0.6's [34](../eda-helper-v0.6/issues/34-effects-and-experiments-replay.
 change the model. On 60 made series of each kind the misses changed by chance alone, but on the example's West series they went from
 442 to 601, and South's from 928 to 1,013. Try choosing among a few d by the held-out weeks themselves, which are comparable across
 d, and measure it on series of many lengths. A new row with no date also has no history in a predicting script (26).
+
+## The speeds, on an idle computer (0.6's 38)
+
+The shipped `eda_helper/rates.json` is 21 December's, from before 0.5's search was finished. Measure the Runtime profile as
+`docs/runtime-growth.md` says, once 0.7's steps are settled, with nothing else running (other sessions and Codex too), and refresh the rates
+from it. Ask the user for the time first. Check the load before, during and after, and throw the run away if anything else ran.
+
+## `predict` in the Toolbox takes fewer models than the scripts do
+
+Found at 0.6's end: `run.model(...).predict(...)` refuses a model that reads a mean over a group, which is nearly every one once those features
+are accepted, and can't open a model that the search found, which is what explore picks. The predicting script does both. Either teach
+`predict` the same, or have it run the script's own functions.

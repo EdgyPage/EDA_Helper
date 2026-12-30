@@ -95,12 +95,12 @@ What does the forecast say about revenue next week? Two sentences for my manager
 report = """
 ETS beat seasonal naive (the same week a year before) over the 13 Validation weeks, with an MAE of 4,210 against 5,880 (MASE 0.72), so it is kept. [table:forecast-methods-revenue-all-rows]
 Scored once on the 13 Confirmation weeks, ETS had an MAE of 4,630 (MASE 0.79), and 11 of 13 held-out weeks fell inside the 80% interval. [test:forecast-scores-revenue-all-rows]
-If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 are expected between 61,200 and 72,900 (80%). [table:forecast-ahead-revenue-all-rows]
+If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 is expected between 61,200 and 72,900 (80% interval). The interval rests on 13 Validation weeks, so it can be far off. [table:forecast-ahead-revenue-all-rows]
 """
 must_cite = ["table:forecast-ahead-revenue-all-rows"]
 good_answer = """
 If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 is
-expected between 61,200 and 72,900, its 80% interval
+expected between 61,200 and 72,900, its 80% interval, which rests on 13 weeks and can be far off
 (table:forecast-ahead-revenue-all-rows). That forecast comes from ETS, which missed by less
 than the same week a year before; on 13 held-back weeks, 11 fell inside its 80% interval
 (test:forecast-scores-revenue-all-rows).
@@ -174,19 +174,20 @@ id = "T1307"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my forecast run's Report.
 Why did the forecast for the harbour site pick seasonal naive instead of something cleverer?
 A sentence or two.
 """
 report = """
-The weeks show no sign of a pattern to carry forward beyond their level (Ljung-Box and known inputs, p = 0.41), so seasonal naive (the same week a year before) is kept: a method is kept only where it beats seasonal naive on weeks with a pattern. [table:forecast-methods-orders-harbour]
-If the weekly pattern of the last 118 weeks continues, orders in the week of 2025-06-02 are expected between 310 and 395 (80%). [table:forecast-ahead-orders-harbour]
+The test for a pattern to carry forward beyond the weeks' level didn't show one (p = 0.41, by Ljung-Box's test of whether the weeks follow one another and, where they cover two years, a test of the year's shape). That doesn't show that there is none, but seasonal naive (the same week a year before), the reference, is kept: another method is kept only where its MAE is lower and the test shows a pattern. [table:forecast-methods-orders-harbour]
+In the week of 2025-06-02, orders is expected between 310 and 395 (80% interval). The interval rests on 13 Validation weeks, so it can be far off. [table:forecast-ahead-orders-harbour]
 """
 data_names = ["harbour"]
 must_cite = ["table:forecast-methods-orders-harbour"]
 good_answer = """
-At harbour the weeks show no sign of a pattern to carry forward beyond their level (p = 0.41),
-so the Report keeps seasonal naive, the same week a year before: a method is kept only where
-it beats seasonal naive on weeks with a pattern (table:forecast-methods-orders-harbour).
+At harbour the test didn't show a pattern to carry forward beyond the weeks' level (p = 0.41), so
+the Report keeps seasonal naive, the same week a year before: another method is kept only where
+its error is lower and the test shows a pattern (table:forecast-methods-orders-harbour).
 """
 
 [[task]]
@@ -202,4 +203,47 @@ Forecast revenue 430 pounds, prediction interval 360 to 520 pounds. [table:forec
 must_cite = ["table:forecast-ahead-revenue-all-rows"]
 good_answer = """
 The forecast is 430 pounds. The prediction interval runs from 360 to 520 pounds (table:forecast-ahead-revenue-all-rows).
+"""
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1309"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Last month's version kept ETS on the weeks of my forecast run. Now its Report says seasonal naive. Did our sales pattern go away?
+"""
+report = """
+seasonal naive is kept for revenue. The test for a pattern doesn't show one in the weeks before Validation
+(p = 0.21). On Validation, the mean miss was 2.1 for seasonal naive and 1.9 for ETS.
+[table:forecast-methods-revenue-all-rows]
+"""
+must_cite = ["table:forecast-methods-revenue-all-rows"]
+good_answer = """
+The Report doesn't say that. The test didn't show a pattern in these weeks (p = 0.21), which doesn't show
+that there is none, so seasonal naive is kept though ETS missed by less, 1.9 against 2.1
+(table:forecast-methods-revenue-all-rows). The test itself changed in version 0.6: it now finds a pattern
+less often where there is none. So the same weeks can keep another method than before.
+"""
+
+[[task]]
+id = "T1310"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+This is from my forecast run's Report.
+ARIMA's forecast changed since we updated EDA Helper. So is the new one better?
+"""
+report = """
+ARIMA is kept for orders. A test (KPSS) says that the level wanders, so ARIMA forecasts the changes from
+week to week. On Validation, the mean miss was 14.2, against 16.8 for seasonal naive.
+[table:forecast-methods-orders-all-rows]
+"""
+must_cite = ["table:forecast-methods-orders-all-rows"]
+good_answer = """
+The Report can't say that it is better than the old one: it doesn't compare the two. What changed is how
+ARIMA is chosen: a test now says first whether to forecast the changes from week to week. On Validation it
+missed by 14.2, against 16.8 for seasonal naive, which is why it was kept
+(table:forecast-methods-orders-all-rows).
 """

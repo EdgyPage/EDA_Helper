@@ -28,8 +28,8 @@ from .records import ArtifactData, StepInputs
 from .report_pages import Section
 from .report_topics import Contribution
 from .run_summary import (ARTIFACT_ID, CANT_ESTIMATE, STUDY_RUNS, WHOLE_PIECE,
-                          estimate_has_range, estimate_text, is_from_shipped_rates,
-                          now_and_earlier, time_text)
+                          estimate_has_range, estimate_opening, estimate_text,
+                          is_from_shipped_rates, now_and_earlier, time_text)
 from .text import number_text, percent_text
 from .wording import count_of
 
@@ -242,5 +242,5 @@ def _estimate_said(estimate: pd.DataFrame) -> str:
     if estimate_has_range(estimated):
         spread = (" The range in brackets shows the totals at each step's fastest and "
                   "slowest recorded times per operation.")
-    return (f"The Run plan estimated {estimated}. It used rates from {source} for "
+    return (f"{estimate_opening(estimate)} {estimated}. It used rates from {source} for "
             f"the work it could count.{spread}")

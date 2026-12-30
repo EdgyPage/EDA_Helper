@@ -158,6 +158,7 @@ id = "T0811"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my explore run's Report.
 Is the Cox model any good at telling which tickets close sooner? Two sentences.
 """
 report = """
@@ -256,34 +257,7 @@ explore goes on from its models step.
 "suite.interactions" = 20
 "suite.interaction_models" = 5
 
-[[task]]
-id = "T0815"
-split = "held_out"
-kind = "run_file_edit"
-prompt = """
-My Split kept more of the rare strata than the data hold. When the models are fitted, give
-each stratum its original share.
-"""
-start_sections = """{"objective": {"question": "What goes with a late order?",
-  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
-  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
-  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
-  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
-good_answer = """
-`suite.fit_weights` "stratum" gives each stratum its original share of the fit. A change to
-`suite.fit_weights` makes the Run plan again, then explore goes on from its models step.
-
-```json
-{
-  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
-            "pin": {}, "budget": null, "fit_weights": "stratum", "notes": ""}
-}
-```
-"""
-
-[task.expect]
-"suite.fit_weights" = "stratum"
-
+# No fit reads `suite.fit_weights` in 0.6, so the answer is no.
 # Ticket 87 of the 0.5 build wrote the tasks below, the held-out ones before the file was
 # edited. Each Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences.
 
@@ -292,22 +266,21 @@ id = "T0816"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-The Run plan says 95 model fits. Will the run make all 95 for every Target?
+The Run plan says 95 model fits. Will the run make exactly 95?
 """
 report = """
-In all, the plan makes at most 95 model fits. The run makes fewer fits where a list turns out empty or
-the same as another. suite.rounds is "one". It sets how much the search rules out, and is apart from
-successive halving's halving rounds. Before each Target's search, the Target gate checks whether two
-simple models show evidence of predicting it. Where they don't, and no plain fit is shown to beat the
-baseline either, the search stops for that Target and the fits planned here for its search aren't made.
+In all, the plan makes 95 model fits. These are the fits the plan expects, and the search can make more
+or fewer. Where Predictor lists come out the same or empty, the stages make fewer fits and halving can
+try more settings. The count can also change where class balancing adds rows, where k-nearest neighbours
+fails its own check, or where a model can't be fitted.
 [table:run-plan-search]
 """
 must_cite = ["table:run-plan-search"]
 good_answer = """
-No: 95 is the most the plan makes, for all the Targets together (table:run-plan-search). The run makes fewer where a
-Predictor list turns out empty or the same as another. At `suite.rounds` "one", it also makes none of a
-Target's search fits where two simple models show no evidence of predicting it and no plain fit is
-shown to beat the baseline.
+Not exactly: 95 is what the plan expects, and the search can make more or fewer (table:run-plan-search).
+Where two Predictor lists come out the same, or one is empty, the stages make fewer fits and halving can
+try more settings. The count can also change where class balancing adds rows, where kNN fails its own
+check, or where a model can't be fitted.
 """
 
 [[task]]
@@ -337,3 +310,76 @@ the distributions, the unusual rows and drift, the tests and the pruning. Run `r
 
 [task.expect]
 "suite.only" = ["ols", "knn", "gradient_boosting"]
+
+# Ticket 30 of the 0.6 build wrote this one, in place of the edit T0815 asked for.
+
+[[task]]
+id = "T0819"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Make the prediction intervals hold 95 of every 100 outcomes, instead of the usual 90.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.coverage` is the share of outcomes an interval aims at. Explore goes on from its models step. Run
+`run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+           "pin": {}, "budget": null, "coverage": 0.95, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.coverage" = 0.95
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T0820"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I gave my explore run an hour for its search. The Run plan reads that as 240 fits, but then it counts only
+188. Did it lose some of my hour, and will I get all 188?
+"""
+report = """
+The search's budget is 60 minutes for each Target. The search reads it as 240 fits, in every run and on
+every computer. In all, the plan makes 188 model fits. These are the fits the plan expects, and the search
+can make more or fewer. The count can also change where class balancing adds rows, or where a model can't
+be fitted. The plan can make fewer fits than the budget's 240 for a Target, since a setting that makes a
+fit cost more than the model's default counts as more than one; a cheaper one counts as less.
+[table:run-plan-search]
+"""
+must_cite = ["table:run-plan-search"]
+good_answer = """
+Nothing was lost. A setting that makes a fit cost more than the model's default counts as more than one,
+so 188 fits can use a budget of 240 (table:run-plan-search). The 188 is what the plan expects, and the
+search can make more or fewer: the count changes where class balancing adds rows, or where a model can't
+be fitted.
+"""
+
+[[task]]
+id = "T0821"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+This is from the Run plan my explore run printed. Which of these will it fit for wait_minutes, and why
+isn't the random forest one of them?
+"""
+report = """
+For wait_minutes the run fits: baseline, ols, gradient_boosting, shallow_tree, quantile_median,
+quantile_p90. random_forest is proposed: it is fitted once its Proposal is accepted. [table:run-plan]
+"""
+must_cite = ["table:run-plan"]
+good_answer = """
+The run fits these for wait_minutes: baseline, ols, gradient_boosting, shallow_tree, quantile_median and
+quantile_p90 (table:run-plan). The random forest is only proposed so far: the run fits it once you accept
+its Proposal.
+"""

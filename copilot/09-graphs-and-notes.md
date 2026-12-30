@@ -1,4 +1,4 @@
-# Copilot file 09: Graphs and notes (EDA Helper 0.5.0)
+# Copilot file 09: Graphs and notes (EDA Helper 0.6.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Find the request in
 Patterns, follow what it names, then check the Self-check.

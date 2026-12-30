@@ -1,9 +1,7 @@
 # Keep one log of a run's decisions, and make each Replay script from it
 
 Every run writes `packet/run-log.csv`: one row for each decision it logs, by the person or by the
-Toolbox, in the order the steps ran. Explore and prepare log the choices inside their steps. The
-other Workflows log their Proposals, answers and changed columns, and not yet the choices inside
-their steps; the packet's README, the glossary and the change notes say so. A
+Toolbox, in the order the steps ran. Every Workflow logs the choices inside its steps. A
 Replay script's recipe is made from those rows and nothing else. What the recipe needs and the
 log doesn't hold is refused by name, so a log that leaves something out can't go unnoticed.
 
@@ -41,6 +39,21 @@ published, so a later version could give an old run another recipe.
   fitted, kept or dropped names its files.
 - **A run saved before the log has none.** A log that began part way would leave out what came
   before. Its Report says so.
+
+## A value the log doesn't hold
+
+A script's recipe is refused where the log lacks a value it needs: a row of an action, a column's
+row, or one parameter of a row. The refusal says in words what is missing, with the log's own name
+for it in brackets, such as "how the classes were balanced for the fit (class_balance, in
+model_fitted)". The words come from the dictionary of actions. Nothing is guessed: a default put
+in its place would make a script of another model, and its scores would seem to disagree with the
+Report's.
+
+The Report goes on. Its numbers come from the steps' results, and not from the log, so a gap in the log
+makes none of them wrong. The refusal costs that model or estimate that script alone, through
+the one catch every script passes (`refusals.made_or_reason`), and the Report, the packet's
+README and the run's print say which script is missing and why. A bug in the code still stops the
+run, since what it would leave out isn't known.
 
 ## Where it is
 

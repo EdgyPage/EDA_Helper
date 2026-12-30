@@ -323,3 +323,92 @@ good_answer = """
 [task.expect]
 "suite.only" = ["ols", "gradient_boosting"]
 "suite.notes" = "quick run"
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out ones before the file was tuned.
+
+[[task]]
+id = "T0712"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+prepare refused my Cleaning script orders-1.py: it says that the script "isn't UTF-8 text". Can you correct my script? And did
+it spoil the table it had written? Name that by its id.
+"""
+report = '''
+Refused: The Cleaning script orders-1.py isn't UTF-8 text, so the run can't keep a copy of it. Open it in the editor it was written in and save it as UTF-8 in the Study's cleaning/ folder (in Notepad, File, Save As, then UTF-8 under Encoding), then run run.go() again.
+The run had written record:raw-data before it stopped.
+'''
+must_cite = ["record:raw-data"]
+good_answer = """
+Nothing in the script's code is wrong: the file isn't saved as UTF-8. Your Raw data is as it was
+(record:raw-data).
+
+1. Open orders-1.py in the editor it was written in.
+2. Save it as UTF-8 in the Study's cleaning/ folder. In Notepad: File, Save As, then UTF-8 under Encoding.
+3. Run `run.go()` again.
+"""
+
+[[task]]
+id = "T0713"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+prepare refused orders-march.csv: it says that the file "isn't UTF-8 text". Do I need to change how it is read? And are the
+files it read before still fine? Name them by their id.
+"""
+report = '''
+Refused: "orders-march.csv" isn't UTF-8 text, so it can't be read as Raw data. Save it as UTF-8, the usual setting for CSV files (in Excel, Save As "CSV UTF-8"), then run the step again.
+The files read before it are listed in record:raw-data.
+'''
+must_cite = ["record:raw-data"]
+good_answer = """
+No code changes: the fix is by hand. orders-march.csv isn't UTF-8 text.
+
+1. Open orders-march.csv in Excel.
+2. Choose File, Save As, then CSV UTF-8, and save it in the Study's raw/ folder under the same name.
+3. Run `run.go()` again. The files listed in record:raw-data need nothing.
+"""
+
+[[task]]
+id = "T0714"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I ran run.apply_edit("run.edit.json") twice by mistake. The second time I got "Refused: run.json has changed since the
+Dashboard opened it". Did I break something, such as the run's results? Name them by their id.
+"""
+report = '''
+Refused: run.json has changed since the Dashboard opened it, so applying run.edit.json to run-explore-late-1 could undo that change. Make the edit again from run-explore-late-1's run.json as it is now: open it in the Dashboard, or open the run's own Dashboard in its folder, which the run writes again each time the Toolbox changes its Run file.
+The run's last finished step wrote table:leaderboard-late.
+'''
+must_cite = ["table:leaderboard-late"]
+good_answer = """
+Most likely nothing is wrong. The first call applied the edit, which changed run.json, so the second was
+refused and wrote nothing. The run's results, such as table:leaderboard-late, are as they were. Open run.json and check that your change is there. If it is, nothing is
+left to do: go on with `run.go()`. If it isn't, open run.json in the Dashboard again, redo the edit, save it, and
+apply it with `run.apply_edit`.
+"""
+
+[[task]]
+id = "T0715"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+I saved an edit in the Dashboard, then answered two Proposals in the notebook. Now applying the edit gives "Refused:
+run.json has changed since the Dashboard opened it". How do I get my change in, and is the table of my types still as it was? Name
+it by its id.
+"""
+report = '''
+Refused: run.json has changed since the Dashboard opened it, so applying run.edit.json to run-prepare-orders-2 could undo that change. Make the edit again from run-prepare-orders-2's run.json as it is now: open it in the Dashboard, or open the run's own Dashboard in its folder, which the run writes again each time the Toolbox changes its Run file.
+The run's last finished step wrote table:types-form.
+'''
+must_cite = ["table:types-form"]
+good_answer = """
+Your answers in the notebook changed run.json after the Dashboard opened it, so the edit was refused and
+nothing was written: your answers and table:types-form are as they were.
+
+1. Open run.json and look for your change. If it is there, nothing is left to do.
+2. If not, open run.json in the Dashboard again and redo the edit.
+3. Save run.edit.json into the run's folder.
+4. Run `run.apply_edit("run.edit.json")`, then `run.go()`.
+"""

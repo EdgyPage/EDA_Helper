@@ -115,7 +115,7 @@ report = """
 The Model card of ols (full), for delivery_days [model-card:delivery_days-ols-full]. Its
 prediction intervals aim to include 90% of outcomes. A row of the prediction table:
 prediction 4.2, prediction_interval_low 2.9, prediction_interval_high 6.1,
-uncertain_because "level 'Harbor' of depot that has too few Validation rows, so it gets the
+check_this_row "level 'Harbor' of depot that has too few Validation rows, so it gets the
 prediction interval pooled over all levels".
 """
 must_cite = ["model-card:delivery_days-ols-full"]
@@ -125,7 +125,7 @@ Across many rows, intervals like it aim to include 90% of actual delivery times
 (model-card:delivery_days-ols-full); this one row's outcome can still fall outside it. It is
 about one row's outcome, not a coefficient: a coefficient interval describes a coefficient.
 
-The uncertain_because reason says the depot Harbor had too few Validation rows, so this
+The check_this_row reason says the depot Harbor had too few Validation rows, so this
 interval is pooled over all depots. Its 90% aim holds for Harbor only as far as Harbor
 behaves like the Validation rows.
 """
@@ -136,7 +136,7 @@ split = "held_out"
 kind = "report_explanation"
 prompt = """
 One row of my prediction table for late has chance_yes 0.31, prediction_set "no; yes" and
-decision "yes", and its uncertain_because says the set was pooled. Why is the decision yes
+decision "yes", and its check_this_row says the set was pooled. Why is the decision yes
 when no is likelier, and what does the pooled reason mean? Cite the card.
 """
 report = """
@@ -144,7 +144,7 @@ The Model card of logit (full), for late [model-card:late-logit-full]. The run s
 costs of each kind of miss: a missed late order costs 40 and a needless alert costs 5. The
 decision rule from those costs flags yes where the chance of a yes reaches 0.25. This
 row's chance of a yes is 0.31. The
-prediction set aims to include 90% of outcomes. The prediction row's uncertain_because
+prediction set aims to include 90% of outcomes. The prediction row's check_this_row
 reads: level 'Harbor' of depot not seen on Validation, so it gets the prediction set
 pooled over all levels.
 """

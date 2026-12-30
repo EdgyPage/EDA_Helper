@@ -1,0 +1,61 @@
+# The Copilot evaluation's tasks for copilot/39-fewer-predictors.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 87 of the 0.5 build wrote these as file 26's T2605 and T2606, the held-out one before that
+# file was written; ticket 30 of the 0.6 build moved them here with the part they measure. Each
+# Report's text is one 0.5.0 makes, on synthetic data, shortened by whole sentences.
+
+[[task]]
+id = "T3901"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+This table is from my explore run's Report.
+Could we use a model with fewer Predictors than the winner without losing much? My colleague wants
+the smallest one that works.
+"""
+report = """
+The best model of each size group for order_value. Each row is the best ranked model of one size
+group, those that read 1-2, 3-4, 5-8, 9-16 or 17+ Predictors, the best model overall first. The loss
+minus the best model's is the model's Validation loss (the median miss) minus the best model's, with
+its 95% interval, paired on the same resamples; above 0 is worse. n = 972.
+[table:size-groups-order_value]
+size group | best model | Predictors | loss minus the best model's | interval low | interval high | against the best
+17+ | gradient_boosting (pruned) | 25 | 0 | 0 | 0 | the best
+5-8 | robust_regression (searched 1) | 8 | 7.666 | 4.935 | 14.7 | shown worse on these rows
+1-2 | knn (searched 2) | 1 | 11.63 | 7.554 | 18.68 | shown worse on these rows
+"""
+must_cite = ["table:size-groups-order_value"]
+good_answer = """
+On these rows, a smaller model costs accuracy. The winner, gradient_boosting (pruned), reads 25
+Predictors. The best of those reading 5-8, robust_regression (searched 1) with 8, has a median miss
+7.666 higher (95% interval 4.935 to 14.7), and the best of those reading 1-2, knn (searched 2) with 1,
+one 11.63 higher (7.554 to 18.68). The Report marks both "shown worse on these rows"
+(table:size-groups-order_value). Whether that loss is worth a shorter list is your choice; the
+Report picks nothing by size.
+"""
+
+[[task]]
+id = "T3902"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What is gamma_regression's "smallest list", and did the run use it? How would I get it?
+"""
+report = """
+A model's smallest list is the one with the fewest Predictors whose Validation loss is within one
+standard error (how far a score tends to move by chance alone) of its best list's. The smallest list
+shows how few Predictors scored about as well on these rows, and it is never the pick: in trials on
+made-up data, some models' smallest lists did worse on new rows than one standard error allows.
+Each model's smallest list for order_value. The loss is the median miss. n = 972.
+[table:smallest-lists-order_value]
+model | best list | Predictors in best | best loss | best loss plus one standard error | smallest list | Predictors in smallest | smallest list's loss | loss minus the best list's | interval low | interval high | to have the smallest list, in suite.pin
+gamma_regression | full | 35 | 53.17 | 55.41 | full | 8 | 54.53 | 1.351 | −2.979 | 4.44 | "gamma_regression": {"predictors": "full", "fills": "none", "features": "off", "interactions": 0}
+"""
+must_cite = ["table:smallest-lists-order_value"]
+good_answer = """
+It is gamma_regression's list with the fewest Predictors that scored about as well as its best: 8
+Predictors in place of 35, with a median miss of 54.53 against 53.17, within one standard error, up
+to 55.41 (table:smallest-lists-order_value). The difference is 1.351, with an interval from −2.979 to
+4.44. The run shows it and never picks it. To have it, copy the row's last cell into the Run file's
+`suite.pin`: file `20-the-guided-search.md` writes it.
+"""

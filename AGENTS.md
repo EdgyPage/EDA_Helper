@@ -19,9 +19,10 @@ edit tool for repository changes. A passing test suite checks the tree. The pre-
 review checks the outgoing commits.
 
 EDA Helper v1 is charted through the wayfinder map at `.scratch/eda-helper-v1/map.md`; read
-its Notes before working any of its tickets. The build in progress is 0.5's, at
-`.scratch/eda-helper-v0.5/map.md`: start from its handoff, `.scratch/eda-helper-v0.5/handoff.md`
-(what is merged, in flight, next, and waiting on the user), then its `decisions.md`. The
+its Notes before working any of its tickets. The build in progress is 0.6's, at
+`.scratch/eda-helper-v0.6/map.md`: start from its handoff,
+`.scratch/eda-helper-v0.6/issues/47-pick-up-0.6-here.md` (what is left, what was skipped, and
+what waits on the user), then its `decisions.md`. The
 user's standing rules for every build are in `docs/agents/working-rules.md`; read them before
 any work. The rules here are ported from the sibling repo SQL-Composer (`../SQL-Composer`),
 adapted to this one.

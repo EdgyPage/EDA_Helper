@@ -367,6 +367,13 @@ def test_with_no_direction_that_is_better_no_level_is_called_best() -> None:
     assert "site east, the site with the most rows" in text
 
 
+def test_a_level_compared_again_is_against_the_level_the_earlier_estimate_used() -> None:
+    text = _against_the_best(is_best=False, is_earlier=True)
+
+    assert "best" not in text and "the most rows" not in text
+    assert "site east, the site the earlier estimate compared with" in text
+
+
 def test_a_level_against_the_best_reads_inside_the_drawn_graph_conditional() -> None:
     sentence = wording.graph_conditional_sentence(_against_the_best())
 
@@ -396,6 +403,14 @@ def test_the_factor_clause_opens_a_claim_about_a_factor() -> None:
     sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM)
 
     assert sentence == f"Since layout was assigned at random, {FACTOR_CLAIM}."
+
+
+def test_where_the_assignment_looks_unplanned_the_claim_isn_t_opened_by_the_clause() -> None:
+    sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM, looks_as_planned=False)
+
+    assert sentence == ("The groups' sizes don't look like the planned assignment, so this may "
+                        f"not be layout's doing: {FACTOR_CLAIM}.")
+    assert _factor_found(sentence, ["layout"]) == ["drives"]
 
 
 def test_causal_words_are_allowed_inside_the_factor_clause_of_a_factor() -> None:

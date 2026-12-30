@@ -74,6 +74,7 @@ id = "T0504"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my explore run's Report.
 Is the distance result significant? My manager wants a yes or no and one line on why.
 """
 report = """
@@ -94,6 +95,7 @@ id = "T0505"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my Report.
 What's the average order value online against in store, and how much bigger is it online?
 """
 report = """
@@ -113,6 +115,7 @@ id = "T0506"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from my periods run's Report.
 Summarise this for my manager: is the Christmas peak proven now?
 """
 report = """
@@ -135,6 +138,7 @@ id = "T0507"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is from the Types form in my prepare run's Report.
 What share of order_date is missing? I need a percentage for the data quality slide.
 """
 report = """
@@ -174,6 +178,7 @@ id = "T0509"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is the Run summary from my Report.
 My explore run took nearly half an hour. Which step took the time, and does it mean something
 is wrong with my data?
 """
@@ -202,6 +207,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["18"]
 prompt = """
+This is from my explore run's Report.
 Did my data change between the parts? Should I worry about the model?
 """
 report = """
@@ -228,6 +234,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["18"]
 prompt = """
+This is from my explore run's Report.
 Which Predictor matters most for late orders? Is it the reason they're late?
 """
 report = """
@@ -287,6 +294,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["18"]
 prompt = """
+This is from my explore run's Report.
 Our customer wants a Cpk of 1.33 for fill_time. Where do we stand?
 """
 report = """
@@ -334,6 +342,7 @@ split = "held_out"
 kind = "report_explanation"
 loads_with = ["18"]
 prompt = """
+This is from my explore run's Report.
 What does the churn curve say about basic and premium customers? Some customers haven't
 churned yet; were they dropped?
 """

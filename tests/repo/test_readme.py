@@ -22,6 +22,7 @@ import io
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -53,6 +54,7 @@ INLINE_CODE = re.compile(r"`([^`\n]+)`")
 QUOTED_PRINTS = [
     "Started the run run-prepare-orders-1",
     "Opened the run run-prepare-orders-1.",
+    "None of this run's 8 steps is done yet",
     "Step 3 of 8: Propose each column's type",
     RUN_WAITS,
     "Proposals accepted in bulk: 14",
@@ -72,11 +74,19 @@ QUOTED_PRINTS = [
     "The checks of each column's role found no problem.",
     "No Proposal waits for a Decision now",
 ]
-# What the README quotes the explore run printing that counts Proposals a screen's borderline
-# result can tip: quoted as the floor pins (requirements.txt) print them, and checked printed
-# only there, since newer libraries may make one or two more or fewer (user decision
+# What the README says explore's second stop makes, by the kind each Proposal's id starts with
+# and its Target. They are a person's run, at the floor pins (requirements.txt) and the
+# Toolbox's own `intervals.RESAMPLES`. The walk's few resamples (`explore_walks.RESAMPLES`) give
+# other intervals, so it also makes MADE_AT_FEW_RESAMPLES, and prints FLOOR_COUNTS. All are held
+# only at the floor, since newer libraries may make one or two more or fewer (user decision
 # 2026-12-14; at the newest, the interaction screen passes one more Interaction feature).
-FLOOR_COUNTS = ["Proposals accepted in bulk: 31"]
+README_COUNTS = {("feature", "order_value"): 8, ("interaction", "order_value"): 8,
+                 ("model", "order_value"): 5, ("feature", "late"): 5,
+                 ("interaction", "late"): 3, ("model", "late"): 0}
+LATE_FOREST = "model:late:random_forest"
+MADE_AT_FEW_RESAMPLES = ["feature:late:splines:distance_km_log", LATE_FOREST]
+FLOOR_COUNTS = [f"Proposals accepted in bulk: "
+                f"{sum(README_COUNTS.values()) + len(MADE_AT_FEW_RESAMPLES)}"]
 # The headings of each Report the README names, by run.
 REPORT_HEADINGS = {
     "run-prepare-orders-1": ["Topic index", "The Raw data", "Each column", "The Types form",
@@ -91,11 +101,12 @@ REPORT_HEADINGS = {
 SHIPPED = ["eda_helper/", "eda_helper/guide.html", "copilot/", "copilot/00-start-here.md",
            "CHANGES.md", "LICENSE", "requirements.txt"]
 SHIPPED_FOLDERS = ("eda_helper/", "copilot/")
-# The model Proposals explore's step 6 makes and waits for, which the README's step 19
-# accepts at that stop and its step 21 reads (0.2 ticket 19, Q8).
+# The model Proposals explore's step 7 makes and waits for, which the README's step 19 accepts
+# at that stop and its step 21 reads (0.2 ticket 19, Q8). The walk makes LATE_FOREST too, which
+# the README says a person may see.
 MODELS_ACCEPTED = ["model:order_value:gamma_regression", "model:order_value:log_ols",
                    "model:order_value:robust_regression", "model:order_value:elastic_net",
-                   "model:order_value:random_forest", "model:late:random_forest"]
+                   "model:order_value:random_forest"]
 # How the Report marks a Proposal its step no longer made, as the README's step 21 quotes it.
 NO_LONGER_FOUND = "The step that made this Proposal ran again"
 # How the README's step 20 tells late's Leads from order_value's at harbour.
@@ -103,12 +114,14 @@ SMALL_LATE_GAPS = ("There the miss is only a little larger than overall, while a
                    "reaches several times the overall miss.")
 # File names the brief sections give as examples, which the walk doesn't make.
 EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1",
-                       "packet/cleaning/"]
-# Why every Lead of the example is partial, as the README's step 20 says it: two years of data,
-# and a Lead's persistence is tested only from three (`leads.YEARS_TO_TEST_PERSISTENCE`).
-EVERY_LEAD_PARTIAL = ("With two years of data, as here, every Lead is marked Partial: whether "
-                      "a Lead's extra miss persists into later data is tested only with three "
-                      "years or more.")
+                       "packet/cleaning/", "new-orders.csv", "predictions.csv"]
+# Why every shared-gap Lead of the example is partial, as the README's step 20 says it: two
+# years of data, and a Lead's persistence is tested only from three
+# (`leads.YEARS_TO_TEST_PERSISTENCE`). It quotes how the page opens each.
+PARTIAL_LEAD_OPENS = "Lead that didn't pass every check"
+EVERY_LEAD_PARTIAL = (f'opens "{PARTIAL_LEAD_OPENS}". With two years of data, as here, every '
+                      "one of them does: whether a Lead's extra miss persists into later data "
+                      "is tested only with three years or more.")
 # What the periods paragraph says of the Period set a periods run may not write.
 PERIOD_SET_ONLY_WHEN_KEPT = ("writes a **Period set**, the Derived set holding its Period "
                              "column, only when it keeps a Period, which the example may not")
@@ -176,7 +189,7 @@ def test_every_proposal_is_decided_the_models_the_readme_names_among_them(
     assert set(content["decisions"]) == {proposal["id"] for proposal in content["proposals"]}
     models = [proposal["id"] for proposal in content["proposals"]
               if proposal["id"].startswith("model:")]
-    assert models == MODELS_ACCEPTED
+    assert models == [*MODELS_ACCEPTED, LATE_FOREST]
     for proposal_id in models:
         assert content["decisions"][proposal_id]["answer"] == "accept"
         assert f"`{proposal_id}`" in tutorial_text()
@@ -190,6 +203,37 @@ def test_every_proposal_is_decided_the_models_the_readme_names_among_them(
             encoding="utf-8", newline="") as file:
         openings = [row["piece"] for row in csv.DictReader(file)]
     assert openings == list(TUTORIAL_TARGETS)
+
+
+def kind_and_target_of(proposal_id: str) -> tuple[str, str]:
+    """A models step's Proposal's kind and Target, from its id: `model:late:random_forest`, or
+    `interaction:late-<name>`."""
+    kind, rest = proposal_id.split(":", 1)
+    return kind, re.split("[:-]", rest)[0]
+
+
+@pytest.mark.skipif(not is_installed(pins_of(FLOOR)), reason="the counts are the floor pins'")
+def test_the_second_stop_makes_the_readme_s_counts_but_for_what_few_resamples_add(
+        walked: Tutorial) -> None:
+    content = run_file.read_run_file(walked.work / "practice" / "run-explore-order-value-1"
+                                     / "run.json")
+    made = [proposal["id"] for proposal in content["proposals"]
+            if proposal["id"].split(":")[0] in ("feature", "interaction", "model")]
+    assert set(MADE_AT_FEW_RESAMPLES) <= set(made)
+    counted = Counter(kind_and_target_of(proposal_id) for proposal_id in made
+                      if proposal_id not in MADE_AT_FEW_RESAMPLES)
+    assert counted == Counter(README_COUNTS)
+
+
+def test_the_readme_s_table_of_proposals_adds_up_to_the_count_it_quotes() -> None:
+    step = step_of(tutorial_text(), 19)
+    rows = re.findall(r"^  \| `(\w+):` \|.*\| (\d+) \| (\d+) \|$", step, flags=re.MULTILINE)
+    said = {(kind, target): int(count) for kind, *counts in rows
+            for target, count in zip(TUTORIAL_TARGETS, counts, strict=True)}
+    assert said == README_COUNTS
+    total = sum(README_COUNTS.values())
+    assert f"`Proposals accepted in bulk: {total}`" in step
+    assert f"with {total} Proposals" in step
 
 
 def test_the_pruning_the_readme_describes_is_the_one_proposed(walked: Tutorial) -> None:
@@ -230,7 +274,7 @@ def test_the_model_late_s_rerun_no_longer_proposes_is_kept_with_its_evidence(
     explore = walked.work / "practice" / "run-explore-order-value-1"
     content = run_file.read_run_file(explore / "run.json")
     (kept,) = [proposal for proposal in content["proposals"]
-               if proposal["id"] == "model:late:random_forest"]
+               if proposal["id"] == LATE_FOREST]
     assert kept["no_longer_made"] is True
     page_text = published_page_text(explore, "diagnostics")
     assert kept["evidence"] in page_text and NO_LONGER_MADE in page_text
@@ -248,6 +292,7 @@ def test_every_lead_is_partial_as_the_readme_says_since_two_years_are_too_few(
     for lead in leads:
         assert lead["sentence"].startswith("Partial Lead"), lead["segment"]
         assert "persistence_not_testable" in lead["not_passed"], lead["segment"]
+    assert PARTIAL_LEAD_OPENS in published_page_text(path.parents[2], "segments_and_leads")
     assert leads_module.YEARS_TO_TEST_PERSISTENCE == 3
     assert EVERY_LEAD_PARTIAL in re.sub(r"\s+", " ", tutorial_text())
 
@@ -325,7 +370,7 @@ def test_what_the_readme_quotes_the_toolbox_printed(walked: Tutorial) -> None:
     for phrase in prints_to_check():
         assert phrase in printed, phrase
     text = tutorial_text()
-    for phrase in QUOTED_PRINTS + FLOOR_COUNTS:
+    for phrase in QUOTED_PRINTS:
         assert f"`{phrase}" in text, phrase
 
 

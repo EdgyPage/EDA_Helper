@@ -38,6 +38,7 @@ from eda_helper.report_overview import Finding
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.report_evidence import Evidence, EvidenceIndex
 from eda_helper.report_publish import publish
+from eda_helper.report_topics import TOPICS
 from eda_helper.text import number_text
 from test_chart_contract import report_contract_problems_in
 from test_report_describe import (headlines_not_drawn_in, sections_of,
@@ -322,12 +323,13 @@ def test_the_overview_leads_with_its_principal_findings(
 def test_each_topic_draws_its_essential_graph(
         fixture: str, request: pytest.FixtureRequest) -> None:
     # All four forecast Topics drew no graph: each now draws one of its own, none saying it has
-    # nothing to draw.
+    # nothing to draw, but for one that says why it draws none (`Topic.no_graph`).
     run = request.getfixturevalue(fixture)
     report_file = report_checks.report_path(run.run_folder)
     assert topic_pages_without_a_figure(report_file, workflows.FORECAST) == []
     for item in workflows.FORECAST.topics:
-        assert "<figure" in PREVIEW.sub("", topic(run, item.key)), item.key
+        if not TOPICS[item.key].no_graph:
+            assert "<figure" in PREVIEW.sub("", topic(run, item.key)), item.key
 
 
 def test_each_series_forecast_opens_with_a_headline_its_graph_draws(
@@ -393,6 +395,8 @@ def test_the_confirmation_topic_draws_the_methods_scores_not_the_forecast_again(
     forecasts = set(graph_ids.findall(topic(run, "forecast_results")))
     drawn = set(graph_ids.findall(checked))
     assert drawn and not drawn & forecasts, drawn
+    # 0.6's ticket 30: three readers nearly took the graph's MAE for the Confirmation weeks'.
+    assert "The graph below is of the Validation weeks" in shown_words(checked)
 
 
 def test_the_index_lists_every_topic_filled_or_with_its_reason(example: Forecasted) -> None:
@@ -407,3 +411,30 @@ def test_the_report_shows_how_this_run_ran(example: Forecasted) -> None:
     """D12: forecast's small walk publishes "How this run ran", its numbers the Run
     summary's."""
     assert how_this_run_ran_problems(example.run_folder, "forecast") == []
+
+
+# --- 0.6's beginner reader, stops 10 and 11 ---------------------------------------------------
+
+
+def test_the_overview_says_how_many_series_it_shows_and_where_the_rest_are(
+        noisy: Forecasted, example: Forecasted) -> None:
+    scores = steps_forecast.scores_of(noisy.inputs)
+    left_out = scores[report_claims.MOST_FINDINGS:]
+    assert len(left_out) == 3
+    overview = shown_text(report_checks.report_path(noisy.run_folder).read_text(
+        encoding="utf-8"))
+    (said,) = re.findall(r"These are the first 5 of (\d+) series forecast\. (.*?)\.",
+                         overview)
+    assert said[0] == str(len(scores))
+    for score in left_out:
+        assert str(score["series"]) in said[1]
+    assert said[1].endswith(f'in "{TOPICS["forecast_results"].name}"')
+    if len(steps_forecast.scores_of(example.inputs)) <= report_claims.MOST_FINDINGS:
+        assert report_forecast.forecast_report(example.inputs).findings_left_out == ""
+
+
+def test_a_count_of_few_weeks_says_what_it_can_t_show(example: Forecasted) -> None:
+    for finding, score in zip(report_forecast.forecast_report(example.inputs).findings,
+                              steps_forecast.scores_of(example.inputs), strict=False):
+        assert score["held_out_weeks"] < forecasting.FEW_WEEKS
+        assert "can't show whether the interval holds its share" in finding.how_sure.reason

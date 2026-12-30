@@ -5,6 +5,7 @@ file that isn't as the run read it, and says in one sentence why it can't go on.
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import re
 import zipfile
@@ -19,6 +20,7 @@ import pytest
 from eda_helper import (cache, clean_dataset, encodings, features, model_cards, read,
                         replay_functions, replay_recipe, replay_script, report_publish,
                         steps_explore_run_log, suite_models, suite_transforms)
+from eda_helper.links import COUNT_SUMMARY
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from report_checks import links
 
@@ -130,18 +132,93 @@ def folder_of_orders(study: Path) -> dict[str, dict[str, str]]:
 
 def test_a_changed_file_is_named_even_where_another_is_gone(tmp_path: Path) -> None:
     sources = folder_of_orders(tmp_path)
-    assert replay_functions.raw_differences_of(tmp_path, sources) == []
+    assert replay_functions.changed_files_of(tmp_path, sources) == []
     (tmp_path / "orders/1.csv").unlink()
     (tmp_path / "orders/2.csv").write_bytes(b"km\n2\n")
-    (sentence,) = replay_functions.raw_differences_of(tmp_path, sources)
-    assert "orders/2.csv has changed" in sentence
+    assert replay_functions.changed_files_of(tmp_path, sources) == ["orders/2.csv"]
 
 
 def test_a_file_added_to_a_folder_since_the_run_is_named(tmp_path: Path) -> None:
     sources = folder_of_orders(tmp_path)
     (tmp_path / "orders/3.csv").write_bytes(b"km\n1\n")
-    (sentence,) = replay_functions.raw_differences_of(tmp_path, sources)
-    assert "orders/3.csv" in sentence
+    assert replay_functions.changed_files_of(tmp_path, sources) == []
+    assert replay_functions.added_files_of(tmp_path, sources) == ["orders/3.csv"]
+
+
+def what_is_said_of_the_orders(study: Path, capsys: pytest.CaptureFixture[str]
+                               ) -> tuple[str, list[str]]:
+    """What `read_columns` prints of the two files of `folder_of_orders`, and the differences it
+    keeps. With no Clean dataset there, it stops where a file is gone."""
+    sources = {"orders": {name: sha256(b"km\n1\n").hexdigest()
+                          for name in ("orders/1.csv", "orders/2.csv")}}
+    differences: list[str] = []
+    split = {"row": np.array([0, 1]), "source": np.array([0, 0])}
+    with contextlib.suppress(ValueError):
+        replay_functions.read_columns(study, split, differences, sources=sources,
+                                      clean_dataset="clean-orders-1",
+                                      columns={"km": {"type": "numeric"}})
+    return capsys.readouterr().out, differences
+
+
+def test_a_line_on_raw_data_names_its_dataset_and_says_what_is_so_of_each_file(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder_of_orders(tmp_path)
+    said, differences = what_is_said_of_the_orders(tmp_path, capsys)
+    assert "Each Raw data file of clean-orders-1 is the one the run read." in said
+    assert differences == []
+    (tmp_path / "orders/2.csv").write_bytes(b"km\n2\n")
+    said, (sentence,) = what_is_said_of_the_orders(tmp_path, capsys)
+    assert "Of the Raw data of clean-orders-1, orders/2.csv has changed" in sentence
+    assert "Each Raw data file of" not in said
+    assert "Raw data files of clean-orders-1 that are as the run read them: 1 of 2." in said
+    (tmp_path / "orders/2.csv").unlink()
+    said, _ = what_is_said_of_the_orders(tmp_path, capsys)
+    assert "Raw data files of clean-orders-1 that are as the run read them: 1 of 2." in said
+
+
+def test_a_dataset_whose_files_are_gone_is_never_said_to_be_the_run_s(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    said, _ = what_is_said_of_the_orders(tmp_path, capsys)
+    assert "the run read" not in said
+
+
+# --- Another dataset's rows, matched ----------------------------------------------------------
+
+
+def said_of_a_join(capsys: pytest.CaptureFixture[str], **given: object) -> str:
+    """What a join of two bakes, both of order 1 and on its own day, onto two orders prints."""
+    days = pd.Series(pd.to_datetime(["2025-03-01", "2025-03-01"]).astype("datetime64[s]"))
+    columns = {"order": pd.Series([1.0, 2.0]), "shipped": days}
+    linked = {"order": pd.Series([1.0, 1.0]), "baked": days, "heat": pd.Series([3.0, 5.0])}
+    replay_functions.add_linked_columns(
+        columns, linked, dataset="clean-bakes-1", keys=["order"], known_at="baked",
+        outcome_time="shipped", **given)
+    return capsys.readouterr().out
+
+
+COUNTED = {"bakes_count": {"kind": COUNT_SUMMARY, "column": None}}
+
+
+def test_the_line_on_matched_rows_says_what_the_others_get_and_what_the_run_had(
+        capsys: pytest.CaptureFixture[str]) -> None:
+    said = said_of_a_join(capsys, last_values={"heat": "heat_last"}, summaries=COUNTED,
+                          rows_that_read=1, rows_on_a_date=1)
+    assert "1 of 2 rows read at least one row of clean-bakes-1, as many as in the run." in said
+    assert "gets missing values, and 0 in bakes_count" in said
+    assert "1 row read one dated the cutoff's own day" in said
+    assert "the run had" not in said
+
+
+def test_the_line_on_matched_rows_says_where_the_run_had_another_number(
+        capsys: pytest.CaptureFixture[str]) -> None:
+    said = said_of_a_join(capsys, last_values={"heat": "heat_last"}, rows_that_read=2)
+    assert "1 of 2 rows read at least one row of clean-bakes-1, where the run had 2." in said
+    assert "gets missing values." in said and "0 in" not in said
+    assert "1 row read one dated the cutoff's own day" in said and "where the run had 0" in said
+    counted = said_of_a_join(capsys, summaries=COUNTED, rows_that_read=1, rows_on_a_date=1)
+    assert "gets 0 in bakes_count." in counted and "missing" not in counted
+
+
 
 
 @pytest.mark.parametrize("lost", ["columns.json", "km.npy", "a row"])
@@ -185,6 +262,8 @@ def test_the_report_never_says_there_is_no_script_beside_one_there_is() -> None:
 
 
 ROWS_MADE = 900
+# The modules whose steps a script of any Workflow may hold.
+SHARED_STEPS = ("eda_helper.replay_functions", "eda_helper.replay_tables")
 
 
 def split_and_columns() -> tuple[dict[str, object], dict[str, pd.Series]]:
@@ -536,10 +615,15 @@ def test_the_log_says_whether_joined_categories_are_a_mean_and_names_every_slope
                         "km by site=north": {}, "km by site_other": {}}
 
 
-def test_any_steps_can_share_one_functions_file() -> None:
+@pytest.mark.parametrize("workflow_steps", [
+    name for name in replay_script._STEP_MODULES
+    if name not in SHARED_STEPS])
+def test_any_steps_can_share_one_functions_file(workflow_steps: str) -> None:
     """A file holds one thing under each name, and is refused where two of its steps read
-    different things of one name, such as a balanced fit's and a bag of words'."""
-    called = [step.function for step in replay_script.STEPS.values()]
+    different things of one name, such as a balanced fit's and a bag of words'. A script is
+    one Workflow's, so it holds the steps every script shares and those of one Workflow."""
+    called = [step.function for step in replay_script.STEPS.values()
+              if step.function.__module__ in {*SHARED_STEPS, workflow_steps}]
     copied = {each.name for each in replay_script._copied_for(called)}
     assert {function.__name__ for function in called} <= copied
 
@@ -550,3 +634,13 @@ def test_a_place_is_missing_where_one_of_its_degrees_is() -> None:
                                       sites=[["Łódź", 51.0, 19.0], ["south", 50.0, 19.0]])
     assert columns["site"].tolist() == ["Łódź", np.nan, np.nan]
     assert columns["site_km"].isna().tolist() == [False, True, True]
+
+
+def test_a_linked_dataset_from_before_0_6_is_named_with_what_to_do() -> None:
+    link = {"onto": "clean-orders-1", "keys": ["site"], "columns": {"heat": "ovens_heat"},
+            "summaries": {}, "levels_kept": {}, "known_at": None, "outcome_time": None,
+            "earlier_cutoff": None}
+    model = an_ols(["km", "ovens_heat"], links={"clean-ovens-1": link},
+                   linked_used={"clean-ovens-1": {"sources": {}}})
+    reason = replay_recipe.reason_without_script_of(model)
+    assert "clean-ovens-1" in reason and "Run prepare again" in reason

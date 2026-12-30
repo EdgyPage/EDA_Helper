@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `forecasting.forecast_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -14,12 +14,12 @@ the shape back, each coming week getting the shape of its week of the year.
 
 ## When the Toolbox runs or proposes it
 
-The forecast Workflow fits it on every weekly series whose Training weeks (of the
-forecast's own Split) cover 2 years, beside seasonal naive, ETS and ARIMA, and scores it by
-rolling-origin forecasts over the Validation weeks. With under 2 years of Training weeks it is
-left out, with a warning: a yearly shape seen once can't be told from that year's one-offs. It is kept only
-where it beats seasonal naive and the weeks show a pattern to carry forward
-(the test is in the seasonal naive entry).
+The forecast Workflow fits it on every weekly series whose Training weeks (of the forecast's own
+Split) cover 2 years, beside seasonal naive, ETS and ARIMA, and scores it by rolling-origin
+forecasts over the Validation weeks. With under 2 years of Training weeks it is left out, with a
+warning: a yearly shape seen once can't be told from that year's one-offs. It is kept only where it
+beats seasonal naive and the weeks show a pattern to carry forward (the test is in the seasonal
+naive entry).
 
 ## What it assumes, and how the Toolbox checks
 
@@ -51,11 +51,14 @@ whole.
 
 ## Sources
 
-- Cleveland, R. B., Cleveland, W. S., McRae, J. E. and Terpenning, I. (1990), "STL: a
-  seasonal-trend decomposition procedure based on loess", Journal of Official Statistics
-  6(1): the decomposition.
 - Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition, sections
   3.6 and 5.7, otexts.com/fpp3/stl.html and otexts.com/fpp3/forecasting-decomposition.html:
-  STL, and forecasting the seasonally adjusted series and adding the season back.
+  STL, a yearly shape that adds to the level and may change slowly, and forecasting the
+  seasonally adjusted series and adding the last year's shape back.
+- R's documentation of `stl`, search.r-project.org/R/refmans/stats/html/stl.html: the shape
+  smoothed across years for each season, the trend smoothed from what is left, and Cleveland and
+  others (1990) as the method's origin.
 - statsmodels, `statsmodels.tsa.forecasting.stl.STLForecast`,
-  statsmodels.org/stable/generated/statsmodels.tsa.forecasting.stl.STLForecast.html.
+  www.statsmodels.org/stable/generated/statsmodels.tsa.forecasting.stl.STLForecast.html: the
+  series less its shape forecast by the model given, and the last full cycle of the shape
+  repeated. Its code gives the interval from that model's variance alone.

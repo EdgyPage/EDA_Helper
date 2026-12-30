@@ -20,7 +20,7 @@ from eda_helper import locations, paths
 from eda_helper.records import StepInputs
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            inputs_kept, new_explore_run, prepared_study)
-from test_report_explore import part_of
+from explore_report_parts import part_of
 
 ROWS = 2_400
 # A word on 10 late rows: past the yes/no Target's ranking, but under the privacy floor.

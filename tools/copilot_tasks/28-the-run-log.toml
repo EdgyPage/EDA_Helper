@@ -7,6 +7,7 @@
 id = "T2801"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 These rows are from my run-log.csv. What did the run do, and who chose the model?
 '''
@@ -31,7 +32,9 @@ table:leaderboard-order_value).
 id = "T2802"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Walk me through what this run decided. Which model did it end up with?
 '''
 report = '''
@@ -55,7 +58,9 @@ table:leaderboard-scrap). Row 77 replaces row 40, so the first pick no longer ho
 id = "T2803"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 What happened to order_value-elastic_net-searched-1, start to finish?
 '''
 report = '''
@@ -79,7 +84,9 @@ the model that came first.
 id = "T2804"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Follow late-logit-searched-1 for me. Is it the same model as late-logit-full?
 '''
 report = '''
@@ -102,7 +109,9 @@ Validation (row 90, table:leaderboard-late).
 id = "T2805"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Why was the shallow tree dropped for weight_kg? Did someone on my team do that?
 '''
 report = '''
@@ -122,7 +131,9 @@ interval is above 0, and this one isn't. The baseline is the model that reads no
 id = "T2806"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Our nearest neighbours model has a score for returned but it is gone from the ranking. Who took it out and why?
 '''
 report = '''
@@ -143,7 +154,9 @@ interval is above 0, so the search dropped it.
 id = "T2807"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Who left humidity out of the models for scrap, and why? I never agreed to that.
 '''
 report = '''
@@ -163,7 +176,9 @@ Predictor (row 33).
 id = "T2808"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my prepare run's run-log.csv.
 fax_number is missing from our Clean dataset but site is still there. Who decided that?
 '''
 report = '''
@@ -185,6 +200,7 @@ May." (row 24), so it was kept. The log says "person", not which one.
 id = "T2809"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
 This is my prepare run's log. How did it fill the blanks in weight_kg?
 '''
@@ -204,7 +220,9 @@ Helper proposed one (row 9, table:types-form), and a person accepted it, in bulk
 id = "T2810"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 It says yes for the leakage check on late, so which column is leaking? And which other settings did the search try for the tree?
 '''
 report = '''
@@ -225,7 +243,9 @@ didn't take.
 id = "T2811"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 Why don't the linear models of scrap read oven_age? Did somebody take it out?
 '''
 report = '''
@@ -245,7 +265,9 @@ The forests Family read the full list, which leaves nothing out (row 49, profile
 id = "T2812"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["29"]
 prompt = '''
+These rows are from my run-log.csv.
 region isn't used for the Target returned, and k-nearest neighbours doesn't read weight_kg. Who decided each?
 '''
 report = '''
@@ -259,4 +281,71 @@ A person decided on region: the Run file's Objective doesn't name it as a Predic
 EDA Helper's search decided on weight_kg: k-nearest neighbours chose the list "grid", those the
 one-Predictor tests keep, and that list leaves weight_kg out (row 58, table:search-stages-returned). That
 holds for k-nearest neighbours alone. These rows don't say that another model goes without it.
+'''
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T2813"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["29"]
+prompt = """
+These rows are from my run-log.csv.
+What does the row say about amount in this model? Was my column changed?
+"""
+report = """
+number,action,model,by,reason,parameters,evidence
+61,model_fitted,cost-ols-searched-1,toolbox,"Fitted cost-ols-searched-1, on 6 Predictors.","preparation:
+straightened; straightened: amount",model-card:cost-ols-searched-1
+"""
+must_cite = ["model-card:cost-ols-searched-1"]
+good_answer = """
+Row 61 says that cost-ols-searched-1 reads amount through a power first, such as a log
+(model-card:cost-ols-searched-1). That happens inside the model: your column in the Clean dataset stays as
+it was. The Model card gives the power.
+"""
+
+[[task]]
+id = "T2814"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["29"]
+prompt = """
+This row is from my run-log.csv.
+What does preparation as_is mean in this row?
+"""
+report = """
+number,action,model,by,reason,parameters,evidence
+58,model_fitted,late-knn-searched-2,toolbox,"Fitted late-knn-searched-2, on 9 Predictors.","preparation:
+as_is",model-card:late-knn-searched-2
+"""
+must_cite = ["model-card:late-knn-searched-2"]
+good_answer = """
+Row 58 says that late-knn-searched-2 reads its number columns as they are, with no power such as a log put
+on a skewed one first (model-card:late-knn-searched-2). kNN then scales each by its mean and spread.
+"""
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T2815"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["29"]
+prompt = '''
+These rows are from my prepare run's run-log.csv.
+Why is billing_day a date now? Our database has it as text. Who changed it, and what did they go by?
+'''
+report = '''
+number,step,target,model,column,dataset,action,by,answer,parameters,reason,evidence,replaces
+14,type_proposals,,,billing_day,,proposal_made,toolbox,,"{""proposal"": ""type:billing_day""}","The Run file, under this Proposal's id, gives what would change and the evidence for it.",table:types-form,
+19,type_proposals,,,billing_day,,proposal_changed,person,change,"{""proposal"": ""type:billing_day"", ""new_value"": {""type"": ""date"", ""format"": ""%d/%m/%Y""}}",Bills go out on the first of each month.,,
+'''
+must_cite = ["table:types-form"]
+good_answer = '''
+A person did, by changing the Proposal type:billing_day to a date (row 19). Their reason: "Bills go out on
+the first of each month." EDA Helper had made that Proposal, and what it went by is in table:types-form
+(row 14).
 '''

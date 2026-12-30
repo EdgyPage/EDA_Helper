@@ -1,4 +1,4 @@
-# Copilot file 15: A Lead in a Report (EDA Helper 0.5.0)
+# Copilot file 15: A Lead in a Report (EDA Helper 0.6.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Explain only the
 pasted Report, in its words and numbers.
@@ -113,15 +113,17 @@ days there, against 2.2 days overall, from 140 rows and 38 Units
 Report excerpts: "A Lead is a place for qualitative research, not a finding."
 "Interaction Leads use a separate check. The same Validation rows scored by ols (full)
 and ols (with interactions)."
-"Lead for site = north. This Segment's larger misses mostly go away when the model
-includes the interaction features for staff and site. The median miss went from
+"Lead for site = north. This Segment's misses were smaller when the model
+included the interaction features for staff and site. The median miss went from
 12 minutes to 5 minutes on the same Validation rows, a decrease of 7 minutes
-(95% paired Unit interval 4 to 9 minutes). Check how those Predictors vary together
+(95% paired Unit interval 4 to 9 minutes). It was picked from 31 Segments, so expect
+less of a decrease on new rows. Check how those Predictors vary together
 in this Segment. [table:interaction-segments-fill_minutes]"
 
 Reply: The Report calls site north a Lead for qualitative research, not a finding.
 On the same Validation rows, the median miss went from 12 minutes for ols (full) to
 5 minutes for ols (with interactions) (table:interaction-segments-fill_minutes).
+It was picked from 31 Segments, so expect less of a decrease on new rows.
 It suggests checking how staff and site vary together there.
 
 ## Steps

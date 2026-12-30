@@ -27,6 +27,8 @@ from .period_search import PeriodSearch
 from .period_search import searches_of
 from .period_tests import TARGET_QUANTILES
 from .records import ArtifactData, LineageEntry, StepInputs
+from .replay_recipe import script_parts
+from .replay_workflows import PERIODS
 from .report_pages import Section, nothing_to_draw_note
 from .report_periods_searches import (
     HELD_OUT_ENTRY, _claims_html, _day_groups_html, _period_columns_html, _recurring_html,
@@ -79,9 +81,12 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
     for search in searches:
         if search.segment is None:
             datasets.setdefault(search.clean_dataset, []).append(search.target)
+    findings = _principal_findings(inputs, links)
     return report.plan_of(
         inputs, links, scope, notices, graph_seconds=seconds,
-        findings=tuple(_principal_findings(inputs, links)),
+        findings=tuple(findings[:report_claims.MOST_FINDINGS]),
+        findings_left_out=report_claims.findings_left_out_text(
+            len(findings), "changes from one Period to the next", "change_detection"),
         graphs=graphs, previews=exposure_scopes(inputs, datasets),
         lineage=_read_and_decided_lineage(inputs), method_entries=METHOD_ENTRIES,
         rows_dropped=_rows_dropped(links), data_names=_data_names(inputs, links, searches),
@@ -123,12 +128,12 @@ def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
             key=f"change-{search.key}", label=_where_long(search), finding=body,
             headline=headline,
             graph=effects_figure(links, search, in_sample_effects_id(search), headline)))
-    return sections
+    return sections + [part.section() for part in script_parts(links, PERIODS)]
 
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks
                         ) -> list[Finding]:
-    """The overview's Principal findings, at most `report_claims.MOST_FINDINGS`: the
+    """The results the overview's Principal findings are the first of: the
     in-sample changes from one Period to the next whose interval was measured
     (`effect_findings`), from the searches on every row. Each Target's changes are ranked
     strongest first (`_strength`), and the Targets take turns in the order the searches ran,
@@ -142,7 +147,7 @@ def _principal_findings(inputs: StepInputs, links: report.ReportLinks
     taken = []
     for turn in itertools.zip_longest(*ranked):
         taken += [finding for finding in turn if finding is not None]
-    return taken[:report_claims.MOST_FINDINGS]
+    return taken
 
 
 def _strength(finding: Finding) -> float:

@@ -1248,6 +1248,15 @@ def test_the_search_plan_says_once_that_the_search_can_make_other_fits_than_it_e
         assert reason in caption, reason
 
 
+@pytest.mark.parametrize(("model", "told"), [("ols", True), ("shallow_tree", False)])
+def test_the_search_plan_says_that_straightening_can_add_fits_it_doesnt_count(
+        model: str, told: bool) -> None:
+    assert search.can_straighten(model) == told
+    plan = search_plan_at(25_000, 50_000, model=model)
+    assert ("straightened can take one or two more fits" in plan.caption) == told
+    assert search.PREPARATION_STAGE not in set(plan.data["stage"])
+
+
 def test_a_search_plan_with_every_model_pinned_says_that_nothing_is_searched() -> None:
     for seconds in (None, 1e-15, 1e3):
         caption = search_plan_at(25_000, 50_000, pin={"predictors": "relief"},
@@ -2229,7 +2238,10 @@ def test_a_first_explore_estimate_says_how_many_steps_it_counts_and_that_the_mod
     assert not math.isfinite(table.loc["models", "operations"])
     said = " ".join(result.proposals[0].evidence.split())
     assert f"this counts {counted} of {len(table)} steps" in said.replace("This", "this")
-    assert "the model steps aren't estimated yet" in said
+    # 0.6's beginner reader, stop 4: "under a minute" came sentences before what it leaves out.
+    models_wait = "the model steps aren't estimated yet, and they take most of the time."
+    assert models_wait in said
+    assert said.index(models_wait) < said.index("the Run plan estimates")
     assert "the work counted in the Run plan" not in said
 
 

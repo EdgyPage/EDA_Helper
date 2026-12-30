@@ -64,7 +64,15 @@ _BATCH_ROWS = 50_000
 # to stay within.
 _MEMORY_ALLOWANCE_BYTES = 600 * 2**20
 _MEBIBYTE = 2**20
-_TOP_TERMS_COLUMNS = ["group", "term", "log_odds", "lower", "upper"]
+_TOP_TERMS_COLUMNS = ["group", "term", "share_ratio", "log_odds", "lower", "upper"]
+# What the two ratios of a top term are, as a caption says it.
+TOP_TERM_RATIOS = (
+    "share_ratio is how many times as large a share of the level's words the word is as of "
+    "the other levels' words, from the plain counts: endless where they don't hold it. "
+    "log_odds, the log-odds ratio, is pulled toward 0, no difference, so that a chance "
+    "difference counts for less; for how many times, read share_ratio. The words run in the "
+    "order of log_odds over its standard error, which isn't shown, so log_odds itself can "
+    "look out of order.")
 
 
 def basic_features_of(values: pd.Series) -> pd.DataFrame:
@@ -215,11 +223,12 @@ def fit_tfidf(text: pd.Series, units: np.ndarray, training: np.ndarray, *,
 def top_terms_of(text: pd.Series, groups: pd.Series, units: np.ndarray, training: np.ndarray,
                  *, level: float = 0.95, stop_words: tuple[str, ...] = ()) -> pd.DataFrame:
     """For each level of `groups` (a Grouping column or a yes/no Target), the words past the
-    privacy floor that set its rows apart from the rest: the log-odds ratio of the rows
-    holding each word, with an informative Dirichlet prior from every Training row, and its
-    normal interval at `level`. They are found on a seeded random sample of the Training
-    positions `training`, kept where the interval lies above 0, ranked by the ratio over its
-    standard error, at most 15 a level."""
+    privacy floor that set its rows apart from the rest: `share_ratio`, the word's share of the
+    level's words over its share of the other levels' (endless where they don't hold it), and
+    `log_odds`, the log-odds ratio of the rows holding each word, with an informative Dirichlet
+    prior from every Training row, and its normal interval at `level`. They are found on a
+    seeded random sample of the Training positions `training`, kept where the interval lies
+    above 0, ranked by the log-odds ratio over its standard error, at most 15 a level."""
     in_training = _known_sample_of(groups, training)
     counts = _counts_of(text, units, in_training, stop_words=stop_words, pairs=False,
                         least_rows=PRIVACY_ROWS, least_units=PRIVACY_UNITS)
@@ -229,21 +238,26 @@ def top_terms_of(text: pd.Series, groups: pd.Series, units: np.ndarray, training
     found = _level_counts_of(counts.matrix > 0, codes, len(levels))
     shares = found.sum(axis=0) / found.sum()
     log_odds, error = _term_log_odds_of(found, shares)
+    share_ratio = _share_ratios_of(found)
     reach = normal_reach_of(level)
-    return pd.concat([_level_top_terms_of(group, counts.terms, log_odds[position],
-                                          reach * error[position], error[position])
+    return pd.concat([_level_top_terms_of(group, counts.terms, share_ratio[position],
+                                          log_odds[position], reach * error[position],
+                                          error[position])
                       for position, group in enumerate(levels)], ignore_index=True)
 
 
-def _level_top_terms_of(group: object, terms: np.ndarray, log_odds: np.ndarray,
-                        half: np.ndarray, error: np.ndarray) -> pd.DataFrame:
+def _level_top_terms_of(group: object, terms: np.ndarray, share_ratio: np.ndarray,
+                        log_odds: np.ndarray, half: np.ndarray, error: np.ndarray
+                        ) -> pd.DataFrame:
     """One level's top terms: those whose interval (`log_odds` plus or minus `half`) lies
-    above 0, ranked by `log_odds` over its standard `error`, at most 15."""
+    above 0, ranked by `log_odds` over its standard `error`, at most 15, each with its
+    `share_ratio`."""
     kept = np.flatnonzero(log_odds - half > 0)
     ranked = kept[np.argsort(-(log_odds[kept] / error[kept]), kind="stable")][:TERMS_PER_LEVEL]
     centre, reach = log_odds[ranked], half[ranked]
     return pd.DataFrame({"group": [group] * len(ranked), "term": terms[ranked],
-                         "log_odds": centre, "lower": centre - reach, "upper": centre + reach})
+                         "share_ratio": share_ratio[ranked], "log_odds": centre,
+                         "lower": centre - reach, "upper": centre + reach})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -311,6 +325,16 @@ def _level_counts_of(present: sparse.spmatrix, codes: np.ndarray, levels: int) -
     by_level = sparse.csr_matrix((np.ones(len(codes)), (np.arange(len(codes)), codes)),
                                  shape=(len(codes), levels))
     return np.asarray((by_level.T @ present).todense(), dtype=float)
+
+
+def _share_ratios_of(found: np.ndarray) -> np.ndarray:
+    """Each term's share of each level's counts over its share of the other levels', from the
+    rows of each level holding each term (`found`, levels by terms); endless where no other
+    level holds it."""
+    level_total = found.sum(axis=1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        in_rest = (found.sum(axis=0) - found) / (found.sum() - level_total)
+        return found / level_total / in_rest
 
 
 def _term_log_odds_of(found: np.ndarray, shares: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

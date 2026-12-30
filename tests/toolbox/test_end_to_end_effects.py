@@ -6,6 +6,7 @@ and on the small example a run stopped inside a step and a run taking a Dashboar
 from __future__ import annotations
 
 import pytest
+import report_checks
 
 from eda_helper import run_file
 from eda_helper.study import Study
@@ -131,4 +132,8 @@ def test_a_dashboard_edit_changes_what_the_next_go_does(small_study: Study) -> N
         go_to_the_end(run, decide_the_dates)
     edited = Ran(run, "effects")
     assert "priority = High" in edited.text
-    assert "site = harbour" not in edited.text
+    # The run log keeps the first pass's estimates, as replaced, on a page of its own.
+    decided = report_checks.topic_path(edited.folder, "how_this_run_decided")
+    text_without_log = edited.text.replace(decided.read_text(encoding="utf-8"), "")
+    assert len(text_without_log) < len(edited.text)
+    assert "site = harbour" not in text_without_log

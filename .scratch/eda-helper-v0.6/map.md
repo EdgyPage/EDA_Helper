@@ -66,6 +66,9 @@ built from this map.
 
 ## The build
 
+**Stopped on 2026-12-27, at the user's word, with 29 of the 33 tickets done. Start from
+[ticket 47](issues/47-pick-up-0.6-here.md):** what is left, what was skipped, and what GitHub's tests caught.
+
 Written 2026-12-24, tickets 14 to 30, with 31 to 39 added the same day by [D23](decisions.md#d23---the-topics-left-open-join-06). None starts before 0.5 is done, and each checks its Files against
 `dev` first, since 0.5 still moves them.
 
@@ -103,6 +106,7 @@ on dev: the user isn't exporting 0.5 to `main`. The build then starts from dev a
 | 7 | 27, 33 | 27 needs 25 and 26, and starts no process (D26); 33 needs 18, 25 and 26 |
 | 8 | 34, 36, 42 | 34 needs 27 and 32; 36 shares `run_file.py` with 32 and `run_plan.py` with 27; 42 needs 25 and 43, and shares the search's files with 33 |
 | 9 | 35, 40, 45 | 35 needs 34; 40 shares `run_file.py` with 36 |
+| 9b | 46 | the faults the source check of the guide found; before 30, 41 and 38 |
 | 10 | 30 | needs all but 38 and 41 |
 | 11 | 41 | the finished code, for the user to read |
 | 12 | 38 | last, on an idle computer |

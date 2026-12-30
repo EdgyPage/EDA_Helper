@@ -4,7 +4,7 @@ Level: Beyond
 Kind: Method
 Runs as: `suite_models: cox`, `survival.cox_of`, `survival.hazard_ratio_of`,
 `survival.proportional_hazards_warning`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -86,23 +86,59 @@ exponential.
 With several Predictors, a Unit's risk is the sum of each term times its b, each term measured
 from its centre. Its share without the event by a day is the reference Unit's share by that day
 raised to the power of its hazard ratio, the exponential of its risk. The reference Unit's share
-is e to the power of minus its cumulative hazard by that day, from Breslow's estimate, made once
-b is fitted, summed up to that day on the Training Units. It is not the Kaplan-Meier curve the
-models step's baseline model gives every Unit.
+is e to the power of minus its cumulative hazard by that day, worked out once b is fitted. That is a
+sum with one step for each event of a Training Unit, up to and including the day asked for. A step
+is 1 divided by the total of the hazard ratios of the Units still followed.
+
+Times here are in days, so many events can share one. The model takes a day's events as if they
+came one after another, each leaving fewer Units for the next (Efron's way): the day's first step
+divides by the total of everyone followed that day, and the k-th after it by that total less k/d of
+the day's d events' own hazard ratios. The fit of b takes them the same way. Counting a whole day as
+one step (Breslow's way) gives shares that are too high and hazard ratios too near 1 where days are
+crowded. Where 80 of 200 Units have the event on one day and no Predictor matters, it gives a share
+of 67%. Efron's way gives 60%, as the Kaplan-Meier curve does. In the Toolbox's own trials, 5 made
+Studies of 2,500 Training Units with their events gathered on every 30th day, a hazard ratio made
+to be 1.82 came out at 1.68 by Breslow's way and 1.81 by Efron's.
+
+Cox's shares and the Kaplan-Meier curve can still differ, for two reasons. Where Predictors matter,
+Cox gives each Unit its own curve, and the mean of those is the Kaplan-Meier curve only as far as the
+hazards are proportional. And where every Unit still followed has the event, the Kaplan-Meier
+curve falls to 0, which Cox's share only comes near.
+
+The reference Unit's curve is not the models step's baseline model, which gives every Unit the
+Kaplan-Meier curve. Past the last day a Training Unit was followed, nothing was seen, so there is no
+predicted share: it is blank in the Report, on the Model card and in the predictions, which say why.
 
 A Schoenfeld residual, one for each event, is the event's Predictor value less the mean value of
 the Units still being followed that day, weighted by their fitted hazards. With proportional
 hazards these residuals show no trend with time; Grambsch and Therneau's test correlates them
 with the rank of the event's day and reads the result on a chi-square scale with 1 degree of
-freedom.
+freedom. The Toolbox uses the test's quick form, which takes the Predictor's spread among the
+Units still followed as the same on every event day. It can mislead where Units leave the data
+at a rate that depends on the Predictor, so look at the Kaplan-Meier curves too.
 
 ## Sources
 
-- Cox, D. R. (1972), "Regression models and life-tables", Journal of the Royal Statistical
-  Society B 34: the model and its partial likelihood.
-- Grambsch, P. M. and Therneau, T. M. (1994), "Proportional hazards tests and diagnostics based
-  on weighted residuals", Biometrika 81: the test from the Schoenfeld residuals.
-- Breslow, N. E. (1972), discussion of Cox's paper, Journal of the Royal Statistical Society
-  B 34: the estimate of the baseline hazard.
-- statsmodels' documentation, "PHReg", www.statsmodels.org/stable/duration.html: the fit the
-  Toolbox uses.
+- Wikipedia, "Proportional hazards model", en.wikipedia.org/wiki/Proportional_hazards_model. Cox's
+  (1972) model: the baseline hazard times the exponential of the terms, the hazard ratio, the
+  partial likelihood, Breslow's and Efron's ways with tied days, and that a hazard ratio is a rate,
+  not a time.
+- Therneau, T., "A package for survival analysis in R", a vignette of R's survival package,
+  cran.r-project.org/web/packages/survival/vignettes/survival.pdf. The check of proportional
+  hazards in time or its rank, the quick form's assumption and when it fails, and Breslow's
+  estimate of the cumulative hazard, turned to a share by e to minus it.
+- The reference manual of R's survival package, "cox.zph",
+  cran.r-project.org/web/packages/survival/survival.pdf. The test as Grambsch and Therneau's
+  (1994), with the rank of time as one of its choices.
+- R's survival package, the pages of `coxph` and `survfit.coxph`,
+  rdrr.io/cran/survival/man/coxph.html and rdrr.io/cran/survival/man/survfit.coxph.html. Efron's
+  way with tied days as its default, more accurate than Breslow's where many events share a day,
+  and a cumulative hazard that is corrected for ties to agree with it.
+- statsmodels' documentation of `PHReg`,
+  www.statsmodels.org/stable/generated/statsmodels.duration.hazard_regression.PHReg.html. The fit
+  the Toolbox uses, with censored Units, late entry and, as it is asked for, Efron's way with tied
+  days.
+- statsmodels' code of `PHReg`, version 0.15.0,
+  raw.githubusercontent.com/statsmodels/statsmodels/v0.15.0/statsmodels/duration/hazard_regression.py.
+  That its own cumulative hazard at an event day leaves out that day's events, so the Toolbox works
+  out the sum itself.

@@ -97,8 +97,9 @@ def _node_gains_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRo
             f"better, with its {intervals.level_text(rows.level)} interval. The interval is "
             "paired: both rows' fits are scored on the same resamples of whole Units "
             f"({number_text(intervals.resamples_of(rows.level))} resamples, seed {SEED}). "
-            "changes_predictions is no where every Validation row's prediction is the same as "
-            "in the row above. "
+            "changes_predictions says \"no\" where the Node changed no Validation row's "
+            "prediction, \"yes\" where it changed one, and nothing where there is no earlier "
+            "score to compare with. "
             "order_set_by names what set the order: a Causal graph, or "
             f"{ORDERED_BY_TIME} for the order in which the values were known. The last row is "
             "the chosen model itself.", *problems]),

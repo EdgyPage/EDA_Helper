@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `charts_experiment.effects_pareto_chart`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -25,6 +25,8 @@ effects are in the effects table on the Report's Effect estimation page.
   the line is Lenth's margin over it (the lenth-pse entry). That rests on most effects being
   noise. In any other design, each effect is divided by its interval's half-width, so the line
   is at 1 and an effect past it has an interval at the run's confidence level that leaves out 0.
+  Minitab divides by the effect's standard error instead, so its bars and its line are longer by
+  one multiple, and the same effects pass where the two use the same intervals.
 - **Many effects at once.** Every effect is held to the line at once, and the line isn't
   adjusted for how many there are, so with many effects one may pass it by chance. In the
   unreplicated case the "Method:" line under the graph says so. In any other design, a bar
@@ -55,7 +57,14 @@ each aliased pair.
 
 ## Sources
 
-- Montgomery, D. C., Design and Analysis of Experiments, 8th ed. (2013), chapter 6: the
-  Pareto chart of standardized effects in a 2-level factorial design.
-- Lenth, R. V. (1989), "Quick and Easy Analysis of Unreplicated Factorials", Technometrics
-  31(4), pages 469 to 473: the pseudo standard error the unreplicated case divides by.
+- Minitab's documentation, "Effects plots for Analyze Factorial Design",
+  support.minitab.com/en-us/minitab/help-and-how-to/statistical-modeling/doe/how-to/factorial/analyze-factorial-design/interpret-the-results/all-statistics-and-graphs/effects-plots/:
+  the Pareto chart of the standardized effects, largest first, its line, that it shows sizes and
+  not signs, and Lenth's method where nothing was run twice.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 5.5.9.7,
+  www.itl.nist.gov/div898/handbook/pri/section5/pri597.htm: a 2-level design's effects ordered
+  by size to see which Factors and interactions matter.
+- Lenth, R. V., documentation of the R package unrepx,
+  cran.r-project.org/web/packages/unrepx/unrepx.pdf, the entries "parplot" and "PSE": a Pareto of
+  an unreplicated design's effects with its margin of error, and the pseudo standard error of
+  Lenth (1989).

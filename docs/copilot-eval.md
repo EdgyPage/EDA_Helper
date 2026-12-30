@@ -21,8 +21,8 @@ file.
 - **Kind**: how a task's reply is scored: `run_file_edit`, `cleaning_script`,
   `notebook_code`, `report_explanation` or `routing` (which Copilot files to load).
 - **Arm**: what is loaded into the chat before the request. **C**: the task's own Copilot
-  file, and the files it is loaded with. **R**: files 00 and 24 (the start file and the
-  Rules it loads beside it), and the request asks which files to load. **A0**: nothing, a
+  file, and the files it is loaded with. **R**: files 00, 24 and 40 (the start file,
+  the Rules and the list of files it loads beside it), and the request asks which files to load. **A0**: nothing, a
   baseline; A0 asks no routing task.
 - **Proxy**: a `copilot-proxy` agent (`.claude/agents/copilot-proxy.md`, on Haiku), standing
   in for Copilot. It reads one message file and writes one answers file, and reads nothing
@@ -155,13 +155,15 @@ Report holds and every id in `must_cite`; gives no number the Report doesn't; an
 banned wording. The scorer reads it so:
 
 - **Numbers.** Every number in the reply must be in the Report, read as a plain decimal
-  ("1,812" is 1812). Digits that give no number are left out: a file or Artifact name (a
+  ("1,812" is 1812) with its sign. A number below 0 must be below 0 in the Report. One that the
+  Report gives only below 0 needs its minus, or a word in the same sentence that says so: "0.35
+  lower" is right for −0.35, and "the change is 0.35" is not. Digits that give no number are left out: a file or Artifact name (a
   letter joined to a digit by a hyphen, dot or underscore, as in `causal-graph-2.json`, or a
   name ending in `.json`, `.csv`, `.py`, `.html`, `.md`, `.toml`, `.txt` or `.ipynb`, as in
   `02-writing-a-run-file.md`), a list marker at a line's start ("1." or "2)"), an integer
-  alone in brackets ("(1)"), a step or a Copilot file named by its number ("step 3",
-  "file 20"; "2nd" is a word, never a number), the 0 an interval is read against ("the interval
-  holds 0"), and a fenced block tagged with a language other than `text` or `output`, which is
+  alone in brackets in the reply ("(1)"), a step or a Copilot file named by its number ("step 3",
+  "file 20"; "2nd" is a word, never a number), a version ("version 0.6"), the 0 an interval is read
+  against ("the interval holds 0") or a blank is said not to be ("it isn't 0"), and a fenced block tagged with a language other than `text` or `output`, which is
   code. An untagged block may show a result, so its numbers are read.
 - **Banned wording.** `wording.banned_phrases_in` finds the phrases the Words rule bans, the
   data's own names (`data_names`) left out. A phrase passes only where it corrects the person,
@@ -213,39 +215,52 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 261 tasks, by task file (keep these counts as tasks are added):
+The repo holds 396 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
-| `00-start-here` | 40 |
+| `00-start-here` | 44 |
 | `01-studies-and-runs` | 15 |
 | `02-writing-a-run-file` | 15 |
-| `03-a-cleaning-script` | 6 |
-| `04-answering-proposals` | 7 |
+| `03-a-cleaning-script` | 10 |
+| `04-answering-proposals` | 10 |
 | `05-reading-a-report` | 22 |
 | `06-the-causal-graph` | 9 |
-| `07-fixing-a-refusal` | 11 |
-| `08-choosing-models` | 12 |
+| `07-fixing-a-refusal` | 15 |
+| `08-choosing-models` | 14 |
 | `09-graphs-and-notes` | 7 |
 | `10-a-run-s-models-afterwards` | 9 |
-| `11-describe-and-comparing-runs` | 9 |
-| `12-an-experiment-run` | 8 |
-| `13-a-forecast-run` | 8 |
-| `14-a-split-and-combinations` | 4 |
+| `11-describe-and-comparing-runs` | 11 |
+| `12-an-experiment-run` | 10 |
+| `13-a-forecast-run` | 10 |
+| `14-a-split-and-combinations` | 6 |
 | `15-a-lead` | 2 |
-| `16-a-model-warning` | 6 |
-| `17-what-a-word-means` | 2 |
-| `18-a-report-s-model-and-data-parts` | 4 |
-| `19-a-model-card` | 12 |
-| `20-the-guided-search` | 12 |
+| `16-a-model-warning` | 10 |
+| `17-what-a-word-means` | 6 |
+| `18-a-report-s-model-and-data-parts` | 6 |
+| `19-a-model-card` | 16 |
+| `20-the-guided-search` | 14 |
 | `21-a-clean-dataset-as-a-csv-file` | 3 |
 | `22-a-periods-run-file` | 3 |
 | `23-questions-worth-asking` | 2 |
-| `24-when-two-index-lines-fit` | 4 |
+| `24-when-two-index-lines-fit` | 8 |
 | `25-a-report-s-views` | 3 |
 | `26-what-explore-left-out` | 6 |
-| `27-an-effects-report-s-events-and-units` | 8 |
-| `28-the-run-log` | 12 |
+| `27-an-effects-report-s-events-and-units` | 10 |
+| `28-the-run-log` | 15 |
+| `29-what-a-log-holds` | 8 |
+| `30-more-on-what-a-log-holds` | 6 |
+| `31-linking-datasets` | 4 |
+| `32-when-a-value-was-known` | 4 |
+| `33-reading-links-and-nodes` | 4 |
+| `34-a-replay-script` | 5 |
+| `35-a-predicting-script` | 4 |
+| `36-the-files-behind-a-report` | 6 |
+| `37-straightened-columns` | 4 |
+| `38-what-an-effect-depends-on` | 4 |
+| `39-fewer-predictors` | 2 |
+| `40-the-files-and-more-rules` | 27 |
+| `41-forecast-periods-and-describe-scripts` | 7 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).

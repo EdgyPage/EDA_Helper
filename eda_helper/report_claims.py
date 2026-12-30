@@ -19,8 +19,9 @@ from dataclasses import dataclass
 
 from .effect_sizes import bound_text, direction_of
 from .intervals import holds_zero, level_text
+from .report_topics import TOPICS
 from .text import number_text, texts_at_one_precision
-from .wording import sentence_start
+from .wording import OTHER_SIGN, joined_as_list, sentence_start, size_change_words
 
 def interval_words(level: float) -> str:
     """How a Report names an interval at confidence `level`: "95% interval", "99% interval"."""
@@ -31,6 +32,8 @@ def interval_words(level: float) -> str:
 # `_principal_findings` are the seam where what leads a Report is chosen (D45).
 FEWEST_FINDINGS = 3
 MOST_FINDINGS = 5
+# The results left out of an overview that its line names; it counts the rest.
+MOST_NAMED_LEFT_OUT = 3
 NO_FINDINGS = ("This run has no Principal finding: none of its results came with both a number "
                "and its interval.")
 
@@ -48,15 +51,35 @@ def few_findings_text(count: int) -> str:
             f"{MOST_FINDINGS}.")
 
 
+def findings_left_out_text(total: int, what: str, topic: str, *, names: Sequence[str] = ()
+                           ) -> str:
+    """The line under an overview's Principal findings where they are the first of the `total`
+    results of their kind, `what` names: how many of how many, and that the rest, by their
+    `names` where given, are on the page of the `topic`; "" where none is left out."""
+    left_out = total - MOST_FINDINGS
+    if left_out <= 0:
+        return ""
+    rest = "The other is" if left_out == 1 else "The others are"
+    if names:
+        named = list(names[:MOST_NAMED_LEFT_OUT])
+        if len(names) > len(named):
+            named.append(f"{number_text(len(names) - len(named))} more")
+        rest = f"{joined_as_list(named)} {'is' if left_out == 1 else 'are'}"
+    return (f"These are the first {number_text(MOST_FINDINGS)} of {number_text(total)} {what}. "
+            f'{rest} in "{TOPICS[topic].name}".')
+
+
 # A unit written against its number with no space, and on each end of its interval.
 ATTACHED_UNITS = ("%",)
 
 HOW_SURE_KINDS = ("held", "did not hold", "measured", "not checked")
 # The words each kind of how sure is said in, which each how-sure line opens with and Decide's
-# group headings read too: one set of words. "Held up" and "Did not hold up" need a test on
-# the rows set aside; "Measured" is a number from those rows with no test of whether it held.
-HOW_SURE_WORDS = {"held": "Held up", "did not hold": "Did not hold up", "measured": "Measured",
+# group headings read too: one set of words. "Consistent" and "Different" need a test on the
+# rows set aside; "Measured" is a number from those rows with no such test.
+HOW_SURE_WORDS = {"held": "Consistent", "did not hold": "Different", "measured": "Measured",
                   "not checked": "Not checked"}
+WIDE_INTERVALS_HOLD_ZERO = ("A wide interval holds 0 easily, so this doesn't show that the two "
+                            "are the same.")
 # Where a claim is checked, which a how-sure line and Decide's group headings name after
 # their kind's words; a claim not checked names the rows alone, since "not checked ... for
 # checking" reads as a contradiction.
@@ -85,15 +108,22 @@ class Pointer:
 
 @dataclass(frozen=True, kw_only=True)
 class HowSure:
-    """How sure a claim is: whether it held up on the rows set aside for checking, did not
-    hold, or was measured there, each with what those rows gave, its `number` and
-    `interval` in the claim's unit and level; or was not checked there, with the `reason` it
-    wasn't."""
+    """How sure a claim is: whether the rows set aside for checking gave a number consistent
+    with it ("held"), a different one ("did not hold"), or one with no test ("measured"), each
+    with what those rows gave, its `number` and `interval` in the claim's unit and level; or
+    that it was not checked there, with the `reason` it wasn't.
+
+    What a test compared is `change`, that number less the claim's, with its `change_interval`;
+    or `overall`, the same measure over every row set aside. A finding that an earlier version
+    saved has neither."""
 
     kind: str
     reason: str = ""
     number: float | None = None
     interval: tuple[float, float] | None = None
+    change: float | None = None
+    change_interval: tuple[float, float] | None = None
+    overall: float | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in HOW_SURE_KINDS:
@@ -113,21 +143,36 @@ class HowSure:
             raise ValueError(f"A claim that was {self.kind!r} on the rows set aside gives what "
                              "those rows gave: its number and interval.")
         check_estimate(self.number, self.interval)
+        if self.change is not None:
+            check_estimate(self.change, self.change_interval)
 
 
-def held(number: float, interval: tuple[float, float]) -> HowSure:
-    """A claim that held up on the rows set aside, which gave `number` (`interval`)."""
-    return HowSure(kind="held", number=number, interval=interval)
+def compared_again(number: float, interval: tuple[float, float], *, change: float,
+                   change_interval: tuple[float, float]) -> HowSure:
+    """How sure an estimate is that the rows set aside gave again as `number` (`interval`),
+    `change` (`change_interval`) from the claim's own: consistent where the change's interval
+    holds zero."""
+    return HowSure(kind="held" if holds_zero(change_interval) else "did not hold",
+                   number=number, interval=interval, change=change,
+                   change_interval=change_interval)
 
 
-def did_not_hold(number: float, interval: tuple[float, float]) -> HowSure:
-    """A claim that did not hold up on the rows set aside, which gave `number` (`interval`)."""
-    return HowSure(kind="did not hold", number=number, interval=interval)
+def held(number: float, interval: tuple[float, float], *, overall: float | None = None
+         ) -> HowSure:
+    """A claim that the rows set aside agree with: they gave `number` (`interval`), above
+    `overall` where that is what it is compared with."""
+    return HowSure(kind="held", number=number, interval=interval, overall=overall)
+
+
+def did_not_hold(number: float, interval: tuple[float, float], *, overall: float | None = None
+                 ) -> HowSure:
+    """A claim that the rows set aside go against: they gave `number` (`interval`), below
+    `overall` where that is what it is compared with."""
+    return HowSure(kind="did not hold", number=number, interval=interval, overall=overall)
 
 
 def measured(number: float, interval: tuple[float, float]) -> HowSure:
-    """A claim measured on the rows set aside, with no test of whether it held: `number`
-    (`interval`)."""
+    """A claim measured on the rows set aside, with no test beside it: `number` (`interval`)."""
     return HowSure(kind="measured", number=number, interval=interval)
 
 
@@ -351,9 +396,9 @@ def how_sure_text(how_sure: HowSure, unit: str, *, level: float,
     """How sure a claim is, as a sentence opening with its kind's `HOW_SURE_WORDS`: what the
     rows set aside for checking gave, in the claim's `unit` and at its `level`, or that it was
     not checked on them and why. Where the claim's own interval, `claimed`, and the check's
-    both hold zero, neither shows a direction to hold up, so it says what the check gave,
-    never that the claim held up or didn't, which a reader would read as a direction
-    confirmed or refuted."""
+    both hold zero, neither shows a direction, so it says what the check gave, never that the
+    two are consistent or different, which a reader would read as a direction confirmed or
+    refuted."""
     words = how_sure_words(how_sure, claimed)
     if how_sure.kind == "not checked":
         return f"{words} {SET_ASIDE}: {how_sure.reason.rstrip('.')}."
@@ -361,14 +406,46 @@ def how_sure_text(how_sure: HowSure, unit: str, *, level: float,
     if words is None:
         return (f"The rows set aside for checking gave {gave}, an interval that holds zero "
                 "too, so neither shows a direction.")
-    return f"{words} {CHECKED_ON}: {gave}."
+    beside = _compared_with_text(how_sure, unit, level=level)
+    caution = ""
+    if how_sure.kind == "held" and how_sure.change is not None:
+        caution = f" {WIDE_INTERVALS_HOLD_ZERO}"
+    return f"{words} {CHECKED_ON}: {gave}{beside}.{caution}"
+
+
+def _compared_with_text(how_sure: HowSure, unit: str, *, level: float) -> str:
+    """What follows the number that the rows set aside gave: how far it is from the claim's,
+    or which side of the overall one it is; "" where the finding holds neither."""
+    if how_sure.overall is not None:
+        side = "above" if how_sure.kind == "held" else "below"
+        overall = f"{number_text(how_sure.overall)}{_unit_after(unit)}"
+        return f", {side} the overall figure there, {overall}"
+    if how_sure.change is None:
+        return ""
+    if how_sure.kind == "held":
+        apart = estimate_text(how_sure.change, how_sure.change_interval, unit, level=level)
+        return f". It differs by {apart}, an interval that holds 0"
+    words = size_change_words(how_sure.number - how_sure.change, how_sure.number)
+    if words == OTHER_SIGN:
+        words += " and apart"
+    low, high = how_sure.change_interval
+    if how_sure.change < 0:
+        low, high = -high, -low
+    return f", {words} by {estimate_text(abs(how_sure.change), (low, high), unit, level=level)}"
+
+
+def _unit_after(unit: str) -> str:
+    """`unit` as it is written after its number: against it, or after a space."""
+    if not unit or unit in ATTACHED_UNITS:
+        return unit
+    return f" {unit}"
 
 
 def how_sure_words(how_sure: HowSure, claimed: tuple[float, float] | None = None
                    ) -> str | None:
     """The words a how-sure line opens with: its kind's `HOW_SURE_WORDS`, or None where the
     claim's own interval, `claimed`, and the check's both hold zero, so neither shows a
-    direction to hold up."""
+    direction."""
     if (how_sure.interval is not None and claimed is not None and holds_zero(claimed)
             and holds_zero(how_sure.interval)):
         return None

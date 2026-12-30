@@ -15,6 +15,7 @@ import pytest
 
 from eda_helper import forecasting
 from eda_helper.refusals import Refused
+from eda_helper.text import p_value_text
 from scaling import ROWS, check_peak_flat, check_time_scales
 
 FIRST_MONDAY = "2021-01-04"
@@ -144,6 +145,101 @@ def test_on_white_noise_seasonal_naive_is_kept_and_the_report_says_so(
                for line in white_noise_forecast.lines)
 
 
+def pattern_p_of(values: np.ndarray, holidays: tuple[str, ...] = ()) -> float:
+    """The p-value of the test for a pattern as a forecast of `values` works it out, on the
+    weeks before Confirmation, without the fits that a forecast makes."""
+    series = weeks_from(values)
+    before_confirmation = len(series) - forecasting.HORIZON_WEEKS
+    inputs = forecasting._known_inputs(
+        series.index, seasonal=len(series) >= forecasting.SEASONAL_YEARS * WEEKS_PER_YEAR,
+        holidays=holidays, training_weeks=before_confirmation - forecasting.HORIZON_WEEKS)
+    return forecasting._pattern_p(values[:before_confirmation], inputs[:before_confirmation])
+
+
+MADE_SERIES = 2_000
+HOLIDAYS = tuple(f"{year}-{day}" for year in range(2021, 2027)
+                 for day in ("01-01", "05-31", "07-04", "09-06", "11-25", "12-25"))
+
+
+@pytest.mark.parametrize(("weeks", "holidays"), [
+    (78, ()), (117, ()), (156, ()), (260, ()), (156, HOLIDAYS)])
+def test_the_test_for_a_pattern_finds_one_in_5_percent_of_pure_noise(
+        weeks: int, holidays: tuple[str, ...]) -> None:
+    """Within three standard errors of 5%, which is what 2,000 made series can show."""
+    rng = np.random.default_rng(weeks)
+    found = np.mean([pattern_p_of(rng.normal(500, 50, weeks), holidays)
+                     < forecasting.PATTERN_ALPHA for _ in range(MADE_SERIES)])
+    reach = 3 * np.sqrt(0.05 * 0.95 / MADE_SERIES)
+    assert abs(found - 0.05) <= reach, found
+
+
+def test_the_test_for_a_pattern_still_finds_one_that_is_there() -> None:
+    """Weeks that each keep 0.6 of the last one's miss, in at least 9 of 10 series."""
+    rng = np.random.default_rng(12)
+    found = []
+    for _ in range(100):
+        noise = rng.normal(0, 50, 117)
+        for week in range(1, len(noise)):
+            noise[week] += 0.6 * noise[week - 1]
+        found.append(pattern_p_of(500 + noise) < forecasting.PATTERN_ALPHA)
+    assert np.mean(found) >= 0.9
+
+
+def test_the_test_for_a_pattern_reads_at_most_a_fifth_of_the_weeks_as_lags() -> None:
+    """65 weeks that repeat after 30 are alike only at a lag past their fifth, 13, so more such
+    series go unfound than where a year of lags is read, which finds every one."""
+    rng = np.random.default_rng(13)
+    found = [pattern_p_of(np.resize(rng.normal(500, 50, 30), 78)) < forecasting.PATTERN_ALPHA
+             for _ in range(200)]
+    assert np.mean(found) < 0.75
+
+
+# --- ARIMA's orders ------------------------------------------------------------------------
+
+
+def steady_weeks(seed: int) -> np.ndarray:
+    """91 weeks about one level, each keeping 0.3 of the last one's miss."""
+    noise = np.random.default_rng(seed).normal(0, 50, 91)
+    for week in range(1, len(noise)):
+        noise[week] += 0.3 * noise[week - 1]
+    return 500 + noise
+
+
+def wandering_weeks(seed: int) -> np.ndarray:
+    """91 weeks of a level that wanders: each is the last one plus a random step."""
+    return 5_000 + np.cumsum(np.random.default_rng(seed).normal(0, 50, 91))
+
+
+def arima_orders_of(values: np.ndarray) -> tuple[int, int, int]:
+    """The (p, d, q) ARIMA is given on `values`, with no known inputs."""
+    return forecasting._chosen(forecasting.ARIMA, values, np.empty((len(values), 0))).shape
+
+
+@pytest.mark.parametrize("made", [steady_weeks, wandering_weeks])
+def test_the_same_weeks_in_other_units_give_the_same_arima(
+        made: Callable[[int], np.ndarray]) -> None:
+    for seed in range(4):
+        orders = {units: arima_orders_of(units * made(seed)) for units in (0.001, 1.0, 1000.0)}
+        assert len(set(orders.values())) == 1, (seed, orders)
+
+
+def test_a_forecast_in_other_units_scores_arima_the_same() -> None:
+    series = weeks_from(steady_weeks(5))
+    in_dollars, in_thousands = (
+        forecasting.forecast_of(series * units, measure="cost") for units in (1.0, 0.001))
+    assert in_thousands.kept == in_dollars.kept
+    assert in_thousands.methods.loc["ARIMA", "mase"] == pytest.approx(
+        in_dollars.methods.loc["ARIMA", "mase"], rel=0.01)
+
+
+@pytest.mark.parametrize(("made", "differenced"), [(steady_weeks, 0), (wandering_weeks, 1)])
+def test_arima_is_differenced_where_the_level_wanders_and_not_where_it_is_steady(
+        made: Callable[[int], np.ndarray], differenced: int) -> None:
+    # A test for a unit root is wrong now and then, KPSS's on 3 in 10 of these wandering ones.
+    chosen = [arima_orders_of(made(seed))[1] for seed in range(20, 30)]
+    assert chosen.count(differenced) >= 6, chosen
+
+
 def test_the_kept_method_is_scored_once_on_confirmation(
         seasonal_forecasts: list[forecasting.Forecast]) -> None:
     for forecast in seasonal_forecasts:
@@ -230,8 +326,19 @@ def test_the_coverage_and_the_forecast_are_said_as_expected_never_will(
     # Build ticket 17 of report-readability-build: one week's value "is" expected.
     assert " is expected between " in said[0]
     assert not any(" are expected " in line for line in lines), lines
-    assert said[0].endswith("(80% interval).")
+    assert said[0].endswith("(80% interval). The interval rests on "
+                            f"{forecasting.HORIZON_WEEKS} Validation weeks, so it can be "
+                            "far off.")
     assert not any(" will " in f" {line} " for line in lines)
+
+
+def test_only_an_interval_that_rests_on_few_weeks_is_said_to_be_far_off() -> None:
+    """A 95% interval needs 20 weeks for one to be expected outside it."""
+    for horizon, is_few in ((4, True), (20, False)):
+        ahead = forecasting.forecast_of(seasonal_weeks(4), measure="orders",
+                                        horizon=horizon).lines[2]
+        assert f"rests on {horizon} Validation weeks" in ahead
+        assert ("can be far off" in ahead) == is_few
 
 
 # The user's answers of 2026-12-09 (Q20, Q21): each sentence says what was measured.
@@ -253,7 +360,9 @@ def test_the_kept_method_is_said_to_have_a_lower_mae_never_to_beat(
 def test_where_no_pattern_is_shown_no_line_says_the_pattern_continues(
         white_noise_forecast: forecasting.Forecast) -> None:
     lines = white_noise_forecast.lines
-    assert any("no sign of a pattern" in line for line in lines), lines
+    p_value = p_value_text(white_noise_forecast.choice.pattern_p_value)
+    assert any(f"didn't show one ({p_value}" in line for line in lines), lines
+    assert not any("no sign" in line for line in lines), lines
     assert not any("continues" in line for line in lines), lines
     # The forward week's interval is still given, as expected, never certain.
     assert any(" is expected between " in line for line in lines), lines

@@ -1,5 +1,6 @@
 """The Topic "How this run decided", which every Workflow's Report shows from its run log
-(`run_log`): the model picked for each Target and what was left out, with who decided and why;
+(`run_log`): the model picked for each Target, each dataset that Predictors were read from and
+what was left out, with who decided and why;
 what the log doesn't hold; the whole log as a table with a filter for its action, Target, model,
 column and who decided; and each model's life, every row of its identifier in order.
 
@@ -22,12 +23,15 @@ import pandas as pd
 
 from . import page, report
 from .artifacts import artifact_id_of
+from .charts_findings import CONTROL_CHART_WORDS
+from .predict_script import scripts_html
 from .records import LogRow, StepInputs
+from .replay_recipe import scripts_text_of
 from .report_pages import Section, page_pattern
 from .report_topics import Contribution
 from .run_log import ACTIONS
 from .run_log.actions import PERSON, TOOLBOX, log_contents_text
-from .run_log.log import standing_rows
+from .run_log.log import sources_of_link, standing_rows
 from .run_file import SETTINGS
 from .run_plan import LEADERBOARD_PREFIX, LEAVE_OUT_PREFIX
 from .steps_explore_run_log import RANKED_BY
@@ -54,6 +58,17 @@ _OUTCOMES = ("model_picked", "model_dropped", "model_refused", "model_not_scored
              "model_unranked", "model_kept")
 # The parameters that name the columns a row about several is about.
 _SEVERAL_COLUMNS = ("columns", "columns_dropped", "columns_left_out")
+# The parameters that tell two rows of one action, Target and column apart, such as an
+# exposure's estimates in each Segment, with how the table says each. One that holds several
+# names, such as a measure's weekly series, says them all.
+_TOLD_APART_BY = {"contrast_text": "{}", "term": "term {}", "series": "for the series {}",
+                  "factor": "between the groups of {}", "modifier": "by {}",
+                  "node": "at the Node {}", "segment": "for {}", "graph": "under {}",
+                  "search": "in the search {}", "grouping_column": "by {}"}
+# What each kind of test of Periods tested, as the table says it.
+_PERIODS_TESTED = {"timeline": "Periods along the timeline",
+                   "recurring": "Periods that recur each year",
+                   "day_group": "groups of days of the week"}
 # How the id of a Proposal to leave columns out starts, and the answers that let it go ahead.
 _LEAVES_COLUMNS_OUT = ("drop:", "prune:", LEAVE_OUT_PREFIX)
 _WENT_AHEAD = ("proposal_accepted", "proposal_changed")
@@ -114,7 +129,8 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
         return [Section(key="no_log", label="No run log",
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
     standing = standing_rows(links.log)
-    sections = [_picked_section(standing, links), _left_out_section(standing, links),
+    sections = [_picked_section(standing, links), _linked_section(standing, links),
+                _left_out_section(standing, links), _scripts_section(links),
                 _contents_section(links.workflow), _log_section(links.log, links),
                 *_lives_sections(links.log, links), _actions_section(links.log)]
     return [section for section in sections if section is not None]
@@ -130,6 +146,17 @@ def _picked_section(standing: list[LogRow], links: report.ReportLinks) -> Sectio
         return None
     return Section(key="picked", label="The model picked for each Target, and why",
                    finding=_listed(picked, links))
+
+
+def _linked_section(standing: list[LogRow], links: report.ReportLinks) -> Section | None:
+    """Each dataset that columns were read from by a link; None where the log holds none."""
+    used = [row for row in standing if row.action == "link_used"]
+    if not used:
+        return None
+    note = ("<p>Each of these datasets gave columns to the rows that the run's models read, "
+            "matched as its row says.</p>")
+    return Section(key="linked", label="What was read from other datasets, and how",
+                   finding=f"{note}{_listed(used, links)}")
 
 
 def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Section:
@@ -154,6 +181,15 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
                  "rows.</p>"]
     return Section(key="left_out", label="What was left out, by whom and why",
                    finding="".join(parts))
+
+
+def _scripts_section(links: report.ReportLinks) -> Section | None:
+    """The Replay scripts of a run's estimates; None for a run of another Workflow."""
+    paragraphs = scripts_text_of(links)
+    if not paragraphs:
+        return None
+    return Section(key="scripts", label="Make the numbers again",
+                   finding="".join(f"<p>{page.escaped_text(each)}</p>" for each in paragraphs))
 
 
 def _rows_cleaned_out_of(row: LogRow) -> int:
@@ -189,8 +225,41 @@ def _by_and_row(row: LogRow) -> str:
 
 
 def _columns_of(row: LogRow) -> list[str]:
-    """The columns `row` is about, where it is about several."""
+    """The columns `row` is about, where it is about several: those read from another dataset by
+    the names they have on the Target's rows."""
+    if row.action == "link_used":
+        return list(sources_of_link(row.parameters))
     return list(chain.from_iterable(row.parameters.get(name, []) for name in _SEVERAL_COLUMNS))
+
+
+def _details_of(row: LogRow) -> str:
+    """Which estimate, test or check `row` is about, in words, where its Target and column don't
+    say: "site north rather than site south, at the Node orders, for every Unit, under
+    causal-graph-1". Empty for any other row."""
+    said = []
+    for first, second in (("first_node", "second_node"), ("first", "second")):
+        if first in row.parameters:
+            said.append(f"{row.parameters[first]} and {row.parameters[second]}")
+    if row.action == "periods_tested":
+        said.append(_PERIODS_TESTED[row.parameters["kind"]])
+    if row.action == "column_charted":
+        said.append(f"on the {CONTROL_CHART_WORDS[row.parameters['chart']]} along "
+                    f"{row.parameters['date_column']}")
+    if "earlier" in row.parameters:
+        said.append(f"{row.parameters['measure']}, Period {row.parameters['earlier']} to "
+                    f"Period {row.parameters['later']}")
+    # A Segment's name says its Grouping column too.
+    said += [words.format(_names_text(row.parameters[name]))
+             for name, words in _TOLD_APART_BY.items() if row.parameters.get(name)
+             and not (name == "grouping_column" and row.parameters.get("segment"))]
+    if "groups" in row.parameters:
+        said.append(f"comparing {' with '.join(row.parameters['groups'])}")
+    return ", ".join(said)
+
+
+def _names_text(value: object) -> str:
+    """The text of one name, or of a list of them as a sentence lists them."""
+    return joined_as_list(value) if isinstance(value, list) else str(value)
 
 
 def _proposal_of(row: LogRow) -> str:
@@ -209,13 +278,14 @@ def _evidence_html(row: LogRow, links: report.ReportLinks) -> str:
 
 
 def _about_html(row: LogRow) -> str:
-    """What `row` is about: its model, its column, the columns it leaves out, its dataset, or
-    else the Proposal; empty where it is about none of them."""
+    """What `row` is about: its model, its column, the dataset it reads columns from, the
+    columns it leaves out, its dataset, or else the Proposal; empty where it is about none of
+    them."""
     if row.model:
         return life_link(row.model, row.model)
     if row.column:
         return page.escaped_text(row.column)
-    if _columns_of(row):
+    if _columns_of(row) and row.action != "link_used":
         return page.escaped_text(joined_as_list(_columns_of(row)))
     if row.dataset:
         return page.escaped_text(row.dataset)
@@ -301,6 +371,12 @@ def _log_section(rows: list[LogRow], links: report.ReportLinks) -> Section:
     # Object cells, so a row number stays whole beside the rows that have none.
     table = pd.DataFrame([_cells_of(row, replaced_by.get(row.number), links) for row in rows],
                          dtype=object)
+    details = ""
+    if not table["details"].any():
+        table = table.drop(columns="details")
+    else:
+        details = (" The details say which estimate, test or check a row is about, where the "
+                   "Target and the column don't.")
     row_data = [_row_data_of(row) for row in rows]
     count = number_text(len(rows))
     finding = (f'<p class="log-filters">{"".join(_filter_html(name, rows) for name in FILTERS)}'
@@ -310,7 +386,7 @@ def _log_section(rows: list[LogRow], links: report.ReportLinks) -> Section:
            "the rows that match them all. A row is never changed: one that a later row "
            "replaced no longer holds, and its last cell gives the later row's number. The "
            "column filter also finds the rows about several columns, such as a choice that "
-           "left some out. What an answer such as yes or no means "
+           f"left some out.{details} What an answer such as yes or no means "
            "depends on the action: read it under What each action means. The Data packet's "
            "run-log.csv holds the same rows, with every parameter of each.</p>")
     return Section(key="log", label="The whole log", finding=finding, how_we_know=how)
@@ -324,7 +400,8 @@ def _cells_of(row: LogRow, replaced_by: int | None, links: report.ReportLinks
     if not columns and _columns_of(row):
         columns = joined_as_list(_columns_of(row))
     return {"row": row.number, "step": row.step, "Target": row.target, "model": model,
-            "column": columns, "dataset": row.dataset, "Proposal": _proposal_of(row),
+            "column": columns, "details": _details_of(row), "dataset": row.dataset,
+            "Proposal": _proposal_of(row),
             "action": _in_words(row.action), "who decided": row.by, "answer": row.answer,
             "reason": row.reason, "evidence": page.HtmlCell(html=_evidence_html(row, links)),
             "replaced by row": replaced_by}
@@ -415,7 +492,7 @@ def _life_html(model: str, rows: list[LogRow], replaced_by: dict[int, int],
     named = page.escaped_text(model)
     # The anchor sits inside the closed section, so a link to it opens the section.
     life = (f'<div id="{_LIFE}{named}" data-life="{named}">{_in_short_html(rows, replaced_by)}'
-            f"<ol>{steps}</ol>{place}</div>")
+            f"{scripts_html(model, links)}<ol>{steps}</ol>{place}</div>")
     return page.collapsed(title, life)
 
 
@@ -458,14 +535,19 @@ def _settings_text(fitted: LogRow) -> str:
         else:
             changed.append(f"{vetted[name].shown_as(value)} (the default is "
                            f"{vetted[name].default_text})")
-    if fitted.parameters["class_balance"] != "none":
-        changed.append(f"classes balanced by {fitted.parameters['class_balance']}")
+    balance = fitted.parameters.get("class_balance")
+    unknown = "" if balance is not None else (
+        "the run log doesn't say how its classes were balanced, but its other settings are "
+        "known")
+    if balance not in (None, "none"):
+        changed.append(f"classes balanced by {balance}")
     if fitted.parameters["reads_interactions"]:
         changed.append("with interactions")
     if not changed and not at_default:
-        return "it has none to choose"
+        return f"{unknown}: it has none to choose" if unknown else "it has none to choose"
     kept = f"at the default, {joined_as_list(at_default)}" if at_default else ""
-    return "; ".join(filter(None, [joined_as_list(changed) if changed else "", kept]))
+    return "; ".join(filter(None, [joined_as_list(changed) if changed else "", kept,
+                                   unknown]))
 
 
 def _ranking_score_text(scores: list[dict[str, object]]) -> str:

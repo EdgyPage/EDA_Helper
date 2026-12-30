@@ -42,7 +42,7 @@ from .suite_transforms import is_number_dtype, numbers_of
 from .text import number_text
 
 # The fewest rows both columns must have: Fisher's z interval divides by n - 3.
-FEWEST_ROWS = 4
+FEWEST_PAIRED_ROWS = 4
 # Fisher's z of Spearman's rho has a variance of about 1.06 / (n - 3) (Fieller, Hartley and
 # Pearson 1957).
 SPEARMAN_VARIANCE = 1.06
@@ -50,6 +50,13 @@ SPEARMAN_VARIANCE = 1.06
 MATRIX_COLUMNS = ["first", "second", "measure", "estimate", "low", "high", "interval method",
                   "n", "note"]
 NO_INTERVAL = (math.nan, math.nan)
+# How far rounding alone can move a measure; a row that breaks a perfect pattern moves it more.
+ROUNDING = 1e-12
+# How far from 0 a measure is large, and how near it is small (Cohen 1988's sizes of r).
+STRONG_FROM = 0.5
+WEAK_UNDER = 0.3
+STRENGTH_RULE = (f"A pair is called strong only where all of its interval is {STRONG_FROM} or "
+                 f"more from 0, and weak where all of it is within {WEAK_UNDER} of 0.")
 # The correlation ratio's name in the matrix, corrected for chance as Cramér's V is.
 CORRELATION_RATIO = "correlation ratio eta, bias-corrected"
 
@@ -121,7 +128,7 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
     if reason is not None:
         return _unmeasurable_association(category, number, CORRELATION_RATIO,
                                          len(codes), reason)
-    groups = _groups_of(codes, values)
+    groups = _values_by_code_of(codes, values)
     kept = [group for group in groups if len(group) >= 2]
     note = ""
     if len(kept) < len(groups):
@@ -165,6 +172,38 @@ def cramers_v(first: pd.Series, second: pd.Series, seed: int,
                        measure="Cramér's V, bias-corrected",
                        estimate=bias_corrected_v_of(table), interval=interval,
                        interval_method=method, n=len(x))
+
+
+def is_perfect(estimate: float) -> bool:
+    """Whether an association's `estimate` is 1 or -1, to within rounding."""
+    return abs(estimate) >= 1 - ROUNDING
+
+
+def interval_holds(estimate: float, low: float, high: float) -> bool:
+    """Whether the interval `low` to `high` holds `estimate`, to within rounding; no interval
+    holds none."""
+    return low - ROUNDING <= estimate <= high + ROUNDING
+
+
+def strength_sentence_of(estimate: float, low: float, high: float) -> str:
+    """How strong one of the strongest pairs is, as its interval shows (`STRENGTH_RULE`), and,
+    where it is perfect, what that often means."""
+    if math.isnan(low):
+        sentence = "It has no interval, so how strong it is isn't known."
+    elif max(low, -high) >= STRONG_FROM:
+        sentence = f"It is strong: all of its interval is {STRONG_FROM} or more from 0."
+    elif max(-low, high) < WEAK_UNDER:
+        sentence = ("It is among the strongest found, though weak: all of its interval is "
+                    f"within {WEAK_UNDER} of 0.")
+    else:
+        sentence = ("It is among the strongest found, and isn't shown to be strong: its "
+                    f"interval comes within {STRONG_FROM} of 0.")
+    if low <= 0 <= high:
+        sentence += " Its interval reaches 0, so the two may not go together at all."
+    if is_perfect(estimate):
+        sentence += (" The two go together perfectly, which often means that one column is "
+                     "made from the other or says the same thing.")
+    return sentence
 
 
 def association_matrix(columns: dict[str, pd.Series], seed: int,
@@ -271,9 +310,9 @@ def _values_both_have(first: pd.Series, second: pd.Series) -> tuple[np.ndarray, 
 def _why_unmeasurable(first_name: str, x: np.ndarray, second_name: str,
                       y: np.ndarray) -> str | None:
     """Why no measure can be taken of these two columns' values, or None when one can."""
-    if len(x) < FEWEST_ROWS:
+    if len(x) < FEWEST_PAIRED_ROWS:
         return (f"Only {number_text(len(x))} rows have both columns, and a measure with its "
-                f"interval needs {number_text(FEWEST_ROWS)}.")
+                f"interval needs {number_text(FEWEST_PAIRED_ROWS)}.")
     for name, values in ((first_name, x), (second_name, y)):
         if np.ptp(values) == 0:
             return f"{name} holds only one value in the rows both columns have."
@@ -297,7 +336,7 @@ def _fisher_z_interval(estimate: float, margin: float) -> tuple[float, float]:
     return (math.tanh(centre - margin), math.tanh(centre + margin))
 
 
-def _groups_of(codes: np.ndarray, values: np.ndarray) -> list[np.ndarray]:
+def _values_by_code_of(codes: np.ndarray, values: np.ndarray) -> list[np.ndarray]:
     """The values of each level present in `codes`, in the levels' order."""
     order = np.argsort(codes, kind="stable")
     sorted_codes = codes[order]

@@ -13,6 +13,7 @@ from . import page, reader_notes, report
 from .graph_menu import REQUEST_ID_PREFIX
 from .notes import HEADING, NOTES_FILE, NoteSection, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER
+from .predict_script import without_scripts
 from .records import Exposure
 from .refusals import refuse
 from .report_decided import KEY as DECIDED
@@ -127,7 +128,8 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
                    warning_page_mib: int, reader_notes_of: str, *,
                    has_lives: bool) -> list[TopicPage]:
     """Retain published anchors and previews, even when only part of a page travels, and links
-    to a model's life only where the page that holds them travels too (`has_lives`)."""
+    to a model's life only where the page that holds them travels too (`has_lives`). A model's
+    scripts stay in the run's own Data packet, so no card names them."""
     groups, links = _library_index(entries, required, index)
     pages = []
     for filename, items in groups.items():
@@ -154,6 +156,7 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
         cited = {page.preview_id_of(key) for key in CITED.findall(content)}
         templates = re.finditer(r'<template id="([^"]+)">.*?</template>', original, re.DOTALL)
         content += "".join(match.group() for match in templates if match[1] in cited)
+        content = without_scripts(content)
         scripts = [page.CITATION_SCRIPT] if cited else []
         html = page.page("Evidence library", content, [], scripts, views=True)
         if reader_notes_of:
@@ -184,7 +187,8 @@ def _write_overview(folder: Path, overview: dict[str, object],
                            opening=opening, assets=assets,
                            # An overview an older Toolbox saved holds no count: its page then
                            # names no declared tests left out, as that Toolbox's page did.
-                           declared_tests_left_out=overview.get("declared_tests_left_out", 0))
+                           declared_tests_left_out=overview.get("declared_tests_left_out", 0),
+                           findings_left_out=overview.get("findings_left_out", ""))
     html = finish_overview(folder, html, overview["warning_page_mib"])
     (folder / OVERVIEW).write_text(html, encoding="utf-8", newline="\n")
     return html
@@ -192,8 +196,9 @@ def _write_overview(folder: Path, overview: dict[str, object],
 
 def _copy_topics(source: Path, folder: Path, topics: dict[str, TopicRecord],
                  warning_page_mib: int) -> tuple[dict[str, TopicRecord], str]:
-    """Remove the run-wide inventory of names from each selected page, and its links to a
-    model's life where the page that holds them isn't selected."""
+    """Remove the run-wide inventory of names from each selected page, what it says of a
+    model's scripts, which stay in the run's own Data packet, and its links to a model's life
+    where the page that holds them isn't selected."""
     payload = page.json_in_script({"data_names": [], "predictors": []})
     names = f'<script type="application/json" id="{report.NAMES_ID}">{payload}</script>'
     copied = {}
@@ -208,6 +213,7 @@ def _copy_topics(source: Path, folder: Path, topics: dict[str, TopicRecord],
             cleaned, count = _NAMES.subn(names, html)
             if path.is_symlink() or count != 1:
                 raise ValueError(f"Invalid Topic page {path.name}")
+            cleaned = without_scripts(cleaned)
             if DECIDED not in topics:
                 cleaned = resolve_life_links(cleaned, path.name, {})
             target = folder / path.name

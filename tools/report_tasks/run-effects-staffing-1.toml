@@ -1,5 +1,5 @@
 # The persona tasks on the baseline's effects Report: the frozen run run-effects-staffing-1,
-# which `study` made at cb7edef5 (D25, D26, D47). Each answer is on a page a reader sees.
+# which `study` made at 9021cb07 (D25, D26, D47). Each answer is on a page a reader sees.
 
 [[task]]
 id = "ops-staff-late"
@@ -21,7 +21,7 @@ from = "table:node-effects-late"
 [[task]]
 id = "ops-late-held"
 persona = "ops-manager"
-request = "Did the staffing estimate on late orders hold up on the rows set aside for checking?"
+request = "Was the staffing estimate on late orders consistent on the rows set aside for checking?"
 answer = "yes"
 grade = "yes-no"
 from = "table:confirmation-late"
@@ -29,7 +29,7 @@ from = "table:confirmation-late"
 [[task]]
 id = "director-value-held"
 persona = "logistics-director"
-request = "Did the staffing estimate on order value hold up on the rows set aside for checking?"
+request = "Was the staffing estimate on order value consistent on the rows set aside for checking?"
 answer = "no"
 grade = "yes-no"
 from = "table:confirmation-order_value"

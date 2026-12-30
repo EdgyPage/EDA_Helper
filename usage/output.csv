@@ -208,3 +208,5 @@ date,commit,ticket,area,files,added,removed,tests_added
 2026-12-04,2e90eb2c,build-52,tests,1,539,0,14
 2026-12-04,2e90eb2c,build-52,docs,1,736,45,0
 2026-12-04,2e90eb2c,build-52,.scratch,2,163,1,0
+2026-12-27,b8632bdd,v1-47,eda_helper,2,3,2,0
+2026-12-27,b8632bdd,v1-47,tests,4,18,8,0

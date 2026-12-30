@@ -93,6 +93,10 @@ OPENS_WITH_THE_CONDITIONAL = re.compile(r"\s*if\s+the\s+drawn\s+graph\s+is\s+rig
                                         re.IGNORECASE)
 # How an experiment run's claim about one of its Factors opens; the Factor fills the slot.
 FACTOR_CLAUSE = "Since {factor} was assigned at random"
+# How the same claim opens where the groups' sizes don't fit the plan, which is no sign of the
+# assignment the Run file gives.
+UNPLANNED_CLAUSE = ("The groups' sizes don't look like the planned assignment, so this may not "
+                    "be {factor}'s doing")
 # What a claim of being assigned adds, where some rows didn't get their assignment.
 INTENT_TO_TREAT_WORDS = ("what is read is being assigned (intent to treat), not getting "
                          "the treatment, since some rows didn't get their assignment")
@@ -306,22 +310,31 @@ def graph_conditional_sentence(claim: str) -> str:
     return f"{GRAPH_CONDITIONAL}, {claim}."
 
 
-def factor_clause_sentence(factor: str, claim: str, *, intent_to_treat: bool = False) -> str:
+def factor_clause_sentence(factor: str, claim: str, *, intent_to_treat: bool = False,
+                           looks_as_planned: bool = True) -> str:
     """`claim`, about the experiment's Factor `factor`, given without its closing full stop,
     opened by the clause every such claim sits inside: "Since <factor> was assigned at
     random, …". With `intent_to_treat`, where some rows didn't get their assignment, the
     sentence says the claim is of being assigned. Only a Factor, a column the experiment set at
-    random, opens this clause."""
+    random, opens this clause. Unless the assignment `looks_as_planned`, the sentence says so in
+    the clause's place, and `claim` uses no causal word."""
     sentence = f"{FACTOR_CLAUSE.format(factor=factor)}, {claim}"
+    if not looks_as_planned:
+        sentence = f"{UNPLANNED_CLAUSE.format(factor=factor)}: {claim}"
     if intent_to_treat:
         sentence += f": {INTENT_TO_TREAT_WORDS}"
     return f"{sentence}."
 
 
+def as_sentence(text: str) -> str:
+    """`text` ending in a full stop."""
+    return text if text.endswith(".") else f"{text}."
+
+
 def level_against_best_text(compared: str, reference: str, *, exposure: str, target: str,
                             difference: str, interval: tuple[str, str], direction: str,
                             level: float = 0.95, is_best: bool = True,
-                            tied_for_best: bool = False) -> str:
+                            tied_for_best: bool = False, is_earlier: bool = False) -> str:
     """The clause for one level of a category exposure against the level it is compared with,
     to sit inside `graph_conditional_sentence`: the Target at `exposure` `compared` would be
     `difference` (in its units, without its sign) `direction` ("higher" or "lower"), with its
@@ -329,15 +342,18 @@ def level_against_best_text(compared: str, reference: str, *, exposure: str, tar
     "the best <exposure>"; "one of the levels of <exposure> tied for best" where
     `tied_for_best` (other levels tie with it,
     so the data can't separate them); or, with `is_best` False (no direction is better), "the
-    <exposure> with the most rows". With `direction` "", for an interval that holds 0, it says
-    that neither is clear, `difference` and `interval` then with their signs.
-    For example, "delivery days at site north would be 1.2
+    <exposure> with the most rows"; or, with `is_earlier`, "the <exposure> the earlier estimate
+    compared with", for an estimate made again on other rows. With `direction` "", for an
+    interval that holds 0, it says that neither is clear, `difference` and `interval` then with
+    their signs. For example, "delivery days at site north would be 1.2
     days higher (95% interval 0.9 to 1.5) than at site east, the best site"."""
     if direction not in ("higher", "lower", ""):
         raise ValueError(f'A level is "higher" or "lower" than the level it is compared with, '
                          f'or "" where neither is clear; it was given {direction!r}.')
     low, high = interval
-    if not is_best:
+    if is_earlier:
+        named = f"the {exposure} the earlier estimate compared with"
+    elif not is_best:
         named = f"the {exposure} with the most rows"
     elif tied_for_best:
         named = f"one of the levels of {exposure} tied for best"
@@ -449,6 +465,17 @@ def they_are(count: int) -> str:
     if count == 1:
         return "it is"
     return "they are"
+
+
+OTHER_SIGN = "of the other sign"
+
+
+def size_change_words(earlier: float, again: float) -> str:
+    """How an estimate made `again` on other rows compares in size with the `earlier` one:
+    "smaller", "larger" or `OTHER_SIGN`."""
+    if earlier * again < 0:
+        return OTHER_SIGN
+    return "smaller" if abs(again) < abs(earlier) else "larger"
 
 
 def joined_as_list(items: list[str], joining: str = "and") -> str:

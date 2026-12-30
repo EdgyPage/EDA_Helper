@@ -21,7 +21,7 @@ offline (build tickets 49 and 40; v1-28 Q115, Q116). Ported lean from SQL-Compos
   `held_out`), a kind, the request a person sends (`prompt`), a good answer, and what its kind
   needs to score a reply (see `Task`).
 - **Arms**: C loads the task's Copilot file (and the files it is loaded with, `loads_with`);
-  R loads the routing files, 00 and the Rules it loads beside it (`ROUTING_FILES`), and
+  R loads the routing files, 00 with the Rules and the list of files (`ROUTING_FILES`), and
   asks which files to load; A0 loads nothing, a baseline, and asks no routing task.
 - **Proxies**: `batch` writes one message file per proxy, at most `PER_PROXY` tasks that load
   the same files, under `.eval-local/copilot/runs/<round>/`, and prints one line per proxy:
@@ -66,8 +66,9 @@ with none is noted as citing no source, never failed for it:
   `pathlib`), call only the public functions and methods, each with arguments its
   signature takes, and `print` and a few builtins; it calls each of `expect_calls` and writes
   each of `expect_strings`.
-- `report_explanation`: every number the reply gives is in the task's Report text (a name's,
-  a list marker's, a step's and a code block's digits are no number: `numbers_in`); it uses
+- `report_explanation`: every number the reply gives is in the task's Report text, with its
+  sign (`numbers_not_in`; a name's, a list marker's, a step's and a code block's digits are no
+  number: `numbers_in`); it uses
   no banned wording (`wording.banned_phrases_in`, the data's own names in `data_names` left
   out, and a phrase that corrects the person too: `uncorrected_text`); it cites at least
   one Artifact id, and only ids the Report holds.
@@ -117,7 +118,7 @@ from eda_helper.refusals import Refused
 from eda_helper.run import Run
 from eda_helper.run_file import hash_of, read_edit, starting_run_file, write_run_file
 from eda_helper.study import Study
-from eda_helper.wording import banned_phrases_in
+from eda_helper.wording import SENTENCE_END, banned_phrases_in
 
 ROOT = Path(__file__).resolve().parent.parent
 # Where each part lives, from a repo's top folder.
@@ -128,9 +129,10 @@ LOCAL = ".eval-local/copilot"
 ARMS = ("C", "R", "A0")
 SPLITS = ("dev", "held_out")
 KINDS = ("run_file_edit", "cleaning_script", "notebook_code", "report_explanation", "routing")
-# The files arm R loads, in order: 00, the start file with its Index, and 24, the Rules
-# that choose between two Index lines, which a person loads with 00 to ask which files to load.
-ROUTING_FILES = ("00", "24")
+# The files arm R loads, in order: 00, the start file with its Index, 24, the Rules that choose
+# between two Index lines, and 40, every file's name and the rest of those Rules. A person loads
+# the three to ask which files to load.
+ROUTING_FILES = ("00", "24", "40")
 # The arms a held-out round must be scored in before an export that needs the evaluation.
 REQUIRED_ARMS = ("C", "R")
 PROXY_AGENT = "copilot-proxy"
@@ -152,24 +154,44 @@ DEFINED_ID = re.compile(r"\*\*([A-Z]\d+)\*\*|^\|[ \t]*([A-Z]\d+)[ \t]*\||^#+[ \t
 LIST_MARKER = re.compile(r"^[ \t]*\d+[.)][ \t]", re.MULTILINE)
 # A number a reply gives; the version at the end of a hyphenated name, such as the 3 of
 # causal-graph-3 or the 1 of run-explore-by-depot-1, is part of the name, not a number.
-NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d[\d,]*(?:\.\d+)?(?!\w)")
+# A minus sign, a hyphen or a true one, is the number's where no digit, letter or bracket ends
+# just before it, so "10-20" and "a 1-day" give no number below 0.
+NUMBER = re.compile(
+    r"(?:(?<![\w.)\]%])[-\u2212])?(?<![\w.])(?<![A-Za-z]-)\d[\d,]*(?:\.\d+)?(?!\w)")
 # What a reply writes that holds digits but gives no number: a file or Artifact name (a
 # letter joined to a digit by a hyphen, dot or underscore, as in causal-graph-2.json, or a
-# name ending in a file's extension, as in 02-writing-a-run-file.md); an integer alone in
-# brackets, as in a download's "(1)"; a step or a Copilot file named by its number, as in
-# "step 3" and "file 20"; and the 0 an interval is read against, as in "the interval holds 0".
+# name ending in a file's extension, as in 02-writing-a-run-file.md); a step or a Copilot
+# file named by its number, as in "step 3" and "file 20"; a version, as in "version 0.6"; the
+# 0 an interval is read against, as in "the interval holds 0"; and the 0 a blank is said not
+# to be, as in "it isn't 0".
 NOT_A_NUMBER = re.compile(
     r"[\w<>.-]*(?:[A-Za-z][-_.]\d|\.(?:json|csv|py|html|md|toml|txt|ipynb)\b)[\w<>.-]*"
-    r"|\(\d+\)|\bsteps?\s+\d+\b|\bfiles?\s+\d\d\b(?:\s+(?:and|or)\s+\d\d\b)?"
+    r"|\bsteps?\s+\d+\b(?!-\d)|\bfiles?\s+\d\d\b(?:\s+(?:and|or)\s+\d\d\b)?"
+    r"|\bversions?\s+\d+(?:\.\d+)*\b|(?:\bnot|\bnever|n't|\brather\s+than)\s+(?:as\s+)?0\b(?!\.\d)"
     r"|\b(?:holds?|crosses|includes?|contains?|above|below)\s+0\b(?!\.\d)", re.IGNORECASE)
 # A denial just before a claim of certainty, which turns it round: "the Report doesn't say
-# (or establish, or show) that" Validation was untouched.
+# (or establish, or show) that" Validation was untouched, or "doesn't let you tell a client
+# that". Only a verb of letting may stand between the "not" and the verb of saying, and only
+# whom it is said to after it, so "you can't go wrong if you tell a client that" stays a claim.
 DENIAL_BEFORE = re.compile(
-    r"\b(?:(?:cannot|can't)\s+(?:say|claim)|(?:does\s+not|doesn't)\s+(?:say|establish|show))"
-    r"\s+(?:that\s+)?$", re.IGNORECASE)
+    r"\b(?:cannot|can't|(?:do|does)\s+not|don't|doesn't)\s+"
+    r"(?:(?:let|allow|permit)\s+(?:you|us|me|anyone)\s+(?:to\s+)?)?"
+    r"(?:(?:say|claim|establish|show)\s+(?:that\s+)?"
+    r"|tell\s+(?:them|him|her|anyone|(?:the|a|an|your|our|my|their)\s+(?:\w+\s+)?\w+)\s+that\s+)$",
+    re.IGNORECASE)
 # A fenced block tagged with one of these languages is code, whose digits are no result; an
 # untagged or text block may show one, so its numbers are read.
 RESULT_BLOCK_LANGUAGES = ("", "text", "output")
+# What a reply writes in brackets alone that gives no number, such as a download's "(1)". In a
+# Report it is one: "above the highest there (85)".
+BRACKETED_INTEGER = re.compile(r"\(\d+\)")
+# A word that says a number is a fall or a shortfall, so that a reply can give the Report's
+# -0.35 as "0.35 lower" without its sign.
+SAYS_BELOW = re.compile(
+    r"\b(?:lower\w*|less|fewer|short\w*|small\w*|below|under|down|minus|negative|worse"
+    r"|f[ae]ll\w*|drop\w*|decreas\w*|declin\w*|reduc\w*|cuts?|faster|sooner|earlier"
+    r"|speed\w*[ -]?up)\b",
+    re.IGNORECASE)
 # A banned phrase that corrects the person, read from the words just before it in its
 # sentence: "the median, not the average", "rather than" or "instead of" it, or "doesn't
 # show the peak as proven" (a "not", "n't" or "never", a word or more, then "as"); the phrase
@@ -201,9 +223,11 @@ PUBLIC_CALLS: dict[str, Callable[..., object]] = {
     "decide": Run.decide, "accept_all": Run.accept_all, "model": Run.model,
     "snapshot_report": Run.snapshot_report, "rebuild_report": Run.rebuild_report,
     "export_topics": Run.export_topics, "copy_with_notes": Run.copy_with_notes,
+    "build_scripts": Run.build_scripts,
 }
 PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all", "model",
-                  "snapshot_report", "rebuild_report", "export_topics", "copy_with_notes")
+                  "snapshot_report", "rebuild_report", "export_topics", "copy_with_notes",
+                  "build_scripts")
 # Methods called on the object returned by run.model, not on the Toolbox module.
 FITTED_MODEL_METHODS = {"predict": FittedModel.predict}
 # The other calls notebook code may make, and the modules it may import besides eda_helper.
@@ -1364,16 +1388,37 @@ def artifact_ids_in(text: str) -> list[str]:
 
 
 def numbers_in(text: str) -> list[str]:
-    """Each number written in `text`, once, as a plain decimal: "1,812" is "1812", "4.20"
-    is "4.2". Left out: a list's item numbers at the start of a line, the digits of a name or
-    a step (`NOT_A_NUMBER`), and a fenced block of code (any language but
-    `RESULT_BLOCK_LANGUAGES`)."""
-    prose = NOT_A_NUMBER.sub(" ", LIST_MARKER.sub("", CODE_BLOCK.sub(unless_a_result, text)))
-    numbers = []
-    for written in NUMBER.findall(prose):
-        number = Decimal(written.strip(",").replace(",", ""))
-        numbers.append(format(number.normalize(), "f"))
-    return list(dict.fromkeys(numbers))
+    """Each number written in `text`, once, as a plain decimal with its sign: "1,812" is
+    "1812", "4.20" is "4.2", and a minus of either kind is "-". Left out: a list's item numbers
+    at the start of a line, the digits of a name or a step (`NOT_A_NUMBER`), an integer alone
+    in brackets, and a fenced block of code (any language but `RESULT_BLOCK_LANGUAGES`)."""
+    return list(dict.fromkeys(plain_number(written) for written in
+                              NUMBER.findall(BRACKETED_INTEGER.sub(" ", prose_of(text)))))
+
+
+def prose_of(text: str) -> str:
+    """`text` without what holds digits and gives no number, wherever it is written."""
+    return NOT_A_NUMBER.sub(" ", LIST_MARKER.sub("", CODE_BLOCK.sub(unless_a_result, text)))
+
+
+def plain_number(written: str) -> str:
+    """A number as `NUMBER` finds it, as a plain decimal: "\u22121,812.0" is "-1812"."""
+    number = Decimal(written.replace("\u2212", "-").strip(",").replace(",", ""))
+    return format(number.normalize(), "f")
+
+
+def numbers_not_in(report: str, reply: str) -> list[str]:
+    """Each number of `reply` that `report` doesn't give, once. Its sign counts: a number below
+    0 must be one in the Report, and one the Report gives only below 0 needs its minus, or a
+    word in its sentence that says so (`SAYS_BELOW`), such as "0.35 lower"."""
+    given = {plain_number(written) for written in NUMBER.findall(prose_of(report))}
+    missing = []
+    for sentence in SENTENCE_END.split(BRACKETED_INTEGER.sub(" ", prose_of(reply))):
+        says_below = SAYS_BELOW.search(sentence) is not None
+        for number in map(plain_number, NUMBER.findall(sentence)):
+            if number not in given and not (says_below and f"-{number}" in given):
+                missing.append(number)
+    return list(dict.fromkeys(missing))
 
 
 def unless_a_result(block: re.Match[str]) -> str:
@@ -1419,9 +1464,8 @@ def report_explanation_problems(task: Task, text: str) -> list[str]:
         bare_report = bare_report.replace(artifact, " ")
     for artifact in cited_ids:
         bare_text = bare_text.replace(artifact, " ")
-    report_numbers = numbers_in(bare_report)
-    problems += [f"gives {number}, which the Report doesn't" for number in numbers_in(bare_text)
-                 if number not in report_numbers]
+    problems += [f"gives {number}, which the Report doesn't"
+                 for number in numbers_not_in(bare_report, bare_text)]
     for name in task.data_names:
         bare_text = bare_text.replace(name, " ")
     banned = banned_phrases_in(uncorrected_text(bare_text, task.is_effects),

@@ -29,7 +29,8 @@ from . import survival
 from .artifacts import artifact_id_of
 from .cache import exact_quantiles
 from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING,
-                            VALIDATION, eligible_part_rows, open_clean_dataset, rows_in_parts)
+                            VALIDATION, data_columns_of, eligible_part_rows, open_clean_dataset,
+                            rows_in_parts)
 from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .run_log.lineage import decision_in, read_lineage, stands
@@ -39,7 +40,7 @@ from .links import (COUNT_SUMMARY, SUMMARIZED_TYPES, SUMMARY_LISTS, TIME_SUMMARY
                     LinkEvidence, Matches, Summary, date_column_of, evidence_of, has_summaries,
                     home_of, is_timed_by_day, lacking_by_home, linked_reads_of, matches_of,
                     no_predictor_left_text, node_orders_of, on_a_date_text, rests_on_a_date,
-                    summaries_of, typical_lead_of)
+                    rows_at, summaries_of, typical_lead_of)
 from .model_cards import with_top_levels
 from .paths import RUN_FILE, derived_set_names
 from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, StepInputs,
@@ -47,8 +48,8 @@ from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, StepInputs,
 from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
 from .run_plan import (LEAVE_OUT_PREFIX, link_rows_and_cutoffs_of, linked_column_name_of,
-                       may_have_kept_copies, prepared_split_unit, rows_at,
-                       summary_column_name_of, unit_key_of, without_repeated_marks)
+                       may_have_kept_copies, prepared_split_unit, summary_column_name_of,
+                       unit_key_of, without_repeated_marks)
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, _analysis_columns, _check_types, _column_types_of,
@@ -56,14 +57,13 @@ from .steps_explore import (
     _raw_columns_of,
     _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
-from .steps_explore_run_log import log_datasets
-from .steps_prepare import SPLIT_PROPOSAL_ID, WEIGHT_COLUMN, _changes_made_of
+from .steps_explore_run_log import LINKS_RECORD, log_datasets
+from .steps_prepare import SPLIT_PROPOSAL_ID, _changes_made_of
 from .suite_transforms import numbers_of
 from .wording import count_of, joined_as_list, sample_size_text
 
 
 NUMBER_GRAPH_FIT = "record:number-graph"
-LINKS_RECORD = "record:links"
 # What a Derived set of columns read from linked datasets is named, before its dataset's name.
 LINKED_SET_KIND = "links"
 # The dtypes a Derived set writes as these types; a column's own dtype gives any other.
@@ -384,7 +384,8 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
                  "nothing and why, and what was checked about the link."),
         n=len(cutoffs[0]), data={
             "dataset": home.name, "derived_set": derived_set if reads.reads else None,
-            "cutoff": reads.cutoff_text, "cutoff_column": reads.cutoff_column,
+            "cutoff": reads.cutoff_text, "outcome_column": reads.outcome,
+            "cutoff_column": reads.cutoff_column,
             "reads_split_date": (reads.outcome is not None and inputs.run_file["effects"][
                 "outcome_time_column"] is None),
             "links": [], "left_out": [each.warning for each in reads.left_out]})
@@ -398,8 +399,13 @@ def _linked_onto(inputs: StepInputs, datasets: dict[str, LinkableDataset],
     for read in reads.reads:
         dataset = datasets[read.link.dataset]
         matches = _read_link(dataset, read, targets, cutoffs[1], training, linked)
-        record.data["links"][-1]["on_a_date"] = _on_a_date_text(
-            home, dataset, reads, read, matches.last_rows, cutoffs[0])
+        rests = np.zeros(len(cutoffs[0]), dtype=bool)
+        if read.known_at is not None:
+            rests = rests_on_a_date(matches.last_rows, dataset.columns[read.known_at],
+                                    cutoffs[0])
+        record.data["links"][-1] |= {
+            "rows_on_a_date": int(rests.sum()),
+            "on_a_date": _on_a_date_text(home, dataset, reads, read, rests)}
         if has_summaries(matches, training):
             in_days = read.known_at is not None and is_timed_by_day(home, dataset, reads, read)
             _add_summaries(dataset, read, matches, cutoffs[1], linked, taken, in_days=in_days)
@@ -426,9 +432,7 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
     long before the cutoff its values were typically known, on the rows `training` marks. Return
     the rows of `dataset` that each may read."""
     link, known_at = read.link, read.known_at
-    # The Split's columns say how prepare divided the rows, nothing of what the rows hold.
-    table = _table_of(dataset, [name for name in dataset.types if name not in (
-        PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN)])
+    table = _table_of(dataset, data_columns_of(dataset.types))
     matches = matches_of(link, targets, table, cutoffs, time_column=known_at)
     rows = matches.last_rows
     evidence = evidence_of(link, targets, table, cutoffs, seed=SEED, time_column=known_at)
@@ -446,8 +450,10 @@ def _read_link(dataset: LinkableDataset, read: LinkedRead, targets: pd.DataFrame
     if known_at is not None:
         lead = typical_lead_of(table[known_at], rows[training], cutoffs[training])
     linked.record.data["links"].append(
-        _link_record_of(read, new_names, evidence, rows) | {"typical_lead_hours": lead,
-                                                            "summaries": []})
+        _link_record_of(read, new_names, evidence, rows) | {
+            "typical_lead_hours": lead, "summaries": {}, "levels_kept": {
+                name: {"levels": kept["levels"], "other": kept["other"]}
+                for name, kept in top_levels.items()}})
     return matches
 
 
@@ -478,7 +484,8 @@ def _add_summaries(dataset: LinkableDataset, read: LinkedRead, matches: Matches,
         linked.lineage.append(LineageEntry(
             column=name, step=STEP_TWO, raw_columns=raw_columns, artifact_id=linked.record.id,
             reason=_summary_reason(read, summary)))
-        linked.record.data["links"][-1]["summaries"].append(name)
+        linked.record.data["links"][-1]["summaries"][name] = {"kind": summary.kind,
+                                                              "column": summary.column}
 
 
 def _summary_reason(read: LinkedRead, summary: Summary) -> str:
@@ -503,12 +510,9 @@ def _summary_reason(read: LinkedRead, summary: Summary) -> str:
 
 
 def _on_a_date_text(home: LinkableDataset, dataset: LinkableDataset, reads: LinkedReads,
-                    read: LinkedRead, rows: np.ndarray, earliest_cutoffs: np.ndarray) -> str:
-    """The warning of the rows of `home` whose row of `dataset`, at `rows`, only a date places
-    on the day of their cutoff; "" where there are none."""
-    if read.known_at is None:
-        return ""
-    rests = rests_on_a_date(rows, dataset.columns[read.known_at], earliest_cutoffs)
+                    read: LinkedRead, rests: np.ndarray) -> str:
+    """The warning of the rows of `home` whose row of `dataset` only a date places on the day of
+    their cutoff, those `rests` marks; "" where there are none."""
     if not rests.any():
         return ""
     in_training = eligible_part_rows(home.columns, TRAINING)

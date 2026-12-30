@@ -270,15 +270,31 @@ def _harrell_c_sentence(winner: pd.Series, level: float) -> str:
 
 def _horizons_sentence(calibration: pd.DataFrame, model: str, level: float) -> str:
     """The calibration of `model` at each horizon, in words: its predicted share of the
-    Validation Units without the event by then against the share they showed."""
-    said = [f"at {number_text(row['horizon'])} days, {percent_text(row['predicted'])} "
-            f"predicted against {percent_text(row['observed'])} observed "
-            f"({intervals.level_text(level)} band {percent_text(row['lower'])} to "
-            f"{percent_text(row['upper'])})"
-            for row in calibration[calibration["model"] == model].to_dict("records")]
+    Validation Units without the event by then against the share they showed, and why there is
+    no share past the last day followed."""
+    said = []
+    for row in calibration[calibration["model"] == model].to_dict("records"):
+        day = f"at {number_text(row['horizon'])} days"
+        if np.isnan(row["predicted"]) and np.isnan(row["observed"]):
+            said.append(f"{day}, no share, as neither the Training nor the Validation Units "
+                        "were followed that long")
+            continue
+        if np.isnan(row["predicted"]):
+            predicted = ("no share predicted, as that is past the last day a Training Unit was "
+                         "followed,")
+        else:
+            predicted = f"{percent_text(row['predicted'])} predicted"
+        if np.isnan(row["observed"]):
+            observed = ("no share observed, as that is past the last day a Validation Unit "
+                        "was followed")
+        else:
+            level_words = intervals.level_text(level)
+            observed = (f"{percent_text(row['observed'])} observed ({level_words} band "
+                        f"{percent_text(row['lower'])} to {percent_text(row['upper'])})")
+        said.append(f"{day}, {predicted} against {observed}")
     return (f"How many of the Validation Units {model} predicts are still without the event, "
-            f"against the Kaplan-Meier share they showed: {'; '.join(said)}. A prediction "
-            "inside the band is as near as these Units can show.")
+            f"against the Kaplan-Meier share they showed: {'; '.join(said)}. Where a "
+            "band is given, these Units don't show a prediction inside it to be wrong.")
 
 
 def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) -> str:

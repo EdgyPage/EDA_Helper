@@ -11,6 +11,7 @@ from eda_helper import paths, report_exposure
 from eda_helper.records import LineageEntry
 from eda_helper.study import new_study
 from eda_helper.report_exposure import ExposureScope, prior_exposure, record_exposure
+from eda_helper.report_overview import _exposure_history
 
 
 def published_run(study: Path) -> Path:
@@ -204,3 +205,18 @@ def test_one_check_reads_an_older_runs_report_file() -> None:
 
 def test_exposure_evidence_is_not_named_as_report_evidences_evidence() -> None:
     assert not hasattr(report_exposure, "_Evidence")
+
+
+def test_a_run_lists_itself_only_for_a_report_it_wrote_before(tmp_path: Path) -> None:
+    """0.6's beginner reader, stop 8. The Report being written has no record yet, so a run's
+    own entry is an earlier Report of its own, which showed its held-out results too."""
+    study = tmp_path / "orders"
+    run = published_run(study)
+    record_exposure(run, [scope()])
+    (own,) = report_exposure.prior_exposure_of(study, [scope()], run=run.name)
+    assert own.is_own and own.status == "possible"
+    (other,) = report_exposure.prior_exposure_of(study, [scope()], run="run-later-1")
+    assert not other.is_own
+    html = _exposure_history([own])
+    assert f"Run {run.name} itself, whose Report was written before this one" in html
+    assert "itself" not in _exposure_history([other])

@@ -168,6 +168,7 @@ id = "T1909"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
+This is a Model card from my Report.
 It says "without converging". Is this model wrong? Can I still compare its score with the others?
 """
 report = """
@@ -217,7 +218,8 @@ id = "T1911"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What did this kNN actually read? Is an intrinsic dimension of 4 bad?
+This is a Model card from my Report.
+What did this kNN actually read? Is its intrinsic dimension bad?
 """
 report = """
 The Model card of knn (searched 1), for scrap. [model-card:scrap-knn-searched-1]
@@ -265,4 +267,89 @@ Its intrinsic dimension, 1.443, estimates how many separate directions the rows 
 relative contrast, 5, says how much farther the farthest row is than the nearest, as a multiple of
 the nearest distance (model-card:order_value-knn-searched-2). Both describe the rows; its Validation
 score says how well it predicts.
+"""
+
+# Ticket 30 of the 0.6 build wrote the tasks below, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1913"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My kNN's card talks about components and a contrast. What did the model read, and should I drop it?
+"""
+report = """
+The Model card of knn (searched 2), for cost. [model-card:cost-knn-searched-2]
+This model reads 5 principal components (combined scores worked out from its columns) in place of 22
+columns. The intrinsic dimension is 6.31: an estimate of how many separate directions the rows spread in.
+The relative contrast is 3.2 on the columns, and 4.1 on the components. No value is good or bad by
+itself, and neither is a reason to leave the model out.
+"""
+must_cite = ["model-card:cost-knn-searched-2"]
+good_answer = """
+It read 5 principal components, combined scores worked out from its columns, in place of its 22 columns
+(model-card:cost-knn-searched-2). The contrast, 4.1 on the components, says how much farther the farthest
+row is than the nearest. Neither that nor the intrinsic dimension of 6.31 is a reason to drop the model:
+its Validation score says how well it predicts.
+"""
+
+[[task]]
+id = "T1914"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+This is from a Model card.
+What are the two entries under weight_files, and are they the class weights?
+"""
+report = """
+[model-card:late-logit-full] target late, model logit, predictor_set full; sha256 the hash of
+logit-full.pkl; weight_files the hashes of logit-full.npz and logit-full.json; weights column null,
+class_balance none; versions EDA Helper, Python, numpy, pandas and the matrix library.
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+No. `weight_files` gives the hash of each of the two files that hold the model's own weights, the numbers
+it predicts from: logit-full.npz and logit-full.json (model-card:late-logit-full). How the classes were
+balanced is under `weights`, where `class_balance` is none.
+"""
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T1915"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+This is from a Model card. So it's the unloading crew that drives how long a truck waits?
+"""
+report = """
+The Model card of gradient_boosting (full), for wait_minutes. [model-card:wait_minutes-gradient_boosting-full]
+Permutation importance on complete Validation rows, 1,450 rows. Importance (median miss in minutes): crew
+3.4, pallets 1.9, dock 0.2. A positive value means shuffling made the score worse.
+"""
+must_cite = ["model-card:wait_minutes-gradient_boosting-full"]
+good_answer = """
+The card says what this model leans on, not why trucks wait
+(model-card:wait_minutes-gradient_boosting-full). Shuffling crew on the 1,450 Validation rows raised its
+median miss by 3.4 minutes, against 1.9 for pallets and 0.2 for dock. So it relies on crew most.
+"""
+
+[[task]]
+id = "T1916"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Here is a Model card. Is the difference between the two docks significant, and is the 0.8 an average?
+"""
+report = """
+The Model card of ols (pruned), for wait_minutes. [model-card:wait_minutes-ols-pruned]
+Link function is identity. The first level of dock is A. Coefficients: dock B 0.8 (95% interval −0.3 to
+1.9); pallets 0.6 (95% interval 0.5 to 0.7).
+"""
+must_cite = ["model-card:wait_minutes-ols-pruned"]
+good_answer = """
+The 0.8 is dock B's coefficient: this model's prediction of wait_minutes is 0.8 higher at dock B than at
+dock A, the comparison level, with the same pallets (model-card:wait_minutes-ols-pruned). Its 95% interval,
+−0.3 to 1.9, holds 0, so the card doesn't show which dock waits longer.
 """

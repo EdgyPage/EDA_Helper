@@ -175,7 +175,7 @@ def ols_fit(target: np.ndarray, predictors: dict[str, np.ndarray], *,
         levels = {}
     _check_fit_request(standard_errors, OLS_STANDARD_ERRORS, target, predictors, levels,
                        clusters)
-    terms = _terms_of(predictors, levels)
+    terms = _terms_in(predictors, levels)
     rows_per_chunk = _chunk_rows_of(len(terms), chunk_rows)
     triangle, rows_used, rows_left_out = _least_squares_triangle(
         target, predictors, levels, clusters, rows_per_chunk)
@@ -237,7 +237,7 @@ def _least_squares_middle(target: np.ndarray, predictors: dict[str, np.ndarray],
     middle = np.zeros_like(inverse)
     cluster_sums: dict[object, np.ndarray] = {}
     defined = True
-    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk, selected):
+    for chunk in _row_chunks(target, predictors, levels, clusters, rows_per_chunk, selected):
         residuals = chunk.target - chunk.design @ coefficients
         if chunk.clusters is None:
             leverages = np.einsum("ij,jk,ik->i", chunk.design, inverse, chunk.design)
@@ -361,7 +361,7 @@ def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], 
                f"{', '.join(FAMILIES)}.")
     _check_fit_request(standard_errors, GLM_STANDARD_ERRORS, target, predictors, levels,
                        clusters)
-    terms = _terms_of(predictors, levels)
+    terms = _terms_in(predictors, levels)
     rows_per_chunk = _chunk_rows_of(len(terms), chunk_rows)
     all_terms = terms
     selected = None
@@ -455,7 +455,7 @@ def _iteration_sums(family: str, target: np.ndarray, predictors: dict[str, np.nd
     triangle = np.zeros((0, term_count + 1))
     alpha_slope = 0.0
     alpha_curve = 0.0
-    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk, selected):
+    for chunk in _row_chunks(target, predictors, levels, clusters, rows_per_chunk, selected):
         if coefficients is None:
             _check_target_values(family, chunk.target)
             mean = _starting_mean_of(family, chunk.target)
@@ -493,7 +493,7 @@ def _final_sums_of(family: str, target: np.ndarray, predictors: dict[str, np.nda
     cluster_sums: dict[object, np.ndarray] = {}
     rows_used = 0
     rows_left_out = 0
-    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk, selected):
+    for chunk in _row_chunks(target, predictors, levels, clusters, rows_per_chunk, selected):
         mean = _mean_of(family, chunk.design @ coefficients)
         variance = _variance_of(family, mean, alpha)
         slope = _link_slope_of(family, mean)
@@ -626,10 +626,10 @@ def _least_squares_triangle(target: np.ndarray, predictors: dict[str, np.ndarray
     holds the Target's coordinates: the last squared is the residual sum of squares, and,
     since the first term is the constant, the sum of the others squared is the total sum of
     squares about the Target's mean."""
-    triangle = np.zeros((0, len(_terms_of(predictors, levels)) + 1))
+    triangle = np.zeros((0, len(_terms_in(predictors, levels)) + 1))
     rows_used = 0
     rows_left_out = 0
-    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk):
+    for chunk in _row_chunks(target, predictors, levels, clusters, rows_per_chunk):
         block = np.column_stack([chunk.design, chunk.target])
         triangle = _merged_triangle(triangle, block)
         rows_used += len(chunk.target)
@@ -815,7 +815,7 @@ def _check_fit_request(standard_errors: str, kinds: tuple[str, ...], target: np.
             refuse(f"Levels were given for {name!r}, which isn't one of the Predictors.")
 
 
-def _terms_of(predictors: dict[str, np.ndarray], levels: dict[str, list[str]]) -> list[str]:
+def _terms_in(predictors: dict[str, np.ndarray], levels: dict[str, list[str]]) -> list[str]:
     """The model's terms in order: the constant, then each Predictor, a category as one term
     for each of its levels but the first."""
     terms = ["constant"]
@@ -837,8 +837,8 @@ def design_chunks(target: np.ndarray, predictors: dict[str, np.ndarray], *,
     to a value of its own."""
     if levels is None:
         levels = {}
-    rows_per_chunk = _chunk_rows_of(len(_terms_of(predictors, levels)), chunk_rows)
-    for chunk in _chunks_of(target, predictors, levels, None, rows_per_chunk):
+    rows_per_chunk = _chunk_rows_of(len(_terms_in(predictors, levels)), chunk_rows)
+    for chunk in _row_chunks(target, predictors, levels, None, rows_per_chunk):
         yield chunk.design
 
 
@@ -850,7 +850,7 @@ def _chunk_rows_of(term_count: int, chunk_rows: int | None) -> int:
     return max(FEWEST_CHUNK_ROWS, CHUNK_VALUES // term_count)
 
 
-def _chunks_of(target: np.ndarray, predictors: dict[str, np.ndarray],
+def _row_chunks(target: np.ndarray, predictors: dict[str, np.ndarray],
                levels: dict[str, list[str]], clusters: np.ndarray | None,
                rows_per_chunk: int, selected: list[int] | None = None) -> Iterator[_Chunk]:
     """Each chunk of `rows_per_chunk` rows in turn, its design built and its incomplete rows

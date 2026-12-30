@@ -17,7 +17,8 @@ lines P8 to P11 and rules R10 to R13, keeps every id it gave, and its Terms hold
 words; each old file points to a new one; 01 teaches `run.model` and the take-away
 Dashboard, 05 the Run summary, and 07 a warning in the run's output; and their task sets
 hold the new routing, Run summary and warning tasks. Since 00's Rules split into file 24,
-which a person loads beside 00, the rules and ids are read from 00 and 24 together.
+and those from R21 on into file 40 with the list of files, which a person loads beside 00, the
+rules and ids are read from the three together.
 
 For 0.4 (build ticket 30; G7), file 12 teaches an experiment run: it names the `experiment`
 Workflow and each key of its Run file section, its JSON blocks are an experiment's sections
@@ -81,8 +82,10 @@ ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
 START_HERE = COPILOT / "00-start-here.md"
 # The Rules 00 split into, which a person loads beside 00: R1 to R7 and R10 on (R8 and R9,
-# which every request keeps, stay in 00). The ids 00 gave are pinned in the two together.
-ROUTING_RULES = COPILOT / "24-when-two-index-lines-fit.md"
+# which every request keeps, stay in 00). The ids 00 gave are pinned in them together. File 40
+# lists the files too.
+THE_FILES = COPILOT / "40-the-files-and-more-rules.md"
+ROUTING_RULES = (COPILOT / "24-when-two-index-lines-fit.md", THE_FILES)
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
 EXPERIMENT_RUN = COPILOT / "12-an-experiment-run.md"
@@ -94,8 +97,10 @@ MODEL_AND_DATA_PARTS = COPILOT / "18-a-report-s-model-and-data-parts.md"
 GLOSSARY = COPILOT / "17-what-a-word-means.md"
 FIXING_A_REFUSAL = COPILOT / "07-fixing-a-refusal.md"
 # The files whose text is an effects run's, where causal words may sit inside "If the drawn
-# graph is right": 06, and 27, which reads its Report's events and Units.
-EFFECTS_FILES = ("06-the-causal-graph.md", "27-an-effects-report-s-events-and-units.md")
+# graph is right": 06; 27, which reads its Report's events and Units; 29, which reads its log;
+# and 38, which reads what an effect depends on.
+EFFECTS_FILES = ("06-the-causal-graph.md", "27-an-effects-report-s-events-and-units.md",
+                 "29-what-a-log-holds.md", "38-what-an-effect-depends-on.md")
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 # An id a file gives, at the start of a bullet or of a table's row: `- **R1**` or `| P1 |`.
 GIVEN_ID = re.compile(r"^(?:- \*\*|\| )([A-Z]\d+)\b", re.MULTILINE)
@@ -160,7 +165,9 @@ def test_the_folder_holds_files_00_to_03() -> None:
 
 
 def test_start_here_names_each_file_the_folder_holds() -> None:
-    text = text_of(START_HERE)
+    # The list of files is loaded beside it.
+    assert f"`{THE_FILES.name}`" in text_of(START_HERE)
+    text = text_of(THE_FILES)
     for path in FILES[1:]:
         assert f"`{path.name}`" in text, path.name
 
@@ -372,7 +379,7 @@ def test_start_here_s_index_gives_a_line_to_each_new_file_and_keeps_the_old_line
 
 def routing_text() -> str:
     """00's text and its Rules', which arm R loads together."""
-    return text_of(START_HERE) + "\n" + text_of(ROUTING_RULES)
+    return "\n".join(map(text_of, (START_HERE, *ROUTING_RULES)))
 
 
 def test_start_here_gives_the_rules_for_the_new_files() -> None:

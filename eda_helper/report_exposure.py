@@ -1,7 +1,7 @@
 """Which held-out observations a Study's Reports have made available."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -177,12 +177,15 @@ def _strength_of(exposure: Exposure) -> int:
     return _STATUS_ORDER.index(exposure.status)
 
 
-def prior_exposure_of(study_folder: Path, scopes: list[ExposureScope], *,
+def prior_exposure_of(study_folder: Path, scopes: list[ExposureScope], *, run: str = "",
                       working_bytes: int = _WORKING_BYTES) -> list[Exposure]:
-    """Each earlier record's overlap with any of `scopes`, the held-out rows of each dataset
-    this run reads: one finding a record, in the order first found, at the strongest status any
-    scope gives it (possible over unknown over disjoint), since a record that overlaps one
-    dataset's rows has shown results for rows this run uses."""
+    """What the Study's earlier Reports showed, for the Report of the run named `run` that is
+    being written. That Report has no record yet, so the run lists itself only where it wrote
+    one before, which showed its held-out results too. Each earlier record's overlap with any
+    of `scopes`, the held-out rows of each dataset this run reads: one finding a record, in the
+    order first found, at the strongest status any scope gives it (possible over unknown over
+    disjoint), since a record that overlaps one dataset's rows has shown results for rows this
+    run uses."""
     strongest: dict[tuple[str, str | None, str | None], Exposure] = {}
     for scope in scopes:
         for finding in prior_exposure(study_folder, scope, working_bytes=working_bytes):
@@ -190,4 +193,4 @@ def prior_exposure_of(study_folder: Path, scopes: list[ExposureScope], *,
             kept = strongest.get(key)
             if kept is None or _strength_of(finding) > _strength_of(kept):
                 strongest[key] = finding
-    return list(strongest.values())
+    return [replace(finding, is_own=finding.run == run) for finding in strongest.values()]

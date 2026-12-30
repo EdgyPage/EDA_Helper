@@ -71,7 +71,8 @@ add up.
 Each find is estimated again on the Confirmation part, and that figure comes first. A find picked from
 many tends to look too large where it was picked. The find is then called consistent with the earlier
 estimate, or not, by the rule the effects themselves are read by: consistent where the interval of the change
-between the two figures holds 0. The overview gives both figures and says "Held up" or "Did not hold up".
+between the two figures holds 0. The overview gives both figures. It says "Consistent" or "Different", and
+for a different one whether it is smaller, larger or of the other sign, and by how much.
 
 The Report also says what could have been missed, for the pair that needs the largest difference to be found. It
 gives the true difference between the two groups compared that the pair's test would find at least 80% of the

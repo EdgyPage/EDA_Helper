@@ -64,7 +64,8 @@ from .artifacts import packet_files_of
 from .checkpoints import is_inner, target_of_inner
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, VALIDATION,
-                            open_clean_dataset, population_parts, rows_in_parts)
+                            data_columns_of, open_clean_dataset, population_parts,
+                            rows_in_parts)
 from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
 from .paths import PACKET_FOLDER, TOOLBOX_FOLDER, toolbox_version
@@ -133,6 +134,8 @@ RATES_FILE = "rates.json"
 SHIPPED_COLUMNS = {"median": "seconds", "low": "low_seconds", "high": "high_seconds"}
 # Where the shipped rates were measured, the only machine the Toolbox names.
 REFERENCE_MACHINE = "the reference machine"
+# explore's step that fits and searches the models, most of its time.
+MODELS_STEP = "models"
 # The estimate table's column saying whose rates its seconds use: the reference machine's,
 # shipped, before the Study has finished runs of the Workflow, then those runs'.
 RATES_FROM = "rates_from"
@@ -401,7 +404,8 @@ def _add_dimensions(sizes: dict[str, float], index: dict[str, object]) -> None:
     """Add a dataset's rows (`n`) and columns except the Split's (`c`), from its column index
     `index`, to `sizes`."""
     sizes["n"] = sizes.get("n", 0) + index["rows"]
-    sizes["c"] = sizes.get("c", 0) + len(index["columns"]) - 1
+    sizes["c"] = sizes.get("c", 0) + len(
+        data_columns_of(entry["name"] for entry in index["columns"]))
 
 
 def dataset_dimensions_of(run_file: dict[str, object], study_folder: Path | None
@@ -626,12 +630,14 @@ def _measured_sentence(lines: list[RunSummaryRow], estimate: pd.DataFrame | None
 
 def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame,
                                   estimated: str) -> str:
-    """How the historical rates estimate the plan's counted work."""
+    """How the historical rates estimate the plan's counted work, after which steps it left
+    out."""
+    said = estimate_opening(estimate)
     if "projected_work" in estimate:
         if estimated == CANT_ESTIMATE:
             return (f"The Run plan said it {CANT_ESTIMATE} because earlier rates "
                     "varied widely. Its estimates cover counted work only.")
-        return (f"The Run plan estimated {estimated} for counted work only. "
+        return (f"{said} {estimated} for counted work only. "
                 "The measured time includes all work that ran.")
     if estimated == CANT_ESTIMATE:
         return (f"The Run plan said it {CANT_ESTIMATE}, as at each step's slowest "
@@ -639,10 +645,23 @@ def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFr
                 f"{number_text(MOST_RATE_SPREAD)} times as long as at each step's fastest.")
     counted = estimate.dropna(subset=["operations"])
     if len(counted) == len(estimate):
-        return f"The Run plan estimated {estimated}."
+        return f"{said} {estimated}."
     counted_seconds = sum(row.seconds for row in rows if row.step in set(counted["step"]))
-    return (f"The Run plan estimated {estimated} for the steps it could count, which "
-            f"took {time_text(counted_seconds)}.")
+    return f"{said} {estimated}, and they took {time_text(counted_seconds)}."
+
+
+def estimate_opening(estimate: pd.DataFrame) -> str:
+    """How a sentence on what the Run plan estimated opens: first how many of its steps the
+    `estimate` table counts, where it doesn't count them all, and that model fitting, most of
+    an explore run's time, isn't among them, so the time never stands alone."""
+    is_counted = estimate["operations"].notna()
+    if is_counted.all():
+        return "The Run plan estimated"
+    models = ""
+    if MODELS_STEP in set(estimate.loc[~is_counted, "step"]):
+        models = ", and not the model steps, which take most of the time"
+    return (f"The Run plan counted {number_text(int(is_counted.sum()))} of "
+            f"{count_of(len(estimate), 'step')}{models}. For those it estimated")
 
 
 def estimate_text(estimate: pd.DataFrame) -> str | None:
@@ -959,7 +978,10 @@ def _matrix_libraries() -> list[tuple[str, str]]:
         matrix_libraries = []
     else:
         # Its other fields include each library's file, whose path can hold a user's name.
-        matrix_libraries = [each for each in threadpool_info() if each["user_api"] == "blas"]
+        # In one order, since threadpoolctl's own can differ from one call to the next.
+        matrix_libraries = sorted(
+            (each for each in threadpool_info() if each["user_api"] == "blas"),
+            key=lambda each: (each["internal_api"] or "", each["version"] or ""))
     values_by_name = {
         "Matrix library": [" ".join(filter(None, (each["internal_api"], each["version"])))
                            for each in matrix_libraries],

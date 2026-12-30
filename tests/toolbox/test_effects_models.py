@@ -632,6 +632,71 @@ def test_with_no_direction_named_the_most_rows_level_is_the_reference_none_the_b
     assert "the best site" not in " ".join([effect.claim, *effect.sentences])
 
 
+def _site_effect_again(table: pd.DataFrame, earlier: tuple[str, str], target: str,
+                       better: dict[str, str] | None = None) -> effects_models.NodeEffect:
+    """The site's effect on `target` on the new rows of `table`, comparing the two sites an
+    `earlier` estimate did."""
+    key = ("causal-graph-7", "choice", "site", target)
+    return _one(effects_models.node_effects_of(
+        table, [_sites_graph()], targets=[target], day_columns={}, dropped_out_share=0.0,
+        segments={}, level=0.95, better_of=better, earlier_contrasts={key: earlier}))
+
+
+@pytest.mark.parametrize(("target", "better", "planted"), [
+    ("delivery days", {"delivery days": "lower"}, SITE_SHIFT["north"] - SITE_SHIFT["south"]),
+    ("delivery days", None, SITE_SHIFT["north"] - SITE_SHIFT["south"]),
+    ("on time", {"on time": "higher"}, 100 * (SITE_ON_TIME["north"] - SITE_ON_TIME["south"]))])
+def test_an_estimate_made_again_compares_the_two_levels_the_earlier_one_did(
+        target: str, better: dict[str, str] | None, planted: float) -> None:
+    # On these rows south is neither the best site nor the one north is furthest from.
+    again = _site_effect_again(_sites_table(seed=5), ("north", "south"), target, better)
+    text = " ".join([again.claim, *again.sentences])
+
+    assert again.levels_compared == ("north", "south")
+    assert again.contrast == "site north rather than site south"
+    assert again.interval[0] < planted < again.interval[1]
+    assert again.comparison.best is None
+    assert "site south, the site the earlier estimate compared with" in again.claim
+    assert "the best site" not in text and "tied for best" not in text
+    assert "with the most rows" not in text
+
+
+def test_an_estimate_names_the_two_levels_it_compared() -> None:
+    effect = _site_effect("delivery days", {"delivery days": "lower"})
+    assert effect.levels_compared == ("south", "east")
+    assert effect.contrast == "site south rather than site east"
+    number = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
+    assert number.levels_compared is None
+
+
+@pytest.mark.parametrize("missing", ["north", "south"])
+def test_an_estimate_made_again_without_one_of_its_levels_says_so(missing: str) -> None:
+    table = _sites_table(seed=5)
+    table = table[table["site"] != missing].reset_index(drop=True)
+    again = _site_effect_again(table, ("north", "south"), "delivery days")
+
+    assert math.isnan(again.estimate)
+    assert again.why_not_estimated == (
+        f"The earlier estimate compared site north with site south, and no Unit here that the "
+        f"model can use has site {missing}, so the two can't be compared again.")
+
+
+def test_an_estimate_made_again_keeps_its_two_levels_apart_from_other() -> None:
+    # Twelve sites, the two compared before being those with the fewest rows here.
+    rng = np.random.default_rng(3)
+    names = [f"s{place:02d}" for place in range(12)]
+    site = np.repeat(names, [300] * 10 + [60, 50])
+    table = pd.DataFrame({"distance": rng.normal(10.0, 3.0, len(site)), "site": site,
+                          "delivery days": rng.normal(5.0, 1.0, len(site))
+                          + 2.0 * (site == "s11")})
+    again = _site_effect_again(table, ("s11", "s10"), "delivery days")
+
+    assert again.levels_compared == ("s11", "s10")
+    assert again.interval[0] < 2.0 < again.interval[1]
+    shown = again.comparison.table["level"].tolist()
+    assert len(shown) == 8 and {"s10", "s11", "Other"} <= set(shown)
+
+
 def _site_comparison_job(units: int) -> Callable[[], object]:
     """The site's comparison with the best on `units` orders, its table made beforehand."""
     table = _sites_table(units=units)

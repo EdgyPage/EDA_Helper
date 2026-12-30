@@ -996,7 +996,7 @@ def _glm_coefficients_of(
     for index, terms in enumerate((main_basis, basis)):
         columns, retained_levels = _predictors_in_basis(predictors, levels, terms)
         chunk_rows = streamed_fits._chunk_rows_of(len(terms), None)
-        names = streamed_fits._terms_of(columns, retained_levels)
+        names = streamed_fits._terms_in(columns, retained_levels)
         fitted, _, _ = streamed_fits._irls_solution(
             family, target, columns, retained_levels, None, chunk_rows, names, selected=None)
         coefficients[terms, index] = fitted

@@ -23,7 +23,9 @@ from .designs import Design, aliased_terms, factors_of, is_interaction, read_at_
 from .intervals import confidence_of
 from .paths import PACKET_FOLDER
 from .records import Claim, LedgerEntry, StepInputs
-from .report_claims import MOST_FINDINGS, Pointer
+from .replay_estimates import EXPERIMENT
+from .replay_recipe import script_parts
+from .report_claims import MOST_FINDINGS, Pointer, findings_left_out_text
 from .report_experiment_checks import (
     checks_html, checks_opening_html, design_html, folded_checks, hypotheses_html, rows_figure,
     run_factors,
@@ -109,6 +111,7 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
         f'<p class="notice">Warning for {page.escaped_text(target)}: '
         f'{page.escaped_text(warning)}.</p>' for target, warning in fitted)
     scope_html = f"<p>{scope}</p>"
+    findings = _principal_findings(inputs, links)
     return report.ReportPlan(
         context=scope_html + folded_checks(checks, len(warnings) + len(fitted),
                                             bool(read["alias_lines"])),
@@ -120,7 +123,9 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
         method_entries=TEST_ENTRIES,
         rows_dropped=_rows_dropped(targets, links), data_names=_data_names(read, links),
         inapplicable=inapplicable, css=CSS,
-        findings=tuple(_principal_findings(inputs, links)))
+        findings=tuple(findings[:MOST_FINDINGS]),
+        findings_left_out=findings_left_out_text(
+            len(findings), "effects with an interval", "effect_estimation"))
 
 
 def experimental_design(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -185,13 +190,14 @@ def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Secti
     targets = targets_of(inputs.run_file["objective"])
     claims = claims_of(inputs)
     headlines = {finding.targets[0]: finding  # reversed, so each Target keeps its first
-                 for finding in reversed(_effect_findings(inputs, links))}
+                 for finding in reversed(_principal_findings(inputs, links))}
     parts = [_target_part(target, columns, design, claims, links, headlines.get(target))
              for target in targets]
     if "best_levels" in inputs.earlier:
         parts.append(Part(key="best-levels",
                           heading="Exploratory: each level against a reference",
                           body=_best_html(targets, design, claims, links)))
+    parts += script_parts(links, EXPERIMENT)
     return report_shared_topics.effect_estimation(parts)
 
 
@@ -330,14 +336,10 @@ def _target_part(target: str, columns: Mapping[str, pd.Series], design: Design,
 
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[Finding]:
-    """The overview's Principal findings: the first `MOST_FINDINGS` of `_effect_findings`,
-    however few, the overview saying so under 1 or 2 (D44): experiment's side of the seam
-    where what leads a Report is chosen (D45)."""
-    return _effect_findings(inputs, links)[:MOST_FINDINGS]
-
-
-def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[Finding]:
-    """Each effect on a Target the run tested with a stateable interval, as a finding read
+    """The results the overview's Principal findings are the first `MOST_FINDINGS` of, however
+    few, the overview saying so under 1 or 2 (D44): experiment's side of the seam where what
+    leads a Report is chosen (D45). Each effect on a Target the run tested with a stateable
+    interval, as a finding read
     from its effects table: each Factor's the run claimed, at the term its claim reads, and
     each interaction's that is one term; the declared first, an interaction's among them,
     then the rest, in the run's order."""

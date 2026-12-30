@@ -13,9 +13,9 @@ from .artifacts import artifact_id_of, packet_path_of
 from .augmentation import OVERSAMPLING
 from .model_cards import card_id_of, cox_terms_text_of, model_id_of, terms_text_of
 from .paths import PACKET_FOLDER
+from .predict_script import scripts_html
 from .records import ArtifactData, Sample, StepInputs
 from .reduction import CONTRAST_ROWS
-from .replay_recipe import no_script_text_of
 from .report_decided import life_link
 from .report_explore_leaderboards import _poor_chances_text
 from .report_explore_shared import MODELS, YES_NO_TYPES, _artifacts_from
@@ -94,8 +94,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     search chose their list and their preparation where it compared any, what each one
     straightened does, what kNN reads of them, its settings, seed and sample, any fit that
     stopped without converging, the decision from your stated costs where it uses this model,
-    then its formula or rules and its permutation importances, and why it has no Replay script
-    where the card says."""
+    then its formula or rules and its permutation importances, and its scripts in the Data
+    packet, or why it has none."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -142,14 +142,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     if data.get("decision") is not None:
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
-    parts.append(_no_script_html(data))
+    parts.append(scripts_html(identifier, links))
     return f'<div class="model-card">{"".join(parts)}</div>'
-
-
-def _no_script_html(data: dict[str, object]) -> str:
-    """Why the card's model has no Replay script, where the card says; else empty."""
-    text = no_script_text_of(data)
-    return f"<p>{page.escaped_text(text)}</p>" if text else ""
 
 
 def _poor_chances_html(card: ArtifactData, links: report.ReportLinks) -> str:
@@ -556,7 +550,7 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
         "Training Units: for a number, its Training mean; for a term in brackets, the share "
         "of Training Units at that level, so the reference Unit is a blend of the Training "
         "Units, not a real one. A Unit's share without the event at a horizon is the "
-        "reference Unit's share there (Breslow's estimate, in the last table) raised to e to "
+        "reference Unit's share there (in the last table) raised to e to "
         "the power of its log hazard ratio, so the formula alone doesn't give it. This "
         "reference Unit's share is not the baseline model's Kaplan-Meier curve of the Models "
         "part. The numbers shown are rounded; the card's JSON copy holds them in full.",
@@ -579,12 +573,14 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
                          "consider leaving it out of the Predictors.")
     reference = pd.DataFrame(data["baseline"]).rename(columns={
         "horizon": "horizon (days)", "share": "reference Unit's share without the event"})
+    blank = (" A share is blank past the last day a Training Unit was followed, as nothing "
+             "was seen there." if reference.iloc[:, 1].isna().any() else "")
     return (f"<p>Its formula, which gives each Unit's log hazard ratio: "
             f"<code>{page.escaped_text(str(data['formula']))}</code>. "
             f"{page.escaped_text(' '.join(sentences))} "
             f"{report.guide_links(('cox',), links)}</p>"
             f'<div class="table-scroll">{page.data_table(shown)}</div>'
-            f"<p>The reference Unit's share without the event at each horizon:</p>"
+            f"<p>The reference Unit's share without the event at each horizon:{blank}</p>"
             f"{page.data_table(reference)}")
 
 

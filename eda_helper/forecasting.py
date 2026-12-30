@@ -9,7 +9,8 @@ level of an optional Grouping column (past 8 levels, the top 7 by rows and the r
 `forecast_of` forecasts one weekly series on the forecast's own Split
 (`split.week_split`): the last `horizon` weeks the Confirmation part, the `horizon` before
 them the Validation part, the rest Training. Each method's shape is chosen on Training (ETS's
-trend and ARIMA's orders by AIC), then rolling-origin forecasts from every Validation week, its
+trend by AIC; ARIMA's differencing by a test for a level that wanders, then its other orders by
+AIC), then rolling-origin forecasts from every Validation week, its
 parameters held, are scored by MAE and MASE. Seasonal naive, the same week a year before, is
 the reference: another method is kept only where the weeks show a pattern to carry forward
 (the known inputs explain some of them, or the weeks left after them still follow each
@@ -31,11 +32,11 @@ from itertools import product
 import numpy as np
 import pandas as pd
 from scipy import stats
-from statsmodels.stats.diagnostic import acorr_ljungbox
-from statsmodels.tools.sm_exceptions import ConvergenceWarning
+from statsmodels.tools.sm_exceptions import ConvergenceWarning, InterpolationWarning
 from statsmodels.tsa.exponential_smoothing.ets import ETSModel, ETSResults
 from statsmodels.tsa.forecasting.stl import STLForecast, STLForecastResults
 from statsmodels.tsa.statespace.sarimax import SARIMAX, SARIMAXResults
+from statsmodels.tsa.stattools import kpss
 
 from .intervals import normal_reach_of
 from .period_search import MISSING_DAY, days_of, mondays_of
@@ -70,8 +71,19 @@ SEASON_WEEKS = 52
 WEEKS_PER_YEAR = 365.25 / 7
 # The interval levels, in percent.
 LEVELS = (80, 95)
+# With fewer Validation weeks than this, not one is expected outside a 95% interval, so nothing
+# tells where its ends are.
+FEW_WEEKS = 20
 # The chance of finding a pattern in weeks that hold none, shared by the two tests for one.
 PATTERN_ALPHA = 0.05
+# The Ljung-Box test reads the weeks before by up to a year's lags, and at most one lag for this
+# many weeks (Hyndman and Athanasopoulos, Forecasting: Principles and Practice, sec. 5.4).
+WEEKS_PER_LAG = 5
+# The series of pure noise the Ljung-Box statistic is compared with, and their seed.
+NOISE_SERIES = 1_999
+NOISE_SEED = 0
+# ARIMA is differenced where KPSS's test rejects a steady level at this chance of being wrong.
+WANDERING_ALPHA = 0.05
 
 SEASONAL_NAIVE, ETS, ARIMA, STL = "seasonal naive", "ETS", "ARIMA", "STL"
 METHODS = (SEASONAL_NAIVE, ETS, ARIMA, STL)
@@ -84,13 +96,35 @@ INTERVAL_COLUMNS = ("forecast", "lower_80", "upper_80", "lower_95", "upper_95")
 MODEL_COLUMNS = ("model_lower_80", "model_upper_80", "model_lower_95", "model_upper_95")
 
 
+# A method's shape: ETS's (trend, damped), STL's the same for what its yearly shape leaves,
+# ARIMA's (p, d, q) orders, None for seasonal naive.
+Shape = tuple[str | None, bool] | tuple[int, int, int] | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class MethodChoice:
+    """How a forecast's method was chosen and how it forecasts, for the run log: its `shape`;
+    how many pairs of the year's sine and cosine ARIMA reads (0 for none); the p-value of the
+    test for a pattern; how many of the method's standard errors each interval reaches
+    (`interval_multiples`, by level); why each method not tried or not fitted was `left_out`;
+    and the `refits_failed`, "confirmation" or "forecast", where the method kept its earlier
+    parameters since its fit to the later weeks didn't converge."""
+    shape: Shape
+    fourier_pairs: int
+    pattern_p_value: float
+    interval_multiples: dict[int, float]
+    left_out: dict[str, str]
+    refits_failed: list[str]
+
+
 @dataclass(frozen=True, kw_only=True)
 class Forecast:
     """One weekly series' forecast: the methods' Validation scores (`methods`, indexed by
     method, with `mae` and `mase`), the kept method and its one Confirmation score, how many
     of the `held_out_weeks` Confirmation weeks fell inside each interval (`coverage`, by
-    level), the forward weeks with their empirical and model intervals, and the warnings and
-    sentences a person reads."""
+    level), the forward weeks with their empirical and model intervals, the warnings and
+    sentences a person reads, and how the method was chosen (`choice`; None for a forecast read
+    back from its Artifacts)."""
     measure: str
     kept: str
     methods: pd.DataFrame
@@ -101,6 +135,7 @@ class Forecast:
     forward: pd.DataFrame
     warnings: tuple[str, ...]
     lines: tuple[str, ...]
+    choice: MethodChoice | None = None
 
 
 # The weekly series.
@@ -112,6 +147,14 @@ def weekly_series(dates: pd.Series, values: pd.Series, how: str,
     with one, a series per level, and past 8 levels the top 7 by rows and one series named
     "Other (n levels)" for the rest. Every series runs over the same weeks, first to last; a
     week with no rows counts 0, sums to 0, and has a missing mean."""
+    return weekly_series_and_merged_levels(dates, values, how, group)[0]
+
+
+def weekly_series_and_merged_levels(dates: pd.Series, values: pd.Series, how: str,
+                                    group: pd.Series | None = None
+                                    ) -> tuple[dict[str, pd.Series], list[str]]:
+    """`weekly_series`, and the levels of `group` its "Other" series holds, most rows first; no
+    level where it makes none."""
     if how not in WAYS:
         refuse(f'Make each week by "sum", "mean" or "count", not "{how}".')
     chunks = [_chunk_weeks(dates.iloc[start:start + CHUNK_ROWS],
@@ -141,14 +184,17 @@ def _chunk_weeks(dates: pd.Series, values: pd.Series, how: str,
     return frame.groupby(["level", "monday"])[["total", "rows"]].sum()
 
 
-def _series_by_level(totals: pd.DataFrame, how: str) -> dict[str, pd.Series]:
-    """The series of each level kept, the rest merged into "Other", over every week."""
+def _series_by_level(totals: pd.DataFrame, how: str
+                     ) -> tuple[dict[str, pd.Series], list[str]]:
+    """The series of each level kept, the rest merged into "Other", over every week; and the
+    levels merged."""
     rows = totals["rows"].groupby(level="level").sum()
     ranked = sorted(rows.index, key=lambda level: (-rows[level], level))
     names = {level: level for level in ranked}
+    merged = []
     if len(ranked) > TOP_LEVELS + 1:
-        other = f"Other ({len(ranked) - TOP_LEVELS} levels)"
-        names.update(dict.fromkeys(ranked[TOP_LEVELS:], other))
+        merged = ranked[TOP_LEVELS:]
+        names.update(dict.fromkeys(merged, f"Other ({len(merged)} levels)"))
     named = totals.rename(index=names, level="level").groupby(level=["level", "monday"],
                                                                sort=False).sum()
     mondays = named.index.get_level_values("monday")
@@ -156,19 +202,22 @@ def _series_by_level(totals: pd.DataFrame, how: str) -> dict[str, pd.Series]:
     index = pd.DatetimeIndex(weeks.astype("datetime64[D]"))
     series = {}
     for name in dict.fromkeys(names.values()):
-        week = named.loc[name].reindex(weeks, fill_value=0)
-        value = {"sum": week["total"], "count": week["rows"],
-                 "mean": week["total"] / week["rows"].replace(0, np.nan)}[how]
-        series[name] = pd.Series(value.to_numpy(), index=index, name=name)
-    return series
+        week = _week_values_of(named.loc[name].reindex(weeks, fill_value=0), how)
+        series[name] = pd.Series(week.to_numpy(), index=index, name=name)
+    return series, merged
+
+
+def _week_values_of(weeks: pd.DataFrame, how: str) -> pd.Series:
+    """Each week's value taken by `how`, from its rows' `total` and how many `rows` it has: a
+    week with none counts 0, sums to 0, and has a missing mean."""
+    return {"sum": weeks["total"], "count": weeks["rows"],
+            "mean": weeks["total"] / weeks["rows"].replace(0, np.nan)}[how]
 
 
 # The methods. `_chosen` chooses a method's shape and parameters on the weeks it is given and
 # returns a `_Fitted`: `ahead` forecasts from any history with those parameters held, `refit`
 # fits the same shape's parameters again.
 
-# A method's shape: ETS's (trend, damped), ARIMA's (p, d, q) orders, None for seasonal naive.
-Shape = tuple[str | None, bool] | tuple[int, int, int] | None
 # STL's trend after the yearly shape is taken out: a damped one.
 STL_TREND = ("add", True)
 
@@ -183,10 +232,13 @@ class _Ahead:
 @dataclass(frozen=True, kw_only=True)
 class _Fitted:
     """A method with its chosen shape, and its fit where it holds parameters (ETS and
-    ARIMA); seasonal naive has none, and STL's fit is the decomposition of each history."""
+    ARIMA); seasonal naive has none, and STL's fit is the decomposition of each history. ARIMA
+    reads each week less `centre`, over `scale`, so its fit is the same in any units."""
     method: str
     shape: Shape
     model: ETSResults | SARIMAXResults | None
+    centre: float = 0.0
+    scale: float = 1.0
 
     def ahead(self, history: np.ndarray, inputs: np.ndarray, future: np.ndarray,
               steps: int) -> _Ahead | None:
@@ -202,39 +254,82 @@ class _Fitted:
                                                 end=len(history) + steps - 1)
             return _Ahead(mean=prediction.predicted_mean.to_numpy(),
                           spread=np.sqrt(np.asarray(prediction.forecast_variance, dtype=float)))
-        results = self.model.apply(history, exog=_exog(inputs))
+        results = self.model.apply(_standard_weeks_of(history, self.centre, self.scale),
+                                   exog=_exog(inputs))
         prediction = results.get_forecast(steps, exog=_exog(future[:steps]))
-        return _Ahead(mean=np.asarray(prediction.predicted_mean),
-                      spread=np.asarray(prediction.se_mean))
+        return _Ahead(mean=self.centre + self.scale * np.asarray(prediction.predicted_mean),
+                      spread=self.scale * np.asarray(prediction.se_mean))
 
     def refit(self, history: np.ndarray, inputs: np.ndarray) -> _Fitted:
         """The same shape's parameters fitted on `history`; unchanged for a method that holds
         none, as it reads each history afresh, or where the new fit doesn't converge."""
         if self.model is None:
             return self
-        model = _quiet_fit(_model_of(self.method, self.shape, history, inputs), disp=False)
+        standard = _standard_weeks_of(history, self.centre, self.scale)
+        model = _quiet_fit(_model_of(self.method, self.shape, standard, inputs), disp=False)
         if model is None:
             return self
         return replace(self, model=model)
 
 
 def _chosen(method: str, history: np.ndarray, inputs: np.ndarray) -> _Fitted | None:
-    """`method` fitted on `history`: ETS's trend and ARIMA's orders chosen by AIC, None where
-    no shape converges."""
+    """`method` fitted on `history`, None where no shape converges: ETS's trend chosen by AIC,
+    and ARIMA's p and q too, once `_differences_of` has chosen its d, as the AICs of fits with
+    different d can't be compared."""
     if method == SEASONAL_NAIVE:
         return _Fitted(method=method, shape=None, model=None)
     if method == STL:
         return _Fitted(method=method, shape=STL_TREND, model=None)
-    shapes = ETS_TRENDS if method == ETS else tuple(
-        product(range(MOST_P + 1), range(MOST_D + 1), range(MOST_Q + 1)))
-    fits = {shape: _quiet_fit(_model_of(method, shape, history, inputs), disp=False)
+    shapes = ETS_TRENDS
+    if method == ARIMA:
+        shapes = tuple(product(range(MOST_P + 1), [_differences_of(history, inputs)],
+                               range(MOST_Q + 1)))
+    centre, scale = _centre_and_scale_of(method, history)
+    standard = _standard_weeks_of(history, centre, scale)
+    fits = {shape: _quiet_fit(_model_of(method, shape, standard, inputs), disp=False)
             for shape in shapes}
     usable = {shape: fit for shape, fit in fits.items()
               if fit is not None and np.isfinite(fit.aic)}
     if not usable:
         return None
     shape = min(usable, key=lambda each: usable[each].aic)
-    return _Fitted(method=method, shape=shape, model=usable[shape])
+    return _Fitted(method=method, shape=shape, model=usable[shape], centre=centre, scale=scale)
+
+
+def _centre_and_scale_of(method: str, history: np.ndarray) -> tuple[float, float]:
+    """What `method` takes from each week and divides it by: for ARIMA the mean and the standard
+    deviation of `history`, 1 where every week is the same; 0 and 1 for any other method."""
+    if method != ARIMA:
+        return 0.0, 1.0
+    return float(history.mean()), float(history.std()) or 1.0
+
+
+def _standard_weeks_of(history: np.ndarray, centre: float, scale: float) -> np.ndarray:
+    """Each week less `centre`, over `scale`; for ARIMA, to 10 decimals, so that rounding in
+    other units doesn't send the fit another way."""
+    if (centre, scale) == (0.0, 1.0):
+        return history
+    return np.round((history - centre) / scale, 10)
+
+
+def _differences_of(history: np.ndarray, inputs: np.ndarray) -> int:
+    """ARIMA's d, 0 or `MOST_D`: how many times to difference `history`. It is differenced where
+    KPSS's test rejects a steady level in the weeks left after the known inputs, reading as many
+    lags as R's `forecast::ndiffs`, which finds more wandering levels in few weeks than
+    statsmodels' own choice of lags."""
+    left = _residuals_of(inputs, history)
+    if np.ptp(left) == 0:
+        return 0
+    with warnings.catch_warnings():
+        # Its table of p-values stops at 0.01 and 0.1, on either side of the bar.
+        warnings.simplefilter("ignore", InterpolationWarning)
+        # statsmodels 0.15 warns that a later version gives a result object, which this line
+        # reads the same.
+        warnings.filterwarnings("ignore", message="kpss currently returns",
+                                category=FutureWarning)
+        _, p_value, *_ = kpss(left, regression="c",
+                             nlags=int(3 * np.sqrt(len(left)) / 13))
+    return MOST_D if p_value < WANDERING_ALPHA else 0
 
 
 def _model_of(method: str, shape: Shape, history: np.ndarray,
@@ -311,38 +406,66 @@ def _known_inputs(weeks: pd.DatetimeIndex, *, seasonal: bool, holidays: Iterable
     return np.column_stack(columns) if columns else np.empty((len(weeks), 0))
 
 
+def _residuals_of(inputs: np.ndarray, series: np.ndarray) -> np.ndarray:
+    """What is left of `series` (one value a week, or a column for each of several series) once
+    its mean and what the known inputs explain are taken out."""
+    design = np.column_stack([np.ones(len(inputs)), inputs])
+    return series - design @ (np.linalg.pinv(design) @ series)
+
+
 def _pattern_p(history: np.ndarray, inputs: np.ndarray) -> float:
     """The smaller p-value, by Bonferroni over its two tests, that the weeks hold a pattern:
     the known inputs' F test, and a Ljung-Box test of the weeks left after them."""
-    design = np.column_stack([np.ones(len(history)), inputs])
-    coefficients, *_ = np.linalg.lstsq(design, history, rcond=None)
-    left = history - design @ coefficients
+    left = _residuals_of(inputs, history)
     p_values = []
     if inputs.shape[1]:
         explained = np.sum((history - history.mean()) ** 2) - np.sum(left ** 2)
-        freedom = len(history) - design.shape[1]
+        freedom = len(history) - inputs.shape[1] - 1
         f_ratio = (explained / inputs.shape[1]) / (np.sum(left ** 2) / freedom)
         p_values.append(float(stats.f.sf(f_ratio, inputs.shape[1], freedom)))
-    lag = min(SEASON_WEEKS, len(history) // 2 - 1)
     if np.ptp(left) > 0:
-        p_values.append(float(acorr_ljungbox(left, lags=[lag])["lb_pvalue"].iloc[0]))
+        p_values.append(_ljung_box_p(left, inputs))
     return min(1.0, min(p_values, default=1.0) * len(p_values))
+
+
+def _ljung_box_p(left: np.ndarray, inputs: np.ndarray) -> float:
+    """The Ljung-Box test's p-value that the weeks `left` after the known inputs follow one
+    another: the share of `NOISE_SERIES` series of normal noise, with the same inputs taken
+    out, whose statistic is as large, this series counted among them. Read on its chi-square
+    curve instead, the test finds a pattern in noise too often: the curve is only near for
+    many weeks, and taking inputs out makes the weeks left go together a little."""
+    lags = min(SEASON_WEEKS, len(left) // WEEKS_PER_LAG)
+    noise = np.random.default_rng(NOISE_SEED).standard_normal((len(left), NOISE_SERIES))
+    of_noise = _ljung_box_statistics(_residuals_of(inputs, noise), lags)
+    as_large = np.sum(of_noise >= _ljung_box_statistics(left[:, None], lags))
+    return float((1 + as_large) / (1 + NOISE_SERIES))
+
+
+def _ljung_box_statistics(left: np.ndarray, lags: int) -> np.ndarray:
+    """Ljung and Box's statistic of each column of `left` over lags of 1 week to `lags`."""
+    weeks = len(left)
+    total = np.einsum("ij,ij->j", left, left)
+    summed = np.zeros(left.shape[1])
+    for lag in range(1, lags + 1):
+        correlation = np.einsum("ij,ij->j", left[lag:], left[:-lag]) / total
+        summed += correlation ** 2 / (weeks - lag)
+    return weeks * (weeks + 2) * summed
 
 
 # The forecast.
 
-def _season_notes(weeks: int, training: int, *, seasonal: bool, decomposed: bool
-                  ) -> list[str]:
-    """Why STL, or the year's shape, was left out: each needs the year's shape twice, and
-    STL, refitted at every rolling origin, needs it in Training."""
+def _left_out_for_season(weeks: int, training: int, *, seasonal: bool, decomposed: bool
+                         ) -> dict[str, str]:
+    """Why STL, and with it the year's shape, was left out: each needs the year's shape twice,
+    and STL, refitted at every rolling origin, needs it in Training."""
     if not seasonal:
-        return [f"The series covers {weeks} weeks, under {SEASONAL_YEARS} years, so STL was "
-                "left out and ARIMA ran without the year's shape: each needs "
-                f"{SEASONAL_YEARS} years to see the year's shape twice."]
+        return {STL: f"The series covers {weeks} weeks, under {SEASONAL_YEARS} years, so STL "
+                     "was left out and ARIMA ran without the year's shape: each needs "
+                     f"{SEASONAL_YEARS} years to see the year's shape twice."}
     if not decomposed:
-        return [f"STL was left out: it needs {SEASONAL_YEARS} years of Training weeks to see "
-                f"the year's shape twice, and Training holds {training}."]
-    return []
+        return {STL: f"STL was left out: it needs {SEASONAL_YEARS} years of Training weeks to "
+                     f"see the year's shape twice, and Training holds {training}."}
+    return {}
 
 
 def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS,
@@ -365,27 +488,23 @@ def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS
                f"{len(weeks)}.")
     seasonal = len(weeks) >= SEASONAL_YEARS * WEEKS_PER_YEAR
     decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS  # STL refits from Training on
-    notes += _season_notes(len(weeks), training, seasonal=seasonal, decomposed=decomposed)
+    left_out = _left_out_for_season(len(weeks), training, seasonal=seasonal,
+                                    decomposed=decomposed)
     forward_weeks = pd.date_range(series.index[-1] + pd.Timedelta(weeks=1), periods=horizon,
                                   freq="7D")
     inputs = _known_inputs(series.index.append(forward_weeks), seasonal=seasonal,
                            holidays=holidays, training_weeks=training)
     methods = [method for method in METHODS if decomposed or method != STL]
-    scored = _scored(methods, weeks, inputs, training, horizon, notes)
+    scored = _scored(methods, weeks, inputs, training, horizon, left_out)
+    notes += left_out.values()
     scale = _naive_scale(weeks[:before_confirmation])
     table = pd.DataFrame({"mae": [np.mean(np.abs(each.errors)) for each in scored.values()]},
                          index=list(scored))
     table["mase"] = [_mase(mae, scale) for mae in table["mae"]]
     pattern = _pattern_p(weeks[:before_confirmation], inputs[:before_confirmation])
-    for kept in _ranked(table, pattern):
-        refitted = _held_out_and_forward(scored[kept].fitted, weeks, inputs,
-                                         before_confirmation, horizon)
-        if refitted is not None:
-            break
-        notes.append(f"{kept} couldn't be fitted again to the later weeks, so the next best "
-                    "method was kept.")
+    kept, (on_confirmation, ahead, refits_failed) = _method_and_its_forecasts(
+        _ranked(table, pattern), scored, weeks, inputs, before_confirmation, horizon, notes)
     se_multiples = _se_multiples(scored[kept].ratios)
-    on_confirmation, ahead = refitted
     misses = np.abs(weeks[before_confirmation:] - on_confirmation.mean)
     coverage = {level: int(np.sum(misses <= se_multiples[level] * on_confirmation.spread))
                 for level in LEVELS}
@@ -396,12 +515,33 @@ def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS
              f"Scored once on the {horizon} Confirmation weeks, {kept} had an MAE of "
              f"{number_text(confirmation_mae)} (MASE {number_text(confirmation_mase)}), and "
              f"{coverage[80]} of {horizon} held-out weeks fell inside the 80% interval.",
-             _forward_line(forward, measure, len(weeks),
+             _forward_line(forward, measure, len(weeks), horizon,
                            pattern_shown=pattern < PATTERN_ALPHA))
     return Forecast(measure=measure, kept=kept, methods=table,
                     confirmation_mae=confirmation_mae, confirmation_mase=confirmation_mase,
                     held_out_weeks=horizon, coverage=coverage, forward=forward,
-                    warnings=tuple(notes), lines=lines)
+                    warnings=tuple(notes), lines=lines,
+                    choice=MethodChoice(shape=scored[kept].fitted.shape,
+                                        fourier_pairs=FOURIER_PAIRS if seasonal else 0,
+                                        pattern_p_value=pattern,
+                                        interval_multiples=se_multiples, left_out=left_out,
+                                        refits_failed=refits_failed))
+
+
+def _method_and_its_forecasts(ranked: list[str], scored: dict[str, _Scored],
+                              weeks: np.ndarray, inputs: np.ndarray,
+                              before_confirmation: int, horizon: int, notes: list[str]
+                              ) -> tuple[str, tuple[_Ahead, _Ahead, list[str]]]:
+    """The first of the methods `ranked` that can be fitted again to the later weeks, with what
+    it then forecasts (`_held_out_and_forward`); each one that can't is noted in `notes`."""
+    for kept in ranked:
+        refitted = _held_out_and_forward(scored[kept].fitted, weeks, inputs,
+                                         before_confirmation, horizon)
+        if refitted is not None:
+            break
+        notes.append(f"{kept} couldn't be fitted again to the later weeks, so the next best "
+                    "method was kept.")
+    return kept, refitted
 
 
 def _weeks_of(series: pd.Series, measure: str, horizon: int, notes: list[str]) -> np.ndarray:
@@ -436,16 +576,17 @@ class _Scored:
 
 
 def _scored(methods: list[str], weeks: np.ndarray, inputs: np.ndarray, training: int,
-            horizon: int, notes: list[str]) -> dict[str, _Scored]:
+            horizon: int, left_out: dict[str, str]) -> dict[str, _Scored]:
     """Each method fitted on Training and scored over Validation, by method; a method that
-    can't be fitted is left out, noted in `notes`."""
+    can't be fitted is added to those `left_out`, with why."""
     scored = {}
     for method in methods:
         fitted = _chosen(method, weeks[:training], inputs[:training])
         rolled = None if fitted is None else _rolling_errors(fitted, weeks, inputs, training,
                                                              horizon)
         if rolled is None:
-            notes.append(f"{method} couldn't be fitted to these weeks, so it was left out.")
+            left_out[method] = (f"{method} couldn't be fitted to these weeks, so it was left "
+                                "out.")
             continue
         scored[method] = rolled
     return scored
@@ -471,9 +612,10 @@ def _rolling_errors(fitted: _Fitted, weeks: np.ndarray, inputs: np.ndarray, trai
 
 def _held_out_and_forward(fitted: _Fitted, weeks: np.ndarray, inputs: np.ndarray,
                           before_confirmation: int, horizon: int
-                          ) -> tuple[_Ahead, _Ahead] | None:
+                          ) -> tuple[_Ahead, _Ahead, list[str]] | None:
     """The method refitted on the weeks before Confirmation and forecast over it, then
-    refitted on every week and forecast forward; None if either fails."""
+    refitted on every week and forecast forward, and which of the two refits, "confirmation" or
+    "forecast", kept the earlier parameters; None if either forecast fails."""
     earlier = fitted.refit(weeks[:before_confirmation], inputs[:before_confirmation])
     on_confirmation = earlier.ahead(weeks[:before_confirmation],
                                     inputs[:before_confirmation],
@@ -482,7 +624,10 @@ def _held_out_and_forward(fitted: _Fitted, weeks: np.ndarray, inputs: np.ndarray
     forward = every.ahead(weeks, inputs[:len(weeks)], inputs[len(weeks):], horizon)
     if on_confirmation is None or forward is None:
         return None
-    return on_confirmation, forward
+    # `refit` gives the fit it was called on back where the new one doesn't converge.
+    refits_failed = [name for name, refitted in (("confirmation", earlier), ("forecast", every))
+                     if fitted.model is not None and refitted is fitted]
+    return on_confirmation, forward, refits_failed
 
 
 def _naive_scale(weeks: np.ndarray) -> float:
@@ -527,16 +672,19 @@ def _forward_frame(ahead: _Ahead, se_multiples: dict[int, float],
     return pd.DataFrame(frame, index=weeks)[list(INTERVAL_COLUMNS + MODEL_COLUMNS)]
 
 
-def _forward_line(forward: pd.DataFrame, measure: str, week_count: int, *,
+def _forward_line(forward: pd.DataFrame, measure: str, week_count: int, horizon: int, *,
                   pattern_shown: bool) -> str:
-    """The sentence on the first forward week's 80% interval, as expected, never certain; it
+    """The sentence on the first forward week's 80% interval, as expected, never certain, and
+    the `horizon` Validation weeks it rests on, with a caution where they are few; it
     reads on from the last weeks' pattern only where the weeks show one."""
     week = f"the week of {forward.index[0]:%Y-%m-%d}"
     opening = (f"If the weekly pattern of the last {week_count} weeks continues, {measure} in "
                f"{week}" if pattern_shown else f"In {week}, {measure}")
+    caution = ", so it can be far off" if horizon < FEW_WEEKS else ""
     return (f"{opening} is expected between "
             f"{number_text(forward['lower_80'].iloc[0])} and "
-            f"{number_text(forward['upper_80'].iloc[0])} (80% interval).")
+            f"{number_text(forward['upper_80'].iloc[0])} (80% interval). The interval rests on "
+            f"{horizon} Validation weeks{caution}.")
 
 
 def _choice_line(table: pd.DataFrame, kept: str, pattern: float, horizon: int) -> str:
@@ -548,10 +696,12 @@ def _choice_line(table: pd.DataFrame, kept: str, pattern: float, horizon: int) -
                 f"(MASE {number_text(table.loc[kept, 'mase'])}), "
                 "so it is kept.")
     if pattern >= PATTERN_ALPHA:
-        return ("The weeks show no sign of a pattern to carry forward beyond their level "
-                f"(Ljung-Box and known inputs, {p_value_text(pattern)}), so seasonal naive "
-                "(the same week a year before), the reference, is kept: another method is "
-                "kept only where its MAE is lower on weeks with a pattern.")
+        return ("The test for a pattern to carry forward beyond the weeks' level didn't show "
+                f"one ({p_value_text(pattern)}, by Ljung-Box's test of whether the weeks "
+                "follow one another and, where they cover two years, a test of the year's "
+                "shape). That doesn't show that there is none, but seasonal naive (the "
+                "same week a year before), the reference, is kept: another method is kept "
+                "only where its MAE is lower and the test shows a pattern.")
     return (f"No method had a lower MAE than seasonal naive (the same week a year before) "
             f"over the {horizon} Validation weeks (its MAE {number_text(naive)}), so seasonal "
             "naive, the reference, is kept.")

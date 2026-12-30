@@ -10,9 +10,10 @@ import re
 import pytest
 
 import report_checks
-from eda_helper import (suite_models, wording)
-from explore_walks import (NARROWED, narrowed_written, TARGETS, Written)
-from test_report_explore import (artifact_of, overview, part_of, shown)
+from eda_helper import report_explore_shared, suite_models, wording
+from explore_walks import NARROWED, narrowed_written, TARGETS, Written
+from explore_report_parts import artifact_of, part_of, shown
+from test_report_explore import overview
 
 
 # --- A run narrowed by the Run file's suite.only ----------------------------------------------
@@ -98,3 +99,9 @@ def test_a_narrowed_report_s_cards_say_suite_only_chose_their_models(narrowed: W
     for target in TARGETS:
         read = shown(part_of(narrowed.text, target, "cards"))
         assert "chosen by suite.only" in read, target
+
+
+def test_a_column_name_with_a_backslash_is_set_as_code() -> None:
+    text = report_explore_shared._with_columns_as_code(
+        r"Reads back\slash and \1.", ["back\\slash", r"\1"])
+    assert text == r"Reads <code>back\slash</code> and <code>\1</code>."

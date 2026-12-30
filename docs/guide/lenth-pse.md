@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `designs.lenth_pse`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -31,22 +31,29 @@ the other effects don't." An effect inside the margin isn't shown to be zero.
 
 ## What it can't tell you
 
-Whether an effect inside the margin is absent. With few effects (fewer than about eight) the
-PSE itself is unsure, and the margin wide.
+Whether an effect inside the margin is absent. With few effects the PSE itself is unsure and the
+margin wide: at 95%, the margin is 3.8 times the PSE with 7 effects and 2.6 times it with 15. The
+margin also tends to be a little too wide, so a real effect just inside it can be missed.
 
 ## Going further
 
 Take the absolute effects. A first estimate of the noise, s0, is 1.5 times their median. Leave out
 the effects larger than 2.5 times s0, which are likely real; the PSE is 1.5 times the median of
 the rest. The margin is the PSE times the 97.5th percentile of a t distribution with a third as
-many degrees of freedom as there are effects. The 1.5 makes the median of normal noise's
-absolute sizes into its standard deviation.
+many degrees of freedom as there are effects. Normal noise has a median
+absolute size of about 0.67 of its standard deviation, so 1.5 times that median is close to the
+standard deviation itself.
 
 ## Sources
 
-- Lenth, R. V., Quick and Easy Analysis of Unreplicated Factorials, Technometrics 31 (1989).
-  The pseudo standard error, its 1.5 and 2.5 constants, and the margin on a t distribution with
-  a third as many degrees of freedom as effects.
-- NIST/SEMATECH e-Handbook of Statistical Methods, 5.5.9,
-  www.itl.nist.gov/div898/handbook/pri/section5/pri59.htm. Judging an unreplicated design's
-  effects.
+- Grömping, U. (2015), "Augmented Half Normal Effects Plots in the Presence of a Few Error Degrees
+  of Freedom", Quality and Reliability Engineering International 31(7), 1185-1196. Freely readable
+  at prof.bht-berlin.de/fileadmin/prof/groemp/downloads/Groemping2015_QREI_AcceptedManuscript.pdf,
+  section 2.3. Lenth's (1989) first estimate, PSE and margin with their constants, a third as many
+  degrees of freedom as effects, the need for few real effects, and that the margin tends to be too
+  wide.
+- Xampeny, R., Grima, P. and Tort-Martorell, X. (2018), a comparison of Lenth's method
+  with using negligible interactions, Communications in Statistics - Simulation and Computation
+  47(5), 1343-1352, doi:10.1080/03610918.2017.1311917. Freely readable at
+  www.stat.purdue.edu/~xbw/courses/stat514/notes/lenth-method.pdf. Why the constant is 1.5, and the
+  same formulas.

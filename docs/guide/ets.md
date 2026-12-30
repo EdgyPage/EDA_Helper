@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `forecasting.forecast_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,13 +47,19 @@ With a damped trend, the level l and trend b update as l(t) = l(t - 1) + phi b(t
 alpha e(t) and b(t) = phi b(t - 1) + beta e(t), with e(t) the week's miss; the forecast h weeks
 ahead adds (phi + phi^2 + ... + phi^h) b to the level. alpha, beta and phi are fitted by
 maximum likelihood (statsmodels' `ETSModel`), and AIC charges each for the parameters it
-adds, so a trend is chosen only where it lowers the AIC by more than that charge.
+adds, so a trend is chosen only where it improves the fit by more than that charge.
 
 ## Sources
 
-- Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition, chapter 8,
-  otexts.com/fpp3/ets.html: the ETS state space models, additive errors, damped trends and
-  choosing among them by AIC.
-- statsmodels, `statsmodels.tsa.exponential_smoothing.ets.ETSModel`,
-  statsmodels.org/stable/generated/statsmodels.tsa.exponential_smoothing.ets.ETSModel.html:
-  the fit and its prediction variance, used as the model's own interval.
+- Hyndman, R. J. and Athanasopoulos, G., Forecasting: Principles and Practice, 3rd edition,
+  section 8.5, otexts.com/fpp3/ets.html. The level and trend updates with additive errors, with no
+  trend, a straight one and a damped one.
+- The same book, section 8.2, otexts.com/fpp3/holt.html. The damped trend's forecast, and that it
+  flattens over the weeks ahead.
+- The same book, section 8.6, otexts.com/fpp3/ets-estimation.html. Fitting by maximum likelihood,
+  and choosing among the models by AIC, which charges for each parameter.
+- The same book, section 13.1, otexts.com/fpp3/weekly.html. Weekly data's yearly season taken out
+  by STL, with an ETS that has no season for the rest.
+- statsmodels' documentation of `ETSModel`,
+  www.statsmodels.org/stable/generated/statsmodels.tsa.exponential_smoothing.ets.ETSModel.html. The
+  additive error, the trend and its damping, and the maximum likelihood fit the Toolbox calls.

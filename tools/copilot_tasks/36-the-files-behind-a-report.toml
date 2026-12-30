@@ -1,0 +1,130 @@
+# The Copilot evaluation's tasks for copilot/36-the-files-behind-a-report.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 30 of the 0.6 build wrote these, the held-out ones before the file was tuned. Each
+# text shown is in the words the Toolbox writes, on synthetic data.
+
+[[task]]
+id = "T3601"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Which Raw data did this table come from, and did the step really use all of it?
+"""
+report = """
+packet/trace.json, for table:types-form
+files: table/types-form.csv, made by type_proposals
+steps: type_proposals, given raw/orders.zip and raw/returns.csv
+raw_data: raw/orders.zip and raw/returns.csv, each with its sha256
+"""
+must_cite = ["table:types-form"]
+good_answer = """
+The step type_proposals made table:types-form, and it was given raw/orders.zip and raw/returns.csv. What
+a step was given can be more than it used, so the trace doesn't say that it used both. `raw_data` holds
+each file's hash, so you can check that yours are the ones the run read.
+"""
+
+[[task]]
+id = "T3602"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My prepare run warned that somebody saved raw/orders.csv again while it was running. Is the Clean dataset still fine to use?
+"""
+report = """
+Warning: raw/orders.csv changed while this prepare run was under way, so the Clean dataset, or its
+comparison with the Raw data, may mix two versions of the same file. Nothing was repaired. To read one
+version throughout, start a new prepare run, leave the Raw data as it is until that run is done, and use
+the Clean dataset it exports. [record:raw-data]
+"""
+must_cite = ["record:raw-data"]
+good_answer = """
+Don't use it: it may mix two versions of raw/orders.csv, and nothing was repaired (record:raw-data).
+Start a new prepare run, leave `raw/` as it is until that run is done, and use the Clean dataset it
+exports.
+"""
+
+[[task]]
+id = "T3603"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Row 41 of my file is in Training, but the models didn't read it. Why? And which table shows how those models did?
+"""
+report = """
+packet/rows.csv, whose rows are counted from 0. The models of late are ranked in table:leaderboard-late.
+source: raw/orders.zip
+row: 41
+part: training
+left_out: False
+models_read:late: False
+"""
+must_cite = ["table:leaderboard-late"]
+good_answer = """
+The Split kept the row, since `left_out` is False. So the models of late in table:leaderboard-late passed
+it over for the other reason: it lacks a value they need. It is row 41 of raw/orders.zip, counted from
+the first row under the header.
+"""
+
+[[task]]
+id = "T3604"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+These lines are from my model's Model card. A colleague wants the model but has no EDA Helper. Can I send the .npz and .json files, and what are
+they?
+"""
+report = """
+model-card:late-logit-full
+sha256: the hash of logit-full.pkl
+weight_files: the hash of logit-full.npz and of logit-full.json
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+They are the weights of model-card:late-logit-full: the numbers it predicts from. numpy opens the .npz
+with `allow_pickle=False`, which runs no code. They can hold Training values, so keep them, and the
+rest of `models/`, out of anything you share unless your colleague may see the data. To predict new rows,
+the run's predicting script reads them and prepares the rows too: see `35-a-predicting-script.md`.
+"""
+
+# The tasks below were written after 0.6's held-out sweep, before the edits they measure. Each asks
+# something else than the held-out tasks do, of other data.
+
+[[task]]
+id = "T3605"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+This Model card and my run's versions.json don't agree on numpy. Which one was the model fitted with, and
+does it matter?
+"""
+report = """
+model-card:churned-logit-full
+versions: numpy 2.1.3, scikit-learn 1.6.1
+packet/versions.json: numpy 2.3.0, scikit-learn 1.6.1
+"""
+must_cite = ["model-card:churned-logit-full"]
+good_answer = """
+Go by the card: this model was fitted with numpy 2.1.3 (model-card:churned-logit-full).
+`packet/versions.json` holds the versions of the last sitting that ran a step, so the run was carried on
+later with 2.3.0. Another version can change the last digits of a result.
+"""
+
+[[task]]
+id = "T3606"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+I have a visits file on my desk. Is it the one this table was made from? My copy's hash starts with e07b.
+"""
+report = """
+packet/trace.json, for packet/table/column-profile.csv [table:column-profile]
+files: table/column-profile.csv, made by column_proposals
+steps: column_proposals, given raw/visits.csv
+raw_data: raw/visits.csv, sha256 starts with a94c
+"""
+must_cite = ["table:column-profile"]
+good_answer = """
+No, it isn't the same file: the run's raw/visits.csv has a hash that starts with a94c, and yours starts
+with e07b. At least one byte differs, and the hash doesn't say what. The step column_proposals, which made
+table:column-profile, was given the file with the first hash.
+"""

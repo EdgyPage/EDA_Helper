@@ -83,7 +83,12 @@ def _tables_of(artifacts: dict[str, ArtifactData], prefix: str) -> pd.DataFrame:
               if artifact_id.startswith(prefix) and len(artifact.data)]
     if not tables:
         return effects_table_of([]).assign(artifact_id="", claim="", sentences="")
-    return pd.concat(tables, ignore_index=True)
+    names = {}
+    for table in tables:
+        names |= dict.fromkeys(table.columns)
+    # A column with no value in one table, such as a category's ratio, says nothing of its type.
+    return pd.concat([table.dropna(axis="columns", how="all") for table in tables],
+                     ignore_index=True).reindex(columns=list(names))
 
 
 def _event_contrasts_text(read: _Read) -> str:

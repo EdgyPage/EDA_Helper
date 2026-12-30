@@ -232,10 +232,10 @@ def test_the_glossary_says_provenance_only_to_avoid_it() -> None:
     assert all(line.startswith("_Avoid_:") for line in lines), lines
 
 
-def test_the_glossary_says_what_held_up_needs_that_measured_doesn_t() -> None:
-    # Build ticket 16 (05's reader, stop 4): Decide's headings rest on "held up", "measured"
-    # and "did not hold up", which no entry defined.
-    text = glossary_entry("Held up")
+def test_the_glossary_says_what_consistent_needs_that_measured_doesn_t() -> None:
+    # Build ticket 16 (05's reader, stop 4): Decide's headings rest on "consistent", "measured"
+    # and "different", which no entry defined.
+    text = glossary_entry("Consistent")
     assert "rows set aside" in text, text
     assert re.search(r"\bmeasured\b", text, re.IGNORECASE), text
     assert re.search(r"\btest", text), text
@@ -274,6 +274,18 @@ def test_the_glossary_says_what_held_up_needs_that_measured_doesn_t() -> None:
     ("robust-regression", "where they differ, some rows pull"),
     ("relieff", "More noise helped because"),
     ("one-se-rule", "held each time"),
+    # What these entries said of 0.5's numbers, which 0.6's ticket 46 mended.
+    ("cox", "The sum stops just before the last day"),
+    ("arima", "The Toolbox compares them all the same"),
+    ("arima", "the choice can change with the measure's units"),
+    ("concordance", "Two Units with the same time are never a pair"),
+    ("concordance", "C doesn't read late entry"),
+    ("kaplan-meier", "it repeats the curve's last value"),
+    ("seasonal-naive", "The 5% is rough"),
+    ("seasonal-naive", "at lags up to a year"),
+    ("ljung-box", "It reads lags up to a year"),
+    ("ljung-box", "the Toolbox reads up to a year"),
+    ("top-terms", "count the rows for that"),
 ])
 def test_an_entry_no_longer_claims_more_than_its_evidence(name: str, claimed: str) -> None:
     assert claimed not in entry_text(name)

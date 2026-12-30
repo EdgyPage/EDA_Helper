@@ -29,6 +29,9 @@ dataset is one Period.
 6. `period_column_proposal` proposes a Period column for each kept search (a Decision); once
    accepted, it hands the runner a Derived set, `periods-<dataset>-<n>`, row for row with its
    Clean dataset, and shows each Target per Period, only then.
+
+Steps 2 to 5 add to the run log what each searched, found, kept and left out
+(`steps_periods_run_log`).
 """
 
 from __future__ import annotations
@@ -45,7 +48,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import read_column_index
 from .charts_distributions import left_out_sentence
 from .checkpoints import inner_part
-from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .clean_dataset import eligible_part_rows, open_clean_dataset
 from .run_log.lineage import decision_in, stands
 from .paths import RUN_FILE, derived_set_names
 from .records import (
@@ -54,6 +57,7 @@ from .records import (
     Claim,
     DerivedSetToWrite,
     LedgerEntry,
+    LogRow,
     Proposal,
     StepInputs,
     StepResult,
@@ -63,11 +67,19 @@ from .run_file import read_run_file, smallest_difference_of
 from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, column_types_of
 from .run_plan import run_plan_result, unit_keys_of
 from .run_summary import MODEL_FITS, gathered_sizes, model_sizes_of, segment_sizes_of
+from .steps_explore_run_log import log_clean_datasets, log_columns_read, log_versions
+from .steps_periods_run_log import (
+    LeadBasis, lead_basis_of, log_changes, log_leads, log_leads_not_sought, log_not_searched,
+    log_period_count, log_search_chart, log_searches, log_test,
+)
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
 from .suite_tests import ledger_id_of
-from .period_search import PeriodSearch, id_name_of_parts, percentile_column_of, searches_of
-from .text import duration_text, number_text
+from .period_search import (MISSING_DAY, OUTSIDE, PeriodSearch, TimeTable, days_of,
+                            id_name_of_parts, percentile_column_of, searches_of,
+                            timeline_period_column)
+from .period_tests import PeriodEffect
+from .text import duration_text, number_text, p_value_text, percent_text
 from .wording import count_of
 
 # The seed of every test and model fit periods makes, stated wherever it is used.
@@ -110,8 +122,6 @@ EXPLORATORY_COLUMN_WORDS = (
 NO_TIMELINE_PERIOD_WORDS = (
     "No recurring Period is proposed, though: the block permutation test along the timeline "
     "kept no Period here, so these rows are taken as one Period, recurring or not.")
-# How a missing date reads as a day number (`period_search`'s own).
-MISSING_DAY = period_search.MISSING_DAY
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -171,6 +181,7 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
                "call run.go() again.")
     targets = run_file["objective"]["targets"]
     result = StepResult()
+    log_clean_datasets(result.log_rows, inputs)
     searches = []
     read_rows = []
     met: list[dict[str, float]] = [{**dict.fromkeys(MODEL_FITS, 0), "compared_fits": 0}]
@@ -184,8 +195,15 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
         for date in dates:
             result.artifacts.extend(_grid_artifact(dataset, date, column)
                                     for column in grouping)
-        met += _add_leads(result, dataset, run_file["objective"], grouping,
-                          _years_of(dataset, dates), intervals.confidence_of(run_file))
+        years = _years_of_history(dataset.columns, dates)
+        met += _add_leads(result, dataset, run_file["objective"], grouping, years,
+                          intervals.confidence_of(run_file))
+        for target in targets:
+            log_columns_read(result.log_rows, inputs.study_folder / name,
+                             [str(target["target"])],
+                             _why_read(dataset, target, dates, grouping))
+    log_versions(result.log_rows, [str(target["target"]) for target in targets])
+    log_searches(result.log_rows, searches)
     result.artifacts[:0] = [_searches_artifact(_with_unique_stems(searches)),
                             _dated_data_artifact(read_rows)]
     return replace(result, sizes=gathered_sizes(met))
@@ -198,6 +216,7 @@ def weekly_distances(inputs: StepInputs) -> StepResult:
     yes/no Predictor, week by week."""
     grain = inputs.run_file["periods"]["grain"]
     artifacts = []
+    log: list[LogRow] = []
     charted = set()
     searches = searches_of(inputs.earlier)
     met = []
@@ -210,9 +229,11 @@ def weekly_distances(inputs: StepInputs) -> StepResult:
             for predictor in search.predictors:
                 if (*along, predictor) not in charted:
                     charted.add((*along, predictor))
-                    artifacts += _control_chart_artifacts(inputs.study_folder, search,
-                                                          predictor)
-    return StepResult(artifacts=artifacts,
+                    for table, chart in _control_charts_of(inputs.study_folder, search,
+                                                           predictor):
+                        artifacts.append(table)
+                        log_search_chart(log, search, predictor, chart, table.id)
+    return StepResult(artifacts=artifacts, log_rows=log,
                       sizes=gathered_sizes(met) | {"searches": len(searches)})
 
 
@@ -224,12 +245,17 @@ def found_periods(inputs: StepInputs) -> StepResult:
     listed as not searched."""
     grain = inputs.run_file["periods"]["grain"]
     artifacts = []
+    log: list[LogRow] = []
     met = []
     for search in searches_of(inputs.earlier):
         table = _time_table_of(inputs.study_folder, search, grain)
-        if _too_short_sentence(table) != "":
+        why_not = _too_short_sentence(table)
+        if why_not != "":
+            log_not_searched(log, search, table, why_not)
             continue
-        artifacts.append(_search_artifact(search, table, period_search.timeline_periods(table)))
+        found = period_search.timeline_periods(table)
+        artifacts.append(_search_artifact(search, table, found))
+        log_period_count(log, search, table, found, artifacts[-1].id)
         weekly = _weekly_table_of(inputs.study_folder, search, table)
         recurring = period_search.recurring_periods(weekly)
         artifacts.append(_recurring_artifact(search, weekly, recurring))
@@ -237,7 +263,8 @@ def found_periods(inputs: StepInputs) -> StepResult:
             artifacts.append(_day_groups_artifact(search, table,
                                                   period_search.day_of_week_groups(table)))
         met.append({"W": len(table.starts), "years": len(recurring.years)})
-    return StepResult(artifacts=artifacts, sizes=gathered_sizes(met) | {"searches": len(met)})
+    return StepResult(artifacts=artifacts, log_rows=log,
+                      sizes=gathered_sizes(met) | {"searches": len(met)})
 
 
 def held_out_tests(inputs: StepInputs) -> StepResult:
@@ -326,6 +353,24 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
         unit_key = held_keys[0]
     return _Dataset(name=name, derived_sets=made_from_it, columns=columns, types=types,
                     rows=read_column_index(folder)["rows"], unit_key=unit_key)
+
+
+def _why_read(dataset: _Dataset, target: dict[str, object], dates: list[str],
+              grouping: list[str]) -> dict[str, str]:
+    """Why periods reads each column of `dataset` for one `target`, as a sentence."""
+    reasons = {}
+    if dataset.unit_key is not None and grouping:
+        reasons[dataset.unit_key] = ("It is the Unit key. A Lead's intervals draw whole Units "
+                                     "again.")
+    if grouping:
+        reasons[str(target["target"])] = ("It is the Target. Only the models that look for "
+                                          "Leads read it, never a search.")
+    reasons |= dict.fromkeys(grouping, "Each of its groups is searched apart, and can be a "
+                                       "Lead.")
+    reasons |= dict.fromkeys(target["predictors"], "The Periods are found from it.")
+    reasons |= dict.fromkeys(dates, "The Periods are searched for along it.")
+    reasons.setdefault(str(target["target"]), "It is the Target. No search reads it.")
+    return {name: reason for name, reason in reasons.items() if name in dataset.columns}
 
 
 def _date_columns_of(dataset: _Dataset, period_columns: list[str]) -> list[str]:
@@ -527,11 +572,12 @@ def _searches_artifact(searches: list[PeriodSearch]) -> ArtifactData:
         data={"searches": [asdict(search) for search in searches]})
 
 
-def _years_of(dataset: _Dataset, dates: list[str]) -> float:
-    """The years of history the data holds: the longest span of its date columns searched."""
+def _years_of_history(columns: dict[str, pd.Series], dates: list[str]) -> float:
+    """The years of history the data holds: the longest span of its `dates`, the date columns
+    searched."""
     spans = []
     for date in dates:
-        days = period_search.days_of(dataset.columns[date], date)
+        days = days_of(columns[date], date)
         dated = days[days != MISSING_DAY]
         if len(dated) > 0:
             spans.append((dated.max() - dated.min() + 1) / DAYS_IN_A_YEAR)
@@ -540,7 +586,8 @@ def _years_of(dataset: _Dataset, dates: list[str]) -> float:
 
 def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
     """The naive Grouping column × week grid: each group's rows in each week (Monday first),
-    in all and in the Validation part, and its Units where there is a Unit key."""
+    in all and among the Validation rows the Split didn't leave out, which its Leads are
+    measured on, and its Units where there is a Unit key."""
     days = period_search.days_of(dataset.columns[date], date)
     dated = days != MISSING_DAY
     groups = _named_segments_of(dataset, column)
@@ -552,7 +599,7 @@ def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
     cell = group_of_row[dated] * len(weeks) + week_of_row
     size = len(groups) * len(weeks)
     rows = np.bincount(cell, minlength=size)
-    in_validation = (dataset.columns[PART_COLUMN] == "validation").to_numpy()[dated]
+    in_validation = eligible_part_rows(dataset.columns, "validation")[dated]
     validation_rows = np.bincount(cell, weights=in_validation, minlength=size)
     table = pd.DataFrame({
         "group": np.repeat([segment.name.removeprefix(f"{column} = ") for segment in groups],
@@ -568,8 +615,9 @@ def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
         id=artifact_id_of("table:grid", dataset.name, date, column), kind="table",
         title=f"Each {column} week by week",
         caption=f"Each group of the Grouping column {column}, week by week along {date} (weeks "
-                "start on Monday): its rows, those in the Validation part (where its Leads "
-                "are measured), and its Units where the data has a Unit key. A week with no "
+                "start on Monday): its rows, those in the Validation part that the Split "
+                "didn't leave out (where its Leads are measured), and its Units where the data "
+                "has a Unit key. A week with no "
                 f"rows of a group is left out, and so are the "
                 f"{count_of(int((~dated).sum()), 'row')} with no date.",
         n=int(dated.sum()), data=table)
@@ -637,8 +685,10 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
     met (`run_summary.segment_sizes_of`), none where there are no misses to compare."""
     name = id_name_of_parts(dataset.name, str(target["target"]), column)
     leads_id = artifact_id_of("table:leads", name)
-    found, sentence = [], misses.why_none
+    found: list[tuple[leads.Lead, LeadBasis]] = []
+    sentence = misses.why_none
     rows_of: dict[str, int] = {}
+    tables: dict[str, pd.DataFrame] = {}
     sizes: dict[str, float] = {}
     if sentence == "":
         predictors = list(target["predictors"])
@@ -661,15 +711,23 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
                                                              leads_id))
         sentence = _no_lead_sentence(years)
         if sentence == "":
-            found = leads.leads_of(named, tables, validation, misses.actual,
-                                   misses.predicted[overall], misses.units, predictors,
-                                   years_of_history=years, later_tables=None, seed=SEED,
-                                   level=level)
+            found = [(lead, lead_basis_of(lead.segment, tables, overall, level))
+                     for lead in leads.leads_of(
+                         named, tables, validation, misses.actual, misses.predicted[overall],
+                         misses.units, predictors, years_of_history=years, later_tables=None,
+                         seed=SEED, level=level)]
     result.artifacts.append(_leads_artifact(leads_id, column, target, found, sentence,
                                             len(misses.positions)))
-    for lead in found:
+    if sentence != "":
+        log_leads_not_sought(result.log_rows, str(target["target"]), column, sentence, leads_id)
+    else:
+        log_leads(result.log_rows, str(target["target"]), column, tables,
+                  {lead.segment: (lead, basis, _lead_text(lead, basis))
+                   for lead, basis in found}, level, leads_id,
+                  unit_key=dataset.unit_key, seed=SEED)
+    for lead, basis in found:
         result.claims.append(Claim(
-            text=_lead_text(lead), n=rows_of[lead.segment], primary=False,
+            text=_lead_text(lead, basis), n=rows_of[lead.segment], primary=False,
             citations=[leads_id], target=str(target["target"]), guide_entries=["leads"]))
     return sizes
 
@@ -686,11 +744,16 @@ def _no_lead_sentence(years: float) -> str:
             "misses are shown, and explore raises the Leads.")
 
 
-def _lead_text(lead: leads.Lead) -> str:
+def _lead_text(lead: leads.Lead, basis: LeadBasis) -> str:
     """A Lead's sentence, its misses written as `number_text` writes a number, in the
-    Target's units."""
-    return leads.lead_sentence_of(lead, number_text(lead.error_here),
-                                  number_text(lead.error_overall))
+    Target's units, then the interval and the p-value it rests on."""
+    sentence = leads.lead_sentence_of(lead, number_text(lead.error_here),
+                                      number_text(lead.error_overall))
+    return (f"{sentence} By the model shown, {percent_text(basis.share)} of its rows are "
+            f"missed by more than that overall error ({intervals.level_text(basis.level)} "
+            f"interval {percent_text(basis.low)} to {percent_text(basis.high)}), against "
+            f"{percent_text(basis.overall)} of all rows. The largest of the models' adjusted "
+            f"p-values for that is {p_value_text(basis.largest_p_value, label=False)}.")
 
 
 def _misses_artifact(name: str, column: str, model: str, table: pd.DataFrame,
@@ -710,14 +773,15 @@ def _misses_artifact(name: str, column: str, model: str, table: pd.DataFrame,
 
 
 def _leads_artifact(artifact_id: str, column: str, target: dict[str, object],
-                    found: list[leads.Lead], sentence: str, rows: int) -> ArtifactData:
+                    found: list[tuple[leads.Lead, LeadBasis]], sentence: str, rows: int
+                    ) -> ArtifactData:
     """The Leads among a Grouping column's groups, each with its sentence."""
     table = pd.DataFrame(
-        [{"segment": lead.segment, "sentence": _lead_text(lead),
+        [{"segment": lead.segment, "sentence": _lead_text(lead, basis),
           "error_here": lead.error_here, "error_overall": lead.error_overall,
           "gap_closed_by_columns": lead.gap_closed_by_columns,
           "not_passed": "; ".join(lead.not_passed),
-          "data_problems": " ".join(lead.data_problems)} for lead in found],
+          "data_problems": " ".join(lead.data_problems)} for lead, basis in found],
         columns=["segment", "sentence", "error_here", "error_overall",
                  "gap_closed_by_columns", "not_passed", "data_problems"])
     caption = (f"The Leads among the groups of {column} for {target['target']}: a group where "
@@ -807,10 +871,11 @@ def _bands_artifact(search: PeriodSearch, table: period_search.TimeTable) -> Art
         n=int(table.rows.sum()), data=data)
 
 
-def _control_chart_artifacts(study_folder: Path, search: PeriodSearch,
-                             predictor: str) -> list[ArtifactData]:
-    """A control chart of `predictor` week by week, on every row of the search's dataset,
-    for each chart its type takes; none for a category, or a Predictor that never varies."""
+def _control_charts_of(study_folder: Path, search: PeriodSearch, predictor: str
+                       ) -> list[tuple[ArtifactData, ControlChart]]:
+    """A control chart of `predictor` week by week, as its table and as drawn, on every row of
+    the search's dataset, for each chart its type takes; none for a category, or a Predictor
+    that never varies."""
     columns = _search_columns(study_folder, search, [search.date_column, predictor])
     days = period_search.days_of(columns[search.date_column], search.date_column)
     dated = days != MISSING_DAY
@@ -820,12 +885,12 @@ def _control_chart_artifacts(study_folder: Path, search: PeriodSearch,
     labels = np.array([_day_text(week) for week in weeks])[np.searchsorted(weeks, mondays)]
     if np.isnan(values).all() or np.nanstd(values) == 0:
         return []
-    artifacts = []
+    charts = []
     for chart_name in charts_for(search.types[predictor], values, labels):
         chart, rows = _chart_of(chart_name, values, labels)
         if chart is not None:
-            artifacts.append(_chart_artifact(search, predictor, chart, rows))
-    return artifacts
+            charts.append((_chart_artifact(search, predictor, chart, rows), chart))
+    return charts
 
 
 def _chart_values(series: pd.Series) -> np.ndarray:
@@ -877,7 +942,7 @@ def _chart_artifact(search: PeriodSearch, predictor: str, chart: ControlChart,
         how = ("each week's mean as one value on an I-MR chart, its limits from how far the "
                "weekly means move from one week to the next. An X-bar chart's limits come from "
                "the spread within weeks only, narrower the more rows a week holds (here up "
-               f"to {number_text(rows.max())}), so weeks that differ from one another would "
+               f"to {number_text(rows.max())}), so weeks that differ from one another can "
                "fall outside them")
     caption = " ".join([
         f"In {search.clean_dataset}, {predictor} along {search.date_column}, weeks starting "
@@ -991,7 +1056,7 @@ def _add_timeline_test(result: StepResult, search: PeriodSearch,
     artifact_id = _timeline_id(search)
     labels = []
     if test.kept:
-        labels = _timeline_labels(table, found.starts[test.count])
+        labels = _timeline_labels_of(table, found.starts[test.count])
     result.artifacts.append(ArtifactData(
         id=artifact_id, kind="test result", title="Are the Periods along the timeline real?",
         caption=f"{_where(search)}: the block permutation test, which shuffles the "
@@ -1006,6 +1071,7 @@ def _add_timeline_test(result: StepResult, search: PeriodSearch,
               "sentence": test.sentence, "periods": labels,
               "fragile_first_steps": [str(table.starts[step]) for step in found.fragile],
               "cut_short_weeks": [str(week) for week in table.dropped]}))
+    log_test(result.log_rows, search, "timeline", result.artifacts[-1], level)
     result.claims.append(Claim(text=f"{_where(search)}: {test.sentence}",
                                n=int(table.rows.sum()), primary=False,
                                citations=[artifact_id],
@@ -1022,14 +1088,15 @@ def _add_timeline_test(result: StepResult, search: PeriodSearch,
         result.artifacts.append(_effects_artifact(
             artifact_id_of("table:in-sample-effects", search.key), search, effects,
             int(table.rows.sum()), level))
+        log_changes(result.log_rows, search, result.artifacts[-1], level)
 
 
-def _timeline_labels(table: period_search.TimeTable, starts: list[int]) -> list[str]:
+def _timeline_labels_of(table: TimeTable, starts: list[int]) -> list[str]:
     """The timeline Periods beginning at the steps `starts` of `table`, as their column
     labels them, such as "Period 2 (2024-02-05 to 2024-02-25)"."""
-    column = period_search.timeline_period_column(pd.Series(table.starts.astype(
-        "datetime64[ns]")), table, starts)
-    return [str(label) for label in column.cat.categories if label != period_search.OUTSIDE]
+    column = timeline_period_column(pd.Series(table.starts.astype("datetime64[ns]")), table,
+                                    starts)
+    return [str(label) for label in column.cat.categories if label != OUTSIDE]
 
 
 def _effects_artifact(artifact_id: str, search: PeriodSearch,
@@ -1038,14 +1105,6 @@ def _effects_artifact(artifact_id: str, search: PeriodSearch,
     """Each Predictor's change between neighbouring Periods, with its interval at confidence
     `level` and its label; `rows_in_periods` is the rows of every Period compared, each
     counted once."""
-    rows = [{"predictor": effect.predictor, "earlier": effect.earlier, "later": effect.later,
-             "measure": effect.effect.measure, "estimate": effect.effect.estimate,
-             "interval_low": effect.effect.interval[0],
-             "interval_high": effect.effect.interval[1],
-             "interval_method": effect.effect.interval_method, "rows": effect.effect.n,
-             "weeks_or_days": effect.weeks_or_days, "label": effect.label,
-             "p_value": effect.p_value, "adjusted_p_value": effect.adjusted_p_value}
-            for effect in effects]
     return ArtifactData(
         id=artifact_id, kind="table", title="How each Predictor changes from Period to Period",
         caption=f"{_where(search)}: each Predictor's change from one Period to the next, later "
@@ -1054,7 +1113,20 @@ def _effects_artifact(artifact_id: str, search: PeriodSearch,
                 "Its label says whether it is in-sample (optimistic: the same data found the "
                 "Periods) or held out. An interval rests on the weeks or days counted, not on "
                 "the rows; rows and weeks_or_days count the two Periods compared together.",
-        n=rows_in_periods, data=pd.DataFrame(rows))
+        n=rows_in_periods, data=_effects_table_of(effects))
+
+
+def _effects_table_of(effects: list[PeriodEffect]) -> pd.DataFrame:
+    """Each change between two Periods, a row each."""
+    return pd.DataFrame([
+        {"predictor": effect.predictor, "earlier": effect.earlier, "later": effect.later,
+         "measure": effect.effect.measure, "estimate": effect.effect.estimate,
+         "interval_low": effect.effect.interval[0],
+         "interval_high": effect.effect.interval[1],
+         "interval_method": effect.effect.interval_method, "rows": effect.effect.n,
+         "weeks_or_days": effect.weeks_or_days, "label": effect.label,
+         "p_value": effect.p_value, "adjusted_p_value": effect.adjusted_p_value}
+        for effect in effects])
 
 
 def _add_recurring_test(result: StepResult, search: PeriodSearch,
@@ -1083,6 +1155,7 @@ def _add_recurring_test(result: StepResult, search: PeriodSearch,
               "share_removed": json_number_of(test.share_removed),
               "p_value": json_number_of(test.p_value), "block_length": test.block_length,
               "seed": test.seed, "sentences": test.sentences}))
+    log_test(result.log_rows, search, "recurring", result.artifacts[-1], level)
     result.claims.extend(Claim(text=f"{_where(search)}: {sentence}",
                                n=int(weekly.rows.sum()), primary=False,
                                citations=[artifact_id], guide_entries=["held-out-year-test"],
@@ -1100,6 +1173,7 @@ def _add_recurring_test(result: StepResult, search: PeriodSearch,
         result.artifacts.append(_effects_artifact(effects_id, search, test.effects,
                                                   int(weekly.rows[held_out_year].sum()),
                                                   level))
+        log_changes(result.log_rows, search, result.artifacts[-1], level)
         for effect in test.effects:
             _add_held_out_effect(result, search, effect, effects_id)
 
@@ -1148,6 +1222,7 @@ def _add_day_groups_test(result: StepResult, search: PeriodSearch,
               "share_removed": json_number_of(test.share_removed),
               "p_value": json_number_of(test.p_value), "seed": test.seed,
               "sentence": test.sentence}))
+    log_test(result.log_rows, search, "day_group", result.artifacts[-1], level)
     result.claims.append(Claim(text=f"{_where(search)}: {test.sentence}",
                                n=int(table.rows.sum()), primary=False,
                                citations=[artifact_id], guide_entries=["held-out-year-test"],

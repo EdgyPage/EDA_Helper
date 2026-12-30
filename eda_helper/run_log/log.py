@@ -1,6 +1,6 @@
 """The run log: `run-log.csv` in the Data packet, one row for each decision a step or the runner
 logs, by the person or by the Toolbox, step after step. Which choices each Workflow logs, and
-which it doesn't yet, is in `actions.about_the_log`.
+which it doesn't, is in `actions.about_the_log`.
 
 - A step records each choice it makes with `record_action`, in its result's `log_rows`. A row's
   action and what it must fill are in the dictionary, `actions.ACTIONS`.
@@ -39,7 +39,9 @@ _SETTLED = {"accept": "accepted {what}{in_bulk} as it was made",
             "change": "accepted {what}{in_bulk} with another value",
             "reject": "rejected {what}"}
 # The parameters that say, with a row's columns, which choice it is about.
-_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family")
+_WHICH_CHOICE = ("proposal", "check", "part", "stage", "stand_in", "model", "family", "graph",
+                 "node", "segment", "modifier_node", "modifier", "first_node", "second_node",
+                 "factor", "term", "search", "earlier", "later", "measure", "first", "second")
 WITHDRAWN = "choice_withdrawn"
 
 
@@ -115,7 +117,8 @@ def with_step_rows(rows: list[LogRow], step: str, made: list[LogRow],
     replaced_numbers = {row.number for row in replaced if row is not None}
     for old in changed:
         if old.number not in replaced_numbers:
-            _withdraw(added, old, "The step ran again and no longer made this choice.")
+            _withdraw(added, old, "The step ran again, and its later rows hold what it chose "
+                                  "then. This undoes no answer you gave.")
     return added
 
 
@@ -315,7 +318,8 @@ def follow_column(rows: list[LogRow], column: str) -> list[LogRow]:
 
 def _columns_behind(rows: list[LogRow], columns: list[str]) -> set[str]:
     """`columns` and every column `rows` say one of them was made from: a feature learned by
-    Unit is made from its Unit's column too, and a fill's indicator from the column filled."""
+    Unit is made from its Unit's column too, a fill's indicator from the column filled, and one
+    read from another dataset from those that match the rows of the two."""
     sources: dict[str, list[str]] = {}
     for row in rows:
         if row.column:
@@ -325,7 +329,39 @@ def _columns_behind(rows: list[LogRow], columns: list[str]) -> set[str]:
                 made_from.append(row.parameters["settings"]["unit"])
             if row.parameters.get("indicator"):
                 sources.setdefault(row.parameters["indicator"], []).append(row.column)
+        if row.action == "link_used":
+            matching = [*columns_matched_by(row.parameters),
+                        *linked_columns_matched_by(row.parameters)]
+            for name, source in sources_of_link(row.parameters).items():
+                sources.setdefault(name, []).extend(
+                    matching if source is None else [source, *matching])
     return set(names_behind(columns, sources))
+
+
+def sources_of_link(link: dict[str, object]) -> dict[str, str | None]:
+    """The linked dataset's column that each column read by `link`, the parameters of a
+    `link_used` row, comes from, by the name it has on the Target's rows; None for a summary of
+    the rows themselves. effects lists its columns, which keep their own names."""
+    columns = link["columns"]
+    if not isinstance(columns, dict):
+        return {name: name for name in columns}
+    sources = {name: source for source, name in columns.items()}
+    return sources | {name: made["column"]
+                      for name, made in link.get("summaries", {}).items()}
+
+
+def columns_matched_by(link: dict[str, object]) -> list[str]:
+    """The columns of the Target's dataset by which `link` matches its rows: the keys, and those
+    that give each row's cutoff."""
+    times = [link.get("outcome_time"), link.get("earlier_cutoff")]
+    return [*link["keys"], *(name for name in times if name is not None)]
+
+
+def linked_columns_matched_by(link: dict[str, object]) -> list[str]:
+    """The columns of the linked dataset by which `link` matches its rows: the keys, and the one
+    that says when each row was known, where one does."""
+    known_at = link.get("known_at")
+    return [*link["keys"], *([] if known_at is None else [known_at])]
 
 
 def names_behind(names: list[str], sources: dict[str, list[str]]) -> list[str]:

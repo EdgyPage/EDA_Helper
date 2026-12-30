@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `charts_experiment.half_normal_chart`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -42,12 +42,20 @@ an effect below the margin is 0: it wasn't shown to stand out.
 ## Going further
 
 The k-th smallest of m effects is placed at the half-normal quantile of (k less one half)
-over m. The line noise lies along has slope Lenth's PSE, and the margin is the PSE times a t
+over m. Other software may place it a little differently, which moves the points slightly and
+leaves Lenth's margin as it is. The line noise lies along has slope Lenth's PSE, and the margin is the PSE times a t
 value on m over 3 degrees of freedom.
 
 ## Sources
 
-- Daniel, C. (1959), "Use of Half-Normal Plots in Interpreting Factorial Two-Level
-  Experiments", Technometrics 1(4), pages 311 to 341: the half-normal plot of effects.
-- Lenth, R. V. (1989), "Quick and Easy Analysis of Unreplicated Factorials", Technometrics
-  31(4), pages 469 to 473: the pseudo standard error and its margin.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 5.5.9.8 Half-normal probability plot,
+  www.itl.nist.gov/div898/handbook/pri/section5/pri598.htm. Effects' sizes against half-normal
+  values, with the unimportant ones on a line near 0 and the important ones off it.
+- Grömping, U. (2015), "Augmented Half Normal Effects Plots in the Presence of a Few Error Degrees
+  of Freedom", Quality and Reliability Engineering International 31(7), 1185-1196. Freely readable
+  at prof.bht-berlin.de/fileadmin/prof/groemp/downloads/Groemping2015_QREI_AcceptedManuscript.pdf,
+  section 2.3. Daniel's (1959) plot for unreplicated designs, its line from the origin with the
+  effects' standard error as slope, its need for few real effects, and Lenth's PSE and margin.
+- The reference manual of Lenth's R package unrepx, "hnplot",
+  cran.r-project.org/web/packages/unrepx/refman/unrepx.html. The quantile each ordered effect is
+  placed at, with the one half as a setting.

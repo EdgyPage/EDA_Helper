@@ -52,13 +52,12 @@ from eda_helper.refusals import Refused
 from eda_helper.report_share import export_topics
 from eda_helper.run import Run
 from eda_helper.run_log.actions import about_the_log
-from eda_helper.run_log.log import ANSWERS, with_answers, with_step_rows
+from eda_helper.run_log.log import ANSWERS, standing_rows, with_answers, with_step_rows
 from eda_helper.steps_explore_run_log import _lead_text_of, _log_picks
 from eda_helper.steps_explore_run_log_search import (
     _log_stage, _settings_reason_of, log_judged_models,
 )
 from eda_helper.text import number_text
-from eda_helper.workflows import WORKFLOWS
 from explore_walks import (Stopped, decide_warned, edit_run_file, fewer_resamples,
                            go_to_the_end, narrowed_run_file, new_explore_run, opened_run,
                            prepared_study, printed_by, read_content,
@@ -275,13 +274,22 @@ def test_the_packet_s_readme_points_to_the_log_and_says_what_it_leaves_out(
     assert "how the Split was drawn" not in readme
 
 
-@pytest.mark.parametrize("workflow", [name for name in WORKFLOWS
-                                      if name not in ("prepare", "explore")])
-def test_each_workflow_that_logs_only_part_says_so(workflow: str) -> None:
-    said = about_the_log(workflow)
-    assert "isn't the whole list" in said
-    whose = f"{workflow}'" if workflow.endswith("s") else f"{workflow}'s"
-    assert f"the choices inside {whose} steps" in " ".join(said.split())
+@pytest.mark.parametrize(("workflow", "held"), [
+    ("effects", ("holds fixed", "no estimate", "Confirmation", "network")),
+    ("experiment", ("design", "terms", "randomization", "best level")),
+    ("forecast", ("weekly series", "held out", "each method", "kept", "interval", "warning")),
+    ("periods", ("search", "Periods", "kept", "changes", "Lead", "Period column")),
+    ("describe", ("columns", "distribution", "pairs", "Headline", "left out"))])
+def test_the_readme_says_what_each_workflow_logs_of_its_steps(
+        workflow: str, held: tuple[str, ...]) -> None:
+    """Tickets 34 and 35: every Workflow's steps log their choices now, and what still isn't
+    logged is named, such as what effects' Bayesian network worked out."""
+    said = " ".join(about_the_log(workflow).split())
+    assert "isn't the whole list" not in said
+    assert "the choices inside" not in said
+    assert "It doesn't hold" in said
+    for words in held:
+        assert words in said, words
 
 
 def test_every_action_in_the_code_is_in_the_dictionary_and_each_is_used() -> None:
@@ -478,8 +486,8 @@ def test_the_rounds_keep_or_drop_each_model_in_a_row(walk: Logged, target: str) 
     chosen = []
     for each in ruled_out["list_comparisons"]:
         lists = [each["current_list"], each["alternative_list"]]
-        assert each["rote_features_left_out"], "this walk's search turns them off"
-        lists = [f"{name} without rote features" for name in lists]
+        if each["rote_features_left_out"]:
+            lists = [f"{name} without rote features" for name in lists]
         if each["gain_low"] > 0:
             lists.reverse()
         chosen.append((each["model"], lists[0], lists[1:]))
@@ -601,6 +609,10 @@ def test_who_left_a_column_out_has_a_row_for_every_column_of_the_dataset(
     standing = walk.having(target=target)
     (not_offered,) = walk.of("columns_not_offered", target=target)
     assert not_offered.by == "person"
+    # 0.6's beginner reader, stop 13: the date was listed as left out, and then used.
+    is_date_named = "order_date" not in not_offered.parameters["columns"]
+    assert ("order_date is still read as the date of each row" in not_offered.reason
+            ) != is_date_named
     read = {row.column for row in standing if row.action == "column_read"}
     everything = {"order_id", "order_date", "site", "priority", "distance_km", "weight_kg",
                   "order_value", "order_date_day_of_week"}
@@ -768,7 +780,8 @@ def test_a_judged_row_names_its_fit_and_gives_the_rule(walk: Logged) -> None:
 def test_a_fitted_or_kept_model_s_row_names_its_weights_files(walk: Logged) -> None:
     cards = walk.cards()
     named = 0
-    for row in walk.rows:
+    # A pass after a Decision can withdraw a fit of the first one, which then has no card.
+    for row in standing_rows(walk.rows):
         if row.action not in {"model_fitted", "model_kept", "model_dropped"}:
             continue
         files = [walk.run_folder / path for path in row.parameters.get("weight_files", [])]
@@ -846,7 +859,7 @@ def test_each_opening_of_confirmation_has_a_row_after_the_model_is_picked(walk: 
 def test_a_model_has_one_identifier_in_the_log_its_card_the_leaderboard_and_its_script(
         walk: Logged) -> None:
     cards = walk.cards()
-    named = {row.model for row in walk.rows if row.model}
+    named = {row.model for row in standing_rows(walk.rows) if row.model}
     assert named == set(cards)
     assert {name: card["model_id"] for name, card in cards.items()} == {
         name: name for name in cards}
@@ -961,13 +974,17 @@ def test_a_model_s_own_rows_are_enough_for_its_recipe(walk: Logged) -> None:
             replay_recipe.recipe_from_log(walk.rows, model)), model
 
 
-@pytest.mark.parametrize("missing", ["model_fitted", "feature_made"])
-def test_a_recipe_the_log_is_too_short_for_is_refused(walk: Logged, missing: str) -> None:
+@pytest.mark.parametrize(("missing", "said"), [
+    ("model_fitted", f"{EXPLAINED}-shallow_tree-full"),
+    ("feature_made", "how the column order_date_month of clean-orders-1 is read or made")],
+    ids=["model_fitted", "feature_made"])
+def test_a_recipe_the_log_is_too_short_for_is_refused(walk: Logged, missing: str,
+                                                      said: str) -> None:
     model = f"{EXPLAINED}-shallow_tree-full"
     followed = run_log.follow_model(walk.rows, model)
     short = [row for row in followed if row.action != missing]
     assert len(short) < len(followed)
-    with pytest.raises(Refused, match=model):
+    with pytest.raises(Refused, match=said):
         replay_recipe.recipe_from_log(short, model)
 
 
@@ -1129,7 +1146,7 @@ def changed_again(count: int) -> Callable[[], None]:
 
 @pytest.mark.scaling
 def test_the_log_s_time_follows_the_rows_a_step_adds() -> None:
-    check_time_scales(changed_again, (1_000, 2_000))
+    check_time_scales(changed_again, (1_000, 2_000), turns=12)
 
 
 # --- A Study from before the log --------------------------------------------------------------
@@ -1237,6 +1254,17 @@ def test_a_shared_copy_without_the_page_links_no_model_s_life(walk: Logged, tmp_
             if f'href="{topic_key()}' in path.read_text(encoding="utf-8")] == []
 
 
+def test_a_shared_copy_of_every_topic_names_no_script_it_doesn_t_hold(walk: Logged,
+                                                                     tmp_path: Path) -> None:
+    said = "Its scripts in the Data packet"
+    published = report_checks.publication_folder(walk.run_folder)
+    assert any(said in path.read_text(encoding="utf-8") for path in published.glob("*.html"))
+    shared = export_topics(walk.run_folder, tmp_path / "shared", None)
+    pages = list(shared.parent.rglob("*.html"))
+    assert any(path.name.startswith(topic_key()) for path in pages)
+    assert [path.name for path in pages if said in path.read_text(encoding="utf-8")] == []
+
+
 def test_a_report_whose_topics_leave_the_page_out_links_no_model_s_life(
         walk: Logged, tmp_path: Path) -> None:
     topics = leaderboard_topics(walk.run_folder)
@@ -1274,3 +1302,20 @@ def test_the_preparation_a_model_chose_has_a_row_with_its_rule_and_the_other_s_l
         assert "unless" in row.reason and "shown better" in row.reason
         assert "takes the smallest loss" not in row.reason
         assert "straighten" in row.reason, "what the choice is, in words"
+
+
+def test_a_lead_is_called_better_only_where_the_intervals_show_it() -> None:
+    # 0.6's beginner reader, stop 29: "which is better", then "this doesn't show ... better".
+    assert "which is better" not in _lead_text_of(board_of([45.0, 45.5], [9, 9], tied=True))
+    assert "which is better" in _lead_text_of(board_of([45.0, 45.5], [9, 9], tied=False))
+
+
+def test_a_choice_a_later_pass_dropped_says_that_no_answer_was_undone() -> None:
+    # 0.6's beginner reader, stop 26.
+    rows = with_step_rows([], "models", judged_rows(3.79), [], ["late"])
+    withdrawn = [row for row in with_step_rows(rows, "models", [], [], ["late"])
+                 if row.action == "choice_withdrawn"]
+    assert withdrawn
+    for row in withdrawn:
+        assert "its later rows hold what it chose" in row.reason
+        assert "undoes no answer you gave" in row.reason

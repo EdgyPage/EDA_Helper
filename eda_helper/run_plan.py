@@ -141,7 +141,8 @@ from .leakage import (POSSIBLE_CHILD, TOO_GOOD, YES_NO_TYPE, Finding, after_outc
                       rows_known_before)
 from .links import (SUMMARY_LISTS, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
                     Summary, cutoff_bounds_of, has_summaries, home_of, lacking_by_home,
-                    linked_reads_of, matches_of, no_predictor_left_text, summary_lists_of)
+                    linked_reads_of, matches_of, no_predictor_left_text, rows_at,
+                    summary_lists_of)
 from .run_log.lineage import GOING_AHEAD, raw_columns_of, read_lineage, standing_ids_under
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX, dataset_name_of
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
@@ -158,8 +159,9 @@ from .interactions import DEFAULT_INTERACTIONS, EXPANDED_INTERACTIONS
 from .run_file import (LATER_KEYS, OUT, RUN_PLAN_ID, SETTINGS, SHRINK_CYCLES, fits_models,
                        is_time_to_event, models_fitted_by, read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RATES_FROM,
-                          REFERENCE_MACHINE, STUDY_RUNS, EarlierRun, component_estimate,
+from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MODELS_STEP, MOST_RATE_SPREAD,
+                          RATES_FROM, REFERENCE_MACHINE, STUDY_RUNS, EarlierRun,
+                          component_estimate,
                           dataset_dimensions_of, dataset_sizes_of, earlier_rates,
                           estimate_has_range, estimate_text, gathered_sizes,
                           is_from_shipped_rates, projected_work_of,
@@ -844,17 +846,6 @@ def link_rows_and_cutoffs_of(home: LinkableDataset, reads: LinkedReads,
         always = np.zeros(count, dtype=SECONDS)
         return targets, (always, always)
     return targets, cutoff_bounds_of(targets, reads.outcome, reads.cutoff_column)
-
-
-def rows_at(column: pd.Series, rows: np.ndarray | None) -> pd.Series:
-    """`column` at the positions `rows`, missing where one is -1; all of it, not copied, where
-    `rows` is None."""
-    if rows is None:
-        return column
-    values = column.array
-    if not isinstance(column.dtype, pd.CategoricalDtype):
-        values = column.to_numpy()
-    return pd.Series(pd.api.extensions.take(values, rows, allow_fill=True), name=column.name)
 
 
 def _with_linked_columns(home: _Dataset, datasets: list[_Dataset], links: _PlannedLinks
@@ -1811,9 +1802,10 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
                          part_rows: dict[str, dict[str, float]] | None = None,
                          summary_lists: dict[str, list[str]] | None = None,
                          shuffles_units: bool = False) -> ArtifactData:
-    """The Search plan, before anything runs: a row for each stage the search can try (its
-    options over every Target, two stand-in fits each, or kNN's own fit of each of its lists)
-    and one for successive halving over the models `suite` fits and doesn't pin, each with its
+    """The Search plan, before anything runs: a row for each stage the search can try but the
+    preparation's, whose fits turn on the list each model chooses (its options over every
+    Target, two stand-in fits each, or kNN's own fit of each of its lists), and
+    one for successive halving over the models `suite` fits and doesn't pin, each with its
     fits and its relative cost, its share of the search's stated operations at the run's
     `sizes`, never a clock estimate. Each Target's search has the whole budget, read as fits
     (`search.allowance_of`): the stages' fits are fixed, and halving tries the settings that
@@ -1886,6 +1878,11 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
     if suite.get("pin") and not halvings:
         return _pinned_caption(suite, work, minutes)
     allowance = search.allowance_of(suite.get("budget"))
+    preparation_sentence = ""
+    if any(search.can_straighten(model) for model in work.options[MODELS_STAGE]):
+        preparation_sentence = ("Each model that can try its skewed number columns "
+                                "straightened can take one or two more fits for each Target, "
+                                "which have no row here and aren't counted. ")
     time_sentences = ""
     if minutes:
         time_sentences = _search_time_text(allowance.minutes, minutes, work, halvings)
@@ -1903,7 +1900,7 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork,
             "Where Predictor lists come out the same or empty, the stages make fewer fits and "
             "halving can try more settings. The count can also change where class balancing "
             "adds rows, where k-nearest neighbours fails its own check, or where a model can't "
-            "be fitted. "
+            f"be fitted. {preparation_sentence}"
             "Halving tries as many settings of the models as the budget leaves after the "
             "stages, at least each model's default, so the plan can make more fits than a "
             "small budget's. The plan can make fewer fits than the "
@@ -2237,28 +2234,28 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
         needs = "needs" if len(uncounted) == 1 else "need"
         why = (f"the other {count_of(len(uncounted), 'step')} {needs} sizes known only during "
                "the run.")
-        if "models" in uncounted:
-            why = ("the model steps aren't estimated yet, since they need sizes known only "
-                   "during the run.")
-        left_out = (f" In all, this counts {number_text(len(counted))} of "
-                    f"{count_of(len(estimate), 'step')}; {why}")
+        if MODELS_STEP in uncounted:
+            why = "the model steps aren't estimated yet, and they take most of the time."
+        left_out = (f"Of the run's time, this counts {number_text(len(counted))} of "
+                    f"{count_of(len(estimate), 'step')}; {why} ")
         whose = (f"the {number_text(len(counted))} of this run's "
                  f"{count_of(len(estimate), 'step')} it can count")
+    extra = ""
     if "projected_work" in estimate:
-        left_out += " Extra work is shown in the projected_work column."
+        extra = " Extra work is shown in the projected_work column."
     estimated = estimate_text(estimate)
     shares = ", ".join(f"{step}: {percent_text(share)} of the work counted"
                        for step, share in zip(counted["step"], counted["share"]))
     by_cost = f"The shares use rough operation counts at this run's sizes ({shares})."
     unrated = ", ".join(counted.loc[counted["seconds"].isna(), "step"])
     if estimated is None:
-        return f"{_no_total_sentence(counted, whose)} {by_cost}{left_out} "
+        return f"{left_out}{_no_total_sentence(counted, whose)} {by_cost}{extra} "
     if estimated == CANT_ESTIMATE:
-        return (f"The Run plan {estimated}. For {whose}, the slowest historical rates give "
-                f"more than {number_text(MOST_RATE_SPREAD)} times the estimate at the "
-                f"fastest rates. {by_cost}{left_out} ")
-    return _rates_sentence(estimated, whose, unrated, left_out,
-                           shipped=is_from_shipped_rates(estimate))
+        return (f"{left_out}The Run plan {estimated}. For {whose}, the slowest historical "
+                f"rates give more than {number_text(MOST_RATE_SPREAD)} times the estimate at "
+                f"the fastest rates. {by_cost}{extra} ")
+    return left_out + _rates_sentence(estimated, whose, unrated, extra,
+                                      shipped=is_from_shipped_rates(estimate))
 
 
 def _no_total_sentence(counted: pd.DataFrame, whose: str) -> str:
@@ -2274,9 +2271,10 @@ def _no_total_sentence(counted: pd.DataFrame, whose: str) -> str:
             f"estimate the time for {whose}.")
 
 
-def _rates_sentence(estimated: str, whose: str, unrated: str, left_out: str, *,
+def _rates_sentence(estimated: str, whose: str, unrated: str, extra: str, *,
                     shipped: bool) -> str:
-    """How the Proposal explains its time estimate, the rates used and any missing steps."""
+    """How the Proposal explains its time estimate and the rates used, then `extra`, what it
+    says of any extra work."""
     has_range = estimate_has_range(estimated)
     middle = "The middle multiplies" if has_range else "It multiplies"
     if not shipped:
@@ -2284,7 +2282,7 @@ def _rates_sentence(estimated: str, whose: str, unrated: str, left_out: str, *,
         return (f"The Run plan estimates {estimated} for {whose}. {middle} each step's "
                 "operations by the median of its seconds per operation in this Workflow's "
                 f"last finished runs in the Study (up to {number_text(EARLIER_RUNS)})"
-                f"{spread}.{left_out} ")
+                f"{spread}.{extra} ")
     no_rate = f" The shipped rates have none for {unrated}." if unrated else ""
     spread = ("; the range runs from the fastest to the slowest of that profile's measured "
               "runs, a spread, not a confidence interval and not a range for this computer"
@@ -2293,7 +2291,7 @@ def _rates_sentence(estimated: str, whose: str, unrated: str, left_out: str, *,
             "operations by the median of its seconds per operation in the Runtime profile, "
             f"measured on the reference machine{spread}.{no_rate} A slower "
             "or busier computer takes longer. The Study holds no finished run of this "
-            f"Workflow yet; once it does, its runs' rates replace these.{left_out} ")
+            f"Workflow yet; once it does, its runs' rates replace these.{extra} ")
 
 
 def _sections_words(section_count: int, roles: _Roles, workflow: str) -> str:
@@ -3211,7 +3209,9 @@ def _date_check_of(target: str, compared: list[str], outcome: str | None) -> _Ch
         why = (f"The date of {joined_as_list(compared)} was compared with {outcome} on the "
                "Training rows.")
     elif outcome is None:
-        why = "effects.outcome_time_column names no outcome time to compare a date with."
+        why = ("The Run file's effects.outcome_time_column names no outcome time to compare a "
+               "date with. Explore and effects both read that key. Name a column in it where "
+               "the data say when the outcome was known.")
     else:
         why = (f"No Predictor of the Target's own dataset has a date there to compare with "
                f"{outcome}.")

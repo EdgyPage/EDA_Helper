@@ -156,7 +156,7 @@ def capability_of(values: np.ndarray, *, lower: float | None = None,
                f"{number_text(len(present))}.")
     unit_keys = None if units is None else np.asarray(units)[kept]
     outside = _outside_share_of(present, lower, upper, unit_keys, seed, level)
-    groups = _groups_of(present, days, unit_keys)
+    groups = _groups_in(present, days, unit_keys)
     qq_correlation = fit_normal(present).qq_correlation
     indices: dict[str, Estimate] = {}
     z_bench = None
@@ -213,7 +213,7 @@ def _outside_share_of(present: np.ndarray, lower: float | None, upper: float | N
     return Estimate(estimate=estimate, low=low, high=high)
 
 
-def _groups_of(present: np.ndarray, days: np.ndarray | None,
+def _groups_in(present: np.ndarray, days: np.ndarray | None,
                units: np.ndarray | None) -> _Groups:
     """The groups the indices' intervals resample whole: the weeks (starting Monday) where
     there are dates, else the Units, else each row its own."""

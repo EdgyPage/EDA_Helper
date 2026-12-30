@@ -20,7 +20,8 @@
 Each gives `Finding`s with the column, its Target, the problem and a sentence naming the
 column and why. The Run plan proposes leaving out a column too good to be true or a possible
 child, with a warning. It also proposes leaving out an identifier that predicts. A column
-recorded after the outcome or a child of the Target in a drawn Causal graph is refused.
+recorded after the outcome or a child of the Target in a drawn Causal graph is refused, but an
+explore run only warns of a later date Predictor that `columns.known_times` doesn't name.
 
 **The one-column fit.** A category, a yes/no column or an identifier predicts each row by the
 mean Target of its value's Training rows; a number or a date, by the mean of its bin's, 20 bins
