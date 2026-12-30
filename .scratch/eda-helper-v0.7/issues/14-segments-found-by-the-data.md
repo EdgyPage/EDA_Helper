@@ -20,7 +20,7 @@ Design decisions · [D39](../decisions.md#d39---q4), [D41](../decisions.md#d41--
   split that doesn't win loses what hides under it: on a crossed weekend Codex's search caught 53.8 and 04's 98.7.
 - **The limit** ([D50](../decisions.md#d50---round-1-of-2026-12-29-and-what-moves-to-08)): `most_segments` is `"unrestricted"`, the default, or a whole number from 1. The fewest rows for a Segment, about 400 by 04, holds at every setting. A
   limit that stopped a split that would have paid is said in the Report and the Run log.
-- The full search over every kind of model runs only in the branches left after pruning (D15).
+- The full search over every model the search may use runs only in the branches left after pruning (D15). The readable, black-box and both-kinds searches each grow and prune their own ([D52](../decisions.md#d52---three-searches-by-which-models-each-may-use)).
 - Each Segment's rule is a short list of conditions in plain words, kept in the register and the Run log, with its rows and its top
   Predictors ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 - Where nothing proves itself there is one model for all rows, and the Report says what was tried.

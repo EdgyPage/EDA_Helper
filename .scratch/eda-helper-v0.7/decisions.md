@@ -463,3 +463,15 @@ The user, 2026-12-29: "Q10: how could a column not be on any node? All else as y
 - Readable: the regressions, elastic net and one shallow tree. All else isn't, and nothing built on principal components is.
 - The mixed set predicts new rows, unless its gain over the readable set is unsure, and then the readable one. A setting forces any of the three.
 - The three share one set of Segments, and each drops those it doesn't need. This settles D49's provisional point, unless 41 shows that Segments of their own clearly do better.
+
+## D52 - Three searches, by which models each may use
+
+The user, 2026-12-29: "I like the idea of model access based on legibility to the graph search. This can accommodate the reporting needs an analyst might need eg interpretable models vs correct models. Search among legible, illegible, then both. Each is
+a separate sub study with potentially different segmentations across the dataset."
+
+- The search takes the kinds of model it may use, as it takes the columns it may read (D48). It runs three times: **readable** models, **black-box** models, then **both**.
+- Each finds its own Segments. This replaces the shared Segments of D49 and D51. What makes a Segment is still said in readable columns, in all three.
+- The second is black-box models alone, where D49's "any" let either kind in. The third is where either may win.
+- They are three searches of one run on one Split, and not three Studies, which is the word for one business problem's folder (D18).
+- By the maintainer: a Run file setting, `searches`, names which of the three to run, and all three is the default. A fit that two of them ask for is made once (D36). The 5% limit of D50 is over all three together.
+- What serves new rows stays as D51 has it, with "both" for "mixed".

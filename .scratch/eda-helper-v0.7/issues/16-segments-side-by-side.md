@@ -8,7 +8,7 @@ Design decisions · [D38](../decisions.md#d38---q3), [D42](../decisions.md#d42--
 
 ## What to build
 
-Show the three sets side by side ([D49](../decisions.md#d49---three-sets-readable-any-and-mixed)), and in each Segment the best readable model beside the best of any kind, with the gap between them.
+**An analyst picks the answer they need** ([D52](../decisions.md#d52---three-searches-by-which-models-each-may-use)): the readable set to explain, the black-box or both to predict. Show the three side by side, each with its own Segments, scores and the gap to the others. Where their Segments differ, say which rows moved, and claim no more than was tested.
 
 **Compare populations, routes and serving fits.** Reuse the keys in 11. For each Segment show the rule, support, transformations, main predictors, local and shared losses on identical rows, skipped alternatives, costs, fallback reasons and evidence flags. Provide separate summaries by reached Segment, route taken and fit used. Show the incremental benefit over the all-row model and each serving ancestor. Preserve the disabled-routing explanation.
 

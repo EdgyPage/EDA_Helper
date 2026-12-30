@@ -6,8 +6,13 @@ Blocked by: 32
 
 ## Question
 
-**Do readable and other models want the same Segments?** ([D49](../decisions.md#d49---three-sets-readable-any-and-mixed)) A tree bends and splits by itself, so its Segments may be fewer. Compare Segments grown once and pruned for each set, with Segments grown for each kind apart, in points
-caught and in fits.
+**Three searches, by which models each may use** ([D52](../decisions.md#d52---three-searches-by-which-models-each-may-use)): readable, black-box, then both, each free to find its own Segments. Settle:
+
+- **What the black-box search asks its residuals of.** A tree bends and splits by itself, so its own misses may call for fewer Segments than a line's. Growing with a small boosted model costs more than growing with a line: say how much.
+- **What the third search starts from:** the two before it, or all rows again. It should never come out worse than the better of them, beyond noise.
+- **What is shared,** and what three searches cost beside one, in fits.
+- **One limit for the three:** at most 5% of tables with nothing planted find something in any of them.
+- Whether 32's rule holds for black-box models, which overfit Training more.
 
 03, 04 and 28 were each measured alone. Do they still hold as one search that calls itself, and in what order should it try things?
 

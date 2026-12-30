@@ -67,7 +67,9 @@ One search finds the best model for a Segment, and calls itself for each Segment
 
 **Then once, from the outermost branches back:** a branch keeps its own model only where Validation shows it better than its parent's, on the same rows. Splits that didn't pay are taken away.
 
-**Then every kind of model is tried in each branch that is left,** and three sets are chosen: the best readable models, the best of any kind, and the better of the two in each Segment ([D49](decisions.md#d49---three-sets-readable-any-and-mixed)). Each meets its rivals: one model for all rows, and one with slopes that vary by Segment. Each is frozen and checked once on Confirmation.
+**Then every model the search may use is tried in each branch that is left,** and the set as a whole meets its rivals: one model for all rows, and one with slopes that vary by Segment. It is frozen and checked once on Confirmation.
+
+**The search runs three times, by which models it may use** ([D52](decisions.md#d52---three-searches-by-which-models-each-may-use)): **readable** ones, **black-box** ones, then **both**. Each may find other Segments. An analyst who must explain takes the first, and one who must be right takes the best. What makes a Segment is said in readable columns in all three.
 
 ```mermaid
 flowchart TD
@@ -78,7 +80,7 @@ flowchart TD
   C -- split --> A
   C -- nothing earns its place --> P
   P --> S[Every kind of model in each branch left]
-  S --> R[Three sets: readable, any, mixed. Each against its rivals, then Confirmation once]
+  S --> R[The set against its rivals, then Confirmation once]
 ```
 
 | Part | Ticket |

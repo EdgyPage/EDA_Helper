@@ -8,6 +8,8 @@ Blocked by: 39, 41
 
 ## What to build
 
+**The branch says which kinds of model it may use** ([D52](../decisions.md#d52---three-searches-by-which-models-each-may-use)): readable, black-box or both. The search is run once for each, by the same function. A fit two of them ask for is made once, and keeps its number.
+
 **The branch says which columns it may read.** 42 fills this from the Causal graph. Every move, every kind of model and every Segment rule asks the branch, and none looks for columns itself.
 
 Today explore's guided search is written for one set of rows: all of Training. It lives in `search.py` and more than 20 `steps_explore_search*` and
