@@ -118,6 +118,7 @@ import pandas as pd
 
 from . import data_quality, drift
 from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files_of
+from .branch import Branch
 from .cache import read_column_index
 from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING, eligible_part_rows,
                             open_clean_dataset, read_split_units)
@@ -346,11 +347,13 @@ def _opened_columns(study_folder: Path, profile: dict[str, object],
     return columns
 
 
-def _analysis_columns(study_folder: Path, profile: dict[str, object],
-                      names: list[str]) -> dict[str, pd.Series]:
-    """The columns on eligible Training rows only."""
+def _analysis_columns(study_folder: Path, profile: dict[str, object], names: list[str],
+                      branch: Branch | None = None) -> dict[str, pd.Series]:
+    """The columns on eligible Training rows only, of `branch`'s where it is given."""
     split = open_clean_dataset(study_folder / profile["dataset"],
                                [PART_COLUMN, LEFT_OUT_COLUMN])
+    if branch is not None:
+        split = branch.marked_columns_of(split)
     positions = np.flatnonzero(eligible_part_rows(split, TRAINING))
     columns = _opened_columns(study_folder, profile, names, positions)
     for name, values in columns.items():
@@ -621,23 +624,23 @@ def _quality_cache_name(run: Path) -> str | None:
 
 
 def _predictor_sets_of(inputs: StepInputs, profile: dict[str, object],
-                       pruning: list[Proposal]) -> tuple[dict[str, list[str]],
-                                                         list[LineageEntry]]:
-    """The lists of Predictors: "full", every one offered, and "pruned", without those the
-    pruning Decisions drop, where they drop any; and a Lineage entry for each Predictor of a
-    group a Decision went ahead on."""
-    predictors = profile["predictors"]
+                       pruning: list[Proposal], branch: Branch
+                       ) -> tuple[dict[str, list[str]], list[LineageEntry]]:
+    """The lists of Predictors `branch` may read: "full", every one offered, and "pruned",
+    without those the pruning Decisions drop, where they drop any; and a Lineage entry for each
+    Predictor of a group a Decision went ahead on."""
+    predictors = branch.readable_of(profile["predictors"])
     keep = []
     entries = []
     for proposal in pruning:
         decision = decision_in(inputs.run_file["decisions"], proposal.id)
-        kept = _members_kept_of(proposal, decision)
+        kept = branch.readable_of(_members_kept_of(proposal, decision))
         keep += kept
         if stands(decision):
-            entries += _pruning_entries(profile, proposal, decision, kept)
+            entries += _pruning_entries(profile, proposal, decision, kept, branch)
     sets = {"full": predictors}
     if pruning:
-        columns = _analysis_columns(inputs.study_folder, profile, predictors)
+        columns = _analysis_columns(inputs.study_folder, profile, predictors, branch)
         vif_id = artifact_id_of("table:collinearity", profile["target"])
         dropped = []
         for proposal in pruning_proposals(columns, predictors, keep, vif_id):
@@ -665,11 +668,12 @@ def _members_kept_of(proposal: Proposal, decision: Decision | None) -> list[str]
     return list(kept)
 
 
-def _pruning_entries(profile: dict[str, object], proposal: Proposal,
-                     decision: Decision, kept: list[str]) -> list[LineageEntry]:
-    """A Lineage entry for each member of a pruning group whose Decision went ahead."""
+def _pruning_entries(profile: dict[str, object], proposal: Proposal, decision: Decision,
+                     kept: list[str], branch: Branch) -> list[LineageEntry]:
+    """A Lineage entry for each member of a pruning group whose Decision went ahead, of those
+    `branch` may read."""
     entries = []
-    for name in proposal.columns:
+    for name in branch.readable_of(proposal.columns):
         reason = (f"Left out of {profile['target']}'s pruned models, as the Decision on "
                   f"{proposal.id} drops it; the full models keep it.")
         if name in kept:

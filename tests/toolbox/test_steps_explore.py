@@ -53,8 +53,8 @@ from eda_helper import (conformal, report, report_explore, report_explore_confir
                         steps_explore_model_sizes, steps_explore_pruning)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_grid,
-                        steps_explore_model_rows, steps_explore_models, steps_explore_segments,
-                        suite_models, understanding)
+                        steps_explore_model_rows, steps_explore_models, steps_explore_search,
+                        steps_explore_segments, suite_models, understanding)
 from eda_helper import read, streamed_fits, wording, workflows
 from eda_helper.artifacts import artifact_id_of, artifact_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset
@@ -1600,7 +1600,7 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
     inputs = StepInputs(run_file=content, study_folder=folder)
     return dataclasses.replace(inputs, earlier={
         steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs),
-        steps_explore_models.PRUNING_STEP: StepResult(),
+        steps_explore_search.PRUNING_STEP: StepResult(),
     })
 
 

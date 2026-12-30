@@ -15,6 +15,7 @@ import pandas as pd
 from . import screens, search
 from .artifacts import artifact_id_of, artifact_of
 from .augmentation import OVERSAMPLING
+from .branch import Branch
 from .clean_dataset import TRAINING, VALIDATION
 from .interactions import saved_interaction_of
 from .links import NUMBER_SUMMARIES, SUMMARY_LISTS
@@ -54,17 +55,18 @@ SUMMARIES_CHANGE = (
     "rows, each kind of summary a list of its own.")
 
 
-def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object],
+def _search_rows_of(inputs: StepInputs, branch: Branch, rows: ModelRows,
+                    setup: dict[str, object],
                     proposals: list[Proposal], columns: dict[str, pd.Series],
                     plain: dict[str, str], *, listed_by_pins: list[str | None] | None,
                     blanket_source: ArtifactData | None) -> tuple[_SearchRows, list[str]]:
-    """What the search reads for the Target of `rows`: the interactions the screen kept that
-    no Decision rejected, each added to the rows as a Predictor unless accepted and there
-    already, and each stage's options; with a warning for each pinned choice it can't fit.
-    `setup` keeps why any interaction can't be added, for the Report. Every Predictor screen
-    runs, or, where every model is pinned and so no stage tries their lists, only those among
-    `listed_by_pins`, the lists the pins name. `blanket_source` is the Run plan's Markov blanket
-    of the Target (`_blanket_list_of`)."""
+    """What the search of `branch` reads for the Target of `rows`: the interactions the screen
+    kept that no Decision rejected, each added to the rows as a Predictor unless accepted and
+    there already, and each stage's options; with a warning for each pinned choice it can't
+    fit. `setup` keeps why any interaction can't be added, for the Report. Every Predictor
+    screen runs, or, where every model is pinned and so no stage tries their lists, only those
+    among `listed_by_pins`, the lists the pins name. `blanket_source` is the Run plan's Markov
+    blanket of the Target (`_blanket_list_of`)."""
     items = _interactions_to_search(inputs.run_file, setup, proposals)
     added = with_interaction_columns(rows, columns, items)
     rows, interactions = added.rows, added.made
@@ -86,7 +88,7 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         screened, screen_notes = _screen_lists_of(inputs, rows, screens_to_run)
         lists |= {name: list(screen.pruned) for name, screen in screened.items()
                   if screen.pruned}
-    rows, summary_lists = _add_summary_lists(inputs, rows, setup)
+    rows, summary_lists = _add_summary_lists(inputs, branch, rows, setup)
     lists |= summary_lists
     options = _list_options_of(lists, features, interactions)
     if CLASS_BALANCE in plain and _has_rare_class(rows):
@@ -150,16 +152,17 @@ def list_changes_text(lists: Container[str]) -> str:
     return changes
 
 
-def _add_summary_lists(inputs: StepInputs, rows: ModelRows, setup: dict[str, object]
-                       ) -> tuple[ModelRows, dict[str, list[str]]]:
+def _add_summary_lists(inputs: StepInputs, branch: Branch, rows: ModelRows,
+                       setup: dict[str, object]) -> tuple[ModelRows, dict[str, list[str]]]:
     """Add to `rows` each summary of a linked dataset's rows that the read step made for the
-    Target. Return them with the lists of `links.SUMMARY_LISTS` that read them, each beside
-    every Predictor. One with fewer than two values on the Training rows the models read tells
-    a model nothing, so it isn't added. A Target row that reads no row has the Training
-    median in place of a missing summary. `setup` keeps the columns added, for the later
-    steps."""
+    Target and `branch` may read. Return them with the lists of `links.SUMMARY_LISTS` that read
+    them, each beside every Predictor. One with fewer than two values on the Training rows the
+    models read tells a model nothing, so it isn't added. A Target row that reads no row has
+    the Training median in place of a missing summary. `setup` keeps the columns added, for the
+    later steps."""
     profile = _profile_of(inputs.earlier, rows.target)
-    summary_lists = profile.get("summary_lists", {})
+    summary_lists = {listed: branch.readable_of(named)
+                     for listed, named in profile.get("summary_lists", {}).items()}
     names = list(chain.from_iterable(summary_lists.values()))
     if not names:
         return rows, {}

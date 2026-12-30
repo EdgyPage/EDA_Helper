@@ -1,7 +1,7 @@
 # 40: One search that any rows can run
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 39, 41
 
 **The refactor, before any new behaviour** ([D47](../decisions.md#d47---rebuilt-in-the-toolboxs-own-style-with-the-refactor-first)).
@@ -69,3 +69,31 @@ Today explore's guided search is written for one set of rows: all of Training. I
   - Of "What to build", then: the first two paragraphs as far as the branch, "one function runs the search for one branch", and "one place where a fit begins".
 
 - 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): anything hard-coded in Codex's code that is noticed on the way goes in [the running document](../reports/codex-hard-coded-things.md), with its file and line and what it changes.
+- 2026-12-30, tests phase: `tests/toolbox/test_branch.py` (7 tests) tests one seam, `steps_explore_search.search_branch(inputs, branch, saved)`, from features to search, with the models step as its caller. It fails today on `eda_helper.branch`, which isn't there.
+  - `branch.Branch` is frozen: `target`, `rule` ("all rows"), `rows` (true for each Clean dataset row inside), `columns` and `models` (names, as `suite.only` gives them). The last three are None for all. It holds the mask and not `ModelRows`, since fills, pooling and rote features are learned on the branch's own rows first.
+  - `search_branch` gives a `SearchedBranch`: `branch`, `rows` (its `ModelRows`, -1 outside in every part), `fits` (`ModelFits`, plain and searched) and `record` (today's `setup`). Which fit is the branch's model is still the leaderboard's to say, after scoring.
+  - Tried on a throwaway stand-in that marks the other rows `split_left_out`: a branch then equals a Study of its rows alone exactly, so the tests ask for equality. With it, only the two tests of the models step's own wiring failed, as they should.
+  - The one place where a fit begins: `steps_explore_model_rows._with_network_fit` is the only other one inside the models step today. Not tested, to bring in or answer: time-to-event fits, `model_cards.refit_of`, `predictions.py`, `drift.py` and `conformal`'s quantile ends.
+- 2026-12-30, implement phase: built `eda_helper/branch.py` (`Branch`) and `steps_explore_search.search_branch`, which the models step calls once for each Target and then scores. 6 of the 7 tests pass.
+  - *Left failing:* `test_a_branch_limited_to_one_kind_of_model_...`, only at its check that some fit is "searched". The two searches are equal, but on all rows of `two_regions()` no single model's search beats its plain fit, so neither has a searched fit. The code at `5b897e78` gives the same. With the branch and the Study both on the east's rows, the test holds and has a searched fit. It is the tests phase's, so it isn't changed here.
+  - *Checked:* the models step's Artifacts, Lineage, Proposals, sizes and Run log rows are the same as at `5b897e78` on two small Studies (a pin, a combination, a drawn graph, a learning curve). The byte check and the scaling tests haven't been run.
+  - *Choices.* A branch of some rows marks the others `split_left_out`, and has no grid list or Markov blanket, since those were found on every Training row. A column limit also covers dates, groups, identifiers, lags, summaries and combinations, but not the Unit key. A model limit covers `suite.add`, accepted model Proposals and pins. A graph with a column the branch may not read isn't fitted. The rule isn't in a fit's fingerprint: its rows are, and two rules with the same rows give the same fit.
+  - *Where a fit begins:* `suite_models.fit_with_warnings`, now for the graph's fit too. Left as they are: time-to-event fits (no `ModelRows` and no search) and quantile ends, `model_cards.refit_of`, `predictions.py` and `drift.py`, which fit outside the search.
+  - *For 52 and 15:* two branches of one Target save a model's fit in the same file, so the later one replaces the earlier. It is never read back wrongly, only fitted again.
+  - *Lines:* the six changed modules and `branch.py` go from 3,402 to 3,554. 52 takes out what the moves make needless.
+  - *Outside Files:* `steps_explore.py` (`_predictor_sets_of` and `_analysis_columns` take the branch, or a branch's pruned list would read other rows), `docs/agents/standards.md` (the renamed `chosen_models_of`), `PRUNING_STEP`'s new module in three test files, and `test_run.py`'s name of the module that reads the Run plan.
+- 2026-12-30, fix phase: `test_a_branch_limited_to_one_kind_of_model_...` now runs both searches on the east's rows, with every assertion kept. Its data was wrong: on both regions' rows no search of kNN beats its plain fit, so there was no searched fit to compare.
+  - `test_logging_the_effects_takes_as_long_again_for_twice_the_nodes` is timing noise, and nothing was changed for it: the ticket touches no code it times. The job takes about 1 ms and mostly grows 2.1 to 2.2 times for twice the nodes, but single tries reach 3.2, over the bound of 2.5. It can fail again.
+- 2026-12-30, review fixes: `SearchedBranch.plain` is now `plain_fits`, `Branch.readable` and `marked` are `readable_of` and `marked_columns_of`, and `_scored_models_of` is `_add_scores`, which returns nothing. `Branch.may_read` allows the Target itself, so only the Unit key is still allowed by its one reader. Declined or left:
+  - *"Branch" in the glossary:* it holds, and the map gives the word to this ticket, but `CONTEXT.md` isn't in Files. Left for the maintainer.
+  - *`record` and `setup` for one dict:* `setup` is its name in every `steps_explore_model*` module and in what is saved, and the tests read `record`. 52 builds the record and settles the name.
+  - *`SearchedBranch`'s twelve fields:* the reviewer asks for no change. 52's record takes some of them.
+  - *Byte check and scaling tests:* still not run, so "Done when" isn't met yet. The byte check compares commits, and this phase makes none.
+  - *The model a branch starts from:* no field, since the only branch starts from none and nothing would read it. The first ticket that splits a branch adds it.
+  - *A fit two branches ask for, made once:* not built. This ticket runs one branch for each Target, and the later comment gives the three searches to 14 and 15. The ticket that first runs two needs it, and a file name that keeps both fits.
+  - *Quantile ends:* they are fitted in the models step on `ModelRows`, so the implement phase's reason covers only time-to-event fits. They stay outside `fit_with_warnings` because they are an interval's two ends and no model of the library, and it would catch the iteration-limit warning they are refused by. 05 numbers the fits the search tries, and these aren't among them.
+  - *The rule in the fingerprint:* declined, for the reason above: the rows are in it, and they decide the fit.
+  - *The changed test:* its model limit is tested on the east's rows only, since a searched fit is needed to compare. The limit doesn't depend on the rows.
+- 2026-12-30, finish phase: resolved on the suite passing. Two of "Done when" are still to be run by the maintainer on this ticket's commit: the byte check against `5b897e78`, and the scaling tests. A difference in either reopens the ticket.
+- 2026-12-30, maintainer, **the two checks still owed, and merged.** *[The byte check](../../byte-check/5b897e78-d7a80817.md):* all 3,779 files are the same. *The scaling tests* of the five test files near the change: one failed by its time, `test_the_size_groups_scale_with_classes_...` (2.64 times, of 2.5), with a measurement running beside it.
+  Run three times each, it failed once on the code before this ticket and never on this one, so it is noise. "Branch" is in the glossary.

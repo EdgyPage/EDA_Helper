@@ -28,7 +28,8 @@ from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore
                         steps_explore_model_cards,
                         steps_explore_model_fills, steps_explore_model_replay,
                         steps_explore_model_rows, steps_explore_models, steps_explore_run_plan,
-                        steps_explore_segments, suite_models, understanding)
+                        steps_explore_search, steps_explore_segments, suite_models,
+                        understanding)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
@@ -817,7 +818,7 @@ def _kept_copy_inputs(folder: Path, table: pd.DataFrame, unit: str | None,
     inputs = StepInputs(run_file=content, study_folder=folder)
     return dataclasses.replace(inputs, earlier={
         steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs),
-        steps_explore_models.PRUNING_STEP: StepResult(),
+        steps_explore_search.PRUNING_STEP: StepResult(),
     }), units
 
 

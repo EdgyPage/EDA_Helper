@@ -344,7 +344,7 @@ def predictor_list_study(folder: Path, *, rows_per_part: int, copies: int, noise
 def with_pruning_accepted(inputs: StepInputs) -> StepInputs:
     """`inputs` with the pruning step run and each of its Proposals accepted."""
     pruning = steps_explore_pruning.collinearity_and_pruning(inputs)
-    inputs.earlier[steps_explore_models.PRUNING_STEP] = pruning
+    inputs.earlier[steps_explore_search.PRUNING_STEP] = pruning
     inputs.run_file["decisions"] = {proposal.id: dict(ACCEPTED) for proposal in
                                     pruning.proposals}
     return inputs

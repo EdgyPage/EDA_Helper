@@ -720,6 +720,10 @@ within one standard error of that model's best. The Report shows it, and it is n
 An ordered comparison of ways to prepare Predictors and fit models for a Target. Choices
 made on the Validation part carry forward into later stages.
 
+**Branch**:
+In the guided search, the rows, columns and models one search of a Target may use. The first
+branch is every row. A decision tree's own branches are the tree's, and are called so.
+
 **Stage**:
 In the guided search, one comparison of options for a fitting choice, such as which
 Predictors to offer. It starts from the choices made in earlier stages.

@@ -34,6 +34,7 @@ import pandas as pd
 
 from . import encodings, features, group_features, intervals, locations, text_features
 from .artifacts import artifact_id_of, json_number_of
+from .branch import Branch
 from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING,
                             VALIDATION, read_profile)
 from .collinearity import PRUNE_VIF
@@ -124,13 +125,14 @@ _FEATURE_CATALOG = {item.name: item for item in features.FEATURE_CATALOG}
 _BIN_CANDIDATE_COUNTS = (2, 3, 4, 6, 8)
 
 
-def _rote_features_of(inputs: StepInputs, profile: dict[str, object],
+def _rote_features_of(inputs: StepInputs, profile: dict[str, object], branch: Branch,
                       sets: dict[str, list[str]], columns: dict[str, pd.Series], *,
                       chosen: list[str] | None, added: list[str],
                       fills: dict[str, str]) -> _RoteResult:
-    """Fit catalog features on Training and add only defaults, requests and accepted choices."""
+    """Fit catalog features on the branch's Training rows, which `columns` mark, from the
+    columns it may read, and add only defaults, requests and accepted choices."""
     config = inputs.run_file["columns"].get("features", {})
-    sources = _feature_sources(inputs, profile, _every_predictor_in(sets))
+    sources = _feature_sources(inputs, profile, branch, _every_predictor_in(sets))
     context = _rote_inputs(inputs.study_folder, profile, columns, sources.columns())
     _check_feature_sources(context, sources.pairs, sources.history)
     result = _RoteResult(features=[], result=StepResult())
@@ -179,12 +181,16 @@ def _traceable_feature_sources(context: RoteInputs, result: _RoteResult,
                             if not missing.intersection((location.lat, location.lon))])
 
 
-def _feature_sources(inputs: StepInputs, profile: dict[str, object], predictors: list[str]
-                     ) -> _FeatureSources:
-    """Select explicit catalog roles after applying the Target's Run-plan Decisions."""
+def _feature_sources(inputs: StepInputs, profile: dict[str, object], branch: Branch,
+                     predictors: list[str]) -> _FeatureSources:
+    """Select explicit catalog roles after applying the Target's Run-plan Decisions, each
+    from the columns `branch` may read. Every branch has the Unit key."""
     run = inputs.run_file
     config = run["columns"].get("features", {})
     blocked = _left_out_of(run, profile["target"])
+    source_types = profile.get("feature_types", profile["types"])
+    unit = profile.get("split_unit")
+    blocked.update(name for name in source_types if name != unit and not branch.may_read(name))
     pairs = [tuple(pair) for pair in config.get("date_pairs", [])
              if not blocked.intersection(pair)]
     dates = _configured_feature_dates(run, profile)
@@ -193,11 +199,9 @@ def _feature_sources(inputs: StepInputs, profile: dict[str, object], predictors:
     groups = [name for name in run["columns"].get("grouping_columns", [])
               if name != profile["target"] and name not in blocked]
     requested = list(dict.fromkeys(config.get("lags", [])))
-    unit = profile.get("split_unit")
     date = profile.get("split_date")
     history = [] if {unit, date}.intersection(blocked) else [
         name for name in requested if name not in blocked]
-    source_types = profile.get("feature_types", profile["types"])
     identifiers = [name for name, kind in source_types.items()
                    if kind == "identifier" and name != unit and name not in blocked]
     free_text = [name for name in profile.get("text_predictors", []) if name not in blocked]

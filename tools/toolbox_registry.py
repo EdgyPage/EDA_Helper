@@ -192,6 +192,8 @@ FILES: tuple[str, ...] = (
     "steps_periods_run_log.py", "steps_describe_run_log.py",  # 35 periods' and describe's
     "report_decided.py",                                # 45 the Topic "How this run decided"
     "search_comparisons.py",                            # 42 why the search took an option
+    # 0.7's rows (`.scratch/eda-helper-v0.7/`), each with the ticket that writes it.
+    "branch.py",                                        # 40 what one search may read and fit
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -213,8 +215,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "missing_data", "data_quality", "leakage", "model_cards", "winner_checks",
         "features", "encodings", "group_features", "augmentation", "reduction",
         "graphical_models", "bayesian_network", "interactions", "search",
-        "search_comparisons", "halving", "outliers", "drift", "understanding", "conformal",
-        "error_costs", "capability",
+        "search_comparisons", "branch", "halving", "outliers", "drift", "understanding",
+        "conformal", "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
         "shuffle_test", "target_gate", "screens", "predictor_record",
