@@ -609,6 +609,10 @@ def test_who_left_a_column_out_has_a_row_for_every_column_of_the_dataset(
     standing = walk.having(target=target)
     (not_offered,) = walk.of("columns_not_offered", target=target)
     assert not_offered.by == "person"
+    # 0.6's beginner reader, stop 13: the date was listed as left out, and then used.
+    is_date_named = "order_date" not in not_offered.parameters["columns"]
+    assert ("order_date is still read as the date of each row" in not_offered.reason
+            ) != is_date_named
     read = {row.column for row in standing if row.action == "column_read"}
     everything = {"order_id", "order_date", "site", "priority", "distance_km", "weight_kg",
                   "order_value", "order_date_day_of_week"}

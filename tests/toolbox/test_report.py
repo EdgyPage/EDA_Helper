@@ -738,7 +738,8 @@ def test_an_open_proposal_is_flagged_and_read_only(report_text: str) -> None:
 
 def test_the_summary_counts_the_open_proposals(report_text: str) -> None:
     summary = report_text.split("</html>")[0]
-    assert wording.count_of(1, "Proposal") + " still open" in summary
+    assert wording.count_of(1, "Proposal") + " still open, for a later run" in summary
+    assert "The results here stand without it." in summary
     assert 'href="library.html#inputs"' in summary
 
 

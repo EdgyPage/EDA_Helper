@@ -209,8 +209,9 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
                         "The smallest change in the Target worth acting on, in its units, "
                         "such as 250 dollars. Leave it empty where you have none."),
                   field("spread_by", "Compare spread by", "text_or_left_out",
-                        "A column to compare the Target's spread across, group by group, "
-                        "such as site. Leave it empty for none."),
+                        "A column that groups rows into periods, such as a week, a batch or a "
+                        "shift. An effects or experiment run reads each level's spread across "
+                        "them. Leave it empty for none."),
                   notes_field()]),
     field("hypotheses", "Declared hypotheses", "rows",
           "Claims about a Target, written before the run sees its results. Only these can "
