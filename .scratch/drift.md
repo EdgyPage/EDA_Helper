@@ -118,6 +118,7 @@ any item is open.
 - [x] D100 | aeab80b | statistics-guide | `docs/guide/top-terms.md` line 18 says the terms are found on Training alone. In describe they are found on the run's selected rows (`steps_describe._top_terms_artifacts`), which are every part where the whole population is chosen. Only explore's are Training alone. - closed by ba515ffa
 - [x] D101 | 2ecc58e | statistics-guide | `docs/guide/comparison-with-the-best.md` line 62 says the overall test is the chi-square test for a yes/no Target. In an effects run the yes/no Target reaches the comparison as adjusted numbers (`effects_models._level_comparison_of`), so its test is a one-way ANOVA, as the Report's sentence there says. - closed by ba515ffa
 - [x] D102 | 36cd74f | statistics-guide | `docs/guide/comparing-runs-paired.md` lines 26 and 27 say each line after the first is a model both runs fitted under one name on one Predictor list. The 90th-percentile model and the Bayesian network get no line (`predictions._paired_cards_of` leaves them out), and the entry doesn't say the 90th-percentile model is left out. - closed by ba515ffa
+- [ ] D103 | 57d853c | change-notes | `CHANGES.md` line 418 (under 0.6.0, "Effects tests whether an effect depends on another column") still says the Report "says whether it held up there". The Report now says "Consistent" or "Different" on the rows set aside, with how the two differ, and the glossary lists "held up" to avoid. Say whether it is consistent there.
 
 ## Reviewed commits
 
@@ -1149,3 +1150,11 @@ any item is open.
 - 175bb68: D98
 - 70a2824: clean
 - 7011589: clean
+- 3f042ac: clean
+- 5bb01b6: clean
+- 11ea8e6: clean
+- 7bd3310: clean
+- ba515ff: clean
+- cdb2548: clean
+- 57d853c: D103
+- 482e4ce: clean

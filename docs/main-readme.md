@@ -956,12 +956,12 @@ Python and the libraries of step 3.
    didn't, and the interval was never checked on such rows: don't rely on it there.
 5. Read `check_this_row`, which says what to know about a row, such as why it has no prediction.
 
-- If you want to predict in the run's notebook with the Toolbox, use
-  `run.model("order_value", "ols").predict("packet/new-orders.csv")`. It takes only a model whose
-  Predictors the Leaderboard calls full or pruned.
-- If it refuses with `This model reads group aggregates`, use the model's script: the model reads a
-  mean over a group, such as the mean of `items` at each site. Nearly every model of the example
-  does, since step 19 accepted those means.
+- If you want to predict in the run's notebook with the Toolbox, a model has a command too:
+  `run.model("<Target>", "<model>").predict("packet/new-orders.csv")`. It takes fewer models than
+  the scripts do: only one whose Predictors the Leaderboard calls full or pruned, and none that
+  reads a mean over a group, such as the mean of `items` at each site. It refuses those with
+  `This model reads group aggregates`. Nearly every model of the example is one, since step 19
+  accepted those means, so use the scripts there.
 - If you want to run a script away from its Study, read "Where to run it" in `packet/README.md`
   first: it says which files to take along.
 

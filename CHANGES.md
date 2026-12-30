@@ -415,7 +415,7 @@ and the scores can differ from 0.5's.
   for one supplier grade only. For each exposure, effects now tests every other column that was
   settled before it, by your graph's arrows, the Nodes' times or the graph's mark that the column
   was recorded before the exposure. The Report gives the difference between two groups' effects
-  with its interval, the Confirmation part's figure first, and says whether it held up there. It
+  with its interval, the Confirmation part's figure first, and says whether the two are consistent. It
   names the pairs with no find, how small a difference could have been missed, and why any pair
   wasn't tried. The overview lists each find with the average effect it splits, up to 5 findings in
   all. A find says that the groups differ, not that changing the other column would change
@@ -439,6 +439,10 @@ and the scores can differ from 0.5's.
 
 ### Experiment, describe, forecast and periods in 0.6
 
+- **A Target's `spread_by` is read.** Since 0.4 the Run file took this setting, a column of periods
+  such as a batch or a shift, and Reports told you to name it, but no run read it. An experiment and
+  an effects run now show how far each level's result moves from one period to the next. For a
+  yes/no Target this is the only way to see it. A run that doesn't name the setting is unchanged.
 - **An experiment whose groups have the wrong sizes no longer claims random assignment.** Where the
   sample ratio check warns, each finding about a Factor opened "Since channel was assigned at
   random" and said that it "changed" the Target. It now opens "The groups' sizes don't look like
@@ -657,6 +661,13 @@ search found, and for one that `predict` refuses, such as one that reads a mean 
 
 ### Reports and smaller mends
 
+- **"Held up" and "Did not hold up" are gone.** An estimate still far from 0, only smaller on the
+  rows set aside, read as a failure. The Report now says "Consistent" or "Different", and for a
+  difference whether it is smaller, larger or of the other sign, by how much, with its interval.
+  It adds that a wide interval calls almost anything consistent. The rule itself is the same.
+- **An overview says what it leaves out.** Where it shows the first 5 of 6 series, it names the
+  other and its page, and the same for effects, experiment and periods. A time estimate says first
+  which steps it doesn't count. A graph the data had nothing to check isn't said to pass a check.
 - **Write notes on a Report as you read it.** Each page of a Report now has a small Notes button.
   Choose it, then select text or pick a heading, graph, table or Model card, and write a Reader
   note. You can edit, delete and list a page's notes, save them to a file, one for each page, and
