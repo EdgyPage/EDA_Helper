@@ -144,6 +144,12 @@ Contents: [the ten that matter most](#the-ten-changes-that-matter-most),
   - 0.5: "A group holds one value, so its spread is 0 and no ratio can be taken."
   - Now: "north holds one value repeated, a spread of 0, so no ratio can be taken."
 
+- **The search's winner beside the best plain fit, on Confirmation**
+  - 0.5: "... scored 0.4845 higher in median error than the best plain fit, gradient_boosting (pruned) (95% interval
+    −1.316 to 0.4517, from the paired difference on the same Unit resamples)."
+  - Now: "... scored 0.4845 higher in median error than the best plain fit, gradient_boosting (pruned) (95% interval from
+    1.316 higher to 0.4517 lower, by the paired difference on the same Unit resamples)."
+  - Note: 0.5 gave the size without its sign beside an interval with one, so the number looked outside its own interval.
 - **Prediction coverage in each Segment, the fold's line**
   - 0.5: "Prediction set coverage in each Segment: 4 of 36 rows carry a warning, open to read"
   - Now: "Prediction set coverage in each Segment: 6 of 54 rows carry a warning (site = harbour and site = west), open

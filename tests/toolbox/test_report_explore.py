@@ -1214,6 +1214,9 @@ def test_a_search_gain_whose_interval_includes_0_is_said_not_confirmed(
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
     confirmation = shown(part_of(written.text, "order_value", "confirmation"))
     assert NOT_CONFIRMED in confirmation
+    # A size with no sign beside a signed interval read as outside it (0.6's ticket 30).
+    assert "scored 0.25 lower in median error" in confirmation
+    assert "interval from 0.4 higher to 0.9 lower" in confirmation
     assert "Checked on Confirmation" in confirmation
 
 

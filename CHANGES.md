@@ -629,6 +629,8 @@ and the scores can differ from 0.5's.
   - The Proposal to group by a column now says that the Split will try to balance its parts by that
     column.
   - The README now says which steps run again after a Decision.
+  - The sentence that sets the search's winner beside the best plain fit on Confirmation now says
+    which way each end of its interval goes. The number could look outside its own interval.
   - The folded table of prediction coverage in each Segment now names the Segments that warn, where
     they are three or fewer.
   - An experiment's Report now says how many rows are in no combination of the Factors, since they

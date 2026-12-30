@@ -515,6 +515,13 @@ def test_the_report_says_what_a_match_shows_and_which_column_marks_a_row_unlike_
     assert "outside_training says yes where a row is unlike Training's" in predicts
 
 
+def test_a_predicting_script_opens_with_the_column_to_filter_on_first(explored: Explored
+                                                                      ) -> None:
+    script = explored.run_folder / "packet" / "predict" / f"{LATE}-predict.py"
+    opening = " ".join(script.read_text(encoding="utf-8").split('"""')[1].split())
+    assert "Filter on its column `outside_training` first" in opening
+
+
 def test_a_fault_in_the_builder_still_stops_the_run(explored: Explored,
                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     """Only the Toolbox's own refusals cost a script and no more."""
