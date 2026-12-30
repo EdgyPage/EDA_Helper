@@ -32,6 +32,8 @@ WHY_MODEL = {OLS: "The Target is a number, so it is fitted by least squares (OLS
              LOGIT: "The Target is yes or no, so it is fitted by a Logit."}
 _CLUSTERED = "clustered"
 _MATCHING = "It says which rows are of the same Unit, or go together by a link."
+WHY_SPREAD_BY = ("The Run file's spread_by names it: each level's spread is read across its "
+                 "values.")
 
 
 # --- What was read ----------------------------------------------------------------------------
@@ -65,10 +67,11 @@ def _node_as_logged(node: Node) -> dict[str, object]:
 
 
 def log_columns(log: list[LogRow], study_folder: Path, record: dict[str, object],
-                graphs: list[CausalGraph]) -> None:
+                graphs: list[CausalGraph], spread_by: list[str]) -> None:
     """Add a row for each column the Unit table is built from, and what prepare did to it, for
     each Target of the step's `record`, with the software versions: what a Replay script needs
-    to read the data again. A dataset the links leave out isn't read, so it has no row."""
+    to read the data again. A dataset the links leave out isn't read, so it has no row.
+    `spread_by` are the columns the Objective reads a spread across."""
     links = record["links"]
     reasons: dict[str, dict[str, str]] = {}
     for node in chain.from_iterable(graph.nodes for graph in graphs):
@@ -85,7 +88,8 @@ def log_columns(log: list[LogRow], study_folder: Path, record: dict[str, object]
                             "It gives each Unit's cutoff: only what was known by then is read.")
     for dataset in graphs[0].nodes[-1].datasets:
         held = column_types_of(read_column_index(study_folder / dataset.dataset))
-        for column, reason in (cutoffs | keys_named).items():
+        periods = dict.fromkeys(spread_by, WHY_SPREAD_BY)
+        for column, reason in (periods | cutoffs | keys_named).items():
             if column in held:
                 reasons[dataset.dataset].setdefault(column, reason)
     for name, why in reasons.items():
@@ -290,6 +294,10 @@ def log_effects(log: list[LogRow], table: ArtifactData, effects: list[NodeEffect
             "minimal_high": effect.minimal_interval[1],
             "sensitivity": effect.sensitivity,
             "interval_sensitivity": effect.interval_sensitivity}
+        if effect.spread_by is not None:
+            levels = effect.comparison.table.set_index("level")
+            parameters |= {"spread_by": effect.spread_by, "spreads": levels[
+                ["spread", "spread_low", "spread_high"]].to_dict("index")}
         reason = _why_estimated(effect, better.get(effect.target))
         if verdicts is not None:
             change = table.data.iloc[place][["difference", "difference_low",

@@ -1,7 +1,7 @@
 """The best level: which level of a category gives the best Target, the levels tied for best
 with it, and the most consistent level.
 
-`comparison_with_best` is the one function effects, experiment and explore call. It compares
+`comparison_with_best` is the one function effects and experiment call. It compares
 each level with the best level by Hsu's multiple comparisons with the best (MCB), reads each
 level's spread raw and after the caller's adjustment, and gives each level one of the four
 shift and spread readings. The sentences built from it are written by its callers through
@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from .refusals import refuse
 from .wording import count_of, joined_as_list
 
 # The levels a reading shows: the most rows' levels, the rest gathered as one "Other".
@@ -41,6 +42,8 @@ SPREAD_NOTE_FOR_A_RATE = (
     "deviation is fixed by its rate (the square root of p(1 - p)). Name a column that "
     "groups rows into periods, such as a batch, a shift or a date part, as `spread_by` in "
     "the Run file, and each level's rate is read across those periods.")
+NO_SPREAD_ACROSS_PERIODS = ("No level has rows in two or more periods, so no spread is read "
+                            "across them.")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,7 +87,7 @@ class BestLevelComparison:
 
 def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str | None,
                          level: float, adjusted: np.ndarray | None = None,
-                         spread_by: np.ndarray | None = None,
+                         spread_by: np.ndarray | pd.api.extensions.ExtensionArray | None = None,
                          keep_levels: list[str] | None = None,
                          reference: Hashable | None = None) -> BestLevelComparison:
     """Each level of `levels` against the best level of the Target `values` (a bool array is a
@@ -98,7 +101,8 @@ def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str 
     compared with; no level is called best then either, whatever `better` is. Spread is each
     level's standard deviation over its rows, or across the periods of `spread_by` when it is
     given; a rate's spread is read only
-    across periods. `adjusted` is the Target with what the caller's adjustment explains taken
+    across periods. A row missing its period counts everywhere but in the spread, with a
+    warning. `adjusted` is the Target with what the caller's adjustment explains taken
     out, each level's own effect left in, and its spread is read the same way. At most
     `LEVELS_SHOWN` levels are shown: the levels `keep_levels` lists (else those with the most
     rows) and the rest folded into "Other", with a warning naming them. A row missing its
@@ -125,8 +129,8 @@ def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str 
 
     period_samples = None
     if spread_by is not None:
-        periods = pd.factorize(spread_by[present])[0]
-        period_samples = _samples_of(periods, place_of_row, len(names))
+        period_samples = _samples_of(_period_codes_of(spread_by[present], warnings),
+                                     place_of_row, len(names))
     spread, spread_low, spread_high = _spreads(samples, period_samples, is_rate, level)
     adjusted_spread = np.full(len(names), np.nan)
     if adjusted is not None:
@@ -151,8 +155,34 @@ def comparison_with_best(values: np.ndarray, levels: np.ndarray, *, better: str 
         overall_p=_overall_p(samples, is_rate), comparisons=len(names) - 1,
         mismatch=_is_mismatch(best, most_consistent, tied_for_best, tied_for_consistent),
         warnings=warnings,
-        spread_note=SPREAD_NOTE_FOR_A_RATE if is_rate and spread_by is None else "",
+        spread_note=_spread_note_of(spread, is_rate, period_samples is not None),
         folded=folded)
+
+
+def refuse_absent_spread_by(target: str, column: str, dataset: str) -> None:
+    """Refuse the column `spread_by` names for `target`, which the Clean `dataset` lacks."""
+    refuse(f"The Objective's spread_by for {target} names {column}, which the Clean dataset "
+           f"{dataset} doesn't hold. Name one of its columns that groups rows into periods, "
+           "such as a batch, a shift or a date part, or leave spread_by out, and call run.go() "
+           "again.")
+
+
+def _period_codes_of(periods: np.ndarray | pd.api.extensions.ExtensionArray,
+                     warnings: list[str]) -> np.ndarray:
+    """Each row's period as a code, −1 where it is missing, with a warning counting those."""
+    codes = pd.factorize(periods)[0]
+    without = int(np.count_nonzero(codes < 0))
+    if without:
+        warnings.append(f"{count_of(without, 'row')} with no period "
+                        f"{'is' if without == 1 else 'are'} left out of each level's spread.")
+    return codes
+
+
+def _spread_note_of(spread: np.ndarray, is_rate: bool, across_periods: bool) -> str:
+    """Why no `spread` is read, "" where one is."""
+    if across_periods:
+        return NO_SPREAD_ACROSS_PERIODS if np.isnan(spread).all() else ""
+    return SPREAD_NOTE_FOR_A_RATE if is_rate else ""
 
 
 def _samples_of(values: np.ndarray, place_of_row: np.ndarray, count: int
@@ -307,10 +337,11 @@ def _spreads(samples: list[np.ndarray], period_samples: list[np.ndarray] | None,
         if period_samples is None:
             points = sample
         else:
-            in_level = period_samples[place]
+            has_period = period_samples[place] >= 0
+            in_level = period_samples[place][has_period]
             rows_in = np.bincount(in_level)
             had = rows_in > 0
-            points = np.bincount(in_level, weights=sample)[had] / rows_in[had]
+            points = np.bincount(in_level, weights=sample[has_period])[had] / rows_in[had]
         if points.size > 1:
             spread[place], degrees[place] = points.std(ddof=1), points.size - 1
     tail = (1 - level) / 2

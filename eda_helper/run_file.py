@@ -811,6 +811,15 @@ def better_of(objective: dict[str, object], target: str) -> str | None:
     return None
 
 
+def spread_by_of(objective: dict[str, object], target: str) -> str | None:
+    """The column of periods that each level's spread of `target` is read across, as the
+    Objective names it, or None where it names none."""
+    for entry in objective["targets"]:
+        if target_name(entry["target"]) == target:
+            return entry.get("spread_by")
+    return None
+
+
 def target_name(target: str | dict[str, str]) -> str:
     """A valid Target's name, as the Run plan and the Report name it: its column, or a
     time-to-event Target's two columns, such as "signup_date to churn_date" or "days_open

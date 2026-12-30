@@ -250,6 +250,8 @@ class NodeEffect:
       taken out), else None. Its `estimate` and `interval` are then those of the level
       furthest from the one it is compared with, `contrast` names the two, `model` is MCB and
       `p_value` is the comparison's one overall test of whether the levels differ at all;
+    - `spread_by`: for a category exposure, the column of periods each level's spread in
+      `comparison` is read across, None where the Run file names none for the Target;
     - `is_made_again`: whether it compares the two levels an earlier estimate did;
     - `shares_values_by`: for a category exposure, what its Units share values by, where
       they do. The comparison takes every Unit as independent, so it can't be clustered by it;
@@ -291,6 +293,7 @@ class NodeEffect:
     why_not_estimated: str = ""
     is_ruled_out_by_graph: bool = False
     comparison: BestLevelComparison | None = None
+    spread_by: str | None = None
     is_made_again: bool = False
     shares_values_by: ClusteredBy | None = None
 
@@ -372,6 +375,7 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                     earlier_contrasts: dict[tuple[str, str, str, str], Contrast]
                     | None = None, units_of: dict[str, str] | None = None,
                     better_of: dict[str, str] | None = None,
+                    spread_by_of: dict[str, str] | None = None,
                     has_unmatched_units: bool = False) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, for every Unit and
     then each named Segment, in that order: Target, graph, Node, exposure, Segment.
@@ -405,6 +409,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
       "higher" or "lower" (the Objective's `better`). A category exposure's levels are each
       compared with the best level in that direction, or, for a Target it leaves out, with the
       level with the most rows, and none is called best.
+    - `spread_by_of`, where given, maps a Target to the column of `table` whose periods each
+      level's spread is read across, in place of across Units (the Objective's `spread_by`).
     - `has_unmatched_units` is whether some Units may be missing from the end only because
       their keys are written another way there (`UnitTable.has_unmatched_units`), which the
       sentence on `dropped_out_share` then says.
@@ -425,6 +431,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
         units_of = {}
     if better_of is None:
         better_of = {}
+    if spread_by_of is None:
+        spread_by_of = {}
     effects = []
     for target in targets:
         is_yes_no_target = is_yes_no(_target_values_of(table, target))
@@ -436,7 +444,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                     family += _exposure_effects_of(
                         table, graph, node, exposure, target=target,
                         is_yes_no_target=is_yes_no_target, units=units_of.get(target, ""),
-                        better=better_of.get(target), day_columns=day_columns,
+                        better=better_of.get(target), spread_by=spread_by_of.get(target),
+                        day_columns=day_columns,
                         dropped_out_share=dropped_out_share,
                         has_unmatched_units=has_unmatched_units, segments=segments,
                         column_of_segment=column_of_segment,
@@ -457,7 +466,8 @@ def _check_segments(table: pd.DataFrame, segments: dict[str, np.ndarray]) -> Non
 
 def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, exposure: str, *,
                          target: str, is_yes_no_target: bool, units: str,
-                         better: str | None, day_columns: dict[str, str],
+                         better: str | None, spread_by: str | None,
+                         day_columns: dict[str, str],
                          dropped_out_share: float, has_unmatched_units: bool,
                          segments: dict[str, np.ndarray],
                          column_of_segment: dict[str, str],
@@ -468,7 +478,8 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
     category exposure finds its own two levels where not), each in the
     Target's `units` where the Run file names them ("" where not), at confidence `level`. A
     category exposure's levels are compared with the best in the direction `better`, or with
-    the level with the most rows where it is None. A column of `column_of_segment` the graph
+    the level with the most rows where it is None, and their spread read across the periods of
+    `spread_by`, where it is a column. A column of `column_of_segment` the graph
     rules out has one entry, last, in place of its Segments."""
     names = [EVERY_UNIT, *segments]
     try:
@@ -500,7 +511,7 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
             effect = _node_effect_of(rows, _held_within(adjustment, rows, name),
                                      graph=graph.version, target=target,
                                      is_yes_no_target=is_yes_no_target, units=units,
-                                     better=better, clusters=clusters,
+                                     better=better, spread_by=spread_by, clusters=clusters,
                                      dropped_out_share=dropped_out_share, segment=name,
                                      contrast=contrast,
                                      claim_wording=claim_wording, level=level)
@@ -613,22 +624,24 @@ def _p_value_sentence(effect: NodeEffect, family_size: int) -> str:
 def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: str,
                     target: str, is_yes_no_target: bool, units: str, better: str | None,
                     clusters: _Clusters | None, dropped_out_share: float, segment: str,
-                    contrast: Contrast | None,
-                    claim_wording: _Wording, level: float) -> NodeEffect:
+                    contrast: Contrast | None, claim_wording: _Wording, level: float,
+                    spread_by: str | None = None) -> NodeEffect:
     """One exposure's effect on `target`, on the rows of `table`, holding fixed its
     `adjustment` set and, as a cross-check on the same rows, its minimal set. `contrast` is
     the every-Unit or earlier contrast, or None to find it here; `claim_wording` sets the
     claim's words; `units` are the Target's, as the Run file names them, or "" for none;
     every interval is at confidence `level`. A category exposure's levels are each compared
     with the best in the direction `better` instead (`_level_comparison_of`), or, where
-    `contrast` is an earlier estimate's two levels, with the second of those."""
+    `contrast` is an earlier estimate's two levels, with the second of those, each level's
+    spread read across the periods of the column `spread_by`, where one is named."""
     exposure = adjustment.exposure_column
     model = _model_of(table, target, exposure, adjustment.columns, clusters, contrast,
                       level, claim_wording.drawn)
     if exposure in model.levels:
         return _level_comparison_of(model, adjustment, table=table, graph=graph,
                                     target=target, is_yes_no_target=is_yes_no_target,
-                                    units=units, better=better, earlier=contrast,
+                                    units=units, better=better, spread_by=spread_by,
+                                    earlier=contrast,
                                     dropped_out_share=dropped_out_share, segment=segment,
                                     claim_wording=claim_wording)
     found = _estimate_of(model, is_yes_no_target)
@@ -847,7 +860,8 @@ def _refuse_one_level(model: _Model, target: str) -> None:
 
 def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.DataFrame,
                          graph: str, target: str, is_yes_no_target: bool, units: str,
-                         better: str | None, earlier: tuple[str, str] | None,
+                         better: str | None, spread_by: str | None,
+                         earlier: tuple[str, str] | None,
                          dropped_out_share: float, segment: str,
                          claim_wording: _Wording) -> NodeEffect:
     """A category exposure's effect on `target`, from the Units of `table`: each level
@@ -857,23 +871,23 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.
     `earlier` gives the two levels an earlier estimate compared, of the first of those against
     the second, which every level is then compared with. A yes/no Target is read as a share,
     adjusted by least squares, and its differences given in percentage points; its spread can't
-    be read from its rows."""
-    codes = model.predictors[model.exposure]
-    levels = model.levels[model.exposure]
+    be read from its rows, only across the periods of the column `spread_by`, where one is
+    named."""
     keep_levels = reference = None
     if earlier is not None:
         keep_levels, reference = _levels_kept_for(model, earlier), earlier[1]
     _refuse_one_level(model, target)
     # The levels go as their integer codes beside their names, never as a row-long text array.
-    comparison = comparison_with_best(_adjusted_target_of(model),
-                                      pd.Categorical.from_codes(codes, categories=levels),
-                                      better=better, level=model.level,
-                                      keep_levels=keep_levels, reference=reference)
+    levels = pd.Categorical.from_codes(model.predictors[model.exposure],
+                                       categories=model.levels[model.exposure])
+    comparison = comparison_with_best(_adjusted_target_of(model), levels, better=better,
+                                      level=model.level, keep_levels=keep_levels,
+                                      reference=reference,
+                                      spread_by=_periods_of(model, table, spread_by))
     scale = 1.0
     if is_yes_no_target:
-        comparison = _rate_comparison_of(comparison)
-        units = YES_NO_UNITS
-        scale = 100.0
+        units, scale = YES_NO_UNITS, 100.0
+        comparison = _rate_comparison_of(comparison, spread_by)
     levels_table = comparison.table
     # Each level against the reference, its difference and interval in the Target's units.
     compared = levels_table[levels_table["level"] != comparison.reference].copy()
@@ -892,6 +906,7 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.
         adjustment=list(adjustment.columns),
         minimal_adjustment=list(adjustment.minimal_columns),
         reaches_target=claim_wording.reaches_target, comparison=comparison,
+        spread_by=spread_by,
         is_made_again=earlier is not None,
         shares_values_by=None if model.days is None else model.clustered_by)
     target_words = target
@@ -903,6 +918,7 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.
     return replace(effect, claim=claim,
                    sentences=(level_sentences
                               + _comparison_sentences(effect, comparison, target_words)
+                              + _spread_sentences(effect, target_words, scale, model.level)
                               + _no_event_value_sentences(table, effect, claim_wording.drawn)
                               + _dropped_out_sentences(target, dropped_out_share,
                                                        claim_wording.has_unmatched_units)
@@ -955,9 +971,22 @@ def _adjusted_target_of(model: _Model) -> np.ndarray:
     return model.target - held + held.mean()
 
 
-def _rate_comparison_of(comparison: BestLevelComparison) -> BestLevelComparison:
+def _periods_of(model: _Model, table: pd.DataFrame, spread_by: str | None
+                ) -> pd.api.extensions.ExtensionArray | None:
+    """The period in the column `spread_by` of each row the `model` holds, None where no column
+    is named."""
+    if spread_by is None:
+        return None
+    return _column_named(table, spread_by).array[model.complete]
+
+
+def _rate_comparison_of(comparison: BestLevelComparison, spread_by: str | None
+                        ) -> BestLevelComparison:
     """`comparison` of an adjusted yes/no Target, which reached it as numbers, with no
-    spread: a share's spread over its rows is fixed by the share, so it says why instead."""
+    spread unless it was read across the periods of `spread_by`: a share's spread over its rows
+    is fixed by the share, so it says why instead."""
+    if spread_by is not None:
+        return comparison
     table = comparison.table.assign(spread=math.nan, spread_low=math.nan,
                                     spread_high=math.nan, adjusted_spread=math.nan,
                                     tied_for_consistent=False, reading="")
@@ -1046,6 +1075,41 @@ def _comparison_sentences(effect: NodeEffect, comparison: BestLevelComparison,
                          f"one's difference from {effect.exposure} {comparison.best} "
                          "reaches 0, so the data can't separate them.")
     return sentences + comparison.warnings
+
+
+def _spread_sentences(effect: NodeEffect, target: str, scale: float, confidence: float
+                      ) -> list[str]:
+    """Each level's spread across the periods of the effect's `spread_by`, in the Target's units
+    times `scale`, with the most consistent level; none where no such column is named."""
+    if effect.spread_by is None:
+        return []
+    comparison = effect.comparison
+    if comparison.spread_note:
+        return [comparison.spread_note]
+    said = []
+    for row in comparison.table[comparison.table["spread"].notna()].to_dict("records"):
+        interval = (scale * row["spread_low"], scale * row["spread_high"])
+        reading = f", {row['reading']}" if row["reading"] else ""
+        said.append(f"{effect.exposure} {row['level']} "
+                    + _with_interval_text(scale * row["spread"], interval, effect.units, "",
+                                          confidence) + reading)
+    sentences = [f"Each level's spread is the standard deviation of its means of {target} "
+                 f"across the periods of {effect.spread_by}, with what is held fixed taken "
+                 f"out: {'; '.join(said)}."]
+    if comparison.most_consistent is None:
+        return sentences
+    steadiest = f"{effect.exposure} {comparison.most_consistent}"
+    named = f"{steadiest} is the most consistent, with the smallest spread"
+    tied = [f"{effect.exposure} {row['level']}" for row in comparison.table.to_dict("records")
+            if row["tied_for_consistent"] and row["level"] != comparison.most_consistent]
+    if tied:
+        named += (f", and {joined_as_list(tied)} {'is' if len(tied) == 1 else 'are'} tied with "
+                  "it")
+    sentences.append(f"{named}.")
+    if comparison.mismatch:
+        sentences.append(f"The best level, {effect.exposure} {comparison.best}, isn't the most "
+                         "consistent one: the pair is worth investigating.")
+    return sentences
 
 
 # --- The fits ---------------------------------------------------------------------------------
