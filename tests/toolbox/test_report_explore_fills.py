@@ -12,10 +12,10 @@ import re
 import pytest
 
 import report_checks
-from eda_helper import (report, report_explore_models, text, wording)
+from eda_helper import report, report_explore_models, text, wording
 from eda_helper.artifacts import artifact_id_of
-from explore_walks import (report_fills_models, Written, written_example)
-from test_report_explore import (artifact_of, part_of, publish_example, section_of, shown)
+from explore_walks import report_fills_models, Written, written_example
+from explore_report_parts import artifact_of, part_of, publish_example, section_of, shown
 
 
 # --- Fills ------------------------------------------------------------------------------------

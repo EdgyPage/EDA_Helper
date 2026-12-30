@@ -18,7 +18,7 @@ from scaling import check_peak_flat, check_time_scales, new_folder_in
 from test_bayesian_network import drawn_graph
 from test_run import edit_run_file, read_content, started_run, summary_lines
 from test_steps_explore_features import STAFF_BY_SITE
-from test_steps_explore_search import searching_run
+from explore_searches import searching_run
 from test_suite_models import (
     SETS, model_rows, planted_columns, quiet_fit, rows_with_settings,
 )

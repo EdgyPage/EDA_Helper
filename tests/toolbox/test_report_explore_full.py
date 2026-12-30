@@ -17,23 +17,21 @@ import report_checks
 from eda_helper import run_file, text, wording
 from eda_helper.report_results import RUN_RECORD
 from eda_helper.artifacts import artifact_id_of
-from eda_helper.records import (Decision)
+from eda_helper.records import Decision
 from eda_helper.run_plan import warning_ledger_entries
 from explore_walks import (read_content, TUTORIAL_HYPOTHESES, TUTORIAL_TARGETS, Written,
                            written_example)
-from test_report_explore import (artifact_of,
-                                 assert_each_lead_finding_says_what_confirmation_gave,
+from explore_report_parts import artifact_of, part_of, section_of, shown, written_again
+from test_report_explore import (assert_each_lead_finding_says_what_confirmation_gave,
                                  assert_each_table_marks_the_changed_model,
                                  assert_each_topic_draws_its_essential_graph,
-                                 assert_path_graph, assert_rung_rows,
                                  assert_the_overview_leads_with_principal_findings,
                                  assert_topic_order,
                                  assert_the_models_part_opens_with_each_changed_setting,
-                                 DEPTH_LINE,
-                                 assert_stage_tables, part_of, path_part,
-                                 lead_findings_of, ledger_of, section_of, shown,
-                                 WINNERS_CURSE, written_again)
-from test_steps_explore_search import RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE
+                                 DEPTH_LINE, lead_findings_of, ledger_of)
+from test_report_explore_search import (assert_path_graph, assert_rung_rows,
+                                        assert_stage_tables, path_part, WINNERS_CURSE)
+from explore_searches import RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE
 
 
 @pytest.fixture(scope="module")
