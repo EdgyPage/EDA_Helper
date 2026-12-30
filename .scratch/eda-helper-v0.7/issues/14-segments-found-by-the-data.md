@@ -48,3 +48,4 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 
 - 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): before this is done, run the Toolbox's search on a part of Codex's tables beside its loop. A group where ours is behind is a finding here, and not left for 19.
 - 2026-12-30, by [D62](../decisions.md#d62---how-a-branch-finds-its-own-columns): the lines of a split, and slopes that vary, have a ridge of 1. A child finds its columns by 51's steps on its own rows, beside its parent's terms fitted again.
+- 2026-12-30, by [D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row): the trigger, the scores of a split, its place and its parts' models read every Training row. 04 found that memory grows as the rows times the 999 draws: draw them in blocks. Measure at 1,000,000 rows of made data, and a Segment of 1% among them.

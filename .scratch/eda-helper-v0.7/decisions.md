@@ -575,3 +575,12 @@ The user, 2026-12-30: "Start tracking when and how the recursive guided search f
 - [The failure log](failures/README.md) has a row for every made table that a measurement scores: the planted answer, what was found, whether it failed, where, and how far short. It starts with 46's 1,259 tables.
 - **Each measurement of the search from 53 on adds its tables,** and says which old failures it mended and which new ones it made, by plan. 19 does the same for the finished Toolbox.
 - A change to the search is judged by that too: one that gains on average and breaks what was right is said to.
+## D65 - Patterns and Segments are looked for on every Training row
+
+The user, 2026-12-30, on a search that tries settings on samples: "Why are we doing this? Shouldn't the search be executed on all available rows to find the statistically viable segments of the days?"
+
+- **Every Training row is read** to score a ratio, a break, a curve, a flag or a split, to place it, to test whether it is there, and to fit the model that is kept. A Segment of 1% of the rows has too few of them in a sample.
+- **A sample is for a model's own settings alone,** such as how many trees and how deep. They are tried on 25,000 rows, the better on 75,000 and the best on 200,000, and below 25,000 on all. The winner is fitted again on every Training row, up to the model's own stated limit.
+- Today's stages fit on at most 50,000 rows, and the interactions' screen reads at most 200,000. The moves of 0.7 don't inherit either. Their cheap scores are one pass a column, which is what makes reading every row possible.
+- Validation and Confirmation stay apart: a Segment found on the rows that judge it would prove nothing.
+- Where the memory or the time of a million rows doesn't allow it, the ticket says so with its figures, and the user decides. No limit is put in silently, and a page says how many rows a step read.

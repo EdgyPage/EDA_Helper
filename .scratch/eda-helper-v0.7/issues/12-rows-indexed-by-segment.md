@@ -31,3 +31,4 @@ Design decisions · [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39--
 
 ## Comments
 - 2026-12-30, maintainer, before the tests phase, **what is ready.** `branch.Branch.rows` is a mask of the Clean dataset's rows, and `suite_models.ModelRows.part` is -1 for a row outside. A branch's own rows are found by the mask each time. This ticket makes the index that 13 and 14 ask instead, once for all branches of a run, and says what it saves at 300 stores.
+- 2026-12-30, by [D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row): "each stage reads at most 50,000 Training rows" is true of today's stages and not of 0.7's moves. The Search plan says which steps read every row and which a sample.

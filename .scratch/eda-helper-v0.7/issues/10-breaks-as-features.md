@@ -51,3 +51,4 @@ guide, `CONTEXT.md`, `CHANGES.md`.
 ## Comments
 - 2026-12-30, by [D62](../decisions.md#d62---how-a-branch-finds-its-own-columns): **a branch finds its own columns by [51](51-columns-that-repeat-each-other.md#answer)'s seven steps,** after 03's search for shapes. 03's rule for keeping a line isn't built by itself: on real, wide data it kept nothing. Take both mends that 51 made in 03's and 04's code (`shapes.py` and `segments.py` in its scripts, on
   `research/v07-51-close-columns`): without them 8 of 170 folds of real data crashed. Each gets a test with the data that broke it.
+- 2026-12-30, by [D65](../decisions.md#d65---patterns-and-segments-are-looked-for-on-every-training-row): breaks are looked for, placed and tested on every Training row. 03's 24 places are spread over all of them.
