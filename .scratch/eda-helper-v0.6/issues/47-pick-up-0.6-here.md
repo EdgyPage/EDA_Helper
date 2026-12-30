@@ -29,26 +29,18 @@ user's.
 
 Tick each with the commit or the result.
 
-- [ ] **The growth tests** (`tools/run_tests.py scaling`), over the whole of 0.6. They last ran whole on 2026-12-25 at about
-  22:13: 303 of 308 passed, four timing misses passed alone, and one was mended by 32. Not run whole since 25, 26, 27, 30, 34,
-  35, 42, 44, 45 and 46 changed the code. On a busy computer a timing-only failure is noise: run it again alone.
-- [ ] **A drift review of what came after the review.** One reviewer read 152 commits up to `e9f872cb` and opened D80 and
-  D81, both mended in `108cc0a`. The pushes went with `DRIFT_REVIEW=skip`, at the user's word. Not reviewed: every
-  commit after `e9f872cb` that touches a watched path. The pushed commits no longer hold back a push, so nothing will remind
-  you: take the list from `git log e9f872cb..` yourself.
-- [ ] **A closer drift review of the parts it only searched:** the Copilot files but 34, the Statistics guide's entries but
-  `replay-script.md`, the Copilot tasks, and the docstrings, refusals and Report sentences of the changed modules. The
-  Dashboard's page script wasn't looked at. Do it after 30's readers, who change words.
-- [ ] **The standard tests, whole, on the last merge.** They ran whole on 35 merged with dev, before 30's parts: 22 failures, all
-  in tests that expected old words or an old helper, since mended in `1a00c651`. On the code that was pushed, `dceb30c8`,
-  these ran and passed: the script tests in full, `tests/repo`, and the tests nearest 30's changes to the code.
+- [x] **The growth tests,** whole, on 2026-12-29 at `bd418ef8`: 12 failures. Eight were timing alone, and each passed in the two last of
+  three runs on their own. Four had fallen behind the search, mended in `c0962b55`, and pass. Nothing in the Toolbox grows faster than it did.
+- [x] **A drift review of what came after the review,** up to `6ae83ff3`: D90 and D91, mended in `49438765`. What comes after goes before the next push.
+- [ ] **A closer drift review.** The changed modules' words, the Dashboard's form and the Copilot tasks' answers were read on 2026-12-29 (D82 to
+  D89, all mended), and the changed Copilot files (D90, D91). Left: the Statistics guide's entries, after 30's readers, who change words.
+- [x] **The standard tests, whole,** on Linux on 2026-12-29, on the newest libraries and on the oldest: they pass but for five that read the host's name.
 - [ ] **The nightly's tests** (`tools/run_tests.py nightly`), but for the full-size walks, which need the user's OK here.
   GitHub's nightly runs them from `main`'s workflow: read its first run on the pushed code.
-- [ ] **The usage and CI records** of `AGENTS.md` ("Claude usage"): `tools/claude_usage.py`, and
-  `tools/run_tests.py history`. Neither was run before the pushes of 2026-12-27.
+- [x] **The usage and CI records,** in `2e06d4c7`. Run from a worktree, `claude_usage.py` needs `--transcripts` with the main folder's transcripts.
+  Once more at the end.
 - [ ] **The README walk** by the beginner reader, once 30's words are settled.
-- [ ] **The small speed miss** seen once under load in the untouched `mutual_information` screen: 2.51 times where the
-  bound is 2.5. Run it alone on a quiet computer.
+- [x] **The small speed miss** in the `mutual_information` screen: it passed in three runs on its own.
 
 ## What is left, in this order
 
