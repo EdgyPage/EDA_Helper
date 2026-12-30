@@ -46,3 +46,4 @@ Sealed plans stay sealed.
 At most 10,000 rows. Two processes, at the lowest priority, through `tools/side_by_side.py`.
 
 ## Comments
+- 2026-12-30, by [D64](../decisions.md#d64---every-failure-is-logged-against-the-answer-key): add this ticket's tables to [the failure log](../failures/README.md), before and after the new moves, and say by plan which failures are mended and which are new.

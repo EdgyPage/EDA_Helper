@@ -568,3 +568,10 @@ Measured in [46](issues/46-harder-tables-to-break-the-search.md) on harder table
 - **Two things can't be mended by any search:** a column that fails after the model learned from it, and a yes in 2% of 1,200 rows. The Report says so (11).
 - Our own fixed numbers held when moved: none was clearly better. Codex's break places cost it nothing here, where the breaks weren't planted at them.
 - Something beyond a line was found in 1.5% of tables with nothing planted, and anything at all in 6.8%, over the limit of 5%.
+## D64 - Every failure is logged against the answer key
+
+The user, 2026-12-30: "Start tracking when and how the recursive guided search failed against the answer key of what should be the correct answer."
+
+- [The failure log](failures/README.md) has a row for every made table that a measurement scores: the planted answer, what was found, whether it failed, where, and how far short. It starts with 46's 1,259 tables.
+- **Each measurement of the search from 53 on adds its tables,** and says which old failures it mended and which new ones it made, by plan. 19 does the same for the finished Toolbox.
+- A change to the search is judged by that too: one that gains on average and breaks what was right is said to.

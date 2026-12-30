@@ -34,3 +34,4 @@ Does the build at least match the naive grid search, and preferably exceed it, w
 
 - 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): run the finished search on Codex's own tables, on its seeds and on fresh ones, beside its loop, its guarded loop and its guided search. At least match the better of them on each group. Then the same with the breaks planted at other places, since its five fixed places are where its tables plant them
   ([what is hard-coded](../reports/codex-hard-coded-things.md)). Move our own fixed numbers the same way.
+- 2026-12-30, by [D64](../decisions.md#d64---every-failure-is-logged-against-the-answer-key): the finished search's failures go in [the failure log](../failures/README.md), with where each happened read from the Run log (30), and are set beside 46's and 53's.
