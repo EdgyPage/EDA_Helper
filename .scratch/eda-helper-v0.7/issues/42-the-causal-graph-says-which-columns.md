@@ -38,3 +38,8 @@ are 34's.
 - The beginner reader has read the new sentences.
 
 ## Comments
+
+- 2026-12-30, maintainer, before the tests phase, **what 40 and 52 left ready.** `branch.Branch.columns` is the limit, and what reads columns already asks it (`may_read`, `readable_of`): fills, rote features, interactions, Predictor lists, dates, groups, lags, summaries and combinations. So this ticket decides the names, in one place, and hands them over when the models step makes its Branch.
+  - A column made from others is read where all its sources may be: check that each maker of a column says what it was made from.
+  - The pruning step, the test grid and the Run plan come before the search and read the Target's Predictors too. They must have the same names, or a page will show a column that the search never had.
+  - `leakage.child_of_target_findings` stays the refusal where a person names such a column by hand. Where nothing was named, the column is left out and listed.

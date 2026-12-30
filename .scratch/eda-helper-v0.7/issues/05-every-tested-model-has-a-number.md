@@ -39,3 +39,11 @@ Today `model_cards.model_id_of` names a fit by its Target and row, such as `orde
 - The register's size and the time it adds on the example Study are here.
 
 ## Comments
+
+- 2026-12-30, maintainer, before the tests phase, **what 40 and 52 left ready.**
+  - Every fit of the models step begins in `suite_models.fit_with_warnings`, the search's by `model_cards.fitted_on_list`: number it there or right above it, and nowhere else. Fits outside the search (time-to-event, quantile ends, learning curves, Confirmation's refits) aren't tried by it. Give each a number or say why it has none.
+  - `moves.Record` holds what the search offered, fitted, read back and chose, in order. A "read" entry is a cache hit, and names the first fit's number.
+  - A fit is counted when it begins, so one that fails has a number too, with its reason and no score.
+  - 40 found that two branches of one Target save a model's fit in the same file, the later replacing the earlier. File names by number mend it.
+  - The Set and Branch IDs have a place in the register now, with one Branch and no set. 13 to 15 fill them. The three searches (D52) and the top fives (D59) name their answers by these numbers.
+  - Old packets keep their names and open. `follow_model` and the links in a Report find a model by either.
