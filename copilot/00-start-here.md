@@ -20,7 +20,7 @@
 | P5 | "what does the Report say", overview warnings, prior exposure, "summarise it for my manager", a Report's number, an Artifact id, "is X the reason", the Run summary, a step's time, a learning curve, interval coverage, drift, a detectable difference, Kaplan-Meier, Cpk | 05 |
 | P6 | "Causal graph", "Node", "does X make Y happen", "draw how X leads to Y", "the effects run's Report", "if the drawn graph is right", "what if X were set to", the Markov blanket | 06 |
 | P7 | a refusal, a Python error from a cell, "the cell stopped with", any other `Warning:` line | 07 |
-| P8 | "fit only", "fewer models", "make it faster", "rank the leaderboard", Harrell's C, "is the Cox model any good", "did the search pay off", "fill every model's blanks", the Model library, `fit_weights`, fitting `cox`, changing interaction and model counts alone | 08 |
+| P8 | "fit only", "fewer models", "make it faster", "rank the leaderboard", Harrell's C, "is the Cox model any good", "did the search pay off", "fill every model's blanks", the Model library, how many fits the Run plan counts, `suite.coverage`, `fit_weights`, fitting `cox`, changing interaction and model counts alone | 08 |
 | P9 | "add a graph of", "plot X by Y", the Graph menu, "write an Analyst note", `notes.md` | 09 |
 | P10 | "use the model on new data", "predict", `run.model`, a prediction file, a prediction interval, a prediction set, a cell showing a Model card or its fields | 10 |
 | P11 | "what is in my data", "no Target yet", "a describe run", interpreting a describe Report's tables, "compare with my last run", `compare_with`, the paired difference, drift | 11 |
@@ -47,7 +47,7 @@
 | P32 | "Replay script", "matches", "doesn't match", "Not reproduced", "has no Replay script" | 34 |
 | P33 | "predict without EDA Helper", `-predict.py`, `AS_OF`, `--without-study-rows`, a predicting script's file | 35 |
 | P34 | `trace.json`, `rows.csv`, `versions.json`, `requirements.txt`, a hash, `.npz`, a Raw data file that changed | 36 |
-| P35 | "straightened", `as_is`, "by Box–Cox with λ", two Proposals for one pair | 37 |
+| P35 | "straightened", `as_is`, "Each model's preparation of its number columns", "by Box–Cox with λ", two Proposals for one pair | 37 |
 | P36 | "Where an effect depends on another column", "Is an arrow missing?", an open question on a graph | 06, 38 |
 | P37 | "fewer Predictors", "a simpler model", a size group, "the smallest list" | 39 |
 | P38 | "forecast on from newer weeks", `newer.csv`, a forecast, periods or describe run's Replay script | 34, 41 |
