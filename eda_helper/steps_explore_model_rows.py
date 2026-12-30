@@ -7,9 +7,9 @@ the overall scores carry.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from itertools import chain
+from itertools import chain, compress
 from pathlib import Path
 
 import numpy as np
@@ -402,6 +402,45 @@ def _part_positions_of(rows: ModelRows, part: str) -> np.ndarray:
 def _units_at(rows: ModelRows, positions: np.ndarray) -> np.ndarray:
     """Each row's Unit at `positions`, each row its own where there is no Unit key."""
     return positions if rows.units is None else rows.units[positions]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ComparisonRows:
+    """Where to compare models that were trained on different rows: the `positions` in one part
+    that every model can predict, in order, and each one's Unit (`units`). `excluded` has
+    a line for each other row: its `row`; its `reason`, by the names `ModelRows.counts` uses;
+    and `models`, those that can't read it."""
+
+    positions: np.ndarray
+    units: np.ndarray
+    excluded: pd.DataFrame
+
+
+def comparison_rows_of(competitors: Mapping[str, ModelRows], inside: np.ndarray,
+                       columns: Mapping[str, pd.Series], part: str) -> ComparisonRows:
+    """The rows of `part` (`clean_dataset.PARTS`), among the positions `inside`, that each of
+    `competitors` can predict. Each competitor's own rows must hold `inside`, as an all-rows
+    model's and an ancestor's hold a specialist's. `columns` are the Clean dataset's as
+    opened, not as a branch marks them: a row its Split left out is "marked_left_out", even
+    where it misses a value too, and any other row no model reads is "incomplete"."""
+    in_part = np.asarray(columns[PART_COLUMN].array.codes)[inside] == PARTS.index(part)
+    rows = inside[in_part]
+    unread = np.column_stack([each.part[rows] < 0 for each in competitors.values()])
+    is_excluded = unread.any(axis=1)
+    positions = rows[~is_excluded]
+    excluded = rows[is_excluded]
+    marked = np.zeros(len(excluded), dtype=bool)
+    if LEFT_OUT_COLUMN in columns:
+        marked = columns[LEFT_OUT_COLUMN].iloc[excluded].isin([True]).to_numpy()
+    # Rows lacked by the same competitors share one tuple of names, made once.
+    patterns, pattern_of_row = np.unique(unread[is_excluded], axis=0, return_inverse=True)
+    lacking = pd.Series([tuple(compress(competitors, lacks)) for lacks in patterns],
+                        dtype=object)
+    return ComparisonRows(
+        positions=positions, units=_units_at(next(iter(competitors.values())), positions),
+        excluded=pd.DataFrame({
+            "row": excluded, "reason": np.where(marked, "marked_left_out", "incomplete"),
+            "models": lacking.to_numpy()[pattern_of_row.reshape(-1)]}))
 
 
 def _weights_at(rows: ModelRows, positions: np.ndarray) -> np.ndarray | None:

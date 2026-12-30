@@ -57,6 +57,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   not the number, and `run.build_scripts()` takes a number or the identifier. A run from
   before 0.7 keeps its names, and its models and scripts still open.
 
+### The Run plan says what a search for each category would cost
+
+- **An explore plan with a Grouping column has a new table,
+  `table:run-plan-category-searches`.** For each Target and Grouping column it gives the number of
+  searches (one for each category and one on all rows), how many times the work of the one search
+  on all rows they take together, and their expected time once a run has finished in the Study.
+- **No run makes these searches yet,** and no model, score or pick changes.
+
 ### Explore's pages say only what is so
 
 No model's fit, score, rank or pick changes: what the pages say of them does.

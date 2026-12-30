@@ -37,6 +37,7 @@ import itertools
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -46,7 +47,11 @@ from sklearn.tree import DecisionTreeRegressor
 
 from . import segments_best_level, segments_detectable, segments_survival
 from .artifacts import json_number_of
-from .cache import exact_quantiles, stated_sample
+from .cache import (
+    RowsByLevel, code_slices_of, exact_quantiles, read_column_entry, read_column_index,
+    read_rows_by_level, rows_by_level_of, stated_sample, write_rows_by_level,
+)
+from .clean_dataset import open_clean_dataset
 from .intervals import (benjamini_hochberg_adjusted, check_weights,
                         estimates_with_unit_intervals_of, resampled_quantiles_of, unit_codes_of,
                         weighted_quantiles_of)
@@ -239,20 +244,116 @@ def rows_meeting(table: pd.DataFrame, conditions: list[SegmentCondition]) -> np.
             codes, labels = _codes_and_labels_of(values.to_numpy())
             meets &= np.isin(np.array(labels, dtype=object)[codes], condition.levels)
             continue
-        numbers = values.to_numpy(dtype=float)
-        within = ~np.isnan(numbers)
-        if condition.low is not None and condition.low_included:
-            within &= numbers >= condition.low
-        if condition.low is not None and not condition.low_included:
-            within &= numbers > condition.low
-        if condition.high is not None and condition.high_included:
-            within &= numbers <= condition.high
-        if condition.high is not None and not condition.high_included:
-            within &= numbers < condition.high
-        if condition.missing:
-            within |= np.isnan(numbers)
-        meets &= within
+        meets &= _in_range(values.to_numpy(dtype=float), condition)
     return np.flatnonzero(meets)
+
+
+def _in_range(numbers: np.ndarray, condition: SegmentCondition) -> np.ndarray:
+    """Whether each of `numbers` is in the range `condition` keeps."""
+    within = ~np.isnan(numbers)
+    if condition.low is not None and condition.low_included:
+        within &= numbers >= condition.low
+    if condition.low is not None and not condition.low_included:
+        within &= numbers > condition.low
+    if condition.high is not None and condition.high_included:
+        within &= numbers <= condition.high
+    if condition.high is not None and not condition.high_included:
+        within &= numbers < condition.high
+    if condition.missing:
+        within |= np.isnan(numbers)
+    return within
+
+
+# The folder of a run that keeps its index of rows, with a folder for each Clean dataset.
+ROW_INDEX_FOLDER = "row-index"
+
+
+class RowIndex:
+    """The rows of the Clean dataset in the folder `dataset`, by Segment: the rows
+    `rows_meeting` finds, with each column searched once. The first condition on a column
+    sorts its rows by level (`cache.RowsByLevel`), and every later one, nested or not, reads
+    that. `kept` is the run's folder, where the sorted rows are kept for a later sitting, or
+    None to hold them in memory alone."""
+
+    def __init__(self, dataset: Path, kept: Path | None) -> None:
+        self._dataset = dataset
+        self._kept = None if kept is None else kept / ROW_INDEX_FOLDER / dataset.name
+        self._columns: dict[str, RowsByLevel] = {}
+
+    def rows_of(self, conditions: list[SegmentCondition]) -> np.ndarray:
+        """The positions of the rows that meet every one of `conditions`, in the Clean
+        dataset's order. With no condition, every row."""
+        if not conditions:
+            return np.arange(read_column_index(self._dataset)["rows"])
+        asked = []
+        for condition in conditions:
+            column = self._column(condition.column)
+            asked.append((column, _levels_meeting(column, condition)))
+        # The fewest rows first, so the others are read at those alone.
+        asked.sort(key=lambda each: each[0].row_count_of(each[1]))
+        column, chosen = asked[0]
+        rows = column.positions_of(chosen)
+        for column, chosen in asked[1:]:
+            rows = rows[chosen[column.codes[rows]]]
+        return rows
+
+    def _column(self, name: str) -> RowsByLevel:
+        """The rows of the column `name` by level: held, read back, or made and kept."""
+        if name not in self._columns:
+            self._columns[name] = self._read_or_make(name)
+        return self._columns[name]
+
+    def _read_or_make(self, name: str) -> RowsByLevel:
+        """Read the rows of the column `name` from the run's folder, or sort them and keep
+        them there."""
+        if self._kept is None:
+            return _rows_by_level_in(self._dataset, name)
+        file = read_column_entry(self._dataset, name)["file"]
+        from_file = read_rows_by_level(self._kept, file)
+        if from_file is not None:
+            return from_file
+        in_memory = _rows_by_level_in(self._dataset, name)
+        write_rows_by_level(self._kept, file, in_memory)
+        # Read back, so the rows are mapped from the files and not held in memory. The files
+        # of a dataset with no row can't be mapped.
+        from_file = read_rows_by_level(self._kept, file)
+        return in_memory if from_file is None else from_file
+
+
+def _rows_by_level_in(dataset: Path, name: str) -> RowsByLevel:
+    """The rows of the column `name` of `dataset` by level, labelled as `rows_meeting` labels
+    them."""
+    values = open_clean_dataset(dataset, [name])[name]
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        codes, labels = _with_missing_label(values.cat.codes.to_numpy(),
+                                            values.cat.categories.astype(str).tolist())
+        return rows_by_level_of(codes, labels=labels)
+    if not is_number_dtype(values.dtype):
+        codes, labels = _codes_and_labels_of(values.to_numpy())
+        return rows_by_level_of(codes, labels=labels)
+    codes, numbers = pd.factorize(values.to_numpy(), sort=True)
+    if (codes == -1).any():
+        codes = np.where(codes == -1, len(numbers), codes)
+        numbers = np.append(numbers, np.nan)
+    return rows_by_level_of(codes, numbers=numbers)
+
+
+def _levels_meeting(column: RowsByLevel, condition: SegmentCondition) -> np.ndarray:
+    """Which of the levels of `column` the `condition` on it keeps."""
+    if condition.levels is None:
+        if column.numbers is None:
+            raise ValueError(f"{condition.column} isn't a column of numbers, so it has no "
+                             "range to keep.")
+        return _in_range(column.numbers, condition)
+    if column.numbers is not None:
+        chosen = np.isnan(column.numbers) & (MISSING_GROUP in condition.levels)
+        if condition.levels != [MISSING_GROUP]:
+            chosen |= np.isin(column.numbers.astype(str), condition.levels)
+        return chosen
+    chosen = np.zeros(len(column.labels), dtype=bool)
+    levels = column.label_index.get_indexer_for(condition.levels)
+    chosen[levels[levels >= 0]] = True
+    return chosen
 
 
 def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
@@ -563,7 +664,7 @@ def _period_segments_of(readers: Mapping[str, PeriodReader]) -> list[Segment]:
     found = []
     for name in readers:
         codes, labels = source.levels_of(name)
-        counts, starts = _code_slices_of(codes, len(labels))
+        counts, starts = code_slices_of(codes, len(labels))
         del codes
         for code in np.flatnonzero(counts):
             rows = _PeriodRows(source=source, name=name, code=int(code),
@@ -608,17 +709,11 @@ def _with_missing_label(codes: np.ndarray, labels: list[str]) -> tuple[np.ndarra
     return codes, labels
 
 
-def _code_slices_of(codes: np.ndarray, levels: int) -> tuple[np.ndarray, np.ndarray]:
-    """Each level's row count and where its slice of the sorted positions starts."""
-    counts = np.bincount(codes, minlength=levels)
-    return counts, np.cumsum(counts) - counts
-
-
 def _segments_by_codes(codes: np.ndarray, names: list[str], columns: list[str],
                        kind: str) -> list[Segment]:
     """One Segment per observed code, with a slice of the shared sorted row positions."""
     order = np.argsort(codes, kind="stable")
-    counts, starts = _code_slices_of(codes, len(names))
+    counts, starts = code_slices_of(codes, len(names))
     return [Segment(name=names[code], kind=kind, columns=list(columns),
                     rows=order[starts[code]:starts[code] + counts[code]])
             for code in np.flatnonzero(counts)]
