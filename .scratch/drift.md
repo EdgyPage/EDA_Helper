@@ -107,6 +107,7 @@ any item is open.
 - [x] D89 | d55d494 | docstring | `eda_helper/report_publish.py` lines 82-85 (`_NO_SCRIPT`) tell the reader of any Workflow's Report with no run log to start a new run of prepare and then explore again (lines 158-160 use it whatever the Workflow). For an effects, experiment, forecast, periods or describe run, the run to make again is that Workflow's, not explore. - closed by 014fe01e
 - [x] D90 | 4ca8bdd | copilot | `copilot/41-forecast-periods-and-describe-scripts.md` line 37 (R6) says that a week that isn't whole is named with the first week forecast and that the last line names it too. Where the newer rows make no whole week and don't complete the run's last one (such as a file holding only part of the next week), `replay_forecast.newer_weeks_of` returns None: the warning names no first week forecast, and the last line says the newer weeks weren't used since there is no whole week, without naming the week (`say_newer_weeks_unused` in `forecast_from_newer_weeks`). Say that both hold only where the newer weeks were used. - closed by 4943876
 - [x] D91 | 733ff29 | copilot | `copilot/35-a-predicting-script.md` line 59 (R16) says to give `fitted.predict` a column of the long name the Report gives "with the last value known before each row's cutoff". That holds only for a `_last_` column: a summary column (a mean, lowest, highest, count or time since the last) must hold that summary of the rows known before the cutoff, as `predict`'s docstring and refusal now say (`eda_helper/predictions.py` lines 115-117). - closed by 4943876
+- [x] D92 | 4943876 | copilot | `copilot/41-forecast-periods-and-describe-scripts.md` line 37 (R6) still says the script names a week left out with "the first week forecast", and limits only the last line for the case with no whole week. There `say_week_is_left_out` returns before naming a first week forecast (`end` is None in `replay_forecast.newer_weeks_of`), since none is made. Say the first week forecast is named only where the newer weeks are used. - closed by 91debff
 - [ ] D93 | 02a8724 | statistics-guide | `docs/guide/columns-from-linked-datasets.md` line 35 says a dataset set to `fixed` in `links` has no `time_since_last`. Where the dataset has a date column and the Target's dataset an outcome time, `links._known_at_of` and `reads_of_datasets` still give it a `known_at`, so it is read by that time and `steps_explore_dataset` adds `time_since_last`. Only a fixed dataset with no times, or one read with no outcome time, has none.
 - [ ] D94 | 4172c39 | statistics-guide | `docs/guide/search-budget.md` line 51 says the plan doesn't read `suite.pin`, so it goes on counting a pinned model as searched. `run_plan`'s Search plan leaves pinned models out (`name not in pinned`) and has its own caption where every model is pinned.
 - [ ] D95 | 0b9695b | statistics-guide | `docs/guide/successive-halving.md` (under "When the Toolbox runs or proposes it") says the search plan uses measured work to turn the Budget into an allowance of operations. No measured speed is read: `search.allowance_of` reads the Budget as 60 fits for 20 minutes, the same on every computer, and `halving.search_candidates_of` counts a setting in fits of its model at its defaults.
@@ -1134,6 +1135,11 @@ any item is open.
 - 014fe01: clean
 - 3956227: clean
 - 6ae83ff: clean
+- 4943876: D92
+- 2e06d4c: clean
+- 91debff: clean
+- a5ca09c: clean
+- 9662418: clean
 - ad93b7f: clean
 - 7e7502a: clean
 - ad16dd2: clean
