@@ -1,10 +1,21 @@
-# EDA Helper 0.7 handoff · 27 December 2026
+# EDA Helper 0.7 handoff, 2026-12-29
 
-**The measuring is done and checked. Nothing of 0.7 is built.** Building starts with [05](issues/05-every-tested-model-has-a-number.md) once 0.6 is
-merged into `dev` and CI passes there (D01). 5 of the [map](map.md)'s 29 tickets are resolved: 01, 02, 03, 04 and 28.
+**One map, made from this plan and Codex's (D45).** It is built round [one search that calls itself](map.md#the-one-search) (D46). 41 tickets: five done, three that can measure now ([32](issues/32-protect-the-plain-reference.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md)), 25 to build and eight for after.
+Building starts with [39](issues/39-join-the-finished-0.6.md), once 0.6 is finished and CI passes on dev (D01), and then the refactor, [40](issues/40-one-search-any-rows-can-run.md) (D47).
 
-Read the [decisions](decisions.md) (D01 to D35) and the [working rules](../../docs/agents/working-rules.md) before any work. What 0.6 left for this version is in
-[handoff-notes.md](handoff-notes.md), a different file from this one.
+Read the [decision log](decisions.md), especially [D36–D44](decisions.md#design-review-of-2026-12-28), and the [working rules](../../docs/agents/working-rules.md). Preserve the [0.6 handoff notes](handoff-notes.md), including dev’s ARIMA note.
+
+## What the user settled
+
+- A set is a complete prediction strategy in one run. A fit can belong to several sets. Record every attempt, decision and branch in one Run log. The Report explains, the prediction script serves from the frozen record and Replay checks independently.
+- Compare local and complete rivals on matching rows and eligible information. Keep strong plain and shared alternatives. Prefer simplicity when the improvement is uncertain. A business cost may select a set only when the user opts in. Record the objective separately from every decision policy.
+- A supported losing child retains its validated serving ancestor. Unseen, missing or unsupported routes use the flagged all-row model. A missing scoring input or invalid transform refuses that row. Preserve the option to record the all-row prediction alongside the selected prediction.
+- Keep raw statistics and reproducible paired checks at every stage actually reached. The local inspector reconstructs the full eligible path and allows changed inputs on a copy. Review linked content and suppress sensitive detail before sharing.
+- **If a component fails independent verification, keep the frozen model and flag that component.** No refitting, selection, threshold adjustment or rerouting on Confirmation. Show conflicting evidence. Reconsider the design only in a separate evaluation with fresh evidence.
+
+## Work added in the design review
+
+[36](issues/36-business-cost-and-decision-policies.md) owns the objective and cost policies, [37](issues/37-independent-relationship-checks.md) owns independent component verification and [38](issues/38-unified-report-and-sharing.md) connects the offline Report and protects shared copies. [33](issues/33-explain-one-prediction.md) owns local inspection. [31](issues/31-raw-statistics-in-replay.md) owns raw and paired scores. [32](issues/32-protect-the-plain-reference.md) measures candidate losses, practical margins and stability. The user settled the preference for simpler alternatives. Neither a numerical margin nor a universal small-group suppression threshold was prescribed.
 
 ## What 0.7 is for
 
@@ -40,9 +51,9 @@ On most single tables the methods tie. The gain is in the search.
 
 ## What is not known yet
 
-- **The pieces were never run together,** nor inside the Toolbox. That is [19](issues/19-the-adversarial-set-again.md)'s. No whole explore search was run with the new ratios.
+- **The complete 0.7 product procedure has yet to run end to end.** That is [19](issues/19-the-adversarial-set-again.md)'s. No whole explore search was run with the new ratios.
 - For ratios with a yes in 10% of rows, a match with the strongest grid isn't shown (+0.8, -0.5 to 2.0).
-- Not run: missing values, columns that go closely together, over 10,000 rows, several classes, a break whose place differs by store.
+- The original measurements left gaps for missing values, correlated columns, large studies, multiple classes and store-specific breaks. Preserve D08 and the row limits in the map.
 - **It can't see past the data.** A break beyond the range seen isn't found, and the takeoff point moves with the range.
 - **An average over a varying number of rows fakes a break** (40 of 40) unless that number is offered as a column (1 of 100).
 - A Segment needs about 400 rows, or 800 where the split is hidden behind another column. A small store needs about 8 to be placed.
@@ -50,12 +61,26 @@ On most single tables the methods tie. The gain is in the search.
 
 ## What is next, in order
 
-1. **0.6 finishes.** Open on 27 December at 07:13: 27, 30, 35, 37, 38, 41 and 46. 05 changes the names 0.6's scripts use, so it waits for 27.
-2. **The user pushes `dev`,** then CI is read. `dev` was 239 commits ahead of GitHub, so CI has seen none of that work.
-3. **Merge `plan/v0.7` into `dev`,** on the user's word. It holds this folder, the generator, `tools/side_by_side.py` and its entry in `ALLOWED`, which the user approved.
-4. **Build:** 05 first, then 12 and 26, then 06, and on by the map. Set the waves against `dev` as it then stands: two or three explore tickets at once at most, and none that share a file.
-   03's two mends and 04's floor for small stores were found after their results, so 10 and 14 measure them on fresh seeds.
-5. **After the main build** (D02): 21 to 25, 27 and 29 are research, and the user decides each.
+1. On the user's word, measure: [32](issues/32-protect-the-plain-reference.md), then [41](issues/41-the-one-search-measured-whole.md). [34](issues/34-timed-upstream-forecasts.md) can run beside them. None touches product code.
+2. When 0.6 is finished: [39](issues/39-join-the-finished-0.6.md), then [40](issues/40-one-search-any-rows-can-run.md).
+3. Then the order in [the map](map.md#the-build). At most two or three tickets in explore at once, and none that share a file.
+4. After 20, decide on each of the rest (D02).
+
+## How to use Codex's work
+
+Everything is on `research/v07-transfer` at `85c054f7`, with a guide in its `HANDOFF.md`. The maintainer ran it from a clean copy: its four graph examples, 24 saved runs of its residual loop and both packets came out the same, and
+its 1,159 research tests pass with the evidence archive restored. The archive, `v07-agreed-evidence.zip`, is only in Codex's own app folder.
+
+It is a source and not a base (D47, and the map's Notes). What to take and what to leave is in [the review](research/04-review-of-codex-s-work.md#what-to-take-and-what-not). In its study 51 a plain model on every column often beat its guided search on
+public tables. In its scheduling examples the router is given columns the shared model isn't. 32 and 41 keep both in view.
+
+## Acceptance examples
+
+1. From the numeric packet, trace row 960 from fit 3 to 35 to 44. Hold other inputs fixed and change volume from 60 to 61. The serving number changes from 37 to 44 and the prediction from 51.2593 to 69.1526. Show the exact rule and loss comparison on the eligible rows. A winning log workload term in West still needs its own evidence.
+2. At the ordinary 0.5 threshold, Boolean Confirmation has 192 rows. The all-row and routed sets both catch 69 of 90 positives. Of the 90, each gains 17 positives missed by the other. Across all rows, routing corrects 57 errors and introduces 24. Show the paired counts alongside the two standalone matrices. Precision for the routed set is 69/85. Its sensitivity is 69/90.
+3. On a fixture with an unsupported relationship in a selected set, verify that the flag appears while the winner, routing, thresholds, Confirmation decisions and predictions remain identical. A synthetic row may be inspected in the shared copy. A private trace cannot be recovered from its payload or linked evidence.
+
+The first two are reproducible examples from the research handoff. Their shared equations lack routing inputs, so the differences include access to information. Ticket 32 must compare equally informed strategies. The third example is a required product test.
 
 ## Where things are
 
@@ -68,10 +93,10 @@ On most single tables the methods tie. The gain is in the search.
 | 04's procedure | `research/v07-04-segments`, `04-scripts/segments.py` in the same folder |
 | 28's rule | `research/v07-28-yes-no-ratios`, `28-scripts/rule.py` in the same folder |
 | 01's harness, 02's scripts | `research/v07-01-adversarial-set`, `research/v07-02-ratios` |
-| Codex's joint search | `research/v07-joint-search`. 04 builds on it |
+| Codex's work | `research/v07-transfer` at `85c054f7`. Start at its `HANDOFF.md`. `research/v07-joint-search` holds the raw results, uncommitted |
 
-- **Keep those branches and worktrees.** They are local, never merged, and the only copy of the scripts, which break the repo's style rules and so stay out of `plan/v0.7`.
-- **Codex's files were staged and not committed** when this was written. Check that they are before anything touches that worktree.
+- **Keep those branches and worktrees.** They are local, never merged, and retain the original research scripts.
+- Keep the working research trees intact. The handoff kit includes a separate evidence archive with generators and the saved results.
 - Raw results are in the session's `<scratchpad>` and, for 01, untracked in its worktree. They may be cleared. The scripts and seeds make them again.
 - Seeds used: 01 2027; 02 202; 03 30 and 303; 04 40 and 404; 28 28 to 30 and 2828; the maintainer's checks 909 and 919. A new test takes others.
 
@@ -79,8 +104,7 @@ On most single tables the methods tie. The gain is in the search.
 
 - Pushing `dev`, once 0.6 is done.
 - The word to merge `plan/v0.7` into `dev`, and to start building.
-- About how often the failures they care about happen. The tests used half and 10% of rows. Much rarer needs a test of its own before 19.
-- Whether near ties on Validation should go to the simpler model. 28 found that it would help, but it changes every search.
+- About how often the failures they care about happen. The original tests used half and 10% of rows. Include a 2% stress case in 19 independently of any additional user-specific rate.
 
 ## How the user wants to work
 

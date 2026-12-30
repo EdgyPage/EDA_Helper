@@ -17,8 +17,8 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 **Read first, every ticket.** `AGENTS.md`; `CONTEXT.md`; `docs/agents/working-rules.md`; [the decision log](decisions.md);
 [01](research/01-feature-engineering-and-tipping-points.md) and [02](research/02-routing-and-several-breaks.md) of the research.
 
-- **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets 01 to 04 only measure, and can start sooner on the
-  user's word. Each checks its claims about the code against current `dev`, and says which commit.
+- **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets that only measure can start sooner on the
+  user's word: 32, 41 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
@@ -31,7 +31,10 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 - **Measurements run by `tools/side_by_side.py`** (D32), at no more processes than the machine has to spare. No ticket writes its own runner.
 - Research runs on `research/v07-<ticket>` branches that are never merged. Its ticket and tables come back, and its scripts
   stay on the branch, since they break the repo's style rules. A builder reads them there with `git show <branch>:<path>`. Keep those branches.
-- New words enter `CONTEXT.md` with their first build ticket: Routed model, break, register, and the new sense of Model identifier.
+- New words enter `CONTEXT.md` with their first build ticket: model set, decision, branch, move, Routed model, break, register and the new sense of Model identifier.
+- **Codex's code is a source, not a base** (D47). Each builder reads the piece its ticket names, with `git show research/v07-transfer:<path>`, says in the ticket what was taken and what was left and why, and writes it again
+  to `docs/agents/standards.md`. Nothing is merged from it: its older scripts break the style check in 582 places. Where 03, 04 or 28 measured a better way, theirs is built.
+- **Tidy as you go.** A builder who finds the search doing one thing in two places mends it in a commit of its own, or writes it in the Comments of the ticket that owns the file.
 
 ## Decisions so far
 
@@ -50,18 +53,76 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 - [Several breaks and routing](research/02-routing-and-several-breaks.md): place all breaks together; group places by how the
   Target responds; the running sum of residuals finds where a line fails, and a normality test doesn't.
 
+## The one search
+
+One search finds the best model for a Segment, and calls itself for each Segment it finds ([D46](decisions.md#d46---one-search-that-calls-itself)). A **branch** is a set of rows and the model that serves them. The first branch is all rows.
+
+**At a branch,** on its own Training rows:
+
+1. **Fit the plain model** on every column, and its parent's model fitted again on these rows. Both stay as rivals to the end.
+2. **Ask the residuals whether anything is missed,** along every column. If nothing is, stop here.
+3. **Let the residuals name the moves:** a ratio, a flag, breaks, a curve between breaks, or a split. Rank them by a cheap score, and fit only the few best.
+4. **Take the best move that earns its place.** A ratio, flag, break or curve changes this branch's model: go back to 2. A split makes two or more branches: each goes to 1.
+5. **Stop** when nothing earns its place, too few rows are left, or a limit the user set is reached.
+
+**Then once, from the outermost branches back:** a branch keeps its own model only where Validation shows it better than its parent's, on the same rows. Splits that didn't pay are taken away.
+
+**Then every kind of model is tried in each branch that is left,** and the set as a whole meets its rivals: one model for all rows, and one with slopes that vary by Segment. The winner is frozen and checked once on Confirmation.
+
+```mermaid
+flowchart TD
+  A[A branch: rows and a model] --> B{Do the residuals show anything missed?}
+  B -- no --> P[Prune from the outermost branches back, on Validation]
+  B -- yes --> C[Rank the moves, fit the few best]
+  C -- ratio, flag, break or curve --> B
+  C -- split --> A
+  C -- nothing earns its place --> P
+  P --> S[Every kind of model in each branch left]
+  S --> R[The set against its rivals, then Confirmation once]
+```
+
+| Part | Ticket |
+|---|---|
+| The order, the rounds, and one budget for false finds | [41](issues/41-the-one-search-measured-whole.md) |
+| The branch and the shape of a move | [40](issues/40-one-search-any-rows-can-run.md) |
+| When a move or a branch earns its place | [32](issues/32-protect-the-plain-reference.md) |
+| The moves | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md), [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md) |
+| The set and its rivals | [15](issues/15-the-router-and-its-rivals.md) |
+| Its record, and making any of it again | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [18](issues/18-a-script-for-any-tested-model.md) |
+
+**The user's own graph of steps** (dispatch, then transit, then delivery) is not this graph. [34](issues/34-timed-upstream-forecasts.md) asks whether an earlier step's forecast may join as one more move.
+
 ## The build
 
-| Line | Tickets, in order |
-|---|---|
-| Measuring | [01](issues/01-the-adversarial-set.md), then [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md), [28](issues/28-ratios-for-yes-no-targets.md) |
-| Names | [05](issues/05-every-tested-model-has-a-number.md), then [26](issues/26-alarms-with-nothing-behind-them.md) |
-| Transforms and ratios | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), then [09](issues/09-the-shape-against-the-target.md) (D29) |
-| Breaks in the Report | [11](issues/11-breaks-in-the-report.md) |
-| Routing | [12](issues/12-rows-indexed-by-segment.md), [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md), [15](issues/15-the-router-and-its-rivals.md), [16](issues/16-segments-side-by-side.md) |
-| Replay | [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) |
-| Close | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) |
-| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md) |
+**41 tickets:** five done, three to measure now, 25 to build, eight for after. In this order:
+
+| Work | Tickets | Purpose |
+|---|---|---|
+| Measure first, before 0.6 is done | [32](issues/32-protect-the-plain-reference.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md) | When one model replaces another. Whether the parts hold as one search. Whether an earlier step's forecast may join. 34 holds nothing up. |
+| Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, with nothing changed for the user. |
+| Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md) | Every fit has a number, every branch a record, every score its raw counts. |
+| Controls | [26](issues/26-alarms-with-nothing-behind-them.md), [12](issues/12-rows-indexed-by-segment.md), [36](issues/36-business-cost-and-decision-policies.md) | False alarms, the rows of any branch, and cost kept apart from prediction. |
+| The moves within a branch | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md) | Transforms, ratios, flags, breaks, then curves between the breaks. |
+| The move that calls the search again | [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md) | Splits the user names, then splits the data asks for. |
+| One set of models | [15](issues/15-the-router-and-its-rivals.md), [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) | Chosen once and frozen, new rows served, any fit or branch made again. |
+| Said and shown | [37](issues/37-independent-relationship-checks.md), [11](issues/11-breaks-in-the-report.md), [16](issues/16-segments-side-by-side.md), [33](issues/33-explain-one-prediction.md), [38](issues/38-unified-report-and-sharing.md) | Which parts held up, the shapes, the Segments, one row's path, one Report. |
+| Checked whole | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) | The finished build against its rivals, then the guides. |
+| After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md), [35](issues/35-arima-differencing.md) | Each decided on its own. |
+| Done | [01](issues/01-the-adversarial-set.md), [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md), [28](issues/28-ratios-for-yes-no-targets.md) | The five measurements the build rests on. |
+
+## From agreement to acceptance
+
+| Decision | Primary owners | Acceptance example |
+|---|---|---|
+| [D36](decisions.md#d36---q1) · Set and fit identity | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [18](issues/18-a-script-for-any-tested-model.md) | One fit reused by two sets has one number and two references. |
+| [D37](decisions.md#d37---q2) · One frozen record | [30](issues/30-path-through-the-run-log.md), [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) | Reformatting the Report leaves forecasts unchanged. Re-evaluation creates a separate record. |
+| [D38](decisions.md#d38---q3) · Who served each row | [15](issues/15-the-router-and-its-rivals.md), [16](issues/16-segments-side-by-side.md), [17](issues/17-new-rows-go-to-their-model.md), [31](issues/31-raw-statistics-in-replay.md) | Each exclusive partition reconciles. Paired rows distinguish a change in prediction from a change in loss. |
+| [D39](decisions.md#d39---q4) · Fair competition | [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md), [15](issues/15-the-router-and-its-rivals.md), [32](issues/32-protect-the-plain-reference.md) | Compare local and complete strategies using the same eligible inputs and rows. Prefer simplicity under uncertainty. |
+| [D40](decisions.md#d40---q5) · Costs and policies | [31](issues/31-raw-statistics-in-replay.md), [32](issues/32-protect-the-plain-reference.md), [36](issues/36-business-cost-and-decision-policies.md) | Cost changes the winning set only on opt-in. The same probabilities can support several thresholds. |
+| [D41](decisions.md#d41---q6) · Domain and fallback | [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [15](issues/15-the-router-and-its-rivals.md), [17](issues/17-new-rows-go-to-their-model.md), [33](issues/33-explain-one-prediction.md) | A supported losing child retains its serving ancestor. An unsupported route uses the flagged root. |
+| [D42](decisions.md#d42---q7) · Reproducible statistics | [18](issues/18-a-script-for-any-tested-model.md), [31](issues/31-raw-statistics-in-replay.md), [36](issues/36-business-cost-and-decision-policies.md) | Replay reconstructs paired errors and denominators without giving rejected fits a new evaluation stage. |
+| [D43](decisions.md#d43---q8) · Local and shared Reports | [11](issues/11-breaks-in-the-report.md), [16](issues/16-segments-side-by-side.md), [33](issues/33-explain-one-prediction.md), [38](issues/38-unified-report-and-sharing.md) | Changing a copied input leaves the original intact. A shared copy discloses no real trace. |
+| [D44](decisions.md#d44---q9) · Independent evidence | [19](issues/19-the-adversarial-set-again.md), [26](issues/26-alarms-with-nothing-behind-them.md), [37](issues/37-independent-relationship-checks.md) | A disputed component is flagged. The frozen set, decision policy, routes and forecasts stay unchanged. |
 
 Almost all of these touch explore, so no more than two or three run at once, and none that share a file. Waves are set when 0.6
 is merged, since its last tickets still move the search's files.

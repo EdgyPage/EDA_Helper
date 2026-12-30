@@ -2,9 +2,15 @@
 
 Type: task
 Status: open
-Blocked by: 03, 08
+Blocked by: 03, 07, 08, 32, 41
+
+Design decisions · [D41](../decisions.md#d41---q6), [D43](../decisions.md#d43---q8)
 
 ## What to build
+
+**In the one search:** the break move. 03's gate is also the question every branch asks first: does the model miss anything? 40 gives it its place, and this ticket the rule.
+
+**Keep one search for lines, curves and breaks.** Own the residual gate, unbroken rival, joint placement, bend or jump, takeoff and evidence per retained ratio or number. Try the two-pass correction for rare yes. Compare three policies for a row outside Training's range before choosing: hold the curved scale at that range (03, which mended an explosion), clip the forecast at Training's extremes (in Codex's 32 it lost 12 points where the growth was real, at 320 rows), and predict with a warning alone. Keep the gate and the criterion together. Honor most_breaks of unrestricted, 50, 2 and 0, always enforcing minimum stretch support. Count breaks in size and explain a binding cap. Replay none, one and multiple breaks with original endpoint rules.
 
 03's procedure in explore's search ([D04](../decisions.md#d04---any-number-of-breaks), [D17](../decisions.md#d17---candidate-split-points-come-from-the-residuals)).
 
@@ -35,6 +41,7 @@ guide, `CONTEXT.md`, `CHANGES.md`.
 
 ## Done when
 
+- Keep equality on the lower side of every searched split. Flag an out-of-range row and apply the saved, tested range policy. Distinguish the estimated takeoff, the fitted hinge and any routing cut on the same input.
 - On 01's break tables, number and yes/no Targets, it at least matches the naive grid with fewer fits and slower growth in cost ([D35](../decisions.md#d35---search-cost-is-judged-by-how-it-scales)) ([D34](../decisions.md#d34---judged-against-a-naive-grid-search-not-against-a-fixed-number)).
 - Tests: unrestricted, 50, 2 and 0; a small table that can't reach its cap; a cap that bites is logged; a Predictor with many
   breaks moves its model to a larger size group.

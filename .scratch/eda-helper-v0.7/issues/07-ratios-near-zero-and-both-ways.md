@@ -2,9 +2,15 @@
 
 Type: task
 Status: open
-Blocked by: 02, 06, 28
+Blocked by: 02, 06, 28, 32
+
+Design decisions · [D37](../decisions.md#d37---q2), [D44](../decisions.md#d44---q9)
 
 ## What to build
+
+**In the one search:** the ratio move. The residuals of the branch's model nominate it, 28's rule ranks it, and few are fitted. A ratio that lost on all rows is offered again inside a Segment.
+
+**Replace the old ratio shortlist.** Keep both directions, share, log ratio, site-relative peak, sign, the zero pair and the saved Training floor. Reproduce 28’s joint gate and ranking for every supported Target. Record the evidence used at each stage. Resolve where 28 spends Validation before implementing it. Leave shape naming to 10 and 11. Include changed units, low denominators, the older positive-training rule, skew and rare yes cases. Test against the strongest grid with 10% yes, where matching is still open.
 
 What 02 and 28 settled of [D11](../decisions.md#d11---ratios-provisional).
 
@@ -28,6 +34,7 @@ the guide, `CHANGES.md`.
 
 ## Done when
 
+- A reader can follow both raw sources, the denominator rule and invalid inputs to each retained ratio. Treat its predictive selection and support for the named relationship as separate fields.
 - Tests: each kind of low column in 0.6's ticket 43; the same answer in other units; new rows floored by Training's floor; a
   site never seen; an older saved ratio replays as it did.
 - Each form's script matches in a Python without the Toolbox.

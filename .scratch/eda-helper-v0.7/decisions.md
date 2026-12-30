@@ -303,3 +303,122 @@ The user, 2026-12-26: "You can preserve the timings, just started measuring in t
 - "Less search" in D34 is read as fewer fits and slower growth: how fits, operations and CPU time change as rows double, as Predictors double,
   and as breaks, forms and Segments are added, for 0.7 and for the naive grid.
 - Time is the process's own CPU time, the two methods taken in turn on the same tables. Raw wall times are kept as records and decide nothing.
+
+## Design review of 2026-12-28
+
+The user agreed to the following nine decisions. They extend D01–D35. D41 changes the blanket fallback in the original ticket 15. D39 settles the preference for simplicity when improvement is uncertain. These decisions preserve D01’s build gate and D08’s Target scope. Ticket 32 must measure the loss candidates, margin and stability rule before new defaults are adopted.
+
+## D36 - Q1
+
+**Cite the whole prediction strategy.**
+
+A run has a Run ID. Each complete prediction strategy has a Set ID, even when it uses one shared model. Each fit attempt gets a stable run-local number at start. A Branch ID identifies its place in the tree. A Decision ID identifies a selection or rejection. A recipe hash identifies what was fitted and its fitting context. Retain the sample, domain, settings and fitted parameters needed to reproduce it. Preserve numbers on resume. A failed attempt retains its number and reason. A cache hit refers to the original fit. A rejected offer that never starts a fit has a decision only.
+
+Multiple sets can reference the same fit. Compare sets on their own leaderboards with complexity and performance. Replay a whole set, or any successful fit by number including an early sample and a losing candidate. The set fixes the eligible fits, their domains, routing policy and all-row fallback. Keep D12’s restriction to models within the same run. Owners include 05, 15, 18 and 30.
+
+## D37 - Q2
+
+**Keep one authoritative history.**
+
+The Run log owns the history. Derive a frozen record of the selected set from it. Preserve the Split, fitting membership, terms, transform constants, coefficients, class coding, policies, exact endpoints, comparisons, fallback rules and raw statistical evidence. The Report explains, the prediction script executes without retraining and Replay independently reconstructs and checks. They reference the same decisions. Serving requires only the relevant projection of the record.
+
+Opening older packets preserves the original behavior. Mark unavailable evidence explicitly. A requested re-evaluation receives a separate record and leaves the original result intact. Owners include 05, 17, 18, 30, 31 and 33.
+
+## D38 - Q3
+
+**Account for the decision and the serving model.**
+
+For each prediction retain the decision path, eligible alternatives, chosen fit, fallback reason, transformations applied and prediction. Support separate summaries by model, reached Segment and routing decision. Count each row once within each exclusive view. Distinguish an unseen level, a missing split and too little support even if all three use the same fit.
+
+Retain the option to save the frozen all-row prediction alongside the routed prediction for the same row. With observed outcomes, quantify the change in loss on the same eligible rows and report exclusions. Without outcomes show only the change in prediction. Preserve the ordinary all-row reference and its model number so Replay can reproduce the comparison. A choice of reference with fewer inputs can conflate routing with access to information. Q4 specifies the comparison. Q8 governs local access and sharing. Owners include 15, 16, 17, 31 and 33.
+
+## D39 - Q4
+
+**Compare the specialist and the complete set.**
+
+Each eligible specialist competes with the incumbent serving its domain on the same Validation rows. Compare the assembled set against the strongest shared alternatives on the same eligible population. Give competitors access to the same source information, including columns used to route. Keep the raw all-feature reference, shared transformations, conditional transformations and partially pooled relationships in contention. Distinguish changes in access to information from gains attributable to routing.
+
+Record paired differences and uncertainty, stability across internal resamples, support, Training versus Validation deterioration and the complexity of the complete set. Prefer the simpler solution when the improvement is uncertain. Derive a meaningful improvement threshold from the data relative to the incumbent with an explicit user override. The exact margin, resampling rule and comparison procedure require testing on fresh assignments in 32. Keep Confirmation untouched until the choice is frozen. Owners include 13, 14, 15, 19 and 32.
+
+## D40 - Q5
+
+**Separate selection, decision policy and performance reporting.**
+
+Preserve predictions on their original scale. Compare candidate objectives against the current Toolbox rankings experimentally before changing defaults. Test mean squared error for numbers and Brier loss for Boolean probabilities. Retain the existing ranking measures and report errors in the original units. The design can accommodate multiclass log loss and ranked probability score for ordinal outcomes later. D08’s current routing scope still applies.
+
+Users may specify the optimization objective. Supplying a business cost gives an explicit option to use cost to select the winning set. Supplying costs alone leaves the selection objective intact. Preserve separately which objective selected the set and which policy converted probabilities to decisions. Standard, cost-derived and user thresholds may be applied to the same saved probabilities without refitting. Record settings, the threshold comparison including equality, evidence and separate statistics for each policy. Learn any cost-derived threshold on Validation and freeze it before Confirmation. Owners include 15, 26, 31, 32 and 36.
+
+## D41 - Q6
+
+**Follow validated domains and explain the complete prediction history on demand.**
+
+At a numeric split use ≤ on the lower side and > on the upper side. A supported specialist that loses keeps its validated serving ancestor. This supersedes the earlier all-row fallback for a supported losing child in ticket 15. An unseen level, missing routing value or insufficient Segment support still goes to the all-row model with the reason. A missing predictor required by the serving equation or an invalid transformation refuses that row’s prediction explicitly. Flag extrapolation and apply the saved range policy. Ticket 10 must still test the range policies. Routing off forces the all-row model. A requested number may serve only its trained domain.
+
+On demand reconstruct the complete history for one row, from the shared prediction through each eligible ancestor and specialist. Show input values, rules, transforms, decisions, rejected alternatives and their predictions where valid, ending with the serving number and prediction. Distinguish the historical selection evidence from predictions computed on demand. With outcomes, measure the value of each specialization on the same rows. Without outcomes, report changes in predictions only. Owners include 08, 10, 15, 16, 17, 18 and 33.
+
+## D42 - Q7
+
+**Reproduce the statistics of every evaluation.**
+
+Retain the evidence of every tested fit and set at the stages it actually reached. A rejected candidate gets no new access to Confirmation. A failed fit carries its failure and no invented scores. Show a curated summary first. Make details available locally by number or set, stage, policy, serving model, Segment and route.
+
+- For classification record class order, the positive class, the entire actual-by-predicted matrix, prevalence, accuracy, balanced accuracy, sensitivity, specificity, precision and F1, with per-class results where applicable. Preserve probabilities for AUC, Brier, log loss and calibration. Include threshold, equality, costs by error type and realized total cost per policy.
+- For numbers preserve residuals, predicted values, sums of absolute and squared errors, total variation, MAE, MSE, RMSE, R², median and percentile errors, bias, residual distribution and prediction interval coverage where supported.
+- For each comparison retain the two predictions or a deterministic way to regenerate them on the same rows. Show changes in loss, corrected and introduced errors, and gains over the all-row fit and each serving ancestor. Keep paired intervals respecting Units and other dependence. Report Training, Validation and Confirmation separately.
+- Record eligibility, scored and excluded counts with reasons, weights, denominators and why a measure or interval is undefined. Preserve raw counts alongside weighted results. Pool counts before computing rates. Reconstruct non-additive measures from the underlying predictions and outcomes. Counts alone cannot reproduce AUC, quantiles or paired intervals.
+
+Replay independently recalculates from outcomes, predictions and original membership. Preserve the labels, probabilities, Unit or time structure, policy and inputs required for exact reconstruction in the local packet or its replayable sources. A missing outcome permits a prediction comparison only. Owners include 05, 18, 30, 31 and 36.
+
+## D43 - Q8
+
+**Explore decisions locally and share reviewed evidence.**
+
+A single offline Report connects the executive summary, set comparison, search tree, Segments and transformations, prediction inspector, statistical verification and reproduction. Follow stable keys between them. Show accepted, rejected and skipped paths, screening evidence, constraints, complexity, costs and Training versus Validation history.
+
+The local inspector works on demand. Allow a user to change an input on a copy and recompute features, eligibility, routing, probabilities, decisions, contributions where supported and differences from the original. Preserve the original row and history. Label the exercise as a model response. It cannot establish a causal effect. For equations without an exact additive decomposition show the available evidence and identify the limitation.
+
+Keep real source rows and prediction histories local, with an explicit choice to save a trace. Shared copies permit aggregate results and synthetic examples. Review equations, rules, identifying categories, tree displays and all linked or embedded evidence before sharing. Apply configurable suppression to small groups and check whether totals or other views reveal suppressed cells. Exclude real row histories, raw identifiers, source data and executable prediction or refit scripts. A local Report can generate scripts. Scripts execute predictions or independently refit and verify. Owners include 11, 16, 17, 18, 33 and 38.
+
+## D44 - Q9
+
+**Keep the frozen winner and flag the component.**
+
+Record three independent answers. The selection record says proposed, selected or rejected and gives the screening or Validation reason. A paired independent comparison can support incremental predictive value. A separate, appropriate independent test can support the named relationship. For either check distinguish supported, inconclusive, contradicted and unchecked, with reasons and links to evidence. Show conflicting outcomes together. Keep causal questions separate.
+
+**Retain the frozen model and flag the component.** A failed, inconclusive or absent component check never triggers model selection, refitting, threshold tuning or rerouting on Confirmation. Record the flag beside the affected term, break or Segment and link it to its set. A successful forecast cannot verify each selected term. Keep the original prediction, policy and scores reproducible. Any later redesign is a separate evaluation with fresh evidence.
+
+Define families before verification. Retain the existing distinction between declared primary hypotheses and exploratory analysis, including Holm and Benjamini–Hochberg corrections as applicable. Preserve Units, clustering and temporal dependence. Use an independent check only for a frozen, eligible claim. When no valid check is available, report unchecked. Keep later monitoring separate.
+
+With known truth, measure false discovery rate, missed relationships and power. Also enforce D34’s ceiling of 5% of completely null tables with any finding. Report each measure’s denominator. On real data show the family, correction, adjusted results and uncertainty. Avoid claiming an observed false discovery proportion without truth. Owners include 19, 26, 34 and 37.
+
+## Codex's plan and this one made one, 2026-12-29
+
+After [the review of Codex's work](research/04-review-of-codex-s-work.md) and a second check of `research/v07-transfer` at `85c054f7`.
+
+## D45 - One map
+
+The user: "yes, put the single map on plan/v0.7 with your five changes." This folder is the only 0.7 map. The copies on Codex's branches are read and not kept up.
+
+- The five changes: a first ticket that joins the finished 0.6 (39); 14 grows and then prunes; 32 weighs D39's lean to the simpler model against what a strict bar costs;
+  10 compares three policies past Training's range; 34 moves up as research, its first job the broken assumption.
+- Every ticket keeps its number. Where the review of 2026-12-28 had been set beside an older ticket's text, the two are now one text.
+
+## D46 - One search that calls itself
+
+The user: "I want a cohesive map for a single recursive graph search to find the best model for a segment."
+
+**Read by the maintainer, and provisional until the user has been through it,** as [the one search](map.md#the-one-search):
+
+- A **branch** is a Segment and the model that serves it. The search runs at a branch, and a split makes new branches that run the same search.
+- Everything it can try is a **move**: a ratio, flag, break, curve or split. The branch's own residuals say which moves are worth trying (D17, D29, D33). They aren't separate searches.
+- It is a graph and not only a tree, because one Segment can be reached two ways, and is then one branch. The user's own graph of steps, as in Codex's freight search, is a different thing:
+  34 asks whether it may join as a move.
+- It keeps D29's order as the order within a round until 41 measures it, and D15: simple models while it grows, every kind of model only in the branches that are left.
+- "Node" stays the Causal graph's word.
+
+## D47 - Rebuilt in the Toolbox's own style, with the refactor first
+
+The user: "Add a refactor ticket either upfront or keep it as a standing note during the builds when you build it in your style. It's a strong source to copy from but you'll still need to
+think instead of blindly merging."
+
+Both, by the maintainer. Ticket 40 is the refactor, before any new behaviour, and changes nothing a user sees. The standing note is in the map's Notes. Nothing of Codex's branches is merged.

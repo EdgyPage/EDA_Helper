@@ -2,9 +2,15 @@
 
 Type: task
 Status: open
-Blocked by: 02, 05
+Blocked by: 02, 05, 30
+
+Design decisions · [D37](../decisions.md#d37---q2), [D41](../decisions.md#d41---q6)
 
 ## What to build
+
+**In the one search:** the first moves of [the one search](../map.md#the-one-search), and the plain model every branch starts from.
+
+**Revise transform ownership.** Apply D27 and D29 together. Keep manual changes and older transformed datasets readable. Separate raw inputs, zero flags, raw ratios, breaks, local transformations and final model scaling. Protect the raw model throughout. Record exact domain, training units, invalid values and failed power fits. Keep the 0.6 straightening path until 09 compares it. Test both new and legacy preparation and replay.
 
 [D09](../decisions.md#d09---transforms-are-chosen-in-explore-provisional) and [D27](../decisions.md#d27---transforms-leave-prepares-proposals).
 
@@ -24,6 +30,7 @@ Blocked by: 02, 05
 
 ## Done when
 
+- Replay raw, flagged, transformed and legacy inputs in their original order. Log a failed transform without assigning it a successful fit. A missing input required by the chosen equation has an explicit row-level reason.
 - Tests: prepare proposes none; one added by hand still replays; a dataset made before 0.7 runs unchanged.
 - The beginner reader has read prepare's new pages.
 

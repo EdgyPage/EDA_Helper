@@ -2,14 +2,23 @@
 
 Type: task
 Status: open
-Blocked by: 09, 13
+Blocked by: 09, 13, 41
+
+Design decisions · [D39](../decisions.md#d39---q4), [D41](../decisions.md#d41---q6)
 
 ## What to build
+
+**In the one search:** the split move, and with it the search calls itself: each side of a split is a branch that runs the whole search again.
+
+**Revise automatic segmentation.** Fit the shared shape before residual nomination. Check residuals along each allowed column, including within each side. Grow first and prune after, as below. Retest the proposed store minimum and the 17/40 over-split bend case. Include hidden numeric and multi-level interactions or explicitly state their exclusion. Test nested gates, common-cause controls, heteroscedastic noise, no split and the null-table limit.
 
 04's procedure, as `routing: "auto"` ([D13](../decisions.md#d13---the-users-own-categories-and-a-route-that-lets-the-data-speak), [D21](../decisions.md#d21---splits-nest)).
 
 - Segments found on Training by how the Target responds, on any column known before the outcome, made ones such as "weekend" included.
-- Splits nest. Each proves itself on Validation, on the rows it has left, before the full search runs inside it (D15).
+- **Grow, then prune.** Growing reads Training alone and goes on below a split that hasn't yet paid, within the limits on rows and depth. Then,
+  from the leaves up, a split stays only where it proves itself on Validation, on the rows it has left (D15, by 32's rule). Stopping at a first
+  split that doesn't win loses what hides under it: on a crossed weekend Codex's search caught 53.8 and 04's 98.7.
+- The full search over every kind of model runs only in the branches left after pruning (D15).
 - Each Segment's rule is a short list of conditions in plain words, kept in the register and the Run log, with its rows and its top
   Predictors ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 - Where nothing proves itself there is one model for all rows, and the Report says what was tried.
@@ -26,6 +35,7 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 
 ## Done when
 
+- Compare each child on its own Validation rows with the currently serving ancestor. Preserve the reason and exact evidence for opening or stopping at each depth. Test that no rejected nomination consumes Confirmation.
 - 01's tables of store kinds and weekends: how often they are found is here, and no more than 5% of tables with nothing planted are split.
 - Scripts make a flat and a nested split again. The scaling tests for the step pass.
 

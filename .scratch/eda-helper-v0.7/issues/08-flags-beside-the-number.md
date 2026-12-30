@@ -4,7 +4,13 @@ Type: task
 Status: open
 Blocked by: 05, 06
 
+Design decisions · [D41](../decisions.md#d41---q6)
+
 ## What to build
+
+**In the one search:** the flag move, at zero and the median. 10 adds the searched place.
+
+**Separate flag execution from cut discovery.** Own zero, Training median and supplied threshold execution. A value equal to the threshold stays on the lower side. Keep missing distinct and offer the number beside the flag. Ticket 10 supplies any searched place. Remove duplicate cut finding here. Test immediately below, equal, immediately above and missing on new rows.
 
 [D10](../decisions.md#d10---flags-provisional).
 
@@ -20,6 +26,7 @@ Blocked by: 05, 06
 
 ## Done when
 
+- The same rule and equality side must be visible in the log, Report, batch predictor and Replay. Preserve full-precision endpoints separately from display rounding.
 - Tests: a pile of zeros that matters is found; a flag that adds nothing is not kept; new rows are flagged by Training's median; a
   missing value stays missing.
 

@@ -4,7 +4,13 @@ Type: task
 Status: open
 Blocked by: 05
 
+Design decisions · [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39---q4)
+
 ## What to build
+
+**In the one search:** a branch is a set of rows. This index hands any branch its rows without looking for them again, and gives one Segment reached two ways the same rows.
+
+**Keep row indexing and costs.** Cache positions for each identifier and split once. Intersect by parent for nested domains. Preserve missing, Unit and order semantics. Persist enough to resume. Test parity with segments.rows_meeting and growth by rows and category count, including 300 levels. Keep the search budget visible. The example’s in-memory filtering does not meet this scaling requirement.
 
 [D20](../decisions.md#d20---rows-are-indexed-by-segment-once).
 
@@ -19,6 +25,7 @@ Blocked by: 05
 
 ## Done when
 
+- Check matching row positions for the all-row comparator, eligible ancestor and specialist. Preserve Unit membership, order and exclusion reasons so paired comparisons reconcile after resume.
 - Tests: the index gives the same rows as a direct search, missing values and nested Segments included; a resumed run reuses it.
 - A scaling test: time and memory grow with rows and not with rows times categories.
 

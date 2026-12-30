@@ -2,9 +2,13 @@
 
 Type: task
 Status: open
-Blocked by: 05
+Blocked by: 05, 31
+
+Design decisions · [D42](../decisions.md#d42---q7), [D44](../decisions.md#d44---q9)
 
 ## What to build
+
+**Keep the alarm gate.** Require positive paired improvement for bins, control the family across Predictors for bins and splines, investigate spurious Boolean Leads and report unavailable checks when a store-constant column blocks OLS or Logit. Measure both any finding per null table and per-kind alarms. Preserve power on planted curves and disclose losses. Ticket 51’s forecast permutation test cannot close this.
 
 Found by [01](01-the-adversarial-set.md), on today's Toolbox. Each says something where nothing is planted, or is silent where it shouldn't be.
 
@@ -23,6 +27,7 @@ Found by [01](01-the-adversarial-set.md), on today's Toolbox. Each says somethin
 
 ## Done when
 
+- Keep public alarms, search nominations and independent claim verification distinguishable. Supply the raw test inputs, eligibility and family information to 37. Use separate truth labels for a predictive set and for its irrelevant components.
 - On 01's Studies with nothing planted, number and yes/no, each kind of alarm is raised in at most 5%, bins included.
 - The planted curves that bins or splines found before are still found, or the loss is here with its figures.
 

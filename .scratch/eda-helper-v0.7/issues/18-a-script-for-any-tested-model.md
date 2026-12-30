@@ -2,9 +2,15 @@
 
 Type: task
 Status: open
-Blocked by: 05, 15
+Blocked by: 05, 15, 30, 31, 36
+
+Design decisions · [D36](../decisions.md#d36---q1), [D37](../decisions.md#d37---q2), [D40](../decisions.md#d40---q5), [D42](../decisions.md#d42---q7), [D44](../decisions.md#d44---q9)
 
 ## What to build
+
+**In the one search:** any fit or any branch is made again from the record, without searching.
+
+**Reproduce a fit or an entire set independently.** Generate a standalone script on demand by fit number or Set ID. Reuse the existing recipe builder and function copier. Repeat the actual fitting sample and transformations for each successful fit, including losers and early rounds. Rebuild the set and verify the recorded decision with its original comparison inputs. Independently calculate the scores and policy results for only the stages reached. Preserve older scripts and give reasons for unavailable evidence and failed fits.
 
 [D25](../decisions.md#d25---every-tested-model-has-a-number-and-a-register-holds-its-full-name): a Replay script for every model tested, not the top ones alone.
 
@@ -20,7 +26,8 @@ Blocked by: 05, 15
 
 ## Done when
 
-- Tests: on one small run, the script of every number in the register is built, run and matches. A new kind of feature with no
+- Run outside the Toolbox. Detect changed membership, a changed threshold, scores, a different winner on the same domain, and altered predictions. Replay a complete set and an early fit that never reached Confirmation. Reconstruct raw and weighted evidence separately. A later re-evaluation has its own identity. Measure packet growth.
+- Tests: on one small run, the script of every successful fit number in the register is built, run and matches. For a failed attempt verify the recorded reason instead of scoring it. A new kind of feature with no
   step fails a test.
 - What the log grew by is here.
 

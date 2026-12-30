@@ -2,9 +2,13 @@
 
 Type: task
 Status: open
-Blocked by: 09, 10
+Blocked by: 09, 10, 30, 31, 37
+
+Design decisions · [D43](../decisions.md#d43---q8), [D44](../decisions.md#d44---q9)
 
 ## What to build
+
+**Revise the shape view.** Present the estimated takeoff and its range separately from fitted breaks and operational routing thresholds. Reuse the common evidence projection. Show slope direction, intervals, thin support, a varying number of contributors to averages, Confirmation status and binding caps. Include ambiguous fits and no takeoff. No causal language. Test agreement across the Report, register and log.
 
 [D06](../decisions.md#d06---what-a-tipping-point-is-for-provisional). For each Predictor with a proven break, a chart of the relation and a sentence such as: "Late orders stay flat until about 92%
 dock use, then climb." With it: the break's interval, how many rows lie past it, and what each stretch's slope is.
@@ -15,7 +19,7 @@ dock use, then climb." With it: the break's interval, how many rows lie past it,
   doesn't settle it, which are still possible ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)).
 - A pattern and never a cause, and the wording says so once.
 - Where few rows lie past a break, or a load is averaged over a varying number of rows, it says what that puts in doubt.
-- Whether it held up on Confirmation.
+- Whether independent evidence supports the shape, reported separately from the model’s Confirmation score. Show a reason when checking was impossible.
 - Where the cap stopped the search, a sentence says so, with the setting that lifts it.
 - The model's size as its Predictors and its breaks, beside the fewest breaks that score about as well.
 
@@ -25,6 +29,7 @@ dock use, then climb." With it: the break's interval, how many rows lie past it,
 
 ## Done when
 
+- Show an accepted shape with an unchecked component and one contradicted on independent evidence. Link to the exact claim and frozen set. The displayed flags cannot alter the fitted shape or published predictions.
 - Tests: none, one and three breaks; a break with a wide interval; a break that didn't hold up.
 - The beginner reader has read it.
 

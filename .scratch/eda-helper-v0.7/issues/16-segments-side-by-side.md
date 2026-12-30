@@ -2,9 +2,13 @@
 
 Type: task
 Status: open
-Blocked by: 11, 15
+Blocked by: 11, 15, 31, 37
+
+Design decisions · [D38](../decisions.md#d38---q3), [D42](../decisions.md#d42---q7), [D43](../decisions.md#d43---q8), [D44](../decisions.md#d44---q9)
 
 ## What to build
+
+**Compare populations, routes and serving fits.** Reuse the keys in 11. For each Segment show the rule, support, transformations, main predictors, local and shared losses on identical rows, skipped alternatives, costs, fallback reasons and evidence flags. Provide separate summaries by reached Segment, route taken and fit used. Show the incremental benefit over the all-row model and each serving ancestor. Preserve the disabled-routing explanation.
 
 [D22](../decisions.md#d22---the-report-compares-segments-provisional), as a main finding: "Stores 1 to 6: back orders. Stores 7 to 12: order volume."
 
@@ -20,6 +24,7 @@ guide, `CHANGES.md`.
 
 ## Done when
 
+- Reconcile each exclusive view against overall counts while distinguishing an unseen, a missing and an under-supported level served by one fit. Keep cumulative ancestor comparisons separate. Show a loss of sensitivity hidden by better accuracy, an undefined rate and conflicting evidence. Include 300 categories and the beginner review.
 - Tests: no split, a flat one, a nested one, and 300 categories, which must stay readable.
 - The beginner reader has read it.
 
