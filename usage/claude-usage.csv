@@ -1612,6 +1612,7 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-30,4b7183b8,5ac4a4ef,report-reader,claude-haiku-5-5,-,12,24,63554,0,544761,13284,0,1,11,2,0,0,3,0,0
 2026-12-30,4c5ca92c,5ac4a4ef,report-reader,claude-haiku-5-5,-,9,18,126581,0,645608,8477,0,1,7,1,0,0,1,0,0
 2026-12-30,4ce2566c,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,17494,0,14898,2211,0,122,1,1,0,0,1,0,0
+2026-12-30,4db2e572,d56084ad,general-purpose,claude-opus-5-6,v1-51,93,200,3648373,0,26321346,122000,0,530,0,1,135,0,26,0,0
 2026-12-30,4f6e7bb2,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,28411,0,41696,4332,0,0,1,1,0,0,1,0,0
 2026-12-30,4fa3cc82,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,19769,0,14084,3492,0,0,1,1,0,0,1,0,0
 2026-12-30,4fd24468,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,24535,0,13483,6920,0,1,1,1,0,0,1,0,0
@@ -1622,10 +1623,11 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-30,58d9442f,5ac4a4ef,builder,claude-opus-5-6,-,34,68,281750,0,6500316,57333,0,24,0,0,58,0,1,0,0
 2026-12-30,59dbc31a,5ac4a4ef,report-reader,claude-haiku-5-5,-,5,10,45210,0,134789,6495,0,1,6,1,0,0,1,0,0
 2026-12-30,5a4be3ac,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,4,8,19607,0,56848,2364,0,122,1,2,0,0,1,0,0
-2026-12-30,5ac4a4ef,-,main,claude-opus-5-6,-,172,414,0,335326,127169376,118377,7,403,0,0,131,16,17,0,1
+2026-12-30,5ac4a4ef,-,main,claude-opus-5-6,-,175,420,0,338203,129912389,120084,7,410,0,0,132,16,20,0,1
 2026-12-30,5b477d04,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,17289,0,14086,2394,0,0,1,1,0,0,1,0,0
 2026-12-30,5b5c18e4,5ac4a4ef,report-reader,claude-haiku-5-5,-,6,12,52291,0,160010,9757,0,1,8,2,0,0,1,0,0
 2026-12-30,5c15a1ab,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,27264,0,40716,3698,0,0,1,1,0,0,1,0,0
+2026-12-30,5d05ea56,d56084ad,general-purpose,claude-sonnet-5-6,-,9,18,149323,0,687704,6094,0,167,0,0,19,0,0,0,0
 2026-12-30,5dd79785,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,19822,0,11519,2371,0,0,1,1,0,0,1,0,0
 2026-12-30,5e2b6535,5ac4a4ef,beginner-reader,claude-opus-5-6,-,8,16,264032,0,1068118,18023,0,25,13,0,8,0,1,0,0
 2026-12-30,5f3dc44e,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,19222,0,13483,4977,0,0,1,1,0,0,1,0,0
@@ -1688,7 +1690,7 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-30,97447f88,5ac4a4ef,report-reader,claude-haiku-5-5,-,6,12,36047,0,145671,4557,0,0,4,1,0,0,1,0,0
 2026-12-30,97e4e593,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,27589,0,42273,3328,0,124,1,1,0,0,1,0,0
 2026-12-30,989927f6,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,24816,0,11514,5467,0,1,1,1,0,0,1,0,0
-2026-12-30,996e001c,d56084ad,general-purpose,claude-opus-5-6,v1-46,37,82,354023,0,10191362,112069,0,155,0,0,55,0,37,0,0
+2026-12-30,996e001c,d56084ad,general-purpose,claude-opus-5-6,v1-46,52,112,1928147,0,14768095,136881,0,212,0,0,85,0,38,0,0
 2026-12-30,9c92276a,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,28660,0,42196,4563,0,123,1,1,0,0,1,0,0
 2026-12-30,9df724ab,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,26487,0,11514,4376,0,0,1,1,0,0,1,0,0
 2026-12-30,9ed5873a,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,19649,0,14910,2895,0,121,1,1,0,0,1,0,0
@@ -1714,7 +1716,7 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-30,b3dca0ba,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,30983,0,44007,5043,0,122,1,1,0,0,1,0,0
 2026-12-30,b44f7c2f,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,27617,0,37387,1982,0,0,1,1,0,0,1,0,0
 2026-12-30,b548bb75,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,27735,0,40207,4690,0,0,1,1,0,0,1,0,0
-2026-12-30,b7a66a28,d56084ad,general-purpose,claude-opus-5-6,v1-41,49,102,1018796,0,13947671,97533,0,153,0,0,85,0,4,0,0
+2026-12-30,b7a66a28,d56084ad,general-purpose,claude-opus-5-6,v1-41,153,310,5947892,0,61613982,166885,0,450,0,0,220,0,9,0,0
 2026-12-30,b7c4d2fe,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,18896,0,33586,3328,0,123,1,1,0,0,1,0,0
 2026-12-30,bb70adfd,5ac4a4ef,report-reader,claude-haiku-5-5,-,9,18,112277,0,519677,13126,0,1,9,1,0,0,1,0,0
 2026-12-30,bbd4f566,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,23309,0,14356,2344,0,0,1,1,0,0,1,0,0
@@ -1741,7 +1743,7 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-30,d308ec8b,5ac4a4ef,report-reader,claude-haiku-5-5,-,34,68,245963,0,4600847,25113,0,2,33,1,0,0,1,0,0
 2026-12-30,d483131d,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,23358,0,14082,3475,0,0,1,1,0,0,1,0,0
 2026-12-30,d51b55b2,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,24176,0,37170,4335,0,0,1,1,0,0,1,0,0
-2026-12-30,d56084ad,-,main,claude-opus-5-6,-,114,282,0,762568,29312865,126869,15,399,0,0,129,3,31,2,0
+2026-12-30,d56084ad,-,main,claude-opus-5-6,-,251,630,0,1135607,110831446,235345,21,941,0,0,252,5,41,2,0
 2026-12-30,d6ac21af,5ac4a4ef,report-reader,claude-haiku-5-5,-,8,16,78727,0,369179,10201,0,1,8,1,0,0,1,0,0
 2026-12-30,d6ad22e7,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,3,6,32443,0,33423,11429,0,120,1,1,0,0,1,0,0
 2026-12-30,d7995484,5ac4a4ef,copilot-proxy,claude-haiku-5-5,-,2,4,21824,0,14082,4632,0,0,1,1,0,0,1,0,0
