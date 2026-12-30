@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 02, 06, 28, 32
+Blocked by: 02, 06, 28, 32, 53
 
 Design decisions · [D37](../decisions.md#d37---q2), [D44](../decisions.md#d44---q9)
 
@@ -40,3 +40,4 @@ the guide, `CHANGES.md`.
 - Each form's script matches in a Python without the Toolbox.
 
 ## Comments
+- 2026-12-30, by [D63](../decisions.md#d63---where-the-search-breaks): **products, sums and differences are kept beside ratios.** Today's Toolbox has them (`rules.json`'s operations) and this ticket spoke of ratios alone. More than one a branch, where 53 shows that it pays.

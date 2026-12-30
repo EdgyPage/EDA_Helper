@@ -30,3 +30,4 @@ Design decisions · [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39--
 - A scaling test: time and memory grow with rows and not with rows times categories.
 
 ## Comments
+- 2026-12-30, maintainer, before the tests phase, **what is ready.** `branch.Branch.rows` is a mask of the Clean dataset's rows, and `suite_models.ModelRows.part` is -1 for a row outside. A branch's own rows are found by the mask each time. This ticket makes the index that 13 and 14 ask instead, once for all branches of a run, and says what it saves at 300 stores.

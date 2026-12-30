@@ -559,3 +559,12 @@ Measured in [51](issues/51-columns-that-repeat-each-other.md), 2026-12-30, and c
 - **On seven real tables the loss is at most 0.7% above a plain model's.** 41's search was 495% above on one. Codex's loop is ahead on three of the seven, by 0.4 to 1.5%, and behind on `modechoice`, `star98` and `fair`, by 0.4 to 18. D60's bar isn't met on those three yet: 15 has it to close.
 - On made tables whose columns repeat each other it catches 7.6 points more than 41's search. Without copies it isn't shown to match where a yes is in 2%, and does elsewhere.
 - It costs reading: the model on Wisconsin has 29 of its 30 columns, and no shorter one did as well.
+## D63 - Where the search breaks
+
+Measured in [46](issues/46-harder-tables-to-break-the-search.md) on harder tables, 2026-12-30, and computed again by separate code. The search of 41 and 51 catches 70.0 of a possible 97.4, and Codex's loop 44.7.
+
+- **Half of its failures were never proposed:** no move makes a product, a sum, a difference, a second ratio in one branch, or flags that count only together. [53](issues/53-the-moves-the-search-lacks.md) measures such moves, and 07, 08, 14 and 15 wait for it.
+- It isn't shown to match the strongest naive grid (-0.1, -4.5 to +3.6, on 25 tables), which D34 asks for. One table of parity makes the difference.
+- **Two things can't be mended by any search:** a column that fails after the model learned from it, and a yes in 2% of 1,200 rows. The Report says so (11).
+- Our own fixed numbers held when moved: none was clearly better. Codex's break places cost it nothing here, where the breaks weren't planted at them.
+- Something beyond a line was found in 1.5% of tables with nothing planted, and anything at all in 6.8%, over the limit of 5%.

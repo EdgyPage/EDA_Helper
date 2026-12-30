@@ -1,6 +1,6 @@
 # EDA Helper 0.7 handoff, 2026-12-29
 
-**One map, made from this plan and Codex's (D45).** It is built round [one search that calls itself](map.md#the-one-search) (D46), limited by the Causal graph (D48), and runs three times: readable models, black-box ones, then both (D52). 52 tickets: 13 done, three that can measure now ([46](issues/46-harder-tables-to-break-the-search.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md)), 24 to build, ten for after and three moved to 0.8 (D50).
+**One map, made from this plan and Codex's (D45).** It is built round [one search that calls itself](map.md#the-one-search) (D46), limited by the Causal graph (D48), and runs three times: readable models, black-box ones, then both (D52). 53 tickets: 15 done, three that can measure now ([46](issues/46-harder-tables-to-break-the-search.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md)), 23 to build, ten for after and three moved to 0.8 (D50).
 Building starts with [39](issues/39-join-the-finished-0.6.md), once 0.6 is finished and CI passes on dev (D01), and then the refactor, [40](issues/40-one-search-any-rows-can-run.md) (D47).
 
 Read the [decision log](decisions.md), especially [D36–D44](decisions.md#design-review-of-2026-12-28), and the [working rules](../../docs/agents/working-rules.md). Preserve the [0.6 handoff notes](handoff-notes.md), including dev’s ARIMA note.
@@ -61,7 +61,7 @@ On most single tables the methods tie. The gain is in the search.
 
 ## What is next, in order
 
-1. Measure, as the user agreed (D50): [32](issues/32-protect-the-plain-reference.md) is done, and its rule is D55. [41](issues/41-the-one-search-measured-whole.md) is done (D58). [51](issues/51-columns-that-repeat-each-other.md) is done (D62). Next, 46's tables are scored on the search it mended. [34](issues/34-timed-upstream-forecasts.md) and [46](issues/46-harder-tables-to-break-the-search.md), the harder tables, can run beside it. None touches product code.
+1. Measure, as the user agreed (D50): [32](issues/32-protect-the-plain-reference.md) is done, and its rule is D55. [41](issues/41-the-one-search-measured-whole.md) is done (D58). [51](issues/51-columns-that-repeat-each-other.md) is done (D62). 46's tables are scored (D63). Next, 53 measures the moves that are missing. [34](issues/34-timed-upstream-forecasts.md) and [46](issues/46-harder-tables-to-break-the-search.md), the harder tables, can run beside it. None touches product code.
 2. When 0.6 is finished: [39](issues/39-join-the-finished-0.6.md), then [40](issues/40-one-search-any-rows-can-run.md).
 3. Then the order in [the map](map.md#the-build). At most two or three tickets in explore at once, and none that share a file.
 4. After 20, decide on each of the rest (D02).

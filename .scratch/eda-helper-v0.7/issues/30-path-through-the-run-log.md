@@ -27,3 +27,8 @@ Resume at a branch and obtain the same sequence. Reorder predictors and preserve
 - 2026-12-30, from 39: Codex's logging patch, held on `research/v07-explore-log` (8 files, +177 lines), still applies cleanly to 0.6's finished code. It logs the best fit of each model in each cycle on Training and Validation (`search_progress`). Read it for that,
   and write it again on 40's one place where a fit begins, with a row for every fit and branch. Its rows for the leader alone wouldn't draw 43's page.
 - 2026-12-30, from [05's reader](../reports/05-beginner-reader.md), for this ticket: a fit replaced after a Decision has the same full name as the one before, and nothing says which stands. The register should. And dozens of rows read "to check a feature": the full name should say which feature.
+- 2026-12-30, maintainer, before the tests phase, **what is ready.** `moves.Record` holds each offer, fit, read and choice of a branch with its reason, `model_tried` has a row for each fit by number (05), and `run_log.register` makes the register from the log.
+  - So this ticket writes the record's offers and choices to the log as rows of their own, with the branch's ID, its parent (none for the first), depth and round, and what was refused before a fit, with why. A log that grew by a row for each option of each stage stays small: say by how much.
+  - 42's branch says which columns it may read: the branch's first row holds that, and the graph's version.
+  - Today there is one branch a Target and no split. The rows must hold a tree of them, and a split pruned later, without a new kind of row: test that on a made record.
+  - 43 draws its page from these rows alone. Read its "What to build" first, and check that each thing it draws has a row.

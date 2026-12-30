@@ -34,3 +34,4 @@ dock use, then climb." With it: the break's interval, how many rows lie past it,
 - The beginner reader has read it.
 
 ## Comments
+- 2026-12-30, by [D63](../decisions.md#d63---where-the-search-breaks), **what the Report has to say of what it can't find:** which combinations the search never looked at; with under 40 yeses, that it looked for lines alone; and the column that a forecast leans on most, with what it would catch without it, since a column that fails later can make a forecast worse than a guess and no earlier row warns of it.

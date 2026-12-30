@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 05, 06
+Blocked by: 05, 06, 53
 
 Design decisions · [D41](../decisions.md#d41---q6)
 
@@ -31,3 +31,4 @@ Design decisions · [D41](../decisions.md#d41---q6)
   missing value stays missing.
 
 ## Comments
+- 2026-12-30, by [D63](../decisions.md#d63---where-the-search-breaks): a flag at the median can matter only together with another. 53 says whether and how such pairs are offered.

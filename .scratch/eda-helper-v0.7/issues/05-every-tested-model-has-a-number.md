@@ -99,3 +99,4 @@ Today `model_cards.model_id_of` names a fit by its Target and row, such as `orde
 | The register of a run's fits, from its log | `run_log.register_of` (0.7's 05) |
 
 - 2026-12-30, maintainer, **merged beside 42.** Each Target's fits are numbered under the branch that its Causal graph limits. Three sentences of the reader's list were untrue and are mended: the hash is the same within one version, a run that goes on after a Decision takes new numbers, and some fits have none.
+- 2026-12-30, maintainer, **checked.** All 625 tables of the seven Workflows' small runs are the same but for times and memory, and so are the ten leaderboards, once the new `number` and `full_name` are left out. The searched run has 170 fits, numbered 1 to 170, 33 kept, in a register of 243 KB. The standard tests pass beside 42.
