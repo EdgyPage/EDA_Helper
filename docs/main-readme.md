@@ -891,7 +891,7 @@ this page. The sections before it are for when you need them.
   `copilot/00-start-here.md` into a new Copilot chat: it says which other Copilot file to load
   for each task.
 
-## The other five Workflows
+## The other Workflows, in brief
 
 Each starts as steps 14 to 16 do, with `study.new_run`, and its Workflow notebook's text says
 what to write in its Run file. Each reads a Clean dataset, named in `inputs.clean_datasets`. On the
