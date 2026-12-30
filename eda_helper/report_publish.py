@@ -79,10 +79,13 @@ from .text import number_text
 _LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
-# What the Report of a run that holds no run log says of its Replay scripts.
-_NO_SCRIPT = ("A Replay script is made from the log, so none of its models has one. A new run "
-              "writes a log. To get a Replay script, start a new run of prepare, and then "
-              "explore again in a new run.")
+def _no_script_text(workflow: str) -> str:
+    """What the Report of a run of `workflow` that holds no run log says of its Replay scripts.
+    prepare writes none itself, so its Report names explore."""
+    then = "explore" if workflow == "prepare" else workflow
+    return ("A Replay script is made from the log, so none of its models has one. A new run "
+            "writes a log. To get a Replay script, start a new run of prepare, and then "
+            f"{then} again in a new run.")
 
 
 def _run_versions(run_folder: Path, *, rebuilt: bool) -> dict[str, str]:
@@ -157,7 +160,8 @@ def _write_reproduction(packet: Path, inputs: StepInputs, plan: report.ReportPla
     _write_rows(packet, inputs, origins)
     if log is None:
         guide = report.guide_link(GUIDE_ENTRY, links, fallback="")
-        replay_html = f"<p>{html_page.escaped_text(f"{NO_LOG} {_NO_SCRIPT}")} {guide}</p>"
+        text = f"{NO_LOG} {_no_script_text(content['workflow'])}"
+        replay_html = f"<p>{html_page.escaped_text(text)} {guide}</p>"
     else:
         write_log(packet, log)
         replay_html = write_replay_scripts(packet, log, links,

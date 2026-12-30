@@ -36,9 +36,10 @@ from eda_helper.run_file import starting_run_file
 
 def publication(folder: Path, count: int, *, body: str = "",
                 required: tuple[str, ...] = (),
-                chosen: list[str] | None = None) -> Callable[[], Path]:
+                chosen: list[str] | None = None,
+                workflow: str = "explore") -> Callable[[], Path]:
     folder.mkdir()
-    content = starting_run_file("explore")
+    content = starting_run_file(workflow)
     content["report"].update(preferred_page_mib=1, warning_page_mib=2, memory_share=0.25,
                              topics=chosen)
     inputs = StepInputs(run_file={**content, report.NOTES_SECTION: {}},
@@ -56,6 +57,16 @@ def publication(folder: Path, count: int, *, body: str = "",
         return publish(folder, inputs, plan, tuple(contributions), content, rebuilt=False)
 
     return run
+
+
+@pytest.mark.parametrize(("workflow", "again"), [
+    ("explore", "explore"), ("effects", "effects"), ("describe", "describe"),
+    # prepare writes no Replay script itself.
+    ("prepare", "explore")])
+def test_a_report_with_no_run_log_names_the_run_to_make_again(
+        tmp_path: Path, workflow: str, again: str) -> None:
+    overview = publication(tmp_path / "run", 1, workflow=workflow)().read_text(encoding="utf-8")
+    assert f"start a new run of prepare, and then {again} again in a new run" in overview
 
 
 def test_warning_includes_the_bytes_of_resolved_library_links(tmp_path: Path) -> None:
