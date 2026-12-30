@@ -63,3 +63,4 @@ A new module for the router, `steps_explore_model_leaderboards.py`, `steps_explo
 ## Comments
 
 - 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): before this is done, run the Toolbox's search on a part of Codex's tables beside its loop. A group where ours is behind is a finding here, and not left for 19.
+- 2026-12-30, by [D62](../decisions.md#d62---how-a-branch-finds-its-own-columns): at the end the one model must beat the average by over 1 standard error on the rows Training left out, or the average stands in its place. The plain reference is a ridge on every column. Whatever is served must beat the average on Validation, or nothing is said to be found. The other bars stay as above.

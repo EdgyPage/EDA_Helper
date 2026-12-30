@@ -73,3 +73,4 @@ Blocked by: 40
 | The stages of a search, from its record | `moves.Record.stages` (0.7's 52) |
 | The candidate a search took for each model | `moves.Record.candidates_taken` (0.7's 52) |
 | What a candidate of the search reads at its choices | `steps_explore_search_fits._SearchRows.reads_of` (0.7's 52) |
+- 2026-12-30, maintainer, **the checks still owed, and merged.** *[The byte check](../../byte-check/e5be1f98-2d8ce2d8.md):* all 3,779 files are the same. *The scaling tests* of the search's six test files pass, run alone. The standard tests pass on the merged code. The design record is [0005](../../../docs/adr/0005-search-moves.md), "Move" is in the glossary, and the rows are in the one-function table.

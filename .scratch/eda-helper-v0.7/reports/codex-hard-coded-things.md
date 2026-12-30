@@ -90,3 +90,4 @@ Ours were tuned on our tables too, so they get the same suspicion: 24 places, at
 ## Log
 
 - 2026-12-30: started. Read whole: the loop, the first search's `search.py` and `study.py`, `scale_search.py`, `scale_units.py`, `matched_search.py`, `health_fit.py`, `freight_graph.py`, `freight_nodes.py`. In part: `discovery.py`, `wave_*.py`, `tools/model_paths/`. The break places were moved and measured.
+- 2026-12-30: **where Codex's loop was right and ours wrong.** It starts from a model on every column and only adds to it. On real data whose columns repeat each other that held up, where our search kept nothing. 51 takes the idea in another form. On seven real tables ours is now level or ahead on four. The loop is ahead on `anes96` (-6.1% against -4.6%), Wisconsin (0.0 against +0.7) and `randhie` (0.0 against +0.4).

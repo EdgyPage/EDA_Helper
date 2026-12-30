@@ -187,3 +187,4 @@ At most 10,000 rows a table. Two processes, at the lowest priority, through `too
   - A wave that no transform draws, one of Codex's tables, was left out: ticket 03 has measured one.
 - 2026-12-30, maintainer, **checked.** Counted again from the raw results by separate code: 487 of 496 cells reach 80, the same nine don't, and the closest simpler form is 0.978. Three open plans written out by hand from their words (a moving break by a rate, one by staff, and parity of three flags) draw the generator's truth exactly. A separate
   fit of the first catches 99.0 at 1,200 rows, where the table here says 99.2. A sealed plan refuses to be drawn. The scripts stay on `research/v07-46-harder-tables`.
+- 2026-12-30, maintainer: 41's search with 51's columns is the search to score, frozen as it stands on `research/v07-51-close-columns`. Its rules are written before the run, on seeds of its own (46 and 4646 are spent).

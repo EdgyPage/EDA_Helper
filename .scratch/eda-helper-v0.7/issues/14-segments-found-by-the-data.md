@@ -47,3 +47,4 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
   that a Segment's edge is certain. A child has two starts, its own search and its parent's terms. A split must gain by its branches' own models and by the lines that asked for it.
 
 - 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): before this is done, run the Toolbox's search on a part of Codex's tables beside its loop. A group where ours is behind is a finding here, and not left for 19.
+- 2026-12-30, by [D62](../decisions.md#d62---how-a-branch-finds-its-own-columns): the lines of a split, and slopes that vary, have a ridge of 1. A child finds its columns by 51's steps on its own rows, beside its parent's terms fitted again.

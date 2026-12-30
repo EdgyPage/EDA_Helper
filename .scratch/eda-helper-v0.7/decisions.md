@@ -550,3 +550,12 @@ The user, 2026-12-30: "Do a safety push once the graph search has been confirmed
 - **First,** when 52 is merged: the standard tests pass and the byte check finds no difference. **Second,** when 14 and 15 are done and the search at least matches Codex's on its own tables (D60).
 - The maintainer pushes `dev` alone, after the drift review, the usage and CI records, and a look at every commit for a local path or an email. Never `main`, no export, and the version stays.
 - It is for these two pushes. Any other waits for the user's word.
+## D62 - How a branch finds its own columns
+
+Measured in [51](issues/51-columns-that-repeat-each-other.md), 2026-12-30, and computed again by separate code. It replaces 03's rule that each line must prove itself beside all the others.
+
+- **Columns are added one at a time,** each held back a little, and rows left out of Training say how many. All stay unless fewer are clearly better. 03's proven ones stand first.
+- **The model as a whole is proven, and no line has to be.** In tables with nothing planted, something beyond a line is served in 0.8% and anything at all in 4.3% (3.0 to 6.3, so the limit of 5% isn't shown to hold with lines counted).
+- **On seven real tables the loss is at most 0.7% above a plain model's.** 41's search was 495% above on one. Codex's loop is ahead on three of the seven, by 0.4 to 1.5%, and behind on `modechoice`, `star98` and `fair`, by 0.4 to 18. D60's bar isn't met on those three yet: 15 has it to close.
+- On made tables whose columns repeat each other it catches 7.6 points more than 41's search. Without copies it isn't shown to match where a yes is in 2%, and does elsewhere.
+- It costs reading: the model on Wisconsin has 29 of its 30 columns, and no shorter one did as well.
