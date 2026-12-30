@@ -69,7 +69,7 @@ jobs:
           restore-keys: walked-runs-${{ matrix.python }}-${{ matrix.libraries }}-${{ matrix.shard }}-
       # The walks restored, listed by name, the list's time marking the tests' start.
       - run: mkdir -p "$EDA_HELPER_WALKED_RUNS" && ls "$EDA_HELPER_WALKED_RUNS" > "$RUNNER_TEMP/walks-restored"
-      - run: python tools/run_tests.py standard --shard ${{ matrix.shard }}/4 --durations=0
+      - run: python tools/run_tests.py standard --shard ${{ matrix.shard }}/4 --durations=0 --dist worksteal
       # Each walk no test read since the start is removed (a read touches its `done` file); the
       # save runs only when a walk is left that was not restored.
       - id: walks
