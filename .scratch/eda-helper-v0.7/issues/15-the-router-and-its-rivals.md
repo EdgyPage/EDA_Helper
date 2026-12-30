@@ -25,6 +25,7 @@ The three are compared on the same rows, with the gaps between them and their in
 - **The five are different answers.** Two that differ in their settings alone, or that predict nearly the same for every row, are one entry, by its best, and the entry says how many it stands for. How near is near is measured here and written down.
 - The first is the search's winner by 32's rule. Where a simpler answer wins though another scored better, the list says so in place of looking out of order.
 - Each has its number, full name, Segments, size, scores with their intervals, its gap to the first and the signal it recovered (45).
+- **Each family's best stays beside the lists, wherever it ranks,** as today, so that no family hides behind the winner (`family_best`). A family is readable or black-box, so it stands beside its own search's list. A set is no family: its models are named with theirs.
 - `suite.leaderboard` says how many. It is 10 today, and 5 becomes the default. A search with fewer different answers shows those it has.
 - **All five of each are checked on Confirmation once,** and each is shown beside its Validation score. The winner was fixed before, and no result there changes the order or the pick. The intervals allow for how many are checked.
 
