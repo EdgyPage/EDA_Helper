@@ -51,6 +51,7 @@ from eda_helper.report_history import published_generation
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, prepared_study,
                            printed_by, save_as_before_0_6)
+from report_checks import file_names_in
 
 ROWS = 3_000
 RAW_FILE = "orders.csv"
@@ -170,7 +171,8 @@ class Explored:
     @property
     def recipe(self) -> Path:
         """The shallow tree's recipe in the run's Data packet."""
-        return self.run_folder / "packet" / "replay" / f"{MODEL}.json"
+        packet = self.run_folder / "packet"
+        return packet / "replay" / f"{file_names_in(packet)[MODEL]}.json"
 
     @property
     def functions_file(self) -> Path:
@@ -325,7 +327,7 @@ def built_elsewhere(recipe: bytes, folder: Path, *, seconds: int, locales: list[
     own, where the builder may open nothing but that recipe and what it writes beside it."""
     alone = folder / "alone"
     alone.mkdir(parents=True)
-    path = alone / f"{MODEL}.json"
+    path = alone / f"{json.loads(recipe)['model']}.json"
     path.write_bytes(recipe)
     built = fresh_python(BUILD_ELSEWHERE, [str(TOOLBOX), str(path), str(seconds), *locales],
                          folder, variables)
@@ -446,7 +448,7 @@ def test_a_long_name_in_a_recipe_stays_within_the_width_and_reads_the_same(
 def test_the_script_matches_without_the_toolbox(explored: Explored, tmp_path: Path,
                                                 packet_of: Callable[[Path], Path]) -> None:
     packet = packet_of(explored.run_folder)
-    ran = finished(packet / "replay" / f"{MODEL}.py", tmp_path / "away")
+    ran = finished(packet / "replay" / f"{explored.recipe.stem}.py", tmp_path / "away")
     assert ran.result["verdict"] == "matches"
     assert ran.result["differences"] == []
     assert_every_score_is_made_again(ran.result)
@@ -681,7 +683,7 @@ def test_a_wrong_study_folder_is_named_and_not_called_lost_data(explored: Explor
 def test_the_packet_s_readme_says_how_to_run_the_script(small_walk: Explored) -> None:
     path = small_walk.run_folder / "packet" / "README.md"
     assert path.is_file(), "The packet has no README."
-    assert re.search(rf"python \S*{MODEL}\.py", path.read_text(encoding="utf-8"))
+    assert re.search(r"python \S*model-\d+\.py", path.read_text(encoding="utf-8"))
 
 
 def test_the_packet_s_trace_lists_the_script_s_two_files(small_walk: Explored) -> None:
@@ -697,7 +699,7 @@ def test_a_study_made_before_0_6_gets_no_script_and_the_report_says_so(
     The script the run left before goes too, with all it left when it was run: it would be
     read as this Report's."""
     for packet in (explored.run_folder, published_generation(explored.run_folder)):
-        script = packet / "packet" / "replay" / f"{MODEL}.py"
+        script = packet / "packet" / "replay" / f"{explored.recipe.stem}.py"
         finished(script, tmp_path / f"away-{packet.name}")
         assert (script.parent / "__pycache__").is_dir()
     profile_file = explored.clean_folder / "profile.json"
@@ -710,7 +712,7 @@ def test_a_study_made_before_0_6_gets_no_script_and_the_report_says_so(
     with fewer_resamples():
         printed = printed_by(opened_run(explored.study_folder, "models").go)
     assert "no step ran" in printed
-    assert not list((explored.run_folder / "packet").rglob(f"{MODEL}.py"))
+    assert not list((explored.run_folder / "packet").rglob("model-*.py"))
     assert list((explored.run_folder / "packet" / "replay").iterdir()) == []
     pages = published_generation(explored.run_folder).glob("*.html")
     text = " ".join(re.sub(r"<[^>]+>", " ", page.read_text(encoding="utf-8"))

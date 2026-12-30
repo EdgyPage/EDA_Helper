@@ -31,7 +31,7 @@ from .report_pages import Section, page_pattern
 from .report_topics import Contribution
 from .run_log import ACTIONS
 from .run_log.actions import PERSON, TOOLBOX, log_contents_text
-from .run_log.log import sources_of_link, standing_rows
+from .run_log.log import number_and_name_of, sources_of_link, standing_rows
 from .run_file import SETTINGS
 from .run_plan import LEADERBOARD_PREFIX, LEAVE_OUT_PREFIX
 from .steps_explore_run_log import RANKED_BY
@@ -130,11 +130,13 @@ def how_this_run_decided(inputs: StepInputs, links: report.ReportLinks) -> list[
     if links.log is None:
         return [Section(key="no_log", label="No run log",
                         finding=f"<p>{page.escaped_text(NO_LOG)}</p>")]
-    standing = standing_rows(links.log)
+    # The register holds the fits tried, a thousand or more, and this page a run's choices.
+    log = [row for row in links.log if row.action != "model_tried"]
+    standing = standing_rows(log)
     sections = [_picked_section(standing, links), _linked_section(standing, links),
                 _left_out_section(standing, links), _scripts_section(links),
-                _contents_section(links.workflow), _log_section(links.log, links),
-                *_lives_sections(links.log, links), _actions_section(links.log)]
+                _contents_section(links.workflow), _log_section(log, links),
+                *_lives_sections(log, links), _actions_section(log)]
     return [section for section in sections if section is not None]
 
 
@@ -325,6 +327,7 @@ def _listed(rows: list[LogRow], links: report.ReportLinks) -> str:
     """Each of `rows` as a line: what it is about, what was decided and by whom, then its reason
     and its evidence. What the rows say of one model is one line, and so is what they say of one
     Proposal: the column it left out, and the person's answer."""
+    names = _full_names_in(links.log)
     lines: dict[object, list[LogRow]] = {}
     for row in rows:
         # A model picked for several classes is a pick for each.
@@ -334,16 +337,26 @@ def _listed(rows: list[LogRow], links: report.ReportLinks) -> str:
         elif _proposal_of(row):
             about = _proposal_of(row)
         lines.setdefault(about, []).append(row)
-    return f"<ul>{''.join(_line_html(line, links) for line in lines.values())}</ul>"
+    return f"<ul>{''.join(_line_html(line, names, links) for line in lines.values())}</ul>"
 
 
-def _line_html(rows: list[LogRow], links: report.ReportLinks) -> str:
-    """The line of `_listed` for `rows`, which are about one thing."""
+def _full_names_in(log: list[LogRow]) -> dict[str, str]:
+    """The number and full name of each model that a fit of `log` gives them, by the model's
+    identifier."""
+    return {row.model: number_and_name_of(row.parameters["fit"], row.parameters["full_name"])
+            for row in log if row.action == "model_fitted" and "fit" in row.parameters}
+
+
+def _line_html(rows: list[LogRow], names: dict[str, str], links: report.ReportLinks) -> str:
+    """The line of `_listed` for `rows`, which are about one thing. A model with a full name in
+    `names` has it after its identifier."""
     if len(rows) > 1:
         # What says most comes first.
         rows = sorted(rows, key=lambda row: (*_OUTCOMES, "column_left_out", *_WENT_AHEAD
                                              ).index(row.action))
     said = _parts_html(rows[0])
+    if rows[0].model in names:
+        said[0] = f"{said[0]} ({page.escaped_text(names[rows[0].model])})"
     for other in rows[1:]:
         said.append(f"and {_in_words(other.action)}, {_by_and_row(other)}")
     why = []
@@ -425,7 +438,8 @@ def _log_section(rows: list[LogRow], links: report.ReportLinks) -> Section:
            "column filter also finds the rows about several columns, such as a choice that "
            f"left some out.{details} What an answer such as yes or no means "
            "depends on the action: read it under What each action means. The Data packet's "
-           "run-log.csv holds the same rows, with every parameter of each.</p>")
+           "run-log.csv holds the same rows, with every parameter of each, and a row for each "
+           "model an explore run tried, which its model-register.csv lists by number.</p>")
     return Section(key="log", label="The whole log", finding=finding, how_we_know=how)
 
 
@@ -486,9 +500,9 @@ def _lives_sections(rows: list[LogRow], links: report.ReportLinks) -> list[Secti
     intro = ("<p>Open a model to read every row the log holds of it, in order. A model is "
              "named by its identifier, which its Model card and the Leaderboard's file give "
              "too. After it comes what became of the model, where the log says. A life opens "
-             "on the model's settings and its score. A step's parameters are the same details "
-             "by their names in the log, and the Data packet's run-log-actions.csv says what "
-             "each holds.</p>")
+             "on the model's number and full name, its settings and its score. A step's "
+             "parameters are the same details by their names in the log, and the Data packet's "
+             "run-log-actions.csv says what each holds.</p>")
     sections = []
     for target, models in lives.items():
         place = _place_html(target, links)
@@ -535,12 +549,15 @@ def _life_html(model: str, rows: list[LogRow], replaced_by: dict[int, int],
 
 def _in_short_html(rows: list[LogRow], replaced_by: dict[int, int]) -> str:
     """What a life of the model whose `rows` these are opens on, from the rows that still stand:
-    what it reads, its settings and its scores."""
+    its number and full name, what it reads, its settings and its scores."""
     said = []
     for row in rows:
         if row.number in replaced_by:
             continue
         if row.action == "model_fitted":
+            if "fit" in row.parameters:
+                said.append(number_and_name_of(row.parameters["fit"],
+                                               row.parameters["full_name"]))
             read = row.parameters["predictors"]
             said.append(f"Reads: {joined_as_list(read) if read else 'no Predictor'}")
             said.append(f"Settings: {_settings_text(row)}")

@@ -32,6 +32,12 @@ class Branch:
     columns: tuple[str, ...] | None = None
     models: tuple[str, ...] | None = None
 
+    @property
+    def identifier(self) -> str:
+        """The branch's name in the register of a run's fits: its Target's first, since a search
+        has one branch."""
+        return f"{self.target}-branch-1"
+
     def may_read(self, column: str) -> bool:
         """Whether the branch may read `column`: its Target, or one of its `columns`. It isn't
         told which column is the Unit key, so what reads that key allows it itself."""

@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import report_checks
+from report_checks import file_names_in
 from scaling import check_peak_flat, new_folder_in
 from test_dashboard import take_away_of
 from test_report import CLEAN, graph_request, write_orders_clean_dataset
@@ -2485,24 +2486,49 @@ def test_a_run_gone_on_from_the_models_step_equals_a_new_run_file_for_file(
 
 
 # What differs between two runs of one Run file: each run's own times, memory and sittings, and
-# its log, which keeps what it decided before the Run file changed.
+# its log and the register made from it, which keep what it decided and tried before the Run
+# file changed.
 OWN_RECORDS = ("run-summary", "run-step-times", "confirmation-openings", "run-plan-estimate",
-               "run-log")
+               "run-log", "model-register")
+
+
+def by_identifier(text: str, identifiers: dict[str, str]) -> str:
+    """`text` with each model named by its identifier in place of its number, given
+    `identifiers` by the name of the model's files. The lines of a script wrap by the length of
+    that name, so every space is one."""
+    for name, model in identifiers.items():
+        number = name.removeprefix("model-")
+        text = re.sub(rf"\bmodel(-|__){number}(?!\d)", model, text)
+        text = re.sub(rf'"number": {number}\b', f'"number": "{model}"', text)
+        # A leaderboard holds the number after the identifier.
+        text = text.replace(f",{model},{number},", f",{model},,")
+    return " ".join(text.split())
 
 
 def results_by_file(run_folder: Path) -> dict[str, str]:
     """Each result file's hash, by its path in the run's folder: the Data packet's tables and
-    tests, and the models, all but the run's own records of its time and the trace's hashes of
-    them."""
+    tests, and the models, all but the run's own records of its time and the trace's hashes.
+    A model is named by its identifier: its number counts the fits the run made before its Run
+    file changed too."""
+    identifiers = {name: model for model, name in file_names_in(run_folder / "packet").items()}
     found = {}
     for folder in ("packet", "models"):
         for path in sorted((run_folder / folder).rglob("*")):
             if path.is_file() and not path.stem.startswith(OWN_RECORDS):
-                name = path.relative_to(run_folder).as_posix()
+                name = by_identifier(path.relative_to(run_folder).as_posix(), identifiers)
                 content = path.read_bytes()
+                if path.suffix in (".csv", ".json", ".md", ".py"):
+                    content = by_identifier(content.decode("utf-8"),
+                                            identifiers).encode("utf-8")
                 if name == "packet/trace.json":
+                    # A file that names a model by its number has a hash of its own in each
+                    # run. So each hash is checked to be its file's, and the files are compared.
+                    for traced, entry in json.loads(path.read_text("utf-8"))["files"].items():
+                        assert entry["sha256"] == run_file.hash_of_file(
+                            run_folder / "packet" / traced)
                     trace = json.loads(content)
-                    trace["files"] = {traced: entry for traced, entry in trace["files"].items()
+                    trace["files"] = {traced: entry["step"]
+                                      for traced, entry in trace["files"].items()
                                       if not Path(traced).stem.startswith(OWN_RECORDS)}
                     content = json.dumps(trace).encode("utf-8")
                 found[name] = hashlib.sha256(content).hexdigest()

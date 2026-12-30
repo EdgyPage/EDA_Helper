@@ -62,6 +62,7 @@ from explore_walks import (Stopped, decide_warned, edit_run_file, fewer_resample
                            go_to_the_end, narrowed_run_file, new_explore_run, opened_run,
                            prepared_study, printed_by, read_content,
                            save_as_before_0_6, stopped_at, stub_report_in_place)
+from report_checks import file_names_in
 from scaling import check_time_scales
 from test_replay_script import lists_in
 from test_report_run_log import (
@@ -859,7 +860,8 @@ def test_each_opening_of_confirmation_has_a_row_after_the_model_is_picked(walk: 
 def test_a_model_has_one_identifier_in_the_log_its_card_the_leaderboard_and_its_script(
         walk: Logged) -> None:
     cards = walk.cards()
-    named = {row.model for row in standing_rows(walk.rows) if row.model}
+    named = {row.model for row in standing_rows(walk.rows)
+             if row.model and row.action != "model_tried"}
     assert named == set(cards)
     assert {name: card["model_id"] for name, card in cards.items()} == {
         name: name for name in cards}
@@ -868,7 +870,8 @@ def test_a_model_has_one_identifier_in_the_log_its_card_the_leaderboard_and_its_
     assert set(boards) <= set(cards)
     assert all(boards.values())
     scripts = {path.stem for path in (walk.packet / "replay").glob("*.json")}
-    assert scripts and scripts <= set(cards)
+    names = file_names_in(walk.packet)
+    assert scripts and scripts <= {names[model] for model in cards}
 
 
 def test_each_link_used_and_each_node_added_has_a_row(
@@ -892,7 +895,7 @@ def test_a_model_is_followed_through_its_own_rows_and_its_predictors(walk: Logge
     model = model_named(EXPLAINED, name)
     followed = run_log.follow_model(walk.rows, model)
     assert [row.number for row in followed] == sorted(row.number for row in followed)
-    assert {row.model for row in followed} == {model, ""}
+    assert {row.model for row in followed} == {model, file_names_in(walk.packet)[model], ""}
     assert {row.target for row in followed} <= {EXPLAINED, ""}
     actions = Counter(row.action for row in followed)
     assert actions["model_fitted"] == 1
@@ -955,7 +958,9 @@ def files_not_made_again(packet: Path, folder: Path) -> list[str]:
 
 def test_every_script_is_made_again_from_the_log_alone_byte_for_byte(walk: Logged,
                                                                      tmp_path: Path) -> None:
-    assert {path.stem for path in (walk.packet / "replay").glob("*.json")} == set(walk.cards())
+    names = file_names_in(walk.packet)
+    assert {path.stem for path in (walk.packet / "replay").glob("*.json")} == {
+        names[model] for model in walk.cards()}
     assert files_not_made_again(walk.packet, tmp_path / "again") == []
 
 

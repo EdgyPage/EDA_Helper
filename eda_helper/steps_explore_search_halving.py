@@ -13,6 +13,7 @@ import numpy as np
 from . import search
 from .clean_dataset import CONFIRMATION, PARTS
 from .costs import StatedCost, model_cost_of
+from .fit_numbers import fits_asked_for
 from .halving import (
     FIT_MEMORY_LIMIT, HALVING_SEED, RUNG_TRAINING_ROWS, HalvingCandidate, round_charges,
     round_samples, run_halving, search_candidates_of,
@@ -140,8 +141,9 @@ def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],
     """A halving candidate's Validation loss: `model` at `settings` with stage `choices`,
     put in the search's record, whose path counts each loss asked for, measured or read, as a
     fit spent, as the halving charges it."""
-    loss = _score_on_validation(found, model, choices, settings, training, validation)
+    with fits_asked_for() as asked:
+        loss = _score_on_validation(found, model, choices, settings, training, validation)
     score, interval = loss if isinstance(loss, tuple) else (None, None)
     found.record.add(FIT, HALVING_STEP, model, _settings_text(settings), score=score,
-                     interval=interval)
+                     interval=interval, number=asked.last)
     return loss

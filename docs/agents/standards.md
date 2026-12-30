@@ -543,6 +543,14 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The branch of every row, with the columns its Target may read | `steps_explore._branch_of` (0.7's 42) |
 | The Grouping and Period columns that may make a Target's Segments | `steps_explore._segment_columns_of` (0.7's 42) |
 | The Nodes of a Causal graph a model reads, and which help it | `steps_explore_node_gains.graph_nodes_table_of` (0.7's 42) |
+| Numbering a fit of the models step as it begins | `fit_numbers.begin_on_rows`, or `fit_numbers.begin` for one not on `ModelRows` (0.7's 05) |
+| Making again, under its number, a fit a stopped run no longer holds | `fit_numbers.reuse_number` (0.7's 05) |
+| The fingerprint of what a fit reads | `fit_numbers.DesignFingerprints.of` (0.7's 05, moved from `steps_explore_model_rows`) |
+| A fit's full name in plain words | `model_cards.full_name_of`, and `model_cards.full_name_of_fit` for a `FittedModel` (0.7's 05) |
+| A fit's number with its full name, as a page names it | `run_log.log.number_and_name_of` (0.7's 05) |
+| The name of a numbered fit's files, and the number in it | `run_log.log.numbered_name_of`, `run_log.log.number_in_name` (0.7's 05) |
+| The name of each saved fit's files in a run, by its number | `predictions._saved_files_of` (0.7's 05) |
+| The register of a run's fits, from its log | `run_log.register.register_of` (0.7's 05) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

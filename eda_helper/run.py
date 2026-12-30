@@ -129,6 +129,7 @@ from .graph_menu import (ModelCurveDrawing, datasets_requests_read, model_curve_
 from .run_log import read_log, record_action
 from .run_log.actions import PERSON
 from .run_log.log import settled_text, with_answers, with_step_rows, write_log
+from .run_log.register import write_register
 from .run_log.lineage import (
     GOING_AHEAD,
     check_change_records,
@@ -140,16 +141,17 @@ from .run_log.lineage import (
     stands,
     write_lineage,
 )
+from .fit_numbers import numbered_fits
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .model_cards import card_id_of, model_id_of
 from .model_weights import WEIGHT_ENDINGS, has_weights, write_weights
 from .predict_script import build_scripts
 from .interactions import saved_interaction_of
-from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_model_file,
+from .predictions import (MODELS_FOLDER, FittedModel, load_model_file,
                           model_path_of, model_target_folder_of, open_saved_model,
                           paired_targets_of, read_model_hashes, read_model_rows,
-                          write_model_file, write_model_hashes)
+                          saved_fit_names, write_model_file, write_model_hashes)
 from .records import ArtifactData, ChangeRecord, Decision, GraphRequest, LineageEntry
 from .records import Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
@@ -455,8 +457,9 @@ class Run:
         """Build a model's scripts again from their recipes, such as after you changed or
         deleted one.
 
-        `model` is the model's identifier, which its Model card in the Report gives, such as
-        "late-logit-full": the Target late, the model logit and the full Predictor set.
+        `model` is the model's number in the run, such as "7", or its identifier, such as
+        "late-logit-full": the Target late, the model logit and the full Predictor set. Its
+        Model card in the Report gives both.
         For a run of effects, experiment, forecast, periods or describe, it is a script's name
         without `.py`, such as "effects-delivery_days" or "forecast".
 
@@ -623,7 +626,9 @@ def _log_step(run_folder: Path, step_name: str, results: dict[str, StepResult],
     made = [*result.log_rows, *_rows_of_changes(result, content)]
     rows = with_step_rows([] if earlier_rows is None else earlier_rows, step_name, made,
                           proposals, targets)
-    write_log(packet, with_answers(rows, proposals, content["decisions"], targets))
+    rows = with_answers(rows, proposals, content["decisions"], targets)
+    write_log(packet, rows)
+    write_register(packet, rows, run_folder.name)
 
 
 def _rows_of_changes(result: StepResult, content: dict[str, object]) -> list[LogRow]:
@@ -713,10 +718,12 @@ def _fit_and_write_models(run_folder: Path, inputs: StepInputs) -> StepResult:
     result = StepResult()
     files = _FitFiles(study_folder=inputs.study_folder, run_folder=run_folder)
     saved = FitCheckpoints(run_folder=run_folder, save=files.save, load=files.load)
-    for target, found in _model_results_of(inputs, saved):
-        _write_step_models(run_folder, found, {model_target_folder_of(target)}, files.on_disk)
-        files.on_disk.clear()
-        run_plan.add_result(result, found)
+    with numbered_fits(run_folder):
+        for target, found in _model_results_of(inputs, saved):
+            _write_step_models(run_folder, found, {model_target_folder_of(target)},
+                               files.on_disk)
+            files.on_disk.clear()
+            run_plan.add_result(result, found)
     return result
 
 
@@ -748,15 +755,16 @@ class _FitFiles:
 
     def save(self, target: str, fit: ModelFit) -> str:
         """Write `target`'s `fit` to its file and give the file's hash."""
-        relative = model_path_of(target, fit.row, fit.predictor_set)
+        relative = model_path_of(target, fit.row, fit.predictor_set, fit.number)
         sha256 = write_model_file(_model_file_path(self.run_folder, relative), fit)
         self._hold(relative, fit, sha256)
         return sha256
 
-    def load(self, target: str, row: str, predictor_set: str, sha256: str) -> ModelFit | None:
-        """`target`'s fit of `row` on `predictor_set` from its file, or None where the file
-        is gone, holds another fit since, or can't be read."""
-        relative = model_path_of(target, row, predictor_set)
+    def load(self, target: str, row: str, predictor_set: str, sha256: str,
+             number: int | None) -> ModelFit | None:
+        """`target`'s fit of `row` on `predictor_set`, its `number` in the run, from its file,
+        or None where the file is gone, holds another fit since, or can't be read."""
+        relative = model_path_of(target, row, predictor_set, number)
         try:
             fit = load_model_file(self.study_folder,
                                   _model_file_path(self.run_folder, relative), sha256)
@@ -765,6 +773,7 @@ class _FitFiles:
         if (not isinstance(fit, ModelFit) or fit.row != row
                 or fit.predictor_set != predictor_set):
             return None
+        fit = dataclasses.replace(fit, number=number)
         self._hold(relative, fit, sha256)
         return fit
 
@@ -810,7 +819,7 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
     fit = item.fit
     if not isinstance(fit, ModelFit):
         raise ValueError("The models step handed the runner a value other than a fitted model.")
-    relative = model_path_of(item.target, fit.row, fit.predictor_set)
+    relative = model_path_of(item.target, fit.row, fit.predictor_set, fit.number)
     path = _model_file_path(run_folder, relative)
     file = on_disk.get(relative.as_posix())
     if file is not None and file.holds(fit):
@@ -1547,15 +1556,13 @@ def _fitted_graph_models(run_folder: Path, run_file: dict[str, object]) -> dict[
     """The saved Leaderboard names, by Target, without opening any fits or data."""
     if run_file["workflow"] != "explore":
         return {}
-    targets = {model_target_folder_of(target_name(row["target"])): target_name(row["target"])
-               for row in run_file["objective"]["targets"]}
     fitted: dict[str, list[str]] = {}
-    for path in sorted(read_model_hashes(run_folder)):
-        file = Path(path)
-        target = targets.get(file.parent)
-        name = _fit_name_of_path(file)
-        if target is not None and graph_model_parts(name) is not None:
-            fitted.setdefault(target, []).append(name)
+    for row in run_file["objective"]["targets"]:
+        target = target_name(row["target"])
+        names = [name for name in saved_fit_names(run_folder, target)
+                 if graph_model_parts(name) is not None]
+        if names:
+            fitted[target] = names
     return fitted
 
 

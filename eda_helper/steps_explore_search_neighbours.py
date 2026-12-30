@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import search
+from .fit_numbers import reuse_number
 from .halving import HalvingCandidate
 from .records import StepInputs
 from .reduction import NEIGHBOUR_COLUMNS_AS_IS, exceeds_neighbour_memory, fit_neighbour_space
@@ -125,6 +126,7 @@ def _component_count_of(found: _SearchRows, choices: dict[str, str]) -> int | No
                    found.validation)
     if key in found.component_counts:
         return found.component_counts[key]
-    fit, _ = _fitted_choice(found, search.NEIGHBOUR_MODEL, "search", choices, settings,
-                            training)
+    with reuse_number(found.numbers.get(key)):
+        fit, _ = _fitted_choice(found, search.NEIGHBOUR_MODEL, "search", choices, settings,
+                                training)
     return None if fit is None else fit.neighbour_space.kept_components

@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import interactions, intervals
+from . import fit_numbers, interactions, intervals
 from .artifacts import artifact_id_of
 from .clean_dataset import TRAINING, VALIDATION, eligible_part_rows
 from .run_log.lineage import decision_in, read_lineage
@@ -170,7 +170,8 @@ def _interaction_screen_fits(plain: ModelRows, expanded: ModelRows, fits: ModelF
                      and np.array_equal(values, expanded.predictors[name], equal_nan=True)
                      for name, values in plain.predictors.items())))
     refitted = [fit if same and list(fit.predictors) == plain.predictor_sets[fit.predictor_set]
-                else fit_with_warnings(model_row(fit.row), plain, fit.predictor_set)[0]
+                else fit_with_warnings(model_row(fit.row), plain, fit.predictor_set,
+                                       purpose=fit_numbers.INTERACTION_SCREEN)[0]
                 for fit in trees]
     return replace(fits, fits=[fit for fit in refitted if fit is not None])
 

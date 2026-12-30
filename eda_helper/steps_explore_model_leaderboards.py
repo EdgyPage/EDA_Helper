@@ -16,21 +16,24 @@ from .run_plan import BASELINE_ROW
 from .segments import (
     leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of, shown_rows_of,
 )
-from .model_cards import model_id_of
+from .model_cards import full_name_of_fit, model_id_of
 from .steps_explore import NOT_COMPARED_ROWS, _whose_of
 from .steps_explore_interactions import (
     _check_plain_alongside, tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import _filled_n_sentence_of
-from .suite_models import NUMBER_TYPES, ModelFits, ModelRows, ModelScores, model_row
+from .suite_models import (
+    NUMBER_TYPES, ModelFits, ModelRows, ModelScores, model_row, settings_of,
+)
 from .text import number_text
 
 
-def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits,
+def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits, fits: ModelFits,
                      scores: ModelScores, setup: dict[str, object]) -> list[ArtifactData]:
     """Each view's leaderboard: the ranked models, with what the interactions added to which
     are checked, then the fits with no rank, those the search's rounds ruled out and those of
-    the `plain` fits refused."""
+    the `plain` fits refused. Each has its number in the run and its full name, from `fits`,
+    every fit of the plain fit and the search."""
     ruled_out = setup.get("ruled_out", {})
     choices = setup["search"]["choices"]
     candidates = _leaderboard_candidates_of(rows, scores, choices)
@@ -48,9 +51,16 @@ def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits,
     family_lists = setup["search"].get("family_lists", {})
     if family_lists:
         leaderboards = [_with_family_lists(board, family_lists) for board in leaderboards]
+    searched = {item["name"]: item["settings"] for item in setup["search"]["candidates"]}
+    fit_of = {fit.name: fit for fit in fits.fits}
     for board in leaderboards:
-        board.data["model_id"] = [model_id_of(rows.target, name)
-                                  for name in board.data["model"]]
+        named = [fit_of[name] for name in board.data["model"]]
+        board.data["model_id"] = [model_id_of(rows.target, fit.name) for fit in named]
+        board.data["number"] = [fit.number for fit in named]
+        board.data["full_name"] = [
+            full_name_of_fit(fit, rows.target,
+                             settings_of(rows, fit.row, requested=searched.get(fit.name)))
+            for fit in named]
     return leaderboards
 
 

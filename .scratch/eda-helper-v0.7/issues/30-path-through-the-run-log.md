@@ -26,3 +26,4 @@ Resume at a branch and obtain the same sequence. Reorder predictors and preserve
 
 - 2026-12-30, from 39: Codex's logging patch, held on `research/v07-explore-log` (8 files, +177 lines), still applies cleanly to 0.6's finished code. It logs the best fit of each model in each cycle on Training and Validation (`search_progress`). Read it for that,
   and write it again on 40's one place where a fit begins, with a row for every fit and branch. Its rows for the leader alone wouldn't draw 43's page.
+- 2026-12-30, from [05's reader](../reports/05-beginner-reader.md), for this ticket: a fit replaced after a Decision has the same full name as the one before, and nothing says which stands. The register should. And dozens of rows read "to check a feature": the full name should say which feature.

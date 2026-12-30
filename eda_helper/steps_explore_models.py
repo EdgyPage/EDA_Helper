@@ -15,7 +15,9 @@ from dataclasses import replace
 
 from . import bayesian_network
 from .artifacts import artifact_id_of, artifact_of
+from .branch import Branch
 from .clean_dataset import TRAINING
+from .fit_numbers import numbered_fits
 from .missing_data import FILL_PROPOSAL_PREFIX
 from .records import ArtifactData, ModelToWrite, StepInputs, StepResult
 from .run_plan import add_result
@@ -60,8 +62,9 @@ def models(inputs: StepInputs) -> StepResult:
     """The full and pruned models, scored on the Validation part: every default, or only
     those the Run file's `suite.only` chooses."""
     result = StepResult()
-    for _, found in _model_results_of(inputs, FitCheckpoints(run_folder=None)):
-        add_result(result, found)
+    with numbered_fits():
+        for _, found in _model_results_of(inputs, FitCheckpoints(run_folder=None)):
+            add_result(result, found)
     return result
 
 
@@ -76,13 +79,20 @@ def _model_results_of(inputs: StepInputs, saved: FitCheckpoints
 
 
 def _models_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints) -> StepResult:
+    """`_branch_models_of` the Target's one branch, each fit of it numbered as the branch's."""
+    branch = _branch_of(_profile_of(inputs.earlier, target))
+    with numbered_fits(saved.run_folder, branch):
+        return _branch_models_of(inputs, branch, saved)
+
+
+def _branch_models_of(inputs: StepInputs, branch: Branch, saved: FitCheckpoints) -> StepResult:
     """One Target's models: the search of every row (`search_branch`), reading the columns the
     Causal graphs let the Target use, where the Run file names any, scored on the Validation
     part, with their checks and Proposals. A time-to-event Target has no search:
     its models are the baseline and cox (`_time_to_event_models_of`). The plain fits and the
     search read back and keep their fits in `saved`."""
+    target = branch.target
     profile = _profile_of(inputs.earlier, target)
-    branch = _branch_of(profile)
     if profile["time_to_event"] is not None:
         sets, entries = _predictor_sets_of(inputs, profile, pruning_of(inputs, target), branch)
         chosen, _ = chosen_models_of(inputs, branch)
@@ -90,7 +100,8 @@ def _models_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints) -> Ste
     searched = search_branch(inputs, branch, saved)
     _add_scores(inputs, profile, searched)
     _keep_final_fits(searched)
-    log_models(inputs, profile, searched.rows, searched.record, searched.result)
+    log_models(inputs, profile, searched.rows, searched.record, searched.result,
+               searched.tried)
     return searched.result
 
 
@@ -123,7 +134,7 @@ def _add_scores(inputs: StepInputs, profile: dict[str, object],
     in the leaderboards' shown slots and the fits the rounds read. Where the search ran with
     its rounds, what they ruled out and the record of every Predictor are saved too."""
     rows, setup, result = searched.rows, searched.record, searched.result
-    fits, rounds, clusters = searched.fits, searched.rounds, searched.clusters
+    fits, rounds = searched.fits, searched.rounds
     # Before the scores, only k-nearest neighbours' own check has refused a fit.
     refused_by_neighbour_check = set(setup.get("refusals", {}))
     to_score = _without_refusals(fits, setup.get("refusals", {})).fits
@@ -155,11 +166,11 @@ def _add_scores(inputs: StepInputs, profile: dict[str, object],
     if rounds is not None:
         pick = str(leaderboards[0].data["model"].iloc[0])
         result.artifacts.extend(_ruled_out_artifacts(
-            inputs, rows, rounds, scored, scores, clusters, pick=pick))
+            inputs, rows, rounds, scored, scores, searched.clusters, pick=pick))
     settings_of = {item["name"]: item["settings"] for item in setup["search"]["candidates"]}
     result.artifacts.extend(_measure_model_evidence(
         inputs, profile, rows, fits, refusals=ruled_out | refusals, chosen=setup["only"],
-        entries=result.lineage_entries, leaderboard=leaderboards[0], clusters=clusters,
+        entries=result.lineage_entries, leaderboard=leaderboards[0], clusters=searched.clusters,
         shown=_models_shown_of(inputs, leaderboards), importances=importances,
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
         searched=settings_of, network=searched.network,
@@ -181,7 +192,8 @@ def _sized_leaderboards_of(inputs: StepInputs, searched: SearchedBranch, fits: M
     rows, setup = searched.rows, searched.record
     counts = _predictor_counts_of(fits.fits, rows.fills, setup)
     return [_with_sizes(board, counts, _leading_measure_of(rows))
-            for board in _leaderboards_of(inputs, rows, searched.plain_fits, scores, setup)]
+            for board in _leaderboards_of(inputs, rows, searched.plain_fits, fits, scores,
+                                          setup)]
 
 
 def _models_to_write_of(fits: list[FittedModel], rows: ModelRows,

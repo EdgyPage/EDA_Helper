@@ -18,6 +18,7 @@ from .artifacts import artifact_id_of, artifact_of
 from .augmentation import OVERSAMPLING
 from .branch import Branch
 from .clean_dataset import TRAINING
+from .fit_numbers import LIST_SCREEN
 from .interactions import saved_interaction_of
 from .links import NUMBER_SUMMARIES, SUMMARY_LISTS
 from .model_cards import with_interaction_columns
@@ -483,7 +484,7 @@ def _elastic_net_list_of(rows: ModelRows) -> list[str]:
     set to 0; none where it doesn't fit this Target or keeps none."""
     if rows.target_type not in NUMBER_TYPES:
         return []
-    fit, _ = fit_with_warnings(model_row("elastic_net"), rows, "full")
+    fit, _ = fit_with_warnings(model_row("elastic_net"), rows, "full", purpose=LIST_SCREEN)
     if fit is None:
         return []
     table = fit.coefficients

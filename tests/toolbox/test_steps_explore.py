@@ -3043,8 +3043,8 @@ def test_a_narrowed_run_s_cards_say_suite_only_chose_each_listed_model(
 
 def saved_path_of(card: dict[str, object]) -> str:
     """Where under the run's `models/` folder the model of `card` is saved:
-    `<target>/<model>-<predictors>.pkl`."""
-    return f"{card['target']}/{card['model']}-{card['predictor_set']}.pkl"
+    `<target>/model-<number>.pkl`."""
+    return f"{card['target']}/model-{card['number']}.pkl"
 
 
 def every_card_of(result: StepResult) -> list[dict[str, object]]:
@@ -3157,10 +3157,10 @@ def test_each_saved_model_refits_from_its_card_to_its_pickle_s_predictions(
         explored: Explored) -> None:
     hashes = predictions.read_model_hashes(explored.run_folder)
     assert hashes
+    cards = {saved_path_of(card): card for card in every_card_of(explored.results["models"])}
     for path in hashes:
-        target, name = path.removesuffix(".pkl").split("/")
-        model, predictor_set = name.rsplit("-", 1)
-        saved = predictions.open_saved_model(explored.run_folder, target, model, predictor_set)
+        saved = predictions.open_saved_model(explored.run_folder, *(
+            cards[path][name] for name in ("target", "model", "predictor_set")))
         card = saved.card
         columns = open_clean_dataset(explored.study_folder / str(card["dataset"]))
         design = model_cards.design_of(card, columns)

@@ -666,11 +666,29 @@ What a row of the Run log says was done, such as `model_dropped`. The Data packe
 `run-log-actions.csv` says what each one means, who can take it and what its parameters hold.
 _Avoid_: log event, log type
 
+**Model number**:
+The number a fit takes as it begins, from 1 across a run's Targets, in the order the fits begin:
+each model of the leaderboard, each fit the search compares and each that only helps, one that
+fails among them. A run that stops and goes on gives the numbers one sitting would have; one that
+goes on after a Decision or a changed Run file keeps its numbers and takes the next ones. The Model
+card and the leaderboard give it beside the model's **full name**, which says in plain words what
+was fitted. A model's saved file, its weights and its scripts are named by it: `model-7.pkl`,
+`model-7.py`. A run from before 0.7 has none.
+_Avoid_: model version, fit ID
+
+**Register**:
+Every fit of a run by its Model number, in the Data packet's `model-register.csv`: its full name,
+what it read, its scores, whether the run kept it (gave it a Model card), what decided that,
+and a hash of what was fitted, the same in two runs of one version that made the same fit. It is
+made from the Run log. Fits that are part of another result, such as the two ends of a
+prediction interval, have no number and aren't in it.
+_Avoid_: model list, model index
+
 **Model identifier**:
-The name that tells a fitted model from every other of its run, such as `order_value-ols-full`: its
-Target, its model and its set of Predictors. The Run log, its Model card (`model_id`), the
-leaderboard's table and its Replay script all use it. The leaderboard's `model` column labels the
-same fit `ols (full)`. Its weights' files have a name of their own, which the Run log's row gives.
+The older name that tells a run's kept models apart, such as `order_value-ols-full`: a model's
+Target, its kind and its set of Predictors. The Run log, its Model card (`model_id`) and the
+leaderboard's table hold it, and what takes a Model number takes it too. The leaderboard's `model`
+column labels the same fit `ols (full)`.
 _Avoid_: model key, model code
 
 **Article**:

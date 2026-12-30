@@ -62,7 +62,7 @@ from eda_helper.steps_explore import MODELS_PROFILE
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, printed_by)
 from replayed_visits import decided
-from report_checks import links
+from report_checks import file_names_in, links
 from test_replay_script import fresh_python
 from test_run_plan import write_clean_dataset
 
@@ -175,7 +175,8 @@ class Explored:
     def script(self, model: str, packet: Path | None = None) -> Path:
         """The script of `model` that predicts, in the run's Data packet or in `packet`."""
         packet = packet or self.run_folder / "packet"
-        return packet / "predict" / f"{model}-predict.py"
+        name = file_names_in(self.run_folder / "packet")[model]
+        return packet / "predict" / f"{name}-predict.py"
 
     def card(self, model: str) -> dict[str, object]:
         """The Model card of `model`."""
@@ -190,7 +191,7 @@ class Explored:
 def weights_of(run_folder: Path, card: dict[str, object]) -> list[Path]:
     """The two files of the weights of the model of `card`."""
     saved = run_folder / "models" / predictions.model_path_of(
-        card["target"], card["model"], card["predictor_set"])
+        card["target"], card["model"], card["predictor_set"], card["number"])
     return [saved.with_suffix(ending) for ending in WEIGHTS]
 
 
@@ -888,13 +889,15 @@ def test_the_readme_shows_the_model_picked_and_what_each_column_says(
     readme = (packet / "README.md").read_text(encoding="utf-8")
     shown = re.findall(r"python predict/(\S+)-predict\.py new_rows", readme)
     picked = [comparing.best_model_of(small_walk.run_folder, target) for target in TARGETS]
-    assert set(shown) == {model_id_of(target, model)
+    names = file_names_in(packet)
+    assert set(shown) == {names[model_id_of(target, model)]
                           for target, model in zip(TARGETS, picked, strict=True)}
-    assert not [name for name in shown if "baseline" in name]
+    baselines = {name for model, name in names.items() if "baseline" in model}
+    assert not baselines & set(shown)
     reports = published_generation(small_walk.run_folder).glob("*.html")
     said = [page.read_text(encoding="utf-8") for page in reports]
-    assert not [text for text in said if "such as predict/" in text and "baseline-full-predict"
-                in text.partition("such as predict/")[2][:60]]
+    assert not [text for text in said if "such as predict/" in text and
+                text.partition("such as predict/")[2].partition("-predict")[0] in baselines]
     left = finished(small_walk.script(VALUE_LINE), later_orders(), tmp_path / "away")
     table = readme.partition("| Column |")[2]
     for name in list(left.table)[len(later_orders().columns):]:
@@ -914,7 +917,7 @@ def test_a_script_s_opening_says_whether_it_needs_the_study_s_data(small_walk: E
 def test_the_functions_file_is_named_after_the_model_and_what_it_is_for(small_walk: Explored
                                                                         ) -> None:
     assert functions_file_of(small_walk.script(VALUE_LINE)).name == (
-        "order_value__ols__full_predict_functions.py")
+        f"model__{small_walk.card(VALUE_LINE)['number']}_predict_functions.py")
 
 
 @pytest.mark.parametrize("model", [VALUE_TREE, LATE])
@@ -926,8 +929,9 @@ def test_a_model_s_card_and_life_name_both_its_scripts(small_walk: Explored, mod
     pieces = [piece for page in pages
               for piece in page.read_text(encoding="utf-8").split(opening)[1:]]
     # One piece starts at each card, or life, and ends where the next one starts.
-    own = [piece for piece in pieces if f"replay/{model}.py" in piece
-           and f"predict/{model}-predict.py" in piece]
+    name = file_names_in(small_walk.run_folder / "packet")[model]
+    own = [piece for piece in pieces if f"replay/{name}.py" in piece
+           and f"predict/{name}-predict.py" in piece]
     assert len(own) == 1
 
 
@@ -943,8 +947,9 @@ def test_a_predicting_script_is_named_by_its_model_alone(small_walk: Explored) -
     saved = {path.stem for path in cards.glob("*.json")
              if "weight_files" in json.loads(path.read_text(encoding="utf-8"))}
     assert {VALUE_TREE, VALUE_LINE, LATE, FUEL} <= saved
+    names = file_names_in(small_walk.run_folder / "packet")
     assert {path.name for path in folder.glob("*-predict.py")} == {
-        f"{model}-predict.py" for model in saved}
+        f"{names[model]}-predict.py" for model in saved}
 
 
 # --- A run made by hand: what is written of a model, and what writing costs -------------------

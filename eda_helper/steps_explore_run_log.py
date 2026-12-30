@@ -23,7 +23,7 @@ from .clean_dataset import (LEFT_OUT_COLUMN, PARTS, SPLIT_COLUMNS, WEIGHT_COLUMN
 from .comparing import SCORES_PREFIX
 from .intervals import confidence_of, interval_ends_of, resamples_of
 from .missing_data import FILL_PROPOSAL_PREFIX
-from .model_cards import SMOTE_NEIGHBOURS, model_id_of, script_choices_of
+from .model_cards import SMOTE_NEIGHBOURS, full_name_of, model_id_of, script_choices_of
 from .paths import RUN_FILE
 from .read import raw_file_hashes
 from .records import ArtifactData, Decision, LogRow, StepInputs, StepResult
@@ -36,7 +36,7 @@ from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_b
                           settled_text, sources_of_link)
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID, column_types_of
 from .run_summary import software_versions
-from .moves import PREDICTORS_STAGE, PREPARATION_STAGE
+from .moves import PREPARATION_STAGE, Record
 from .search import EVERY_PREDICTOR, budget_minutes_of, budget_text
 from .search_comparisons import AS_IS
 from .segments import ranked_rows_of
@@ -46,12 +46,13 @@ from .steps_explore import (GRAPH_COLUMNS, MODELS_PROFILE, NODE_GAINS, PROFILE, 
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
-    cards_of, list_name_of, log_judged_models, log_search, settings_of,
+    cards_of, decisions_on_fits, kept_decision_of, log_judged_models, log_search,
+    log_tried_fits, search_list_of, settings_of, taken_cards_of,
 )
 from .steps_prepare import PreparedChange, _changes_made_of, _kind_and_settings_of
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
-    TREE_LEAF_SHARE, ModelRows,
+    TREE_LEAF_SHARE, ModelRows, TimeToEventFit,
 )
 from .text import number_text, signed_number_text
 from .wording import as_sentence, count_of, joined_as_list
@@ -292,10 +293,11 @@ def _log_not_offered(rows: list[LogRow], inputs: StepInputs, read: dict[str, obj
 
 
 def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
-               setup: dict[str, object], result: StepResult) -> None:
+               setup: dict[str, object], result: StepResult, tried: Record) -> None:
     """Add to `result`, one Target's models, a row for each thing chosen on the way to them:
-    what they read (`rows`), the search and its rounds, each fit with its scores, the model
-    picked, each warning and what each Node adds. `setup` is the models step's record."""
+    what they read (`rows`), the search and its rounds, each fit `tried`, each model with its
+    scores, the model picked, each warning and what each Node adds. `setup` is the models
+    step's record."""
     log = result.log_rows
     cards = cards_of(result)
     _log_columns(log, inputs, profile, setup, cards, indicators={
@@ -311,8 +313,11 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     graph_rows_read = {}
     if any(card.get("causal_graph") for card in cards):
         graph_rows_read = _rows_by_part_of(rows.graph_rows)
+    taken = taken_cards_of(cards, setup, tried)
+    log_tried_fits(log, rows.target, cards, decisions_on_fits(log, rows.target, tried, taken))
     for card in cards:
-        _log_fit(log, card, setup, graph_rows_read if card.get("causal_graph") else rows_read)
+        _log_fit(log, card, setup, graph_rows_read if card.get("causal_graph") else rows_read,
+                 is_taken=taken.get(card["model"]) is card)
     log_judged_models(log, rows.target, setup, result)
     _log_scores(log, rows.target, cards, result, part="validation")
     _log_picks(log, rows.target, result)
@@ -342,23 +347,30 @@ def _rows_by_part_of(rows: ModelRows) -> dict[str, int]:
 
 
 def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
-                             rows_read: dict[str, int], result: StepResult) -> None:
+                             rows_read: dict[str, int], result: StepResult,
+                             fits: list[TimeToEventFit]) -> None:
     """Add to `result`, a time-to-event Target's models, a row for each fit with its scores, the
     model picked and each warning. They all read `rows_read`, a count for each part. The
-    baseline has no Model card, so its row of the scores stands in."""
+    baseline has no Model card, so its row of the scores stands in, with its number from
+    `fits`."""
     log = result.log_rows
     target = str(profile["target"])
     cards = cards_of(result)
     carded = {card["model_id"] for card in cards}
+    numbers = {fit.name: fit.number for fit in fits}
     for scored in artifact_of(result, artifact_id_of(SCORES_PREFIX, target)).data.to_dict(
             "records"):
         name = model_id_of(target, scored["model"])
         if name not in carded:
             cards.append({"target": target, "model_id": name, "model": scored["row"],
+                          "number": numbers[scored["model"]],
+                          "full_name": full_name_of(scored["row"], target,
+                                                    scored["predictor_set"], 0, {}),
                           "predictor_set": scored["predictor_set"], "predictors": [],
                           "settings": []})
     _log_columns(log, inputs, profile, {}, cards, indicators={})
     _log_constants(log, inputs, target)
+    log_tried_fits(log, target, cards, {})
     for card in cards:
         _log_fit(log, card, {}, rows_read)
     _log_scores(log, target, cards, result, part="validation")
@@ -741,17 +753,27 @@ def _log_constants(log: list[LogRow], inputs: StepInputs, target: str) -> None:
 
 
 def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object],
-             rows_read: dict[str, int]) -> None:
+             rows_read: dict[str, int], *, is_taken: bool = False) -> None:
     """Add the row of one fit: all of its Model `card` that a script needs to fit it again, and
-    how many rows of each part it read."""
+    how many rows of each part it read. `is_taken` says the search took it for its model."""
     predictors = [each["name"] for each in card["predictors"]]
     fills = setup.get("fills", {})
     space = card.get("neighbour_space", {})
-    search_list = _search_list_of(card, setup)
+    search_list = search_list_of(card, setup)
+    why_kept = "The run gives each plain fit, one the search didn't choose, a Model card."
+    if is_taken:
+        # The fits it was taken over give this reason too, so it names the model.
+        why_kept = (f"Of its fits of {card['model']}, the search took {card['model_id']}, so "
+                    "that one has a Model card.")
+    numbered = {}
+    if card.get("number") is not None:
+        numbered = {"fit": card["number"], "full_name": card["full_name"],
+                    "decision": kept_decision_of(card)}
     record_action(
         log, "model_fitted", target=card["target"], model=card["model_id"],
-        reason=f"Fitted {card['model_id']}, {_reads_text_of(card, search_list)}.",
+        reason=f"Fitted {card['model_id']}, {_reads_text_of(card, search_list)}. {why_kept}",
         parameters={
+            **numbered,
             "row": card["model"], "predictor_set": card["predictor_set"],
             "predictors": predictors, "settings": settings_of(card),
             "rows_read": {part: count for part, count in rows_read.items() if count},
@@ -764,21 +786,6 @@ def _log_fit(log: list[LogRow], card: dict[str, object], setup: dict[str, object
             "causal_graph": card.get("causal_graph"),
             "kernel_columns": card.get("kernel_columns"),
             "reads_components": space.get("kept_components") is not None})
-
-
-def _search_list_of(card: dict[str, object], setup: dict[str, object]) -> str | None:
-    """The run log's name for the search's list the model of `card` was fitted on, or None for
-    a fit the search didn't make."""
-    search = setup.get("search", {})
-    names = {model_id_of(card["target"], item["name"]): item["name"]
-             for item in search.get("candidates", [])}
-    if card["model_id"] not in names:
-        return None
-    name = names[card["model_id"]]
-    choices = search["choices"][name]
-    without_rote = bool(setup.get("features")) and choices.get("rote_features") == "off"
-    return list_name_of(choices[PREDICTORS_STAGE], without_rote=without_rote,
-                         cycle=search["taken"][name]["cycle"])
 
 
 def _reads_text_of(card: dict[str, object], search_list: str | None) -> str:

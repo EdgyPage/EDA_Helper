@@ -167,7 +167,7 @@ def test_the_run_saves_cox_and_loads_it_with_its_model_card(churn: FinishedRun) 
 
 
 def test_the_run_writes_cox_s_weights_beside_its_saved_file(churn: FinishedRun) -> None:
-    (file,) = (churn.run_folder / "models").rglob("cox-full.pkl")
+    (file,) = (churn.run_folder / "models").rglob(f"model-{cox_card(churn)['number']}.pkl")
     assert cox_card(churn)["weight_files"] == {
         beside.name: hashlib.sha256(beside.read_bytes()).hexdigest()
         for beside in (file.with_suffix(".npz"), file.with_suffix(".json"))}
@@ -350,7 +350,8 @@ def test_a_cox_file_the_libraries_can_t_read_is_fitted_again_and_predicts_the_sa
                        slug=churn.slug)
     index = copy.run_folder / "models" / "models.json"
     hashes = json.loads(index.read_text(encoding="utf-8"))
-    (saved,) = [name for name in hashes if name.endswith("/cox-full.pkl")]
+    (saved,) = [name for name in hashes
+                if name.endswith(f"/model-{cox_card(copy)['number']}.pkl")]
     path = copy.run_folder / "models" / saved
     path.write_bytes(b"unreadable model file")
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()

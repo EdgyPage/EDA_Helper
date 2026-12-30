@@ -195,6 +195,7 @@ FILES: tuple[str, ...] = (
     # 0.7's rows (`.scratch/eda-helper-v0.7/`), each with the ticket that writes it.
     "branch.py",                                        # 40 what one search may read and fit
     "moves.py", "steps_explore_search_moves.py",        # 52 what the search may try, one shape
+    "fit_numbers.py", "run_log/register.py",            # 05 each fit's number, and the register
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -216,7 +217,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "missing_data", "data_quality", "leakage", "model_cards", "winner_checks",
         "features", "encodings", "group_features", "augmentation", "reduction",
         "graphical_models", "bayesian_network", "interactions", "search",
-        "search_comparisons", "branch", "moves", "halving", "outliers", "drift",
+        "search_comparisons", "branch", "fit_numbers", "moves", "halving", "outliers", "drift",
         "understanding", "conformal", "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",

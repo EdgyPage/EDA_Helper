@@ -126,8 +126,9 @@ from statsmodels.robust.norms import HuberT
 from statsmodels.robust.scale import mad
 from statsmodels.tools.sm_exceptions import ConvergenceWarning, IterationLimitWarning
 
+from . import fit_numbers
 from .cache import exact_quantiles, histogram_of, stated_sample
-from .checkpoints import inner_part
+from .checkpoints import fingerprint_of, inner_part, rows_fingerprint
 from .clean_dataset import PART_COLUMN, PARTS, unit_numbers_in_code_order_of
 from .column_types import MANY_LEVELS
 from .intervals import (estimates_with_unit_intervals_of, level_text, normal_reach_of,
@@ -135,6 +136,7 @@ from .intervals import (estimates_with_unit_intervals_of, level_text, normal_rea
                         weighted_quantiles_of)
 from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, Fill, fill_lineage_sentence,
                            fitted_fill)
+from .paths import toolbox_version
 from .records import LineageEntry, Proposal, Sample
 from .reduction import NeighbourSpace, fit_neighbour_space
 from .refusals import Refused, refuse
@@ -410,7 +412,8 @@ class FittedModel:
     through, fitted on its own sample; None for any other model. `straightened` is the power
     each number Predictor it names is read through before anything else
     (`suite_transforms.straightened_values_of`), learned on Training rows; None for a fit that
-    reads every one as it is."""
+    reads every one as it is. `number` is the fit's in its run (`fit_numbers`); None where none
+    was given, and for a fit saved before fits had one."""
 
     name: str
     row: str
@@ -429,6 +432,7 @@ class FittedModel:
     convergence: tuple[SolverStop, ...] = ()
     neighbour_space: NeighbourSpace | None = None
     straightened: dict[str, dict[str, object]] | None = None
+    number: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1151,9 +1155,28 @@ def _not_for_this_target_sentence(row: ModelRow, rows: ModelRows) -> str:
             f"fitted for {rows.target}.")
 
 
-def fit_with_warnings(row: ModelRow, rows: ModelRows,
-                       set_name: str) -> tuple[FittedModel | None, list[str]]:
-    """One row's fit, or None, with the warnings for the person it gave."""
+def fit_with_warnings(row: ModelRow, rows: ModelRows, set_name: str, *,
+                      purpose: str | None = None) -> tuple[FittedModel | None, list[str]]:
+    """One row's fit, or None, with the warnings for the person it gave. The fit takes its
+    number here as it begins, where the fits are numbered (`fit_numbers`): `purpose` says what
+    it is for, where that isn't to be the Target's model on the list `set_name`."""
+    # The baseline reads none, whichever list it stands beside.
+    predictors = [] if row.name == "baseline" else rows.predictor_sets[set_name]
+    number = fit_numbers.begin_on_rows(
+        row.name, rows, predictors,
+        effective_settings_of(rows, row.name, rows.sample.population), purpose or set_name)
+    fit, messages = _fit_or_failure(row, rows, set_name)
+    if fit is None:
+        fit_numbers.record_failure(number, " ".join(messages))
+        return None, messages
+    fit = replace(fit, number=number)
+    fit_numbers.record_rows(number, fit.rows_used, fit.sample)
+    return fit, messages
+
+
+def _fit_or_failure(row: ModelRow, rows: ModelRows, set_name: str
+                    ) -> tuple[FittedModel | None, list[str]]:
+    """`fit_with_warnings`, once the fit has its number."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
@@ -3237,7 +3260,8 @@ def feature_validation_of(original: ModelRows, model: str, units: np.ndarray
     if not len(positions):
         return None
     row = model_row(model)
-    plain_fit, _ = fit_with_warnings(row, original, "full")
+    plain_fit, _ = fit_with_warnings(row, original, "full",
+                                     purpose=fit_numbers.FEATURE_CHECK)
     if plain_fit is None:
         return None
     actual = original.values[positions]
@@ -3262,7 +3286,8 @@ def compare_feature_on_validation(
     positions = original.positions
     if not np.array_equal(positions, np.flatnonzero(candidate.part == VALIDATION)):
         return None
-    changed_fit, _ = fit_with_warnings(original.model, candidate, "full")
+    changed_fit, _ = fit_with_warnings(original.model, candidate, "full",
+                                       purpose=fit_numbers.FEATURE_CHECK)
     if changed_fit is None:
         return None
     changed = prediction_ranking_of(
@@ -3702,13 +3727,15 @@ class TimeToEventFit:
     for an event sooner (the same for every row for the baseline); `shares`, each table row's
     predicted share without the event at each of `HORIZON_DAYS`; and `saved`, cox's fit as
     the run saves it and its Model card reads it (`CoxModel` its estimator, `coefficients`
-    each term's with its interval), None for the baseline."""
+    each term's with its interval), None for the baseline. `number` is the fit's in its run
+    (`fit_numbers`), or None."""
     name: str
     row: str
     set_name: str
     risk: np.ndarray
     shares: dict[int, np.ndarray]
     saved: FittedModel | None = None
+    number: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -3735,7 +3762,8 @@ def complete_follow_up_of(durations: Durations, columns: Mapping[str, pd.Series]
 
 def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series],
                           predictor_sets: dict[str, list[str]], types: Mapping[str, str],
-                          training: np.ndarray, *, level: float, cox: bool = True
+                          training: np.ndarray, *, level: float, cox: bool = True,
+                          target: str = ""
                           ) -> tuple[list[TimeToEventFit], list[str]]:
     """A time-to-event Target's models on each list of `predictor_sets`, fitted on the
     Training Units of `durations` (`training`, a mask over the Units it kept), with the
@@ -3745,24 +3773,48 @@ def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series]
     (`CoxTerms`), each Unit's risk its terms times the hazard's coefficients, each with its
     interval at confidence `level`, and its share at a horizon the reference Unit's share
     (`CoxModel`) raised to e to the power of its risk. A cox fit that fails is left out
-    with a warning, never switched for another model."""
+    with a warning, never switched for another model. Each takes its number as it begins, for
+    the Target named `target` (`fit_numbers`)."""
     training_units = durations.at(training)
     (curve,) = kaplan_meier_of(training_units)
     rows = len(next(iter(columns.values())))
     fits, warned = [], []
     for set_name, names in predictor_sets.items():
+        number = _begin_follow_up(training_units, "baseline", [], set_name, target)
         fits.append(TimeToEventFit(
             name=model_name_of("baseline", set_name), row="baseline", set_name=set_name,
-            risk=np.zeros(rows),
+            number=number, risk=np.zeros(rows),
             shares={day: np.full(rows, share) for day, (share, _, _) in
                     curve.at_horizons.items()}))
         if cox:
             terms = _cox_terms_of(columns, names, types, training_units.rows)
-            fit, cox_warnings = _cox_fit_of(training_units, terms, columns, set_name, level)
+            fit, cox_warnings = _cox_fit_of(training_units, terms, columns, set_name, level,
+                                            target)
             if fit is not None:
                 fits.append(fit)
             warned += cox_warnings
     return fits, warned
+
+
+def _begin_follow_up(training_units: Durations, model: str, predictors: list[str],
+                     set_name: str, target: str, *, design: np.ndarray | None = None
+                     ) -> int | None:
+    """The number of a time-to-event `model` that begins now on the Training Units
+    `training_units`, told apart by their follow-up and the `design` it reads of them; None
+    where the fits aren't numbered."""
+    if not fit_numbers.are_numbered():
+        return None
+    count = len(training_units.rows)
+    read = [training_units.rows, training_units.time, training_units.event,
+            training_units.entry, *([] if design is None else [design])]
+    fingerprint = fingerprint_of("fit", [], {
+        "target": target, "model": model, "predictors": predictors,
+        "read": [rows_fingerprint(array) for array in read]}, toolbox_version(),
+        earlier_fingerprint="")
+    return fit_numbers.begin(model, target, predictors, {}, set_name, design=fingerprint,
+                             sample={
+        "size": count, "population": count, "method": "every Training Unit followed",
+        "seed": 0, "fingerprint": rows_fingerprint(training_units.rows)})
 
 
 def _cox_terms_of(columns: Mapping[str, pd.Series], names: list[str],
@@ -3803,12 +3855,15 @@ def _cox_category_of(column: pd.Series, training_rows: np.ndarray) -> CoxCategor
 
 
 def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str, pd.Series],
-                set_name: str, level: float) -> tuple[TimeToEventFit | None, list[str]]:
+                set_name: str, level: float, target: str
+                ) -> tuple[TimeToEventFit | None, list[str]]:
     """cox on the list `set_name`'s `terms` of `columns`, fitted on the Training Units
     `training_units`, its coefficients' intervals at confidence `level`, with the warnings
-    for the person its fit gave."""
+    for the person its fit gave. It is numbered as a fit of `target`."""
     name = model_name_of("cox", set_name)
     design = terms.design_of(columns)
+    number = _begin_follow_up(training_units, "cox", list(terms.names), set_name, target,
+                              design=design[training_units.rows])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
@@ -3817,7 +3872,9 @@ def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str
                            entry=training_units.entry if training_units.entry.any() else None
                            ).fit(maxiter=COX_ITERATIONS)
         except (np.linalg.LinAlgError, ValueError) as failure:
-            return None, [_failed_fit_sentence(model_row("cox"), set_name, f"{failure}.")]
+            reason = _failed_fit_sentence(model_row("cox"), set_name, f"{failure}.")
+            fit_numbers.record_failure(number, reason)
+            return None, [reason]
     log_ratios = np.asarray(result.params, dtype=float)
     model = CoxModel(terms=terms, coefficients=log_ratios, baseline=reference_shares_of(
         training_units, design[training_units.rows] @ log_ratios))
@@ -3838,9 +3895,9 @@ def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str
     saved = FittedModel(name=name, row="cox", predictor_set=set_name,
                         predictors=list(terms.names), sample=None,
                         rows_used=len(training_units.rows), estimator=model,
-                        coefficients=coefficients, convergence=(stop,))
+                        coefficients=coefficients, convergence=(stop,), number=number)
     risk = model.risk_of(design)
-    return (TimeToEventFit(name=name, row="cox", set_name=set_name, risk=risk,
+    return (TimeToEventFit(name=name, row="cox", set_name=set_name, number=number, risk=risk,
                            shares=model.shares_of(risk), saved=saved),
             _library_warnings_of(caught, "cox", set_name))
 

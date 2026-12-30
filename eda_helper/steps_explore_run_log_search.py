@@ -1,6 +1,8 @@
 """The run log's rows on explore's search: the settings and Predictor lists each stage chose,
-the list each Family reads, and the models the rounds kept, dropped or refused.
-`steps_explore_run_log` adds the rest of explore's rows, and calls `log_search`."""
+the list each Family reads, each fit tried with what decided on it, and the models the rounds
+kept, dropped or refused.
+`steps_explore_run_log` adds the rest of explore's rows, and calls `log_search` and
+`log_tried_fits`."""
 
 from __future__ import annotations
 
@@ -13,11 +15,14 @@ import pandas as pd
 from . import steps_explore_search
 from .artifacts import artifact_id_of, artifact_of
 from .comparing import SCORES_PREFIX
+from .fit_numbers import SEARCH, fits_of
 from .links import COUNT_SUMMARY, NUMBER_SUMMARIES, TIME_SUMMARY
-from .model_cards import CARD_PREFIX, model_id_of
+from .model_cards import CARD_PREFIX, full_name_of, model_id_of
+from .moves import FIT, HALVING_STEP, PINNED_STEP, PLAIN_STEP, READ, Record
 from .records import LogRow, StepResult
 from .run_log import record_action
 from .run_log.actions import PERSON, TOOLBOX
+from .run_log.log import numbered_name_of
 from .run_plan import BASELINE_ROW
 from .search import (
     EVERY_PREDICTOR, FAMILY_STAGE, LIST_WORDS, NEIGHBOUR_MODEL, NEIGHBOUR_STAGE, PINNED_LIST,
@@ -66,6 +71,99 @@ def list_name_of(option: str, *, without_rote: bool, cycle: int) -> str:
     lists the same, with and without the rote features, so the name says which it is."""
     name = f"{option} without rote features" if without_rote else option
     return f"{name} in cycle {number_text(cycle)}" if cycle > 1 else name
+
+
+def stage_decision_of(target: str, stage: str, model: str) -> str:
+    """The id of what `model` chose at a `stage` of the search of `target`, which the row of
+    that choice and those of the fits it was made from share."""
+    return f"{target}:{stage}:{model}"
+
+
+def settings_decision_of(target: str, model: str) -> str:
+    """The id of the choice of a searched `model`'s settings for `target`."""
+    return f"{target}:settings:{model}"
+
+
+def taken_cards_of(cards: list[dict[str, object]], setup: dict[str, object], tried: Record
+                   ) -> dict[str, dict[str, object]]:
+    """Of `cards`, that of the fit the search took for each model, by the model: one of its own,
+    or the plain fit it read in place of one (`tried`)."""
+    plain = {entry.number for entry in tried.entries
+             if entry.kind == READ and entry.step == PLAIN_STEP and entry.number is not None}
+    return {card["model"]: card for card in cards
+            if search_list_of(card, setup) is not None or card.get("number") in plain}
+
+
+def decisions_on_fits(log: list[LogRow], target: str, tried: Record,
+                       taken: dict[str, dict[str, object]]) -> dict[int, str]:
+    """The id of what the search decided on each fit it `tried` for `target`, by the fit's
+    number: the last of its last cycle's choices that read the fit and has a row in `log`. A
+    fit whose choice has none, such as a runner-up's, one of an earlier cycle or a round the
+    plain fit won, was passed over for the fit `taken` for its model, so it names the row that
+    keeps that one."""
+    logged = {row.parameters["decision"] for row in log if row.parameters.get("decision")}
+    last = max((entry.cycle for entry in tried.entries), default=1)
+    decided = {fit["fit"]: kept_decision_of(taken[fit["model"]]) for fit in fits_of(target)
+               if fit["purpose"] == SEARCH and not fit["reason"] and fit["model"] in taken}
+    for entry in tried.entries:
+        if entry.kind != FIT or entry.number is None or entry.cycle != last:
+            continue
+        decision = stage_decision_of(target, entry.step, entry.model)
+        if entry.step in (HALVING_STEP, PINNED_STEP):
+            decision = settings_decision_of(target, entry.model)
+        if decision in logged:
+            decided[entry.number] = decision
+    return decided
+
+
+def log_tried_fits(log: list[LogRow], target: str, cards: list[dict[str, object]],
+                    decided: dict[int, str]) -> None:
+    """Add a row for each fit made for `target` (`fit_numbers.fits_of`): under the full name of
+    its Model card where one of `cards` is of it, and with the id of what kept it, or of what
+    was `decided` on it."""
+    kept = {card["number"]: card for card in cards}
+    for fit in fits_of(target):
+        number = fit["fit"]
+        full_name = full_name_of(fit["model"], fit["predicts"], fit["purpose"],
+                                 len(fit["predictors"]), fit["settings"])
+        parameters = {}
+        if number in kept:
+            full_name = kept[number]["full_name"]
+            parameters["decision"] = kept_decision_of(kept[number])
+        elif number in decided:
+            parameters["decision"] = decided[number]
+        if fit["reason"]:
+            parameters["failed"] = True
+        if fit["predicts"] != target:
+            parameters["predicts"] = fit["predicts"]
+        record_action(
+            log, "model_tried", target=target, model=numbered_name_of(number),
+            reason=fit["reason"] or f"Fitted: {full_name}.", parameters={
+                "fit": number, "full_name": full_name, "row": fit["model"],
+                "predictors": fit["predictors"], "settings": fit["settings"],
+                "segment_rule": fit["segment_rule"], "branch": fit["branch"],
+                "sample": fit["sample"], "rows_read": 0 if fit["reason"] else fit["rows"],
+                "scores": fit["scores"], "hash": fit["hash"], **parameters})
+
+
+def kept_decision_of(card: dict[str, object]) -> str:
+    """The id of the choice to keep the model of `card`, which its `model_fitted` row holds."""
+    return f"{card['model_id']}:kept"
+
+
+def search_list_of(card: dict[str, object], setup: dict[str, object]) -> str | None:
+    """The run log's name for the search's list the model of `card` was fitted on, or None for
+    a fit the search didn't make."""
+    search = setup.get("search", {})
+    names = {model_id_of(card["target"], item["name"]): item["name"]
+             for item in search.get("candidates", [])}
+    if card["model_id"] not in names:
+        return None
+    name = names[card["model_id"]]
+    choices = search["choices"][name]
+    without_rote = bool(setup.get("features")) and choices.get("rote_features") == "off"
+    return list_name_of(choices[PREDICTORS_STAGE], without_rote=without_rote,
+                         cycle=search["taken"][name]["cycle"])
 
 
 def _with_identifiers(text: str, target: str, fits: list[str]) -> str:
@@ -128,7 +226,8 @@ def log_search(log: list[LogRow], rows: ModelRows, setup: dict[str, object],
             record_action(log, "settings_chosen", by=TOOLBOX if tried else PERSON,
                           target=target, model=card["model_id"],
                           evidence=rungs.id,
-                          parameters={"settings": settings_of(card), "tried": tried,
+                          parameters={"decision": settings_decision_of(target, card["model"]),
+                                      "settings": settings_of(card), "tried": tried,
                                       "loss": _as_said(loss)},
                           reason=_settings_reason_of(card["model"], tried, loss, measure))
 
@@ -199,7 +298,8 @@ def _log_stage(log: list[LogRow], target: str, evidence: str, stage: str, stand_
     for place in np.flatnonzero(tried["chosen"].astype(bool)):
         chosen = names[place]
         others = {name: loss for name, loss in losses.items() if name != chosen}
-        parameters = {"stage": stage, "stand_in": stand_in, "compared_with": list(others),
+        parameters = {"decision": stage_decision_of(target, stage, stand_in),
+                      "stage": stage, "stand_in": stand_in, "compared_with": list(others),
                       "losses": {name: _as_said(loss) for name, loss in losses.items()}}
         scored = _scores_text_of(losses[chosen], others, measure,
                                  meant=dict(zip(names, tried["option"], strict=True)))

@@ -20,6 +20,7 @@ from .report_decided import life_link
 from .report_explore_leaderboards import _poor_chances_text
 from .report_explore_shared import MODELS, YES_NO_TYPES, _artifacts_from
 from .run_file import SETTINGS
+from .run_log.log import number_and_name_of
 from .run_plan import BASELINE_ROW
 from .run_summary import NOT_KNOWN
 from .steps_explore import WITH_INTERACTIONS
@@ -88,7 +89,8 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
-    """One Model card: its model, its JSON copy's link, its Target, its identifier, which links
+    """One Model card: its model, its JSON copy's link, its number in the run with its full
+    name, its Target, its identifier, which links
     its life in the run log, why the search refused it or ruled it out where it did, the warning
     where it is the chosen model and its chances scored no better than the baseline's, whether
     `suite.only` chose it (or, for the baseline, what it predicts), its Predictors, how the
@@ -102,7 +104,7 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
     identifier = model_id_of(str(data["target"]), f"{data['model']} ({data['predictor_set']})")
     parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: "
-             f"{page.packet_link(data_file)}</p>",
+             f"{page.packet_link(data_file)}</p>", _numbered_html(data),
              f"<p>Its Target: {report.column_html(str(data['target']), links)}. "
              f"Its identifier: {life_link(identifier, identifier)}.</p>"]
     if "not_saved" in data:
@@ -145,6 +147,17 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     parts.append(_card_fit_html(data, links, compact=compact))
     parts.append(scripts_html(identifier, links))
     return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _numbered_html(data: dict[str, object]) -> str:
+    """The model's number in the run with its full name, from its card's `data`; empty for a run
+    from before fits had numbers."""
+    if data.get("number") is None:
+        return ""
+    named = page.escaped_text(number_and_name_of(data["number"], data["full_name"]))
+    return (f"<p>{named}. Its files and "
+            "scripts are named by this number, and the Data packet's model-register.csv lists "
+            "every model the run tried by its number.</p>")
 
 
 def _poor_chances_html(card: ArtifactData, links: report.ReportLinks) -> str:

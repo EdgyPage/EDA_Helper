@@ -55,6 +55,7 @@ from .report import ReportLinks, guide_link
 from .report_shared_topics import Part
 from .run_file import CENTERED_PRODUCT, COMBINED, FITTED_TREE_RULE
 from .run_log import follow_model
+from .run_log.log import numbered_name_of
 from .run_log.actions import PERSON, TOOLBOX, about_the_log
 from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_behind,
                           sources_of_link, standing_rows)
@@ -276,6 +277,22 @@ class ReplayedModel:
     linked_columns: dict[str, dict[str, dict[str, object]]] = field(default_factory=dict)
 
     @property
+    def file_name(self) -> str:
+        """The name of its scripts and recipes: by its fit's number in the run, or by its
+        identifier in the log of a run from before fits had numbers."""
+        if "fit" in self.fitted:
+            return numbered_name_of(self.fitted["fit"])
+        return self.name
+
+    def recipe_head(self) -> dict[str, object]:
+        """What names the model at the top of its recipe: the name of its files, and, where its
+        fit has a number, its identifier and its full name."""
+        if "fit" not in self.fitted:
+            return {"model": self.name}
+        return {"model": self.file_name, "identifier": self.name,
+                "full_name": self.fitted["full_name"]}
+
+    @property
     def row(self) -> str:
         """The models table's row that fits it: its own, or, for a Bayesian network, that of its
         regression of the Target on the graph's columns."""
@@ -475,7 +492,7 @@ def _replayed_model_in(rows: list[LogRow], model: str) -> ReplayedModel:
     for part in PARTS:
         scores += scored.get(part, [])
     return ReplayedModel(
-        name=model, target=fitted.target, dataset=target_read.dataset,
+        name=fitted.model, target=fitted.target, dataset=target_read.dataset,
         fitted=fitted.parameters, target_read=target_read.parameters,
         dataset_used=_dataset_used_in(followed, home),
         constants=constants["constants"], versions=constants["versions"],
@@ -813,7 +830,7 @@ def recipe_of(model: ReplayedModel) -> dict[str, object]:
             function = "score_number_target"
         parts = list(dict.fromkeys(score["part"] for score in model.scores))
         scored = _step(function, parts=parts, **scoring)
-    return {"version": RECIPE_VERSION, "model": model.name,
+    return {"version": RECIPE_VERSION, **model.recipe_head(),
             "steps": [*_data_steps_of(model), *_fit_steps_of(model), scored],
             "published": model.scores, "versions": model.versions}
 
@@ -1145,7 +1162,7 @@ def _write_recipes(packet: Path, recipes: dict[str, dict[str, object]]
     scripts, reasons = [], {}
     for name, content in recipes.items():
         folder.mkdir(exist_ok=True)
-        recipe = folder / f"{name}.json"
+        recipe = folder / f"{content['model']}.json"
         recipe.write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8",
                           newline="\n")
         written = made_or_reason(write_script, recipe)
@@ -1196,10 +1213,9 @@ the Predictors made from them, the fit, the predictions and the scores.
 
 It doesn't need EDA Helper. The Toolbox hasn't run it, so running it is a check of its own.
 Where prepare ran a Cleaning script, it
-runs the copy in this packet's `cleaning` folder. A script's name gives the Target, the
-model and its set of Predictors: "full" is every Predictor explore offered the models, and
-"searched" a list and settings the search chose. The number after "searched" tells a model's
-searched lists apart.
+runs the copy in this packet's `cleaning` folder. A script's name gives the model's number in
+the run, which its Model card and the Leaderboard give beside its full name. A script opens with
+that full name, and `model-register.csv` lists every model the run tried by its number.
 
 1. Open a terminal in this folder, with Python 3.12 or newer, numpy, pandas, SciPy, scikit-learn
    and statsmodels installed. `requirements.txt` lists the versions the run used. The script
@@ -1423,11 +1439,14 @@ def _replay_html(models: dict[str, ReplayedModel | str], reasons: dict[str, str]
                  "compares them with this Report's."]
     ready = [name for name in models if name not in reasons]
     if ready:
-        named = [f"{PACKET_FOLDER}/{REPLAY_FOLDER}/{name}.py" for name in ready]
+        files = [model.file_name if isinstance(model, ReplayedModel) else name
+                 for name, model in models.items() if name not in reasons]
+        named = [f"{PACKET_FOLDER}/{REPLAY_FOLDER}/{file}.py" for file in files]
         if len(ready) <= _MOST_NAMED:
             held = f"{joined_as_list(ready)}: {joined_as_list(named)}"
         else:
-            held = f"each of {len(ready)} models, named after its model, such as {named[0]}"
+            held = (f"each of {len(ready)} models, named by its model's number, such as "
+                    f"{named[0]}")
         sentences.append(f"The Data packet has one for {held}. The packet's {README_FILE} says "
                          "how to run one. Each is two files: the script, which is the one to "
                          "read, and the functions it calls. The Toolbox hasn't run any, so "

@@ -64,6 +64,7 @@ from eda_helper.steps_explore_model_replay import _network_curve_rows_of
 from eda_helper.steps_explore_model_time_to_event import followed_rows_mark_of
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
                            narrowed_run_file, new_explore_run, opened_run, prepared_study)
+from report_checks import file_names_in
 from test_predict_script import (Predicted, assert_it_predicts, numbers_of, predicted_alone,
                                  predicted_by_each, published_predictions_of, raw_rows_of,
                                  weights_of)
@@ -266,8 +267,9 @@ class Explored:
     @property
     def scripts(self) -> dict[str, Path]:
         """Each Replay script in the packet, by its model."""
-        return {path.stem: path for path in sorted((self.packet / "replay").glob("*.py"))
-                if not path.stem.endswith("_functions")}
+        names = file_names_in(self.packet)
+        paths = {model: self.packet / "replay" / f"{name}.py" for model, name in names.items()}
+        return {model: path for model, path in sorted(paths.items()) if path.is_file()}
 
     def cards(self) -> dict[str, dict[str, object]]:
         """Each Model card in the packet, by its model."""
@@ -297,6 +299,12 @@ def walk(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     return Explored(study_folder=folder, run_folder=run._folder)
 
 
+def model_of_script(script: Path) -> str:
+    """The identifier of the model of the Replay script, or the predicting one, at `script`."""
+    recipe = json.loads(script.with_suffix(".json").read_text(encoding="utf-8"))
+    return recipe.get("identifier", recipe["model"])
+
+
 def ran_without_the_toolbox(scripts: Iterable[Path], folder: Path) -> dict[str, Replayed]:
     """What each of `scripts` left, by its model, run in one Python that starts in `folder`."""
     paths = [str(path) for path in scripts]
@@ -308,7 +316,7 @@ def ran_without_the_toolbox(scripts: Iterable[Path], folder: Path) -> dict[str, 
     for name in paths:
         path = Path(name)
         result = path.with_name(f"{path.stem}-result.json")
-        left[path.stem] = Replayed(
+        left[model_of_script(path)] = Replayed(
             result=json.loads(result.read_text(encoding="utf-8")) if result.is_file() else None,
             printed=printed[name])
     return left
@@ -633,7 +641,7 @@ def test_the_readme_names_a_model_that_waits_for_a_column_prepare_made(
 
 def predicting_scripts_of(walk: Explored) -> dict[str, Path]:
     """Each script of the packet that predicts new rows, by its model."""
-    return {path.stem.removesuffix("-predict"): path
+    return {model_of_script(path): path
             for path in sorted((walk.packet / "predict").glob("*-predict.py"))}
 
 
@@ -1049,8 +1057,8 @@ def test_a_recipe_holds_nothing_a_feature_or_fill_learned_on_training(walk: Expl
                 if name in ("bounds", "centres", "edges", "knots", "loadings", "mapping",
                             "source_fill", "training_means")})
     assert len(learned) > 20
-    recipes = {model: json.loads((walk.packet / "replay" / f"{model}.json").read_text(
-        encoding="utf-8")) for model in walk.scripts}
+    recipes = {model: json.loads(script.with_suffix(".json").read_text(encoding="utf-8"))
+               for model, script in walk.scripts.items()}
     assert {model for model in recipes if model.startswith(f"{VISIT_COST}-ols")}
     held = {model: learned & learned_numbers_in(recipe["steps"])
             for model, recipe in recipes.items()}

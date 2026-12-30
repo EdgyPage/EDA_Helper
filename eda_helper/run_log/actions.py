@@ -46,6 +46,8 @@ _LOSSES = ("the Validation loss of each option tried, by its name, where smaller
            "4 significant digits")
 _WEIGHT_FILES = {"weight_files": "the files that hold the model's weights, by their paths in "
                                  "the run's folder; not there where none were written"}
+_DECISION = {"decision": "the id of this choice, which a model_tried row's own `decision` "
+                         "gives where the choice kept or rejected that fit"}
 _GAIN = {
     "gain": "how much better its best fit scored than the baseline on Validation, to 4 "
             "significant digits; empty where the two couldn't be compared",
@@ -140,10 +142,13 @@ before you share it.
 """
 _HELD_BY_EXPLORE = """\
 It holds the Proposals and your answers, the checks and the plan before the search, what the
-models read, the search's choices, and each model fitted, scored, kept, dropped or picked. It
-doesn't hold each group of settings the search tried and didn't take, or what the steps on
-tests, Segments and Leads chose. A column that prepare left out isn't in the Clean dataset: the
-prepare run's own log says who left it out."""
+models read, the search's choices, each fit tried, by its number, and each model fitted,
+scored, kept, dropped or picked. It doesn't hold what the steps on tests, Segments and Leads
+chose. A column that prepare left out isn't in the Clean dataset: the prepare run's own log says
+who left it out. `model-register.csv` holds one row for each fit, made from the log: its full
+name, what it read, its scores and whether the run kept it. Its columns are the parameters of
+`model_tried`, but `number` is the log's `fit`, `model` its `row` and `rows` its `rows_read`;
+`kept` is true for a fit that has a Model card, and `sets` names each set of fits it is in."""
 _HELD_BY_PREPARE = """\
 It holds the Proposals and your answers, the type each column was read as, what each Cleaning
 script changed, each column made and what it was made from, each column left out, how many rows
@@ -456,7 +461,7 @@ ACTIONS: dict[str, Action] = {
             "stand_in": "the model that tried the options, for the models that take its "
                         "choice; for the preparation stage, for itself alone",
             "compared_with": _COMPARED_WITH},
-        may_fill={"losses": _LOSSES} | _COLUMNS_LEFT_OUT),
+        may_fill={"losses": _LOSSES} | _COLUMNS_LEFT_OUT | _DECISION),
     "predictor_list_chosen": Action(
         meaning="The search chose a list of Predictors, for a model or for the models of a "
                 "Family, over the lists beside it. A Family's models read the Family's list, "
@@ -468,7 +473,7 @@ ACTIONS: dict[str, Action] = {
             "losses": _LOSSES,
             "family": "the Family whose models read the list",
             "model": "the model fitted on both lists, where the row compares two by an interval"
-            } | _COLUMNS_LEFT_OUT | _LIST_GAIN),
+            } | _COLUMNS_LEFT_OUT | _LIST_GAIN | _DECISION),
     "predictor_removed": Action(
         meaning="The search's rounds took a Predictor out of every list after a cycle.",
         columns=("target", "column", "evidence"), parameters={
@@ -482,8 +487,39 @@ ACTIONS: dict[str, Action] = {
             "tried": "how many groups of settings the search tried; 0 where the Run file set "
                      "them",
             "loss": "the Validation loss it was chosen by, to 4 significant digits, where "
-                    "smaller is better"}),
+                    "smaller is better"} | _DECISION),
     # The models.
+    "model_tried": Action(
+        meaning="A fit began, and took the run's next number. There is a row for each: the "
+                "models of the leaderboard, each fit the search compared, and those that only "
+                "help, such as a learning curve's. The Data packet's model-register.csv is "
+                "made from these rows.",
+        columns=("target", "model"),
+        parameters={
+            "fit": "the fit's number in the run",
+            "full_name": "its name in plain words",
+            "row": "the kind of model, as the models table names it",
+            "predictors": "each Predictor it reads, in order",
+            "settings": "each setting's value, by its name",
+            "segment_rule": "which rows its models are for, such as all rows",
+            "branch": "the id of the search it is part of: one Target's, on the rows of its "
+                      "rule",
+            "sample": "how to draw the rows it was fitted on: how many, of how many, how and "
+                      "by which seed, with a hash of the Training rows it was offered",
+            "rows_read": "how many rows it was fitted on",
+            "scores": "its loss on the Validation rows the search scored it on, with the "
+                      "interval's ends; empty where it has none. The loss is the measure the "
+                      "Target's leaderboard ranks by first, such as the median miss, counted "
+                      "so that smaller is better",
+            "hash": "a hash of all it was fitted on and with: the same in two runs that made "
+                    "the same fit with the same version"},
+        may_fill={
+            "predicts": "the column it predicts, where that isn't the Target: a Causal graph's "
+                        "Node",
+            "failed": "true where the fit came to nothing, and the reason says why",
+            "decision": "the id of the choice that kept it or passed it over, which can be the "
+                        "one that kept another fit in its place; the other row with the same "
+                        "`decision` gives the reason"}),
     "model_fitted": Action(
         meaning="A model was fitted, on these Predictors, settings and rows.",
         columns=("target", "model"),
@@ -510,8 +546,9 @@ ACTIONS: dict[str, Action] = {
             "causal_graph": "the Causal graph it was fitted on; empty for any other model",
             "kernel_columns": "how many columns the kernel SVM made, where the rows allowed "
                               "fewer than its setting",
-            "reads_components": "whether k-nearest neighbours read principal components"
-            } | _WEIGHT_FILES),
+            "reads_components": "whether k-nearest neighbours read principal components",
+            "fit": "the fit's number in the run, which names its files",
+            "full_name": "its name in plain words"} | _WEIGHT_FILES | _DECISION),
     "model_scored": Action(
         meaning="A model was scored on one part of the Split. A Replay script is checked "
                 "against these scores, so they keep every digit, and a fit made again can add "

@@ -259,7 +259,7 @@ def saved_and_loaded(fit: suite_models.FittedModel) -> SavedFit:
         run.mkdir()
         (run / "run.json").write_text("{}", encoding="utf-8")
         path = (run / predictions.MODELS_FOLDER
-                / predictions.model_path_of("target", "fit", "full"))
+                / predictions.model_path_of("target", "fit", "full", 1))
         sha256 = predictions.write_model_file(path, fit)
         return SavedFit(path.read_bytes(), predictions.load_model_file(study, path, sha256))
 
