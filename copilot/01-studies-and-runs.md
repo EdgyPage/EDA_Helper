@@ -1,4 +1,4 @@
-# Copilot file 01: Studies and runs (EDA Helper 0.5.0)
+# Copilot file 01: Studies and runs (EDA Helper 0.6.0)
 
 **Follow the steps in order, as written, and add nothing to them.**
 

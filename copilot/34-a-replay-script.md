@@ -1,4 +1,4 @@
-# Copilot file 34: A Replay script (EDA Helper 0.5.0)
+# Copilot file 34: A Replay script (EDA Helper 0.6.0)
 
 **Follow the steps below in order, as written, and add nothing to them.**
 

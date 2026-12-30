@@ -1,4 +1,4 @@
-# Copilot file 40: The files, and more rules (EDA Helper 0.5.0)
+# Copilot file 40: The files, and more rules (EDA Helper 0.6.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Load this file with `00-start-here.md` and `24-when-two-index-lines-fit.md`, never alone: it lists every Copilot file by its full name, and holds the Rules from R21 on that choose between two of 00's Index lines.
 

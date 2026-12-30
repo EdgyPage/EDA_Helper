@@ -1,4 +1,4 @@
-# Copilot file 36: The files behind a Report (EDA Helper 0.5.0)
+# Copilot file 36: The files behind a Report (EDA Helper 0.6.0)
 
 **Follow the steps below in order, as written, and add nothing to them.**
 

@@ -442,7 +442,8 @@ and the scores can differ from 0.5's.
 - **A Target's `spread_by` is read.** Since 0.4 the Run file took this setting, a column of periods
   such as a batch or a shift, and Reports told you to name it, but no run read it. An experiment and
   an effects run now show how far each level's result moves from one period to the next. For a
-  yes/no Target this is the only way to see it. A run that doesn't name the setting is unchanged.
+  yes/no Target this is the only way to see it. If you named it in an earlier run, run
+  that again. A run that doesn't name it is unchanged.
 - **An experiment whose groups have the wrong sizes no longer claims random assignment.** Where the
   sample ratio check warns, each finding about a Factor opened "Since channel was assigned at
   random" and said that it "changed" the Target. It now opens "The groups' sizes don't look like

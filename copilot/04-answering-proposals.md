@@ -1,4 +1,4 @@
-# Copilot file 04: Answering Proposals (EDA Helper 0.5.0)
+# Copilot file 04: Answering Proposals (EDA Helper 0.6.0)
 
 **Follow the steps in order, as written, and add nothing to them.** Read what the run printed, find the request in Patterns, copy the worked pattern it names with the person's ids, answers and reasons, then check the Self-check.
 

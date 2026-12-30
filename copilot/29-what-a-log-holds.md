@@ -1,4 +1,4 @@
-# Copilot file 29: What a run's log holds (EDA Helper 0.5.0)
+# Copilot file 29: What a run's log holds (EDA Helper 0.6.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Explain only the
 pasted rows, in their words and numbers.

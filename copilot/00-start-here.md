@@ -1,4 +1,4 @@
-# Copilot files for EDA Helper 0.5.0: start here
+# Copilot files for EDA Helper 0.6.0: start here
 
 **Follow the steps in order, as written, and add nothing to them.** Find your words in the Index, load the file it names in a new chat, and send your request. To ask Copilot which files to load, load this file with files 24 and 40; Copilot then follows Output.
 

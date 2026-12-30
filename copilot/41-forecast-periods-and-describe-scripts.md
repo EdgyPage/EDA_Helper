@@ -1,4 +1,4 @@
-# Copilot file 41: The scripts of a forecast, periods or describe run (EDA Helper 0.5.0)
+# Copilot file 41: The scripts of a forecast, periods or describe run (EDA Helper 0.6.0)
 
 **Follow the steps below in order, as written, and add nothing to them.**
 
