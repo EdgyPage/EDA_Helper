@@ -40,3 +40,8 @@ The 30-minute limit that once cancelled jobs isn't a problem now: 0.5's last pus
   takes 922 s where `file_seconds.json` said 52, and `test_steps_explore.py` 928 s where it said 302, since a search now always runs. The seconds are measured again from
   that run's 14 whole logs, and the longest of 4 shards is planned at 18.3 minutes. That is over the 15 a plan aims for, and more shards don't help, as each of
   the two is one file on one worker. Splitting each file in two would, and is left for whoever next works in them.
+- 2026-12-29, builder. **Each push shard is planned at 13.5 minutes again, at 4 shards** (18.3 before; the nightly's longest stays at 21.4). Three files are split by subject, every test moved whole:
+  `test_steps_explore_search.py` (386 s) and `test_steps_explore_search_lists.py` (537 s); `test_steps_explore.py` (423 s) and `test_steps_explore_progress.py` (529 s, 492 of them one test);
+  `test_report_explore.py` (369 s) and `test_report_explore_search.py` (385 s), as its 751 s after its walk also passed 15 minutes. What two parts need is in `explore_searches.py` and
+  `explore_report_parts.py`. The seconds are the parts' own tests' in run 52658969931's logs, taken before two runs were shared, each built again by every test or case that read it, by a
+  module fixture (`unstopped_search`, `decided_study`), so they are a little high until CI's next logs. Edits outside `## Files`: the split files, and the imports of the test files that read their helpers.
