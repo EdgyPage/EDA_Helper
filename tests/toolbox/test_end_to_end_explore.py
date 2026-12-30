@@ -16,7 +16,7 @@ from end_to_end import (assert_prior_exposure, comparable_text_of, Ran, tutorial
 from explore_walks import (decide_the_dates, edit_run_file, explored_study, fewer_resamples,
                            go_to_the_end, new_run, opened_run, opened_study,
                            prepared_small_example, run_folder_in)
-from test_steps_explore_search import StoppedSearch, stage_fits_counted
+from explore_searches import StoppedSearch, stage_fits_counted
 # The tests every end-to-end file runs on its RUNS (`end_to_end.pytest_generate_tests`), and
 # the fixture giving each its run (`end_to_end.named_run`).
 from end_to_end import (  # noqa: F401 (collected here)

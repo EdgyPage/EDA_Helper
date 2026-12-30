@@ -10,9 +10,10 @@ import re
 import pytest
 
 import report_checks
-from eda_helper import (report_explore_shared, suite_models, wording)
-from explore_walks import (NARROWED, narrowed_written, TARGETS, Written)
-from test_report_explore import (artifact_of, overview, part_of, shown)
+from eda_helper import report_explore_shared, suite_models, wording
+from explore_walks import NARROWED, narrowed_written, TARGETS, Written
+from explore_report_parts import artifact_of, part_of, shown
+from test_report_explore import overview
 
 
 # --- A run narrowed by the Run file's suite.only ----------------------------------------------

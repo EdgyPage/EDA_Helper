@@ -32,7 +32,7 @@ from explore_walks import (
     Written, edit_run_file, fewer_resamples, go_to_the_end, decide_warned, new_explore_run,
     opened_run, prepared_study, report_written,
 )
-from test_report_explore import part_of
+from explore_report_parts import part_of
 from test_run_plan import CLEAN, explore_run_file, write_clean_dataset
 
 CUSTOMERS = 3_000
