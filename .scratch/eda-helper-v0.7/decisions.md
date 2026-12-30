@@ -479,3 +479,12 @@ a separate sub study with potentially different segmentations across the dataset
 ## D53 - The one map is agreed
 
 The user, 2026-12-29, on the map with D45 to D52 in it: "All looks good to me". What D46, D49 and D52 marked as the maintainer's or provisional is settled. What 32 and 41 measure can still change it, and then the user is told.
+
+## D54 - The search and its models can be seen
+
+The user, 2026-12-29: "add a ticket for the reports to show the model search progress from the logs in the data packet (or whever they are) and make sure the final model outputs in the sets are legible in the Replay Scripts and the reports. I want
+to be able to look at/visualize the models directly."
+
+- 43 draws the search from the Data packet's `run-log.csv`. 44 writes out and draws every model of the final sets, in the Report and from the Replay script.
+- By the maintainer: a black-box model has no equation a person can read, and the page says so and shows its curves, its importances and any of its trees. A Replay script prints and draws the models it makes, beside the published numbers.
+- Both pages start from a prototype the user marks up.

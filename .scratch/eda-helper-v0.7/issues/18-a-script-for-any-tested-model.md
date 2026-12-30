@@ -18,6 +18,7 @@ Design decisions · [D36](../decisions.md#d36---q1), [D37](../decisions.md#d37--
 - Shown and confirmed models get theirs with the run, as in 0.6. The rest are built when asked for.
 - A fit from an early round read a sample of the rows. Its script draws the same sample, or the log holds what is needed to.
 - A script makes the breaks that were kept, and says which `most_breaks` they were found under.
+- 44 makes the scripts show the models they make. Keep each step's fitted numbers where it can read them.
 - Each transform, chain, ratio, flag, break and split of 0.7 replays, alone and together.
 
 ## Files

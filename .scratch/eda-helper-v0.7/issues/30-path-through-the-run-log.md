@@ -10,6 +10,8 @@ Design decisions · [D36](../decisions.md#d36---q1), [D37](../decisions.md#d37--
 
 **In the one search:** the record of every branch: what was offered, on what evidence, what was fitted, what was taken, and what pruning took away.
 
+43 draws the whole search from this record, so it must hold every branch, move and reason that page shows.
+
 Record each offer, refusal, skipped family, sample, cache hit, attempt, comparison and decision with the keys from 05. Retain parent branch, depth, round, membership, data dependencies, full-precision scores, direction, units, gain, tolerance and reason. Write one frozen set record from those actions. The register, Report, prediction recipe and Replay all use those keys. Project only the material needed to serve new rows. Preserve previous packets. A newly requested evaluation gets a separate record.
 
 ## Scope

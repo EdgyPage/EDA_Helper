@@ -90,6 +90,7 @@ flowchart TD
 | The columns a branch may read | [42](issues/42-the-causal-graph-says-which-columns.md) |
 | When a move or a branch earns its place | [32](issues/32-protect-the-plain-reference.md) |
 | The moves | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md), [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md) |
+| Seeing the search, and seeing its models | [43](issues/43-watch-the-search-from-its-log.md), [44](issues/44-look-at-the-models-themselves.md) |
 | The three sets and their rivals | [15](issues/15-the-router-and-its-rivals.md) |
 | Its record, and making any of it again | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [18](issues/18-a-script-for-any-tested-model.md) |
 
@@ -97,7 +98,7 @@ flowchart TD
 
 ## The build
 
-**42 tickets:** five done, three to measure now, 23 to build, eight for after, three for 0.8. In this order:
+**44 tickets:** five done, three to measure now, 25 to build, eight for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
@@ -108,7 +109,7 @@ flowchart TD
 | The moves within a branch | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md) | Transforms, ratios, flags, breaks, then curves between the breaks. |
 | The move that calls the search again | [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md) | Splits the user names, then splits the data asks for. |
 | One set of models | [15](issues/15-the-router-and-its-rivals.md), [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) | Chosen once and frozen, new rows served, any fit or branch made again. |
-| Said and shown | [37](issues/37-independent-relationship-checks.md), [11](issues/11-breaks-in-the-report.md), [16](issues/16-segments-side-by-side.md) | Which parts held up, the shapes, the Segments and the three sets. |
+| Said and shown | [37](issues/37-independent-relationship-checks.md), [11](issues/11-breaks-in-the-report.md), [16](issues/16-segments-side-by-side.md), [43](issues/43-watch-the-search-from-its-log.md), [44](issues/44-look-at-the-models-themselves.md) | Which parts held up, the shapes, the Segments, how the search went, and the models themselves. |
 | Checked whole | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) | The finished build against its rivals, then the guides. |
 | After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md), [35](issues/35-arima-differencing.md) | Each decided on its own. |
 | 0.8 (D50) | [33](issues/33-explain-one-prediction.md), [36](issues/36-business-cost-and-decision-policies.md), [38](issues/38-unified-report-and-sharing.md) | One row's what-if page, choosing by cost, the shared copy. |
