@@ -24,6 +24,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Describe says how many rows it read,** what it left out, and that capability wasn't measured
   where you gave no specification limits.
 
+### The Causal graph says which columns a Target may use
+
+- **An explore run that names a Causal graph now reads only what the graph allows.** Each Target's
+  models read the columns of its own Node and of every Node upstream of it. In 0.6, the graph set only
+  the order of the Nodes and a linked dataset's end time, so such a run can now give different models
+  from 0.6's. A column of a Node downstream, or to the side, is left out of the tests and the models,
+  and no feature or Segment is made from it, even where you name it as a Grouping column.
+- **The Run plan and the Report name each column left out, and why.** They warn of a column that no
+  Node lists where the graph can't say which Node it belongs to. The Report also says which Nodes
+  the chosen model reads, and which are shown to help it. For a time-to-event Target it says which
+  Nodes the model reads, but not which help.
+- **With no graph named, nothing changes.**
+
 ### Explore's pages say only what is so
 
 No model's fit, score, rank or pick changes: what the pages say of them does.

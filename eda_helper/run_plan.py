@@ -130,8 +130,9 @@ from .clean_dataset import (
     read_split_units,
 )
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
-from .graph import (AT_THE_TARGET, MAY_BE_CHANGED, OPENS_A_ROUTE, CausalGraph, adjustment_set,
-                    columns_of, is_searched, read_causal_graph, ruled_out_by)
+from .graph import (AT_THE_TARGET, MAY_BE_CHANGED, OPENS_A_ROUTE, CausalGraph, GraphColumn,
+                    UsableColumns, adjustment_set, columns_of, is_searched, read_causal_graph,
+                    ruled_out_by, usable_columns_of)
 from .graphical_models import BLANKET_RESAMPLE_SEED, MarkovBlanket, markov_blanket_of
 from .group_features import ROLLING_WINDOW_DAYS
 from .intervals import confidence_of, detectable_difference_of, level_text, normal_reach_of
@@ -451,6 +452,47 @@ class _PlannedLinks:
 
 
 @dataclass(frozen=True, kw_only=True)
+class GraphLimit:
+    """What the Causal graphs a Run file names, `graphs`, let the Target `target` read: which of
+    the Predictors `offered` for it, by the names offered, and which columns of its own dataset
+    that were `not_offered`, which a feature or a Segment could be made from. `warnings` are of
+    what the graphs don't say of the columns the run reads: the Predictors offered, and those
+    the Run file or prepare's Split names for another role."""
+
+    graphs: list[CausalGraph]
+    target: GraphColumn
+    offered: UsableColumns
+    not_offered: UsableColumns
+    warnings: list[str]
+
+    @property
+    def left_out(self) -> dict[str, str]:
+        """Why each column the Target may not read is left out, by its name."""
+        return self.offered.left_out | self.not_offered.left_out
+
+
+@dataclass(frozen=True, kw_only=True)
+class _UnreadColumns:
+    """What the plan says of the columns the Run file names and no model reads: its `sentences`,
+    `refusals` and `warnings`; and by Target, the Predictors offered that the Causal graph
+    leaves out (`left_out_by_graph`), and every column it bars, offered or not, which no
+    feature or Segment is made from (`barred_by_graph`)."""
+
+    sentences: list[str] = dataclasses.field(default_factory=list)
+    refusals: list[str] = dataclasses.field(default_factory=list)
+    warnings: list[str] = dataclasses.field(default_factory=list)
+    left_out_by_graph: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    barred_by_graph: dict[str, set[str]] = dataclasses.field(default_factory=dict)
+
+    @property
+    def change(self) -> dict[str, object]:
+        """What the graph adds to the plan's Decision: a changed one is asked again."""
+        if not self.left_out_by_graph:
+            return {}
+        return {"left_out_by_graph": self.left_out_by_graph}
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Groups:
     """Each group of a column, or of two crossed: its name, and the rows and Units it holds
     among the rows counted, in all and in the Validation part. The Units are None when the
@@ -482,13 +524,203 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
                "the Study's folder, and no folder was given. Run the Workflow from its Run, "
                "which knows its Study.")
     if workflow != "explore":
-        return _plan_with_estimates(inputs, workflow, roles, [])
-    run_file, marks = without_repeated_marks(inputs.run_file, inputs.study_folder)
-    warnings = _repeated_mark_warnings(marks)
+        return _plan_with_estimates(inputs, workflow, roles, _UnreadColumns())
+    run_file, limits = without_columns_the_graph_bars(inputs.run_file, inputs.study_folder)
+    unread = _unread_by_graph(inputs.run_file, limits)
+    run_file, marks = without_repeated_marks(run_file, inputs.study_folder)
+    unread.warnings.extend(_repeated_mark_warnings(marks))
     if not fits_models(run_file):
-        return _eda_plan(_roles_of(run_file), run_file, inputs.study_folder, warnings)
+        return _eda_plan(_roles_of(run_file), run_file, inputs.study_folder, unread)
     return _plan_with_estimates(dataclasses.replace(inputs, run_file=run_file), workflow,
-                                _roles_of(run_file), warnings)
+                                _roles_of(run_file), unread)
+
+
+# --- The columns a Causal graph leaves out ----------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _DatasetColumns:
+    """The columns of one Clean dataset and its named Derived sets, by their `types`, and those
+    each made one was `made_from`, by its name."""
+
+    types: dict[str, str]
+    made_from: dict[str, list[str]]
+
+
+def without_columns_the_graph_bars(run_file: dict[str, object], study_folder: Path
+                                   ) -> tuple[dict[str, object], dict[str, GraphLimit]]:
+    """An explore run's `run_file` with each Target offered only the Predictors that the Causal
+    graphs it names let it use (`graph.usable_columns_of`), and by Target, what they let it
+    read. A Predictor that no dataset, or more than one, could give stays offered: the checks
+    that follow refuse it. With no graph named, the Run file as it is, and nothing."""
+    graphs = [read_causal_graph(study_folder, version)
+              for version in run_file["inputs"]["causal_graphs"]]
+    if not graphs:
+        return run_file, {}
+    columns_by_dataset = {
+        name: _dataset_columns_of(study_folder, name, run_file["inputs"]["derived_sets"])
+        for name in run_file["inputs"]["clean_datasets"]}
+    types_by_dataset = {name: columns.types for name, columns in columns_by_dataset.items()}
+    limits = {}
+    targets = []
+    for entry in run_file["objective"]["targets"]:
+        target_columns = [entry["target"]]
+        if is_time_to_event(entry["target"]):
+            target_columns = list(entry["target"].values())
+        home = home_of(types_by_dataset, target_columns, entry["predictors"])
+        if home is None:
+            targets.append(entry)
+            continue
+        split = read_run_file(study_folder / home.dataset / RUN_FILE)["split"]
+        limit = _graph_limit_of(
+            graphs, entry, target_columns, home, columns_by_dataset,
+            read_beside={split["date_column"], *_columns_named_beside_predictors(run_file)})
+        limits[target_name(entry["target"])] = limit
+        targets.append(entry | {"predictors": [name for name in entry["predictors"]
+                                               if name not in limit.offered.left_out]})
+    limited = run_file | {"objective": run_file["objective"] | {"targets": targets}}
+    if "known_times" in run_file.get("columns", {}):
+        # When a column was known matters no more once no Target may read it.
+        offered_still = set(chain.from_iterable(entry["predictors"] for entry in targets))
+        barred = set(chain.from_iterable(limit.offered.left_out for limit in limits.values()))
+        limited["columns"] = run_file["columns"] | {"known_times": [
+            item for item in run_file["columns"]["known_times"]
+            if item["column"] in offered_still or item["column"] not in barred]}
+    return limited, limits
+
+
+def _graph_limit_of(graphs: list[CausalGraph], entry: dict[str, object],
+                    target_columns: list[str], home: Home,
+                    columns_by_dataset: dict[str, _DatasetColumns], *,
+                    read_beside: set[str | None]) -> GraphLimit:
+    """What `graphs` let the Target of the Objective's `entry`, held in `target_columns` of the
+    dataset `home` names, read. `read_beside` are the columns the run reads for a role other
+    than a Predictor's."""
+    target = _graph_column_of(target_name(entry["target"]), home.dataset, columns_by_dataset)
+    if is_time_to_event(entry["target"]):
+        target = dataclasses.replace(target, made_from=tuple(
+            _graph_column_of(name, home.dataset, columns_by_dataset)
+            for name in target_columns))
+    offered = []
+    for name in entry["predictors"]:
+        holding = [home.dataset]
+        if name in home.lacking:
+            holding = [dataset for dataset, columns in columns_by_dataset.items()
+                       if name in columns.types]
+        if len(holding) == 1:
+            offered.append(_graph_column_of(name, holding[0], columns_by_dataset))
+    not_offered = [_graph_column_of(name, home.dataset, columns_by_dataset)
+                   for name in columns_by_dataset[home.dataset].types
+                   if name not in (*target_columns, *entry["predictors"])]
+    read = [*offered, *(column for column in not_offered if column.name in read_beside)]
+    return GraphLimit(
+        graphs=graphs, target=target,
+        offered=usable_columns_of(graphs, target=target, offered=offered),
+        not_offered=usable_columns_of(graphs, target=target, offered=not_offered),
+        warnings=usable_columns_of(graphs, target=target, offered=read).warnings)
+
+
+def _columns_named_beside_predictors(run_file: dict[str, object]) -> list[str]:
+    """The columns `run_file` names for a role other than a Predictor's, each once: the Grouping
+    and Period columns, which make Segments and features, the lags and the date pairs. None
+    for a step that isn't given them."""
+    columns = run_file.get("columns", {})
+    requests = columns.get("features", {})
+    return list(dict.fromkeys([*columns.get("grouping_columns", []),
+                               *columns.get("period_columns", []),
+                               *requests.get("lags", []),
+                               *chain.from_iterable(requests.get("date_pairs", []))]))
+
+
+def _dataset_columns_of(study_folder: Path, name: str, derived_sets: list[str]
+                        ) -> _DatasetColumns:
+    """The columns of the Clean dataset `name` and of each of `derived_sets` made from it. A
+    column that a Cleaning script added has no `made_from`: its Lineage names every column the
+    script was given, not those it read, so it is placed as a column of its own."""
+    types = column_types_of(read_column_index(study_folder / name))
+    lineage = list(read_clean_origin(study_folder / name).lineage)
+    for derived in derived_sets:
+        index = read_column_index(study_folder / derived)
+        if index.get("clean_dataset") == name:
+            types |= column_types_of(index)
+            lineage += read_lineage(study_folder / derived, allow_empty=True)[0]
+    made_from: dict[str, list[str]] = {}
+    for entry in lineage:
+        if entry.step != "cleaning_scripts" and set(entry.raw_columns) - {entry.column}:
+            made_from.setdefault(entry.column, []).extend(entry.raw_columns)
+    return _DatasetColumns(types=types, made_from=made_from)
+
+
+def _graph_column_of(name: str, dataset: str, columns_by_dataset: dict[str, _DatasetColumns],
+                     followed: tuple[str, ...] = ()) -> GraphColumn:
+    """The column `name` of `dataset` with those it was made from, each as a graph places it. A
+    source that no dataset of the run holds can be on no Node, so the column stands for it.
+    `followed` are the columns being followed, so that none is followed round again."""
+    own = GraphColumn(name=name, dataset=dataset)
+    columns = columns_by_dataset[dataset]
+    sources = []
+    for source in dict.fromkeys(columns.made_from.get(name, [])):
+        # A column read from another dataset into a Derived set is that dataset's.
+        homes = [other for other, each in columns_by_dataset.items() if source in each.types]
+        if source in columns.types or source in columns.made_from:
+            homes = [dataset]
+        if source == name or source in followed or len(homes) != 1:
+            sources.append(own)
+        else:
+            sources.append(_graph_column_of(source, homes[0], columns_by_dataset,
+                                            (*followed, name)))
+    if set(sources) <= {own}:
+        return own
+    return GraphColumn(name=name, dataset=dataset, made_from=tuple(dict.fromkeys(sources)))
+
+
+def _unread_by_graph(run_file: dict[str, object], limits: dict[str, GraphLimit]
+                     ) -> _UnreadColumns:
+    """What the plan says of the columns that the Causal graphs leave out for each Target of
+    `limits`, of those `run_file` names: each with why. Refused where a Target is left with no
+    Predictor, or a hypothesis names one left out."""
+    unread = _UnreadColumns()
+    for target, limit in limits.items():
+        # A warning the Predictors offered don't give names a column read for another role.
+        unread.warnings.extend(
+            warning if warning in limit.offered.warnings else
+            f"{warning} A column named here that you didn't offer for {target} is prepare's "
+            "Split date or one the Run file names under columns: the run makes features or "
+            "Segments from it." for warning in limit.warnings)
+        unread.barred_by_graph[target] = set(limit.left_out)
+        whys = limit.offered.left_out
+        if whys:
+            unread.left_out_by_graph[target] = list(whys)
+            unread.sentences.append(
+                f"No model of {target} reads {joined_as_list(list(whys))}, which the Causal "
+                f"graph leaves out: a column can predict the Targets of its own Node and of "
+                f"the Nodes downstream of it. {' '.join(whys.values())}")
+        if whys and not limit.offered.names:
+            unread.refusals.append(
+                f"The Causal graph leaves {target} with no Predictor. "
+                f"{' '.join(whys.values())} Offer {target} a column of its own Node or of one "
+                "upstream, or correct the graph in the Dashboard and name its new version in "
+                "the Run file's inputs.causal_graphs.")
+        named = [name for name in _columns_named_beside_predictors(run_file)
+                 if name in limit.left_out]
+        if named:
+            # Why a Predictor offered is left out is said above.
+            reasons = [limit.left_out[name] for name in named if name not in whys]
+            unread.sentences.append(" ".join([
+                f"No feature or Segment for {target} is made from {joined_as_list(named)}, "
+                f"though the Run file names {'it' if len(named) == 1 else 'them'} under "
+                "columns: the Causal graph's limit holds there too.", *reasons]))
+        for hypothesis in run_file["objective"]["hypotheses"]:
+            tested = [name for name in hypothesis["predictors"] if name in whys]
+            if hypothesis["target"] == target and tested:
+                unread.refusals.append(
+                    f"The declared hypothesis \"{hypothesis['claim']}\" names "
+                    f"{joined_as_list(tested)}, which the Causal graph leaves out for "
+                    f"{target}. {' '.join(whys[name] for name in tested)} Take "
+                    f"{'it' if len(tested) == 1 else 'them'} out of the hypothesis, or correct "
+                    "the graph in the Dashboard and name its new version in the Run file's "
+                    "inputs.causal_graphs.")
+    return unread
 
 
 def without_repeated_marks(run_file: dict[str, object], study_folder: Path
@@ -555,9 +787,9 @@ def _repeated_mark_warnings(marks: dict[str, dict[str, str]]) -> list[str]:
 
 
 def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles,
-                         mark_warnings: list[str]) -> StepResult:
-    """Count the selected datasets and estimate the work for a full run, which gives the
-    `mark_warnings` too."""
+                         unread: _UnreadColumns) -> StepResult:
+    """Count the selected datasets and estimate the work for a full run, which says what is
+    `unread` too."""
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
     offered = roles
@@ -581,16 +813,16 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles,
     # which say the models it counts, never suite.settings or suite.pin (a change to either
     # reruns from the models step, not from here). It reads suite.interaction_models, so its
     # estimate and Proposal say how many models are fitted with interactions.
-    fit_warnings = [*mark_warnings, *_fit_weights_warnings(inputs.run_file)]
+    fit_warnings = _fit_weights_warnings(inputs.run_file)
     if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
         fit_warnings += memory_warnings_of(
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
             target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate, comparison,
-                           leakage, fit_warnings, segment_exposures, links=links,
+                           leakage, fit_warnings, segment_exposures, links=links, unread=unread,
                            level=confidence_of(inputs.run_file))
     if workflow == "explore":
-        _add_feature_plan(result, inputs, roles, datasets, links)
+        _add_feature_plan(result, inputs, roles, datasets, links, unread)
     suite = inputs.run_file.get("suite", {})
     best = None
     if workflow in BEST_WORKFLOWS and suite.get("only") == BEST:
@@ -611,9 +843,9 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles,
 
 
 def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path,
-              mark_warnings: list[str]) -> StepResult:
-    """Check the observed columns without predictive budgets or leakage fits, and give the
-    `mark_warnings` too."""
+              unread: _UnreadColumns) -> StepResult:
+    """Check the observed columns without predictive budgets or leakage fits, and say what is
+    `unread` too."""
     refusals, warnings = _checks_from_the_run_file(roles)
     datasets = []
     in_training = {}
@@ -626,8 +858,8 @@ def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path,
     times = _known_times_of(run_file, roles, datasets, in_training, links)
     refusals += [f"No named Clean dataset holds {target}. Check the column names and selected "
                  "Derived sets." for target in roles.predictors if target not in links.homes]
-    refusals += [*links.refusals, *times.refusals]
-    warnings += [*mark_warnings, *links.warnings, *times.warnings]
+    refusals += [*unread.refusals, *links.refusals, *times.refusals]
+    warnings += [*unread.warnings, *links.warnings, *times.warnings]
     rows = []
     for dataset in datasets:
         rows += [_section_row(_Section(target=target), "explore", home) | {
@@ -639,8 +871,10 @@ def _eda_plan(roles: _Roles, run_file: dict[str, object], study: Path,
                           caption)
     checks = _checks_sentence(refusals, warnings)
     proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
-                        change=_change_of(roles) | {"explore": "eda"} | links.change,
-                        evidence=" ".join([caption, *links.sentences, checks]),
+                        change=(_change_of(roles) | {"explore": "eda"} | links.change
+                                | unread.change),
+                        evidence=" ".join([caption, *links.sentences, *unread.sentences,
+                                           checks]),
                         artifact_ids=[plan.id], refuse=refusals, warn=warnings)
     result = StepResult(proposals=[proposal], artifacts=[plan])
     not_made = []
@@ -1397,31 +1631,37 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                   estimate: ArtifactData, comparison: str, leakage: _Leakage,
                   fit_warnings: list[str],
                   segment_exposures: list[_SegmentExposure], *,
-                  links: _PlannedLinks | None, level: float) -> StepResult:
+                  links: _PlannedLinks | None, unread: _UnreadColumns, level: float
+                  ) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, with each Target's detectable differences at confidence `level`, each
     Grouping column's groups, the time estimate `estimate` and its `comparison` with earlier
     measured runs, and every check, the refusals and warnings of the `leakage` audit and the
     `fit_warnings` of what the models read among them;
     what `links`, given for an explore run, says of the Predictors read from other datasets;
-    and which Segments an effects run won't estimate, from `segment_exposures`."""
+    what is `unread`; and which Segments an effects run won't estimate, from
+    `segment_exposures`."""
     never_estimated_within = _columns_never_estimated_within(segment_exposures)
     rows = []
     for dataset in datasets:
         for section in _sections_of(roles, workflow, dataset):
+            barred = unread.barred_by_graph.get(section.target, set())
+            if not barred.isdisjoint({section.grouping_column, section.period_column}):
+                continue
             if _holds_section(dataset, section):
                 rows.append(_counted_section_row(section, dataset, roles, workflow,
                                                  never_estimated_within) | (
                     _detectable_of(section, dataset, roles, level)))
     refusals, warnings = _counted_checks(roles, datasets, workflow)
-    refusals += leakage.refusals
-    warnings += [*leakage.warnings, *fit_warnings]
-    change, link_sentences = _change_of(roles), ""
+    refusals += [*unread.refusals, *leakage.refusals]
+    warnings += [*leakage.warnings, *unread.warnings, *fit_warnings]
+    change, read_sentences = _change_of(roles) | unread.change, ""
     if links is not None:
         refusals += links.refusals
         warnings += links.warnings
         change |= links.change
-        link_sentences = "".join(f" {sentence}" for sentence in links.sentences)
+        read_sentences = "".join(f" {sentence}"
+                                 for sentence in [*links.sentences, *unread.sentences])
     total_rows = sum(dataset.rows for dataset in datasets)
     caption = counted_caption(workflow)
     if workflow == "explore" and any(row["period_column"] is not None for row in rows):
@@ -1435,7 +1675,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     evidence = (f"This run's Report will have {_sections_words(len(rows), roles, workflow)} "
                 f"from {names} "
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
-                f"makes and its counts.{_added_target_sentence(workflow)}{link_sentences} "
+                f"makes and its counts.{_added_target_sentence(workflow)}{read_sentences} "
                 f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)}"
                 f"{_not_estimated_within_sentences(segment_exposures)} "
                 f"{comparison}"
@@ -1449,9 +1689,11 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
 
 
 def _add_feature_plan(result: StepResult, inputs: StepInputs, roles: _Roles,
-                      datasets: list[_Dataset], links: _PlannedLinks) -> None:
+                      datasets: list[_Dataset], links: _PlannedLinks, unread: _UnreadColumns
+                      ) -> None:
     """Count planned feature columns for each Target in the Clean dataset that gives its rows,
-    those of the Predictors that `links` reads from other datasets among them."""
+    those of the Predictors that `links` reads from other datasets among them, and none made
+    from a column that the Causal graph bars (`unread`)."""
     requests = inputs.run_file["columns"].get("features", {})
     prepare_files = {}
     types_by_dataset = {dataset.name: dataset.types for dataset in datasets}
@@ -1467,7 +1709,8 @@ def _add_feature_plan(result: StepResult, inputs: StepInputs, roles: _Roles,
                     prepare_files[dataset.name] = read_run_file(folder / RUN_FILE)
                 count = _planned_feature_count(
                     dataset, prepare_files[dataset.name], roles, requests, target,
-                    untraced=untraced.get(dataset.name, frozenset()),
+                    left_out=(untraced.get(dataset.name, set())
+                              | unread.barred_by_graph.get(target, set())),
                     linked_types={name: types_by_dataset[links.sources[name]][name]
                                   for name in lacking},
                 )
@@ -1510,28 +1753,29 @@ def _untraced_feature_sources(study: Path, roles: _Roles) -> dict[str, set[str]]
 
 def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles: _Roles,
                            requests: dict[str, object], target: str, *,
-                           untraced: set[str] | frozenset[str] = frozenset(),
+                           left_out: set[str] | frozenset[str] = frozenset(),
                            linked_types: dict[str, str]) -> int:
     """Count available default and named outputs without materializing model columns.
-    `linked_types` are the types of the Predictors read from other datasets, by name."""
+    `linked_types` are the types of the Predictors read from other datasets, by name, and none
+    is made from a column `left_out`."""
     training = dataset.in_training
     if not training.any():
         return 0
     date = prepare["split"]["date_column"]
     predictors = [name for name in roles.predictors[target]
-                  if name not in untraced and name not in linked_types]
+                  if name not in left_out and name not in linked_types]
     groups = ((f"{name}_count",) for name in roles.grouping_columns
               if name != target and name in dataset.columns
-              and name not in untraced
+              and name not in left_out
               and _observed_on_training(dataset.columns[name], training))
     outputs = chain(
         _calendar_feature_names(dataset, date, roles.period_columns, requests, training,
-                                untraced),
+                                left_out),
         _predictor_feature_names(dataset, predictors, training),
         _linked_feature_names(linked_types),
         groups,
         _history_feature_names(dataset, _planned_history_unit(prepare), date, target,
-                               requests.get("lags", []), training, untraced),
+                               requests.get("lags", []), training, left_out),
     )
     taken = set(dataset.types)
     planned = 0
@@ -1544,19 +1788,19 @@ def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles:
 
 def _calendar_feature_names(dataset: _Dataset, date: str | None, periods: list[str],
                             requests: dict[str, object], training: np.ndarray,
-                            untraced: set[str] | frozenset[str],
+                            left_out: set[str],
                             ) -> Iterator[tuple[str, ...]]:
     """List date parts, holidays, and paired-date columns with usable Training dates."""
     pairs = []
     for start, end in requests.get("date_pairs", []):
-        if all(dataset.types.get(name) in DATE_TYPES and name not in untraced
+        if all(dataset.types.get(name) in DATE_TYPES and name not in left_out
                for name in (start, end)):
             pairs.append((start, end))
     paired = list(chain.from_iterable(pairs))
     dates = dict.fromkeys([date, *periods, *paired])
     for name in dates:
         kind = dataset.types.get(name)
-        if (kind in DATE_TYPES and name not in untraced
+        if (kind in DATE_TYPES and name not in left_out
                 and _observed_on_training(dataset.columns[name], training)):
             for entry in features.FEATURE_CATALOG:
                 if kind in entry.column_types and entry.default == "on":
@@ -1597,14 +1841,14 @@ def _linked_feature_names(linked_types: dict[str, str]) -> Iterator[tuple[str, .
 
 def _history_feature_names(dataset: _Dataset, unit: str | None, date: str | None,
                            target: str, requested: list[str], training: np.ndarray,
-                           untraced: set[str] | frozenset[str]) -> Iterator[tuple[str, ...]]:
+                           left_out: set[str]) -> Iterator[tuple[str, ...]]:
     """List requested lag, rolling mean, and rolling count columns together."""
     if not requested or date not in dataset.columns or unit not in dataset.columns:
         return
     if not _has_earlier_training_row(dataset.columns[unit], dataset.columns[date], training):
         return
     for name in requested:
-        if name != target and name not in untraced and dataset.types.get(name) in MEASURE_TYPES:
+        if name != target and name not in left_out and dataset.types.get(name) in MEASURE_TYPES:
             rolling = [f"{name}_rolling_{day}d" for day in ROLLING_WINDOW_DAYS]
             yield (f"{name}_lag", *rolling, *(f"{stem}_count" for stem in rolling))
 

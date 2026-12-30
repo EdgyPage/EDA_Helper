@@ -15,6 +15,7 @@ from .model_cards import (
 from .records import ArtifactData, LineageEntry, StepInputs, StepResult
 from .segments import leaderboard_slots_of
 from .steps_explore_model_costs import COST_DECISION
+from .steps_explore import _branch_of
 from .steps_explore_model_details import _pooled_levels_id
 from .steps_explore_model_rows import _ExploreNetwork, _named_network_of
 from .suite_models import (
@@ -173,7 +174,8 @@ def _named_learning_curve(inputs: StepInputs, profile: dict[str, object], rows: 
         return _learning_curve_artifact(name, rows, profile["units"])
     if network.fit is None and not network.warnings:
         network = _named_network_of(inputs.study_folder, profile, [name], None,
-                                    rows.level, inputs.run_file["suite"]["settings"])
+                                    rows.level, inputs.run_file["suite"]["settings"],
+                                    _branch_of(profile))
     if network.fit is None or network.rows is None:
         reason = " ".join(network.warnings) or "The graph's Target regression was unavailable."
         return _unavailable_learning_curve(rows.target, name, reason)

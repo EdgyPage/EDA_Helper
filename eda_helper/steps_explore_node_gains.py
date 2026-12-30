@@ -2,6 +2,10 @@
 several datasets: the model fitted again on the first Node's columns, then on the first two
 Nodes', and so on, each scored on the Validation part. A Node here is one dataset. It chooses
 nothing: the last step is the chosen model, already fitted and scored.
+
+Where the Run file names a Causal graph, it also says which of the graph's own Nodes the chosen
+model reads and which are shown to help (`_graph_nodes_of`), from the importance already
+measured, with no further fit.
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from itertools import chain
 import numpy as np
 import pandas as pd
 
-from . import intervals
+from . import intervals, understanding
 from .artifacts import artifact_id_of, artifact_of
 from .clean_dataset import TRAINING
 from .links import node_order_of
@@ -21,7 +25,7 @@ from .model_cards import fitted_on_list
 from .records import ArtifactData, LineageEntry, StepInputs
 from .run_plan import BASELINE_ROW
 from .segments import ranked_rows_of
-from .steps_explore import NODE_GAINS, SEED, STEP_TWO
+from .steps_explore import GRAPH_NODES, NODE_GAINS, SEED, STEP_TWO
 from .steps_explore_dataset import LINKS_RECORD
 from .steps_explore_model_rows import _part_positions_of, _units_at
 from .steps_explore_model_sizes import _leading_measure_of
@@ -104,6 +108,80 @@ def _node_gains_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRo
             f"{ORDERED_BY_TIME} for the order in which the values were known. The last row is "
             "the chosen model itself.", *problems]),
         n=len(scores.positions), data=table)]
+
+
+def _graph_nodes_of(profile: dict[str, object], rows: ModelRows, fits: list[FittedModel],
+                    scores: ModelScores, boards: list[ArtifactData], setup: dict[str, object],
+                    entries: list[LineageEntry],
+                    importances: dict[str, understanding.Importances]) -> list[ArtifactData]:
+    """The table of the Nodes that the chosen model of `fits` reads (`graph_nodes_table_of`),
+    by its permutation importance (`importances`, by the fit's name). None where no graph
+    limits the Target, or no model was chosen."""
+    if not profile.get("graph_columns", {}).get("nodes"):
+        return []
+    chosen = _chosen_fit_of(rows, fits, scores, boards)
+    if chosen is None:
+        return []
+    sources = _sources_of(rows, setup, entries)
+    helping = None
+    if chosen.name in importances:
+        table = importances[chosen.name].table
+        helping = [names for names, low in zip(table["predictors"], table["interval_low"],
+                                               strict=True) if low > 0]
+    return graph_nodes_table_of(
+        profile, chosen.name,
+        {name: _first_sources_of(name, sources) for name in chosen.predictors},
+        helping, n=len(scores.positions))
+
+
+def graph_nodes_table_of(profile: dict[str, object], model: str,
+                         made_from: dict[str, set[str]], helping: list[list[str]] | None, *,
+                         n: int) -> list[ArtifactData]:
+    """The table of the Nodes of each Causal graph that limits the Target of `profile`: the
+    columns offered there, those the chosen `model` reads, itself or in a column made from them
+    (`made_from`, by each column it reads), and whether they are shown to help it. `helping`
+    are the groups of columns whose importance is above 0, None where it wasn't measured; `n`
+    is the rows it was scored on. None where no graph limits the Target."""
+    nodes_by_graph = profile.get("graph_columns", {}).get("nodes")
+    if not nodes_by_graph:
+        return []
+    offered_as = {column: name for name, column in profile.get("linked_columns", {}).items()}
+    offered = [*profile["predictors"], *profile["text_predictors"],
+               *profile["place_predictors"]]
+    table_rows = []
+    for version, placed in nodes_by_graph.items():
+        for node in profile["graph_columns"]["node_order"][version]:
+            measured_here = {name for name, nodes in placed.items() if node in nodes}
+            read = [name for name, firsts in made_from.items()
+                    if not measured_here.isdisjoint(firsts)]
+            columns = [offered_as.get(name, name) for name in offered if name in measured_here]
+            if not columns and not read:
+                continue
+            helped = "not measured"
+            if helping is not None:
+                # Columns shuffled together show a Node to help only where each is made from it.
+                helped = "yes" if any(set(read).issuperset(names) for names in helping) else (
+                    "not shown")
+            table_rows.append({"graph": version, "node": node, "columns": ", ".join(columns),
+                               "read": ", ".join(read), "model": model, "helped": helped})
+    target = profile["target"]
+    meaning = ("helped is \"not measured\", since this version doesn't measure how much worse "
+               "this model predicts without a column.")
+    if helping is not None:
+        meaning = (
+            "helped is \"yes\" where the model's score on the Validation part gets worse once "
+            "values of what it reads there are shuffled, and the interval of how much worse is "
+            "all above 0. \"not shown\" doesn't say that the Node is of no use: another column "
+            "may tell the same thing, or there may be too few rows to tell. It is about "
+            "prediction alone, not what changing the Node would do.")
+    return [ArtifactData(
+        id=artifact_id_of(GRAPH_NODES, target), kind="table",
+        title=f"The Nodes that the chosen model of {target} may read",
+        caption=(f"Each Node of the Causal graph that {target} may read. columns lists what "
+                 "was offered there, and read lists what the chosen model reads of it, with "
+                 f"any that explore made from it, such as a feature. {meaning}"),
+        n=n, data=pd.DataFrame(table_rows, columns=[
+            "graph", "node", "columns", "read", "model", "helped"]))]
 
 
 def nodes_of_predictors(profile: dict[str, object], record: dict[str, object]

@@ -36,6 +36,7 @@ from .report_explore_leaderboards import (
     _winner_warnings_of,
 )
 from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
+from .report_explore_node_gains import _graph_columns_html
 from .report_explore_opening import _linked_columns_html, _opening_html, _run_plan_html
 from .report_explore_pruning import _collinearity_html, _overlap_html, _ruled_out_html
 from .report_explore_read import _eligible_html, _read_html
@@ -276,6 +277,9 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
                 evidence = None
             parts.append(_part(dataset, "impact", "Raw and Clean comparison",
                                report_shared_topics.impact_html(links, evidence)))
+        if "graph_columns" in profile:
+            parts.append(_part(target, "graph_columns", "What the Causal graph lets it use",
+                               _graph_columns_html(links, target)))
         parts.append(_part(target, "read", "What explore read", _read_html(links, profile),
                            how_we_know=_eligible_html(profile)))
         parts.append(_part(target, "distributions", "Distributions",

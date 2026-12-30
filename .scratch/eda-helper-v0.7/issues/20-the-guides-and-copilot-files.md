@@ -25,3 +25,4 @@ Design decisions · [D36](../decisions.md#d36---q1), [D37](../decisions.md#d37--
 
 - 2026-12-30, from 39: the last misses of 0.6's Copilot sweep are in [the handoff notes](../handoff-notes.md#what-06s-last-copilot-sweep-left). Mend them here, with new dev tasks, since any edit of a Copilot file asks for the held-out sweep again.
 - 2026-12-30, from 50: `copilot/15-a-lead.md` teaches the "few rows" mark, which the Report now words "wide interval".
+- 2026-12-30, from 42: `copilot/02-writing-a-run-file.md`, and the text of `inputs.causal_graphs` in `run_file.py` and `run.py`, don't say yet that a named graph limits an explore run's columns (stop 10 of its reader).

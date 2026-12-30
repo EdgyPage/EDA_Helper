@@ -28,3 +28,4 @@ From 0.6's 30, by its [beginner reader](../../eda-helper-v0.6/reports/30-beginne
 
 - 2026-12-30, from the readers of [49](../reports/49-beginner-reader.md) and [50](../reports/50-beginner-reader.md), for the user with the rest: sentences that claim more than their numbers show ("could only detect 60.87 or more", "nearly a weighted sum of others", "their ranks say the same thing", "leans on", a moving range 1% past its limit
   worded as one far past it), and the wide interval explained 93 times on one Segments page, where once above the list would do.
+- 2026-12-30, from [42's reader](../reports/42-beginner-reader.md), for the user with the rest: what the page should ask of prepare's Split date, why a Node to the side is left out, a size and an interval beside "shown to help", and its sentences that claim more than they show.

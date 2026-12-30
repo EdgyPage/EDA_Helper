@@ -91,6 +91,7 @@
   "tests/toolbox/test_forecast_run_log.py": 36.6,
   "tests/toolbox/test_forecasting.py": 206.1,
   "tests/toolbox/test_graph.py": 0.0,
+  "tests/toolbox/test_graph_columns.py": 35.0,
   "tests/toolbox/test_graph_data.py": 8.7,
   "tests/toolbox/test_graph_menu.py": 0.6,
   "tests/toolbox/test_graphical_models.py": 4.0,

@@ -1,7 +1,7 @@
 """A Causal graph in pure Python: its Nodes and edges, `causal-graph-<n>.json` read and
 written, loops refused, d-separation, the backdoor check, each exposure's adjustment set, the
-independences a graph implies, a Calendar Node proposed, and Nodes matched across graphs by
-name.
+independences a graph implies, a Calendar Node proposed, Nodes matched across graphs by name,
+and the columns a Target may use (`usable_columns_of`).
 
 **A Causal graph** is the person's drawing of which business quantities cause which. Each
 Node is one business quantity, with the Clean datasets attached to it, the columns of each
@@ -184,6 +184,29 @@ class ImpliedIndependence:
     second_node: str
     given_nodes: list[str]
     why_not_testable: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class GraphColumn:
+    """A column as a Causal graph places it: its `name`, the Clean `dataset` it is a column of,
+    and the columns it was `made_from`, none for one that holds its own values."""
+
+    name: str
+    dataset: str
+    made_from: tuple[GraphColumn, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class UsableColumns:
+    """The columns of those offered that a Target may use by its Causal graphs: their `names`,
+    in the order offered; why each other one is `left_out`, by its name; and `warnings` of
+    what the graphs don't say. `nodes` gives, by each graph's version, the Nodes each usable
+    column is read at; a graph that places the Target nowhere isn't there."""
+
+    names: list[str]
+    left_out: dict[str, str]
+    warnings: list[str]
+    nodes: dict[str, dict[str, list[str]]] = field(default_factory=dict)
 
 
 # --- Nodes ---------------------------------------------------------------------------------
@@ -947,9 +970,198 @@ def order_not_drawn_note(graph: CausalGraph, adjustment: AdjustmentSet, column: 
             "could mislead.")
 
 
-def _nodes_holding(graph: CausalGraph, column: str) -> list[str]:
-    """The names of the Nodes `column` is attached to, in the graph's order."""
-    return [node.name for node in graph.nodes if column in columns_of(node)]
+def _nodes_holding(graph: CausalGraph, column: str, dataset: str | None = None) -> list[str]:
+    """The names of the Nodes `column` is attached to, in the graph's order; with a `dataset`,
+    only those that list it among that dataset's columns."""
+    found = []
+    for node in graph.nodes:
+        listed = [attached.columns for attached in node.datasets
+                  if dataset in (None, attached.dataset)]
+        if column in itertools.chain.from_iterable(listed):
+            found.append(node.name)
+    return found
+
+
+# --- The columns a Target may use ------------------------------------------------------------
+
+def usable_columns_of(graphs: list[CausalGraph], *, target: GraphColumn,
+                      offered: list[GraphColumn]) -> UsableColumns:
+    """Which of the columns `offered` may predict `target`: those of its own Node in each of
+    `graphs` and of the Nodes upstream of it. Where the graphs disagree, a column needs every
+    graph that places the Target to allow it. A graph that doesn't place it limits nothing.
+
+    - A column on several Nodes needs each of them to be allowed.
+    - A column no Node lists takes its dataset's one Node. Where its dataset is on several, it
+      is used, with a warning, if that is the Target's own dataset. Any other is left out.
+    - A made column needs every column it was made from to be allowed, wherever it is listed.
+    """
+    left_out: dict[str, str] = {}
+    warnings = []
+    unplaced_by_graph: dict[str, dict[str, list[str]]] = {}
+    nodes: dict[str, dict[str, list[str]]] = {}
+    for graph in graphs:
+        limit = _limit_of(graph, target)
+        if limit is None:
+            warnings.append(
+                f"{graph.version} doesn't say which columns {target.name} may use: no Node "
+                f"lists {target.name}, and its dataset, {target.dataset}, isn't on one Node "
+                "alone. So that graph limits nothing. To have it choose the columns, list "
+                f"{target.name} at the Node it measures.")
+            continue
+        placed = nodes.setdefault(graph.version, {})
+        unplaced = unplaced_by_graph.setdefault(graph.version, {})
+        for column in offered:
+            if column.name in left_out:
+                continue
+            found = _place_of(limit, column)
+            if found.why is not None:
+                left_out[column.name] = found.why
+                continue
+            placed[column.name] = _in_order(node_names_of(graph), set(found.nodes))
+            if found.unplaced:
+                unplaced[column.name] = found.unplaced
+    for version, unplaced in unplaced_by_graph.items():
+        texts = [_unplaced_text(name, sources) for name, sources in unplaced.items()
+                 if name not in left_out]
+        if texts:
+            warnings.append(_unplaced_warning(version, texts, target))
+    for version, name in itertools.product(nodes, left_out):
+        # A column one graph placed may be left out by a later one.
+        nodes[version].pop(name, None)
+    return UsableColumns(
+        names=[column.name for column in offered if column.name not in left_out],
+        warnings=warnings, nodes=nodes,
+        left_out={column.name: left_out[column.name] for column in offered
+                  if column.name in left_out})
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TargetLimit:
+    """What `graph` lets `target`, measured at `target_nodes`, use: the columns of the Nodes
+    `allowed`. `downstream` are the Nodes the Target's lead to."""
+
+    graph: CausalGraph
+    target: GraphColumn
+    target_nodes: list[str]
+    allowed: set[str]
+    downstream: set[str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Place:
+    """The `nodes` a column is read at, or `why` it may not be read; and those of the columns it
+    holds that are read at the Target's Node though the graph places them at none
+    (`unplaced`)."""
+
+    nodes: list[str] = field(default_factory=list)
+    unplaced: list[str] = field(default_factory=list)
+    why: str | None = None
+
+
+def _limit_of(graph: CausalGraph, target: GraphColumn) -> _TargetLimit | None:
+    """What `graph` lets `target` use; None where it doesn't place it."""
+    parents = parents_of(graph)
+    nodes = _nodes_holding(graph, target.name, target.dataset)
+    if not nodes:
+        # A made Target is settled at the last of the Nodes its columns are measured at.
+        made_at: set[str] = set()
+        for source in _first_columns_of(target):
+            made_at.update(_nodes_holding(graph, source.name, source.dataset))
+        earlier = {name for name in made_at
+                   if (_descendants_of(parents, {name}) - {name}) & made_at}
+        nodes = _in_order(node_names_of(graph), made_at - earlier)
+    if not nodes:
+        nodes = _nodes_with(graph, target.dataset)
+        if len(nodes) != 1:
+            return None
+    allowed = set.intersection(*(_ancestors_of(parents, {name}) for name in nodes))
+    return _TargetLimit(graph=graph, target=target, target_nodes=nodes, allowed=allowed,
+                        downstream=_descendants_of(parents, set(nodes)) - set(nodes))
+
+
+def _place_of(limit: _TargetLimit, column: GraphColumn) -> _Place:
+    """Where `column` is read by `limit`, or why it may not be."""
+    graph, target = limit.graph, limit.target
+    nodes: list[str] = []
+    unplaced = []
+    for source in _first_columns_of(column):
+        opening = source.name
+        if source != column:
+            opening = f"{column.name} was made from {source.name}, which"
+        found = _nodes_holding(graph, source.name, source.dataset)
+        measures = "measures"
+        if not found:
+            found = _nodes_with(graph, source.dataset)
+            if len(found) > 1 and source.dataset == target.dataset:
+                nodes += limit.target_nodes
+                unplaced.append(source.name)
+                continue
+            if len(found) != 1:
+                where = f"on several Nodes, {_quoted(found)}, so nothing says which it measures"
+                if not found:
+                    where = "on no Node of it"
+                return _Place(why=f"{opening} isn't listed at any Node of {graph.version}, and "
+                                  f"its dataset, {source.dataset}, is {where}.")
+            measures = f"is a column of {source.dataset}, which measures"
+        barred = [name for name in found if name not in limit.allowed]
+        if barred:
+            return _Place(why=f"{opening} {measures} {_barred_text(limit, barred[0])}")
+        nodes += found
+    return _Place(nodes=nodes, unplaced=unplaced)
+
+
+def _barred_text(limit: _TargetLimit, node: str) -> str:
+    """Why the columns of `node` may not be read, for a sentence that ends with it."""
+    version, target = limit.graph.version, limit.target.name
+    own = f"{target}'s Node, {_quoted(limit.target_nodes)}"
+    if len(limit.target_nodes) > 1:
+        own = f"{target}'s Nodes, {_quoted(limit.target_nodes)}"
+    if node in limit.downstream:
+        return (f'the Node "{node}". {version} draws that Node downstream of {own}, so '
+                f"{target} may change it, and it can give the answer away.")
+    if node in limit.target_nodes:
+        return (f'the Node "{node}". {version} doesn\'t draw that Node upstream of every one '
+                f"of {own}.")
+    return f'the Node "{node}". {version} draws no path of arrows from that Node to {own}.'
+
+
+def _first_columns_of(column: GraphColumn) -> list[GraphColumn]:
+    """The columns `column` was made from, through any made between them, each once; itself
+    where it holds its own values."""
+    if not column.made_from:
+        return [column]
+    firsts: list[GraphColumn] = []
+    for source in column.made_from:
+        firsts += _first_columns_of(source)
+    return list(dict.fromkeys(firsts))
+
+
+def _nodes_with(graph: CausalGraph, dataset: str) -> list[str]:
+    """The Nodes `dataset` is attached to, in the graph's order."""
+    found = []
+    for node in graph.nodes:
+        if any(attached.dataset == dataset for attached in node.datasets):
+            found.append(node.name)
+    return found
+
+
+def _unplaced_warning(version: str, texts: list[str], target: GraphColumn) -> str:
+    """The warning that the columns `texts` say, of `target`'s own dataset, are used though the
+    graph `version` places them at no Node."""
+    return (f"No Node of {version} lists {joined_as_list(texts)}. The dataset, "
+            f"{target.dataset}, is on several Nodes, so the graph doesn't say where in the "
+            f"process {_agreeing_word(texts, 'it is', 'they are')} measured. The run uses "
+            f"{_agreeing_word(texts, 'it', 'them')} to predict {target.name}, which is "
+            f"in that dataset too. Check that {_agreeing_word(texts, 'it is', 'each is')} "
+            f"known before {target.name}, and list {_agreeing_word(texts, 'it', 'each')} at "
+            "its Node.")
+
+
+def _unplaced_text(name: str, sources: list[str]) -> str:
+    """The column `name` with the unlisted columns it was made from, `sources`."""
+    if sources == [name]:
+        return name
+    return f"{joined_as_list(sources)}, which {name} was made from"
 
 
 # --- Whether an effect depends on another column --------------------------------------------

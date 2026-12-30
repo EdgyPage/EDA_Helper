@@ -1,6 +1,7 @@
-"""The part of each Target's *Models* section in explore's Report on what each Node adds in turn
-to the chosen model's prediction (`steps_explore_node_gains`): what set the order, what a gain
-does and doesn't claim, each Node's gain in words, the figure and the table. For a
+"""The parts of explore's Report on a Target's Nodes: which columns the Causal graph lets it
+use and which Nodes its chosen model reads; and, in its *Models* section, what each Node adds in
+turn to the chosen model's prediction (`steps_explore_node_gains`): what set the order, what a
+gain does and doesn't claim, each Node's gain in words, the figure and the table. For a
 time-to-event Target, why there is none.
 """
 
@@ -16,7 +17,7 @@ from .links import SECONDS_AN_HOUR, time_text
 from .records import StepInputs
 from .report_explore_curves import _SCORE_TITLES
 from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
-from .steps_explore import NODE_GAINS
+from .steps_explore import GRAPH_COLUMNS, GRAPH_NODES, NODE_GAINS
 from .steps_explore_dataset import LINKS_RECORD
 from .steps_explore_node_gains import ORDERED_BY_TIME, nodes_of_predictors
 from .text import number_text
@@ -25,6 +26,52 @@ from .wording import count_of, joined_as_list, level_words
 
 # The Statistics guide's entry on what each Node adds.
 NODE_GAINS_ENTRY = "what-each-node-adds"
+
+
+def _graph_columns_html(links: report.ReportLinks, target: str) -> str:
+    """Which of the columns offered for `target` the Causal graph lets it use, and why it
+    leaves out each other one; empty where the Run file names no graph."""
+    table = links.artifacts.get(artifact_id_of(GRAPH_COLUMNS, target))
+    if table is None:
+        return ""
+    left_out = int((table.data["used"] == "no").sum())
+    text = f"The run reads every column offered to predict {target}."
+    if left_out:
+        text = (f"The run leaves out {count_of(left_out, 'column')} for {target}, so its tests "
+                "and models read none of them. The table says why.")
+    return (f"<p>{page.escaped_text(text)} {report.guide_links((NODE_GAINS_ENTRY,), links)}</p>"
+            f"{table_or_collapsed_html(table)}")
+
+
+def _graph_nodes_html(links: report.ReportLinks, target: str) -> list[str]:
+    """Which Nodes of the Causal graph the chosen model of `target` reads, and which are shown
+    to help it, as the lines of a page; none where no graph limits its columns."""
+    table = links.artifacts.get(artifact_id_of(GRAPH_NODES, target))
+    if table is None:
+        return []
+    measured = ""
+    if (table.data["helped"] != "not measured").any():
+        measured = (" A Node is shown to help where the model's score on that part gets worse "
+                    "once what it reads there is shuffled, and the interval of how much worse "
+                    "is all above 0.")
+    items = []
+    for row in table.data.to_dict("records"):
+        said = f"{row['node']} is not shown to help."
+        if row["helped"] == "yes":
+            said = f"{row['node']} is shown to help."
+        elif row["helped"] == "not measured":
+            said = f"Whether {row['node']} helps wasn't measured."
+        reads = f"There, {row['model']} reads {row['read']}."
+        if not row["read"]:
+            reads = f"{row['model']} reads none of its columns."
+        items.append(f"<li>{page.escaped_text(f'{said} {reads}')}</li>")
+    text = (f"The models of {target} may read the columns of its own Node in the Causal graph "
+            "and of the Nodes upstream of it. In this section, a Node is one of that graph's, "
+            "not one dataset. The list is of the model chosen on the Validation "
+            f"part.{measured}")
+    return [f"<h4>The Nodes the model reads</h4><p>{page.escaped_text(text)} "
+            f"{report.guide_links((NODE_GAINS_ENTRY,), links)}</p>"
+            f"<ul>{''.join(items)}</ul>{table_or_collapsed_html(table)}"]
 
 
 def _node_gains_html(inputs: StepInputs, links: report.ReportLinks,

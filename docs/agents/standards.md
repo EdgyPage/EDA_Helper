@@ -537,6 +537,12 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The stages of a search, from its record | `moves.Record.stages` (0.7's 52) |
 | The candidate a search took for each model | `moves.Record.candidates_taken` (0.7's 52) |
 | What a candidate of the search reads at its choices | `steps_explore_search_fits._SearchRows.reads_of` (0.7's 52) |
+| Which columns a Target may use by its Causal graphs, with why not | `graph.usable_columns_of` (0.7's 42) |
+| An explore Run file without the Predictors its Causal graphs bar | `run_plan.without_columns_the_graph_bars` (0.7's 42) |
+| A column with those it was made from, each with its dataset | `run_plan._graph_column_of` (0.7's 42) |
+| The branch of every row, with the columns its Target may read | `steps_explore._branch_of` (0.7's 42) |
+| The Grouping and Period columns that may make a Target's Segments | `steps_explore._segment_columns_of` (0.7's 42) |
+| The Nodes of a Causal graph a model reads, and which help it | `steps_explore_node_gains.graph_nodes_table_of` (0.7's 42) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

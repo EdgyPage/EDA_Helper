@@ -1,10 +1,10 @@
-"""explore's second step, `clean_dataset_and_objective`: for each Target, the Clean
-dataset that holds it and its Predictors, and its profile (`profile:explore-<target>`): the
-dataset, each column's type, the Unit key and the date prepare's Split used, the transforms
-prepare made, the top levels prepare's Decisions kept and the years of history; the Target's
-spread in the Training part; the Objective's hypotheses checked; and one
-Gaussian graphical model of each Clean dataset's number Targets and kept number Predictors
-(`steps_explore` describes the Workflow whole).
+"""explore's second step, `clean_dataset_and_objective`: for each Target, the Clean dataset
+that holds it and its Predictors, and its profile (`profile:explore-<target>`): the dataset,
+each column's type, the Unit key and the date prepare's Split used, the columns the Causal
+graphs the Run file names let it use, the transforms prepare made, the top levels prepare's
+Decisions kept and the years of history; the Target's spread in the Training part; the
+Objective's hypotheses checked; and one Gaussian graphical model of each Clean dataset's number
+Targets and kept number Predictors (`steps_explore` describes the Workflow whole).
 
 Where no one Clean dataset holds a Target and every Predictor offered for it, the first that
 holds the Target gives the rows, and each Predictor it lacks is read onto them from the dataset
@@ -34,7 +34,8 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, T
 from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .run_log.lineage import decision_in, read_lineage, stands
-from .graph import CausalGraph, read_causal_graph
+from .graph import (CausalGraph, GraphColumn, UsableColumns, node_names_of, read_causal_graph,
+                    usable_columns_of)
 from .links import (COUNT_SUMMARY, SUMMARIZED_TYPES, SUMMARY_LISTS, TIME_SUMMARY,
                     DatasetLeftOut, Home, Link, LinkableDataset, LinkedRead, LinkedReads,
                     LinkEvidence, Matches, Summary, date_column_of, evidence_of, has_summaries,
@@ -47,11 +48,12 @@ from .records import (ArtifactData, DerivedSetToWrite, LineageEntry, StepInputs,
                       StepResult)
 from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
-from .run_plan import (LEAVE_OUT_PREFIX, link_rows_and_cutoffs_of, linked_column_name_of,
-                       may_have_kept_copies, prepared_split_unit, summary_column_name_of,
-                       unit_key_of, without_repeated_marks)
+from .run_plan import (LEAVE_OUT_PREFIX, GraphLimit, link_rows_and_cutoffs_of,
+                       linked_column_name_of, may_have_kept_copies, prepared_split_unit,
+                       summary_column_name_of, unit_key_of, without_columns_the_graph_bars,
+                       without_repeated_marks)
 from .steps_explore import (
-    BOX_NAMES, BOX_QUANTILES, MEASURE_TYPES, PROFILE, SEED,
+    BOX_NAMES, BOX_QUANTILES, GRAPH_COLUMNS, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, _analysis_columns, _check_types, _column_types_of,
     TIME_TO_EVENT_TYPE, _feature_origins, _left_out_of, _objective_as_read, _opened_columns,
     _raw_columns_of,
@@ -131,7 +133,8 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
                "call run.go() again.")
     result = StepResult()
     named = inputs
-    run_file, marks = without_repeated_marks(inputs.run_file, inputs.study_folder)
+    run_file, limits = without_columns_the_graph_bars(inputs.run_file, inputs.study_folder)
+    run_file, marks = without_repeated_marks(run_file, inputs.study_folder)
     inputs = replace(inputs, run_file=run_file)
     datasets = _clean_datasets_of(inputs)
     homes = {target: _home_of(inputs, target, datasets) for target in _targets_of(inputs)}
@@ -145,6 +148,9 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
         # lacks nothing there has none.
         columns = linked.get(home.dataset) if home.lacking else None
         profile = _profile_of_target(inputs, target, datasets[home.dataset], columns)
+        if target in limits:
+            profile["graph_columns"] = _graph_columns_of(profile, limits[target], columns)
+            result.artifacts.append(_graph_columns_artifact(profile, limits[target]))
         by_dataset.setdefault(profile["dataset"], []).append(profile)
         objective = _objective_as_read(inputs.run_file["objective"], profile)
         _check_hypotheses(inputs.run_file | {"objective": objective}, target,
@@ -162,6 +168,16 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
         fit = _number_graph_fit(inputs.study_folder, profiles, read)
         result.artifacts.append(fit)
         result.lineage_entries.extend(_number_graph_lineage(inputs.study_folder, fit, read))
+    _add_derived_sets(result, linked, by_dataset)
+    log_datasets(named, result, marks,
+                 {target: limit.offered.left_out for target, limit in limits.items()})
+    return result
+
+
+def _add_derived_sets(result: StepResult, linked: dict[str, _LinkedColumns],
+                      by_dataset: dict[str, list[dict[str, object]]]) -> None:
+    """Add to `result` the Derived set of each dataset's `linked` columns, and name it in the
+    profiles (`by_dataset`) of the Targets that read them."""
     for dataset, columns in linked.items():
         if not columns.columns:
             continue
@@ -172,8 +188,88 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
         result.study_items.append(DerivedSetToWrite(
             name=columns.derived_set, clean_dataset=dataset, columns=[],
             linked_columns=columns.columns))
-    log_datasets(named, result, marks)
-    return result
+
+
+def _graph_columns_of(profile: dict[str, object], limit: GraphLimit,
+                      linked: _LinkedColumns | None) -> dict[str, object]:
+    """What the Causal graphs of `limit` let the Target of `profile` read, by the names its
+    models read them under: the `readable` columns, of the Predictors offered, of its own
+    dataset and of the summaries of `linked` datasets; the `nodes` each is read at, by graph,
+    with each graph's `node_order`; and why each other one is `left_out`. A summary of a column
+    goes where the column does."""
+    names_read = profile.get("linked_columns", {})
+    links = [] if linked is None else linked.record.data["links"]
+    row_summaries = _usable_row_summaries_of(links, limit)
+    nodes: dict[str, dict[str, list[str]]] = {}
+    readable: list[str] = []
+    for usable in (limit.offered, limit.not_offered, row_summaries):
+        readable += [names_read.get(name, name) for name in usable.names]
+        for version, placed in usable.nodes.items():
+            nodes.setdefault(version, {}).update(
+                {names_read.get(name, name): at for name, at in placed.items()})
+    for link in links:
+        for name, summary in link["summaries"].items():
+            if summary["column"] in names_read:
+                readable.append(name)
+                for placed in nodes.values():
+                    placed[name] = placed[names_read[summary["column"]]]
+    return {"readable": readable, "nodes": nodes,
+            "node_order": {graph.version: node_names_of(graph) for graph in limit.graphs},
+            "left_out": limit.left_out | row_summaries.left_out}
+
+
+def _usable_row_summaries_of(links: list[dict[str, object]], limit: GraphLimit
+                             ) -> UsableColumns:
+    """Which of the summaries that `links` make of a dataset's rows themselves, such as their
+    count, the Target of `limit` may use: each goes where the date that says when the rows were
+    known does."""
+    summaries = []
+    for link in links:
+        dataset, date = link["dataset"], link["known_at"]
+        made_from = () if date is None else (GraphColumn(name=date, dataset=dataset),)
+        summaries += [GraphColumn(name=name, dataset=dataset, made_from=made_from)
+                      for name, summary in link["summaries"].items()
+                      if summary["column"] is None]
+    return usable_columns_of(limit.graphs, target=limit.target, offered=summaries)
+
+
+def _graph_columns_artifact(profile: dict[str, object], limit: GraphLimit) -> ArtifactData:
+    """The table of the columns offered for the Target of `profile`: whether the run uses each,
+    the Nodes it is read at and why it isn't used; then each date or summary that the run would
+    have read by itself and the graph leaves out."""
+    target, graph_columns = profile["target"], profile["graph_columns"]
+    names_read = profile.get("linked_columns", {})
+    read = {*profile["predictors"], *profile["text_predictors"], *profile["place_predictors"]}
+    rows = []
+    for name in dict.fromkeys([*limit.offered.names, *limit.offered.left_out]):
+        column = names_read.get(name, name)
+        why = graph_columns["left_out"].get(name, "")
+        if not why and column not in read:
+            why = (f"The graph lets {target} use it, but the run doesn't read it. The Run plan "
+                   "says why.")
+        at = dict.fromkeys(chain.from_iterable(
+            placed.get(column, []) for placed in graph_columns["nodes"].values()))
+        rows.append({"column": name, "used": "no" if why else "yes",
+                     "node": ", ".join(at), "why": why})
+    by_itself = [profile["split_date"],
+                 *chain.from_iterable(profile.get("summary_lists", {}).values())]
+    rows += [{"column": name, "used": "no", "node": "", "why": graph_columns["left_out"][name]}
+             for name in dict.fromkeys(by_itself)
+             if name in graph_columns["left_out"] and name not in limit.offered.left_out]
+    versions = joined_as_list([graph.version for graph in limit.graphs])
+    return ArtifactData(
+        id=artifact_id_of(GRAPH_COLUMNS, target), kind="table",
+        title=f"The columns that the Causal graph lets {target} use",
+        caption=" ".join([
+            f"Each column offered to predict {target}, read against {versions}. A column can "
+            "predict the Targets of its own Node and of the Nodes downstream of it, so the "
+            f"models of {target} read those of its own Node and of the Nodes upstream. Where "
+            "several graphs are named, each that places the Target has to allow a column. node "
+            "is where a used column is read. For one that no Node lists, that is the Toolbox's "
+            "choice: its dataset's one Node, or the Target's own. why says what keeps another "
+            "one out.",
+            *limit.offered.warnings]),
+        n=len(rows), data=pd.DataFrame(rows, columns=["column", "used", "node", "why"]))
 
 
 def _holding_text(profile: dict[str, object]) -> str:
