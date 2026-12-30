@@ -1429,7 +1429,9 @@ def _replay_html(models: dict[str, ReplayedModel | str], reasons: dict[str, str]
             held = f"each of {len(ready)} models, named after its model, such as {named[0]}"
         sentences.append(f"The Data packet has one for {held}. The packet's {README_FILE} says "
                          "how to run one. Each is two files: the script, which is the one to "
-                         "read, and the functions it calls. The Toolbox hasn't run any.")
+                         "read, and the functions it calls. The Toolbox hasn't run any. Where "
+                         "one says that its scores match, they follow from the data and the "
+                         "run's choices. That doesn't show that the choices were good ones.")
     names_lacking: dict[str, list[str]] = {}
     for name, reason in reasons.items():
         names_lacking.setdefault(reason, []).append(name)

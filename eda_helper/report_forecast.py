@@ -368,7 +368,10 @@ def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
                 "errors on Validation weeks.</p><p>MAE is the mean size of the misses "
                 "in the measure's units. MASE divides this MAE by seasonal naive's "
                 "MAE over all the weeks before Confirmation, so seasonal naive's own MASE "
-                f"on the Validation weeks need not be 1. {guide}</p>")
+                f"on the Validation weeks need not be 1. {guide}</p>"
+                "<p>The graph below is of the Validation weeks, where the methods were "
+                "compared, so it doesn't show the MAE above. On the Confirmation weeks only "
+                f"the method kept, {page.escaped_text(str(score['kept']))}, was scored.</p>")
         parts.append(dataclasses.replace(_series_part(score, body, links),
                                          graph=_methods_figure(score, links)))
     return report_shared_topics.confirmation(parts)

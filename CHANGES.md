@@ -172,8 +172,12 @@ until you have. Where something else is needed, the entry says so.
   from row to row. With a long Predictor list, the interval's fits can read more Training rows than
   before, since they need less memory, and that can change the interval too.
 
-  *Touched:* the median and 90th-percentile models, and the intervals of any skewed number. In our
-  example the move was small: coverage went from 89.1% to 88.9%, and no model picked changed.
+  *Touched:* the median and 90th-percentile models, and the intervals of any skewed number. In a
+  small copy of our example the move was small: coverage went from 89.1% to 88.9%, and no model
+  picked changed. In the whole example, 0.5's fits didn't converge, so each model had an interval
+  of its own, of one width, and their coverage of order value ran from 88.3% to 89.1%. The fits now
+  converge, so every model shares one interval, whose coverage is 90.8%. The Report says so there:
+  equal coverage doesn't mean that the models are equally good.
 - **A group that holds one value looked certain.** Some of explore's tests change their result
   where every value of a group is the same:
   - The Games-Howell follow-up gives no interval and no p-value for two groups that each hold one
@@ -625,6 +629,11 @@ and the scores can differ from 0.5's.
   - The Proposal to group by a column now says that the Split will try to balance its parts by that
     column.
   - The README now says which steps run again after a Decision.
+  - The folded table of prediction coverage in each Segment now names the Segments that warn, where
+    they are three or fewer.
+  - An experiment's Report now says how many rows are in no combination of the Factors, since they
+    have no value of one.
+  - A forecast's Confirmation page now says that its graph is of the Validation weeks.
   - Every entry of the Statistics guide was checked against its sources, and those that claimed too
     much are corrected.
 

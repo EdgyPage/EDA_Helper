@@ -358,8 +358,10 @@ def _opening_of(recipe: dict[str, object], name: str, module: str, packages: lis
         "Give the new rows as a CSV file with the Raw data's column names. Open a terminal in "
         "its folder, and set NEW_ROWS and PREDICTIONS below or name the two files:",
         f"    python {name}.py new_rows.csv predictions.csv", *on_linked,
-        "The file it writes has your rows in order, each with its prediction. Its columns "
-        "`outside_training` and `check_this_row` say what was unusual about a row.")
+        "The file it writes has your rows in order, each with its prediction. Filter on its "
+        "column `outside_training` first: `yes` marks a row unlike Training's, where the run "
+        "never checked an interval, so don't trust one there. `check_this_row` says what to "
+        "know about a row.")
 
 
 def _needed_text_of(steps: list[dict[str, object]]) -> str:

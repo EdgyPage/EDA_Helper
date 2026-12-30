@@ -597,7 +597,9 @@ def _predict_html(examples: list[str], count: int, reasons: dict[str, str],
         sentences.append(
             f"The Data packet's {PREDICT_FOLDER} folder has a script that predicts new rows, "
             f"without EDA Helper, for {count} of {count + len(reasons)} models, "
-            f"such as {examples[0]}. The packet's {README_FILE} says how to run one.")
+            f"such as {examples[0]}. The packet's {README_FILE} says how to run one. In the "
+            "file it writes, the column outside_training says yes where a row is unlike "
+            "Training's: don't trust an interval there.")
     if without_interval:
         sentences.append(f"The predictions of {count_of(len(without_interval), 'model')} have "
                          "no interval, and that file says why and what to do.")
