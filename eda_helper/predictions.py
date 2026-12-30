@@ -113,9 +113,11 @@ class FittedModel:
         without group ranks or lag and rolling features for a new Raw file. Those features
         need reference rows. A Predictor that explore read from another dataset must be a
         column of the new data, under the name the Report gives it, holding the last value
-        known before each new row's cutoff. The model's predicting script, where the Data
-        packet's `predict` folder has one, reads the other dataset itself. When the Toolbox
-        rebuilds a saved fit, it uses the original Clean dataset.
+        known before each new row's cutoff. A summary column (a mean, lowest, highest, count or
+        time since the last) holds that summary of the rows known before it. The model's
+        predicting script, where the Data packet's `predict` folder has one, reads the other
+        dataset itself. When the Toolbox rebuilds a saved fit, it uses the original Clean
+        dataset.
 
         Each chunk's columns get the types, transforms, pooled levels and fills the run gave
         its own, and are then predicted. The predictions are written as they are made, never
@@ -1020,7 +1022,8 @@ def _prepared_chunk(raw: pd.DataFrame, replay: _Reading,
                    "Model card's Predictors were made from, and any named Derived columns. A "
                    "column that explore read from another dataset goes in under the name the "
                    "Report gives it, holding the last value known before each new row's "
-                   "cutoff.")
+                   "cutoff, or, for a summary (a mean, lowest, highest, count or time since "
+                   "the last), that summary of the rows known before it.")
         columns[name] = typed_column(raw[name], kind)
     for transform in replay.transforms:
         name = transform.name

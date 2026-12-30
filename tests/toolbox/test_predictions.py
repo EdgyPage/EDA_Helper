@@ -333,6 +333,15 @@ def test_predict_explains_how_to_supply_a_dataframe_as_raw_data(saved: FinishedR
         fitted.predict(pd.DataFrame())
 
 
+def test_a_missing_column_s_refusal_says_what_a_summary_column_must_hold(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    source = tmp_path / "short.csv"
+    small_orders(2).drop(columns=["distance_km"]).to_csv(source, index=False)
+    with pytest.raises(Refused, match="for a summary .* that summary of the rows known"):
+        fitted.predict(source)
+
+
 def test_a_prediction_names_the_missing_unit_key_column(
         saved: FinishedRun, tmp_path: Path) -> None:
     fitted, _ = model_of(saved, "order_value", "ols")
