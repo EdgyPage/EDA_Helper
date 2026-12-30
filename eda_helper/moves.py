@@ -40,12 +40,15 @@ PREPARATION_RULE = (
     "Choosing a preparation, the search keeps as_is unless straightened is shown better: the "
     "paired Validation interval for how much lower its loss is must lie wholly above 0.")
 
-# The kinds of entry the record holds. A "read" entry is a fit made before, read again.
-OFFER, FIT, READ, CHOICE = "offer", "fit", "read", "choice"
+# The kinds of entry the record holds. A "read" entry is a fit made before, read again, and a
+# "refusal" is a model, or its option, that a check left out before any fit.
+OFFER, FIT, READ, CHOICE, REFUSAL = "offer", "fit", "read", "choice", "refusal"
 # The search's steps that offer nothing: they try settings, a second-best option or a pin.
 HALVING_STEP, RUNNER_UP_STEP, PINNED_STEP = "halving", "runner_up", "pinned"
 # The plain fits, made before the search, whose losses it reads in place of a fit of its own.
 PLAIN_STEP = "plain_fit"
+# The checks that can refuse k-nearest neighbours, or its reduced list.
+NEIGHBOUR_CHECK_STEP = "neighbour_check"
 
 
 def stage_options_of(target_type: str) -> dict[str, list[str]]:
@@ -231,13 +234,14 @@ class OfferedMove:
 
 @dataclass(frozen=True, kw_only=True)
 class Entry:
-    """One thing the search did, of a `kind` (OFFER, FIT, READ or CHOICE), at a `step`: a
-    move's name or the search's own. `model` is the model, or the Family, it was for ("" for an
-    offer). `score` is an offer's cheap score, else the option's Validation loss with its
-    `interval`, each None where it has none. `reason` says why it was offered or chosen, and
-    `comparison` is the paired comparison that decided a choice, if one did. `candidate` is the
-    model's one taken in the end, on its last choice alone. `cycle` counts from 1. `number` is
-    the number of the fit the entry is about (`fit_numbers`), None where it is about none."""
+    """One thing the search did, of a `kind` (OFFER, FIT, READ, CHOICE or REFUSAL), at a `step`:
+    a move's name or the search's own. `model` is the model, or the Family, it was for ("" for
+    an offer). `score` is an offer's cheap score, else the option's Validation loss with its
+    `interval`, each None where it has none. `reason` says why it was offered, chosen or
+    refused, and `comparison` is the paired comparison that decided a choice, if one did.
+    `candidate` is the model's one taken in the end, on its last choice alone. `cycle` counts
+    from 1. `number` is the number of the fit the entry is about (`fit_numbers`), None where it
+    is about none."""
 
     kind: str
     step: str

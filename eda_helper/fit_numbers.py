@@ -26,11 +26,12 @@ from __future__ import annotations
 import json
 import weakref
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import chain
 from pathlib import Path
 from typing import Protocol
 
@@ -54,6 +55,10 @@ FEATURE_CHECK = "feature check"
 INTERACTION_SCREEN = "interaction screen"
 LIST_SCREEN = "list screen"
 GRAPH_NODE = "graph node"
+# How the purpose of a fit that checks one feature starts, before the feature.
+_CHECKS = f"{FEATURE_CHECK}: "
+# The score of a fit on its own Training rows, by its name in the register.
+TRAINING_LOSS = "training loss"
 
 
 class RowsRead(Protocol):
@@ -202,6 +207,11 @@ class _FitNumbers:
         number = len(self.fits) + 1
         self.learn(number, **facts)
         return number
+
+    def begun(self) -> set[int]:
+        """The number of each fit this sitting has begun, or counted as begun."""
+        return set(chain.from_iterable(self._numbers_of[identity][:count]
+                                       for identity, count in self._begun.items()))
 
     def count_begun(self, numbers: Iterable[int]) -> None:
         """Count the fits `numbers` as begun in this sitting."""
@@ -352,20 +362,44 @@ def record_failure(number: int | None, reason: str) -> None:
         numbers.learn(number, reason=reason)
 
 
-def record_loss(number: int | None, loss: float, interval: tuple[float, float]) -> None:
+def record_loss(number: int | None, loss: float, interval: tuple[float, float],
+                training_loss: Callable[[], float | None]) -> None:
     """Keep the Validation `loss` the search measured of the fit `number`, with its
-    `interval`."""
+    `interval`, and its `training_loss`, worked out once for each fit; None where it has
+    none."""
     numbers = _numbers.get()
-    if numbers is not None and number is not None:
-        numbers.learn(number, scores={
-            "validation loss": float(loss), "validation loss low": float(interval[0]),
-            "validation loss high": float(interval[1])})
+    if numbers is None or number is None:
+        return
+    scores = {"validation loss": float(loss), "validation loss low": float(interval[0]),
+              "validation loss high": float(interval[1])}
+    on_training = numbers.fits[number - 1]["scores"].get(TRAINING_LOSS)
+    if on_training is None:
+        on_training = training_loss()
+    if on_training is not None:
+        scores[TRAINING_LOSS] = float(on_training)
+    numbers.learn(number, scores=scores)
 
 
 def fits_of(target: str) -> list[dict[str, object]]:
-    """What is known of each fit made for `target`, in order; none outside `numbered_fits`."""
+    """What is known of each fit made for `target`, in order, and whether it `stands`: this
+    sitting made it or read it, where one from before a change of the run is only history. None
+    outside `numbered_fits`."""
     numbers = _numbers.get()
-    return [] if numbers is None else [fit for fit in numbers.fits if fit["target"] == target]
+    if numbers is None:
+        return []
+    begun = numbers.begun()
+    return [{**fit, "stands": fit["fit"] in begun} for fit in numbers.fits
+            if fit["target"] == target]
+
+
+def feature_check_of(feature: str) -> str:
+    """What a fit is for that checks one `feature`, named in words."""
+    return f"{_CHECKS}{feature}"
+
+
+def checked_feature_of(purpose: str) -> str | None:
+    """The feature that a fit made for `purpose` checks, or None where it checks none."""
+    return purpose.removeprefix(_CHECKS) if purpose.startswith(_CHECKS) else None
 
 
 @contextmanager

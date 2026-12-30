@@ -53,6 +53,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   `ols-full.pkl` and `order_value-ols-full.py`, and are now `model-7.pkl` and `model-7.py`. The
   Model card, the leaderboard and the page "How this run decided" show the number beside the full
   name.
+- **The run log holds the whole search, step by step.** New rows say which rows, columns and models
+  each search had, and why a model was left out; each option it offered, couldn't fit, scored or
+  took, and why; and the set of fits that is each Target's answer. `run_log.search_of` reads them
+  in the order the search ran. A log from before 0.7 still opens, and says what it can't tell.
+- **The register shows overfitting, and what is out of date.** Each fit the search scored has its
+  loss on Training beside its loss on Validation. `stands` is false for a fit that
+  the run's models no longer use since you changed the run. A fit that checks a new feature names
+  the feature.
 - **The older names still work.** `run.model()` takes the model and its Predictors as before,
   not the number, and `run.build_scripts()` takes a number or the identifier. A run from
   before 0.7 keeps its names, and its models and scripts still open.

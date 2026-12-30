@@ -3277,9 +3277,10 @@ def feature_validation_of(original: ModelRows, model: str, units: np.ndarray
 
 
 def compare_feature_on_validation(
-        original: FeatureValidation, candidate: ModelRows
+        original: FeatureValidation, candidate: ModelRows, feature: str
         ) -> tuple[np.ndarray, np.ndarray, tuple[float, float], tuple[float, float]] | None:
-    """Compare fits on the same Validation rows and whole-Unit draws.
+    """Compare fits on the same Validation rows and whole-Unit draws, without and with the
+    `feature` that `candidate` adds, named in words.
 
     A smaller ranking key and a positive paired improvement favor the candidate.
     """
@@ -3287,7 +3288,7 @@ def compare_feature_on_validation(
     if not np.array_equal(positions, np.flatnonzero(candidate.part == VALIDATION)):
         return None
     changed_fit, _ = fit_with_warnings(original.model, candidate, "full",
-                                       purpose=fit_numbers.FEATURE_CHECK)
+                                       purpose=fit_numbers.feature_check_of(feature))
     if changed_fit is None:
         return None
     changed = prediction_ranking_of(

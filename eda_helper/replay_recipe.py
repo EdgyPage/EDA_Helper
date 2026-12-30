@@ -256,7 +256,8 @@ class ReplayedModel:
     each with `how`; the `levels_kept` of a category, by name; the software `versions`; and the
     `scores` published of it. Of each other dataset its Target reads Predictors from, by name,
     `links` has how it is linked, `linked_used` its `dataset_used` and `linked_columns` its
-    columns."""
+    columns. `branch` is the id of the branch its fit is part of, and `sets` those of the sets
+    it is in."""
 
     name: str
     target: str
@@ -275,6 +276,8 @@ class ReplayedModel:
     links: dict[str, dict[str, object]] = field(default_factory=dict)
     linked_used: dict[str, dict[str, object]] = field(default_factory=dict)
     linked_columns: dict[str, dict[str, dict[str, object]]] = field(default_factory=dict)
+    branch: str = ""
+    sets: list[str] = field(default_factory=list)
 
     @property
     def file_name(self) -> str:
@@ -286,11 +289,12 @@ class ReplayedModel:
 
     def recipe_head(self) -> dict[str, object]:
         """What names the model at the top of its recipe: the name of its files, and, where its
-        fit has a number, its identifier and its full name."""
+        fit has a number, its identifier, its full name, its branch and its sets."""
         if "fit" not in self.fitted:
             return {"model": self.name}
         return {"model": self.file_name, "identifier": self.name,
-                "full_name": self.fitted["full_name"]}
+                "full_name": self.fitted["full_name"], "branch": self.branch,
+                "sets": self.sets}
 
     @property
     def row(self) -> str:
@@ -491,6 +495,7 @@ def _replayed_model_in(rows: list[LogRow], model: str) -> ReplayedModel:
     scores = []
     for part in PARTS:
         scores += scored.get(part, [])
+    branches = [row.parameters["branch"] for row in followed if row.action == "model_tried"]
     return ReplayedModel(
         name=fitted.model, target=fitted.target, dataset=target_read.dataset,
         fitted=fitted.parameters, target_read=target_read.parameters,
@@ -500,7 +505,8 @@ def _replayed_model_in(rows: list[LogRow], model: str) -> ReplayedModel:
         interactions=by_column["interaction_made"],
         levels_kept=by_column["levels_kept"], scores=scores, links=links,
         linked_used={dataset: _dataset_used_in(followed, dataset) for dataset in links},
-        linked_columns=linked_columns)
+        linked_columns=linked_columns, branch=branches[0] if branches else "",
+        sets=[row.parameters["set"] for row in followed if row.action == "set_frozen"])
 
 
 def _replayed_models_in(rows: list[LogRow]) -> dict[str, ReplayedModel | str]:
@@ -512,9 +518,13 @@ def _replayed_models_in(rows: list[LogRow]) -> dict[str, ReplayedModel | str]:
         held.setdefault((row.target, row.model), []).append(row)
     models = {}
     for (target, name), own in held.items():
+        numbers = [row.parameters["fit"] for row in own
+                   if row.action == "model_fitted" and "fit" in row.parameters]
         if any(row.action == "model_fitted" for row in own):
             shared = [*held.get(("", ""), []), *held.get((target, ""), [])]
-            models[name] = made_or_reason(_replayed_model_in, [*shared, *own], name)
+            tried = chain.from_iterable(held.get((target, numbered_name_of(number)), [])
+                                        for number in numbers)
+            models[name] = made_or_reason(_replayed_model_in, [*shared, *own, *tried], name)
     return models
 
 

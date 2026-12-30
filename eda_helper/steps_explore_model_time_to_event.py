@@ -125,7 +125,7 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
                                           result.lineage_entries))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in saved)
     log_time_to_event_models(inputs, profile, {TRAINING: int(training.sum()),
-                                               VALIDATION: validation}, result, fits)
+                                               VALIDATION: validation}, result, fits, chosen)
     return result
 
 

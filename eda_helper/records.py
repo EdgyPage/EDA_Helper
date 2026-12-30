@@ -523,7 +523,8 @@ class SearchCandidate:
     `stage_choices` maps each stage's name to the option the candidate uses. Successive
     halving compares candidates in rounds and refits the best on larger Training samples
     in the next round. `rung` is the last round the candidate reached. Its score and
-    interval come from Validation at that rung.
+    interval come from Validation at that rung, and `number` is that of the fit they are of
+    (`fit_numbers`), None where it has none.
     """
 
     model: str
@@ -533,6 +534,7 @@ class SearchCandidate:
     rung: int
     validation_score: float
     validation_interval: tuple[float, float]
+    number: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -566,8 +568,9 @@ class StageComparison:
     smallest loss.
 
     `gain` is how much the alternative lowers the Validation loss, and `interval` its paired
-    interval on the same rows. Both are None where the two couldn't be compared. `reason` says
-    which option the stage took and why. `stand_in` names the stand-in or the Family.
+    interval on the same rows. Both are None where the two couldn't be compared, and the gain
+    alone where only its interval was kept. `reason` says which option the stage took and why.
+    `stand_in` names the stand-in or the Family.
     """
 
     stand_in: str

@@ -36,23 +36,24 @@ from .run_log.log import (columns_matched_by, linked_columns_matched_by, names_b
                           settled_text, sources_of_link)
 from .run_plan import KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID, SEARCH_PLAN_ID, column_types_of
 from .run_summary import software_versions
-from .moves import PREPARATION_STAGE, Record
-from .search import EVERY_PREDICTOR, budget_minutes_of, budget_text
+from .moves import PREPARATION_STAGE
+from .search import EVERY_PREDICTOR, budget_minutes_of, budget_text, loss_name_of
 from .search_comparisons import AS_IS
 from .segments import ranked_rows_of
 from .split import unit_codes_for
 from .steps_explore import (GRAPH_COLUMNS, MODELS_PROFILE, NODE_GAINS, PROFILE, RULED_OUT, SEED,
-                            STEP_TWO)
+                            STEP_TWO, _branch_of)
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
 from .steps_explore_interactions import INTERACTION_TESTS
 from .steps_explore_run_log_search import (
-    cards_of, decisions_on_fits, kept_decision_of, log_judged_models, log_search,
-    log_tried_fits, search_list_of, settings_of, taken_cards_of,
+    cards_of, decisions_on_fits, kept_decision_of, log_branch, log_judged_models, log_search,
+    log_set, log_steps, log_tried_fits, search_list_of, settings_of, taken_cards_of,
 )
+from .steps_explore_search import SearchedBranch
 from .steps_prepare import PreparedChange, _changes_made_of, _kind_and_settings_of
 from .suite_models import (
     ELASTIC_NET_FOLDS, QUANTILE_SAMPLE_ROWS, SVM_C, SVR_C, SVR_EPSILON, TREE_LEAF_ROWS,
-    TREE_LEAF_SHARE, ModelRows, TimeToEventFit,
+    TIME_TO_EVENT, TREE_LEAF_SHARE, ModelRows, TimeToEventFit,
 )
 from .text import number_text, signed_number_text
 from .wording import as_sentence, count_of, joined_as_list
@@ -292,12 +293,14 @@ def _log_not_offered(rows: list[LogRow], inputs: StepInputs, read: dict[str, obj
 # --- The models -------------------------------------------------------------------------------
 
 
-def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
-               setup: dict[str, object], result: StepResult, tried: Record) -> None:
-    """Add to `result`, one Target's models, a row for each thing chosen on the way to them:
-    what they read (`rows`), the search and its rounds, each fit `tried`, each model with its
-    scores, the model picked, each warning and what each Node adds. `setup` is the models
-    step's record."""
+def log_models(inputs: StepInputs, profile: dict[str, object], searched: SearchedBranch
+               ) -> None:
+    """Add to the `searched` branch's result, one Target's models, a row for each thing chosen
+    on the way to them: what they read, the search and its rounds, step by step too, each fit
+    tried, each model with its scores, the model picked, the set it makes, each warning and
+    what each Node adds."""
+    rows, setup, result = searched.rows, searched.record, searched.result
+    tried = searched.tried
     log = result.log_rows
     cards = cards_of(result)
     _log_columns(log, inputs, profile, setup, cards, indicators={
@@ -310,6 +313,10 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     _log_constants(log, inputs, rows.target)
     log_search(log, rows, setup, result, cards)
     rows_read = _rows_by_part_of(rows)
+    log_branch(log, searched.branch, profile, inputs.run_file, setup,
+               target_type=rows.target_type, rows_by_part=rows_read,
+               measure=loss_name_of(rows.target_type))
+    log_steps(log, searched.branch, tried)
     graph_rows_read = {}
     if any(card.get("causal_graph") for card in cards):
         graph_rows_read = _rows_by_part_of(rows.graph_rows)
@@ -321,6 +328,7 @@ def log_models(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
     log_judged_models(log, rows.target, setup, result)
     _log_scores(log, rows.target, cards, result, part="validation")
     _log_picks(log, rows.target, result)
+    log_set(log, searched.branch, cards)
     _log_warnings(log, rows.target, result)
     _log_node_gains(log, rows.target, result)
 
@@ -348,11 +356,12 @@ def _rows_by_part_of(rows: ModelRows) -> dict[str, int]:
 
 def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
                              rows_read: dict[str, int], result: StepResult,
-                             fits: list[TimeToEventFit]) -> None:
+                             fits: list[TimeToEventFit], chosen: list[str] | None) -> None:
     """Add to `result`, a time-to-event Target's models, a row for each fit with its scores, the
-    model picked and each warning. They all read `rows_read`, a count for each part. The
-    baseline has no Model card, so its row of the scores stands in, with its number from
-    `fits`."""
+    model picked, the set it makes and each warning. They all read `rows_read`, a count for each
+    part. No search chose among them, so its one branch has no steps; `chosen` are the models
+    the Run file's `suite.only` names, or None. The baseline has no Model card, so its row of
+    the scores stands in, with its number from `fits`."""
     log = result.log_rows
     target = str(profile["target"])
     cards = cards_of(result)
@@ -370,11 +379,16 @@ def log_time_to_event_models(inputs: StepInputs, profile: dict[str, object],
                           "settings": []})
     _log_columns(log, inputs, profile, {}, cards, indicators={})
     _log_constants(log, inputs, target)
+    branch = _branch_of(profile)
+    log_branch(log, branch, profile, inputs.run_file, {"added": [], "only": chosen},
+               target_type=TIME_TO_EVENT, rows_by_part=rows_read,
+               measure="negative of Harrell's C, so a lower loss is a higher C")
     log_tried_fits(log, target, cards, {})
     for card in cards:
         _log_fit(log, card, {}, rows_read)
     _log_scores(log, target, cards, result, part="validation")
     _log_picks(log, target, result)
+    log_set(log, branch, cards)
     _log_warnings(log, target, result)
 
 

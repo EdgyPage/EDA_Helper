@@ -42,6 +42,7 @@ from .suite_models import (
 )
 from .suite_transforms import straightening_power_of
 from .text import number_text
+from .wording import count_of
 
 
 ROTE_FEATURES_WORDS = (
@@ -155,8 +156,8 @@ class Interactions(Move):
             saved["interaction_sources"] = sources
         return Offer(
             options=interaction_options_of(len(added.made)), rows=added.rows, saved=saved,
-            reason=(f"the interaction screen kept {number_text(len(added.made))} that no model "
-                    "reads yet"),
+            reason=(f"The interaction screen kept {count_of(len(added.made), 'interaction')} "
+                    "that no model reads yet"),
             made={"interactions": added.made, "interaction_sources": sources})
 
     def options_left(self, start: Start, _options: Sequence[str]) -> list[str]:
@@ -215,7 +216,7 @@ class PredictorLists(Move):
                 missing_lists[search.PINNED_LIST] = why
         return Offer(
             options=options, rows=rows, saved=summaries,
-            reason="a list of fewer, or other, Predictors can predict better than every one",
+            reason="A list of fewer, or other, Predictors can predict better than every one",
             made={"lists": lists, "missing_lists": missing_lists, "screened": screened,
                   "screen_notes": screen_notes})
 
@@ -260,7 +261,7 @@ class ClassBalance(Move):
             return None
         added = start.inputs.run_file["suite"]["add"]
         return Offer(options=[self.plain, *(name for name in OVERSAMPLING if name in added)],
-                     reason="the Target has a class few Training rows are in")
+                     reason="The Target has a class few Training rows are in")
 
     def leave(self, reads: Reads, option: str) -> Reads:
         return replace(reads, balance=option)
@@ -286,7 +287,7 @@ class Preparation(Move):
         if not powers:
             return None
         return Offer(options=[AS_IS, STRAIGHTENED], made={"powers": powers}, reason=(
-            f"a power would straighten {number_text(len(powers))} of the dataset's number "
+            f"A power would straighten {number_text(len(powers))} of the dataset's number "
             "columns"))
 
     def leave(self, reads: Reads, option: str) -> Reads:

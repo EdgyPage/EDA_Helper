@@ -186,6 +186,7 @@
   "tests/toolbox/test_scaling.py": 0.5,
   "tests/toolbox/test_screens.py": 48.8,
   "tests/toolbox/test_search.py": 0.7,
+  "tests/toolbox/test_search_record.py": 42.1,
   "tests/toolbox/test_segments.py": 38.3,
   "tests/toolbox/test_segments_best_level.py": 1.8,
   "tests/toolbox/test_segments_detectable.py": 3.8,

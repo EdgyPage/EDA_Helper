@@ -100,9 +100,11 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
         found.current[key] = _refitted_if_unheld(
             found, found.current[key], "current", candidate.stage_choices, candidate.settings,
             found.training)
-    fits = [found.current[key], _fitted_choice(found, candidate.model, "runner-up",
-                                               alternative, candidate.settings,
-                                               found.training)[0]]
+    changed, messages = _fitted_choice(found, candidate.model, "runner-up", alternative,
+                                       candidate.settings, found.training)
+    fits = [found.current[key], changed]
+    if changed is None:
+        return ScoreRefusal(reason=" ".join(messages))
     if None in fits:
         return None
     alone = _loss_of(found.rows, found.validation, [fits[1]])
@@ -113,7 +115,7 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
         return gain
     score, interval = alone
     return replace(candidate, stage_choices=alternative, validation_score=score,
-                   validation_interval=interval), gain[1]
+                   validation_interval=interval, number=changed.number), gain[1]
 
 
 def _recall_runner_up(found: _SearchRows, candidate: SearchCandidate, begun: list[int]
@@ -138,13 +140,15 @@ def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict
     leaves out, with the Run file's settings, as the plain fit reads them, scored on
     Validation."""
     settings = settings_of(found.rows, model)
-    fit, _ = _fitted_choice(found, model, "pinned", choices, settings, found.training)
-    scored = None if fit is None else _loss_of(found.rows, found.validation, [fit])
+    fit, messages = _fitted_choice(found, model, "pinned", choices, settings, found.training)
+    if fit is None:
+        return ScoreRefusal(reason=" ".join(messages))
+    scored = _loss_of(found.rows, found.validation, [fit])
     if not isinstance(scored, tuple):
         return scored
     candidate = SearchCandidate(model=model, family=family, stage_choices=found.plain | choices,
                                 settings=settings, rung=0, validation_score=scored[0],
-                                validation_interval=scored[1])
+                                validation_interval=scored[1], number=fit.number)
     _hold_pinned(found, candidate, fit)
     return candidate
 
@@ -181,7 +185,7 @@ def _record_best_of_each_model(found: _SearchRows, candidates: list[SearchCandid
         found.record.add(CHOICE, step, model, _settings_text(candidate.settings),
                          score=candidate.validation_score,
                          interval=candidate.validation_interval, reason=reason,
-                         candidate=candidate)
+                         candidate=candidate, number=candidate.number)
 
 
 def _plain_fit_same_as(found: _SearchRows, candidate: SearchCandidate,

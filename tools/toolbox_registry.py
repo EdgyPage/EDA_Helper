@@ -196,6 +196,7 @@ FILES: tuple[str, ...] = (
     "branch.py",                                        # 40 what one search may read and fit
     "moves.py", "steps_explore_search_moves.py",        # 52 what the search may try, one shape
     "fit_numbers.py", "run_log/register.py",            # 05 each fit's number, and the register
+    "run_log/search_record.py",                         # 30 the search, from the log alone
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports

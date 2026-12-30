@@ -158,7 +158,7 @@ _READS_IN_WORDS = {
     "with interactions": "every Predictor offered and the accepted interactions",
     fit_numbers.SEARCH: "{count} tried by the search",
     fit_numbers.LEARNING_CURVE: "{count} for a learning curve",
-    fit_numbers.FEATURE_CHECK: "{count} to check a feature",
+    fit_numbers.FEATURE_CHECK: "{count}, as the comparison to check each new feature",
     fit_numbers.INTERACTION_SCREEN: "{count} to look for interactions",
     fit_numbers.LIST_SCREEN: "{count} to choose a list of Predictors",
     fit_numbers.GRAPH_NODE: "{count} of the Causal graph"}
@@ -173,6 +173,9 @@ def full_name_of(model: str, target: str, listed: str, predictors: int,
     # A fit on the columns of the first few Nodes is named by them: "first 2 Nodes".
     count = count_of(predictors, "Predictor")
     read = _READS_IN_WORDS.get(listed, f"the {listed}").format(count=count)
+    feature = fit_numbers.checked_feature_of(listed)
+    if feature is not None:
+        read = f"{count} to check {feature}"
     if listed.startswith("searched "):
         read = f"the search's list {listed.removeprefix('searched ')}, of {count}"
     vetted = SETTINGS.get(model, {})

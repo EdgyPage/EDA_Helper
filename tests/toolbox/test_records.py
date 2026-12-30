@@ -63,7 +63,7 @@ FIELDS = {
     "SourceLine": ["run", "datasets", "columns", "rows_drawn", "rows_noun", "rows_left_out",
                    "left_out_because", "made_by", "artifact_id", "test", "ledger_id"],
     "SearchCandidate": ["model", "family", "stage_choices", "settings", "rung",
-                        "validation_score", "validation_interval"],
+                        "validation_score", "validation_interval", "number"],
     "StageTrial": ["option", "stand_in", "validation_score", "validation_interval", "number"],
     "SearchStageResult": ["stage", "options", "trials", "choices", "comparisons",
                           "unscored"],

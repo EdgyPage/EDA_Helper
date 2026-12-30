@@ -681,8 +681,15 @@ Every fit of a run by its Model number, in the Data packet's `model-register.csv
 what it read, its scores, whether the run kept it (gave it a Model card), what decided that,
 and a hash of what was fitted, the same in two runs of one version that made the same fit. It is
 made from the Run log. Fits that are part of another result, such as the two ends of a
-prediction interval, have no number and aren't in it.
+prediction interval, have no number and aren't in it. A fit that the run's models no
+longer use since a change of the run no longer **stands**, and the Register says so.
 _Avoid_: model list, model index
+
+**Set**:
+A Target's whole answer: which fit serves each Branch, by its Model number, and which serves a row
+no Branch does. It has an id, such as `order_value-set-1`, and two sets can share a fit.
+A search with no split has one Branch, of every row, so its set is one fit.
+_Avoid_: model group
 
 **Model identifier**:
 The older name that tells a run's kept models apart, such as `order_value-ols-full`: a model's

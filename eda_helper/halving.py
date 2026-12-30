@@ -15,6 +15,7 @@ import numpy as np
 
 from .cache import nested_sample_positions
 from .costs import StatedCost
+from .fit_numbers import fits_asked_for
 from .intervals import unit_codes_of
 from .records import SearchCandidate
 from .run_file import SETTINGS, ModelSetting
@@ -641,7 +642,8 @@ def _run_rung(
             if candidate.model not in entered:
                 entered[candidate.model] = Counter()
             entered[candidate.model][rung] += 1
-        score, charge = _fit_candidate(candidate, rung, fits, allowance)
+        with fits_asked_for() as asked:
+            score, charge = _fit_candidate(candidate, rung, fits, allowance)
         allowance = 0 if charge is None else max(0, allowance - charge)
         if isinstance(score, ScoreRefusal):
             latest.pop(position, None)
@@ -649,7 +651,7 @@ def _run_rung(
             scores[position] = score[0]
             latest[position] = SearchCandidate(
                 **asdict(candidate), rung=rung, validation_score=score[0],
-                validation_interval=score[1],
+                validation_interval=score[1], number=asked.last,
             )
     if not scores or rung == len(RUNG_TRAINING_ROWS):
         return {}, allowance

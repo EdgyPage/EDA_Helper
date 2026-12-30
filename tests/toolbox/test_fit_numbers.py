@@ -55,7 +55,8 @@ from test_moves import move_study, search_of
 
 REGISTER_COLUMNS = [
     "number", "full_name", "target", "model", "settings", "predictors", "segment_rule",
-    "branch", "sets", "sample", "rows", "scores", "kept", "decision", "reason", "hash"]
+    "branch", "sets", "sample", "rows", "scores", "kept", "stands",
+    "decision", "reason", "hash"]
 REGISTER_FILE = "model-register.csv"
 TRAINING_ROWS = 240
 # The most a fit's row may add to the Run log: a table of a thousand fits stays near 2 MB.
@@ -265,10 +266,12 @@ def test_the_register_says_what_each_fit_was(whole: Numbered) -> None:
     assert register["hash"].map(bool).all()
     assert register["full_name"].map(bool).all()
     assert set(register["segment_rule"]) == {"all rows"}
-    # One Branch for each Target today, and no set.
+    # One Branch and one set for each Target today.
     assert register["branch"].map(bool).all()
     assert (register.groupby("target")["branch"].nunique() == 1).all()
-    assert all(sets == [] for sets in register["sets"])
+    in_a_set = register[register["sets"].map(bool)]
+    assert sorted(in_a_set["target"]) == ["amount", "value"]
+    assert in_a_set["kept"].all()
     for sample in register["sample"]:
         assert {"seed", "fingerprint"} <= set(sample)
     for card in cards.values():

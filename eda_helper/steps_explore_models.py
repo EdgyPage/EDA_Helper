@@ -100,8 +100,7 @@ def _branch_models_of(inputs: StepInputs, branch: Branch, saved: FitCheckpoints)
     searched = search_branch(inputs, branch, saved)
     _add_scores(inputs, profile, searched)
     _keep_final_fits(searched)
-    log_models(inputs, profile, searched.rows, searched.record, searched.result,
-               searched.tried)
+    log_models(inputs, profile, searched)
     return searched.result
 
 

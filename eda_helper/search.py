@@ -80,6 +80,8 @@ LIST_WORDS = {
               "than when they are the same (ReliefF)",
     "stability": "those a lasso keeps choosing on random halves of the rows (stability "
                  "selection)"}
+# The Validation loss of a Target that isn't one of classes, in the Target's own units.
+NUMBER_LOSS = "median miss"
 # The rule for every choice of a Predictor list, as the Report and the Model cards say it.
 PREDICTOR_LIST_RULE = (
     "Choosing between Predictor lists, the search keeps every Predictor unless another list is "
@@ -341,7 +343,7 @@ def loss_name_of(target_type: str) -> str:
     """What the search's Validation loss is for a Target of `target_type`: the measure its
     leaderboards rank first (log loss across every class), counted so smaller is better."""
     if target_type not in CHANCE_TYPES:
-        return "median miss"
+        return NUMBER_LOSS
     return ("negative of AUC, so a lower loss is a higher AUC" if target_type == "boolean" else
             "log loss")
 
@@ -572,7 +574,7 @@ def _record_family_lists(record: Record, result: SearchStageResult,
     fits read again and each Family's choice."""
     for option in result.options:
         record.add(OFFER, FAMILY_STAGE, "", option,
-                   reason="the models of a Family share one list, by their own fits")
+                   reason="The models of a Family share one list, by their own fits")
     for trial in result.trials:
         record.add(READ, FAMILY_STAGE, trial.stand_in, trial.option,
                    score=trial.validation_score, interval=trial.validation_interval,
@@ -582,8 +584,12 @@ def _record_family_lists(record: Record, result: SearchStageResult,
         comparison = comparisons.get(family)
         reason = kept_full_reason(family, tried_another=any(
             trial.option != EVERY_PREDICTOR for trial in trials[family]))
+        decided_by = min((trial for trial in trials[family] if trial.option == option),
+                         key=lambda trial: trial.validation_score, default=None)
         record.add(CHOICE, FAMILY_STAGE, family, option, comparison=comparison,
-                   reason=reason if comparison is None else comparison.reason)
+                   reason=reason if comparison is None else comparison.reason,
+                   score=None if decided_by is None else decided_by.validation_score,
+                   number=None if decided_by is None else decided_by.number)
 
 
 def _family_stage_result(
@@ -708,13 +714,15 @@ def _record_stage(record: Record, stage: _Stage, result: SearchStageResult,
         record.add(OFFER, stage.name, "", option, score=stage.of.scores.get(option),
                    reason=stage.of.reason)
     trials = {(trial.stand_in, trial.option): trial for trial in result.trials}
-    unscored = {(tried.stand_in, tried.option): tried.number for tried in result.unscored}
+    unscored = {(tried.stand_in, tried.option): tried for tried in result.unscored}
     for model, asked in own_options.items():
         for option in asked:
             trial = trials.get((model, option))
             if trial is None:
+                tried = unscored.get((model, option))
                 record.add(FIT, stage.name, model, option,
-                           number=unscored.get((model, option)))
+                           number=None if tried is None else tried.number,
+                           reason="" if tried is None else tried.refusal)
             else:
                 record.add(FIT, stage.name, model, option, score=trial.validation_score,
                            interval=trial.validation_interval, number=trial.number)
@@ -936,21 +944,27 @@ def _runner_up_result(
     interval = result["interval"]
     words = stage.replace("_", " ")
     taken, reason = baseline, f"The runner-up for {words} wasn't shown better."
+    comparison = None
     if interval is None or not all(map(isfinite, interval)):
         reason = (f"{baseline.model} has no paired Validation interval for the runner-up in "
                   f"{words}.{scoring_note(result.get('refusal', ''))} "
                   "The search keeps its current choice.")
         warn(reason, SkippedFitWarning, stacklevel=2)
-    elif interval[0] > 0:
-        taken = _candidate_from_checkpoint(result["candidate"])
-        reason = f"The runner-up for {words} was shown better by a paired Validation interval."
+    else:
+        if interval[0] > 0:
+            taken = _candidate_from_checkpoint(result["candidate"])
+            reason = (f"The runner-up for {words} was shown better by a paired Validation "
+                      "interval.")
+        comparison = StageComparison(
+            stand_in=baseline.model, current=baseline.stage_choices.get(stage, ""),
+            alternative=option, gain=None, interval=tuple(interval), reason=reason)
     tried = result["candidate"]
     sitting.record.add(FIT, RUNNER_UP_STEP, baseline.model, option,
                        score=None if tried is None else tried["validation_score"],
-                       number=result.get("number"))
+                       number=result.get("number"), reason=result.get("refusal", ""))
     sitting.record.add(CHOICE, RUNNER_UP_STEP, baseline.model,
                        taken.stage_choices.get(stage, ""), score=taken.validation_score,
-                       reason=reason)
+                       reason=reason, comparison=comparison, number=taken.number)
     return taken
 
 
@@ -979,10 +993,7 @@ def _pinned_candidates(branch: SearchRows, steps: OwnSteps, sitting: _Sitting,
         current = _fingerprint_after(
             _model_fingerprint(fingerprint, model, choices, saved.model_inputs), "pinned",
             family=family, choices=choices, inputs=dict(saved.stage_inputs))
-        candidate, number = _pinned_result(model, family, choices, steps, sitting, current)
-        sitting.record.add(FIT, PINNED_STEP, model, "", reason="The Run file pins its choices.",
-                           score=None if candidate is None else candidate.validation_score,
-                           number=number)
+        candidate = _pinned_result(model, family, choices, steps, sitting, current)
         if candidate is not None:
             candidates.append(candidate)
     return candidates
@@ -991,8 +1002,9 @@ def _pinned_candidates(branch: SearchRows, steps: OwnSteps, sitting: _Sitting,
 def _pinned_result(
     model: str, family: str, choices: dict[str, str], steps: OwnSteps, sitting: _Sitting,
     fingerprint: str,
-) -> tuple[SearchCandidate | None, int | None]:
-    """A pinned model's candidate, None without a score, and its fit's number."""
+) -> SearchCandidate | None:
+    """A pinned model's candidate, None without a score. The record gets its fit, with why it
+    has no score where that is known."""
     def candidate_fields() -> dict[str, object]:
         candidate = steps.fit_pinned(model, family, choices.copy())
         if isinstance(candidate, ScoreRefusal):
@@ -1005,8 +1017,14 @@ def _pinned_result(
                                 fields.get("number"))
 
     result = _saved_fit(sitting, ("pinned", model), fingerprint, candidate_fields, recall)
+    candidate, reason = None, "The Run file pins its choices."
     if result["candidate"] is None:
         warn(f"Pinned model {model} has no Validation score. The search continues."
              f"{scoring_note(result.get('refusal', ''))}", SkippedFitWarning, stacklevel=2)
-        return None, result.get("number")
-    return _candidate_from_checkpoint(result["candidate"]), result.get("number")
+        if result.get("refusal"):
+            reason = result["refusal"]
+    else:
+        candidate = _candidate_from_checkpoint(result["candidate"])
+    sitting.record.add(FIT, PINNED_STEP, model, "", reason=reason, number=result.get("number"),
+                       score=None if candidate is None else candidate.validation_score)
+    return candidate
