@@ -310,6 +310,14 @@ def test_the_times_of_an_order_are_before_the_cutoff_where_the_run_file_names_on
             in order_sentence([link], "planned_at"))
 
 
+def test_an_order_says_where_a_date_alone_puts_a_value_on_the_outcome_s_day() -> None:
+    said = order_sentence([
+        {"dataset": BAKES, "known_at": "baked_at", "typical_lead_hours": 12.0},
+        {"dataset": MIXES, "known_at": "mixed_on", "typical_lead_hours": 0.0}])
+    assert f"{MIXES} was typically dated the day of the outcome, with no hour" in said
+    assert "0 hours" not in said
+
+
 def test_an_order_says_which_nodes_never_change_and_which_no_row_reads() -> None:
     said = order_sentence([
         {"dataset": "clean-sites-1", "known_at": None, "typical_lead_hours": None},

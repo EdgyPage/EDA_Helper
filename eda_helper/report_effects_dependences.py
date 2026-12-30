@@ -27,7 +27,8 @@ DEPENDENCE_HEADING = "Where an effect depends on another column"
 def _dependences_html(read: _Read, target: str, links: ReportLinks) -> list[str]:
     """Whether an effect on `target` depends on another column: each find with the
     Confirmation part's figure first, how many pairs were tried and what could have been
-    missed, and why any pair wasn't; nothing where node_effects tried none."""
+    missed, and why any pair wasn't; that there was no pair to try, where the graph gives none;
+    nothing where node_effects made no table of them."""
     table_id = artifact_id_of(DEPENDENCE_ID, target)
     if table_id not in read.artifacts:
         return []
@@ -35,6 +36,12 @@ def _dependences_html(read: _Read, target: str, links: ReportLinks) -> list[str]
     is_refused = _written_cells(pairs["note"])
     tried, refused = pairs[~is_refused], pairs[is_refused]
     shown = [f"<h3>{DEPENDENCE_HEADING}</h3>"]
+    if not len(pairs):
+        text = (f"The run tried no pair on {target}. A pair is an exposure and another column, "
+                "both in Nodes before the Target's, and no drawn graph has two such columns. So "
+                "this Report can't say whether an effect is larger for some Units than for "
+                "others.")
+        shown.append(f"<p>{page.escaped_text(text)} {guide_link(DEPENDENCE_ENTRY, links)}</p>")
     if len(tried):
         shown.append(_pairs_tried_html(read, tried, target, table_id, links))
         shown += _finds_html(read, tried, target, links)
