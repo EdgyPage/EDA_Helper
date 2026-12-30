@@ -143,7 +143,7 @@ def _segments_of(inputs: StepInputs, target: str, saved: FitCheckpoints | None) 
             if interaction_best in tables:
                 tables[interaction_best] = tables[interaction_best].merge(
                     interaction.data, on="segment", how="left")
-        result.artifacts.extend(_segment_artifacts(target, view, tables, rows.level))
+        result.artifacts.extend(_segment_artifacts(target, view, tables, best, rows.level))
         for name, table in tables.items():
             table_id = artifact_id_of("table:segments", target, view.label, name)
             add_result(result, segment_tests_of(table, table_id, target, name, "Validation"))
@@ -407,9 +407,10 @@ def _found_segments_of(validation: _PartRows, view: _View, best: str,
 
 
 def _segment_artifacts(target: str, view: _View, tables: dict[str, pd.DataFrame],
-                       level: float) -> list[ArtifactData]:
+                       winner: str, level: float) -> list[ArtifactData]:
     """Each model's Segment table, its intervals at confidence `level`, and the best model in
-    each Segment."""
+    each Segment, with a caution on the worst-looking Segment of the Leaderboard's `winner`,
+    the one Confirmation scores again."""
     whose = _whose_of(target, view.label)
     artifacts = []
     for name, table in tables.items():
@@ -420,15 +421,30 @@ def _segment_artifacts(target: str, view: _View, tables: dict[str, pd.DataFrame]
                 f"rows, with {intervals.level_text(level)} intervals resampling whole Units "
                 f"(seed {SEED})."))
     best = best_models_of(tables, yes_no=view.yes_no)
-    caution = winners_curse_sentence(next(iter(tables.values())))
+    worst = _worst_segment_sentence(tables[winner], winner, whose)
+    caution = winners_curse_sentence(tables[winner])
     compared = joined_as_list(list(tables))
     artifacts.append(_table_artifact(
             artifact_id_of(BEST_MODELS_PREFIX, target, view.label),
             f"The best model of {whose} by unweighted Segment scores", best,
             " ".join([f"The overall row and each ranked Segment use unweighted Validation "
                       f"scores from the models with Segment tables ({compared}).",
-                      caution]).strip()))
+                      worst, caution]).strip()))
     return artifacts
+
+
+def _worst_segment_sentence(table: pd.DataFrame, winner: str, whose: str) -> str:
+    """Which Segment is the worst-looking and by which model, from the Validation Segment
+    `table` of the Leaderboard's `winner` for `whose`, the Target or one class of it
+    (`_whose_of`): the Segments page and Confirmation both say it, so they name one Segment.
+    Empty where none is ranked."""
+    worst = table.loc[table["worst_looking"], "segment"]
+    if worst.empty:
+        return ""
+    return (f"The Segment that looked worst for {whose} on Validation is {worst.iloc[0]}, by "
+            f"the scores of {winner}. That model's scores are read here because it is first on "
+            "the Validation Leaderboard and Confirmation scores its Segments again. Another "
+            "model can miss a different Segment most.")
 
 
 def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],

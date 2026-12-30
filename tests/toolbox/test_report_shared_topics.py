@@ -116,6 +116,17 @@ def test_confirmation_keeps_diagnostics_and_status_with_the_affected_claim() -> 
     assert "primary" not in model.finding.lower()
 
 
+def test_a_claim_s_small_loss_and_an_asked_for_small_gain_keep_their_digits() -> None:
+    def said(gain: float, *, own_digits: bool = False) -> str:
+        claim = Claim(text="A gain.", n=43, primary=False, estimate=gain, effect_in_units=gain,
+                      interval=(-0.0005, 0.002), citations=[])
+        return claim_numbers(claim, 0.95, "", own_digits=own_digits)
+
+    assert "Effect: \u22120.0004 (95% interval \u22120.0005 to 0.002)" in said(-0.0004)
+    assert "Effect: below 0.001 (" in said(0.0004)
+    assert "Effect: 0.0004 (" in said(0.0004, own_digits=True)
+
+
 def test_saved_claim_routes_to_artifact_method_and_ledger_row(tmp_path: Path) -> None:
     inputs = graphs_inputs(tmp_path, [])
     links = report.links_of(inputs, PREDICTORS)

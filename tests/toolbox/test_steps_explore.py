@@ -48,7 +48,9 @@ from eda_helper import cache as column_cache
 from eda_helper import (clean_dataset, collinearity, graph_data, intervals, leads, model_cards,
                         predictions, run_file, steps_explore_model_details,
                         steps_explore_model_intervals, steps_explore_model_leaderboards)
-from eda_helper import conformal, report, report_explore, report_explore_confirmation, segments
+from eda_helper import (conformal, report, report_explore, report_explore_confirmation,
+                        report_explore_grid, segments, steps_explore_interactions,
+                        steps_explore_model_sizes, steps_explore_pruning)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_grid,
                         steps_explore_model_rows, steps_explore_models, steps_explore_segments,
@@ -68,7 +70,7 @@ import scaling
 from test_run_plan import explore_run_file, prepare_run_file, write_clean_dataset
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_suite_models import SETS as MODEL_SETS
-from test_suite_models import many_predictor_rows, million_row_columns
+from test_suite_models import many_predictor_rows, million_row_columns, planted_columns
 from explore_walks import (ACCEPTED, decide_warned, edit_run_file, Explored, explored_example,
                            fewer_resamples, go_to_the_end, GREATER, HYPOTHESES, HYPOTHESIS,
                            NARROWED, narrowed_run_file, new_explore_run, opened_run, OTHER_WAY,
@@ -3189,3 +3191,181 @@ def test_elastic_net_s_intervals_refused_on_validation_become_a_warning(
     assert "elastic_net-all" in fit_warnings[0] and "Validation part" in fit_warnings[0]
     assert "smaller than the Training part" not in fit_warnings[0]
     assert "nothing needs to change" in fit_warnings[0]
+
+
+# --- 0.7 ticket 50: the pages say only what is so ---------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["ols", "quantile_median"])
+def test_a_coefficient_that_could_not_be_estimated_is_blank_and_its_table_says_why(
+        name: str) -> None:
+    columns = planted_columns("numeric")
+    columns["copy"] = 2 * columns["x1"]
+    rows = suite_models.model_rows_of(
+        columns, "target", "numeric", {"full": [*MODEL_SETS["full"], "copy"]},
+        unit_key="unit", seed=7, level=0.95, generated=frozenset({"copy"}))
+    fit, _ = suite_models.fit_with_warnings(suite_models.model_row(name), rows, "full")
+    before = suite_models.predictions_of(fit, rows, np.arange(50))
+    fits = suite_models.ModelFits(fits=[fit], warnings=[])
+
+    (table,), _ = steps_explore_model_details._fit_tables_and_warnings_of(rows, fits)
+
+    shown = table.data.set_index("term")
+    assert shown.loc["copy", ["coefficient", "standard_error", "p_value", "interval_low",
+                              "interval_high"]].isna().all()
+    estimated = shown.drop(index="copy")["coefficient"]
+    assert estimated.notna().all()
+    assert estimated["x1"] == pytest.approx(
+        fit.coefficients.set_index("term").at["x1", "coefficient"])
+    assert "copy" in table.caption
+    assert re.search(r"(could not|couldn't) be estimated", table.caption), table.caption
+    # A blank is only how it is shown: the fit predicts as it did.
+    np.testing.assert_array_equal(suite_models.predictions_of(fit, rows, np.arange(50)), before)
+    if name in suite_models.QUANTILE_ROWS:
+        # The later steps rebuild a quantile regression from the table this step saved.
+        rebuilt = suite_models.quantile_model_of(name, rows, "full", table.data)
+        np.testing.assert_allclose(suite_models.predictions_of(rebuilt, rows, np.arange(50)),
+                                   before)
+
+
+def test_a_table_of_estimated_coefficients_says_nothing_of_blanks() -> None:
+    rows = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric",
+                                      MODEL_SETS, unit_key="unit", seed=7, level=0.95)
+    fits = suite_models.ModelFits(fits=[suite_models.fit_ols(rows, "full")], warnings=[])
+    (table,), _ = steps_explore_model_details._fit_tables_and_warnings_of(rows, fits)
+    assert table.data["coefficient"].notna().all()
+    assert "estimated" not in table.caption
+
+
+def test_a_pair_is_already_combined_only_where_its_combination_is_this_target_s() -> None:
+    def combined(target: str, *entries: dict[str, object]) -> list[bool]:
+        fits = SimpleNamespace(fits=[SimpleNamespace(name="shallow_tree (full)",
+                                                     split_pairs=[("week", "weekend")])])
+        (table,) = steps_explore_model_details._combination_artifacts(
+            {"combinations": list(entries)}, target, fits)
+        return table.data["already_combined"].tolist()
+
+    made = {"name": "both", "columns": ["weekend", "week"], "operation": "product"}
+    for_value = {**made, "parameters": {"target": "order_value"}}
+    assert combined("order_value", for_value) == [True]
+    assert combined("late", for_value) == [False]
+    # A combination that names no Target is every Target's.
+    assert combined("late", made) == [True]
+    assert combined("late", for_value, {**made, "parameters": {"target": "late"}}) == [True]
+
+
+def test_both_pages_name_the_leaderboard_winner_s_worst_segment(tmp_path: Path) -> None:
+    # OLS and the baseline, fitted before the winner, miss east most, and the winner, the
+    # shallow tree, misses the noisy north most. The Confirmation part scores the winner's
+    # worst alone.
+    table = _rote_feature_rows(480, 0)
+    rng = np.random.default_rng(50)
+    place = np.arange(len(table)) % 4
+    table["site"] = np.select([place == 0, place == 1], ["north", "east"], "south")
+    is_high = (place == 1) | (rng.random(len(table)) < 0.1)
+    size = np.where(is_high, rng.uniform(1, 2, len(table)), rng.uniform(0, 0.8, len(table)))
+    table["amount"] = size
+    noise = rng.normal(size=len(table)) * np.where(place == 0, 1, 0.2)
+    table["value"] = 20.0 * is_high + noise
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], grouping=True, split_date=None)
+    inputs.run_file["suite"].update(only=["ols", "shallow_tree"], interactions=0)
+    result = through_segments(inputs)["segments_and_leads"]
+    with fewer_resamples():
+        confirmation = steps_explore_confirmation.confirmation(inputs)
+    winner = artifact_of(inputs.earlier["models"], "table:leaderboard-value").data["model"][0]
+    worst = {}
+    for model in ("ols (full)", winner):
+        misses = artifact_of(result, artifact_id_of("table:segments", "value", model)).data
+        (worst[model],) = misses.loc[misses["worst_looking"], "segment"]
+    assert winner == "shallow_tree (full)"
+    assert worst[winner] != worst["ols (full)"], "the two models' worst Segments differ"
+
+    on_segments = artifact_of(result, "table:best-models-value").caption
+    on_confirmation = artifact_of(confirmation, "table:segments-confirmation-value")
+    assert worst[winner] in set(on_confirmation.data["segment"])
+    for caption in (on_segments, on_confirmation.caption):
+        named = [sentence for sentence in re.split(r"(?<=\.) (?=[A-Z])|: |; ", caption)
+                 if "worst" in sentence]
+        assert named, caption
+        assert worst[winner] in caption, caption
+        assert winner in caption
+        assert not any(worst["ols (full)"] in sentence for sentence in named), caption
+    # Which model's misses made it the worst is said beside it, not only in the list of models.
+    assert any(worst[winner] in sentence and winner in sentence
+               for sentence in re.split(r"(?<=\.) (?=[A-Z])", on_segments)), on_segments
+
+
+def test_the_smallest_lists_caption_says_fits_with_interactions_are_not_in_it() -> None:
+    found = SimpleNamespace(rows=SimpleNamespace(target="value", target_type="numeric",
+                                                 level=0.95),
+                            training=np.arange(10), validation=np.arange(5))
+    (table,) = steps_explore_model_sizes._smallest_lists_tables(found, [[{"model": "ols"}]])
+    (said,) = [sentence for sentence in re.split(r"(?<=\.) (?=[A-Z])", table.caption)
+               if "interactions" in sentence]
+    assert re.search(r"\b(not|n't|no|leaves? out|left out)\b|n't", said), said
+
+
+def test_a_small_loss_is_written_with_its_own_digits_never_as_above_a_bound() -> None:
+    def said(gain: float) -> str:
+        entry = SimpleNamespace(p_value=0.4, interval=(gain - 0.002, gain + 0.002),
+                                columns=["items", "site"], estimate=gain, note="pair",
+                                artifact_id="table:interaction-tests-late", n=400)
+        tested = SimpleNamespace(table=pd.DataFrame({"operation": ["ratio"]}),
+                                 ledger_entries=[entry], slope_comparisons={})
+        rows = SimpleNamespace(target="late", target_type="boolean", weights=None, level=0.95,
+                               generated=frozenset())
+        (claim,) = steps_explore_interactions._interaction_claims(tested, rows, "")
+        return claim.text
+
+    worse, better = said(-0.0004), said(0.0004)
+    assert "0.0004" in worse and "0.0004" in better
+    for text in (worse, better):
+        assert "above" not in text and "below" not in text, text
+
+
+def test_the_condition_caption_gives_both_tests_of_a_near_dependency() -> None:
+    caption = steps_explore_pruning.CONDITION_CAPTION
+    assert "over 30" in caption
+    assert re.search(r"two or more coefficients", caption), caption
+    assert "half" in caption and "near-dependency" in caption, caption
+
+
+def test_the_baseline_is_beside_the_models_picked_never_one_of_them() -> None:
+    said = steps_explore_confirmation._scored_models_text_of(
+        ["logit (full)", "shallow_tree (full)", "baseline (full)"], 0.95)
+    assert "beside the baseline" in said
+    assert "logit (full) and shallow_tree (full)" in said
+    assert "baseline (full)" not in said, said
+
+
+def test_a_number_column_beside_its_own_log_is_fitted_once_and_the_page_says_which(
+        tmp_path: Path) -> None:
+    rows = _rote_feature_rows(480, 0)
+    rng = np.random.default_rng(51)
+    rows["amount"] = rng.lognormal(size=len(rows))
+    rows["amount_log"] = np.log(rows["amount"])
+    rows["hours"] = rows["amount_log"] + rng.normal(scale=0.5, size=len(rows))
+    rows["value"] = rng.normal(size=len(rows))
+    inputs = _rote_feature_inputs(tmp_path, rows, ["amount", "amount_log", "hours"])
+    profile = steps_explore._profile_of(inputs.earlier, "value")
+    paired = {**profile, "transforms": {"amount": "amount_log", "amount_log": "amount"}}
+    alone = {**profile, "predictors": ["amount", "hours"], "transforms": {}}
+
+    fit = steps_explore_dataset._number_graph_fit(tmp_path, [paired], {})
+
+    fitted = {"amount", "amount_log"} & set(fit.data["columns"])
+    assert len(fitted) == 1, fit.data["columns"]
+    (left_out,) = {"amount", "amount_log"} - fitted
+    # The link isn't split in two: it is as strong as with one of the pair offered.
+    once = steps_explore_dataset._number_graph_fit(tmp_path, [alone], {})
+    (link,) = [edge for edge in fit.data["edges"] if "hours" in (edge["first"], edge["second"])]
+    (expected,) = [edge for edge in once.data["edges"]
+                   if "hours" in (edge["first"], edge["second"])]
+    assert link["partial_correlation"] == pytest.approx(expected["partial_correlation"],
+                                                        abs=1e-6)
+    inputs.earlier["graph"] = StepResult(artifacts=[fit])
+    links = report.links_of(inputs, ["amount", "amount_log", "hours"])
+    shown = report_checks.text_of(report_checks.tree_of(
+        report_explore_grid._number_graph_html(fit, links)))
+    assert re.search(rf"\b{left_out}\b", shown), "the page names the one left out"
+    assert re.search(rf"\b{fitted.pop()}\b", shown)

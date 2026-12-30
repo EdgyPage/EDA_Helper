@@ -22,6 +22,9 @@ have a finite value in every supplied number column.
 
 - The fit uses sampled rows with a finite value in each number column. It leaves out
   columns that have the same value on every complete row.
+- Where a column and its own transform, such as its log, are both offered, explore fits one of
+  the two and the Report says which. Their ranks say the same thing, so fitting both would split
+  each relationship between them.
 - It ranks the values within each remaining column and maps those ranks to the normal
   scale. Equal values share the mean of their ranks. This reduces the influence of skewed
   scales.

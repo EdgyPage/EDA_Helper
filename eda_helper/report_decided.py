@@ -173,9 +173,14 @@ def _left_out_section(standing: list[LogRow], links: report.ReportLinks) -> Sect
                 rows.append(row)
         if rows:
             note = ""
+            if what == "Columns" and any(_makes_the_pruned_list(row) for row in rows):
+                note = ("<p>Accepting a pruning Proposal only makes the pruned list of "
+                        "Predictors, which leaves its column out. A model fitted on another "
+                        "list can still read the column, and that can be the model picked."
+                        "</p>")
             if any("columns_left_out" in row.parameters for row in rows):
-                note = ("<p>What the search chose leaves a column out only for the models that "
-                        "read that choice. Another model can still read it.</p>")
+                note += ("<p>What the search chose leaves a column out only for the models "
+                         "that read that choice. Another model can still read it.</p>")
             if any(row.action == "rows_removed" for row in rows):
                 note = "<p>A row removed for several reasons is counted under each.</p>"
             parts.append(f"<h3>{what}</h3>{note}{_listed(rows, links)}")
@@ -224,6 +229,11 @@ def _leaves_columns_out(row: LogRow) -> bool:
     if row.action in _WENT_AHEAD:
         return str(row.parameters["proposal"]).startswith(_LEAVES_COLUMNS_OUT)
     return bool(row.parameters.get("columns_left_out"))
+
+
+def _makes_the_pruned_list(row: LogRow) -> bool:
+    """Whether `row` is a person's answer that lets a pruning Proposal go ahead."""
+    return row.action in _WENT_AHEAD and _proposal_of(row).startswith("prune:")
 
 
 def _contents_section(workflow: str) -> Section:

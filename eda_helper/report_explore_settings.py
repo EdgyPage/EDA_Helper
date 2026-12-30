@@ -63,7 +63,7 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
     if claims:
         shown.extend(claim_html(
             replace(claim, guide_entries=[_interaction_guide(links)]), links,
-            effect_label="Validation prediction gain") for claim in claims)
+            effect_label="Validation prediction gain", own_digits=True) for claim in claims)
     proposals = [item for item in models.proposals
                  if item.id.startswith("interaction:") and tested in item.artifact_ids]
     shown.extend(_interaction_decisions_html(proposals, inputs, links))

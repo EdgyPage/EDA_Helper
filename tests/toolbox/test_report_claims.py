@@ -278,6 +278,14 @@ def test_a_claim_states_its_own_level_never_a_fixed_95() -> None:
     assert "95%" not in report_claims.finding_text(held_at_90)
 
 
+def test_an_estimate_or_an_end_just_below_0_keeps_its_digits() -> None:
+    texts = report_claims.estimate_and_interval_texts
+    assert texts(-0.0004, (-0.001478, 0.0006)) == [
+        f"{MINUS}0.0004", f"{MINUS}0.001478", "below 0.001"]
+    assert texts(-0.002, (-0.004, -0.0004)) == [
+        f"{MINUS}0.002", f"{MINUS}0.004", f"{MINUS}0.0004"]
+
+
 @pytest.mark.parametrize("level", [0, 1, 1.5, -0.1])
 def test_a_claims_level_is_a_proportion_between_0_and_1(level: float) -> None:
     with pytest.raises(ValueError):

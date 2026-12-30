@@ -73,7 +73,7 @@ from .shuffle_test import (
     p_value,
     shuffled_statistics,
 )
-from .suite_models import CHANCE_TYPES, ModelRows
+from .suite_models import CHANCE_TYPES, ModelRows, importances_without_rounding
 from .text import number_text, p_value_text
 from .wording import joined_as_list, level_words, sentence_start
 
@@ -469,12 +469,13 @@ def _reliance_reading_of(name: str, model: ModelReliance, column_of: dict[str, s
 def _falls_of(name: str, importances: pd.DataFrame | None, column_of: dict[str, str]
               ) -> tuple[list[_ScoreFall], list[_ScoreFall]]:
     """The falls of an importance table where `name` was shuffled alone, and those where it was
-    shuffled with other Predictors."""
+    shuffled with other Predictors, each 0 where it is only rounding
+    (`importances_without_rounding`)."""
     own = []
     joint = []
     if importances is None:
         return own, joint
-    for row in importances.to_dict("records"):
+    for row in importances_without_rounding(importances).to_dict("records"):
         shuffled = _whole_predictors_of(row["predictors"], column_of)
         if name not in shuffled:
             continue

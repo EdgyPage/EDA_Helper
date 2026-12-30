@@ -439,6 +439,16 @@ def test_a_closed_form_card_writes_its_formula_out_with_every_coefficient(kind: 
         assert number_text(abs(entry["coefficient"]), pastable=True) in formula, entry["term"]
 
 
+def test_a_card_names_the_terms_its_fit_could_not_estimate() -> None:
+    fit, rows = fitted("numeric", "ols")
+    assert "unestimated" not in card_of(fit, rows)
+    table = fit.coefficients.copy()
+    table.loc[table["term"] == "x1", "coefficient"] = 0.0
+    zero = replace(fit, coefficients=table)
+    assert "unestimated" not in card_of(zero, rows)
+    assert card_of(replace(zero, aliased_terms=("x1",)), rows)["unestimated"] == ["x1"]
+
+
 @pytest.mark.parametrize("level", [0.90, 0.99])
 def test_each_coefficient_s_interval_is_at_the_run_s_level(level: float) -> None:
     fit, rows = fitted("numeric", "ols", level)

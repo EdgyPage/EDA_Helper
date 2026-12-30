@@ -19,6 +19,7 @@ from .steps_explore import SEED, _interval_of, _opened_columns, _table_artifact
 from .steps_explore_model_rows import _units_at, _weights_at
 from .suite_models import CHANCE_TYPES, ModelRows, ModelScores
 from .text import number_text
+from .wording import inside_sentence
 
 
 # How the ids of a Target's decision from the stated costs (`objective.costs`) begin: chosen
@@ -246,7 +247,7 @@ def _cost_claim_of(rows: ModelRows, decision: CostDecision, assessed: CostAssess
         return Claim(text=f"No decision was chosen from your costs for {rows.target}.", n=n,
                      primary=False, citations=citations, target=rows.target, units=units,
                      guide_entries=entries,
-                     greyed_reason=f"{warning[0].lower()}{warning[1:]}")
+                     greyed_reason=inside_sentence(warning))
     return Claim(text=decision.sentence, n=n, primary=False,
                  citations=citations, target=rows.target, estimate=assessed.cost,
                  interval=_interval_of(*assessed.cost_interval),

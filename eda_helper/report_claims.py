@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from .effect_sizes import bound_text, direction_of
 from .intervals import holds_zero, level_text
 from .report_topics import TOPICS
-from .text import number_text, texts_at_one_precision
+from .text import TINY_NUMBER, number_text, signed_number_text, texts_at_one_precision
 from .wording import OTHER_SIGN, joined_as_list, sentence_start, size_change_words
 
 def interval_words(level: float) -> str:
@@ -254,14 +254,27 @@ def estimate_and_interval_texts(number: float, interval: tuple[float, float]) ->
     """An estimate and its interval's ends at one precision, the number's own, or more where
     that writes two different values alike, so "12 (11.6 to 12.4)" reads "12.0 (11.6 to
     12.4)": the one precision a number is written at in its Headline, its finding and the
-    graph that draws it."""
+    graph that draws it. One just below 0 keeps its own digits, such as "−0.0004"."""
     values = (number, *interval)
-    texts = texts_at_one_precision(*values)
+    texts = _with_small_losses(values, texts_at_one_precision(*values))
     places = len(texts[0].partition(".")[2])
     while places < MOST_PLACES and _alike(values, texts):
         places += 1
-        texts = [number_text(value, decimals=places) for value in values]
+        texts = _with_small_losses(
+            values, [number_text(value, decimals=places) for value in values])
     return texts
+
+
+def _with_small_losses(values: Sequence[float], texts: Sequence[str]) -> list[str]:
+    """The `texts` of `values`, each value too near 0 for `number_text`'s digits and below it
+    written with its own: "above −0.001" reads as a gain."""
+    return [signed_number_text(value) if -TINY_NUMBER < value < 0 else text
+            for value, text in zip(values, texts, strict=True)]
+
+
+def with_small_loss_text(value: float) -> str:
+    """`value` as `number_text` writes it, a small loss with its own digits."""
+    return _with_small_losses([value], [number_text(value)])[0]
 
 
 def _alike(values: Sequence[float], texts: Sequence[str]) -> bool:

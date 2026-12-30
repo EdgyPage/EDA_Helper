@@ -1195,10 +1195,10 @@ def _proposal_of(test: _FeatureTest, target: str, artifact_id: str, score: str,
         straightened = f" (straightened first: {joined_as_list(powers)})"
     evidence = (f"Candidate {test.rank} in the Training screen used {operation} with "
                 f"{predictors}{straightened} and lowered "
-                f"{score} by {number_text(test.gain)} on "
+                f"{score} by {interval_end_text(test.gain)} on "
                 f"{number_text(test.n)} Validation rows across {number_text(test.units)} Units "
-                f"({intervals.level_text(level)} paired interval {number_text(low)} to "
-                f"{number_text(high)}).{beside_raw}")
+                f"({intervals.level_text(level)} paired interval {interval_end_text(low)} "
+                f"to {interval_end_text(high)}).{beside_raw}")
     proposal_id = f"interaction:{id_name_of(target)}-{test.change['name']}"
     return Proposal(id=proposal_id, step="models",
                     columns=list(test.predictors), change=test.change, evidence=evidence,

@@ -24,7 +24,8 @@ from eda_helper import (clean_dataset, intervals, model_cards, report, report_ex
                         run_file)
 from eda_helper import run_plan
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
-                        steps_explore_features, steps_explore_model_cards,
+                        steps_explore_features, steps_explore_interactions,
+                        steps_explore_model_cards,
                         steps_explore_model_fills, steps_explore_model_replay,
                         steps_explore_model_rows, steps_explore_models, steps_explore_run_plan,
                         steps_explore_segments, suite_models, understanding)
@@ -182,6 +183,60 @@ def test_the_segments_and_confirmation_replay_fits_interactions_for_the_kept_mod
                   if fit.predictor_set == steps_explore.WITH_INTERACTIONS]
     assert {fit.name for fit in interacted} == kept
     assert replayed == {fit.row for fit in interacted}, (replayed, kept)
+
+
+def test_a_model_tried_with_interactions_and_dropped_is_named_with_why() -> None:
+    setup = {"tried_with_interactions": ["gradient_boosting", "ols"],
+             "not_tried_with_interactions": [],
+             "interaction_models": ["ols (with interactions)"]}
+
+    def dropped_in(kept: list[str]) -> list[str]:
+        notes = " ".join(steps_explore_interactions.interaction_notes_of(
+            {**setup, "interaction_models": kept}))
+        return [sentence for sentence in re.split(r"(?<=[.)]) (?=[A-Z])", notes)
+                if re.search(r"\b(dropped|not kept|wasn't kept|weren't kept)\b", sentence)]
+
+    (said,) = dropped_in(["ols (with interactions)"])
+    assert "gradient boosting" in said.lower() and "OLS" not in said, said
+    assert "Validation" in said, said
+    assert dropped_in(["ols (with interactions)",
+                       "gradient_boosting (with interactions)"]) == []
+
+
+def test_a_fit_with_interactions_that_has_no_score_is_not_said_to_rank_below() -> None:
+    interactions = steps_explore_interactions
+    setup = {"tried_with_interactions": ["gradient_boosting", "ols"],
+             "not_tried_with_interactions": [], "interaction_models": [],
+             "interaction_fits_unranked": {"gradient_boosting": interactions.NOT_FITTED}}
+    notes = " ".join(interactions.interaction_notes_of(setup))
+    failed, outranked = re.findall(r"[^.]*not kept[^.]*\.", notes)
+    assert "failed" in failed and "warning" in failed and "rank" not in failed, failed
+    assert "radient boosting" in failed and "didn't rank above" in outranked, notes
+    setup["interaction_fits_unranked"] = dict.fromkeys(
+        setup["tried_with_interactions"], interactions.NOT_SCORED)
+    notes = " ".join(interactions.interaction_notes_of(setup))
+    assert "couldn't be scored" in notes and "didn't rank" not in notes, notes
+
+
+def test_the_models_step_keeps_why_a_fit_with_interactions_has_no_score(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    interactions = steps_explore_interactions
+    fits = {name: SimpleNamespace(name=f"{name} (with interactions)", row=name,
+                                  predictor_set=interactions.WITH_INTERACTIONS)
+            for name in ("ols", "elastic_net")}
+    plain = [SimpleNamespace(name=f"{name} (full)", row=name, predictor_set="full")
+             for name in ("ols", "elastic_net", "gradient_boosting")]
+    monkeypatch.setattr(interactions, "fit_with_warnings", lambda row, rows, listed: (
+        fits.get(row.name), []))
+    monkeypatch.setattr(interactions, "_validation_ranking_keys", lambda rows, given: {
+        fit.name: (0.0 if fit is fits["ols"] else 1.0, 0.0) for fit in given
+        if fit is not fits["elastic_net"]})
+    records = SimpleNamespace(read=lambda *given: None, write=lambda *given: None)
+    kept, unranked, _ = interactions._kept_interaction_fits(
+        ["ols", "elastic_net", "gradient_boosting"], None, None, plain, records)
+    assert kept == [fits["ols"]]
+    assert unranked == {"gradient_boosting": interactions.NOT_FITTED,
+                        "elastic_net": interactions.NOT_SCORED}
 
 
 def test_the_report_warning_names_the_training_rows_the_models_read() -> None:

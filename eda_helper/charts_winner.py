@@ -51,6 +51,8 @@ PREDICTIONS_PREFIX = "graph:winner-predictions"
 WINNER_PREFIXES = (LEAD_PREFIX, STABILITY_PREFIX, PREDICTIONS_PREFIX)
 PARTS = [("validation", "Validation", "scale-4"), ("confirmation", "Confirmation", "scale-7")]
 PREDICTION_COLUMNS = ("model", "actual", "predicted", "rows", "distinct")
+# How wide each dot's cell is, in a number Target's units: its dots are cells' centres.
+CELL_WIDTH = "cell_width"
 CLASS_LABEL_COLUMNS = ("actual_class", "predicted_class")
 
 
@@ -255,13 +257,14 @@ def prediction_points_of(scored: PartPredictions, target_type: str,
     if not tables:
         return pd.DataFrame(columns=PREDICTION_COLUMNS)
     combined = pd.concat(tables, ignore_index=True)
-    columns = [name for name in (*PREDICTION_COLUMNS, *CLASS_LABEL_COLUMNS)
+    columns = [name for name in (*PREDICTION_COLUMNS, CELL_WIDTH, *CLASS_LABEL_COLUMNS)
                if name in combined]
     return combined[columns]
 
 
 def _numeric_points(actual: np.ndarray, predicted: np.ndarray) -> pd.DataFrame:
-    """Count pairs in a square grid with the same scale for both axes."""
+    """Count pairs in a square grid with the same scale for both axes, each cell by its
+    centre and its width."""
     low = float(min(actual.min(), predicted.min()))
     high = float(max(actual.max(), predicted.max()))
     if low == high:
@@ -271,7 +274,8 @@ def _numeric_points(actual: np.ndarray, predicted: np.ndarray) -> pd.DataFrame:
     x, y = np.nonzero(counts)
     middle = bins[:-1] + np.diff(bins) / 2
     return pd.DataFrame({"actual": middle[x], "predicted": middle[y],
-                         "rows": counts[x, y].astype(int)})
+                         "rows": counts[x, y].astype(int),
+                         CELL_WIDTH: (high - low) / PREDICTION_BINS})
 
 
 def _class_points(actual: np.ndarray, predicted: np.ndarray,
@@ -316,8 +320,22 @@ def _predictions_chart(prediction: pd.DataFrame, drawing: _Drawing, target_type:
         method = (f"{panels}Each dot maps predicted against actual on the Confirmation part. "
                   "Dot size shows how many rows it represents. The diagonal marks agreement. "
                   "Each panel's heading, and the data's distinct column, count the different "
-                  "values the model predicted.")
+                  f"values the model predicted.{_cells_text_of(prediction)}")
     return _chart(drawing, prediction, marks, len(parts) * PANEL_HEIGHT, method)
+
+
+def _cells_text_of(prediction: pd.DataFrame) -> str:
+    """What a number Target's dots are, the centres of cells, and how wide each model's cells
+    are, to follow a caption; empty for a Target of classes."""
+    if CELL_WIDTH not in prediction:
+        return ""
+    widths = [f"{number_text(width)} for {model}" for model, width in
+              prediction.groupby("model", sort=False)[CELL_WIDTH].first().items()]
+    return (" A dot is the centre of a square cell of the panel, not one row's values: it "
+            "counts the rows whose predicted and actual values both fall in that cell, so each "
+            "can lie up to half a cell from it. Each panel is cut into equal cells over "
+            "its own model's range of values, so their widths differ. In the Target's units, a "
+            f"cell is this wide: {joined_as_list(widths)}.")
 
 
 def _prediction_marks(name: str, points: pd.DataFrame, drawing: _Drawing, target_type: str,

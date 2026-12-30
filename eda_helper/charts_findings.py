@@ -109,8 +109,8 @@ from .suite_control_charts import (
     ChartPanel,
     ControlChart,
 )
-from .wording import (joined_as_list, count_of, graph_conditional_sentence, level_words,
-                      sentence_start)
+from .wording import (joined_as_list, count_of, graph_conditional_sentence, inside_sentence,
+                      level_words, sentence_start)
 
 # The most Predictors the stability graph draws, those with the largest PSI.
 MOST_PREDICTORS_DRAWN = 30
@@ -675,7 +675,7 @@ def _in_a_sentence(heading: str) -> str:
     first_word = heading.split()[0]
     if first_word.isupper():
         return heading
-    return heading[0].lower() + heading[1:]
+    return inside_sentence(heading)
 
 
 def _headings_text(panels: list[DotPanel]) -> str:
@@ -963,8 +963,8 @@ def calibration_curve_chart(curve: pd.DataFrame, name: str, artifact_id: str, *,
     legend: list[str] = []
     shared_heading = None
     grouping = ("The rows are grouped by predicted chance of a yes into bins of roughly "
-                "equal size.")
-    bin_method = f"{number_text(len(curve))} bins of equal rows"
+                "equal size, rows with the same chance always in one bin.")
+    bin_method = f"{count_of(len(curve), 'bin')} of about equal rows"
     if after_repair is None:
         data = _read_calibration_bins(curve, name, drawn_for.level)
         series = [name]
@@ -981,7 +981,7 @@ def calibration_curve_chart(curve: pd.DataFrame, name: str, artifact_id: str, *,
         shared_heading = name
         grouping = ("Each curve groups the same Validation rows by its own predicted chances. "
                     "Corresponding dots can summarize different rows.")
-        bin_method = (f"{number_text(len(curve))} equal-row bins before repair and "
+        bin_method = (f"{count_of(len(curve), 'bin')} of about equal rows before repair and "
                       f"{number_text(len(after_repair))} after repair")
     source = source_line_of(drawn_for, ["actual_share", "predicted_share"], rows, 0,
                             artifact_id)

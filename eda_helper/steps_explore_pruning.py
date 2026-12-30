@@ -7,7 +7,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .artifacts import artifact_id_of
-from .collinearity import VIF_FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
+from .collinearity import (NEAR_DEPENDENCY_INDEX, VIF_FLAGS_SENTENCE, condition_indices,
+                           pruning_proposals, vif_table)
 from .records import ArtifactData, StepInputs, StepResult
 from .run_summary import gathered_sizes
 from .run_file import fits_models
@@ -18,9 +19,13 @@ from .steps_explore import _analysis_columns, _profile_of, _targets_of
 VIF_CAPTION = ("Each Predictor's variance inflation factor (VIF), from eligible "
                "Training rows: how much its coefficient's variance grows because the other "
                f"Predictors overlap it. {VIF_FLAGS_SENTENCE}")
-CONDITION_CAPTION = ("The condition indices of the Predictors' correlations: over 30, one "
-                     "Predictor is nearly a weighted sum of others, so their coefficients are "
-                     "imprecise and hard to tell apart.")
+CONDITION_CAPTION = ("The condition indices of the Predictors' correlations. A row is a "
+                     f"near-dependency where it passes two tests: its index is over "
+                     f"{NEAR_DEPENDENCY_INDEX}, and two or more coefficients have over half "
+                     "of their variance on it (a share over 0.5 in that coefficient's column). "
+                     "Then one Predictor is nearly a weighted sum of "
+                     "others, so their coefficients are imprecise and hard to tell apart. An "
+                     f"index over {NEAR_DEPENDENCY_INDEX} alone doesn't show that.")
 
 
 def collinearity_and_pruning(inputs: StepInputs) -> StepResult:

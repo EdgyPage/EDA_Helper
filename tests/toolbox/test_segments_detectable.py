@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -23,7 +24,8 @@ from test_segments import planted_rows, table_of
 
 DETECTABLE = "detectable_difference"
 FEW_ROWS = "few_rows"
-MARK = "few rows: could only detect "
+# The mark is of a wide interval, which a Segment of many rows can have too.
+MARK = "wide interval: could only detect "
 
 
 def _site_table() -> pd.DataFrame:
@@ -169,3 +171,17 @@ def test_the_report_line_of_a_segment_past_the_smallest_difference_names_it() ->
     lines = [line for line in segments_detectable.report_lines_of(table) if name in line]
     assert len(lines) == 1, lines
     assert number_text(smallest) in lines[0], lines[0]
+
+
+def test_the_mark_says_it_measures_the_interval_s_width_never_few_rows() -> None:
+    # A Segment of half of every row is marked where the Objective's smallest difference is
+    # finer than its interval can tell: its rows aren't few.
+    table = _site_table_at(RUN_LEVEL, 0.001, column="half")
+    lines = segments_detectable.report_lines_of(table)
+    assert len(lines) == 2, lines
+    for line in lines:
+        assert MARK in line
+        assert "few rows" not in line
+        reason = line.replace(MARK, "")
+        assert re.search(r"\b(wide|width)\b", reason), "why it is marked says what it measures"
+        assert "90th-percentile error" in reason, line

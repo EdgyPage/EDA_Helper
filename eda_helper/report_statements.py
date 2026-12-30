@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 from . import page
 from .effect_sizes import TWO_SIDED, direction_of
@@ -11,23 +12,24 @@ from .records import Claim, Decision, LedgerEntry, Proposal
 from .report import (
     ReportLinks, citation_chips, columns_html, guide_link, ledger_link, proposal_anchor_of,
 )
-from .report_claims import one_sided_text
-from .text import number_text, p_value_text
+from .report_claims import one_sided_text, with_small_loss_text
+from .text import number_text, p_value_text, signed_number_text
 from .wording import count_of, level_words
 
 # --- Claims -----------------------------------------------------------------------------------
 
 
 def claim_html(claim: Claim, links: ReportLinks, *, group_label: str | None = None,
-               effect_label: str = "Effect") -> str:
+               effect_label: str = "Effect", own_digits: bool = False) -> str:
     """One claim, as the Summary and the section of its evidence both show it: its badge
     (Primary, Exploratory, or Checked on Confirmation) and text; its effect in business
     units, then standardized, with its interval at the run's level and n; each assumption
     checked and whether it held; why it is greyed, where no test's assumptions hold; its
     methods' guide links and its Citation chips. A group supplying the common text, method
-    and Evidence can give each member a `group_label` and place its numbers in a list."""
+    and Evidence can give each member a `group_label` and place its numbers in a list.
+    `own_digits` writes its numbers as `claim_numbers` says."""
     test_link, p_value = _claim_test_of(claim, links)
-    numbers = claim_numbers(claim, links.level, p_value, effect_label)
+    numbers = claim_numbers(claim, links.level, p_value, effect_label, own_digits=own_digits)
     if group_label is not None:
         return (f'<li class="claim numbers"><span class="claim-text">'
                 f"{page.escaped_text(group_label)}</span>. {numbers}{test_link}</li>")
@@ -87,17 +89,19 @@ def _claim_p_value(entry: LedgerEntry, adjustment_count: int) -> str:
 
 
 def claim_numbers(claim: Claim, level: float, p_value: str,
-                   effect_label: str = "Effect") -> str:
+                  effect_label: str = "Effect", *, own_digits: bool = False) -> str:
     """A claim's numbers: its effect in business units first, then standardized, its
     estimate only where it is neither, its interval at confidence `level` beside whichever
     shows the estimate, then its n. A tested Claim ends with the interval, n and the ledger's
-    p-values."""
-    parts, estimate_part = _claim_effects(claim)
+    p-values. A small loss is written with its own digits, and with `own_digits` a small gain
+    too, for a Claim whose text writes both so."""
+    write = signed_number_text if own_digits else with_small_loss_text
+    parts, estimate_part = _claim_effects(claim, write)
     sample = f'<span class="n">n = {number_text(claim.n)}</span>'
     if claim.interval is not None and estimate_part is not None:
         low, high = claim.interval
-        interval = (f"{level_words(level, 'interval')} {number_text(low)} to "
-                    f"{number_text(high)}")
+        interval = (f"{level_words(level, 'interval')} {write(low)} to "
+                    f"{write(high)}")
         if direction_of(claim.interval) != TWO_SIDED:
             interval = one_sided_text(claim.interval, level)
         if p_value:
@@ -119,21 +123,23 @@ def claim_numbers(claim: Claim, level: float, p_value: str,
     return f"{page.escaped_text(effect_label)}: {shown}; {sample}."
 
 
-def _claim_effects(claim: Claim) -> tuple[list[str], int | None]:
-    """The formatted effects and the position of the one with the Claim's interval."""
+def _claim_effects(claim: Claim, write: Callable[[float], str]
+                   ) -> tuple[list[str], int | None]:
+    """The effects, each number as `write` writes it, and the position of the one with the
+    Claim's interval."""
     parts = []
     estimate_part = None
     if claim.effect_in_units is not None:
-        parts.append(f"{number_text(claim.effect_in_units)} {claim.units}".strip())
+        parts.append(f"{write(claim.effect_in_units)} {claim.units}".strip())
         if claim.estimate == claim.effect_in_units:
             estimate_part = 0
     if claim.effect_standardized is not None:
         parts.append(f"{claim.standardized_measure} "
-                     f"{number_text(claim.effect_standardized)}".strip())
+                     f"{write(claim.effect_standardized)}".strip())
         if estimate_part is None and claim.estimate == claim.effect_standardized:
             estimate_part = len(parts) - 1
     if claim.estimate is not None and estimate_part is None:
-        parts.append(f"estimate {number_text(claim.estimate)}")
+        parts.append(f"estimate {write(claim.estimate)}")
         estimate_part = len(parts) - 1
     return parts, estimate_part
 

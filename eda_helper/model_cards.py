@@ -73,8 +73,8 @@ from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM
                            TRAINING, CoxCategory, CoxModel, CoxTerms, FittedModel, ModelRows,
                            _pooled_predictors_of, fit_with_warnings, fitting_rows_of,
                            log_ols_smearing_of, model_name_of, model_row, model_rows_of,
-                           predictions_of, settings_of, straightened_rows_of,
-                           target_numbers_of, tree_rules_of)
+                           placeholder_zeros_of, predictions_of, settings_of,
+                           straightened_rows_of, target_numbers_of, tree_rules_of)
 from .suite_transforms import power_text_of
 from .text import number_text
 from .wording import count_of, joined_as_list
@@ -507,8 +507,10 @@ def _fill_json(name: str, rows: ModelRows) -> dict[str, object] | None:
 def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
     """A closed-form model's formula written out, its link, each coefficient with its
     interval and each category Predictor's first level, which has no term of its own; for
-    log-OLS, its smearing factor too."""
+    log-OLS, its smearing factor too. `unestimated` lists the terms whose 0 stands for a
+    coefficient the fit couldn't estimate, where there are any."""
     table = fit.coefficients
+    unestimated = placeholder_zeros_of(table, fit.aliased_terms)
     # A straightened column's term is its power's result, so the formula still gives the
     # prediction by hand.
     if fit.straightened:
@@ -530,6 +532,8 @@ def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
                          if name in rows.levels}}
     if fit.row == "log_ols":
         formula["smearing"] = log_ols_smearing_of(fit)
+    if unestimated.any():
+        formula["unestimated"] = list(dict.fromkeys(table.loc[unestimated, "term"].astype(str)))
     return formula
 
 

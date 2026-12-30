@@ -24,6 +24,34 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Describe says how many rows it read,** what it left out, and that capability wasn't measured
   where you gave no specification limits.
 
+### Explore's pages say only what is so
+
+No model's fit, score, rank or pick changes: what the pages say of them does.
+
+- **Calibration:** rows with the same predicted chance now share one band. Before, they were
+  parted by their order in the data, so the baseline showed ten bands that meant nothing. It now
+  has one.
+- **A coefficient that couldn't be estimated is blank,** and its table says why. It was shown as 0.
+- **"Already combined"** is said of a pair only where the Run file combines it for that Target.
+- **A pruned column** is left out of the pruned list alone, and the page on how the run decided says
+  that the model picked can still read it.
+- **The worst-looking Segment** is the same one on the Segments page and on Confirmation: the
+  Leaderboard winner's. Both pages name it and that model.
+- **"Few rows" is now "wide interval"** beside a Segment, since that is what the mark measures. The
+  column is still called `few_rows`.
+- **A model tried with interactions and not kept** is named, with why, and the table of each
+  model's smallest list says that fits with interactions aren't in it.
+- **Predicted against actual** says that a number Target's dots are the centres of cells, and how
+  wide each model's cells are. The table has a new column, `cell_width`.
+- **Rounding is 0:** the baseline's skill against itself, and how far a model relied on a Predictor
+  it never uses, or whose coefficient is 0.
+- **The graph of partial correlations fits a number column or its own transform,** such as its log,
+  never both, and says which. Its other links can be stronger than before, since none is split
+  between the two.
+- **Smaller mends:** a small loss is written with its digits, not "above −0.001"; the eligible
+  rows are those the Split kept; a fill is named only where a value was missing; the condition
+  indices' caption gives both tests; and the baseline is no longer listed as a model picked.
+
 ## 0.6.0
 
 In this version: [when you upgrade](#when-you-upgrade),

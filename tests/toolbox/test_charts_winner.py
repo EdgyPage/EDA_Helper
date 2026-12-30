@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from eda_helper import charts_winner, intervals, page
+from eda_helper.text import number_text
 from eda_helper.report_figures import add_figure, register_drawing
 from eda_helper.charts_distributions import DrawnFor
 from report_checks import links
@@ -85,6 +86,35 @@ def test_each_winner_graph_shows_its_data_and_the_predictions_graph_names_its_mo
         fold = shown.split("The data behind this graph</summary>", 1)[1].split("</details>")[0]
         assert "<table" in fold, chart.artifact.id
         assert ".." not in re.sub(r"<[^>]+>", "", shown), chart.artifact.id
+
+
+def test_the_predictions_graph_says_its_dots_are_cell_centres_with_each_cell_s_width(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # The baseline of the example predicts 174.54 on every row, and its dots read 214.5: the
+    # centre of a cell 134 wide.
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    actual = np.arange(40, dtype=float)
+    winner, runner = actual + 9.5, actual * 0 + 20
+    scored = predicted_part(actual, winner, runner)
+    checks = looked_at(scored, scored, [("Predictor", "low", np.arange(20)),
+                                          ("Period", "January", np.arange(20, 40))],
+                       target_type="numeric")
+    predictions = charts_winner.charts_of(checks, scored, "order_value", target_type="numeric",
+                                          drawn_for=DRAWN_FOR)[2]
+    caption = predictions.artifact.caption
+    assert "centre" in caption and "cell" in caption, caption
+    # Each panel has its own cells: 0 to 48.5 for the winner, 0 to 39 for the runner-up.
+    for span in (48.5, 39):
+        assert number_text(span / charts_winner.PREDICTION_BINS) in caption, caption
+
+    actual = actual % 2
+    scored = predicted_part(actual, np.where(actual, 0.9, 0.1), np.where(actual, 0.6, 0.4))
+    checks = looked_at(scored, scored, [("Predictor", "low", np.arange(20)),
+                                          ("Period", "January", np.arange(20, 40))],
+                       target_type="boolean")
+    chances = charts_winner.charts_of(checks, scored, "late", target_type="boolean",
+                                      drawn_for=DRAWN_FOR)[2]
+    assert "cell" not in chances.artifact.caption, "a yes/no Target's dots are its bins' means"
 
 
 def svg_text_of(svg: str) -> list[str]:

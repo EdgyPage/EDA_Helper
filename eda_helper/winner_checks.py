@@ -244,6 +244,11 @@ def _distinct_of(predicted: np.ndarray) -> int:
     return len(np.unique(predicted, axis=0))
 
 
+# How a warning opens where first place isn't shown, by whether another model came first.
+SEVERAL_AS_GOOD = "Several models are about equally good here"
+OTHERS_AS_GOOD = "Other models did as well or better here"
+
+
 def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object]) -> list[str]:
     """The warnings due under the current Run file limits, using saved observations."""
     limits = RULES["run_file"]["later_keys"]["section_keys"]["suite"] | suite
@@ -256,9 +261,9 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
     for part, share in (("Validation", facts.validation_share),
                         ("Confirmation", facts.confirmation_share)):
         if share is not None and share < threshold:
-            others = "Several models are about equally good here"
+            others = SEVERAL_AS_GOOD
             if part == "Confirmation" and winner != later_winner:
-                others = "Other models did as well or better here"
+                others = OTHERS_AS_GOOD
             warnings.append(f"{others}: {winner}, the one picked, came first by {criterion} in "
                             f"only {percent_text(share)} of the Unit resamples on the {part} "
                             "part, so this doesn't show that it is the best. The Run file's "

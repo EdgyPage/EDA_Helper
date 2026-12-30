@@ -39,8 +39,8 @@ from .steps_explore_search_path import (EMPTIED_LISTS, MISSING_LISTS, NEIGHBOUR_
                                         PREPARATION_REASONS)
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
-from .winner_checks import WarningFacts, warnings_of
-from .wording import count_of, joined_as_list, level_words
+from .winner_checks import OTHERS_AS_GOOD, SEVERAL_AS_GOOD, WarningFacts, warnings_of
+from .wording import count_of, inside_sentence, joined_as_list, level_words
 
 
 # What each Predictor list's name means, as the captions of the tables of lists say it, and
@@ -509,8 +509,12 @@ def _winner_warnings_of(target: str, links: report.ReportLinks,
         return warnings
     lead = links.artifacts[artifact_id_of("table:winner-lead", target)]
     facts = WarningFacts(**observed.data)
-    return warnings + [f"For {target}, {warning}"
-                       for warning in warnings_of(facts, lead.data, suite)]
+    for warning in warnings_of(facts, lead.data, suite):
+        # Any other warning opens on a name, kept as it is written.
+        if warning.startswith((SEVERAL_AS_GOOD, OTHERS_AS_GOOD)):
+            warning = inside_sentence(warning)
+        warnings.append(f"For {target}, {warning}")
+    return warnings
 
 
 def _poor_chances_text(target: str, links: report.ReportLinks, card_id: str = "") -> str:

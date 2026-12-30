@@ -32,6 +32,7 @@ import warnings
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -43,8 +44,9 @@ from test_report_overview import published_index_problems
 from test_report_run import how_this_run_ran_problems
 from eda_helper import (intervals, model_cards, page, report, report_claims, report_explore,
                         report_explore_cards, report_explore_confirmation,
-                        report_explore_grid, report_explore_leaderboards,
-                        report_explore_segments, report_explore_shared,
+                        report_explore_curves, report_explore_grid,
+                        report_explore_leaderboards, report_explore_models,
+                        report_explore_read, report_explore_segments, report_explore_shared,
                         report_pages, run_file, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
                         suite_tests, text, wording)
@@ -1585,6 +1587,37 @@ def test_a_closed_form_card_shows_its_formula_link_and_coefficients(example: Wri
     assert "An empty interval means it was unavailable for that coefficient." in read
 
 
+def test_a_card_shows_0_for_a_predictor_its_model_never_uses() -> None:
+    entries = [{"predictors": ["used"], "importance": 3.5, "interval_low": 2.0,
+                "interval_high": 5.0},
+               {"predictors": ["unused"], "importance": 2.8e-14, "interval_low": -1.4e-14,
+                "interval_high": 2.8e-14},
+               {"predictors": ["tiny"], "importance": 2e-6, "interval_low": None,
+                "interval_high": None}]
+    links = SimpleNamespace(predictors={})
+    table = report_explore_cards._importance_table(entries, links, "Importance")
+    used, unused, tiny = table[["Importance", "Interval low", "Interval high"]].to_numpy(float)
+    assert list(unused) == [0, 0, 0]
+    assert list(used) == [3.5, 2.0, 5.0]
+    assert tiny[0] == 2e-6 and np.isnan(tiny[1:]).all()
+
+
+def test_a_card_leaves_blank_only_the_coefficients_its_fit_could_not_estimate() -> None:
+    # Neither term has an interval; "kept" was estimated, at 0, as elastic net's zeros are.
+    data = {"level": 0.95, "link": "identity", "first_levels": {}, "formula": "y = 5",
+            "coefficients": [{"term": term, "coefficient": size, "interval_low": None,
+                              "interval_high": None}
+                             for term, size in (("constant", 5.0), ("kept", 0.0),
+                                                ("copy", 0.0))]}
+    links = report_checks.links()
+    assert "couldn't be estimated" not in report_explore_cards._card_formula_html(data, links)
+    drawn = report_explore_cards._card_formula_html({**data, "unestimated": ["copy"]}, links)
+    assert "couldn't be estimated" in drawn
+    cells = {row[0]: row[1] for row in re.findall(
+        r"<tr[^>]*><t[dh][^>]*>([^<]*)</t[dh]><td[^>]*>([^<]*)</td>", drawn)}
+    assert cells["kept"] == "0" and cells["copy"] != "0", cells
+
+
 def test_a_transformed_predictor_s_lambda_is_shown_on_its_card(example: Written) -> None:
     read = shown(part_of(example.text, "late", "cards"))
     assert "distance_km_log" in read
@@ -1980,3 +2013,73 @@ def test_the_report_shows_how_this_run_ran(example: Written) -> None:
     """D12: explore's small walk publishes "How this run ran", its numbers the Run
     summary's."""
     assert how_this_run_ran_problems(example.report_file.parent, "explore") == []
+
+
+# --- 0.7 ticket 50: the pages say only what is so ---------------------------------------------
+
+
+def test_the_eligible_rows_are_those_the_split_kept_not_prepare_s_check() -> None:
+    said = report_explore_read._eligible_html({"target": "late", "eligible_training": 20_787})
+    assert "20,787 eligible Training rows" in said
+    assert "Split" in said
+    assert "check" not in said, said
+
+
+@pytest.mark.parametrize(("sizes", "said"), [
+    ([12_500], "size was 12,500 rows."),
+    ([12_500, 25_000], "sizes were 12,500 and 25,000 rows.")])
+def test_a_learning_curve_s_caption_spaces_its_sentences_and_counts_its_sizes(
+        sizes: list[int], said: str) -> None:
+    chart = SimpleNamespace(artifact=SimpleNamespace(caption="Scores by size."))
+    caption = report_explore_curves._learning_caption(chart, {
+        "validation_rows": 9_000, "training_population": 20_237,
+        "planned_training_rows": sizes, "training_seed": 41})
+    assert said in caption, caption
+    assert not re.search(r"[a-z]\.[A-Z]", caption), caption
+
+
+def _links_to(artifact: ArtifactData) -> report.ReportLinks:
+    """A Report's links to one Artifact of the models step."""
+    return report.links_of(StepInputs(
+        run_file={}, earlier={"models": StepResult(artifacts=[artifact])}), [])
+
+
+def test_an_errors_histogram_and_the_list_with_interactions_are_said_in_plain_grammar() -> None:
+    bins = ArtifactData(id="table:error-bins-value", kind="table", title="", caption="", n=3,
+                        data=pd.DataFrame({"model": ["ols (full)"] * 2, "rows": [1, 2],
+                                           "bin start": [-1.0, 0.0], "bin end": [0.0, 1.0],
+                                           "bins": ["Freedman–Diaconis"] * 2}))
+    drawn = shown(report_explore_models._error_histogram(bins, "value", "ols (full)",
+                                                         _links_to(bins), "Validation"))
+    assert "ols (full)" in drawn
+    assert "errors falls" not in drawn
+
+    setup = ArtifactData(id=artifact_id_of(steps_explore.MODELS_PROFILE, "value"),
+                         kind="test result", title="", caption="", n=3,
+                         data={"predictor_sets": {"full": ["staff"],
+                                                  "with interactions": ["staff"]},
+                               "added": [], "only": []})
+    lists = shown(" ".join(report_explore_models._model_lists_html(_links_to(setup), [],
+                                                                   "value")))
+    assert "The full models read" in lists
+    assert "The models with interactions read" in lists, lists
+
+
+def test_a_winner_warning_goes_on_from_its_target_s_name_in_lower_case() -> None:
+    facts = {"winner": "ols (full)", "runner_up": "logit (full)",
+             "confirmation_winner": "logit (full)", "validation_share": 0.1,
+             "confirmation_share": 0.1, "rows": 100, "target_type": "numeric",
+             "distinct_predictions": {"ols (full)": 50, "logit (full)": 50}}
+    artifacts = [
+        ArtifactData(id="test:winner-check-facts-late", kind="test result", title="",
+                     caption="", n=100, data=facts),
+        ArtifactData(id="table:winner-lead-late", kind="table", title="", caption="", n=100,
+                     data=pd.DataFrame(columns=["group", "bin", "lead", "low", "high", "rows",
+                                                "share"]))]
+    links = report.links_of(StepInputs(
+        run_file={}, earlier={"confirmation": StepResult(artifacts=artifacts)}), [])
+    warned = report_explore_leaderboards._winner_warnings_of("late", links, {})
+    openings = [warning for warning in warned if re.search("(good|better) here:", warning)]
+    assert len(openings) == 2, warned
+    assert openings[0].startswith("For late, several models are about equally good here")
+    assert openings[1].startswith("For late, other models did as well or better here")

@@ -161,8 +161,11 @@ def _learning_caption(chart: Chart, saved: dict[str, object]) -> str:
     planned = [number_text(size) for size in saved["planned_training_rows"]]
     caption = (f"{chart.artifact.caption} Scores use the same complete Validation rows "
                f"(n = {validation}). The Training part had {training} complete rows.")
-    if planned:
-        caption += (f"Eligible Training sizes were {joined_as_list(planned)} rows. "
+    if len(planned) == 1:
+        caption += (f" The eligible Training size was {planned[0]} rows. The sample was drawn "
+                    f"with seed {saved['training_seed']}.")
+    elif planned:
+        caption += (f" Eligible Training sizes were {joined_as_list(planned)} rows. "
                     "Each larger sample offered to the fitter contains the smaller one "
                     f"(seed {saved['training_seed']}).")
     return caption
