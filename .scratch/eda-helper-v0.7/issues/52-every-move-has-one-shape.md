@@ -28,3 +28,5 @@ Blocked by: 40
 - The scaling tests of the search pass. Fits and memory are no more than before.
 
 ## Comments
+
+- 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): anything hard-coded in Codex's code that is noticed on the way goes in [the running document](../reports/codex-hard-coded-things.md), with its file and line and what it changes.

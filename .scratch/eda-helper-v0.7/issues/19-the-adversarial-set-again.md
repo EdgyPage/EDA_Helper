@@ -31,3 +31,6 @@ Does the build at least match the naive grid search, and preferably exceed it, w
 - The figures are here. Any mark missed goes to the user with what was tried, and isn't reworded into a pass.
 
 ## Comments
+
+- 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): run the finished search on Codex's own tables, on its seeds and on fresh ones, beside its loop, its guarded loop and its guided search. At least match the better of them on each group. Then the same with the breaks planted at other places, since its five fixed places are where its tables plant them
+  ([what is hard-coded](../reports/codex-hard-coded-things.md)). Move our own fixed numbers the same way.

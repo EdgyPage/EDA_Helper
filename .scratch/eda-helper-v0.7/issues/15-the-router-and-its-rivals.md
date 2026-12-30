@@ -61,3 +61,5 @@ A new module for the router, `steps_explore_model_leaderboards.py`, `steps_explo
 - Tests for the lists: three of five each; a family of one model, and one of twenty; near copies made one; fewer than five; a single model above a set and below one; a winner that isn't the best score; a better Confirmation score that changes nothing.
 
 ## Comments
+
+- 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): before this is done, run the Toolbox's search on a part of Codex's tables beside its loop. A group where ours is behind is a finding here, and not left for 19.

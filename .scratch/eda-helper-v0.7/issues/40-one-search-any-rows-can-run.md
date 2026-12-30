@@ -67,3 +67,5 @@ Today explore's guided search is written for one set of rows: all of Training. I
   - *In two tickets.* This one builds the branch, its rows and columns, and one place where a fit begins. [52](52-every-move-has-one-shape.md) builds seams 2 to 4: the moves and the record. Nothing here changes how a stage is called.
   - *The branch says which kinds of model and which columns it may use, and today that is all of them.* The three searches are 15's and 14's to run. Here a test runs a branch limited to one kind of model and to some columns, and gets what a run limited so by the Run file gets.
   - Of "What to build", then: the first two paragraphs as far as the branch, "one function runs the search for one branch", and "one place where a fit begins".
+
+- 2026-12-30, by [D60](../decisions.md#d60---at-least-as-good-as-codexs-on-the-same-data): anything hard-coded in Codex's code that is noticed on the way goes in [the running document](../reports/codex-hard-coded-things.md), with its file and line and what it changes.

@@ -534,3 +534,11 @@ The user, 2026-12-30: "My intent was to have the best n human readable, non-huma
 - [15](issues/15-the-router-and-its-rivals.md) makes the lists, [16](issues/16-segments-side-by-side.md) shows them, [18](issues/18-a-script-for-any-tested-model.md) gives each entry a script and [44](issues/44-look-at-the-models-themselves.md) draws it.
 - By the maintainer: near copies are one entry, so that the five are different. `suite.leaderboard` says how many, and its default goes from 10 to 5. All are checked on Confirmation once, and the pick is fixed before.
 - **Each family's top five too.** The user, asked the same day whether to add it: "Yes". Until now a Report has shown the one best of each family, and that stays, with its five under it. Only the family's best is checked on Confirmation, by the maintainer, so that the check stays small.
+
+## D60 - At least as good as Codex's, on the same data
+
+The user, 2026-12-30: "Remember that we have the data from the Codex searches so our refactored results should match or be better. Call out any weird hard coded things you see in the Codex versions that affects the run logic in a running document you can give me after the refactor."
+
+- **The finished search is run on the tables Codex's searches were run on,** its own seeds and plans, and at least matches the better of its searches on each group of tables (D34's limits). [19](issues/19-the-adversarial-set-again.md) holds it, and 14 and 15 run it before they are done. Outside the Toolbox 41's search already caught 95.4 against 92.4 on its plans.
+- On real data too: Codex's loop did as well as a plain model on Wisconsin, where ours failed, so 51 has to close that.
+- [The running document](reports/codex-hard-coded-things.md) is kept as the code is read, and goes to the user when 52 is merged. Part of Codex's score rests on break places that its tables were made with, so a match is judged on its tables and on breaks planted elsewhere.
