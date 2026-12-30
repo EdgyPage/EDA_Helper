@@ -190,3 +190,12 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
 
   **T3103.** 00's P29 now speaks of a dataset's row known at a time, and P30 of a Predictor. It went to 31 in 2 of 3 asks, against 1 of 3 before: too few to call it settled.
   The third read `released_at` as a Predictor's own date, and the prompt never says that clean-lab-1 is another dataset. The other arm R dev tasks were not asked again on the new 00.
+
+- 2026-12-29, maintainer. **The held-out sweep, on Haiku, at `6ae83ff3`: arm C 162 of 173, arm R 154 of 173.** `session end` said that it stands. 0.5's were
+  106 and 104 of 110. On the 109 tasks both sweeps asked: arm C 105 then and 104 now, arm R 103 and 102. The 64 new tasks: 58 and 52. This is
+  the measure of 0.6's files. Nothing was tuned on it before it was scored.
+  - Arm C's 11 misses: the file 7 (08, 19, 28, 29 and 36: a right answer with no Artifact id, or a banned word that the file doesn't list), the scorer 2,
+    the task 1, the proxy 1. Arm R's 19: the task 8 (six never say what the pasted text is about), the file 6, the proxy 5.
+  - **What follows:** the faults of the files are mended against new dev tasks, not these. The sweep then has to run again before an export: any edit asks for
+    it, and so does the version line of files 00, 24 and 40 once the user raises the version. So it runs once, then, and not twice. A held-out
+    task whose fault was seen here is no longer a fair measure of its mend, so the numbers above stay the ones to quote for 0.6.
