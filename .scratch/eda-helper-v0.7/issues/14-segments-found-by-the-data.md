@@ -42,3 +42,6 @@ A new module beside `segments.py`, `steps_explore_search.py`, `run_log/actions.p
 - Scripts make a flat and a nested split again. The scaling tests for the step pass.
 
 ## Comments
+
+- 2026-12-30, from [41](41-the-one-search-measured-whole.md#answer), **build steps 2 to 6 of its Answer.** The recursion is worth 2.0 points (1.3 to 2.8) on made tables, most where one split sits inside another, and nothing with a yes in 2%. It finds the exact Segments a little less often than one pass does (75 of 108 against 84), so the Report shouldn't say
+  that a Segment's edge is certain. A child has two starts, its own search and its parent's terms. A split must gain by its branches' own models and by the lines that asked for it.

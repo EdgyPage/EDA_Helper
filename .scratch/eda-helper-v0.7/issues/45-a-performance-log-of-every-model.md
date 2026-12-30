@@ -44,3 +44,5 @@ A new module for the log, 31's score publisher, `replay_functions.py`, the Repor
 - Its size and the time it adds on the example Study are here.
 
 ## Comments
+
+- 2026-12-30, from 41: *share of the best found* reads too high, by 1 to 3 points at 5,000 rows and 5 to 11 at 1,200 on Confirmation, and says nothing with a yes in 2% at 1,200. Show it from Confirmation, as "at most". *Share of the ceiling* leans little for a number and a yes in 50% at 5,000 rows, but its interval is about 60 points wide: show it as a range, never as one number.

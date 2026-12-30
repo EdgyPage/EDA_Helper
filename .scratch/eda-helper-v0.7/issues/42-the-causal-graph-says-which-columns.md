@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 40
+Blocked by: 40, 52
 
 [D48](../decisions.md#d48---guided-search-is-the-graph-search-and-the-causal-graph-is-its-input).
 

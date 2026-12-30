@@ -1,0 +1,25 @@
+# Read after the marks: leads, and what explains them
+
+- **Recursion without one plan at a time,** the readable search less the three in a row: least without takeover at 50 +1.35 (+0.70 to +2.00)
+- On the nine plans made for this ticket: +2.33 (+1.19 to +3.57) and on the 14 older ones: +1.85 (+0.90 to +2.83)
+- Found by any of the three with a bar of 1 and 1 for the set and the held-back slopes: 8/600, 1.3% (0.7 to 2.6); 4 rows a Unit 3/120, 2.5% (0.9 to 7.1)
+- Found by any of the three with a bar of 0.5 and 1 for the set and the held-back slopes: 9/600, 1.5% (0.8 to 2.8); 4 rows a Unit 2/120, 1.7% (0.5 to 5.9)
+- Found by any of the three with a bar of 0 and 1 for the set and the held-back slopes: 11/600, 1.8% (1.0 to 3.3); 4 rows a Unit 2/120, 1.7% (0.5 to 5.9)
+- 0.5 for the set where Training has 40 yeses or more, else 1, less 1 always: +0.45 (+0.11 to +0.84)
+- 0.5 for the set where Training has 100 yeses or more, else 1, less 1 always: +0.46 (+0.13 to +0.85)
+- 0.5 for the set where Training has 200 yeses or more, else 1, less 1 always: +0.22 (+0.06 to +0.43)
+- A line or more served where nothing is planted, 1 row a Unit: 31/600, 5.2% (3.7 to 7.2); if it also had to beat the average on Validation: 23/600, 3.8% (2.6 to 5.7)
+- A line or more served where nothing is planted, 4 rows a Unit: 16/120, 13.3% (8.4 to 20.6); if it also had to beat the average on Validation: 8/120, 6.7% (3.4 to 12.6)
+- Planted tables whose readable answer doesn't beat the average on Validation: 40 of 552, by yeses under 40: 38; they caught -9.7 on average
+- The third search served something else than the readable one in 4 of 552: gain planted=a_hill=half=5000=001 -0.5 planted=a_ratio_and_a_bend=half=5000=000 -1.0 planted=a_weekend_in_one_kind_of_store=tenth=1200=001 +12.1 planted=takeover_at_50=tenth=1200=001 +11.1
+- The third less the better of the two on fresh rows, known only afterwards: -0.69 (-1.17 to -0.30)
+- The black-box answer was really better by over half a point in 25 of 552 planted tables, 20 of them of 1,200 rows and 16 with a yes in 2%
+- The readable search served: {'plain': 12, 'readable: one': 257, 'readable': 249, 'held': 34}
+- Parts in the sets served at 1200 rows, on the nine plans with kinds: mean 2.59, over 3 in 5 of 51
+- Parts in the sets served at 5000 rows, on the nine plans with kinds: mean 2.64, over 3 in 9 of 84
+- A yes in 2%, 1200 rows, caught by the readable search: median 8.8, by the one model 3.5, plain -4.3
+- A yes in 2%, 5000 rows, caught by the readable search: median 83.0, by the one model 57.7, plain 30.3
+- Taken anywhere, 4 rows a Unit: 2/120, 1.7% (0.5 to 5.9)
+- The ridge standing first, less the readable search as it is, planted: -2.48 (-4.21 to -1.09); without a yes in 2%: -0.71 (-1.07 to -0.37)
+- diabetes: squared loss the readable search as it is 3108; with a ridge as its plain reference 3107; with a ridge standing first 3043.9; the ridge 3030.4 ; columns the one model kept: median 3, none in 0 of 50
+- wisconsin: squared loss the readable search as it is 0.10305; with a ridge as its plain reference 0.021242; with a ridge standing first 0.021242; the ridge 0.020827 ; columns the one model kept: median 0, none in 45 of 50

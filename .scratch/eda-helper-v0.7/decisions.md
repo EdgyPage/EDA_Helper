@@ -515,3 +515,13 @@ The user, 2026-12-30: "Create a ticket to research and then create adversarial t
 - By the maintainer: a table counts only where the true form, fitted on Training, catches at least 80%. Otherwise a miss says nothing about the search.
 - By the maintainer: half the families are sealed until 19, so that a search that learned the tables can be told from a better one.
 - 14 waits for it, since what breaks the search should be known before Segments are built.
+
+## D58 - Recursion pays a little, and the search fails on wide real data
+
+Measured in [41](issues/41-the-one-search-measured-whole.md), 2026-12-30, and computed again by separate code.
+
+- **The search that calls itself is built.** It caught 2.0 points more than the three procedures once each in a row (1.3 to 2.8), on 552 made tables. D50 said to build the simpler way only if it added nothing.
+- **It isn't built on 03's rule for keeping a line as it stands.** On two public tables a plain model beat the search in 20 of 20 repeats. [51](issues/51-columns-that-repeat-each-other.md) mends it first, and 10 and 15 wait.
+- At the end: over 1 standard error for the plain reference and for the held-back slopes (with at least 40 yeses), **over 0.5 for the set,** and over 1.645 for a black-box answer in place of a readable one. This changes D55's 1 for the set, by a test written beforehand.
+- Something was served in 1.3% of 600 tables with nothing planted, over the three searches together. With a line counted it is 5.8%, over the limit. 51 measures what holding to 5% costs.
+- **The refactor is two tickets,** 40 and 52, by the maintainer: the branch first, then the moves.

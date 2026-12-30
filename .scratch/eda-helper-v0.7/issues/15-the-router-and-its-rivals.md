@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 14, 31, 32
+Blocked by: 14, 31, 32, 51
 
 Design decisions · [D36](../decisions.md#d36---q1), [D38](../decisions.md#d38---q3), [D39](../decisions.md#d39---q4), [D40](../decisions.md#d40---q5), [D41](../decisions.md#d41---q6)
 
@@ -24,7 +24,7 @@ The three are compared on the same rows, with the gaps between them and their in
 - **What serves:** the set from both kinds, unless its gain over the readable set is unsure, and then the readable set. A setting forces any of the three.
 - Each set's one-model rival is of its own kind.
 
-**Choose and freeze one complete model set.** Compare the local candidate with the serving ancestor on the same eligible Validation rows. The supported loser retains that ancestor, including below the first split. An unseen or missing split or inadequate support goes to the flagged all-row fallback. Rank the complete set against plain, best shared, conditional and partially pooled rivals with the same source information. Prefer simpler sets when improvement is uncertain under the rule measured in 32: held-back slopes replace the one model, and the set replaces both, only on a gain of over 1 standard error in log likelihood ([D55](../decisions.md#d55---when-one-model-replaces-another)). Today's ranking (AUC, median error) is reported and doesn't choose. Record the user override, paired uncertainty, stability, Training gap, support and total complexity. Freeze routing, objective, policy, fits and all-row comparator together.
+**Choose and freeze one complete model set.** Compare the local candidate with the serving ancestor on the same eligible Validation rows. The supported loser retains that ancestor, including below the first split. An unseen or missing split or inadequate support goes to the flagged all-row fallback. Rank the complete set against plain, best shared, conditional and partially pooled rivals with the same source information. Prefer simpler sets when improvement is uncertain under the rule measured in 32: held-back slopes replace the one model, and the set replaces both only on a gain in log likelihood: over 1 standard error for the slopes, with at least 40 yeses, over 0.5 for the set, and over 1.645 for a black-box answer in place of a readable one ([D58](../decisions.md#d58---recursion-pays-a-little-and-the-search-fails-on-wide-real-data), after [D55](../decisions.md#d55---when-one-model-replaces-another)). Today's ranking (AUC, median error) is reported and doesn't choose. Record the user override, paired uncertainty, stability, Training gap, support and total complexity. Freeze routing, objective, policy, fits and all-row comparator together.
 
 [D12](../decisions.md#d12---a-router-names-the-model-and-that-model-is-loaded), [D14](../decisions.md#d14---what-a-routed-row-gets) and [D19](../decisions.md#d19---routing-can-be-turned-off-and-every-route-says-what-defines-it).
 

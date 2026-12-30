@@ -17,7 +17,7 @@ Today explore's guided search is written for one set of rows: all of Training. I
 
 - **One function runs the search for one branch.** It takes a branch, meaning its rows, the columns it may read and the model it starts from. It returns the branch with its model and its record. The
   first branch is all rows, and in this ticket the only one.
-- **One shape for every move.** A ratio, flag, break, curve or split each says what nominates it, its cheap score, how it is fitted, how it changes the branch, and how Replay makes
+- **One shape for every move is [52](52-every-move-has-one-shape.md)'s,** the second half of this refactor. A ratio, flag, break, curve or split each says what nominates it, its cheap score, how it is fitted, how it changes the branch, and how Replay makes
   it again. The search knows the shape and none of the moves by name. Moving 0.6's interactions, bins, splines and straightening behind it shows whether the shape is right.
 - **One place where a fit begins,** for 05's number and 30's record.
 - What the finished search needs and 41 showed: growing and pruning as two passes, rounds, one budget for false finds, and the same Segment reached two ways kept once. Leave the place for each, and build none of it here.
@@ -34,7 +34,6 @@ Today explore's guided search is written for one set of rows: all of Training. I
 ## Done when
 
 - **Nothing a user sees has changed:** the byte check passes on all seven Workflows against the commit before.
-- A test adds a made-up move without touching the search, and the search offers, fits, logs and replays it.
 - A test runs the search on half of the rows as a branch, and gets what a Study of those rows alone gets.
 - The scaling tests pass, and fits and memory are no more than before.
 
@@ -63,3 +62,8 @@ Today explore's guided search is written for one set of rows: all of Training. I
   - *Halving, the runner-up check, kNN's own lists and the Family's list* aren't moves. They choose settings and lists among fits. Leave them as steps of the search.
 
   **In commits:** the branch and its rows; one place where a fit begins; the record parted from what is read; then the moves, one a commit; then what is left over is taken out.
+
+- 2026-12-30, maintainer, **after 41, and before the tests phase.** 41's search is a tree of branches, so the design above holds. Two changes:
+  - *In two tickets.* This one builds the branch, its rows and columns, and one place where a fit begins. [52](52-every-move-has-one-shape.md) builds seams 2 to 4: the moves and the record. Nothing here changes how a stage is called.
+  - *The branch says which kinds of model and which columns it may use, and today that is all of them.* The three searches are 15's and 14's to run. Here a test runs a branch limited to one kind of model and to some columns, and gets what a run limited so by the Run file gets.
+  - Of "What to build", then: the first two paragraphs as far as the branch, "one function runs the search for one branch", and "one place where a fit begins".

@@ -18,7 +18,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 [01](research/01-feature-engineering-and-tipping-points.md) and [02](research/02-routing-and-several-breaks.md) of the research.
 
 - **Nothing is built until 0.6 is merged and CI passes on dev** (D01). Tickets that only measure can start sooner on the
-  user's word: 41, 46 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
+  user's word: 51, 46 and 34 now. Each checks its claims about the code against current `dev`, and says which commit.
 - **Measured before built.** Rules and limits are written in the ticket before its main run. The research so far is small probes
   outside the Toolbox. Papers it marks as abstract or part are opened before a ticket rests on them.
 - **Learned on Training, chosen on Validation, checked once on Confirmation.** Breaks, Segments and routes included.
@@ -98,12 +98,12 @@ flowchart TD
 
 ## The build
 
-**50 tickets:** eight done, three to measure now, 26 to build, ten for after, three for 0.8. In this order:
+**52 tickets:** nine done, three to measure now, 27 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
-| Measure first, before 0.6 is done | [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md), [46](issues/46-harder-tables-to-break-the-search.md) | Whether the parts hold as one search. Which tables break it. Whether an earlier step's forecast may join. 34 holds nothing up. |
-| Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, with nothing changed for the user. |
+| Measure first, before 0.6 is done | [51](issues/51-columns-that-repeat-each-other.md), [34](issues/34-timed-upstream-forecasts.md), [46](issues/46-harder-tables-to-break-the-search.md) | How a branch reads columns that repeat each other, as real ones do. Which tables break it. Whether an earlier step's forecast may join. 34 holds nothing up. |
+| Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md), [52](issues/52-every-move-has-one-shape.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, and one shape for every move, with nothing changed for the user. |
 | Mend what 0.6's Reports got wrong, beside 40 | [49](issues/49-weekly-charts-say-which-weeks-they-hold.md), [50](issues/50-explore-pages-that-say-what-is-so.md) | Weekly charts across missing weeks, points never flagged, and pages that say what isn't so. No fit or choice changes. |
 | Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md), [45](issues/45-a-performance-log-of-every-model.md) | Every fit has a number, every branch a record, every score its raw counts, and one log says how well each model did. |
 | Controls | [42](issues/42-the-causal-graph-says-which-columns.md), [26](issues/26-alarms-with-nothing-behind-them.md), [12](issues/12-rows-indexed-by-segment.md) | The columns a branch may read, false alarms, and the rows of any branch. |
@@ -114,7 +114,7 @@ flowchart TD
 | Checked whole | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) | The finished build against its rivals, then the guides. |
 | After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md), [35](issues/35-arima-differencing.md), [47](issues/47-the-speeds-on-an-idle-computer.md), [48](issues/48-what-the-last-readers-of-0.6-found.md) | Each decided on its own. |
 | 0.8 (D50) | [33](issues/33-explain-one-prediction.md), [36](issues/36-business-cost-and-decision-policies.md), [38](issues/38-unified-report-and-sharing.md) | One row's what-if page, choosing by cost, the shared copy. |
-| Done | [01](issues/01-the-adversarial-set.md), [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md), [28](issues/28-ratios-for-yes-no-targets.md), [32](issues/32-protect-the-plain-reference.md) | The six measurements the build rests on. |
+| Done | [01](issues/01-the-adversarial-set.md), [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md), [28](issues/28-ratios-for-yes-no-targets.md), [32](issues/32-protect-the-plain-reference.md), [41](issues/41-the-one-search-measured-whole.md), [49](issues/49-weekly-charts-say-which-weeks-they-hold.md), [50](issues/50-explore-pages-that-say-what-is-so.md) | The seven measurements the build rests on, and what 0.6's Reports got wrong. |
 
 ## From agreement to acceptance
 
