@@ -98,12 +98,13 @@ flowchart TD
 
 ## The build
 
-**48 tickets:** six done, three to measure now, 26 to build, ten for after, three for 0.8. In this order:
+**50 tickets:** six done, three to measure now, 28 to build, ten for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
 | Measure first, before 0.6 is done | [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md), [46](issues/46-harder-tables-to-break-the-search.md) | Whether the parts hold as one search. Which tables break it. Whether an earlier step's forecast may join. 34 holds nothing up. |
 | Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, with nothing changed for the user. |
+| Mend what 0.6's Reports got wrong, beside 40 | [49](issues/49-weekly-charts-say-which-weeks-they-hold.md), [50](issues/50-explore-pages-that-say-what-is-so.md) | Weekly charts across missing weeks, points never flagged, and pages that say what isn't so. No fit or choice changes. |
 | Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md), [45](issues/45-a-performance-log-of-every-model.md) | Every fit has a number, every branch a record, every score its raw counts, and one log says how well each model did. |
 | Controls | [42](issues/42-the-causal-graph-says-which-columns.md), [26](issues/26-alarms-with-nothing-behind-them.md), [12](issues/12-rows-indexed-by-segment.md) | The columns a branch may read, false alarms, and the rows of any branch. |
 | The moves within a branch | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md) | Transforms, ratios, flags, breaks, then curves between the breaks. |
