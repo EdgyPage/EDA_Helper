@@ -7,7 +7,9 @@ as one Proposal, `run-plan`, and its Artifacts: `table:run-plan`, one row per se
 Report, and, once a Clean dataset is named, `table:run-plan-groups`, each group of each
 Grouping column with its rows and Units, and `table:run-plan-estimate`, the time estimate.
 An explore plan whose leakage audit finds a Predictor adds `table:run-plan-leakage`, each
-finding, which its leave-out Proposals cite.
+finding, which its leave-out Proposals cite. One with a search adds the Search plan,
+`table:run-plan-search`, and, with a Grouping column, `table:run-plan-category-searches`, what
+a search for each of its categories would cost.
 
 **The sections** follow the Report's own contents: each Target, then that Target by each
 Grouping column, by each Period column, and by each Grouping column within each Period column.
@@ -189,6 +191,7 @@ FEATURE_COUNTS_ID = "table:run-plan-features"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
 ESTIMATE_ARTIFACT_ID = "table:run-plan-estimate"
 SEARCH_PLAN_ID = "table:run-plan-search"
+CATEGORY_SEARCHES_ID = "table:run-plan-category-searches"
 # The leakage audit's findings, which each leave-out Proposal cites.
 LEAKAGE_ARTIFACT_ID = "table:run-plan-leakage"
 KNOWN_TIMES_ID = "table:run-plan-known-times"
@@ -786,6 +789,21 @@ def _repeated_mark_warnings(marks: dict[str, dict[str, str]]) -> list[str]:
     return warnings
 
 
+def _fit_warnings_of(run_file: dict[str, object], workflow: str, sizes: dict[str, float],
+                     roles: _Roles, datasets: list[_Dataset]) -> list[str]:
+    """The warnings on the models' fits: their weights, and the memory they need."""
+    # The runner hands the plan only the Run file's keys it reads: suite.add and suite.only,
+    # which say the models it counts, never suite.settings or suite.pin (a change to either
+    # reruns from the models step, not from here). It reads suite.interaction_models, so its
+    # estimate and Proposal say how many models are fitted with interactions.
+    fit_warnings = _fit_weights_warnings(run_file)
+    if workflow in SUITE_WORKFLOWS and "suite" in run_file:
+        fit_warnings += memory_warnings_of(
+            run_file, sizes | _model_sizes_of(roles, datasets),
+            target_types=_target_types_of(roles, datasets))
+    return fit_warnings
+
+
 def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles,
                          unread: _UnreadColumns) -> StepResult:
     """Count the selected datasets and estimate the work for a full run, which says what is
@@ -809,17 +827,10 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles,
     leakage = _leakage_of(inputs, workflow, offered, roles, datasets, links)
     if links is not None:
         links = _with_what_was_measured(links, leakage.checks)
-    # The runner hands the plan only the Run file's keys it reads: suite.add and suite.only,
-    # which say the models it counts, never suite.settings or suite.pin (a change to either
-    # reruns from the models step, not from here). It reads suite.interaction_models, so its
-    # estimate and Proposal say how many models are fitted with interactions.
-    fit_warnings = _fit_weights_warnings(inputs.run_file)
-    if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
-        fit_warnings += memory_warnings_of(
-            inputs.run_file, sizes | _model_sizes_of(roles, datasets),
-            target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate, comparison,
-                           leakage, fit_warnings, segment_exposures, links=links, unread=unread,
+                           leakage,
+                           _fit_warnings_of(inputs.run_file, workflow, sizes, roles, datasets),
+                           segment_exposures, links=links, unread=unread,
                            level=confidence_of(inputs.run_file))
     if workflow == "explore":
         _add_feature_plan(result, inputs, roles, datasets, links, unread)
@@ -829,7 +840,8 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles,
         best = best_of_latest_run(inputs.run_file, inputs.study_folder)
     if workflow in SUITE_WORKFLOWS and len(suite) > 0 and suite.get("search") != SEARCH_OFF:
         _add_search_plan(result, suite, sizes, roles, datasets, inputs.study_folder, workflow,
-                         best_models=None if best is None else best.models, links=links)
+                         best_models=None if best is None else best.models, links=links,
+                         barred_by_graph=unread.barred_by_graph)
     if best is not None:
         plan = result.proposals[0]
         result.proposals[0] = dataclasses.replace(
@@ -1958,26 +1970,41 @@ def _measured(history: list[EarlierRun]) -> list[tuple[EarlierRun, dict[str, obj
 def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[str, float],
                      roles: _Roles, datasets: list[_Dataset], study_folder: Path,
                      workflow: str, *, best_models: dict[str, list[str]] | None,
-                     links: _PlannedLinks | None) -> None:
-    """Add the Search plan (`search_plan_artifact`) to the plan `result`, named in its
-    Proposal's evidence."""
+                     links: _PlannedLinks | None, barred_by_graph: dict[str, set[str]]) -> None:
+    """Add the Search plan (`search_plan_artifact`) to the plan `result`, and what a search
+    for each category of each Grouping column would cost (`_category_searches_artifact`), both
+    named in its Proposal's evidence. No Target is searched by the categories of a column in
+    its `barred_by_graph`."""
     counted = artifact_of(result, FEATURE_COUNTS_ID, missing_ok=True)
     planned_features = {}
     if counted is not None:
         planned_features = dict(zip(counted.data["target"], counted.data["features"],
                                     strict=True))
-    artifact = search_plan_artifact(
-        suite, sizes, roles, datasets, _latest_step_rate(study_folder, workflow),
-        planned_features=planned_features, best_models=best_models,
-        part_rows=_part_rows_of(roles, datasets),
-        summary_lists=None if links is None else _summary_lists_by_target(links, datasets),
-        shuffles_units=any(dataset.unit_keys for dataset in datasets))
-    result.artifacts.append(artifact)
+    rate = _latest_step_rate(study_folder, workflow)
+    part_rows = _part_rows_of(roles, datasets)
+    summary_lists = None if links is None else _summary_lists_by_target(links, datasets)
+    shuffles_units = any(dataset.unit_keys for dataset in datasets)
+    artifacts = [search_plan_artifact(
+        suite, sizes, roles, datasets, rate, planned_features=planned_features,
+        best_models=best_models, part_rows=part_rows, summary_lists=summary_lists,
+        shuffles_units=shuffles_units)]
+    evidence = (f"{artifacts[0].id} plans the search over the models' choices within its "
+                "budget.")
+    searches = _target_searches_of(
+        suite, sizes, roles, datasets, planned_features=planned_features,
+        best_models=best_models, part_rows=part_rows, summary_lists=summary_lists,
+        shuffles_units=shuffles_units)
+    by_category = _category_searches_artifact([each for each in searches if each.models],
+                                              roles, datasets, rate, barred_by_graph)
+    if by_category is not None:
+        artifacts.append(by_category)
+        evidence = (f"{evidence} {by_category.id} says what a search for each category of a "
+                    "Grouping column would cost. No run makes those searches yet.")
+    result.artifacts.extend(artifacts)
     plan = result.proposals[0]
     result.proposals[0] = dataclasses.replace(
-        plan, artifact_ids=[*plan.artifact_ids, artifact.id],
-        evidence=f"{plan.evidence} {artifact.id} plans the search over the models' choices "
-                 "within its budget.")
+        plan, artifact_ids=[*plan.artifact_ids, *(each.id for each in artifacts)],
+        evidence=f"{plan.evidence} {evidence}")
 
 
 def _part_rows_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, dict[str, float]]:
@@ -2039,6 +2066,95 @@ class _SearchWork:
                              "relative_cost": list(shares.values())})
 
 
+@dataclass(frozen=True, kw_only=True)
+class _TargetSearch:
+    """One Target's search as the Search plan counts it: the `models` it chooses among (none
+    where every one is pinned, when only the `screens` run), the `stage_options` of its stages,
+    and what their costs read: its `sizes`, its Predictors' types (`predictor_types`), its
+    `made_features` and whether a shuffle moves whole Units (`shuffles_units`)."""
+
+    target: str
+    target_type: str
+    models: list[str]
+    screens: list[str]
+    stage_options: dict[str, list[str]]
+    sizes: dict[str, float]
+    predictor_types: list[str | None]
+    made_features: int
+    budget: str | None
+    shuffles_units: bool
+
+    def add_to(self, work: _SearchWork) -> _PlannedHalving | None:
+        """Add the search's stages and screens to `work`, and return its halving, which isn't
+        added; None where it has no models."""
+        if self.models:
+            _add_target_stages(work, self.target_type, self.sizes, self.stage_options)
+        _add_screens(work, self.screens, self.sizes, self.predictor_types,
+                     shuffles_units=self.shuffles_units)
+        if search.NEIGHBOUR_MODEL in self.models:
+            _add_neighbour_stage(work, self.sizes,
+                                 self.stage_options[search.PREDICTORS_STAGE],
+                                 self.made_features)
+        if not self.models:
+            return None
+        return _planned_halving(self.models, self.target_type, self.sizes, self.budget,
+                                sum(len(options) for options in self.stage_options.values()))
+
+    def operations_on(self, training: int, validation: int) -> float:
+        """The stated operations of the same search on `training` and `validation` rows."""
+        work = _SearchWork()
+        smaller = dataclasses.replace(
+            self, sizes=self.sizes | {"n_tr": training, "n_v": validation})
+        halving = smaller.add_to(work)
+        return sum(work.operations.values()) + (0.0 if halving is None else halving.operations)
+
+
+def _target_searches_of(suite: dict[str, object], sizes: dict[str, float], roles: _Roles,
+                        datasets: list[_Dataset], *, planned_features: dict[str, int] | None,
+                        best_models: dict[str, list[str]] | None,
+                        part_rows: dict[str, dict[str, float]] | None,
+                        summary_lists: dict[str, list[str]] | None,
+                        shuffles_units: bool) -> list[_TargetSearch]:
+    """The search of each Target a dataset holds, from what `search_plan_artifact` reads."""
+    pinned = suite.get("pin", {})
+    searches = []
+    for target, predictors in roles.predictors.items():
+        holding = _holding(datasets, target)
+        if not holding:
+            continue
+        target_type = holding[0].types[target]
+        columns, column_types = _with_linked_predictors(holding[0], datasets, predictors)
+        models = [name for name in _searched_models_of(suite)
+                  if target_type in model_row(name).target_types
+                  and (best_models is None or name in best_models[target]
+                       or name in suite.get("add", []))]
+        made_features = (planned_features or {}).get(target, 0)
+        stage_options = {}
+        if models:
+            stage_options = _stage_options_of(suite, target_type, holding[0].columns[target],
+                                              len(predictors), made_features,
+                                              (summary_lists or {}).get(target, []))
+        searches.append(_TargetSearch(
+            target=target, target_type=target_type, models=models,
+            screens=(list(SCREEN_METHODS) if models
+                     else _pinned_screens_of(pinned, target_type)),
+            stage_options=stage_options,
+            sizes=(sizes | (part_rows or {}).get(target, {})
+                   | _target_model_sizes(columns, column_types, target, predictors)),
+            predictor_types=[column_types.get(name) for name in predictors],
+            made_features=made_features, budget=suite.get("budget"),
+            shuffles_units=shuffles_units))
+    return searches
+
+
+def _searched_models_of(suite: dict[str, object]) -> list[str]:
+    """The models `suite` fits and doesn't pin. The search never tries the Bayesian network,
+    which reads the graph's columns alone."""
+    pinned = suite.get("pin", {})
+    return [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
+            if name not in pinned and name != bayesian_network.MODEL]
+
+
 def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], roles: _Roles,
                          datasets: list[_Dataset], seconds_per_operation: float | None, *,
                          planned_features: dict[str, int] | None = None,
@@ -2061,44 +2177,18 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
     names, where `suite.only` is "best", the models it fits for each Target beside those added;
     `summary_lists` names the lists that add a summary of a linked dataset's rows, by Target;
     and `shuffles_units` says whether a shuffle test moves whole Units."""
-    pinned = suite.get("pin", {})
-    # The search never tries the Bayesian network, which reads the graph's columns alone.
-    models = [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
-              if name not in pinned and name != bayesian_network.MODEL]
     work = _SearchWork()
     halvings = []
     searched: set[str] = set()
-    for target, predictors in roles.predictors.items():
-        holding = _holding(datasets, target)
-        if not holding:
-            continue
-        target_type = holding[0].types[target]
-        columns, column_types = _with_linked_predictors(holding[0], datasets, predictors)
-        target_sizes = (sizes | (part_rows or {}).get(target, {})
-                        | _target_model_sizes(columns, column_types, target, predictors))
-        fitted = [name for name in models if target_type in model_row(name).target_types
-                  and (best_models is None or name in best_models[target]
-                       or name in suite.get("add", []))]
-        types = [column_types.get(name) for name in predictors]
-        if fitted:
-            made_features = (planned_features or {}).get(target, 0)
-            stage_options = _stage_options_of(suite, target_type, holding[0].columns[target],
-                                              len(predictors), made_features,
-                                              (summary_lists or {}).get(target, []))
-            _add_target_stages(work, target_type, target_sizes, stage_options)
-            _add_screens(work, list(SCREEN_METHODS), target_sizes, types,
-                         shuffles_units=shuffles_units)
-            if search.NEIGHBOUR_MODEL in fitted:
-                _add_neighbour_stage(work, target_sizes,
-                                     stage_options[search.PREDICTORS_STAGE], made_features)
-            halvings.append(_planned_halving(
-                fitted, target_type, target_sizes, suite.get("budget"),
-                sum(len(options) for options in stage_options.values())))
-        else:
-            _add_screens(work, _pinned_screens_of(pinned, target_type), target_sizes, types,
-                         shuffles_units=shuffles_units)
-        searched |= set(fitted)
-    work.add(MODELS_STAGE, [name for name in models if name in searched],
+    for each in _target_searches_of(suite, sizes, roles, datasets,
+                                    planned_features=planned_features, best_models=best_models,
+                                    part_rows=part_rows, summary_lists=summary_lists,
+                                    shuffles_units=shuffles_units):
+        halving = each.add_to(work)
+        if halving is not None:
+            halvings.append(halving)
+        searched |= set(each.models)
+    work.add(MODELS_STAGE, [name for name in _searched_models_of(suite) if name in searched],
              fits=sum(each.fits for each in halvings),
              operations=sum(each.operations for each in halvings))
     table = work.table()
@@ -2106,6 +2196,88 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
         id=SEARCH_PLAN_ID, kind="table", title="The Search plan",
         caption=_search_plan_caption(suite, work, halvings, seconds_per_operation),
         n=len(table), data=table)
+
+
+def _category_searches_artifact(searches: list[_TargetSearch], roles: _Roles,
+                                datasets: list[_Dataset],
+                                seconds_per_operation: float | None,
+                                barred_by_graph: dict[str, set[str]]) -> ArtifactData | None:
+    """What each of `searches` would cost made by category too, for each Grouping column its
+    dataset holds: a search for each category with Training rows that hold the Target, and the
+    one on all rows, as stated operations against that one's. None with no such column."""
+    rows = []
+    for each in searches:
+        dataset = _holding(datasets, each.target)[0]
+        has_target = dataset.columns[each.target].notna().to_numpy()
+        one_search = each.operations_on(int(each.sizes.get("n_tr", 0)),
+                                        int(each.sizes.get("n_v", 0)))
+        for column in roles.grouping_columns:
+            if (column == each.target or column not in dataset.columns
+                    or column in barred_by_graph.get(each.target, ())):
+                continue
+            training, validation = _part_rows_by_category(dataset, column, has_target)
+            if not len(training):
+                continue
+            # Categories of about one size are costed once, and counted.
+            categories_by_size = Counter(zip(_to_two_figures(training).tolist(),
+                                             _to_two_figures(validation).tolist(), strict=True))
+            operations = one_search
+            for (n_training, n_validation), categories in categories_by_size.items():
+                operations += categories * each.operations_on(n_training, n_validation)
+            minutes = np.nan
+            if seconds_per_operation is not None:
+                minutes = operations * seconds_per_operation / search.SECONDS_IN_A_MINUTE
+            rows.append({"target": each.target, "grouping_column": column,
+                         "categories": len(training), "searches": len(training) + 1,
+                         "times_one_search": operations / one_search,
+                         "expected_minutes": minutes})
+    if not rows:
+        return None
+    return ArtifactData(
+        id=CATEGORY_SEARCHES_ID, kind="table",
+        title="What a search for each category would cost",
+        caption=_category_searches_caption(searches[0].budget),
+        n=len(rows), data=pd.DataFrame(rows))
+
+
+def _category_searches_caption(budget: str | None) -> str:
+    """What the columns of `CATEGORY_SEARCHES_ID` mean, where each search has the `budget`."""
+    minutes = search.budget_text(search.allowance_of(budget).minutes)
+    return ("No run makes these searches yet: this one searches all the rows together. The "
+            "table is only a cost to know: what it would take to search each category of a "
+            "Grouping column separately, in addition to the search on all rows. categories "
+            "counts those with Training rows that hold the Target, however few, and leaves out "
+            "any with none. searches is one for each of them and the one on all rows. "
+            "times_one_search is how many times the work of the one search on all rows they "
+            "all take together, so 3 is three times its work. Work is counted by the "
+            "Toolbox's own formula for each step. Each stage of a search reads at most "
+            f"{search.STAGE_TRAINING_ROWS:,} Training rows, so on a large dataset "
+            "one category's search can take as long as the search on all rows, and n "
+            "categories can add up to n times that search, on top of it. Each "
+            f"search would have the whole budget, {minutes}, which guides how much it tries "
+            "and never stops it, so expected_minutes can pass the budgets added up. "
+            "expected_minutes is a rough figure, at the speed measured in this Workflow's "
+            "latest finished run in the Study, and is empty before one has finished. "
+            f"{SEARCH_BUDGET_ENTRY_TEXT}")
+
+
+def _part_rows_by_category(dataset: _Dataset, column: str, has_target: np.ndarray
+                           ) -> tuple[np.ndarray, np.ndarray]:
+    """The Training and the Validation rows that hold the Target (`has_target`), in each
+    category of `column` with such a Training row. A row with no category is in none."""
+    codes = _codes_without_names_of(dataset.columns[column])
+    known = has_target & (codes >= 0)
+    count = int(codes.max(initial=-1)) + 1
+    training = np.bincount(codes[known & dataset.in_training], minlength=count)
+    validation = np.bincount(codes[known & dataset.in_validation], minlength=count)
+    return training[training > 0], validation[training > 0]
+
+
+def _to_two_figures(counts: np.ndarray) -> np.ndarray:
+    """Each of `counts` to two significant figures, so that the many categories of about one
+    size are costed once."""
+    steps = 10 ** np.maximum(np.floor(np.log10(np.maximum(counts, 1))) - 1, 0).astype(np.int64)
+    return np.rint(counts / steps).astype(np.int64) * steps
 
 
 def _search_plan_caption(suite: dict[str, object], work: _SearchWork,

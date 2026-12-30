@@ -46,6 +46,14 @@ The plan sets it beside the minutes you asked for over all the Targets searched:
 3 Targets, that is 60 minutes. Where one time is more than twice the other, the plan says so and
 names the setting to change.
 
+Where the Run file names a Grouping column, a second table says what it would cost to search each of
+its categories separately, in addition to the search on all rows: how many searches that makes, how
+many times the work of the one search on all rows they take together, and, once a run has finished,
+how long they should take. No run makes these searches yet, so this is only a cost to know. Each
+stage of a search reads at most 50,000 Training rows. On a large dataset, one category's search can
+therefore take as long as the search on all rows, and 12 categories can add up to 12 times that
+search, on top of it. Each search would have the whole budget.
+
 If the plan expects far more time, the setting depends on where the work is. Where the stages before
 halving hold more than half of it, a smaller budget wouldn't shorten them: set `suite.search` to
 `"off"`, or pin every model in `suite.pin`. (The plan doesn't read `suite.pin`, so it goes on

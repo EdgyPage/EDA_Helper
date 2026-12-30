@@ -23,6 +23,7 @@ import re
 import shutil
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -296,6 +297,87 @@ def rows_per_level(codes: np.ndarray, level_count: int, values: np.ndarray | Non
             part[np.isnan(np.asarray(values[start:start + SLICE_ROWS]))] = 0
         counts += np.bincount(part, minlength=level_count + 1)
     return counts
+
+
+@dataclass(frozen=True, kw_only=True)
+class RowsByLevel:
+    """A column's row positions sorted by level (one distinct value of the column, such as one
+    category) once, so a level's rows are a slice. `order` is
+    every row's position, level after level and in row order within one; level `i` has those
+    from `starts[i]` to `starts[i + 1]`; and `codes` is each row's level. `labels` are the
+    levels as text, or None for a column of numbers, whose levels are its `numbers`, NaN for
+    a missing value."""
+
+    order: np.ndarray
+    starts: np.ndarray
+    codes: np.ndarray
+    labels: list[str] | None = None
+    numbers: np.ndarray | None = None
+
+    @cached_property
+    def label_index(self) -> pd.Index:
+        """The labels as an index that finds each one's levels: more than one where a value
+        reads as a missing one."""
+        return pd.Index(self.labels, dtype=object)
+
+    def row_count_of(self, chosen: np.ndarray) -> int:
+        """How many rows have one of the levels `chosen` marks."""
+        return int(np.diff(self.starts)[chosen].sum())
+
+    def positions_of(self, chosen: np.ndarray) -> np.ndarray:
+        """The positions of the rows at the levels `chosen` marks, in row order."""
+        counts = np.diff(self.starts)[chosen]
+        # Where each chosen level's slice of `order` starts, less the rows taken before it.
+        shifts = self.starts[:-1][chosen] - (np.cumsum(counts) - counts)
+        rows = self.order[np.repeat(shifts, counts) + np.arange(counts.sum())].astype(np.intp)
+        if len(counts) > 1:
+            rows.sort()
+        return rows
+
+
+def code_slices_of(codes: np.ndarray, levels: int) -> tuple[np.ndarray, np.ndarray]:
+    """Each level's row count and where its slice of the rows sorted by code starts."""
+    counts = np.bincount(codes, minlength=levels)
+    return counts, np.cumsum(counts) - counts
+
+
+def rows_by_level_of(codes: np.ndarray, *, labels: list[str] | None = None,
+                     numbers: np.ndarray | None = None) -> RowsByLevel:
+    """Sort the rows of a column by level, each row's in `codes`, none below 0."""
+    level_count = len(numbers) if labels is None else len(labels)
+    codes = codes.astype(code_dtype_of(level_count))
+    position = np.int32 if len(codes) <= np.iinfo(np.int32).max else np.int64
+    _, starts = code_slices_of(codes, level_count)
+    return RowsByLevel(order=np.argsort(codes, kind="stable").astype(position),
+                       starts=np.append(starts, len(codes)), codes=codes,
+                       labels=labels, numbers=numbers)
+
+
+def write_rows_by_level(folder: Path, file: str, rows: RowsByLevel) -> None:
+    """Keep `rows` in `folder` under a column's `file` name, for `read_rows_by_level`."""
+    folder.mkdir(parents=True, exist_ok=True)
+    np.save(folder / f"{file}.order.npy", rows.order)
+    np.save(folder / f"{file}.starts.npy", rows.starts)
+    np.save(folder / f"{file}.codes.npy", rows.codes)
+    if rows.labels is None:
+        np.save(folder / f"{file}.numbers.npy", rows.numbers)
+    # Last, so a column whose writing was stopped has no labels, or cut ones. A column of
+    # numbers has null.
+    (folder / f"{file}.labels.json").write_text(json.dumps(rows.labels, ensure_ascii=False),
+                                                encoding="utf-8", newline="\n")
+
+
+def read_rows_by_level(folder: Path, file: str) -> RowsByLevel | None:
+    """What `write_rows_by_level` kept in `folder` under `file`, mapped from its files; None
+    where it isn't there, or a stop cut it short."""
+    try:
+        labels = json.loads((folder / f"{file}.labels.json").read_text(encoding="utf-8"))
+        names = ["order", "starts", "codes", *(["numbers"] if labels is None else [])]
+        arrays = {name: np.asarray(np.load(folder / f"{file}.{name}.npy", mmap_mode="r"))
+                  for name in names}
+    except (OSError, ValueError, EOFError):
+        return None
+    return RowsByLevel(labels=labels, **arrays)
 
 
 def is_column_folder(folder: Path) -> bool:

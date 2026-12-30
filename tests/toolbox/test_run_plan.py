@@ -379,6 +379,7 @@ def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) ->
                                                 run_plan.ESTIMATE_ARTIFACT_ID,
                                                 run_plan.FEATURE_COUNTS_ID,
                                                 run_plan.SEARCH_PLAN_ID,
+                                                run_plan.CATEGORY_SEARCHES_ID,
                                                 KNOWN_TIMES_ID, LEAKAGE_CHECKS_ID]
     artifact = next(artifact for artifact in result.artifacts
                     if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
@@ -1375,6 +1376,110 @@ def search_plan_job(targets: int) -> Callable[[], None]:
 def test_the_search_plan_s_runtime_and_peak_track_the_targets() -> None:
     scaling.check_time_scales(search_plan_job, (8, 16))
     scaling.check_peak_flat(search_plan_job, (8, 16))
+
+
+# --- What a split by each Grouping column would cost ------------------------------------------
+# A table beside the Search plan, `run_plan.CATEGORY_SEARCHES_ID`: one row for each Target and
+# Grouping column, with its `categories`, the `searches` a split makes (one for each category
+# and one on all rows), their cost as `times_one_search`, and `expected_minutes`, empty before
+# any run has finished.
+
+
+def split_study(study: Path) -> None:
+    """Orders of three sites and two shifts, each group with 600 Training rows or more. A
+    fourth site has rows in the Validation part alone, so no search could learn from it."""
+    table = orders_table({"north": 1_200, "south": 1_200, "east": 1_200, "new": 300})
+    table["shift"] = np.where(np.arange(len(table)) // 2 % 2 == 0, "day", "night")
+    part = np.where(np.arange(len(table)) % 2 == 0, "training", "validation")
+    part[table["site"] == "new"] = "validation"
+    write_clean_dataset(study, table, TYPES | {"shift": {"type": "categorical"}}, part=part)
+
+
+def split_plan_of(study: Path, *, grouping: tuple[str, ...] = ("site", "shift"),
+                  search_setting: str = "default") -> ArtifactData | None:
+    """What the plan of an explore run says a split costs, or None where it says nothing."""
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=list(grouping),
+                               periods=[], clean_datasets=[CLEAN])
+    explore["suite"].update(search=search_setting, only=["ols"])
+    return next((artifact for artifact in plan_of(study, explore).artifacts
+                 if artifact.id == run_plan.CATEGORY_SEARCHES_ID), None)
+
+
+def test_the_plan_says_how_many_searches_a_split_by_each_grouping_column_makes(
+        tmp_path: Path) -> None:
+    split_study(tmp_path)
+    plan = split_plan_of(tmp_path)
+    assert plan is not None
+    assert plan.data["target"].tolist() == ["revenue", "revenue"]
+    table = plan.data.set_index("grouping_column")
+    assert table["categories"].to_dict() == {"site": 3, "shift": 2}
+    assert table["searches"].to_dict() == {"site": 4, "shift": 3}
+    # No search costs more than the one on all rows, and the split makes that one too.
+    assert (table["times_one_search"] > 1).all()
+    assert (table["times_one_search"] <= table["searches"]).all()
+
+
+def test_a_split_costs_more_searches_worth_where_a_stage_reads_only_some_of_the_rows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    split_study(tmp_path)
+    every_row = split_plan_of(tmp_path)
+    monkeypatch.setattr(search, "STAGE_TRAINING_ROWS", 300)
+    capped = split_plan_of(tmp_path)
+    assert every_row is not None and capped is not None
+    assert (capped.data["times_one_search"] > every_row.data["times_one_search"]).all()
+
+
+def test_the_split_plan_says_that_n_segments_can_cost_n_searches(tmp_path: Path) -> None:
+    split_study(tmp_path)
+    plan = split_plan_of(tmp_path)
+    assert plan is not None
+    assert f"{search.STAGE_TRAINING_ROWS:,} Training rows" in plan.caption
+    assert "up to" in plan.caption
+    # Each search has the whole budget, so the caption keeps it in view.
+    assert search.budget_text(search.DEFAULT_BUDGET_MINUTES) in plan.caption
+
+
+def test_a_split_s_expected_time_follows_a_finished_run_s_speed_and_is_empty_before_one(
+        tmp_path: Path) -> None:
+    split_study(tmp_path)
+    before = split_plan_of(tmp_path)
+    assert before is not None
+    assert before.data["expected_minutes"].isna().all()
+    plant_finished_run(tmp_path, 1, 1e-6, {"models": 1e9})
+    slow = split_plan_of(tmp_path)
+    plant_finished_run(tmp_path, 2, 3e-6, {"models": 1e9})
+    slower = split_plan_of(tmp_path)
+    assert slow is not None and slower is not None
+    assert (slow.data["expected_minutes"] > 0).all()
+    assert (slower.data["expected_minutes"] / slow.data["expected_minutes"]).tolist() == (
+        pytest.approx([3, 3]))
+    # Both columns' times are counted in the same search on all rows.
+    one_search = slow.data["expected_minutes"] / slow.data["times_one_search"]
+    assert one_search[0] == pytest.approx(one_search[1])
+    counts = ["target", "grouping_column", "categories", "searches", "times_one_search"]
+    pd.testing.assert_frame_equal(slower.data[counts], before.data[counts])
+
+
+@pytest.mark.parametrize(("grouping", "search_setting"), [((), "default"), (("site",), "off")])
+def test_a_plan_with_nothing_to_split_or_search_says_nothing_of_a_split(
+        tmp_path: Path, grouping: tuple[str, ...], search_setting: str) -> None:
+    split_study(tmp_path)
+    assert split_plan_of(tmp_path, grouping=grouping, search_setting=search_setting) is None
+
+
+def split_plan_job(folder: Path, stores: int) -> Callable[[], object]:
+    """Plan a run whose one Grouping column has `stores` stores, over the same 240,000 rows."""
+    study = scaling.new_folder_in(folder)
+    write_clean_dataset(study, orders_table({f"s{number}": 240_000 // stores
+                                             for number in range(stores)}), TYPES)
+    return lambda: split_plan_of(study, grouping=("site",)).data
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_the_split_plan_s_runtime_and_peak_track_the_categories(tmp_path: Path) -> None:
+    scaling.check_time_scales(lambda stores: split_plan_job(tmp_path, stores), (150, 300))
+    scaling.check_peak_flat(lambda stores: split_plan_job(tmp_path, stores), (150, 300))
 
 
 # --- The leakage checks -----------------------------------------------------------------------

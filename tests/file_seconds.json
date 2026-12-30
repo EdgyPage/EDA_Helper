@@ -175,6 +175,7 @@
   "tests/toolbox/test_report_share.py": 11.1,
   "tests/toolbox/test_report_shared_topics.py": 16.3,
   "tests/toolbox/test_report_topics.py": 0.0,
+  "tests/toolbox/test_row_index.py": 22.9,
   "tests/toolbox/test_rules.py": 5.6,
   "tests/toolbox/test_run.py": 83.0,
   "tests/toolbox/test_run_file.py": 30.2,
