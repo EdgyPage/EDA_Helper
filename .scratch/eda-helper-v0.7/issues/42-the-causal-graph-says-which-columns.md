@@ -83,3 +83,5 @@ are 34's.
 | The branch of every row, with the columns its Target may read | `steps_explore._branch_of` (0.7's 42) |
 | The Grouping and Period columns that may make a Target's Segments | `steps_explore._segment_columns_of` (0.7's 42) |
 | The Nodes of a Causal graph a model reads, and which help it | `steps_explore_node_gains.graph_nodes_table_of` (0.7's 42) |
+
+- 2026-12-30, maintainer, **the byte check, and merged.** With no graph named, 18 of 3,779 files differ, and each is the dictionary of the log's actions, which has the new action. A page had an empty line where the list of Nodes would stand, mended in the merge. The guide no longer says that a column "can't" be predicted from one downstream.

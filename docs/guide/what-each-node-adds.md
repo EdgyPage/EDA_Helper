@@ -36,7 +36,7 @@ several Nodes, such as an interaction, joins with the last of them.
 **Which columns a Causal graph lets a Target use.** Where the Run file names a Causal graph, each
 Target's models read the columns of its own Node and of every Node upstream of it, and no others. In
 a process of dispatch, transit and delivery, the delivery's hours can be predicted from the dispatch
-and transit columns. They can't be predicted from the invoice, which comes after the delivery and may
+and transit columns. They aren't predicted from the invoice, which comes after the delivery and may
 repeat its answer. The Run plan and the Report name each column left out, with why.
 
 - A column that no Node lists takes its dataset's Node, where the dataset is on one Node alone. Where
