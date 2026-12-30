@@ -126,15 +126,19 @@ def _node_order_sentence(set_by: str, graphs: list[str], linked: list[dict[str, 
 def _known_times_sentence(linked: list[dict[str, object]], cutoff_column: str | None) -> str:
     """When each linked Node's values were typically known, from the records of their links
     (`linked`), so that a reader can check time's order against the process."""
-    fixed, timed, unread = [], [], []
+    fixed, timed, same_day, unread = [], [], [], []
+    before = "the outcome" if cutoff_column is None else "the row's cutoff"
     for link in linked:
         name, hours = link["dataset"], link["typical_lead_hours"]
         if link["known_at"] is None:
             fixed.append(f"{name} never changes")
         elif hours is None:
             unread.append(f"no Training row reads a value of {name}")
+        elif hours == 0:
+            # Only a date can put the two at one time: a value is read from before the cutoff.
+            same_day.append(f"{name} was typically dated the day of {before}, with no hour to "
+                            "say how long before it")
         elif not timed:
-            before = "the outcome" if cutoff_column is None else "the row's cutoff"
             timed.append(f"{name} was typically known {time_text(hours * SECONDS_AN_HOUR)} "
                          f"before {before}")
         else:
@@ -143,7 +147,8 @@ def _known_times_sentence(linked: list[dict[str, object]], cutoff_column: str | 
     if timed:
         said.append(f"{joined_as_list(timed)} (each the median over the Training rows that "
                     "read a value)")
-    return f"Here, {'; '.join([*said, *unread])}. Check that against how your process runs."
+    said += [*same_day, *unread]
+    return f"Here, {'; '.join(said)}. Check that against how your process runs."
 
 
 def _node_gain_sentences(table: pd.DataFrame, title: str, units: str,

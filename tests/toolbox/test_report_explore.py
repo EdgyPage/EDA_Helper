@@ -325,11 +325,12 @@ def test_report_applies_edited_winner_limits_to_the_same_confirmation_facts() ->
 def test_an_undecided_coverage_row_is_not_counted_as_a_warning() -> None:
     data = pd.DataFrame({"warning": ["Covered fewer than promised.", "", None, ""],
                          "rows": [40, 40, 3, 0], "lower": [0.6, 0.8, np.nan, np.nan]})
+    segments = pd.Series(["site = harbour", "site = north", "site = east", "site = west"])
     warnings = report_explore_confirmation._coverage_warnings(data)
-    assert report_explore_confirmation._warned_text(warnings) == (
-        "1 of 4 rows carries a warning and 1 is undecided")
-    assert report_explore_confirmation._warned_text(warnings[:2]) == (
-        "1 of 2 rows carries a warning")
+    assert report_explore_confirmation._warned_text(warnings, segments) == (
+        "1 of 4 rows carries a warning (site = harbour) and 1 is undecided")
+    assert report_explore_confirmation._warned_text(warnings[:2], segments[:2]) == (
+        "1 of 2 rows carries a warning (site = harbour)")
 
 
 def artifact_of(inputs: StepInputs, artifact_id: str) -> object:
@@ -735,6 +736,26 @@ def test_a_folded_coverage_table_says_how_many_of_its_rows_warn(
         dataclasses.replace(coverage, data=data), profile, links)
     [summary] = re.findall(r"<summary>(.*?)</summary>", read)
     assert f"{warned} of {len(many)} rows" in summary
+
+
+def coverage_read(example: Written, *, shares_ends: bool) -> str:
+    """order_value's coverage part, its models' intervals from shared quantile fits or not."""
+    links = report.links_of(example.inputs, [])
+    table_id = artifact_id_of("table:prediction-intervals", "order_value")
+    links.artifacts[table_id] = dataclasses.replace(
+        links.artifacts[table_id],
+        data=links.artifacts[table_id].data.assign(quantile_ends=shares_ends))
+    coverage = artifact_of(example.inputs,
+                           artifact_id_of("table:confirmation-coverage", "order_value"))
+    return shown(report_explore_confirmation._coverage_html(
+        coverage, {"target": "order_value", "unit_key": None, "target_type": "numeric"}, links))
+
+
+def test_the_coverage_says_where_every_model_shares_one_interval(example: Written) -> None:
+    # 0.6's ticket 30: a reader took nine equal rows for one value copied down the table.
+    said = "The shares below don't say which model is better."
+    assert said in coverage_read(example, shares_ends=True)
+    assert said not in coverage_read(example, shares_ends=False)
 
 
 @pytest.mark.parametrize("target", TARGETS)
@@ -1193,6 +1214,9 @@ def test_a_search_gain_whose_interval_includes_0_is_said_not_confirmed(
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
     confirmation = shown(part_of(written.text, "order_value", "confirmation"))
     assert NOT_CONFIRMED in confirmation
+    # A size with no sign beside a signed interval read as outside it (0.6's ticket 30).
+    assert "scored 0.25 lower in median error" in confirmation
+    assert "interval from 0.4 higher to 0.9 lower" in confirmation
     assert "Checked on Confirmation" in confirmation
 
 

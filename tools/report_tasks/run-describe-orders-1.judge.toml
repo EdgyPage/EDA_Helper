@@ -70,7 +70,7 @@ from = "table:associations"
 [[task]]
 id = "analyst-missing-patterns-cover"
 persona = "analyst"
-request = "Do the missing-patterns table's sets that include late cover every row the missing-by-column table counts as missing late?"
+request = "Add up the rows of the missing-patterns table's sets that include late. Do they come to every row the missing-by-column table counts as missing late?"
 answer = "no"
 grade = "yes-no"
 from = "table:missing-patterns"

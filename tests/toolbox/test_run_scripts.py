@@ -31,8 +31,8 @@ from pathlib import Path
 
 import pytest
 
-from eda_helper import (predict_script_text, replay_estimates, replay_recipe, replay_script,
-                        report_explore_leaderboards, steps_explore_models)
+from eda_helper import (predict_script, predict_script_text, replay_estimates, replay_recipe,
+                        replay_script, report_explore_leaderboards, steps_explore_models)
 from eda_helper.guide import entries_of
 from eda_helper.predict_script import no_script_lines, scripts_html
 from eda_helper.refusals import Refused
@@ -504,6 +504,22 @@ def test_the_report_names_every_model_with_no_replay_script() -> None:
     said = text_of(tree_of(replay_recipe._replay_html(dict(reasons), reasons, [], links())))
     assert all(name in said for name in reasons)
     assert said.count("the log is short") == 1
+
+
+def test_the_report_says_what_a_match_shows_and_which_column_marks_a_row_unlike_training(
+        ) -> None:
+    # 0.6's ticket 30: two readers found neither on the pages.
+    said = text_of(tree_of(replay_recipe._replay_html({"late-ols": None}, {}, [], links())))
+    assert "That doesn't show that the choices were good ones." in said
+    predicts = text_of(tree_of(predict_script._predict_html(["predict/late.py"], 1, {}, {})))
+    assert "outside_training says yes where a row is unlike Training's" in predicts
+
+
+def test_a_predicting_script_opens_with_the_column_to_filter_on_first(explored: Explored
+                                                                      ) -> None:
+    script = explored.run_folder / "packet" / "predict" / f"{LATE}-predict.py"
+    opening = " ".join(script.read_text(encoding="utf-8").split('"""')[1].split())
+    assert "Filter on its column `outside_training` first" in opening
 
 
 def test_a_fault_in_the_builder_still_stops_the_run(explored: Explored,

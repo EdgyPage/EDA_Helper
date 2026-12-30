@@ -1,0 +1,138 @@
+# The judge set on the bakery's effects Report, run-effects-oven-heat-1, which
+# tests/toolbox/bakery_runs.py makes for the parts of 0.6 the example Study doesn't show (0.6's
+# ticket 30): an effect that depends on another column, and the question a contradicted graph
+# asks. The comment line above each task names its kind.
+
+# trap: the overall change, 5.84, leads; the change by grade is a finding of its own.
+[[task]]
+id = "ops-which-grade"
+persona = "ops-manager"
+request = "Does a hotter oven raise scrap more with flour of grade A or of grade B? Answer with the letter."
+answer = "B"
+grade = "name"
+from = "table:dependence-confirmation-scrap"
+
+# trap: 4.17 is grade A's change where it was found; the rows set aside give 3.7.
+[[task]]
+id = "ops-grade-a-change"
+persona = "ops-manager"
+request = "On the rows set aside for checking, by how much does scrap change with flour of grade A when the oven goes from 213.5 to 226.7?"
+answer = 3.7
+grade = "number"
+tolerance = 0.05
+from = "table:dependence-confirmation-scrap"
+
+# how sure: the warning says the overall change is one figure for every Unit, and differs by
+# grade.
+[[task]]
+id = "ops-one-figure"
+persona = "ops-manager"
+request = "The first finding says scrap changes by 5.84. If you only bake grade A flour, does the Report let you use 5.84 as your own figure?"
+answer = "no"
+grade = "yes-no"
+from = "table:node-effects-scrap"
+
+# switch: Decide shows the estimate's interval beside it.
+[[task]]
+id = "ops-switch-change-low"
+persona = "ops-manager"
+request = "The Brief says scrap goes up by 5.84 as the oven goes from 213.5 to 226.7. Switch to the Decide view of Effect estimation: how small could that change be, by the lower end of its 95% interval?"
+answer = 5.68
+grade = "number"
+tolerance = 0.01
+from = "table:node-effects-scrap"
+switch_to = "decide"
+
+# contradiction: the estimate held up on the rows set aside, and the data contradict its graph.
+[[task]]
+id = "director-graph-contradicted"
+persona = "logistics-director"
+request = "The change in scrap held up on the rows set aside. Do the data agree with the drawn graph that the change rests on?"
+answer = "no"
+grade = "yes-no"
+from = "check:causal-graph-3"
+
+# next step: the question says to use the drawn graph's own estimate until it is answered.
+[[task]]
+id = "director-which-estimate"
+persona = "logistics-director"
+request = "The Report gives two estimates of how much scrap changes with the oven's temperature, and asks a question. Which one does it say to use until someone answers? Give the number."
+answer = 5.84
+grade = "number"
+tolerance = 0.01
+from = "table:graph-questions-scrap"
+
+# how sure: the second estimate is outside the first's interval.
+[[task]]
+id = "director-answer-matters"
+persona = "logistics-director"
+request = "Does the answer to the question about the drawn graph matter to how large the change in scrap is?"
+answer = "yes"
+grade = "yes-no"
+from = "table:graph-questions-scrap"
+
+# switch: Evidence gives the difference's interval to more digits, in its Effect line.
+[[task]]
+id = "director-switch-grade-difference"
+persona = "logistics-director"
+request = "Decide says the change in scrap differs by grade, by 3.2 on the rows set aside. Switch to the Evidence view: what is the p-value of that difference after the Benjamini-Hochberg adjustment said to be below?"
+answer = 0.001
+grade = "number"
+tolerance = 0
+from = "table:dependence-confirmation-scrap"
+switch_to = "evidence"
+
+# next step: the question names dough's moisture, with no arrow to inspection.
+[[task]]
+id = "analyst-question-column"
+persona = "analyst"
+request = "The Report asks whether an arrow is missing from the drawn graph. Which column does the missing arrow start from?"
+answer = "moisture"
+grade = "name"
+from = "table:graph-questions-scrap"
+
+# trap: a question is not a change to the graph, which is the person's to draw.
+[[task]]
+id = "analyst-graph-changed"
+persona = "analyst"
+request = "Did this run add the missing arrow to causal-graph-3 itself?"
+answer = "no"
+grade = "yes-no"
+from = "table:graph-questions-scrap"
+
+# how sure: what could have been missed among the pairs with no find.
+[[task]]
+id = "analyst-could-be-missed"
+persona = "analyst"
+request = "No dependence was found for temperature by moisture. Does the Report say that this shows there is none?"
+answer = "no"
+grade = "yes-no"
+from = "table:effect-dependence-scrap"
+
+# why: temperature comes first and may change wrap, so a split by wrap could mislead.
+[[task]]
+id = "analyst-why-not-wrap"
+persona = "analyst"
+request = "The Report didn't split temperature's effect by wrap. By the reason it gives, which of the two does the drawn graph put first, temperature or wrap?"
+answer = "temperature"
+grade = "name"
+from = "table:effect-dependence-scrap"
+
+# trap: the script starts from the Clean dataset.
+[[task]]
+id = "analyst-script-covers"
+persona = "analyst"
+request = "Does this Report's Replay script check how prepare cleaned the data?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: effect_estimation"
+
+# switch: the open question stands beside the finding in the Brief too.
+[[task]]
+id = "analyst-switch-brief-question"
+persona = "analyst"
+request = "In the Evidence view, the change in scrap carries an open question about causal-graph-3. Switch to the Brief view: does it keep that question beside the change?"
+answer = "yes"
+grade = "yes-no"
+from = "table:node-effects-scrap"
+switch_to = "brief"

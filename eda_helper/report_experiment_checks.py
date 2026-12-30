@@ -89,8 +89,24 @@ def design_html(section: Mapping[str, object], links: report.ReportLinks) -> str
             "taken as stated in the Run file: the rows can't show it. "
             f"Its design is {article} {page.escaped_text(kind)} design, "
             f"each {each} run {runs}, of the {factor_word} {factors}.{others}</p>"
-            f"{artifact_table_html(links.artifacts[CELLS_ID])}"
+            f"{artifact_table_html(links.artifacts[CELLS_ID])}{_rows_in_none_html(links)}"
             f'<p class="method">Method: {guide}.</p>')
+
+
+def _rows_in_none_html(links: report.ReportLinks) -> str:
+    """How many of the rows read are in no group of the design, since they lack a Factor's
+    value; "" where every row is in one."""
+    read = links.artifacts[READ_ID].data
+    outside = int(read["rows"]) - int(links.artifacts[CELLS_ID].data["rows"].sum())
+    if not outside:
+        return ""
+    each = "level" if len(read["factors"]) == 1 else "combination"
+    is_or_are, they_have = ("is", "it has") if outside == 1 else ("are", "they have")
+    text = (f"{number_text(outside)} of the {number_text(int(read['rows']))} rows {is_or_are} "
+            f"in no {each}, since {they_have} no value of "
+            f"{' or '.join(map(str, read['factors']))}. The checks and the fits leave them "
+            "out.")
+    return f"<p>{page.escaped_text(text)}</p>"
 
 
 def checks_html(links: report.ReportLinks) -> str:
@@ -99,7 +115,7 @@ def checks_html(links: report.ReportLinks) -> str:
     parts = [f"<p>The sample ratio check compares each group's rows with its planned share by "
              f"a chi-square test; a p-value below {number_text(SRM_P_VALUE)} warns that the "
              "group sizes need investigation.</p>",
-             artifact_table_html(links.artifacts[SAMPLE_RATIO_ID])]
+             artifact_table_html(links.artifacts[SAMPLE_RATIO_ID]), _rows_in_none_html(links)]
     entries = ["sample-ratio-mismatch"]
     if BALANCE_ID in links.artifacts:
         parts += [f"<p>The balance check compares each column measured before treatment "
