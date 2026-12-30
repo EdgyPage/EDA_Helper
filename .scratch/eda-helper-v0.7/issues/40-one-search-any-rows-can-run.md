@@ -45,10 +45,10 @@ Today explore's guided search is written for one set of rows: all of Training. I
   **What is there already.**
   - *A branch's rows.* `suite_models.ModelRows.part` is -1 for a row no model reads, and every fit, score and interval honours it. `fitting_rows_of` makes such rows for a part of Training. A branch needs the same for Training, Validation and
     Confirmation at once, with its samples drawn again from its own rows. The arrays are shared, so a branch costs one small array.
-  - *Where a fit begins.* `suite_models.fit_with_warnings` begins nearly every fit. Called from eight places, some outside the search (the Bayesian network, learning curves, a question in `understanding.py`). The baseline and time-to-event fits have paths of their own: bring them in or
+  - *Where a fit begins.* `suite_models.fit_with_warnings` begins nearly every fit. Called from nine places, the search's own fits by `fitted_on_list`, and some outside the search (the Bayesian network, a question in `understanding.py`). The baseline and time-to-event fits have paths of their own: bring them in or
     say why not.
-  - *What a search reads.* `steps_explore_search_fits._SearchRows` holds one Target's rows, lists and choices, and 20 fields of what the search has fitted so far. The first is what a branch is given, and the second is the search's own record. Part them.
-  - *The stages.* `search.run_search` takes 22 arguments, 13 of them functions, one for each kind of thing it may try. That is the shape to end: a new move adds an argument, a stage and a comparison today.
+  - *What a search reads.* `steps_explore_search_fits._SearchRows` holds one Target's rows, lists and choices, and about 15 fields of what the search has found and fitted so far. The first is what a branch is given, and the second is the search's own record. Part them.
+  - *The stages.* `search.run_search` takes 24 arguments, 12 of them functions or groups of them, one for each kind of thing it may try. That is the shape to end: a new move adds an argument, a stage and a comparison today.
 
   **The seams.**
   1. `Branch`: the rule that says which rows, in readable columns ("all rows" for the first), its `ModelRows`, the columns it may read, the kinds of model it may use, and the model it starts from. Frozen. It knows nothing of the search.
