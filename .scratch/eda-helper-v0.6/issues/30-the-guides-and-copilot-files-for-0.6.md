@@ -304,3 +304,8 @@ Blocked by: 14, 15, 17, 18, 19, 25, 26, 27, 28, 29, 31 to 37, 39, 40, 42, 43, 45
   personas and the beginner reader have run, and what they found is mended or in 0.7's notes. On `c2c24320` the standard tests ran whole:
   four failures, all in tests of old words or a heading, mended and passing. **Before an export** the held-out sweep runs once more, after the
   user raises the version.
+
+- 2026-12-30, maintainer. **The held-out sweep at 0.6.0** (the user asked for the version change), on Haiku: arm C 163 of 173, arm R 164 of 173. It stands by
+  `session end`, and `export-check` lets the export go. Eleven of arm C's tasks and nineteen of arm R's had failed on 2026-12-29 and had a file or a prompt changed
+  since: 6 and 15 of them pass now, and they are no fair measure of their own mend. On the 109 tasks 0.5 asked too: 104 and 103 now, 105 and 103 then.
+  The 19 misses left are in 0.7's notes and weren't mended, since any edit asks for the sweep again.

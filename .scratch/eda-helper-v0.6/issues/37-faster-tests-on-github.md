@@ -1,7 +1,7 @@
 # 37: Two leftover trials of GitHub's test times
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -45,3 +45,16 @@ The 30-minute limit that once cancelled jobs isn't a problem now: 0.5's last pus
   `test_report_explore.py` (369 s) and `test_report_explore_search.py` (385 s), as its 751 s after its walk also passed 15 minutes. What two parts need is in `explore_searches.py` and
   `explore_report_parts.py`. The seconds are the parts' own tests' in run 52658969931's logs, taken before two runs were shared, each built again by every test or case that read it, by a
   module fixture (`unstopped_search`, `decided_study`), so they are a little high until CI's next logs. Edits outside `## Files`: the split files, and the imports of the test files that read their helpers.
+
+- 2026-12-30, maintainer. **The worksteal trial, at the user's word: today's way stays.** Two pushes of the same code (`c2c24320`), each on a branch of its own
+  with no cached walks: run 52690466791 with `ShardScheduling`, run 52690466745 with `--dist worksteal`.
+
+  | | Today's way | worksteal |
+  |---|---|---|
+  | The 16 jobs together | 195.6 minutes | 250.7 minutes |
+  | The longest job | 16.6 minutes | 27.0 minutes |
+  | Job by job | faster in 12 | faster in 4 |
+
+  Four jobs of the second failed one test each, `test_a_push_runs_the_standard_level_and_no_scaling_test`, which reads the workflow's own line: no other test
+  failed. The computers of a shared runner differ, but 28% more time in all is past that. A file whose tests are split over workers builds its
+  fixtures on each. The branches `trial/loadscope` and `trial/worksteal` are never merged. **The ticket is done.**

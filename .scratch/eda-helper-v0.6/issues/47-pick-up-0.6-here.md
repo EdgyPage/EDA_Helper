@@ -1,7 +1,7 @@
 # 47: Pick up 0.6 here
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: nothing. **Read this first; close it last.**
 
 ## Why this ticket exists
@@ -35,8 +35,8 @@ Tick each with the commit or the result.
 - [x] **A closer drift review.** Every changed module's words, the Dashboard's form, the Copilot tasks' answers, the changed Copilot files and the
   Statistics guide's entries were read on 2026-12-29: D82 to D104, all mended but D94, a false alarm.
 - [x] **The standard tests, whole,** on Linux on 2026-12-29, on the newest libraries and on the oldest: they pass but for five that read the host's name.
-- [ ] **The nightly's tests** (`tools/run_tests.py nightly`), but for the full-size walks, which need the user's OK here.
-  GitHub's nightly runs them from `main`'s workflow: read its first run on the pushed code.
+- [ ] **The nightly's tests on 0.6.0:** GitHub runs them on the morning of 2026-12-30. No nightly has yet passed on 0.6's code, and only it runs the full-size walks.
+  Reading it is the next session's first step, as `AGENTS.md` says, and comes before any export.
 - [x] **The usage and CI records,** in `2e06d4c7`. Run from a worktree, `claude_usage.py` needs `--transcripts` with the main folder's transcripts.
   Once more at the end.
 - [x] **The README walk:** [the beginner reader's report](../reports/30-beginner-reader.md), each stop answered in 30's Comments.
@@ -113,3 +113,6 @@ changes how data is read.
   asked about the version and the export.
 
 ## Comments
+
+- 2026-12-30, maintainer. **0.6 is closed.** Of the 33 tickets, all are resolved: 38 moved to 0.7 at the user's word, as 33 and 43 had. CI passed all 16 jobs on `c5ef8efd`,
+  at version 0.6.0, which the user asked for. The user isn't exporting yet. One box above stays open on purpose: the nightly.

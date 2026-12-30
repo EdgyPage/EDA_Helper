@@ -1,7 +1,7 @@
 # 41: Two Reports on the same data, for the user to read
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 30, 40
 
 ## What to build
@@ -27,3 +27,7 @@ two different reports. I want to take a look at the current outputs of the toolb
 - The commit they were made from, and what was read and found, are in this ticket.
 
 ## Comments
+
+- 2026-12-30, maintainer. **Both Reports are with the user,** in `Prototype/2026-12-30-explore-and-describe/` of the main checkout, notes on, with a zip of each. They
+  were made from `5544c988` (0.6.0) by `study --every-workflow`; the Study's other Reports are beside them as extras. What was read and found is in
+  [its report](../reports/41-what-the-reading-found.md), and goes to 0.7. **The ticket is done.**

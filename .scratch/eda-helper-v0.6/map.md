@@ -1,7 +1,7 @@
 # EDA Helper 0.6: explore that lets the data speak across Nodes, and models anyone can replay
 
 Label: wayfinder:map
-Status: open
+Status: resolved
 
 Charted 2026-12-23 with the user, while 0.5's last tickets were being built. Every decision is in
 [the decision log](decisions.md). What the code does today is in
@@ -66,8 +66,8 @@ built from this map.
 
 ## The build
 
-**Stopped on 2026-12-27, at the user's word, with 29 of the 33 tickets done. Start from
-[ticket 47](issues/47-pick-up-0.6-here.md):** what is left, what was skipped, and what GitHub's tests caught.
+**Closed on 2026-12-30, at version 0.6.0 on dev.** What was left to a later version is in [0.7's notes](../eda-helper-v0.7/handoff-notes.md).
+[Ticket 47](issues/47-pick-up-0.6-here.md) has the one check still to read: the first nightly on this code.
 
 Written 2026-12-24, tickets 14 to 30, with 31 to 39 added the same day by [D23](decisions.md#d23---the-topics-left-open-join-06). None starts before 0.5 is done, and each checks its Files against
 `dev` first, since 0.5 still moves them.
