@@ -475,3 +475,7 @@ a separate sub study with potentially different segmentations across the dataset
 - They are three searches of one run on one Split, and not three Studies, which is the word for one business problem's folder (D18).
 - By the maintainer: a Run file setting, `searches`, names which of the three to run, and all three is the default. A fit that two of them ask for is made once (D36). The 5% limit of D50 is over all three together.
 - What serves new rows stays as D51 has it, with "both" for "mixed".
+
+## D53 - The one map is agreed
+
+The user, 2026-12-29, on the map with D45 to D52 in it: "All looks good to me". What D46, D49 and D52 marked as the maintainer's or provisional is settled. What 32 and 41 measure can still change it, and then the user is told.
