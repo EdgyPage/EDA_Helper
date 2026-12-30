@@ -2,7 +2,7 @@
 
 Type: research
 Status: open
-Blocked by: 07, 10, 14, 15, 17, 18, 26, 32, 33, 36, 37, 38
+Blocked by: 07, 10, 14, 15, 17, 18, 26, 32, 37, 42
 
 Design decisions · [D39](../decisions.md#d39---q4), [D40](../decisions.md#d40---q5), [D41](../decisions.md#d41---q6), [D42](../decisions.md#d42---q7), [D43](../decisions.md#d43---q8), [D44](../decisions.md#d44---q9)
 
@@ -24,7 +24,7 @@ Does the build at least match the naive grid search, and preferably exceed it, w
 
 ## Done when
 
-- Check the nine decision examples end to end. Reconcile the Report, both scripts and the log on paired rows, including policy costs and suppressed content. Stress a 2% event, a selected noise term in a useful set and mixed nulls. Preserve the original winner after verification. Report known-mean recovery separately from observed error. No real-data recovery claim without truth.
+- Check the nine decision examples end to end. Reconcile the Report, both scripts and the log on paired rows, leaving out what moved to 0.8 (costs that choose the set, the shared copy). Stress a 2% event, a selected noise term in a useful set and mixed nulls. Preserve the original winner after verification. Report known-mean recovery separately from observed error. No real-data recovery claim without truth.
 - Every item that 01 marked "no way to say it today" is said, and is scored from the Run log ([D31](../decisions.md#d31---everything-todays-toolbox-cant-say-gets-a-way-to-be-said)). How often "can't tell" is the
   answer is here too, so that it can't hide a miss.
 - The figures are here. Any mark missed goes to the user with what was tried, and isn't reworded into a pass.

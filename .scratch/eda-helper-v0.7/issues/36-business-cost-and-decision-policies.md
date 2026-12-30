@@ -2,7 +2,9 @@
 
 Type: task
 Status: open
-Blocked by: 30, 31, 32
+Blocked by: 20
+
+**Moved to 0.8** ([D50](../decisions.md#d50---round-1-of-2026-12-29-and-what-moves-to-08)). 0.7 is the search, routing, Replay and an honest Report.
 
 Design decisions · [D37](../decisions.md#d37---q2), [D40](../decisions.md#d40---q5), [D42](../decisions.md#d42---q7)
 

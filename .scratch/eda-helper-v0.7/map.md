@@ -55,7 +55,7 @@ can be made again without the Toolbox, and new rows go to the model shown to ser
 
 ## The one search
 
-One search finds the best model for a Segment, and calls itself for each Segment it finds ([D46](decisions.md#d46---one-search-that-calls-itself)). A **branch** is a set of rows and the model that serves them. The first branch is all rows.
+One search finds the best model for a Segment, and calls itself for each Segment it finds ([D46](decisions.md#d46---one-search-that-calls-itself)). A **branch** is a set of rows and the model that serves them. The first branch is all rows. A branch may read only the columns the Causal graph allows its Target: those of its own Node and of the Nodes upstream ([D48](decisions.md#d48---guided-search-is-the-graph-search-and-the-causal-graph-is-its-input)).
 
 **At a branch,** on its own Training rows:
 
@@ -67,7 +67,7 @@ One search finds the best model for a Segment, and calls itself for each Segment
 
 **Then once, from the outermost branches back:** a branch keeps its own model only where Validation shows it better than its parent's, on the same rows. Splits that didn't pay are taken away.
 
-**Then every kind of model is tried in each branch that is left,** and the set as a whole meets its rivals: one model for all rows, and one with slopes that vary by Segment. The winner is frozen and checked once on Confirmation.
+**Then every kind of model is tried in each branch that is left,** and three sets are chosen: the best readable models, the best of any kind, and the better of the two in each Segment ([D49](decisions.md#d49---three-sets-readable-any-and-mixed)). Each meets its rivals: one model for all rows, and one with slopes that vary by Segment. Each is frozen and checked once on Confirmation.
 
 ```mermaid
 flowchart TD
@@ -78,36 +78,38 @@ flowchart TD
   C -- split --> A
   C -- nothing earns its place --> P
   P --> S[Every kind of model in each branch left]
-  S --> R[The set against its rivals, then Confirmation once]
+  S --> R[Three sets: readable, any, mixed. Each against its rivals, then Confirmation once]
 ```
 
 | Part | Ticket |
 |---|---|
 | The order, the rounds, and one budget for false finds | [41](issues/41-the-one-search-measured-whole.md) |
 | The branch and the shape of a move | [40](issues/40-one-search-any-rows-can-run.md) |
+| The columns a branch may read | [42](issues/42-the-causal-graph-says-which-columns.md) |
 | When a move or a branch earns its place | [32](issues/32-protect-the-plain-reference.md) |
 | The moves | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md), [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md) |
-| The set and its rivals | [15](issues/15-the-router-and-its-rivals.md) |
+| The three sets and their rivals | [15](issues/15-the-router-and-its-rivals.md) |
 | Its record, and making any of it again | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [18](issues/18-a-script-for-any-tested-model.md) |
 
-**The user's own graph of steps** (dispatch, then transit, then delivery) is not this graph. [34](issues/34-timed-upstream-forecasts.md) asks whether an earlier step's forecast may join as one more move.
+**The Causal graph is an input, not what is searched.** [34](issues/34-timed-upstream-forecasts.md) asks whether the forecast of an upstream step that hasn't happened yet may join as one more move.
 
 ## The build
 
-**41 tickets:** five done, three to measure now, 25 to build, eight for after. In this order:
+**42 tickets:** five done, three to measure now, 23 to build, eight for after, three for 0.8. In this order:
 
 | Work | Tickets | Purpose |
 |---|---|---|
 | Measure first, before 0.6 is done | [32](issues/32-protect-the-plain-reference.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md) | When one model replaces another. Whether the parts hold as one search. Whether an earlier step's forecast may join. 34 holds nothing up. |
 | Join and make room | [39](issues/39-join-the-finished-0.6.md), [40](issues/40-one-search-any-rows-can-run.md) | 0.6 and this plan on one dev. Then the refactor: one search that any rows can run, with nothing changed for the user. |
 | Number and record | [05](issues/05-every-tested-model-has-a-number.md), [30](issues/30-path-through-the-run-log.md), [31](issues/31-raw-statistics-in-replay.md) | Every fit has a number, every branch a record, every score its raw counts. |
-| Controls | [26](issues/26-alarms-with-nothing-behind-them.md), [12](issues/12-rows-indexed-by-segment.md), [36](issues/36-business-cost-and-decision-policies.md) | False alarms, the rows of any branch, and cost kept apart from prediction. |
+| Controls | [42](issues/42-the-causal-graph-says-which-columns.md), [26](issues/26-alarms-with-nothing-behind-them.md), [12](issues/12-rows-indexed-by-segment.md) | The columns a branch may read, false alarms, and the rows of any branch. |
 | The moves within a branch | [06](issues/06-transforms-are-chosen-in-explore.md), [07](issues/07-ratios-near-zero-and-both-ways.md), [08](issues/08-flags-beside-the-number.md), [10](issues/10-breaks-as-features.md), [09](issues/09-the-shape-against-the-target.md) | Transforms, ratios, flags, breaks, then curves between the breaks. |
 | The move that calls the search again | [13](issues/13-a-search-for-each-category.md), [14](issues/14-segments-found-by-the-data.md) | Splits the user names, then splits the data asks for. |
 | One set of models | [15](issues/15-the-router-and-its-rivals.md), [17](issues/17-new-rows-go-to-their-model.md), [18](issues/18-a-script-for-any-tested-model.md) | Chosen once and frozen, new rows served, any fit or branch made again. |
-| Said and shown | [37](issues/37-independent-relationship-checks.md), [11](issues/11-breaks-in-the-report.md), [16](issues/16-segments-side-by-side.md), [33](issues/33-explain-one-prediction.md), [38](issues/38-unified-report-and-sharing.md) | Which parts held up, the shapes, the Segments, one row's path, one Report. |
+| Said and shown | [37](issues/37-independent-relationship-checks.md), [11](issues/11-breaks-in-the-report.md), [16](issues/16-segments-side-by-side.md) | Which parts held up, the shapes, the Segments and the three sets. |
 | Checked whole | [19](issues/19-the-adversarial-set-again.md), [20](issues/20-the-guides-and-copilot-files.md) | The finished build against its rivals, then the guides. |
 | After the main build (D02) | [21](issues/21-does-the-order-of-rows-still-add.md), [22](issues/22-leads-that-only-reflect-size.md), [23](issues/23-row-weights-work-or-go.md), [24](issues/24-time-to-event-in-effects.md), [25](issues/25-what-06-measured-and-left.md), [27](issues/27-effects-of-a-category-exposure.md), [29](issues/29-experiments-with-centre-points-and-blocks.md), [35](issues/35-arima-differencing.md) | Each decided on its own. |
+| 0.8 (D50) | [33](issues/33-explain-one-prediction.md), [36](issues/36-business-cost-and-decision-policies.md), [38](issues/38-unified-report-and-sharing.md) | One row's what-if page, choosing by cost, the shared copy. |
 | Done | [01](issues/01-the-adversarial-set.md), [02](issues/02-ratios-and-the-order-of-steps.md), [03](issues/03-counting-and-placing-breaks.md), [04](issues/04-finding-segments-that-need-their-own-model.md), [28](issues/28-ratios-for-yes-no-targets.md) | The five measurements the build rests on. |
 
 ## From agreement to acceptance

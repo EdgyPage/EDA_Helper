@@ -1,6 +1,6 @@
 # EDA Helper 0.7 handoff, 2026-12-29
 
-**One map, made from this plan and Codex's (D45).** It is built round [one search that calls itself](map.md#the-one-search) (D46). 41 tickets: five done, three that can measure now ([32](issues/32-protect-the-plain-reference.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md)), 25 to build and eight for after.
+**One map, made from this plan and Codex's (D45).** It is built round [one search that calls itself](map.md#the-one-search) (D46), limited by the Causal graph (D48), and gives three sets (D49). 42 tickets: five done, three that can measure now ([32](issues/32-protect-the-plain-reference.md), [41](issues/41-the-one-search-measured-whole.md), [34](issues/34-timed-upstream-forecasts.md)), 23 to build, eight for after and three moved to 0.8 (D50).
 Building starts with [39](issues/39-join-the-finished-0.6.md), once 0.6 is finished and CI passes on dev (D01), and then the refactor, [40](issues/40-one-search-any-rows-can-run.md) (D47).
 
 Read the [decision log](decisions.md), especially [D36–D44](decisions.md#design-review-of-2026-12-28), and the [working rules](../../docs/agents/working-rules.md). Preserve the [0.6 handoff notes](handoff-notes.md), including dev’s ARIMA note.
@@ -13,7 +13,7 @@ Read the [decision log](decisions.md), especially [D36–D44](decisions.md#desig
 - Keep raw statistics and reproducible paired checks at every stage actually reached. The local inspector reconstructs the full eligible path and allows changed inputs on a copy. Review linked content and suppress sensitive detail before sharing.
 - **If a component fails independent verification, keep the frozen model and flag that component.** No refitting, selection, threshold adjustment or rerouting on Confirmation. Show conflicting evidence. Reconsider the design only in a separate evaluation with fresh evidence.
 
-## Work added in the design review
+## Work added in the design review (33, 36 and 38 are now 0.8's, D50)
 
 [36](issues/36-business-cost-and-decision-policies.md) owns the objective and cost policies, [37](issues/37-independent-relationship-checks.md) owns independent component verification and [38](issues/38-unified-report-and-sharing.md) connects the offline Report and protects shared copies. [33](issues/33-explain-one-prediction.md) owns local inspection. [31](issues/31-raw-statistics-in-replay.md) owns raw and paired scores. [32](issues/32-protect-the-plain-reference.md) measures candidate losses, practical margins and stability. The user settled the preference for simpler alternatives. Neither a numerical margin nor a universal small-group suppression threshold was prescribed.
 
@@ -61,7 +61,7 @@ On most single tables the methods tie. The gain is in the search.
 
 ## What is next, in order
 
-1. On the user's word, measure: [32](issues/32-protect-the-plain-reference.md), then [41](issues/41-the-one-search-measured-whole.md). [34](issues/34-timed-upstream-forecasts.md) can run beside them. None touches product code.
+1. Measure, as the user agreed (D50): [32](issues/32-protect-the-plain-reference.md), then [41](issues/41-the-one-search-measured-whole.md). [34](issues/34-timed-upstream-forecasts.md) can run beside them. None touches product code.
 2. When 0.6 is finished: [39](issues/39-join-the-finished-0.6.md), then [40](issues/40-one-search-any-rows-can-run.md).
 3. Then the order in [the map](map.md#the-build). At most two or three tickets in explore at once, and none that share a file.
 4. After 20, decide on each of the rest (D02).

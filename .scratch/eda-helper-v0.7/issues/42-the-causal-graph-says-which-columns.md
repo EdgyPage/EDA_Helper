@@ -1,0 +1,36 @@
+# 42: The Causal graph says which columns a Target may use
+
+Type: task
+Status: open
+Blocked by: 40
+
+[D48](../decisions.md#d48---guided-search-is-the-graph-search-and-the-causal-graph-is-its-input).
+
+## What to build
+
+**In the one search:** the columns a branch may read. The user's rule: a column measured at a Node can predict that Node's own Targets, and the Targets of Nodes downstream of it. Nothing else.
+
+- With a Causal graph named in the Run file, each Target's Predictors are those of its own Node and of the Nodes upstream of it. A column of a downstream Node, or of a Node to the side, is left out and named with why.
+- The same list holds everywhere: the plain model, ratios across Nodes, flags, breaks, curves, Segment rules, and every kind of model. A ratio needs both its columns allowed.
+- 0.6's rule on time stays beside it: a value is read only where it was known before the outcome. The graph says which columns, and the time says which rows.
+- With no graph, everything is as it is today.
+- The Report shows which Nodes a Target's model reads, and which of them helped.
+
+**Today** (read at `bd418ef8`): `leakage.child_of_target_findings` refuses a column only where the Target's Node points straight into the column's Node. A Node two steps downstream, or one to the side, isn't refused.
+`links.py` reads other datasets by key and time, and uses the graph for a dataset's end time and for the order in which Nodes are added.
+
+**Codex's part:** `freight_graph.py` holds to this rule for one graph, written in the code. Its notes say that it doesn't accept arbitrary graphs. The rule is taken, and the code is new. Its forecasts of a step that hasn't happened yet
+are 34's.
+
+## Files
+
+`leakage.py`, `graph.py`, `run_plan.py`, `links.py`, 40's module for a branch, the Report's explore pages, `rules.json`, tests, the guide, `CONTEXT.md`, `CHANGES.md`.
+
+## Done when
+
+- Tests: own Node, parent, grandparent, child, grandchild, a Node to the side, a common cause, a column on two Nodes, a column on none, two graphs that disagree, and no graph.
+- Planted: a downstream column that gives the answer away is never offered to any move, and an upstream one that matters is found.
+- With no graph the byte check passes.
+- The beginner reader has read the new sentences.
+
+## Comments

@@ -8,6 +8,8 @@ Design decisions · [D38](../decisions.md#d38---q3), [D42](../decisions.md#d42--
 
 ## What to build
 
+Show the three sets side by side ([D49](../decisions.md#d49---three-sets-readable-any-and-mixed)), and in each Segment the best readable model beside the best of any kind, with the gap between them.
+
 **Compare populations, routes and serving fits.** Reuse the keys in 11. For each Segment show the rule, support, transformations, main predictors, local and shared losses on identical rows, skipped alternatives, costs, fallback reasons and evidence flags. Provide separate summaries by reached Segment, route taken and fit used. Show the incremental benefit over the all-row model and each serving ancestor. Preserve the disabled-routing explanation.
 
 [D22](../decisions.md#d22---the-report-compares-segments-provisional), as a main finding: "Stores 1 to 6: back orders. Stores 7 to 12: order volume."

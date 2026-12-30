@@ -14,6 +14,8 @@ On fresh assignments compare the existing ranking with mean squared error for nu
 1.3 points at 5,000 rows and 10.1 at 1,200, and spares under 1 false split in 100. Measure a strict bar, a loose one and a bar that depends on the rows, on the same tables,
 and put the price of each in points caught and in false finds.
 
+**The lean, by the user** ([D50](../decisions.md#d50---round-1-of-2026-12-29-and-what-moves-to-08)): towards the gain inside the search, and towards the simpler choice when the finished set meets the one-model rival. This ticket sets the numbers, and says what each lean costs.
+
 **One rule for the whole search.** It is asked at every branch, of a term, a curve, a ratio and a split alike, and again of the whole set.
 
 ## Scope

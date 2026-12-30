@@ -8,6 +8,8 @@ Blocked by: 39, 41
 
 ## What to build
 
+**The branch says which columns it may read.** 42 fills this from the Causal graph. Every move, every kind of model and every Segment rule asks the branch, and none looks for columns itself.
+
 Today explore's guided search is written for one set of rows: all of Training. It lives in `search.py` and more than 20 `steps_explore_search*` and
 `steps_explore_model*` modules, and what a stage reads is worked out in several of them. 07 to 14 would each add to all of them. So first:
 

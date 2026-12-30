@@ -422,3 +422,33 @@ The user: "Add a refactor ticket either upfront or keep it as a standing note du
 think instead of blindly merging."
 
 Both, by the maintainer. Ticket 40 is the refactor, before any new behaviour, and changes nothing a user sees. The standing note is in the map's Notes. Nothing of Codex's branches is merged.
+
+The entries below are the user's answers to round 1 on the one map, 2026-12-29.
+
+## D48 - Guided search is the graph search, and the Causal graph is its input
+
+The user: "the graph search is the search for the best model ie guided search instead of grid search. The casual graph as an input is a different thing [...] predictors in one node can only go in that node's targets OR in the downstream node's
+targets as an upstream predictor."
+
+- This confirms D46: the graph searched is that of branches and their models.
+- The Causal graph is no longer only research. It limits which columns a branch may read, in the main build (42). This changes what D46 says of the user's own graph.
+- What stays research (34) is forecasting an upstream step that hasn't happened yet.
+
+## D49 - Three sets: readable, any and mixed
+
+The user: "I want model legibility but models served by PCA and trees are already pushing it. Maybe we should do three separate searches eg legible models and machine readable models, and sets served by both types with legible predictor conditions on
+what distinguishes a segment?"
+
+- Three answers are given for each Target: the best set of readable models, the best of any kind, and the best mixed set. What makes a Segment is always said in readable columns.
+- By the maintainer, **provisional:** one search and not three, since every model is fitted once and the sets only choose differently among them. 41 measures whether the two kinds want Segments of their own.
+
+## D50 - Round 1 of 2026-12-29, and what moves to 0.8
+
+"All else as you said" settles these as recommended:
+
+- An unsure gain leans to the better score inside the search, and to the simpler choice when the finished set meets the one-model rival. 32 sets the numbers. This narrows D39.
+- At most 5% of tables with nothing planted find anything, counted over the whole search and not a step at a time.
+- `most_segments`, unrestricted unless set, beside `most_breaks` (D28).
+- If 41 shows that recursion adds nothing, the simpler way is built.
+- **33, 36 and 38 move to 0.8:** one row's what-if page, choosing by cost, and the shared copy. This narrows D24, and D40 and D43 wait with them. D42 holds for the thresholds and costs that 0.6 has.
+- 32 may start now, then 41, then 34, at two processes and the lowest priority.

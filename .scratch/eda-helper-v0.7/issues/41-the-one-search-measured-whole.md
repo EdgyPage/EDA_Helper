@@ -6,6 +6,9 @@ Blocked by: 32
 
 ## Question
 
+**Do readable and other models want the same Segments?** ([D49](../decisions.md#d49---three-sets-readable-any-and-mixed)) A tree bends and splits by itself, so its Segments may be fewer. Compare Segments grown once and pruned for each set, with Segments grown for each kind apart, in points
+caught and in fits.
+
 03, 04 and 28 were each measured alone. Do they still hold as one search that calls itself, and in what order should it try things?
 
 It touches no product code, so it runs on `research/v07-41-one-search` before 0.6 is done.

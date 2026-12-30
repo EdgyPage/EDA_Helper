@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 15, 26, 31, 36
+Blocked by: 15, 26, 31
 
 Design decisions · [D37](../decisions.md#d37---q2), [D42](../decisions.md#d42---q7), [D44](../decisions.md#d44---q9)
 

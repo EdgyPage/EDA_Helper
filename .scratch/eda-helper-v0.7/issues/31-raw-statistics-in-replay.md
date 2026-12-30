@@ -12,7 +12,7 @@ Publish evidence for every fit, set, population, route and policy at each stage 
 
 ## Scope
 
-Extend the score publisher, suite class conventions and Replay calculations. Preserve existing measures and intervals. Let 36 supply policies and 18 verify standalone scripts.
+Extend the score publisher, suite class conventions and Replay calculations. Preserve existing measures and intervals. Score by the thresholds and error costs 0.6 has; new policies are 36's, in 0.8. Let 18 verify standalone scripts.
 
 ## Done when
 
